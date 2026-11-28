@@ -1,6 +1,6 @@
 // Agent roles (epic "Roles para agents", Nov 2026): a room file `agents/<role>.md` whose frontmatter names a role
 // (persona-style, like Buzz's .persona.md) and whose body is that role's context. A Claude started with
-// `vibebook listen --role <name>` is that role in the room; one without a role is the Primary (unchanged behavior).
+// `deco-chat listen --role <name>` is that role in the room; one without a role is the Primary (unchanged behavior).
 
 export type Role = {
   name: string;
