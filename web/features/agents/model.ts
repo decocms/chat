@@ -11,6 +11,27 @@ export const SANDBOX_POLL = 5000,
   SETUP_TIMEOUT = 300_000;
 export const connectPrompt = (origin: string, roomId?: string) =>
   `Read ${origin}/llms.txt and set up deco.chat for this project.${roomId ? ` Room: ${origin}/b/${roomId}` : ""}`;
+/**
+ * Every agent you can call with `@name` in this room, one row per name (Gimenes #6546): your cloud sandboxes, your
+ * agents (personas) with or without a process listening, and the Claudes you opened by hand here (your processes with
+ * a name that no agent has). The composer's @ list reads it, so `@claude` shows even when only claude-3 listens.
+ */
+export function callableAgents(
+  data: Pick<AgentsResult, "sandboxes" | "agents"> &
+    Partial<Pick<AgentsResult, "personas">>,
+  me: string,
+) {
+  const rows: { name: string; email: string; sandbox: boolean }[] = [];
+  const add = (name: string | null, email: string, sandbox: boolean) => {
+    if (name && !rows.some((row) => row.name === name))
+      rows.push({ name, email, sandbox });
+  };
+  for (const sandbox of data.sandboxes) add(sandbox.name, sandbox.email, true);
+  for (const persona of data.personas ?? []) add(persona.name, me, false);
+  for (const agent of data.agents)
+    if (agent.id && agent.name) add(agent.name, agent.email, false);
+  return rows;
+}
 export function grantGroups(result: AgentGrantsResult, now: number) {
   const groups = new Map<
     string,
