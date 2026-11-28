@@ -64,5 +64,7 @@ export async function selfIn(
   const active = kept.filter((r) => r.listening_at && now - r.listening_at < LISTEN_FRESH && (!r.listen_room || r.listen_room === book));
   // The caller is active (it is calling). A role agent is never the Primary.
   const primary = !me.role && !active.some((r) => !r.role && byName(r.name!, name!) < 0);
-  return { name: name!, primary, others: [...new Set(kept.map((r) => r.name!))] };
+  // Others: its human's other processes here and every other agent of theirs, with or without a process. "@claude do X"
+  // while only claude-3 listens is for claude, not claude-3 (Gimenes #6546).
+  return { name: name!, primary, others: [...new Set([...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)])].filter((n) => n !== name) };
 }
