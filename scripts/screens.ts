@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--agentchip] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--agentchip] [--rename] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -161,6 +161,60 @@ try {
     await desk.waitForTimeout(400);
     await desk.screenshot({ path: join(out, "hover-1440.png") });
     shots.push("hover-1440.png");
+  }
+  if (flag("rename")) {
+    // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. A machine that is on but offline
+    // shows the command that starts its runner (faked agents answer, test data only); a profile without a plan
+    // reading names `deco-chat statusline`.
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...data,
+          callable: undefined,
+          agents: [],
+          personas: [],
+          machines: [
+            {
+              id: "m_" + "b".repeat(32),
+              name: "bugmac",
+              kind: "herdr-app",
+              online: false,
+              seen_at: Date.now() - 3 * 3600_000,
+              on: true,
+              kinds: { claude: "2.1.332" },
+            },
+          ],
+        },
+      });
+    });
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await page.locator("[data-agent-summary]").first().click();
+    const fix = page.locator("[data-agent-cli-down]");
+    await fix.waitFor();
+    if (!(await fix.innerText()).includes("deco-chat herdr"))
+      throw new Error("rename: the offline machine does not show deco-chat herdr");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, "rename-offline-1440.png") });
+    shots.push("rename-offline-1440.png");
+    const me = (
+      (await (await page.request.get(`${base}/api/me`)).json()) as {
+        email: string;
+      }
+    ).email;
+    await page.goto(`${base}/u/${encodeURIComponent(me)}`, {
+      waitUntil: "networkidle",
+    });
+    await page.getByText("deco-chat statusline").waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, "rename-profile-1440.png"), fullPage: true });
+    shots.push("rename-profile-1440.png");
+    await page.close();
   }
   if (flag("agents")) {
     // The "Seus agents nesta sala" list with a session opened by hand: it shows under its computer, like an agent
