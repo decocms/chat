@@ -3126,3 +3126,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-28 · one-version · One version 1.10.0 for every shipped package
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for one version for every package that ships, and one tag `v<version>` that releases them all. The CLI was 1.9.1, the plugins 0.26.0, the herdr plugin 0.1.0 and the menu bar app 0.1.10.
+- Decision:
+  - The places are the CLI (`cli/package.json`, `VERSION`), the two Claude Code plugins, `herdr-plugin/herdr-plugin.toml` and the menu bar app (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`). `scripts/versions.ts` lists them.
+  - Not in the list: the MCP `serverInfo` and `clientInfo` versions (`src/mcp.ts`, `src/agent.ts`, `mcp-app/app.ts`, `web/features/apps/`). The Worker deploys them on each merge, and nothing compares them.
+  - `bun run bump` accepts only `x.y.z` that is higher than each current version. The update checks compare three numbers and offer only a higher version, and the Windows installer takes only numbers.
+  - The self-update of a CLI from install.sh never found a version since 1.7.7: it looked for `const VERSION` and the bundle says `var VERSION`. The new CLI also reads `var`. A `/*! ... const VERSION = "x.y.z" */` comment, which the bundle keeps, lets the CLIs 1.7.7 to 1.9.1 update too. After this merge they replace themselves with 1.10.0.
+  - The tag `v<version>` makes the GitHub Release `tray-v<version>` (gh makes that tag on the commit). The installed apps look only for `tray-v*` releases, so a release named `v<version>` never reaches them.
+- Other options: Keep a version for each package (the owner asked for one). Name the release `v<version>` and change `trayLatest` (the apps that are installed now never update).
+- Risk: medium
+- Undo: Revert the commit. A version cannot go down for people that installed 1.10.0, so the next version must be higher than 1.10.0.
+- Status: open

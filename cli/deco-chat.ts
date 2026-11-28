@@ -16,7 +16,8 @@ import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { addDecoChatCommand, OLD_DIR, resolveHome } from "./home";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-const VERSION = "1.9.1";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.0" */
+const VERSION = "1.10.0";
 /** The npm package (Gimenes #5917, #6702). The old one, vibebook.dev, moves to it on update. */
 const PKG = "@decocms/chat";
 const OLD_PKG = "vibebook.dev";
@@ -907,7 +908,8 @@ async function autoUpdate() {
     const r = await fetch(`${MOVED[from] ?? from}/cli.mjs`, { signal: AbortSignal.timeout(15_000) });
     if (!r.ok) return;
     const text = await r.text();
-    const v = /const VERSION = "(\d+\.\d+\.\d+)"/.exec(text)?.[1];
+    // The bundle says `var VERSION`; the comment above `const VERSION` says `const VERSION`.
+    const v = /(?:const|var) VERSION = "(\d+\.\d+\.\d+)"/.exec(text)?.[1];
     if (!v || !newer(v, VERSION)) return;
     if (npm) { writePrivate(UPDATE, { at: Date.now(), latest: v }); return; } // listen says it (stderr), this runs detached
     const tmp = join(HOME, `cli.mjs.${process.pid}`);
