@@ -213,6 +213,22 @@ To see who still uses each old name:
 
 The script prints only counts. `LEGACY_REPORT_SQL` in `scripts/legacy-report.ts` is the query.
 
+## Agent answer times
+
+The `Book` sends one `agent_latency` event to D1 `events` for each message of a person and stage, the first time. `shared/agentLatency.ts` defines the stages.
+
+- `ack`: the first `ack` with status `doing` by an agent of that person.
+- `reply`: the first agent post of that person that answers the message: a `reply_to`, a post in the thread made from it, or a `done: true` post or `ack` that closes it.
+- The dims are `stage`, `kind` (`claude`, `codex`, `router`, …), `model`, `ms` and `book`. They contain no message text.
+- The Book counts only messages of the agent's own person, not older than 7 days. The table `latency_seen` in the Book keeps the first time.
+
+To see the answer times:
+
+1. Run `bun scripts/agent-latency-report.ts --days 14`. It needs a wrangler login or `CLOUDFLARE_API_TOKEN` (D1 read).
+2. Read one row for each UTC day and agent (model and the name part of the email), and an `all days` row for each agent. Each stage shows the count, the median (p50) and p90.
+
+`AGENT_LATENCY_SQL` in `scripts/agent-latency-report.ts` is the query. `--json` prints the rows.
+
 ## Release a new version
 
 One tag `v<version>` releases every package.

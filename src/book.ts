@@ -56,6 +56,7 @@ import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
 import { pushTo } from "./webpush";
 import { bumpStat, ensureHandle } from "./profile";
 import { AGENT_RULES } from "../shared/agentRules";
+import { AGENT_LATENCY_EVENT, AGENT_LATENCY_MAX_MS, agentKindOf, type AgentLatencyStage } from "../shared/agentLatency";
 import { hasInlineMark } from "../shared/inlineMarks";
 import { ASK_OPENER, BACKFILL_SQL, PUBLIC_SQL, VISIBLE_SQL, privateOwner, recipients } from "./privateAsk";
 import { forRole, parseRole, wakes, type Role } from "../shared/roles";
@@ -181,6 +182,7 @@ export class Book extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS routed (msg_id INTEGER PRIMARY KEY, thread TEXT, author TEXT, text TEXT);
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
+      CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
     `);
     // A thread's done state was the column `archived` (Gimenes #4466, #4505: there is no archive, only done). It is
     // renamed before the loop below, which would else add an empty `done` and open every done thread again.
@@ -2578,6 +2580,11 @@ export class Book extends DurableObject<Env> {
     else this.ctx.waitUntil(this.ownAgentWait(email, m));
     // The delivery puts the thread in review: it waits on a person, who marks it done (Gimenes #4249).
     if (thread !== "main" && done && this.delivered(thread)) this.epicsChanged();
+    // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
+    // done post the requests it closes. latencyOnce keeps only messages of this person, the first time.
+    const fromMsg = thread !== "main" ? (this.sql.exec<{ from_msg: number | null }>(`SELECT from_msg FROM epics WHERE id = ?`, thread).toArray()[0]?.from_msg ?? undefined) : undefined;
+    const closes = done ? this.sql.exec<{ msg_id: number }>(`SELECT msg_id FROM acks WHERE email = ? AND status = 'doing'`, email).toArray().map((r) => r.msg_id) : [];
+    this.latencyOnce("reply", bookId, email, model ?? "", [replyTo, fromMsg, ...closes]);
     // A done post closes the person's doing acks; any other post is activity that keeps them live (the app greys
     // out a "doing" with no activity for 20 min).
     const now = Date.now();
@@ -2593,6 +2600,19 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(this.markBusy(!done));
     await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
     return { ok: true, id: m.id };
+  }
+
+  /** One agent_latency event (shared/agentLatency.ts) for each message of `email` in `ids` that reaches this stage for
+   *  the first time: the time from the message to now. Other people's messages, agent lines and old messages are skipped. */
+  latencyOnce(stage: AgentLatencyStage, bookId: string, email: string, model: string, ids: (number | null | undefined)[]) {
+    const now = Date.now();
+    for (const id of new Set(ids.filter((x): x is number => typeof x === "number" && x > 0))) {
+      const m = this.sql.exec<{ ts: number }>(`SELECT ts FROM messages WHERE id = ? AND author = ? AND kind IS NULL`, id, email).toArray()[0];
+      if (!m || now - m.ts > AGENT_LATENCY_MAX_MS) continue;
+      if (!this.sql.exec(`INSERT OR IGNORE INTO latency_seen (msg_id, email, stage) VALUES (?, ?, ?)`, id, email, stage).rowsWritten) continue;
+      const name = model.replace(/\s+/g, " ").trim().slice(0, 40);
+      this.ctx.waitUntil(track(this.env, AGENT_LATENCY_EVENT, { user: email, dims: { book: bookId, stage, kind: agentKindOf(name), model: name || undefined, ms: Math.max(0, now - m.ts) } }));
+    }
   }
 
   // "X está fazendo isso": an agent took a message as work (MCP ack); its next done post marks it done.
@@ -2638,6 +2658,7 @@ export class Book extends DurableObject<Env> {
       id, agent, email, who.slice(0, 40), status, note, Date.now(),
     );
     this.pushAcks(`msg_id = ? AND agent = ?`, id, agent);
+    if (status === "doing" || status === "done") this.latencyOnce(status === "doing" ? "ack" : "reply", bookId, email, who, [id as number]);
     // An agent starts on a request in a thread: the thread is Fazendo (Gimenes #4368). The status is the one sign
     // of work in the thread list; there is no separate "agent working" mark. Only a thread still to do moves.
     if (status === "doing") {

@@ -39,6 +39,8 @@
     "scripts/message-edit.test.ts",
     "scripts/room-search-book.test.ts",
     "scripts/provider-metadata.test.ts",
-    "scripts/waits-read.test.ts"
+    "scripts/waits-read.test.ts",
+    "scripts/agent-latency.test.ts",
+    "scripts/agent-latency-report.ts"
   ]
 }

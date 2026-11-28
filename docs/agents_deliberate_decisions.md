@@ -3200,4 +3200,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: A rule that never lets the agent do work itself (rejected by the owner: "without the never"). A rule only in the plugin (MCP clients and Codex would not get it).
 - Risk: low
 - Undo: Revert the commit.
+
+### 2026-11-28 · agent-latency · An agent_latency event measures how fast agents answer
+
+- Agent: claude-opus-5-5
+- Context: The owner (Gimenes, thread "Respostas mais rápidas na sala com subagents") asked for a report of the time from a message to the first ack and to the first answer, for each agent and day. The acks are only in the SQLite of each `Book`, and an ack row keeps only its newest time.
+- Decision:
+  - One `agent_latency` event in D1 `events` for each message and stage (`ack`, `reply`), the first time. Dims: `stage`, `kind`, `model`, `ms`, `book`. The person is the `user` column, as in every other event. No text.
+  - A small table `latency_seen` in the Book keeps which message and stage already have an event. Thus a repeated ack or a second reply writes no row.
+  - Only `doing` acks count as an ack, so the router's `idle` and `done` acks are not an agent's ack. The router's own answer counts as a reply, with `kind: "router"`.
+  - Messages older than 7 days and messages of other people do not count.
+  - `bun scripts/agent-latency-report.ts` computes the median and p90 in the script (D1 has no percentile function). It prints the name part of the email, not the full email.
+- Other options: Read each Book's SQLite with a new admin route (many rooms, a new surface). Keep the first ack time in a new `acks` column (an ack row is deleted on a reconnect). A latency bucket instead of `ms` (it hides the median).
+- Risk: low
+- Undo: Revert the commit. The rows stay in `events` (name `agent_latency`); only a human deletes production rows.
 - Status: open
