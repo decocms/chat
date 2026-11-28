@@ -1,5 +1,5 @@
 // Builds the MCP-App UI into one self-contained HTML (dist-mcp/index.html),
-// which the Worker imports as text (wrangler.jsonc rules) and serves from ui://vibebook/*.
+// which the Worker imports as text (wrangler.jsonc rules) and serves from ui://deco-chat/* (and the old ui://vibebook/*).
 import { join } from "node:path";
 import { projectRoot } from "../web/build/clientBoundary";
 import { buildBrowser } from "./browser-build";

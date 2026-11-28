@@ -1291,19 +1291,19 @@ export const uploadsApi = meApi
     for (const [k, v] of r.headers) c.header(k, v, { append: k.toLowerCase() === "set-cookie" });
     return c.json(r.context satisfies ConsentContext, 200);
   })
-  // The hub router's A/B (src/router.ts), for the room app apps/roteador-ab.html (vibebook_router_stats).
+  // The hub router's A/B (src/router.ts), for the room app apps/roteador-ab.html (deco_chat_router_stats).
   .get("/api/router/stats", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") || undefined;
     if (room && !(await svc.isMember(room))) return c.json(forbidden, 403);
     return c.json((await svc.routerStats(room)) satisfies RouterStats, 200);
   })
-  // deco.chat's model spend, for the report rooms' app apps/gastos-ia.html (vibebook_ai_spend).
+  // deco.chat's model spend, for the report rooms' app apps/gastos-ia.html (deco_chat_ai_spend).
   .get("/api/metrics/ai-spend", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") ?? "";
     if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
     return c.json((await svc.aiSpend()) satisfies AiSpend, 200);
   })
-  // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (vibebook_infra).
+  // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (deco_chat_infra).
   .get("/api/metrics/infra", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") ?? "";
     if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
@@ -1311,7 +1311,7 @@ export const uploadsApi = meApi
     if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
     return c.json((await svc.infraMonitor(days.data)) satisfies InfraMonitor, 200);
   })
-  // deco.chat's growth (counts only), for the report rooms' app apps/growth.html (vibebook_growth).
+  // deco.chat's growth (counts only), for the report rooms' app apps/growth.html (deco_chat_growth).
   .get("/api/metrics/growth", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") ?? "";
     if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);

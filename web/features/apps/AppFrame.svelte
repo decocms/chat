@@ -232,7 +232,7 @@
           ? tools
           : (name, args) => callRemote(selected.connection, name, args),
         message: (text) =>
-          tools("vibebook_post", { text, thread: props.thread }),
+          tools("deco_chat_post", { text, thread: props.thread }),
         compose: props.compose
           ? (draft) => {
               if (current()) props.compose?.(draft);

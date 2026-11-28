@@ -3111,6 +3111,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The `SYSTEM` prompt of the Haiku arm says "deco.chat hub", not "vibebook hub". No other word changes.
   - The router bench does not call `SYSTEM` (it runs the rule, Jev and the actions). The "Router bench" workflow ran on main and on the branch. The pull request has both scores.
 - Other options: Keep "vibebook" in the prompt (the name that the product no longer uses).
+
+### 2026-11-28 · rename-wave4-app-tools · Room app tools are deco_chat_*, vibebook_* still runs
+
+- Agent: claude-opus-5-5
+- Context: The owner approved wave 4 part 1. The tools that the browser gives to a room app, an HTML embed and an opened MCP app were `vibebook_*`. Saved room apps (`apps/<name>.html` in the rooms) and embeds in old messages call those names.
+- Decision:
+  - The new prefix is `deco_chat_` (the `DECO_CHAT_` env names, in snake case). `roomTools` lists only `deco_chat_*`.
+  - A call to `vibebook_<x>` runs `deco_chat_<x>` (`roomToolName` in `web/features/apps/tools.ts`). An app that calls the old names keeps working. An app that looks for an old name in the tools list does not find it. I found no such app in the repository.
+  - The admin MCP lists `ui://deco-chat/admin` and `ui://deco-chat/traffic`. `resources/read` also reads the old `ui://vibebook/*` URIs.
+  - Kept: the admin MCP `serverInfo` name, the `clientInfo` that deco.chat sends to MCP servers, and the host name that apps get (`vibebook`). They have one value only, so an alias is not possible, and an app or a server can read them. Also kept: `window.vibebook` in embeds and the `vibebook/compose` and `vibebook/reference` keys.
+  - The CLI, the plugin skills and the hooks do not name these tools, so no CLI or plugin version changes.
+- Other options: The prefix `decochat_`. List both names (an app or a model sees each tool twice).
 - Risk: low
 - Undo: Revert the commit.
 - Status: open

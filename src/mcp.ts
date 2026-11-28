@@ -1,6 +1,6 @@
 import { parseMcpRequest, mcpArguments } from "./mcpRequest";
 // Admin MCP: plain JSON-RPC over POST (same shape as holocard), bearer MCP_AUTH_TOKEN.
-// Each tool points at a ui://vibebook/* MCP-App resource; deco studio renders the
+// Each tool points at a ui://deco-chat/* MCP-App resource (ui://vibebook/* still reads); deco studio renders the
 // single-file bundle (mcp-app/, built into dist-mcp/) in a sandboxed iframe and
 // the app picks its view from the tool name.
 import bundledHtml from "../dist-mcp/index.html";
@@ -11,9 +11,12 @@ const MCP_APP_MIME = "text/html;profile=mcp-app";
 const HTML = bundledHtml;
 
 const RESOURCES = [
-  { uri: "ui://vibebook/admin", name: "Back office", description: "KPIs, atividade por dia, funil, uso da AI, pessoas e salas." },
-  { uri: "ui://vibebook/traffic", name: "Tráfego", description: "Page views com filtro cruzado: páginas, origens, países, navegador, rede." },
+  { uri: "ui://deco-chat/admin", name: "Back office", description: "KPIs, atividade por dia, funil, uso da AI, pessoas e salas." },
+  { uri: "ui://deco-chat/traffic", name: "Tráfego", description: "Page views com filtro cruzado: páginas, origens, países, navegador, rede." },
 ];
+
+/** The old resource URIs (until Nov 2026): a host that kept them from an older tools/list still reads them. */
+const resourceUri = (uri: unknown) => (typeof uri === "string" ? uri.replace(/^ui:\/\/vibebook\//, "ui://deco-chat/") : uri);
 
 const TOOLS = [
   {
@@ -21,7 +24,7 @@ const TOOLS = [
     description:
       "Back office do deco.chat: usuários, salas, mensagens e chamadas @ai no período, atividade por dia, funil (landing → login → sala → convite → @ai), uso da AI por modo, usuários recentes e salas mais ativas.",
     inputSchema: { type: "object", properties: { days: { type: "number", description: "Janela em dias (1-90, padrão 30)" } } },
-    _meta: { ui: { resourceUri: "ui://vibebook/admin" } },
+    _meta: { ui: { resourceUri: "ui://deco-chat/admin" } },
     run: (env: Env, a: Record<string, unknown>) => adminOverview(env, Number(a.days) || undefined),
   },
   {
@@ -35,7 +38,7 @@ const TOOLS = [
         ...Object.fromEntries(DIMENSIONS.map((d) => [d, { type: "string", description: `Filtra por ${d}` }])),
       },
     },
-    _meta: { ui: { resourceUri: "ui://vibebook/traffic" } },
+    _meta: { ui: { resourceUri: "ui://deco-chat/traffic" } },
     run: (env: Env, a: Record<string, unknown>) => {
       const q: Record<string, unknown> = { days: Number(a.days) || undefined };
       for (const d of DIMENSIONS) if (typeof a[d] === "string" && a[d]) q[d] = a[d];
@@ -99,7 +102,7 @@ export async function handleMcp(request: Request, env: Env): Promise<Response> {
         result = { resources: RESOURCES.map((r) => ({ ...r, mimeType: MCP_APP_MIME })) };
         break;
       case "resources/read": {
-        if (!RESOURCES.some((r) => r.uri === p.uri)) throw new Error(`Unknown resource: ${p.uri}`);
+        if (!RESOURCES.some((r) => r.uri === resourceUri(p.uri))) throw new Error(`Unknown resource: ${p.uri}`);
         result = { contents: [{ uri: p.uri, mimeType: MCP_APP_MIME, text: HTML }] };
         break;
       }

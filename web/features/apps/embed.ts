@@ -128,7 +128,7 @@ export function mountChatApp(options: {
       tools: roomTools,
       call: tools,
       message: (text) =>
-        tools("vibebook_post", { text, thread: options.controls.thread }),
+        tools("deco_chat_post", { text, thread: options.controls.thread }),
       ask: options.controls.ask,
       resize: options.controls.resize,
       embed: true,

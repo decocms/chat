@@ -355,7 +355,7 @@ const TOOLS = [
   {
     name: "app_open",
     description:
-      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: vibebook_read {thread?}, vibebook_post {text, thread?}, vibebook_add_task {title, epic_id?}, vibebook_task_status {task_id, status}, vibebook_connections, vibebook_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread an epic id (default main).",
+      "Post a message with a button that opens an app in the doc panel (Abrir <app>): a connection's app (connection_id + tool from connections), or a room app (connection_id \"room\", tool = <name> of the file apps/<name>.html). A room app is just an HTML file you upload with upload_file as apps/<name>.html: opened, it talks MCP Apps over postMessage (ui/initialize, then tools/call) and gets deco.chat's tools as the person looking: deco_chat_read {thread?}, deco_chat_post {text, thread?}, deco_chat_add_task {title, epic_id?}, deco_chat_task_status {task_id, status}, deco_chat_connections, deco_chat_call_connection {connection_id, tool, arguments}; writes ask that person first. text is the message (optional), thread an epic id (default main).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2068,7 +2068,7 @@ async function call(
     case "app_open": {
       const id = await room();
       // A room app: the file apps/<tool>.html (anyone's Claude makes one with upload_file; it uses the room through the
-      // MCP Apps bridge: vibebook_read, vibebook_post, vibebook_add_task, vibebook_task_status, vibebook_call_connection).
+      // MCP Apps bridge: deco_chat_read, deco_chat_post, deco_chat_add_task, deco_chat_task_status, deco_chat_call_connection).
       if (str(a.connection_id) === "room") {
         const tool = str(a.tool)
           .replace(/^apps\//, "")

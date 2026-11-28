@@ -181,7 +181,7 @@ test("external protocol fixture judges only exact known documents and current em
     },
     {
       ...value,
-      state: { html: initial.replace("vibebook_read", "vibebook_post") },
+      state: { html: initial.replace("deco_chat_read", "deco_chat_post") },
     },
   ])
     expect(reviewModelAnswer(bad, base)).toBeNull();
