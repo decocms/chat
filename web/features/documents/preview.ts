@@ -48,7 +48,9 @@ export function documentAppNodes(
 const text = (nodes: readonly RichNode[]): string =>
   nodes
     .map((node) =>
-      node.kind === "text" || node.kind === "mention"
+      node.kind === "text" ||
+      node.kind === "mention" ||
+      node.kind === "agent-mention"
         ? node.text
         : text(node.children),
     )

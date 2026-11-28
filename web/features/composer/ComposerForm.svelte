@@ -10,6 +10,7 @@
   import { roomHasThread } from "../../../shared/call";
   import { COMPOSER_FRAME } from "./shape";
   import { MARK_DONE } from "../../../shared/epicStatus";
+  import { AGENT_HANDLE } from "../../../shared/agentNames";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
   import { onDestroy, onMount, untrack } from "svelte";
@@ -615,6 +616,7 @@
     onkeydown={keydown}
     mention={(handle) =>
       knownMention(handle, room, vb.knownNames) ||
+      AGENT_HANDLE.test(handle.toLowerCase()) ||
       agents.some((agent) => agent.email === room.me && agent.name === handle)}
     links={(text) =>
       roomLinks(text, rooms, room, window.location.href, {

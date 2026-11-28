@@ -4,6 +4,7 @@
   import { HTML_NS } from "./allowlist";
   import Icon from "../../lib/studio/Icon.svelte";
   import { hasMissingFileReference } from "./fileIndex";
+  import { agentMentionLabel } from "./links";
   import AppLinkChip from "./AppLinkChip.svelte";
   import type { Room } from "../../../shared/room";
   let {
@@ -21,7 +22,7 @@
     actions: RichActions;
     /** The open room: a chip for a link to one of its messages or threads needs no request. */
     room?: Room | null;
-    t?: (text: string) => string;
+    t?: (text: string, vars?: Record<string, string | number>) => string;
     taskSlot?: Snippet;
     appSlot?: Snippet<[number]>;
     appKey?(slot: number): string;
@@ -194,6 +195,15 @@
           title={node.who === "ai" ? "@vibe" : node.who}
           class={tone}>{node.text}</span
         >{/if}
+    {:else if node.kind === "agent-mention"}<!-- A person's @claude is their agent: "@claude" to them,
+           "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). -->
+      <span
+        data-rich-agent-mention={node.name}
+        data-agent-owner={node.owner}
+        title={node.text}
+        class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"
+        >{agentMentionLabel(node, t)}</span
+      >
     {:else if node.kind === "link"}
       {#if node.namespace !== HTML_NS}<svelte:element
           this={"a"}

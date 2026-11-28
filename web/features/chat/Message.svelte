@@ -7,7 +7,7 @@
   import RichContent from "../rich-text/RichContent.svelte";
   import { jumboEmojiCount } from "./jumboEmoji";
   import { cn } from "../../lib/studio/utils";
-  import type { RichMode } from "../rich-text/types";
+  import type { RichAuthor, RichMode } from "../rich-text/types";
   import type { Room } from "../../../shared/room";
   import type {
     ChatActions,
@@ -23,6 +23,7 @@
     issueParts,
     messageKind,
     messageAuthor,
+    mentionAuthor,
     messageSnippet,
     newThreadId,
     reminderParts,
@@ -262,15 +263,22 @@
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
   const author = (message: ChatMessage) => messageAuthor(message, vb);
+  // A person's message: their `@claude` is their own agent, a chip that names it as messageAuthor does.
+  const speaker = $derived(mentionAuthor(m, vb));
   const day = (ts: number) =>
     new Date(ts).toDateString() === new Date().toDateString()
       ? vb.hhmm(ts)
       : `${new Date(ts).toLocaleDateString(vb.locale, { day: "numeric", month: "short" })} ${vb.hhmm(ts)}`;
 </script>
 
-{#snippet rich(text: string, mode: RichMode = "markdown")}<RichContent
+{#snippet rich(
+  text: string,
+  mode: RichMode = "markdown",
+  author?: RichAuthor,
+)}<RichContent
     {text}
     {mode}
+    {author}
     {room}
     {actions}
     names={vb.knownNames}
@@ -485,6 +493,7 @@
         {:else if m.text && !echoesCard}{@render rich(
             m.text,
             m.author === "ai" || m.kind === "agent" ? "markdown" : "human",
+            speaker,
           )}{/if}{#if m.edited && !m.deleted && !editing}<span
             data-message-edited
             class="text-xs text-muted-foreground select-none"

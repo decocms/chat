@@ -73,7 +73,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
-import { threadWorkers } from "../chat/model";
+import { roomAgentNames, threadWorkers } from "../chat/model";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
 import { holdForward, takeForward } from "../forward/pending";
@@ -1286,7 +1286,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                       (message) => message.id > (value.countsAt ?? 0),
                     ).length
                   : visible.length,
-                vb: bridge,
+                // Whose agents are which @names: another person's `@reviewer` is a chip of their agent.
+                vb: {
+                  ...bridge,
+                  agentNames: roomAgentNames(roomMessages(value), [
+                    ...(data?.agents ?? []),
+                    ...(data ? callableAgents(data, scope.account) : []),
+                  ]),
+                },
                 actions,
                 onloadolder: () => {
                   if (owned()) viewport.loadOlder();

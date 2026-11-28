@@ -1,5 +1,6 @@
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
+import type { RichAuthor } from "../rich-text/types";
 type Receipt = NonNullable<Room["receipts"]>[number];
 function lastWhere<T>(
   rows: readonly T[],
@@ -445,4 +446,36 @@ export function messageAuthor(
           who: vb.name(message.author),
         })
       : vb.name(message.author);
+}
+
+/** Who wrote a person's message, for the chips of their agents in it (`@claude` is their own claude,
+ *  src/agentNames.ts). Undefined for @vibe's and an agent's messages. */
+export function mentionAuthor(
+  message: Pick<ChatMessage, "author" | "kind">,
+  vb: Pick<ChatBridge, "name" | "agentNames">,
+): RichAuthor | undefined {
+  if (message.author === "ai" || message.kind === "agent") return undefined;
+  return {
+    email: message.author,
+    name: vb.name(message.author),
+    agents: vb.agentNames?.[message.author],
+  };
+}
+
+/** email → the @names of that person's agents that this room knows: the agents in its presence (each with its name
+ *  here), your callable names, and the names that agents signed their messages with (agent_name). */
+export function roomAgentNames(
+  messages: readonly Pick<ChatMessage, "author" | "kind" | "agent_name">[],
+  agents: readonly { email: string; name?: string | null }[] = [],
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const add = (email: string, name: string | null | undefined) => {
+    if (!email || !name) return;
+    const names = (out[email] ??= []);
+    if (!names.includes(name)) names.push(name);
+  };
+  for (const agent of agents) add(agent.email, agent.name);
+  for (const message of messages)
+    if (message.kind === "agent") add(message.author, message.agent_name);
+  return out;
 }

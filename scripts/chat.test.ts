@@ -10,6 +10,8 @@ import {
   messageFooters,
   threadWorkers,
   reminderParts,
+  mentionAuthor,
+  roomAgentNames,
 } from "../web/features/chat/model";
 import { agentMark } from "../web/lib/components/agent";
 const message = (id: number, text = "text", thread = "main"): Message => ({
@@ -470,4 +472,45 @@ test("agent replies in a row are separate groups: each keeps its own seen row, s
     expect(footers.get(id)?.passed.map((p) => p.ack.who)).toEqual(["Codex"]);
   expect(footers.has(4)).toBe(false);
   expect(footers.get(5)?.passed.map((p) => p.ack.who)).toEqual(["Codex"]);
+});
+test("a person's message carries its author and their agents' names, for the chips of @claude", () => {
+  const names = roomAgentNames(
+    [
+      {
+        ...message(1),
+        author: "g@x.com",
+        kind: "agent",
+        agent_name: "claude-3",
+      },
+      {
+        ...message(2),
+        author: "g@x.com",
+        kind: "agent",
+        agent_name: "claude-3",
+      },
+      { ...message(3), author: "v@x.com", kind: null, agent_name: "nope" },
+    ],
+    [
+      { email: "g@x.com", name: "reviewer" },
+      { email: "v@x.com", name: null },
+      { email: "v@x.com", name: "codex" },
+    ],
+  );
+  expect(names).toEqual({
+    "g@x.com": ["reviewer", "claude-3"],
+    "v@x.com": ["codex"],
+  });
+  const vb = {
+    name: (email: string) => email.split("@")[0]!,
+    agentNames: names,
+  };
+  expect(mentionAuthor({ author: "g@x.com", kind: null }, vb)).toEqual({
+    email: "g@x.com",
+    name: "g",
+    agents: ["reviewer", "claude-3"],
+  });
+  expect(
+    mentionAuthor({ author: "g@x.com", kind: "agent" }, vb),
+  ).toBeUndefined();
+  expect(mentionAuthor({ author: "ai", kind: null }, vb)).toBeUndefined();
 });
