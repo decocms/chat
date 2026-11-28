@@ -96,7 +96,7 @@ export async function growthReport(env: Env, now = Date.now()) {
 const GROWTH_EVENTS = ["pageview", "login", "signup", "book_created", "agent_connected", "invite_sent", "message"] as const;
 
 /**
- * The growth app's numbers (apps/growth.html, vibebook_growth): per São Paulo day for 2 × window days, the window's
+ * The growth app's numbers (apps/growth.html, deco_chat_growth): per São Paulo day for 2 × window days, the window's
  * funnel, totals, retention and sources. Counts only: no e-mail leaves this function. Test people are left out.
  */
 export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now()): Promise<GrowthMetrics> {

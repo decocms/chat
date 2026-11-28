@@ -133,7 +133,7 @@ test("actual room-tool post reattests after asynchronous consent even before pag
     metric: async () => ({}),
     t: (text) => text,
   });
-  const pending = tools("vibebook_post", {
+  const pending = tools("deco_chat_post", {
     text: "Confirmed draft",
     thread: "main",
   });

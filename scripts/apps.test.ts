@@ -19,7 +19,11 @@ import {
   APP_REFERENCE,
 } from "../web/features/apps/model";
 import { decodeAppEnvelope } from "../web/features/apps/transport";
-import { createRoomAppTools, toolOutput } from "../web/features/apps/tools";
+import {
+  createRoomAppTools,
+  roomTools,
+  toolOutput,
+} from "../web/features/apps/tools";
 import { deferred, manualClock, settle } from "./home-fixtures";
 const connection: Connection = {
   id: "abcdef123456",
@@ -364,7 +368,7 @@ test("room/embed tools preserve explicit cross-connection consent even for read-
   });
   expect(
     (
-      await tools("vibebook_call_connection", {
+      await tools("deco_chat_call_connection", {
         connection_id: connection.id,
         tool: "read",
       })
@@ -373,7 +377,7 @@ test("room/embed tools preserve explicit cross-connection consent even for read-
   expect(asks).toBe(1);
   expect(calls).toBe(0);
   authorized = false;
-  expect((await tools("vibebook_read", {})).isError).toBe(true);
+  expect((await tools("deco_chat_read", {})).isError).toBe(true);
 });
 test("consent disposal/scope replacement cannot send a queued room mutation or claim success before correlated ACK", async () => {
   const answer = deferred<boolean>(),
@@ -394,7 +398,7 @@ test("consent disposal/scope replacement cannot send a queued room mutation or c
     call: async () => toolOutput(""),
     metric: async () => ({}),
   });
-  const pending = tools("vibebook_post", { text: "hello", thread: "main" });
+  const pending = tools("deco_chat_post", { text: "hello", thread: "main" });
   current = false;
   answer.resolve(true);
   expect((await pending).isError).toBe(true);
@@ -418,14 +422,41 @@ test("a successful command ACK with no canonical task change is reported unconfi
     metric: async () => ({}),
   });
   expect(
-    (await tools("vibebook_add_task", { title: "New task", epic_id: "epic" }))
+    (await tools("deco_chat_add_task", { title: "New task", epic_id: "epic" }))
       .isError,
   ).toBe(true);
   expect(
-    (await tools("vibebook_task_status", { task_id: "task", status: "done" }))
+    (await tools("deco_chat_task_status", { task_id: "task", status: "done" }))
       .isError,
   ).toBe(true);
   expect(writes).toBe(2);
+});
+test("room tools list only the deco_chat_ names and still run the old vibebook_ names", async () => {
+  expect(roomTools.every((tool) => tool.name.startsWith("deco_chat_"))).toBe(
+    true,
+  );
+  const r = room();
+  const metrics: string[] = [];
+  const tools = createRoomAppTools({
+    room: () => r,
+    current: () => true,
+    name: (email) => email,
+    t: (text) => text,
+    ask: async () => true,
+    request: async () => ({ ok: true }),
+    connections: async () => [],
+    call: async () => toolOutput(""),
+    metric: async (kind) => {
+      metrics.push(kind);
+      return {};
+    },
+  });
+  const read = await tools("vibebook_read", {});
+  expect(read.isError).toBeFalsy();
+  expect(read).toEqual(await tools("deco_chat_read", {}));
+  expect((await tools("vibebook_growth", {})).isError).toBeFalsy();
+  expect(metrics).toEqual(["growth"]);
+  expect((await tools("vibebook_unknown", {})).isError).toBe(true);
 });
 test("opaque iframe policy requires exact live source, null origin and unchanged owner together", async () => {
   const { acceptsAppSource } = await import("../web/features/apps/transport");

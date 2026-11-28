@@ -112,7 +112,7 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
 }
 export type AppsApi = ReturnType<typeof createAppsApi>;
 
-/** The report numbers a room app can read (vibebook_ai_spend, vibebook_router_stats, vibebook_infra, vibebook_growth). */
+/** The report numbers a room app can read (deco_chat_ai_spend, deco_chat_router_stats, deco_chat_infra, deco_chat_growth). */
 export type AppMetric = "spend" | "router" | "infra" | "growth";
 export function createAppMetrics(fetcher?: FetchLike) {
   const api = client("/", fetcher).api;

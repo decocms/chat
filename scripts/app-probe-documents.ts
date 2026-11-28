@@ -12,7 +12,7 @@ ${destination ? '<button id="navigate">Navigate same frame</button>' : ""}
 const output = document.getElementById('result'), readId = ${stage === "initial" ? 101 : 201};
 let sent = false;
 function send(method, params, id) { parent.postMessage({jsonrpc:'2.0',method,params,...(id === undefined ? {} : {id})}, '*'); }
-function read() { if(sent) return; sent=true; send('tools/call',{name:'vibebook_read',arguments:{limit:1}},readId); }
+function read() { if(sent) return; sent=true; send('tools/call',{name:'deco_chat_read',arguments:{limit:1}},readId); }
 addEventListener('message',event=>{
   if(event.source!==parent || event.origin!==${JSON.stringify(hostOrigin)} || !event.data || event.data.jsonrpc!=='2.0') return;
   const value=event.data;
