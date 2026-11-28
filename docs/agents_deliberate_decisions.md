@@ -3153,5 +3153,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The bench passes `to_own_agent` to `rule()`, as `gate()` does. A repository case can list the author's agent @names in `agents`. A D1 case has no names, so its result does not change.
 - Other options: Remove the "another person's agent" clause. Keep a "cc" as an @mention and change only the question. Make a fixed rule for "você" instead of a veto question.
 - Risk: medium
+
+### 2026-11-28 · rename-wave5-aliases · New names with the old ones as aliases
+
+- Agent: claude-opus-5-5
+- Context: The owner asked to continue the rename and to break no old client. Wave 4 kept `window.vibebook` in embeds, the `vibebook/compose` and `vibebook/reference` keys, and the back office text.
+- Decision:
+  - Embeds get `window.decoChat` (camel case, as a JavaScript name). `window.vibebook` is the same object, so embeds in old messages keep working.
+  - The app keys are `deco-chat/compose` and `deco-chat/reference` (the `ui://deco-chat/*` form). The host reads the old and the new keys. The host context has both compose keys, because the host cannot know which key an app looks for.
+  - The back office (`mcp-app/`) says deco.chat, and "Salas" for rooms, as the app does.
+  - A freestyle.sh sandbox gets the metadata `deco_chat_room` and `deco_chat_agent` beside the old keys. Nothing reads them.
+  - The default tag of a push notification is `deco-chat`. A notification with the old tag stays until the person closes it.
+  - Kept: the Studio sandbox installs `vibebook.dev` (a sandbox that has it already would get a bin conflict from `@decocms/chat`), the `vibebook:` lines of `notify_url`, the app host name and `clientInfo` (one value only), the app document channel and the browser header `x-vibebook-identity` (CORS of old servers).
+- Other options: `window.deco_chat` or `window.deco` (`deco` is too general). Send only the new compose key (an old app would stop making drafts).
+- Risk: low
 - Undo: Revert the commit.
 - Status: open

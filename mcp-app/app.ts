@@ -1,4 +1,4 @@
-// vibebook back office: an MCP App rendered by deco studio in a sandboxed iframe.
+// deco.chat back office: an MCP App rendered by deco studio in a sandboxed iframe.
 // The host proxies every tool call, so this page never holds the worker URL or token.
 // View = the tool that opened it (admin_overview | traffic_overview); tabs switch by calling the other tool.
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
@@ -50,7 +50,7 @@ const dayLabel = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 let view: "admin" | "traffic" = "admin";
 let days = 30;
 let filters: Record<string, string> = {};
-const app = new App({ name: "vibebook back office", version: "0.1.0" }, {});
+const app = new App({ name: "deco.chat back office", version: "0.1.0" }, {});
 
 async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
   const r = await app.callServerTool({ name, arguments: args });
@@ -71,7 +71,7 @@ async function load() {
 
 function header() {
   return `<header>
-    <span class="brand">vibebook</span>
+    <span class="brand">deco.chat</span>
     <div class="tabs" role="tablist">
       <button data-view="admin" class="${view === "admin" ? "on" : ""}">Visão geral</button>
       <button data-view="traffic" class="${view === "traffic" ? "on" : ""}">Tráfego</button>
@@ -144,7 +144,7 @@ const ACT_LABEL: Record<string, string> = {
   ai_run: "Chamadas @vibe",
   agent_call: "Chamadas de agents",
   home_route: "Pedidos na home",
-  book_created: "Vibebooks criados",
+  book_created: "Salas criadas",
   signup: "Cadastros",
   invite_sent: "Convites",
 };
@@ -168,7 +168,7 @@ function renderAdmin(d: Admin) {
   root.innerHTML = `${header()}
   <div class="kpis">
     ${kpi("Pessoas", k.users, `+${fmt(k.newUsers)} em ${d.days}d · ${fmt(k.activeUsers)} ativas`)}
-    ${kpi("Vibebooks", k.books, `+${fmt(k.newBooks)} novos · ${fmt(k.activeBooks)} com movimento`)}
+    ${kpi("Salas", k.books, `+${fmt(k.newBooks)} novas · ${fmt(k.activeBooks)} com movimento`)}
     ${kpi("Mensagens", k.messages, `${k.activeUsers ? (k.messages / k.activeUsers).toFixed(1) : "—"} por pessoa ativa`)}
     ${kpi("Chamadas @vibe", k.aiRuns, k.aiFailures ? `<span class="bad">${fmt(k.aiFailures)} falharam</span>` : "nenhuma falha")}
     <div class="kpi"><div class="l">Custo de AI</div><div class="v num">${usd(k.aiCost)}</div><div class="d">${k.aiCostPerRun ? `${usd(k.aiCostPerRun)} por @vibe` : "desde o rastreio de custo"}</div></div>
@@ -212,7 +212,7 @@ function renderAdmin(d: Admin) {
   </div>
   <div class="grid2">
     <div class="card"><h3>Agents <small>${fmt(k.agentPeople)} pessoas · ${fmt(k.agentCalls)} chamadas${d.agents.failures ? ` · <span class="bad">${fmt(d.agents.failures)} falharam</span>` : ""}</small></h3>
-      ${d.agents.tools.length ? `<div class="rank">${d.agents.tools.map((r) => `<div class="row"><span>${esc(r.key)}</span><span class="c num">${fmt(r.events)} · ${fmt(r.visitors)} pessoas</span></div>`).join("")}</div>` : `<div class="muted">Nenhum agent chamou o vibebook no período.</div>`}
+      ${d.agents.tools.length ? `<div class="rank">${d.agents.tools.map((r) => `<div class="row"><span>${esc(r.key)}</span><span class="c num">${fmt(r.events)} · ${fmt(r.visitors)} pessoas</span></div>`).join("")}</div>` : `<div class="muted">Nenhum agent chamou o deco.chat no período.</div>`}
       <h3 style="margin-top:18px">Clientes</h3>
       ${d.agents.clients.length ? `<div class="rank">${d.agents.clients.map((r) => `<div class="row"><span>${esc(r.key)}</span><span class="c num">${fmt(r.visitors)} pessoas</span></div>`).join("")}</div>` : `<div class="muted">—</div>`}
       <h3 style="margin-top:18px">Falhas que os Claudes reportaram <small>report_issue</small></h3>
@@ -225,10 +225,10 @@ function renderAdmin(d: Admin) {
       .join("")}</tbody></table></div></div>
   </div>
   <div class="grid2">
-    <div class="card"><h3>Pessoas <small>cadastros mais recentes</small></h3><div class="tablewrap"><table><thead><tr><th>Quem</th><th class="r">Vibebooks</th><th class="r">Entrou</th><th class="r">Visto</th></tr></thead><tbody>${d.users
+    <div class="card"><h3>Pessoas <small>cadastros mais recentes</small></h3><div class="tablewrap"><table><thead><tr><th>Quem</th><th class="r">Salas</th><th class="r">Entrou</th><th class="r">Visto</th></tr></thead><tbody>${d.users
       .map((u) => `<tr><td>${esc(u.name || u.email.split("@")[0])}${u.agent_at ? ` <span class="sub" title="conectou agent">✦ agent</span>` : ""}<div class="sub">${esc(u.email)}</div></td><td class="r num">${u.books}</td><td class="r">${ago(u.created_at)}</td><td class="r">${ago(u.last_seen)}</td></tr>`)
       .join("")}</tbody></table></div></div>
-    <div class="card"><h3>Vibebooks <small>por última atividade</small></h3><div class="tablewrap"><table><thead><tr><th>Vibebook</th><th class="r">Pessoas</th><th class="r">Msgs ${d.days}d</th><th class="r">Atualizado</th></tr></thead><tbody>${d.books
+    <div class="card"><h3>Salas <small>por última atividade</small></h3><div class="tablewrap"><table><thead><tr><th>Sala</th><th class="r">Pessoas</th><th class="r">Msgs ${d.days}d</th><th class="r">Atualizado</th></tr></thead><tbody>${d.books
       .map((b) => `<tr><td>${esc(b.title)}<div class="sub">${esc(b.folder || "sem pasta")} · ${esc(b.owner)}</div></td><td class="r num">${b.members}</td><td class="r num">${fmt(b.messages)}</td><td class="r">${ago(b.updated_at)}</td></tr>`)
       .join("")}</tbody></table></div></div>
   </div>`;

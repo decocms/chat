@@ -17,6 +17,8 @@ import {
   appDraft,
   APP_COMPOSE,
   APP_REFERENCE,
+  OLD_APP_COMPOSE,
+  OLD_APP_REFERENCE,
 } from "../web/features/apps/model";
 import { decodeAppEnvelope } from "../web/features/apps/transport";
 import {
@@ -159,6 +161,23 @@ test("a draft block with a reference label is a quote chip, not text for the fie
   });
   // An empty quote is dropped.
   expect(appDraft([quote("vazio", "  ")])).toEqual({ text: "", quotes: [] });
+});
+test("an app that sends the old vibebook/* keys still makes a draft and a quote", () => {
+  expect(APP_COMPOSE).toBe("deco-chat/compose");
+  expect(APP_REFERENCE).toBe("deco-chat/reference");
+  expect(
+    appDraft([
+      {
+        type: "text",
+        text: "> «old»",
+        _meta: {
+          [OLD_APP_COMPOSE]: true,
+          [OLD_APP_REFERENCE]: { label: "old" },
+        },
+      },
+      { type: "text", text: "new", _meta: { [APP_COMPOSE]: true } },
+    ]),
+  ).toEqual({ text: "new", quotes: [{ label: "old", text: "> «old»" }] });
 });
 test("existing inferred HTTP routes preserve raw argument objects and validate returned runtime envelopes", async () => {
   const seen: { url: string; method: string; body: unknown }[] = [];

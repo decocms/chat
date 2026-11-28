@@ -228,7 +228,7 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
   const md = await agentFile(env, bookId, email, name, title, origin);
   const vm = await fs(k, "POST", "/v5/vms", {
     displayName: `deco.chat · ${title}`.slice(0, 60),
-    metadata: { vibebook_room: bookId, vibebook_agent: name },
+    metadata: { deco_chat_room: bookId, deco_chat_agent: name, vibebook_room: bookId, vibebook_agent: name }, // the old keys too: nothing here reads them, a person can filter by them in freestyle.sh
     firewall: { rules: [{ action: "allow", source: {}, destination: { public: true } }] },
     idleTimeoutSeconds: -1,
   }, FsCreated);

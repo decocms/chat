@@ -10,7 +10,13 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { OpaqueAppTransport } from "./transport";
-import { APP_COMPOSE, appDraft, safeOpenLink, type AppDraft } from "./model";
+import {
+  APP_COMPOSE,
+  appDraft,
+  OLD_APP_COMPOSE,
+  safeOpenLink,
+  type AppDraft,
+} from "./model";
 import { toolError, type AppAsk } from "./tools";
 export type RoomAppBridgeOptions = {
   frame: HTMLIFrameElement;
@@ -64,7 +70,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
   };
   const context = (): McpUiHostContext =>
     options.compose
-      ? { ...options.context(), [APP_COMPOSE]: true }
+      ? { ...options.context(), [APP_COMPOSE]: true, [OLD_APP_COMPOSE]: true }
       : options.context();
   const bridge = new AppBridge(
     null,
