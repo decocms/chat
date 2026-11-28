@@ -73,14 +73,14 @@ export const roomTools: Tool[] = [
   {
     name: "vibebook_ai_spend",
     description:
-      "vibebook's model spend: Jev and the LLMs by event and model, the hub router, the last 30 days and OpenRouter's total for the key. Only in vibebook's report rooms.",
+      "deco.chat's model spend: Jev and the LLMs by event and model, the hub router, the last 30 days and OpenRouter's total for the key. Only in deco.chat's report rooms.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
   },
   {
     name: "vibebook_infra",
     description:
-      "vibebook's Worker and site per UTC day (requests, errors, response bytes, CPU and wall time p50, visitors) for the last `days` days and the `days` before them, oldest first. days: 7, 14 or 30. Only in vibebook's report rooms.",
+      "deco.chat's Worker and site per UTC day (requests, errors, response bytes, CPU and wall time p50, visitors) for the last `days` days and the `days` before them, oldest first. days: 7, 14 or 30. Only in deco.chat's report rooms.",
     inputSchema: {
       type: "object",
       properties: { days: { type: "number", enum: [7, 14, 30] } },

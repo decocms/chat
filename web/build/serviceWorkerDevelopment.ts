@@ -5,7 +5,7 @@ import { clientBoundary } from "./clientBoundary.ts";
 export function serviceWorkerDevelopment(root: string): Plugin {
   let compiled: Promise<string> | null = null;
   return {
-    name: "vibebook-push-worker-source",
+    name: "deco-chat-push-worker-source",
     apply: "serve",
     configureServer(server) {
       const directory = join(root, "web", "service-worker");
@@ -37,7 +37,7 @@ export function serviceWorkerDevelopment(root: string): Plugin {
                 minify: true,
                 lib: {
                   entry: join(directory, "notifications.ts"),
-                  name: "VibebookPush",
+                  name: "DecoChatPush",
                   formats: ["iife"],
                 },
               },
