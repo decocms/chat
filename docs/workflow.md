@@ -120,8 +120,8 @@ Each change to the call (`web/features/call/`, `src/calls.ts`, `recorder/`) gets
 
 1. In `.dev.vars`, set `REALTIME_SFU_APP_ID` and `REALTIME_SFU_APP_SECRET` (the SFU app; the media goes through it) and `DEV_EMAIL`.
 2. Run `bun run build:ui`, then `bun run dev`.
-3. Run `bun scripts/call-browser.ts`. Two people (fake microphone, camera and screen) join a call, share a screen and leave. The screenshots go to `/tmp/vibebook-call-browser` (`TEST_OUTPUT_DIR`).
-4. Run `bun scripts/call-answer-browser.ts`. A DM's call is answered from another room, the call follows the person to another room and Home, and the stage's tiles are 16:9 with 2 and 4 people. The screenshots go to `/tmp/vibebook-call-answer`.
+3. Run `bun scripts/call-browser.ts`. Two people (fake microphone, camera and screen) join a call, share a screen and leave. The screenshots go to `/tmp/deco-chat-call-browser` (`TEST_OUTPUT_DIR`).
+4. Run `bun scripts/call-answer-browser.ts`. A DM's call is answered from another room, the call follows the person to another room and Home, and the stage's tiles are 16:9 with 2 and 4 people. The screenshots go to `/tmp/deco-chat-call-answer`.
 
 To test the recorder too:
 
@@ -140,7 +140,7 @@ To test the recorder too:
    ```
 
 4. Run `RECORDER_SECRET=<same> CF_TOKEN=<token that can run Workers AI> bun scripts/call-recorder-local.ts`. It stands in for the recorder Worker.
-5. Run `TEST_RECORDER=1 bun scripts/call-browser.ts`. For a DM, run `bun scripts/call-dm-consent-browser.ts`: the two people answer the recording question, and the screens go to `/tmp/vibebook-call-dm-consent`. Read the container's log with `docker logs rec`: it shows who it saw, the transcript lines and each step. With a fake Grain token, the last step fails at the upload, as expected.
+5. Run `TEST_RECORDER=1 bun scripts/call-browser.ts`. For a DM, run `bun scripts/call-dm-consent-browser.ts`: the two people answer the recording question, and the screens go to `/tmp/deco-chat-call-dm-consent`. Read the container's log with `docker logs rec`: it shows who it saw, the transcript lines and each step. With a fake Grain token, the last step fails at the upload, as expected.
 6. Remove the container: `docker rm -f rec`.
 
 ## Test the camera's blur
@@ -154,7 +154,7 @@ Each change to the blur (`web/features/call/blur.ts`) gets this test. Put the sc
    ffmpeg -loop 1 -i person.jpg -vf "scale=-2:720,pad=1280:720:(ow-iw)/2:0,format=yuv420p" -t 3 -r 24 /tmp/person.y4m
    ```
 
-3. Run `TEST_GPU=1 TEST_CAMERA=/tmp/person.y4m bun scripts/call-blur-test.ts`. It opens "Câmera e desfoque" in a call and saves the preview at each level in `/tmp/vibebook-call-blur` (`TEST_LABEL` names the files). It prints the frames a second with the strong blur (`strong_fps`). Without `TEST_GPU=1`, Chrome draws on the CPU and the number is much lower than a person sees.
+3. Run `TEST_GPU=1 TEST_CAMERA=/tmp/person.y4m bun scripts/call-blur-test.ts`. It opens "Câmera e desfoque" in a call and saves the preview at each level in `/tmp/deco-chat-call-blur` (`TEST_LABEL` names the files). It prints the frames a second with the strong blur (`strong_fps`). Without `TEST_GPU=1`, Chrome draws on the CPU and the number is much lower than a person sees.
 
 ## Test the call's audio
 
@@ -163,13 +163,13 @@ Each change to the microphone path of the call (`web/features/call/session.ts`, 
 1. Do steps 1 and 2 of "Test the call locally".
 2. Run `TEST_DENOISE=0 TEST_LABEL=off bun scripts/call-audio-test.ts`, then `TEST_DENOISE=1 TEST_LABEL=on bun scripts/call-audio-test.ts`.
    - Ana speaks `scripts/fixtures/call-noise.wav` through a fake microphone: Portuguese speech with pauses (macOS `say`, voice Luciana), mixed with brown noise, a hammer, keys and a voice in the back. Bia records what arrives.
-   - The audios, and a screen of Ana's "Mais opções" menu, go to `/tmp/vibebook-call-audio` (`TEST_OUTPUT_DIR`).
+   - The audios, and a screen of Ana's "Mais opções" menu, go to `/tmp/deco-chat-call-audio` (`TEST_OUTPUT_DIR`).
    - The script prints the noise floor (the quietest 10% of 100 ms windows), the speech level (the loudest 10%) and the gap, in dB. A better noise suppression gives a lower noise floor and a bigger gap. Listen to the audios too: the numbers do not show a voice that is cut.
 3. To test with real noise, run `TEST_LIVE=1 TEST_SECONDS=30 bun scripts/call-audio-test.ts`. Open the two links that it prints in your browser, start the call and speak. The script records what Bia hears.
 
 ## Test the call with many people
 
-`bun scripts/call-load-test.ts` puts `TEST_PEOPLE` people (default 30) in one call, in one Chromium, against the local Worker with the real SFU. Everyone is muted except `TEST_SPEAKERS` (default 3), who speak `call-noise.wav`. The last person records what they hear: first one speaker, then the speakers together. Then the first person shares the screen. It prints the levels heard (as the audio test), each person's kbps in and out, lost packets, jitter, concealed audio and the CPU. Files go to `/tmp/vibebook-call-load`.
+`bun scripts/call-load-test.ts` puts `TEST_PEOPLE` people (default 30) in one call, in one Chromium, against the local Worker with the real SFU. Everyone is muted except `TEST_SPEAKERS` (default 3), who speak `call-noise.wav`. The last person records what they hear: first one speaker, then the speakers together. Then the first person shares the screen. It prints the levels heard (as the audio test), each person's kbps in and out, lost packets, jitter, concealed audio and the CPU. Files go to `/tmp/deco-chat-call-load`.
 
 - Each page decodes every other voice, so the load grows with the square of the people. On a 16 GB Mac, 10 people use about half the memory; 20 and 30 crashed the pages and the system killed processes. The test stops when less than `TEST_MIN_FREE` percent of memory (default 20) is free. For more people, use more machines.
 - `TEST_ALL_MUTED=1` mutes the first person too, and `TEST_PROBE=1` prints the level of each voice at the listener. With everyone muted, each voice must be about -110 dB (silence).

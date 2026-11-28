@@ -18,7 +18,7 @@ assert(
 const people = Number(process.env.TEST_PEOPLE ?? 30);
 const speakers = Math.min(people - 1, Number(process.env.TEST_SPEAKERS ?? 3));
 const seconds = Number(process.env.TEST_SECONDS ?? 15);
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-load";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-load";
 const input = resolve(
   process.env.TEST_AUDIO ?? "scripts/fixtures/call-noise.wav",
 );

@@ -57,7 +57,7 @@ test("disposed generation never starts queued or subsequent builds", async () =>
 });
 
 test("source directory watcher follows repeated atomic replacements and excludes generated output", async () => {
-  const root = await mkdtemp(join(tmpdir(), "vibebook-app-document-watch-"));
+  const root = await mkdtemp(join(tmpdir(), "deco-chat-app-document-watch-"));
   let notify: (() => void) | undefined;
   const watchers: ReturnType<typeof watchAppDocumentSources> = [];
   try {

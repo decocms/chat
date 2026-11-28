@@ -14,7 +14,7 @@ assert(
   "Use a loopback test Worker",
 );
 const output =
-  process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-navigation-browser";
+  process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-navigation-browser";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,

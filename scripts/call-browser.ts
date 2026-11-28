@@ -8,7 +8,7 @@ import { chromium, type Page } from "playwright";
 
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
 assert(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base), "Use a loopback test Worker with DEV_EMAIL enabled");
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-browser";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-browser";
 const withRecorder = process.env.TEST_RECORDER === "1";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({

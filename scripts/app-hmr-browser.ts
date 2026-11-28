@@ -32,7 +32,7 @@ import { isRoomEvent, record } from "../shared/validation";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const base = "http://127.0.0.1:5173";
 const worker = "http://127.0.0.1:8787";
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-app-hmr-runtime";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-app-hmr-runtime";
 const expect = baseExpect.configure({ timeout: 60_000 });
 const token = randomBytes(6).toString("hex");
 const coldStartMs = startupTimeout(process.env.DEV_APP_STARTUP_TIMEOUT_MS);

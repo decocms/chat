@@ -11,7 +11,7 @@ assert(
   /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
   "Use a loopback test Worker with DEV_EMAIL enabled",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-dm-consent";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-dm-consent";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   args: [

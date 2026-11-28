@@ -100,7 +100,7 @@ check(tools.result?.tools?.map((t: { name: string }) => t.name).join() === "inbo
 const created = await g.tool("create_room", { title: `Site novo da Giro ${stamp}`, invite: [marina] });
 const room = created.out?.room_id;
 check(room && created.out.invited?.[0] === marina, "create_room creates the room and invites Marina");
-// "Meu Claude" toggle: the app switches it, claude_rooms (read by vibebook herdr) reports it.
+// "Meu Claude" toggle: the app switches it, claude_rooms (read by deco-chat herdr) reports it.
 const toggle = (on: boolean) => fetch(`${BASE}/api/books/${room}/claude`, { method: "POST", headers: { cookie: `dev_as=${encodeURIComponent(gui)}`, "content-type": "application/json" }, body: JSON.stringify({ on }) });
 check(!(await g.tool("claude_rooms")).out?.rooms?.some((r: { room_id: string }) => r.room_id === room), "claude_rooms: a room never switched on isn't listed");
 await toggle(true);

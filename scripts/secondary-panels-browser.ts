@@ -28,7 +28,7 @@ assert(
   /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
   "Use a loopback test Worker",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-secondary-panels";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-secondary-panels";
 const expect = baseExpect.configure({ timeout: 60_000 });
 const token = randomBytes(5).toString("hex");
 const ownerEmail = `secondary-owner-${token}@example.test`;

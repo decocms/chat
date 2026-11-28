@@ -1,5 +1,5 @@
 // Puts the two programs that the menu bar app (tray/) ships into tray/binaries/, with the target triple in the name
-// that Tauri's bundle.externalBin needs: the vibebook CLI, compiled with Bun for the target, and herdr-core (`hc`) from
+// that Tauri's bundle.externalBin needs: the deco-chat CLI, compiled with Bun for the target, and herdr-core (`hc`) from
 // its release, checked against the SHA-256 below. The release workflow (.github/workflows/release-tray.yml) and a
 // local build both run it: bun scripts/tray-bins.ts [<target triple>] (default: this computer's).
 import {

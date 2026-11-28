@@ -27,7 +27,7 @@ test("classic bootstrap rejects missing/duplicate nonces and HTML script termina
 });
 
 test("build emits the classic bootstrap string and leaves an unchanged module alone", async () => {
-  const root = await mkdtemp(join(tmpdir(), "vibebook-app-document-build-"));
+  const root = await mkdtemp(join(tmpdir(), "deco-chat-app-document-build-"));
   try {
     await mkdir(join(root, "web/app-document"), { recursive: true });
     await mkdir(join(root, "shared/generated"), { recursive: true });

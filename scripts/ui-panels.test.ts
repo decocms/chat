@@ -1747,7 +1747,7 @@ describe("chat", () => {
     ).not.toContain("correções em andamento");
   });
   test("older bare file chips request one canonical index and replace localized fallback with the exact escaped filename", async () => {
-    const url = "https://vibebook.test/api/books/abc123/files/aa11";
+    const url = "https://deco-chat.test/api/books/abc123/files/aa11";
     const room: Room = {
       ...fixture(),
       id: "abc123",
@@ -1779,7 +1779,7 @@ describe("chat", () => {
     };
     const { target, update } = renderChat(room, {
       vb: bridge({
-        pageUrl: "https://vibebook.test/b/abc123",
+        pageUrl: "https://deco-chat.test/b/abc123",
         t: (text) => (text === "arquivo" ? "file" : text),
       }),
       actions,

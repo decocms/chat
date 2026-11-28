@@ -21,7 +21,7 @@ assert(
   /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
   "Use a local test Worker",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-tasks-browser";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-tasks-browser";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,

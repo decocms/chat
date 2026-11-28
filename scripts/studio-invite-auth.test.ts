@@ -53,14 +53,14 @@ function fixture() {
       known = value;
     },
     client(id: string) {
-      kv.set("studio-client:https://vibebook.test", id);
+      kv.set("studio-client:https://deco-chat.test", id);
     },
     async settled() {
       await Promise.all(pending);
     },
     request(path: string, cookie = "") {
       return auth.request(
-        `https://vibebook.test${path}`,
+        `https://deco-chat.test${path}`,
         { headers: { cookie } },
         env,
         {
@@ -110,7 +110,7 @@ test("Studio start registers this origin once, then binds state and a PKCE verif
       );
       expect(location.searchParams.get("client_id")).toBe("fixture-client");
       expect(location.searchParams.get("redirect_uri")).toBe(
-        "https://vibebook.test/auth/studio/callback",
+        "https://deco-chat.test/auth/studio/callback",
       );
       expect(location.searchParams.get("code_challenge_method")).toBe("S256");
       expect(location.searchParams.get("code_challenge")).toMatch(
@@ -126,7 +126,7 @@ test("Studio start registers this origin once, then binds state and a PKCE verif
     expect(registrations).toEqual([
       {
         client_name: "deco chat",
-        redirect_uris: ["https://vibebook.test/auth/studio/callback"],
+        redirect_uris: ["https://deco-chat.test/auth/studio/callback"],
         token_endpoint_auth_method: "none",
         grant_types: ["authorization_code"],
         response_types: ["code"],
@@ -227,7 +227,7 @@ test("Studio token and id_token boundaries reject malformed, foreign or unverifi
         expect(body.get("code_verifier")).toBe("fixture-verifier");
         expect(body.get("client_id")).toBe("fixture-client");
         expect(body.get("redirect_uri")).toBe(
-          "https://vibebook.test/auth/studio/callback",
+          "https://deco-chat.test/auth/studio/callback",
         );
         return invalidJSON
           ? new Response("not JSON")

@@ -10,8 +10,8 @@ Status: proposal. It is not built yet. Discuss it in the epic in the project roo
 
 ## Model
 
-1. **A machine is a hub.** A machine is one `vibebook hub` process: a laptop, a computer in a cluster or a cloud sandbox. Each machine has one ID (`~/.vibebook/machine.json`, or `sb_<id>` for a sandbox).
-2. **Each agent belongs to a machine.** Each `vibebook listen` goes through the hub of its machine. The pane groups agents by machine. There is no "Other agents" group.
+1. **A machine is a hub.** A machine is one `deco-chat hub` process: a laptop, a computer in a cluster or a cloud sandbox. Each machine has one ID (`~/.deco-chat/machine.json`, or `sb_<id>` for a sandbox).
+2. **Each agent belongs to a machine.** Each `deco-chat listen` goes through the hub of its machine. The pane groups agents by machine. There is no "Other agents" group.
 3. **The hub knows which agents are alive.** It only observes. It does not start or stop Claudes. The herdr runner continues to start and stop Claudes.
 4. **The hub delivers.** A room event goes to each agent of the machine that listens to that room, if the machine is on in that room.
 5. **The hub reports changes immediately.** When an agent starts, dies or disconnects, the hub tells the server.
@@ -25,11 +25,11 @@ Status: proposal. It is not built yet. Discuss it in the epic in the project roo
 
 ## Not supported
 
-- The long-poll fallback of the CLI (Node < 22, `VIBEBOOK_NO_HUB`).
+- The long-poll fallback of the CLI (Node < 22, `DECO_CHAT_NO_HUB`).
 
 ## Changes (first estimate)
 
-- **Done (CLI 1.7.3):** each CLI call sends the machine ID and the computer name (`x-vibebook-machine`, `x-vibebook-machine-name`). The server registers the machine for the person, keeps it online while its agents call, and relates each agent to it. The pane shows agents only under their machine. There is no "Other agents" group.
+- **Done (CLI 1.7.3):** each CLI call sends the machine ID and the computer name (`x-deco-chat-machine`, `x-deco-chat-machine-name`; before CLI 1.8.1 `x-vibebook-*`). The server registers the machine for the person, keeps it online while its agents call, and relates each agent to it. The pane shows agents only under their machine. There is no "Other agents" group.
 
 - **Done (agents as people, step 1, Gimenes #6327):** the runner's check-in (`claude_rooms`) sends `machine.kinds`: the agent CLIs that it finds on the computer (`claude`, `codex`, `agy`, `opencode`) and their versions, never a path. The server keeps them in `machines.kinds` (`shared/agentKinds.ts`).
 
@@ -40,13 +40,13 @@ Status: proposal. It is not built yet. Discuss it in the epic in the project roo
   - The app: `POST /api/personas`, `PATCH` and `DELETE /api/personas/:id`, and `POST /api/books/:id/delivery` with `{ persona }`. The machine switch also sets the switches of the machine's agents.
 
 - **Done (agents as people, step 4):** one runner per agent (`cli/agentRunners.ts`).
-  - The main runner (`vibebook herdr`, as always) sends `machine.agent` (its kind) and `machine.main`. It runs the machine's main agent of its kind, with the same files (`herdr.json`…) and herdr names (`vb-<room>`) as before.
-  - For each other agent of the machine that it can open (Claude or Codex), it starts `vibebook herdr --agent <kind> --persona <id> --as <name>`. That runner has its own files, lock and herdr names (`-<8 hex of the agent id>` added), and its tabs end with `· @<name>`. It does not start the page's local server.
+  - The main runner (`deco-chat herdr`, as always) sends `machine.agent` (its kind) and `machine.main`. It runs the machine's main agent of its kind, with the same files (`herdr.json`…) and herdr names (`vb-<room>`) as before.
+  - For each other agent of the machine that it can open (Claude or Codex), it starts `deco-chat herdr --agent <kind> --persona <id> --as <name>`. That runner has its own files, lock and herdr names (`-<8 hex of the agent id>` added), and its tabs end with `· @<name>`. It does not start the page's local server.
   - The main runner stops the runner of an agent that is removed or renamed, and starts again a runner that ended, after 15 s.
   - A runner that names an agent that is gone gets every room off. A runner from this step on makes an agent only on a machine with none, so a removed agent does not come back.
 
-- **CLI, `vibebook listen`:** send the agent ID and the PID of its Claude to the hub (`/wait?book=…&agent=…&pid=…`).
-- **CLI, `vibebook hub`:** keep a table of agents (agent ID, Claude PID, room, `listening` or `working`). Check the PIDs every few seconds. Send the table to the server when it changes. Stay alive while a Claude in the table is alive.
+- **CLI, `deco-chat listen`:** send the agent ID and the PID of its Claude to the hub (`/wait?book=…&agent=…&pid=…`).
+- **CLI, `deco-chat hub`:** keep a table of agents (agent ID, Claude PID, room, `listening` or `working`). Check the PIDs every few seconds. Send the table to the server when it changes. Stay alive while a Claude in the table is alive.
 - **Server:** keep presence in the Durable Object of the person channel (memory and storage), keyed by machine. Write to D1 only the switch (`machine_rooms`) and the relation agent → machine. When the socket of a machine closes, its agents are offline.
 - **Pane:** a machine row with its switch, then one row for each live agent (model, room or folder, `listening` or `working`, context %). No switch for each agent.
 

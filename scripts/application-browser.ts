@@ -74,7 +74,7 @@ assert(
   "Disposable loopback Worker only",
 );
 const output =
-  process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-application-browser";
+  process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-application-browser";
 await mkdir(output, { recursive: true });
 const expect = baseExpect.configure({ timeout: 60_000 }),
   token = randomBytes(6).toString("hex");
@@ -452,7 +452,7 @@ async function anchor(page: Page) {
 let dictationMediaDirectory: string | undefined;
 try {
   dictationMediaDirectory = await mkdtemp(
-    join(tmpdir(), "vibebook-dictation-"),
+    join(tmpdir(), "deco-chat-dictation-"),
   );
   const dictationTone = await writeDictationTone(dictationMediaDirectory);
   browser = await chromium.launch({

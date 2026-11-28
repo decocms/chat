@@ -26,7 +26,7 @@ test("the badged icon is the app icon with a ringed red dot, as a data URL", () 
 });
 
 test("the tab's icon gets the dot while something waits and loses it at 0", () => {
-  const { document } = new Window({ url: "https://vibebook.test/" });
+  const { document } = new Window({ url: "https://deco-chat.test/" });
   document.head.innerHTML =
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml" />';
   const link = document.querySelector('link[rel="icon"]')!;

@@ -78,11 +78,11 @@ function fixture() {
       query = "",
     ) {
       return app.request(
-        `https://vibebook.test/api/books/abcdef/files/0123456789abcdef${query}`,
+        `https://deco-chat.test/api/books/abcdef/files/0123456789abcdef${query}`,
         {
           method: "POST",
           headers: {
-            origin: "https://vibebook.test",
+            origin: "https://deco-chat.test",
             "content-type": "application/x-www-form-urlencoded",
             ...headers,
           },
@@ -208,7 +208,7 @@ test("only exact read-only document navigation POST bypasses mutation personal-c
     expect(
       isAppDocumentNavigation({
         method,
-        url: "https://vibebook.test/api/books/abcdef/files/0123456789abcdef",
+        url: "https://deco-chat.test/api/books/abcdef/files/0123456789abcdef",
       }),
     ).toBe(false);
   for (const path of [
@@ -220,13 +220,13 @@ test("only exact read-only document navigation POST bypasses mutation personal-c
     expect(
       isAppDocumentNavigation({
         method: "POST",
-        url: "https://vibebook.test" + path,
+        url: "https://deco-chat.test" + path,
       }),
     ).toBe(false);
   expect(
     isAppDocumentNavigation({
       method: "POST",
-      url: "https://vibebook.test/api/books/abcdef/files/0123456789abcdef",
+      url: "https://deco-chat.test/api/books/abcdef/files/0123456789abcdef",
     }),
   ).toBe(true);
 });
