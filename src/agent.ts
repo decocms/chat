@@ -428,7 +428,7 @@ const TOOLS = [
   {
     name: "post",
     description:
-      "Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.vibebook.send(text) asks the person looking at it to post that text as themselves (they see it and confirm).",
+      "Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.decoChat.send(text) (old name window.vibebook) asks the person looking at it to post that text as themselves (they see it and confirm).",
     inputSchema: {
       type: "object",
       properties: {
@@ -766,7 +766,7 @@ const TOOLS = [
       properties: {
         machine: {
           type: "string",
-          description: "this computer's id (~/.vibebook/machine.json)",
+          description: "this computer's id (~/.deco-chat/machine.json)",
         },
         days: {
           type: "array",
