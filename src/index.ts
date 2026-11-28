@@ -25,7 +25,8 @@ import { sendDigests } from "./digest";
 import { jwks } from "./mcpauth";
 import { avatarEmail, profileFor } from "./profile";
 import { bookStub, createBook, setRoomIcon, docRoomName, docRoomStub, FILE_TYPES, fileHeaders, inviteMember, isMember, maxBytes, searchRooms, sizeError, TYPES_ERROR, storeFile, waitsFor } from "./rooms";
-import { requestContext, track } from "./track";
+import { requestContext, track, visitorHash } from "./track";
+import { isOldHost, recordLegacy } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
@@ -630,6 +631,7 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     if (url.pathname.startsWith("//")) return new Response("not found", { status: 404 });
+    if (isOldHost(url.hostname)) ctx.waitUntil(visitorHash(env, request).then((visitor) => recordLegacy(env, { kind: "host" }, { visitor })));
     if (url.pathname === "/mcp" && isAdminMcp(request, env)) return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
   },

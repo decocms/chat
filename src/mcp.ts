@@ -6,6 +6,7 @@ import { parseMcpRequest, mcpArguments } from "./mcpRequest";
 import bundledHtml from "../dist-mcp/index.html";
 import { adminOverview, DIMENSIONS, trafficOverview } from "./analytics";
 import type { Env } from "./index";
+import { recordLegacy } from "./legacy";
 
 const MCP_APP_MIME = "text/html;profile=mcp-app";
 const HTML = bundledHtml;
@@ -103,6 +104,8 @@ export async function handleMcp(request: Request, env: Env): Promise<Response> {
         break;
       case "resources/read": {
         if (!RESOURCES.some((r) => r.uri === resourceUri(p.uri))) throw new Error(`Unknown resource: ${p.uri}`);
+        // The admin MCP has one static token and no person: all its reads count as one "admin-mcp" visitor.
+        if (resourceUri(p.uri) !== p.uri) await recordLegacy(env, { kind: "ui_uri" }, { visitor: "admin-mcp" });
         result = { contents: [{ uri: p.uri, mimeType: MCP_APP_MIME, text: HTML }] };
         break;
       }

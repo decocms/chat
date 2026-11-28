@@ -14,18 +14,22 @@ import { createAgentRunners, type MachineAgent } from "./agentRunners";
 import { menuOf } from "./menu";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { addDecoChatCommand, OLD_DIR, resolveHome } from "./home";
+import { legacyHeaders, oldEnvNames, type Fallback } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.0" */
-const VERSION = "1.10.0";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.1" */
+const VERSION = "1.10.1";
 /** The npm package (Gimenes #5917, #6702). The old one, vibebook.dev, moves to it on update. */
 const PKG = "@decocms/chat";
 const OLD_PKG = "vibebook.dev";
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). DECO_CHAT_<X> wins over VIBEBOOK_<X>: it is
 // copied onto the old name here, so every read below and every child (hooks, runner, tray) sees it.
+/** The old names this run fell back to; each request names them (cli/legacy.ts), so the server sees who still needs them. */
+const FALLBACKS = new Set<Fallback>(oldEnvNames(process.env) ? ["env"] : []);
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith("DECO_CHAT_") && v !== undefined) process.env[`VIBEBOOK_${k.slice(10)}`] = v;
 /** ~/.deco-chat. Wave 2 moves an old ~/.vibebook there and leaves a link with the old name (cli/home.ts). */
 const HOME = process.env.VIBEBOOK_HOME || resolveHome(homedir());
+if (basename(HOME) === OLD_DIR) FALLBACKS.add("home");
 if (!process.env.VIBEBOOK_HOME) addDecoChatCommand(HOME, homedir());
 /** This CLI is install.sh's copy (in HOME, or in the old folder name that links to it), not npm's. */
 const OWN_INSTALL = [HOME, join(homedir(), OLD_DIR)].some((d) => import.meta.url.startsWith(`file://${d}/`));
@@ -120,7 +124,9 @@ const ROOM_FILES = [".deco-chat", ".vibebook"];
 /** The room in the folder's link file. Throws when the folder has neither, as readFileSync did. */
 const linkedRoom = (root: string) => {
   const f = ROOM_FILES.map((n) => join(root, n)).find((p) => existsSync(p)) ?? join(root, ".vibebook");
-  return readFileSync(f, "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
+  const room = readFileSync(f, "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
+  if (room && basename(f) === ".vibebook") FALLBACKS.add("room");
+  return room;
 };
 function roomHere(root: string): string | undefined {
   try {
@@ -130,6 +136,7 @@ function roomHere(root: string): string | undefined {
   for (const f of ["README.md", "AGENTS.md", "CLAUDE.md"]) {
     try {
       const m = readFileSync(join(root, f), "utf8").match(/(?:chat\.decocms\.com|vibebook\.dev)\/b\/([a-z0-9]{12})/);
+      if (m && m[0].startsWith("vibebook.dev")) FALLBACKS.add("room");
       if (m) return m[1];
     } catch {}
   }
@@ -488,7 +495,7 @@ async function rpc(method: string, params: unknown, agent: string): Promise<any>
   const s = await session();
   const r = await fetch(`${s.origin}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent) },
+    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...cliLegacyHeaders() },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
   });
   if (r.status === 401) return die("Session rejected. Ask your human to run, in their own terminal: deco-chat login");
@@ -496,6 +503,15 @@ async function rpc(method: string, params: unknown, agent: string): Promise<any>
   const j = (await r.json()) as { result?: any; error?: { message: string } };
   if (j.error) die(j.error.message);
   return j.result;
+}
+/** x-deco-chat-cli and x-deco-chat-legacy (cli/legacy.ts). The old plugin is looked up once a process. */
+let oldPluginChecked = false;
+function cliLegacyHeaders() {
+  if (!oldPluginChecked) {
+    oldPluginChecked = true;
+    if (installedPlugin(OLD_PLUGIN)) FALLBACKS.add("plugin");
+  }
+  return legacyHeaders(VERSION, FALLBACKS);
 }
 const listTools = async (agent: string) => ((await rpc("tools/list", {}, agent)) as { tools: Tool[] }).tools;
 /** A tools/call result: JSON text when it parses, else the text; isError exits non-zero. */

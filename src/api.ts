@@ -14,6 +14,7 @@ const kindsOf = (raw: unknown) => {
   }
 };
 import { requestBytes, RequestBytesError } from "./requestBytes";
+import type { LegacyClientKind } from "../shared/legacy";
 import { SttQuery, SttResult, CallJoinResult, CallTracksBody, CallAnswerBody, CallCloseBody, CallLeaveBody, CALL_LIMIT, type CallSfuResult, type CallDescription, type CallTracksBody as CallTracksBodyType, type SttQuery as SttQueryType } from "../shared/schemas";
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
@@ -115,6 +116,7 @@ import {
   RoomOrderBody,
   RailBody,
   RailFolderBody,
+  LegacyBody,
   type RailItem,
   TINTS,
   TintBody,
@@ -178,6 +180,8 @@ export interface ApiServices {
   sqlBatch(query: string, rows: Bind[][]): Promise<void>;
   /** First-party analytics for the signed-in person (runs after the response). */
   track(name: string, dims?: Record<string, string | number | boolean | undefined>): void;
+  /** The browser saw an old vibebook name (shared/legacy.ts): at most one event per kind, person and day. */
+  legacy(kind: LegacyClientKind): void;
   /** Tell the person's other tabs and devices to refetch /api/me (after the response). */
   pokeMe(): void;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
@@ -463,6 +467,11 @@ export const api = roomPosts
     const svc = c.get("svc"), items = c.req.valid("json").items;
     if ((await svc.saveRail(items)) === "bad") return c.json({ error: "bad rail" } satisfies ErrorBody, 400);
     svc.track("rail_saved", { folders: items.filter((item) => "folder" in item).length });
+    return c.json(ok, 200);
+  })
+  // The browser saw an old vibebook name: a room tool vibebook_*, an app key vibebook/*, window.vibebook (src/legacy.ts).
+  .post("/api/legacy", body(LegacyBody), (c) => {
+    c.get("svc").legacy(c.req.valid("json").kind);
     return c.json(ok, 200);
   })
   // "Configurações da pasta": a folder's name and color (yours only).

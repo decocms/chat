@@ -3169,3 +3169,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-28 · rename-legacy-telemetry · One legacy_use event tells when an alias can go
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for logs that show when each old vibebook name can be removed, with no flood of D1 rows and no personal data in the dims.
+- Decision:
+  - One event `legacy_use` with the dim `kind` (and `v` for the CLI version). `shared/legacy.ts` lists 11 kinds. The person is the `user` column, as in every other event; a request without a person uses the daily visitor hash.
+  - At most one row for each kind, person and UTC day: a set in each isolate skips a known key without D1, and the insert has `WHERE NOT EXISTS` for the same day, so two isolates do not write it twice.
+  - The CLI did not send its version. From 1.10.1 it sends `x-deco-chat-cli` and, when it used one, `x-deco-chat-legacy` (`env`, `home`, `room`, `plugin`). Only requests with a CLI header count, so a direct MCP client is not an old CLI.
+  - The browser has no beacon, so a typed route `POST /api/legacy` takes the three kinds that only the browser sees. The page sends each kind once.
+  - `window.vibebook` became a getter that returns the same object. Its first read sends one MCP log notification, which the host counts.
+  - `host` counts requests on vibebook.dev. The Worker has no route for that host today, so it stays at zero unless one is added.
+  - `bun scripts/legacy-report.ts` prints people per week and kind from production D1, and the kinds that nobody used.
+  - Version 1.10.1 for every package (the CLI changed).
+- Other options: A new table or KV for the dedupe (a new Cloudflare resource). One event for each old name (many names in the reports). Count every request (a row each 50 s for each listener).
+- Risk: low
+- Undo: Revert the commit. The rows stay in `events` (name `legacy_use`); only a human deletes production rows.
+- Status: open

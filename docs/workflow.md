@@ -197,6 +197,22 @@ All the packages that ship have one version: the CLI, the `deco-chat` and `vibeb
 - `bun run check:versions` (part of `bun run check`) fails when two places have different versions. If it fails, run `bun run bump`.
 - If you add a package that ships, add its version to `PLACES`.
 
+## Old names (vibebook)
+
+The rename to deco.chat keeps the old vibebook names as aliases. Each path that accepts an old name sends one `legacy_use` event to D1 `events`, with the dim `kind`. `shared/legacy.ts` lists the kinds.
+
+- The Worker writes at most one row for each kind, person and UTC day (`src/legacy.ts`).
+- The browser reports `app_tool`, `app_key` and `embed_global` with `POST /api/legacy`, once for each page.
+- From CLI 1.10.1, the CLI sends `x-deco-chat-cli` (its version) and `x-deco-chat-legacy` (the fallbacks that it used). An older CLI is the kind `cli_old`.
+
+To see who still uses each old name:
+
+1. Run `bun scripts/legacy-report.ts --weeks 8`. It needs a wrangler login or `CLOUDFLARE_API_TOKEN` (D1 read).
+2. Read the people for each week and kind. The last line names the kinds that nobody used in the window.
+3. If a kind has no people for some weeks, ask a human before you remove its alias.
+
+The script prints only counts. `LEGACY_REPORT_SQL` in `scripts/legacy-report.ts` is the query.
+
 ## Release a new version
 
 One tag `v<version>` releases every package.

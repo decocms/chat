@@ -15,8 +15,10 @@ import {
   appDraft,
   OLD_APP_COMPOSE,
   safeOpenLink,
+  usesOldAppKeys,
   type AppDraft,
 } from "./model";
+import type { LegacyClientKind } from "../../../shared/legacy";
 import { toolError, type AppAsk } from "./tools";
 export type RoomAppBridgeOptions = {
   frame: HTMLIFrameElement;
@@ -35,6 +37,8 @@ export type RoomAppBridgeOptions = {
   embed?: boolean;
   t(text: string, vars?: Record<string, string | number>): string;
   revoked?(): void;
+  /** The app used an old vibebook name (shared/legacy.ts). */
+  legacy?(kind: LegacyClientKind): void;
 };
 /** The installed SDK owns negotiation, request schemas and protocol lifecycle. Host policy owns capabilities and scope. */
 export function createRoomAppBridge(options: RoomAppBridgeOptions) {
@@ -112,6 +116,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     }
   };
   bridge.onmessage = async (params) => {
+    if (usesOldAppKeys(params.content)) options.legacy?.("app_key");
     const compose = options.compose,
       draft = compose ? appDraft(params.content) : null;
     if (compose && draft !== null) {
@@ -158,6 +163,11 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
       }
     }
     return {};
+  };
+  // The embed bridge (src/embed.ts) logs the first read of window.vibebook.
+  bridge.onloggingmessage = ({ logger, data }) => {
+    if (logger === "deco-chat" && data === "legacy:embed_global")
+      options.legacy?.("embed_global");
   };
   bridge.onrequestdisplaymode = async () => ({
     mode: options.embed ? "inline" : "fullscreen",

@@ -1,0 +1,73 @@
+// One `legacy_use` event per kind, person and UTC day: the paths that still accept the old vibebook names
+// (shared/legacy.ts). A listener calls every ≤50 s, so the event can never be one row per request:
+// - per isolate, a key that was recorded today is skipped without a D1 call;
+// - in D1, the insert happens only when no row for the same kind, person, dims and day is there.
+// Only low-cardinality dims (kind, v). The person is the `user` column, as in every other event.
+import { CLI_FALLBACKS, LEGACY_CLI_MIN, LEGACY_EVENT, type LegacyKind } from "../shared/legacy";
+import type { Env } from "./index";
+
+export type LegacyUse = { kind: LegacyKind; v?: string };
+export type LegacyWho = { user?: string | null; visitor?: string | null };
+
+const seen = new Set<string>();
+let seenDay = "";
+
+/** Midnight UTC of `now`, in ms. */
+const dayStart = (now: number) => now - (now % 86_400_000);
+
+/** Records `use` for `who` at most once a day. Never throws; a failed insert is only logged. */
+export async function recordLegacy(env: Pick<Env, "DB">, use: LegacyUse, who: LegacyWho, now = Date.now()): Promise<void> {
+  const id = who.user || who.visitor;
+  if (!id) return;
+  const day = new Date(dayStart(now)).toISOString().slice(0, 10);
+  if (day !== seenDay || seen.size > 20_000) {
+    seen.clear();
+    seenDay = day;
+  }
+  const key = `${use.kind}|${use.v ?? ""}|${id}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  const dims = JSON.stringify(use.v ? { kind: use.kind, v: use.v } : { kind: use.kind });
+  try {
+    await env.DB.prepare(
+      `INSERT INTO events (name, visitor, user, dims, ts) SELECT ?1, ?2, ?3, ?4, ?5
+       WHERE NOT EXISTS (SELECT 1 FROM events WHERE name = ?1 AND ts >= ?6 AND ts < ?6 + 86400000 AND coalesce(user, visitor) = ?7 AND dims = ?4)`,
+    )
+      .bind(LEGACY_EVENT, who.user ? null : (who.visitor ?? null), who.user ?? null, dims, now, dayStart(now), id)
+      .run();
+  } catch (error) {
+    seen.delete(key);
+    console.error("legacy track failed", { kind: use.kind, error: String(error) });
+  }
+}
+
+/** For tests: forget what this isolate recorded. */
+export const forgetLegacy = () => seen.clear();
+
+/** `a` < `b` for "x.y.z" versions. */
+const older = (a: string, b: string) => {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0);
+  return false;
+};
+
+/** The headers that only the CLI sends (src/agent.ts, cliHeader). */
+const CLI_HEADERS = ["machine", "context", "usage", "limits", "role"];
+
+/** The old names in one agent MCP request from the CLI (src/agent.ts). Only requests with a CLI header count:
+ *  a direct MCP client (claude mcp add) sends none. */
+export function legacyFromCli(headers: Headers): LegacyUse[] {
+  const oldHeaders = CLI_HEADERS.some((h) => headers.has(`x-vibebook-${h}`));
+  if (!oldHeaders && !CLI_HEADERS.some((h) => headers.has(`x-deco-chat-${h}`))) return [];
+  const out: LegacyUse[] = [];
+  if (oldHeaders) out.push({ kind: "header" });
+  const version = headers.get("x-deco-chat-cli")?.match(/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/);
+  if (!version) out.push({ kind: "cli_old", v: oldHeaders ? "pre-1.8.1" : `pre-${LEGACY_CLI_MIN}` });
+  else if (older(version[0], LEGACY_CLI_MIN)) out.push({ kind: "cli_old", v: `${version[1]}.${version[2]}` });
+  const said = new Set((headers.get("x-deco-chat-legacy") ?? "").split(",").map((s) => s.trim()));
+  for (const [flag, kind] of Object.entries(CLI_FALLBACKS)) if (said.has(flag)) out.push({ kind });
+  return out;
+}
+
+/** A host of the old site. The Worker has no route for it today; this counts it if one is added or proxied. */
+export const isOldHost = (host: string) => host === "vibebook.dev" || host.endsWith(".vibebook.dev");

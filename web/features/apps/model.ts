@@ -99,6 +99,13 @@ export const APP_REFERENCE = "deco-chat/reference";
  *  compose key in the host context: the host reads both and puts both in its context. */
 export const OLD_APP_COMPOSE = "vibebook/compose";
 export const OLD_APP_REFERENCE = "vibebook/reference";
+/** True when a block of the message uses an old key: the host reports it once (shared/legacy.ts, `app_key`). */
+export const usesOldAppKeys = (content: readonly AppMessageBlock[]) =>
+  content.some(
+    (block) =>
+      block._meta?.[OLD_APP_COMPOSE] !== undefined ||
+      block._meta?.[OLD_APP_REFERENCE] !== undefined,
+  );
 type AppMessageBlock = {
   type: string;
   text?: string;
