@@ -3395,7 +3395,10 @@ export class Book extends DurableObject<Env> {
         ...(!changed || changed.doc("doc") ? { doc: this.get("doc") ?? "" } : {}),
         docNotes: this.docNotes(),
         // Only the open epic's doc; the app asks for another with "doc.get" when that epic opens (all of them were 70 KB).
-        ...(!changed || (openEpic && changed.doc(`doc:${openEpic}`)) ? { docs: this.epicDocs(openEpic) } : {}),
+        // A resume sends it again when ANY thread's doc changed: the app's map is replaced, so the copies of the other
+        // threads go, and each is read again when its thread opens. Before, only a change to the open thread's doc
+        // did this, and a phone back from the background kept showing another thread's old doc (Gui #6769).
+        ...(!changed || changed.epicDoc() ? { docs: this.epicDocs(openEpic) } : {}),
         epics: resume?.epicsSame ? [] : (delta?.epics ?? epics),
         roomTasks: this.roomTasks(),
         // The newest of each thread; full = threads sent whole, counts = real totals (the sidebar's numbers).
