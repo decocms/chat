@@ -699,7 +699,7 @@ const EN: Readonly<Record<string, string>> = {
   Descartar: "Dismiss",
   "a pasta onde ele já abriu antes": "the folder where it opened before",
   "ligada a esta sala pelo arquivo .vibebook":
-    "linked to this room by its .vibebook file",
+    "linked to this room by its .deco-chat file",
   "a pasta com o nome da sala": "the folder named after the room",
   "pasta nova com o nome da sala, criada ao ligar":
     "a new folder named after the room, created when you turn it on",
