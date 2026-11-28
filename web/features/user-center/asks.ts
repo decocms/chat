@@ -45,7 +45,7 @@ export function answerAsk(wait: Wait, value: string) {
     !askOptions(wait).includes(value)
   )
     return Promise.resolve(false);
-  const path = `/ws/${encodeURIComponent(wait.book_id)}?t=${encodeURIComponent(wait.thread)}&peek=1`;
+  const path = `/ws/${encodeURIComponent(wait.book_id)}?t=${encodeURIComponent(wait.thread)}&peek=1&lite=1`;
   const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return sendRoomCommandOnce(url.href, {

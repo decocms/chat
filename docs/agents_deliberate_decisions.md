@@ -3026,3 +3026,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Without a live listen and a link, the hooks stop as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-28 · perf/state-socket · One-shot answer sockets open light
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (#6823, "a, depois b"): find who still gets the full room state over the socket. On 27–28 Nov, 298 sockets in one day got a full `state` with no resume (44 MB, 24 people). Each open with `lite=1` costs about 64 bytes. The sockets that open without `lite` are the peek sockets: the user center answer (`answerAsk`), the Inbox commands (`inbox.ts`) and the task workspace. The first two send one command and close, so the 110 KB state that they get is not used.
+- Decision: `answerAsk` and the Inbox commands open with `lite=1`. `ws_state` also records `peek`, so the next report shows how much of the rest comes from the task workspace and how much from the main app's fallback (HTTP room failed, then a socket without `lite`).
+- Other options: also move the task workspace to the HTTP snapshot. It uses the state, so that change is bigger; the new `peek` dimension shows first if it is worth it.
+- Risk: low. A lite socket takes commands as before; only its first event changes (hello in place of state).
+- Undo: Revert the commit.
+- Status: open
