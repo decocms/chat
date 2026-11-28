@@ -1,3 +1,4 @@
+import { callableRows } from "../../../shared/callable";
 import type { AgentGrantsResult, AgentsResult } from "../../../shared/schemas";
 import type { Room } from "../../../shared/room";
 import { messageById, permissionAsk } from "../chat/privacy";
@@ -11,26 +12,32 @@ export const SANDBOX_POLL = 5000,
   SETUP_TIMEOUT = 300_000;
 export const connectPrompt = (origin: string, roomId?: string) =>
   `Read ${origin}/llms.txt and set up deco.chat for this project.${roomId ? ` Room: ${origin}/b/${roomId}` : ""}`;
-/**
- * Every agent you can call with `@name` in this room, one row per name (Gimenes #6546): your cloud sandboxes, your
- * agents (personas) with or without a process listening, and the Claudes you opened by hand here (your processes with
- * a name that no agent has). The composer's @ list reads it, so `@claude` shows even when only claude-3 listens.
- */
-export function callableAgents(
+/** Every @name you call in this room, one row per name (shared/callable.ts, Gimenes #6546). The server sends it; an
+ *  answer from an older server (or a test) gets the same rows from the same function. */
+export const callableOf = (
   data: Pick<AgentsResult, "sandboxes" | "agents"> &
-    Partial<Pick<AgentsResult, "personas">>,
+    Partial<Pick<AgentsResult, "personas" | "machines" | "callable">>,
   me: string,
-) {
-  const rows: { name: string; email: string; sandbox: boolean }[] = [];
-  const add = (name: string | null, email: string, sandbox: boolean) => {
-    if (name && !rows.some((row) => row.name === name))
-      rows.push({ name, email, sandbox });
-  };
-  for (const sandbox of data.sandboxes) add(sandbox.name, sandbox.email, true);
-  for (const persona of data.personas ?? []) add(persona.name, me, false);
-  for (const agent of data.agents)
-    if (agent.id && agent.name) add(agent.name, agent.email, false);
-  return rows;
+) => data.callable ?? callableRows(data, me);
+/** The composer's @ list: every row, so `@claude` shows even when only its claude-3 process listens. */
+export const callableAgents = (
+  data: Parameters<typeof callableOf>[0],
+  me: string,
+) =>
+  callableOf(data, me).map((row) => ({
+    name: row.name,
+    email: row.email,
+    sandbox: row.source === "sandbox",
+  }));
+/** Your names that listen here now (switch on, a process waiting), as their processes: one per name, so an agent with
+ *  two Claudes open counts once. The footer, ✻ and banners read this. */
+export function liveAgents(data: AgentsResult | null, me: string) {
+  if (!data) return [];
+  return callableOf(data, me).flatMap((row) => {
+    if (row.email !== me || !row.listening) return [];
+    const process = data.agents.find((agent) => agent.id === row.process);
+    return process ? [process] : [];
+  });
 }
 export function grantGroups(result: AgentGrantsResult, now: number) {
   const groups = new Map<
@@ -99,7 +106,7 @@ export function agentPresence(
   now: number,
 ) {
   const mine = data?.agents.filter((agent) => agent.email === account) ?? [],
-    live = mine.some((agent) => agent.listening),
+    live = liveAgents(data, account).length > 0,
     around =
       live || mine.some((agent) => now - (agent.seen_at ?? 0) < 30 * 60e3);
   return { mine, live, around, on: data?.claude_on ?? false };
