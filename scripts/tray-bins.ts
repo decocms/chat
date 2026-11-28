@@ -81,7 +81,7 @@ mkdirSync(out, { recursive: true });
 run([
   "bun",
   "build",
-  "cli/vibebook.ts",
+  "cli/deco-chat.ts",
   "--compile",
   `--target=${pin.bun}`,
   "--outfile",

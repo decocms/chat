@@ -38,7 +38,7 @@ test("shared browser policy refuses generated backend strings, tooling and symli
     ".wrangler/tmp/bundle.js",
     ".api-types/src/api.d.ts",
     "scripts/build.ts",
-    "cli/vibebook.ts",
+    "cli/deco-chat.ts",
     "web/build/appDevelopment.ts",
     "web/vite.config.ts",
     "web/tsconfig.json",

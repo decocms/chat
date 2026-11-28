@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 /**
  * The room that this agent listens to now, from the lock file of its running `listen --room` (listen-<agent>-<room>.pid).
- * A Claude started with `/vibebook:listen <room>` in a folder that no link names has no room for the folder, and its
+ * A Claude started with `/deco-chat:listen <room>` in a folder that no link names has no room for the folder, and its
  * permission hook then asked only in the terminal (Gui #6816). Newest live lock first; a lock whose process ended
  * does not count.
  */
