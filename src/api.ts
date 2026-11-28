@@ -1,4 +1,5 @@
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
+import { callableRows } from "../shared/callable";
 import { APP_FRESH, APP_SQL, DELIVERS, deliveryJoins, MACHINE_FRESH, PERSONA_ON, sandboxMachine } from "./delivery";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "./personas";
@@ -1085,6 +1086,8 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       return [{ id: p.id, name: p.name, kind: p.kind, machine: p.machine_id, machine_name: p.machine_name || "computer", online: !!p.seen_at && now - p.seen_at < MACHINE_FRESH, on: p.on_ === 1, listening: p.listening === 1 }];
     }),
   };
+  // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
+  out.callable = callableRows(out, me0);
   return c.json(out, 200);
 });
 

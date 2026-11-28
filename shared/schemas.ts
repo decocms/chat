@@ -489,6 +489,30 @@ export const RoomSandbox = z.object({
   created_at: num,
   cost_unknown: z.optional(z.boolean()),
 });
+/**
+ * One name you can call with `@name` in this room (shared/callable.ts, Gimenes #6546): your agents (with or without a
+ * process), the sessions you opened by hand here, and the room's sandboxes. Every part of the app that lists, counts
+ * or offers agents reads these rows, with one rule for `on` and `listening`.
+ */
+export const CallableAgent = z.object({
+  /** The agent's id, the session's agent id, or the sandbox id. */
+  id: z.string(),
+  /** Its @name in this room. */
+  name: z.string(),
+  email: z.string(),
+  source: z.enum(["agent", "session", "sandbox"]),
+  kind: z.enum(AGENT_KINDS),
+  /** The machine that runs it (a sandbox: sb_<id>); null = unknown. */
+  machine: str,
+  /** The agent id of the process that listens for it here now; null = none. */
+  process: str,
+  /** Its switch here: messages are delivered to it. */
+  on: z.boolean(),
+  /** On, and a process of it waits on this room now. */
+  listening: z.boolean(),
+  context: z.nullable(AgentContext),
+});
+export type CallableAgent = z.infer<typeof CallableAgent>;
 export const AgentsResult = z.object({
   claude_on: z.boolean(),
   sandboxes: z.array(RoomSandbox),
@@ -496,6 +520,8 @@ export const AgentsResult = z.object({
   machines: z.optional(z.array(RoomMachine)),
   /** Your agents (src/personas.ts), with their switch here. */
   personas: z.optional(z.array(RoomPersona)),
+  /** Every @name you can call here, one rule for on and listening (shared/callable.ts). */
+  callable: z.optional(z.array(CallableAgent)),
 });
 export type AgentsResult = z.infer<typeof AgentsResult>;
 // The person's own cloud sandboxes in a room (freestyle.sh VMs; the key never leaves the server).
