@@ -13,6 +13,8 @@
   import {
     agentMark,
     agentPresence,
+    callableOf,
+    liveAgents,
     agentStatus,
     connectPrompt,
   } from "./model";
@@ -76,13 +78,14 @@
   const sandboxes = $derived(machines.filter((m) => m.kind === "sandbox"));
   const listed = $derived(personas.length ? sandboxes : machines);
   const empty = $derived(!machines.length && !personas.length);
-  const live = $derived(
-    personas.length
-      ? mine.filter((a) => a.listening && a.delivery !== false)
-      : mine.filter(
-          (a) =>
-            a.listening && machines.some((m) => m.id === a.machine && m.on),
-        ),
+  /** Your names that listen here (shared/callable.ts): one per agent, switch on, a process waiting. */
+  const live = $derived(liveAgents(data, owner.account));
+  /** Sessions you opened by hand that are switched on here: with them on, the footer is not "off". */
+  const sessionsOn = $derived(
+    callableOf(data ?? { sandboxes: [], agents: [] }, owner.account).filter(
+      (row) =>
+        row.email === owner.account && row.source === "session" && row.on,
+    ),
   );
   type Foot =
     "none" | "off" | "working" | "listening" | "opening" | "down" | "paused";
@@ -92,6 +95,7 @@
       ...(personas.length
         ? personas.map((p) => ({ ...p, kind: "computer" }))
         : []),
+      ...sessionsOn.map(() => ({ on: true, online: true, kind: "computer" })),
       ...listed,
     ].filter((m) => m.on);
     if (!on.length) return "off";
