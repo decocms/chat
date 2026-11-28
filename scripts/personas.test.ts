@@ -242,6 +242,16 @@ test("a process of an agent takes its name in the room; another process does not
       )
     ).name,
   ).toBe("claude-2");
+  // The agent claude has no process here: its name is still another agent's, so "@claude …" is not for claude-2.
+  expect(
+    (
+      await selfIn(
+        w.db,
+        { agent: "s_5", email: ME, client: "claude-code" },
+        ROOM_A,
+      )
+    ).others,
+  ).toContain("claude");
 });
 
 test("a runner's rooms: its agent's switch, else its kind's, else any agent of the machine", async () => {
