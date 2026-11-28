@@ -56,9 +56,9 @@ Do not commit `tray/target/`, `tray/gen/` or `tray/binaries/`.
 
 ## Release
 
-1. Increase `version` in `tray/tauri.conf.json` and in `tray/Cargo.toml`. Commit.
-2. Push the tag `tray-v<version>`, for example `git tag tray-v0.1.0 && git push origin tray-v0.1.0`.
-3. `.github/workflows/release-tray.yml` builds the app on four runners and makes the GitHub Release with the files below and `SHA256SUMS.txt`.
+1. Run `bun run bump <version>` (all packages have one version, see "Release a new version" in `docs/workflow.md`). Commit.
+2. Push the tag `v<version>`, for example `git tag v1.10.0 && git push origin v1.10.0`.
+3. `.github/workflows/release-tray.yml` builds the app on four runners and makes the GitHub Release `tray-v<version>` with the files below and `SHA256SUMS.txt`.
 
 | File | System |
 |---|---|

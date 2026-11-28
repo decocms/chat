@@ -61,7 +61,7 @@ The rule: quick CI on pull requests, long CI on `main`.
   - `chunk-diagnostics` (label `run-chunk-diagnostics`): which modules go into each chunk of the browser build.
 - The "Workers Builds" checks on a pull request are not required. Do not wait for them.
 - `router-bench` (`.github/workflows/router-bench.yml`) runs only on a pull request that touches the router (AGENTS.md, rule 14), and by hand. It needs the `OPENROUTER_API_KEY` and `CLOUDFLARE_API_TOKEN` (D1 read only) repository secrets. It comments the scores on the pull request and fails when a case fails or a score goes down. It does not print the text of a D1 case, because the logs are public. If it fails, do not merge: fix the change or ask a human.
-- `release-tray` (`.github/workflows/release-tray.yml`) runs only on a tag `tray-v*` and by hand. It builds the menu bar app (see "Release the menu bar app").
+- `release-tray` (`.github/workflows/release-tray.yml`) runs only on a tag `v*` or `tray-v*`, and by hand. It builds the menu bar app (see "Publish the menu bar app").
 - If CI on `main` fails, `.github/workflows/main-red.yml` opens an issue with the label `main-red` and mentions the commit author. When CI on `main` passes, it closes the issue.
 
 ## Build output
@@ -188,21 +188,40 @@ The recorder (`recorder/`) is a Worker of its own, `chat-recorder`, with a conta
 
 - Worker code: revert the commit on `main`. Workers Builds deploys the revert.
 
-## Release the CLI
+## The version
 
-1. Increase the version in `cli/package.json` and `VERSION` in `cli/deco-chat.ts`.
-2. Run `bun run build:cli`. Commit.
-3. Push the tag `cli-v<version>`.
-4. `.github/workflows/publish-cli.yml` publishes to npm (Trusted Publishing, no token).
-5. Run `npm view @decocms/chat version` and `npm view vibebook.dev version` (the workflow publishes the same build under both names). Say that the release is out only when it shows the new version.
+All the packages that ship have one version: the CLI, the `deco-chat` and `vibebook` Claude Code plugins, the herdr plugin and the menu bar app. `scripts/versions.ts` lists each place that holds it (`PLACES`).
 
-## Release the menu bar app
+- `bun run bump <x.y.z>` writes the version in each place, also `tray/Cargo.lock`. Then it runs `bun run build:cli` and prints each change.
+- The version must be `x.y.z` and higher than each current version. The update checks offer only a higher version.
+- `bun run check:versions` (part of `bun run check`) fails when two places have different versions. If it fails, run `bun run bump`.
+- If you add a package that ships, add its version to `PLACES`.
+
+## Release a new version
+
+One tag `v<version>` releases every package.
+
+1. Run `bun run bump <version>`. Commit the changed files.
+2. Merge the pull request (see "Release (deploy)"). The merge deploys the new `public/cli.mjs`, and the CLIs that install.sh installed update to it.
+3. Tag the merged commit: `git tag v<version> <sha>`.
+4. Push the tag: `git push origin v<version>`.
+5. Do the checks of "Publish the CLI" and "Publish the menu bar app".
+
+- The tag starts `publish-cli.yml` and `release-tray.yml`. Each one fails if the tag is not the version in its package file.
+- The old tags `cli-v<version>` and `tray-v<version>` still start one workflow each. Do not push them together with `v<version>`.
+- The Claude Code plugins and the herdr plugin have no tag. Claude Code and herdr read them from `main`.
+
+## Publish the CLI
+
+1. `.github/workflows/publish-cli.yml` runs on the tag `v<version>`. It publishes to npm (Trusted Publishing, no token).
+2. Run `npm view @decocms/chat version` and `npm view vibebook.dev version` (the workflow publishes the same build under both names). Say that the release is out only when it shows the new version.
+
+## Publish the menu bar app
 
 The menu bar app (`tray/`) has its own release. A merge into `main` does not release it.
 
-1. Increase `version` in `tray/tauri.conf.json` and `tray/Cargo.toml`. Commit.
-2. Push the tag `tray-v<version>`.
-3. `.github/workflows/release-tray.yml` builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64). It makes a GitHub Release with the name of the tag.
-4. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`. `public/setup.sh` installs the newest `tray-v*` release.
+1. `.github/workflows/release-tray.yml` runs on the tag `v<version>`. It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64).
+2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` look for the newest `tray-v*` release.
+3. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`.
 
 To build without a release, run the workflow by hand (`workflow_dispatch`). The files are then in the artifacts of the run. The app ships the CLI of the commit that it builds, so a change to `cli/` gets to the app only with a new app release.

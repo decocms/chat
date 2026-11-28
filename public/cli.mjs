@@ -277,7 +277,8 @@ function agentVersion(raw) {
 }
 
 // cli/deco-chat.ts
-var VERSION = "1.9.1";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.0" */
+var VERSION = "1.10.0";
 var PKG = "@decocms/chat";
 var OLD_PKG = "vibebook.dev";
 for (const [k, v] of Object.entries(process.env))
@@ -1188,7 +1189,7 @@ async function autoUpdate() {
     if (!r.ok)
       return;
     const text = await r.text();
-    const v = /const VERSION = "(\d+\.\d+\.\d+)"/.exec(text)?.[1];
+    const v = /(?:const|var) VERSION = "(\d+\.\d+\.\d+)"/.exec(text)?.[1];
     if (!v || !newer(v, VERSION))
       return;
     if (npm) {

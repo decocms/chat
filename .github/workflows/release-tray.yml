@@ -1,13 +1,15 @@
 # Builds the deco.chat menu bar app (tray/) for macOS (arm64, x64), Windows (x64) and Linux (x64), and attaches it to a
-# GitHub Release named after the tag. Run it with a tag tray-v<version> (the version in tray/tauri.conf.json), or by
-# hand (workflow_dispatch): by hand it only builds, and the files are in the run's artifacts.
+# GitHub Release tray-v<version>. Run it with a tag v<version> (one tag releases every package) or the old
+# tray-v<version> (the version in tray/tauri.conf.json), or by hand (workflow_dispatch): by hand it only builds, and
+# the files are in the run's artifacts. The release is always tray-v<version>: the installed apps (trayLatest in
+# cli/deco-chat.ts) and public/setup.sh look for that name.
 # No paid signing: macOS gets an ad-hoc signature (Apple Silicon does not run unsigned code); Windows is not signed.
 # No updater: Tauri's updater needs a signing key secret. public/setup.sh installs the newest release instead.
 # herdr comes from its own GitHub release; scripts/tray-bins.ts pins the version and checks the SHA-256 of each file.
 name: Release tray
 on:
   push:
-    tags: ["tray-v*"]
+    tags: ["v*", "tray-v*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,10 +48,10 @@ jobs:
         with:
           bun-version-file: package.json
       - name: The tag and tray/tauri.conf.json agree
-        if: startsWith(github.ref, 'refs/tags/tray-v')
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           v=$(bun -e "console.log(require('./tray/tauri.conf.json').version)")
-          test "tray-v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != tray/tauri.conf.json $v"; exit 1; }
+          test "v$v" = "$GITHUB_REF_NAME" || test "tray-v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != tray/tauri.conf.json $v"; exit 1; }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
@@ -99,7 +101,7 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/tray-v')
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -121,4 +123,7 @@ jobs:
             "The deco.chat menu bar app. Install it with: curl -fsSL https://chat.decocms.com/setup.sh | sh" \
             "On Windows, download the .msi. The app has no paid signature: on macOS it has an ad-hoc signature." \
             > notes.md
-          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          # v1.2.3 and tray-v1.2.3 both make the release tray-v1.2.3. For a v tag, gh makes the tray-v tag on this commit.
+          name="tray-${GITHUB_REF_NAME#tray-}"
+          if [ "$name" = "$GITHUB_REF_NAME" ]; then where=--verify-tag; else where="--target=$GITHUB_SHA"; fi
+          gh release create "$name" out/* --repo "$GITHUB_REPOSITORY" --title "$name" --notes-file notes.md "$where"
