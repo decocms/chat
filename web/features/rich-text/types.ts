@@ -12,6 +12,15 @@ export type RichContext = {
   names?: Readonly<Record<string, string>>;
   fileLabel?: string;
   fileIndex?: RichFileReader;
+  /** The person who wrote the message: their `@claude` is their own agent (src/agentNames.ts), so it renders as a
+   *  chip of that agent. `agents` = the @names of their agents that the room knows. */
+  author?: RichAuthor;
+};
+export type RichAuthor = {
+  email: string;
+  /** How the app names them ("Gimenes"), for "Gimenes's claude". */
+  name: string;
+  agents?: readonly string[];
 };
 export type RichFileReference = {
   roomId: string;
@@ -55,6 +64,16 @@ export type SafeTag = string & { readonly safeRichTag: unique symbol };
 export type RichNode =
   | { kind: "text"; text: string }
   | { kind: "mention"; text: string; who: string; mine: boolean }
+  /** `@claude` in a person's message: that person's agent. The chip reads "@claude" to its owner and "Gimenes's
+   *  claude" to everyone else; the text stays `@claude`. */
+  | {
+      kind: "agent-mention";
+      text: string;
+      name: string;
+      owner: string;
+      ownerName: string;
+      yours: boolean;
+    }
   | {
       kind: "link";
       target: LinkTarget;

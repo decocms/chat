@@ -3036,3 +3036,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A lite socket takes commands as before; only its first event changes (hello in place of state).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-28 · feat/agent-mention-chip · @claude in a sent message is the author's agent chip
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes: `@claude` that he writes is a chip in the composer. In the sent message it must be the same chip for him, and other people must read "Gimenes's claude" ("claude de Gimenes"). The text stays `@claude`.
+- Decision:
+  - A mention in a person's message is an agent chip (`agent-mention` node) when its tag is an agent's name (`AGENT_HANDLE`: `claude`, `codex-2`, `agent`) or one of the author's agent names that the room knows. These names come from the agents of the room (`GET /api/books/:id/agents`: `agents` and `callable`) and from `agent_name` of the agents' messages (`roomAgentNames`). The owner is always the author, because names are per person (`src/agentNames.ts`).
+  - `AGENT_HANDLE` wins over a member whose first name is the same (a member "Claude Monet"), because the router reads `@claude` as the agent. A known name that is not `AGENT_HANDLE` (`reviewer`) comes after the people.
+  - The composer also tints a tag that matches `AGENT_HANDLE`, before the agents data loads, so the composer and the sent message agree.
+  - Agents' and @vibe's messages do not get agent chips.
+  - The chip is not a link (a click does nothing). Its style is the people mention's style.
+- Other options: resolve the owner from the room's presence only (then old messages lose the chip when the agent leaves); open the owner's DM on a click.
+- Risk: low. Only the rendering changes; the stored text and the router stay the same.
+- Undo: Revert the commit.
+- Status: open

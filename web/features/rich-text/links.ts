@@ -1,7 +1,8 @@
 import { foldHandle, mentionWho } from "../../../shared/mention";
+import { AGENT_HANDLE } from "../../../shared/agentNames";
 import { decodeHTML } from "entities";
 import type { Attachment } from "../../../shared/room";
-import type { LinkTarget, RichContext } from "./types";
+import type { LinkTarget, RichContext, RichNode } from "./types";
 import { collectRoomFiles, roomFileFingerprint } from "./roomFiles";
 import { appLink } from "./appLinks";
 const protocols = new Set(
@@ -138,4 +139,29 @@ export function mentionTarget(
     names: { ...context.names, ...context.room.names },
     handles: context.room.handles,
   });
+}
+/** The agent an @tag in a person's message names, or null: an agent's name (`claude`, `codex-2`,
+ *  shared/agentNames.ts) or one of the author's agents the room knows (`reviewer`). Names are per person, so it is
+ *  always the author's agent (src/agentNames.ts). `tag` is what the mention covers: a trailing `.` or `-` stays text. */
+export function agentMentionTarget(
+  handle: string,
+  author: RichContext["author"],
+): { tag: string; name: string; generic: boolean } | null {
+  if (!author) return null;
+  const tag = handle.replace(/[._-]+$/, "");
+  const key = tag.toLowerCase();
+  if (!key) return null;
+  if (AGENT_HANDLE.test(key)) return { tag, name: key, generic: true };
+  const known = author.agents?.find((name) => name.toLowerCase() === key);
+  return known ? { tag, name: known, generic: false } : null;
+}
+/** What an agent's chip reads: `@claude` to its owner, and to everyone else the name its messages are signed with
+ *  (messageAuthor): "Gimenes's claude", "claude de Gimenes". */
+export function agentMentionLabel(
+  node: Extract<RichNode, { kind: "agent-mention" }>,
+  t: (text: string, vars?: Record<string, string | number>) => string,
+): string {
+  return node.yours
+    ? node.text
+    : t("{via} de {who}", { via: node.name, who: node.ownerName });
 }

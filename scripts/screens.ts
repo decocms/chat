@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--agentchip] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1121,6 +1121,7 @@ try {
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
+  if (flag("agentchip")) await agentChipScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -2493,6 +2494,96 @@ async function askScreens(
  * opens the room again. In their DM, Bruno turns "Confirmação de leitura" off: Ana sees no face on her message, and
  * when he turns it back on his face comes back without a reload. The run fails if a face count is not the expected one.
  */
+/** `@claude` in a person's message is a chip of their agent: "@claude" in the composer and to them, "claude de Ana Souza"
+ *  (pt) and "Ana Souza's claude" (en) to another person. The stored text stays `@claude`. */
+async function agentChipScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  await post("/api/me", { name: "Ana Souza" });
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const { id: room } = await post("/api/books", { title: "Projeto Aurora" });
+  await post(`/api/books/${room}/members`, { email: bruno });
+  await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+  await post(
+    `/api/books/${room}/post`,
+    { text: "Subi o layout novo da home.", thread: "main" },
+    bruno,
+  );
+  const text = "@claude revisa o layout novo da home, por favor";
+  const open = async (email: string, locale: string) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale,
+    });
+    await context.addCookies([
+      { name: "dev_as", value: encodeURIComponent(email), url: base },
+    ]);
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const banners = page
+      .locator("[data-agent-banners]")
+      .getByRole("button", { name: /Fechar|Close/ });
+    if (await banners.count()) await banners.first().click();
+    // The welcome dialog of an invited person covers the chat.
+    const skip = page.getByRole("button", { name: /^(Pular|Skip)$/ });
+    if (await skip.count()) await skip.first().click();
+    return page;
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const chip = async (page: Page, label: string) => {
+    const found = page
+      .locator("[data-chat-message]", { hasText: "revisa o layout" })
+      .last()
+      .locator("[data-rich-agent-mention]");
+    await found.waitFor();
+    assert.equal((await found.textContent())?.trim(), label);
+  };
+  // The author: the composer's chip, then the sent message's.
+  const desk = await open(ana, "pt-BR");
+  const field = desk.locator("textarea").first();
+  await field.click();
+  await field.fill(text);
+  await desk.locator("[data-field-mention]", { hasText: "@claude" }).waitFor();
+  await shot(desk, "agent-chip-composer-1440.png");
+  await desk.keyboard.press("Enter");
+  await chip(desk, "@claude");
+  await shot(desk, "agent-chip-author-1440.png");
+  await desk.context().close();
+  // Another person: the chip names whose agent it is, in each language.
+  for (const [locale, label, file] of [
+    ["pt-BR", "claude de Ana Souza", "agent-chip-other-pt-1440.png"],
+    ["en-US", "Ana Souza's claude", "agent-chip-other-en-1440.png"],
+  ] as const) {
+    const page = await open(bruno, locale);
+    await chip(page, label);
+    await shot(page, file);
+    await page.context().close();
+  }
+}
+
 async function receiptsScreens(
   browser: import("playwright").Browser,
   shots: string[],
