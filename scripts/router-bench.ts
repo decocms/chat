@@ -76,7 +76,8 @@ for (const c of cases) {
   t.right += +ok;
   // A D1 case shows only the scores of its why (names and words in it come from a real room).
   const shown = c.d1 ? `d1 #${++d1n} · ${why.match(/\d\.\d\d/g)?.join(" ") ?? ""}` : `${c.text.slice(0, 70)} · ${why}`;
-  console.log(`${ok ? "ok " : "BAD"} ${got.padEnd(6)} (want ${c.expected}) ${c.own ? "own " : "other"}${runs > 1 ? " (3 runs)" : ""} | ${c.note ?? ""} | ${shown}`);
+  // Its note too: a person wrote it about a real message.
+  console.log(`${ok ? "ok " : "BAD"} ${got.padEnd(6)} (want ${c.expected}) ${c.own ? "own " : "other"}${runs > 1 ? " (3 runs)" : ""} | ${c.d1 ? "" : (c.note ?? "")} | ${shown}`);
 }
 let failed = false;
 // The scores, for --json: right/n per part; false yes per action.
