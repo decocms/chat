@@ -120,14 +120,15 @@
       <p class="m-0">
         {text("codeConnector")}
         <code class="select-text break-all font-mono"
-          >claude mcp add --transport http vibebook {origin}/mcp</code
+          >claude mcp add --transport http deco-chat {origin}/mcp</code
         >
         <Button
           variant="ghost"
           size="sm"
           onclick={() =>
-            void copy(`claude mcp add --transport http vibebook ${origin}/mcp`)}
-          >{text("copy")}</Button
+            void copy(
+              `claude mcp add --transport http deco-chat ${origin}/mcp`,
+            )}>{text("copy")}</Button
         >
       </p>
       <a

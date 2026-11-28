@@ -3081,3 +3081,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Rename the kept strings in a later wave.
 - Status: open
+
+### 2026-11-28 · rename-wave4-visible · Wave 4 renames the visible vibebook text
+
+- Agent: claude-opus-5-5
+- Context: The owner approved wave 4 part 1: renames that break nobody. This change renames the text that a person reads and that still says vibebook.
+- Decision:
+  - The pages of the mention e-mail link and of `deco-chat login --paste` say deco.chat and `deco-chat login --paste`.
+  - The command to add the MCP server is `claude mcp add --transport http deco-chat <origin>/mcp`. No code reads the MCP server name, so a `vibebook` entry that a person added before keeps working.
+  - The freestyle.sh token command is `npx freestyle@latest tokens create deco-chat`. The name is only a label in freestyle.sh. A new sandbox has the display name `deco.chat · <title>` in freestyle.sh.
+  - The agent folder text names the `.deco-chat` file. The key in `web/features/application/copy.ts` stays.
+  - The CLI messages and logs say deco.chat or `deco-chat herdr`. The message for an old login says `vibebook.dev moved to`, because that is the old site. The Codex wake text uses the command of the machine (`deco-chat`, else `vibebook`). CLI 1.9.1. The tag `cli-v1.9.1` is for a person to push.
+  - Kept: the `vibebook:` lines that the listen and `notify_url` print, the herdr tab `vibebook`, the title `Novo vibebook` that the server compares with stored titles, and the sandbox files.
+- Other options: Rename the `vibebook:` lines too (a model and the hooks read them).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

@@ -214,6 +214,42 @@ try {
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-profile-1440.png"), fullPage: true });
     shots.push("rename-profile-1440.png");
+    // Rename wave 4: the setup alternatives (claude mcp add … deco-chat), the freestyle.sh token command, the
+    // `deco-chat login --paste` page without a code and the page of a mention e-mail link.
+    await page.goto(`${base}/settings#agents`, { waitUntil: "networkidle" });
+    const mcpAdd = page.getByText("claude mcp add --transport http deco-chat");
+    await page.getByText(/Claude\.ai (or another client|ou outro cliente)/).click();
+    await mcpAdd.waitFor();
+    await mcpAdd.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, "rename-mcp-add-1440.png") });
+    shots.push("rename-mcp-add-1440.png");
+    await page.route("**/api/books/*/sandboxes", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { connected: false, claude: false, studio: false, studio_orgs: [], sandboxes: [] } })
+        : route.fallback(),
+    );
+    await page.goto(`${base}/settings?room=${room}#cloud`, { waitUntil: "networkidle" });
+    const token = page.getByText("npx freestyle@latest tokens create deco-chat");
+    await token.waitFor();
+    await token.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, "rename-freestyle-1440.png") });
+    shots.push("rename-freestyle-1440.png");
+    await page.goto(`${base}/oauth/code`);
+    await page.getByText("deco-chat login --paste").waitFor();
+    await page.screenshot({ path: join(out, "rename-login-paste-1440.png") });
+    shots.push("rename-login-paste-1440.png");
+    const secret = /^SESSION_SECRET=(.*)$/m.exec(await Bun.file(".dev.vars").text())?.[1]?.trim();
+    if (!secret) throw new Error("rename: SESSION_SECRET is missing in .dev.vars");
+    const { unsubscribeUrl } = await import("../src/mentionmail");
+    await page.goto(await unsubscribeUrl(secret, base, me));
+    await page.getByText(/menções no deco\.chat|mentions on deco\.chat/).waitFor();
+    await page.screenshot({ path: join(out, "rename-mail-off-1440.png") });
+    shots.push("rename-mail-off-1440.png");
+    // Back on, so the test email gets mention e-mails again.
+    await page.locator('a[href^="/mail/on"]').click();
+    await page.waitForLoadState("networkidle");
     await page.close();
   }
   if (flag("agents")) {
