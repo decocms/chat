@@ -2,7 +2,7 @@ import { providerCost } from "./providerMetadata";
 // "Novo vibebook" in one step: the person says what it is and with whom. One cheap model call (MODEL_ROUTE, reasoning
 // off) turns that into a short title and the people it names; names are matched against the person's connections and the people in their rooms here
 // (never by the model), emails are taken as written. Then: the room, its first message, the invites, and the
-// person's Claude switched on for it (vibebook herdr opens it where it runs).
+// person's Claude switched on for it (deco-chat herdr opens it where it runs).
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, Output } from "ai";
 import { z } from "zod";

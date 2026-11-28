@@ -61,7 +61,7 @@ export async function checkEmbed(env: Env, html: string, who: string) {
 
 // Appended to every embed: a tiny MCP Apps client, so an embed talks to the same host as the panel's apps (public/app.html
 // makeHost): its height (ui/notifications/size-changed), window.vibebook.send(text) = ui/message (the person is asked
-// before it's posted as them) and window.vibebook.call(name, args) = tools/call (vibebook's tools, writes asked too).
+// before it's posted as them) and window.vibebook.call(name, args) = tools/call (deco.chat's tools, writes asked too).
 const BRIDGE = `<script>(()=>{let n=0;const w={};const s=(m)=>parent.postMessage(Object.assign({jsonrpc:"2.0"},m),"*");const rq=(method,params)=>new Promise((r)=>{const id="vb"+ ++n;w[id]=r;s({id,method,params})});addEventListener("message",(e)=>{const m=e.data;if(m&&w[m.id]){w[m.id](m.error?{isError:true,content:[{type:"text",text:m.error.message}]}:m.result);delete w[m.id]}});const h=()=>s({method:"ui/notifications/size-changed",params:{height:document.documentElement.scrollHeight}});new ResizeObserver(h).observe(document.documentElement);addEventListener("load",h);window.vibebook={send:(t)=>rq("ui/message",{role:"user",content:[{type:"text",text:String(t).slice(0,1000)}]}),call:(name,args)=>rq("tools/call",{name,arguments:args||{}})};})()</script>`;
 // First thing in the page (after a doctype): the embed's own scripts can call window.vibebook as they load.
 export const withBridge = (html: string) => {

@@ -9,11 +9,11 @@ import { track as trackEvent } from "./track";
 //   checked against freestyle, then kept AES-GCM encrypted in D1 (key derived from SESSION_SECRET); it never goes to
 //   an agent, a room or the browser again.
 // - "Criar sandbox" creates a VM on their account (outbound internet only), writes the room's agents/<name>.md as the
-//   folder's CLAUDE.md and runs a setup script in the background inside the VM (Node, Claude Code, the vibebook CLI and
+//   folder's CLAUDE.md and runs a setup script in the background inside the VM (Node, Claude Code, the deco-chat CLI and
 //   plugin, git, tmux, then any ```sh blocks of the .md). The app polls for ~/.vibebook-setup-done.
 // - The terminal: the Worker mints a 15-minute freestyle identity token that reaches only that VM's terminal and the
 //   browser opens the PTY websocket straight to freestyle (slug "claude", so reopening reattaches). That's where the
-//   person logs in to Claude and to vibebook (`vibebook login --paste`) and starts listening.
+//   person logs in to Claude and to deco.chat (`deco-chat login --paste`) and starts listening.
 // - Pause keeps memory and processes (freestyle bills only disk while paused); start resumes them.
 import type { Env } from "./index";
 import { bookStub, storeFile } from "./rooms";
@@ -140,7 +140,7 @@ claude plugin install deco-chat@vibebook || true
 # deco-chat login, already authorized by the server for the person who created this sandbox (code + PKCE verifier in
 # a 0600 file the CLI redeems and deletes). An older sandbox without it falls back to login --paste in the terminal.
 if [ -f /tmp/vibebook-login.json ]; then deco-chat login --code-file /tmp/vibebook-login.json || echo "deco-chat login failed"; fi
-# The person's Claude token (written by vibebook to /tmp, never echoed): Claude Code starts logged in.
+# The person's Claude token (written by deco.chat to /tmp, never echoed): Claude Code starts logged in.
 if [ -f /tmp/vibebook-env ]; then install -m 600 /tmp/vibebook-env "$HOME/.vibebook-env"; rm -f /tmp/vibebook-env; fi
 grep -q vibebook-env "$HOME/.bashrc" 2>/dev/null || echo '[ -f "$HOME/.vibebook-env" ] && . "$HOME/.vibebook-env"' >> "$HOME/.bashrc"
 mkdir -p "$HOME/${o.folder}" && cd "$HOME/${o.folder}"
@@ -169,9 +169,9 @@ touch "$HOME/.vibebook-setup-done"
 
 // Fully detached (own session, no stdin/stdout), so it outlives the exec call that starts it.
 const RUN_SETUP = "(setsid nohup bash /tmp/vibebook-setup.sh </dev/null >/dev/null 2>&1 &) ; sleep 1; echo started";
-/** Authorizes this sandbox's vibebook CLI for its person, server-side (no browser): a public client with the code page
+/** Authorizes this sandbox's deco-chat CLI for its person, server-side (no browser): a public client with the code page
  * as redirect, a grant completed for them, and the code + PKCE verifier written to the VM for the CLI to redeem. */
-export async function vibebookLogin(env: Env, email: string, origin: string, sandbox: string, room: string) {
+export async function cliLogin(env: Env, email: string, origin: string, sandbox: string, room: string) {
   const oauth = env.OAUTH_PROVIDER;
   const redirect = `${origin}/oauth/code`;
   const client = await oauth.createClient({ clientName: "vibebook sandbox", redirectUris: [redirect], tokenEndpointAuthMethod: "none", grantTypes: ["authorization_code", "refresh_token"], responseTypes: ["code"] });
@@ -187,11 +187,11 @@ export async function vibebookLogin(env: Env, email: string, origin: string, san
     props: { email, client: "vibebook sandbox", gid, sandbox, room }, // sandbox: its @handle; room: the only room it reaches
   });
   const code = new URL(redirectTo).searchParams.get("code");
-  if (!code) throw new Error("could not authorize the sandbox's vibebook login");
+  if (!code) throw new Error("could not authorize the sandbox's deco-chat login");
   return JSON.stringify({ origin, client_id: client.clientId, code, verifier, redirect });
 }
-async function writeVibebookLogin(env: Env, key: string, email: string, vmId: string, origin: string, sandbox: string, room: string) {
-  await fs(key, "PUT", `/v5/vms/${vmId}/fs/write`, { path: "/tmp/vibebook-login.json", content: await vibebookLogin(env, email, origin, sandbox, room), mode: 384 });
+async function writeCliLogin(env: Env, key: string, email: string, vmId: string, origin: string, sandbox: string, room: string) {
+  await fs(key, "PUT", `/v5/vms/${vmId}/fs/write`, { path: "/tmp/vibebook-login.json", content: await cliLogin(env, email, origin, sandbox, room), mode: 384 });
 }
 /** Hands the person's Claude token to the VM (if they connected one), as a 0600 file the setup moves into $HOME. */
 async function writeClaudeEnv(env: Env, key: string, email: string, vmId: string) {
@@ -235,7 +235,7 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
   await fs(k, "PUT", `/v5/vms/${vm.id}/fs/write`, { path: "/tmp/vibebook-setup.sh", content: setupScript({ roomId: bookId, folder: name, md, origin }), mode: 493 });
   await fs(k, "PUT", `/v5/vms/${vm.id}/fs/write`, { path: "/tmp/vibebook-CLAUDE.md", content: md });
   await writeClaudeEnv(env, k, email, vm.id);
-  await writeVibebookLogin(env, k, email, vm.id, origin, name, bookId);
+  await writeCliLogin(env, k, email, vm.id, origin, name, bookId);
   await fs(k, "POST", `/v5/vms/${vm.id}/exec-await`, { command: `mkdir -p ~/${name} && cp /tmp/vibebook-CLAUDE.md ~/${name}/CLAUDE.md && ${RUN_SETUP}`, timeoutMs: 15000 });
   const sid = crypto.randomUUID().slice(0, 8);
   await env.DB.prepare(`INSERT INTO sandboxes (id, email, book_id, name, vm_id, identity_id, ready, created_at, state, checked_at) VALUES (?, ?, ?, ?, ?, NULL, 0, ?, 'running', ?)`).bind(sid, email, bookId, name, vm.id, Date.now(), Date.now()).run();
@@ -244,7 +244,7 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
 
 const STUDIO_READY = "if [ -f ~/.vibebook-setup-done ]; then echo done; elif [ -f ~/vibebook-setup.log ]; then tail -n 2 ~/vibebook-setup.log | cut -c1-160; else echo nolog; fi";
 const studioRow = (raw: Record<string, unknown>) => (raw.provider === "studio" ? StudioTarget.safeParse((() => { try { return JSON.parse(String(raw.target ?? "")); } catch { return null; } })()) : null);
-/** A Studio agent in this room (src/studioSandbox.ts): a new Studio chat with its sandbox, the vibebook CLI installed
+/** A Studio agent in this room (src/studioSandbox.ts): a new Studio chat with its sandbox, the deco-chat CLI installed
  *  there with a login for this room only. `vm_id` keeps the Studio chat id; nothing runs between messages. */
 async function createStudioAgent(env: Env, email: string, bookId: string, rawName: string, origin: string, en: boolean, o: { org: string; project?: string }) {
   const org = OrgSlug.safeParse(o.org);
@@ -264,7 +264,7 @@ async function createStudioAgent(env: Env, email: string, bookId: string, rawNam
   const taken = await env.DB.prepare(`SELECT 1 FROM sandboxes WHERE book_id = ? AND email = ? AND name = ?`).bind(bookId, email, name).first();
   if (taken) throw new Error(en ? `You already have an agent called ${name} in this room.` : `Você já tem um agent chamado ${name} nesta sala.`);
   const chat = await startStudioChat(env, auth, project);
-  await studioExec(env, auth, chat.threadId, chat.target, studioSetupCommand({ roomId: bookId, login: await vibebookLogin(env, email, origin, name, bookId) }), 30);
+  await studioExec(env, auth, chat.threadId, chat.target, studioSetupCommand({ roomId: bookId, login: await cliLogin(env, email, origin, name, bookId) }), 30);
   const sid = crypto.randomUUID().slice(0, 8);
   await env.DB.prepare(`INSERT INTO sandboxes (id, email, book_id, name, vm_id, identity_id, ready, created_at, state, checked_at, provider, target) VALUES (?, ?, ?, ?, ?, NULL, 0, ?, 'studio', ?, 'studio', ?)`)
     .bind(sid, email, bookId, name, chat.threadId, Date.now(), Date.now(), JSON.stringify({ ...chat.target, title })).run();
@@ -276,7 +276,7 @@ export async function studioAgentsIn(env: Env, bookId: string, email: string) {
   return rows.flatMap((r) => { const t = studioRow({ provider: "studio", target: r.target }); return t?.success && r.name && r.vm_id ? [{ id: r.id, name: r.name, threadId: r.vm_id, target: t.data }] : []; });
 }
 
-/** Runs the setup again from the room's current agents/<name>.md, in the foreground (up to ~4.5 min): fresh vibebook
+/** Runs the setup again from the room's current agents/<name>.md, in the foreground (up to ~4.5 min): fresh deco-chat
  * login and Claude token, a syntax check, the setup, and Claude restarted in tmux. Returns the log's last lines. */
 export async function redoSetup(env: Env, email: string, sid: string, origin: string, en = false) {
   useEnv(env);
@@ -286,7 +286,7 @@ export async function redoSetup(env: Env, email: string, sid: string, origin: st
     // A Studio agent: the CLI again (its newest version) and a fresh room login, in the foreground.
     const auth = st.success ? await studioAuth(env, origin, email, st.data.org) : null;
     if (!st.success || !auth) throw new Error("not found");
-    await studioExec(env, auth, r.vm_id, st.data, studioSetupCommand({ roomId: r.book_id, login: await vibebookLogin(env, email, origin, r.name, r.book_id) }), 30);
+    await studioExec(env, auth, r.vm_id, st.data, studioSetupCommand({ roomId: r.book_id, login: await cliLogin(env, email, origin, r.name, r.book_id) }), 30);
     const x = await studioExec(env, auth, r.vm_id, st.data, `for i in $(seq 1 45); do [ -f ~/.vibebook-setup-done ] && break; sleep 2; done; test -f ~/.vibebook-setup-done && echo READY; tail -n 15 ~/vibebook-setup.log 2>/dev/null | cut -c1-200`, 110);
     const out = redact(`${x.stdout}${x.stderr}`.trim());
     const ready = /^READY$/m.test(out);
@@ -302,7 +302,7 @@ export async function redoSetup(env: Env, email: string, sid: string, origin: st
   await fs(k, "PUT", `/v5/vms/${r.vm_id}/fs/write`, { path: "/tmp/vibebook-setup.sh", content: setupScript({ roomId: r.book_id, folder: r.name, md, origin }), mode: 493 });
   await fs(k, "PUT", `/v5/vms/${r.vm_id}/fs/write`, { path: "/tmp/vibebook-CLAUDE.md", content: md });
   await writeClaudeEnv(env, k, email, r.vm_id);
-  await writeVibebookLogin(env, k, email, r.vm_id, origin, r.name, r.book_id);
+  await writeCliLogin(env, k, email, r.vm_id, origin, r.name, r.book_id);
   const x = await fs(k, "POST", `/v5/vms/${r.vm_id}/exec-await`, {
     command: `mkdir -p ~/${r.name}; cp /tmp/vibebook-CLAUDE.md ~/${r.name}/CLAUDE.md 2>/dev/null; rm -f ~/.vibebook-setup-done; tmux kill-session -t claude 2>/dev/null; bash -n /tmp/vibebook-setup.sh 2>&1 | head -5 && timeout 260 bash /tmp/vibebook-setup.sh; echo "---"; test -f ~/.vibebook-setup-done && echo READY; tail -n 15 ~/vibebook-setup.log 2>/dev/null | cut -c1-200`,
     timeoutMs: 280000,
@@ -413,7 +413,7 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
       if (vm && ident.success && ident.data) await fs(vm, "DELETE", `/v5/identities/${ident.data}`).catch(() => {});
       await env.DB.prepare(`DELETE FROM sandboxes WHERE id = ?`).bind(r.id).run();
       if (r.book_id) ctx.waitUntil(roomChanged(env, r.book_id));
-      // Its Claude goes too: the vibebook grants made for it are revoked and it leaves "Conectados" (its folder = its name).
+      // Its Claude goes too: the deco.chat grants made for it are revoked and it leaves "Conectados" (its folder = its name).
       const cleanupName = sandboxCleanupName(r.name);
       if (cleanupName !== null) {
       const { items } = await env.OAUTH_PROVIDER.listUserGrants(email);
@@ -441,7 +441,7 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
         await env.DB.prepare(`UPDATE sandboxes SET identity_id = ? WHERE id = ?`).bind(ident, r.id).run();
       }
       const t = await fs(k, "POST", `/v5/identities/${ident}/tokens`, { expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }, FsToken);
-      // The first time it waits for the setup, logs in to vibebook (paste) and starts Claude listening; slug
+      // The first time it waits for the setup, logs in to deco.chat (paste) and starts Claude listening; slug
       // "claude" makes every later open reattach to that same session (bash takes over if Claude exits).
       const exec = `bash -lc 'while [ ! -f ~/.vibebook-setup-done ]; do echo "Preparando o sandbox... $(tail -n 1 ~/vibebook-setup.log 2>/dev/null | cut -c1-80)"; sleep 5; done; exec tmux new-session -A -s claude -c ~ "bash -l ~/.vibebook-start"'`;
       return { token: t.token, url: `${API.replace(/^http/, "ws")}/v5/vms/${r.vm_id}/pty?slug=claude&exec=${encodeURIComponent(exec)}` };

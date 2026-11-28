@@ -174,7 +174,7 @@ const SCHEMA = [
   // A write someone else asked to make with a room connection's token: waits for its owner (Aprovar/Negar in the Apps tab).
   `CREATE TABLE IF NOT EXISTS mcp_pending (id TEXT PRIMARY KEY, book_id TEXT, conn_id TEXT, owner TEXT, requester TEXT, via TEXT, tool TEXT, args TEXT, status TEXT, result TEXT, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS mcp_pending_conn ON mcp_pending (conn_id, status)`,
-  // Sign-in per person on a connection's server (src/mcpauth.ts): the OAuth client vibebook registered there (DCR),
+  // Sign-in per person on a connection's server (src/mcpauth.ts): the OAuth client deco.chat registered there (DCR),
   // the PKCE flows in progress (10 min) and each person's grant (identifies them on that server; sealed).
   `CREATE TABLE IF NOT EXISTS mcp_oauth_clients (issuer TEXT, redirect TEXT, client_id TEXT, secret_enc TEXT, secret_iv TEXT, token_endpoint TEXT, at INTEGER, PRIMARY KEY (issuer, redirect))`,
   `CREATE TABLE IF NOT EXISTS mcp_oauth_states (state TEXT PRIMARY KEY, email TEXT, book_id TEXT, conn_id TEXT, resource TEXT, issuer TEXT, verifier TEXT, back TEXT, expires_at INTEGER)`,
@@ -182,7 +182,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, vm_id TEXT, identity_id TEXT, ready INTEGER DEFAULT 0, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS sandboxes_book ON sandboxes (book_id)`,
   `CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, email TEXT, p256dh TEXT, auth TEXT, ua TEXT, created_at INTEGER)`,
-  // Machines (Nov 2026): a computer running `vibebook herdr` checks in through claude_rooms (id from ~/.vibebook/machine.json,
+  // Machines (Nov 2026): a computer running `deco-chat herdr` checks in through claude_rooms (id from ~/.vibebook/machine.json,
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
@@ -412,10 +412,10 @@ app.get("/mail/:onoff{off|on}", async (c) => {
   const en = (row?.lang ?? reqLang(c.req.raw)) === "en";
   c.executionCtx.waitUntil(track(c.env, on ? "mention_mail_on" : "mention_mail_off", { user: email }));
   const back = `/mail/${on ? "off" : "on"}?e=${encodeURIComponent(email)}&s=${encodeURIComponent(c.req.query("s") ?? "")}`;
-  return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>deco.chat</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color:#1a2130"><h1 style="font-size:22px">${en ? (on ? "Mention emails on." : "Done, no more mention emails.") : on ? "Emails de menção ligados." : "Pronto, sem emails de menção."}</h1><p>${en ? (on ? "When someone mentions you and you don't see it within 5 minutes, you get an email." : "You still see your mentions on vibebook.") : on ? "Quando alguém te mencionar e você não vir em 5 minutos, chega um email." : "Você continua vendo as menções no vibebook."}</p><p><a href="${back}">${en ? (on ? "Turn them off again" : "I changed my mind, I want the emails") : on ? "Desligar de novo" : "Mudei de ideia, quero os emails"}</a> · <a href="/">${en ? "Open vibebook" : "Abrir o vibebook"}</a></p></body>`);
+  return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>deco.chat</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color:#1a2130"><h1 style="font-size:22px">${en ? (on ? "Mention emails on." : "Done, no more mention emails.") : on ? "Emails de menção ligados." : "Pronto, sem emails de menção."}</h1><p>${en ? (on ? "When someone mentions you and you don't see it within 5 minutes, you get an email." : "You still see your mentions on deco.chat.") : on ? "Quando alguém te mencionar e você não vir em 5 minutos, chega um email." : "Você continua vendo as menções no deco.chat."}</p><p><a href="${back}">${en ? (on ? "Turn them off again" : "I changed my mind, I want the emails") : on ? "Desligar de novo" : "Mudei de ideia, quero os emails"}</a> · <a href="/">${en ? "Open deco.chat" : "Abrir o deco.chat"}</a></p></body>`);
 });
 
-// `vibebook login --paste` (a cloud sandbox, an SSH box): the consent page lands here and shows the code to paste
+// `deco-chat login --paste` (a cloud sandbox, an SSH box): the consent page lands here and shows the code to paste
 // into that terminal. Public: the code alone is useless without the CLI's PKCE verifier.
 app.get("/oauth/code", (c) => {
   const code = (c.req.query("code") ?? "").slice(0, 500);
@@ -424,7 +424,7 @@ app.get("/oauth/code", (c) => {
   return c.html(`<!doctype html><html lang="${en ? "en" : "pt-BR"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>deco.chat · ${en ? "code" : "código"}</title>
 <body style="font:16px system-ui;padding:32px;max-width:560px;margin:auto;color-scheme:light dark">${code
     ? `<h2>${en ? "Paste this code in the terminal" : "Cole este código no terminal"}</h2><pre id="c" style="white-space:pre-wrap;word-break:break-all;padding:14px;border:1px solid #8884;border-radius:10px;font-size:15px">${esc(code)}</pre><button onclick="navigator.clipboard.writeText(document.getElementById('c').textContent).then(()=>this.textContent='${en ? "Copied" : "Copiado"} ✓')" style="font:inherit;padding:10px 16px;border-radius:10px">${en ? "Copy" : "Copiar"}</button>`
-    : `<h2>${en ? "No code" : "Sem código"}</h2><p>${esc(c.req.query("error_description") ?? c.req.query("error") ?? (en ? "Go back to the terminal and run vibebook login --paste again." : "Volte ao terminal e rode vibebook login --paste de novo."))}</p>`}</body>`);
+    : `<h2>${en ? "No code" : "Sem código"}</h2><p>${esc(c.req.query("error_description") ?? c.req.query("error") ?? (en ? "Go back to the terminal and run deco-chat login --paste again." : "Volte ao terminal e rode deco-chat login --paste de novo."))}</p>`}</body>`);
 });
 
 // A file link opened in a browser tab (not fetched by the app): the room id, so it gets a page instead of JSON.
@@ -528,10 +528,10 @@ app.get("/api/avatar/:email", (c) =>
 app.use("/api/*", async (c, next) => { c.set("svc", services(c.env, c.executionCtx, c.get("email"), c.req.raw)); await next(); });
 app.route("/", uploadsApi);
 
-// "Meu Claude" toggle: the person wants a Claude of theirs on this room. `vibebook herdr` on their machine reads it
+// "Meu Claude" toggle: the person wants a Claude of theirs on this room. `deco-chat herdr` on their machine reads it
 // (MCP claude_rooms) and opens or closes a Claude Code for the room in herdr.
 
-// The person's own order of their rooms (dragged in the rail); vibebook herdr orders the herdr workspaces the same way.
+// The person's own order of their rooms (dragged in the rail); deco-chat herdr orders the herdr workspaces the same way.
 
 // A room's color in the person's rail: neighbours with the same color read as one group.
 
@@ -546,7 +546,7 @@ app.route("/", uploadsApi);
 
 
 
-// Unfriend: removes both directions (shared vibebooks are untouched).
+// Unfriend: removes both directions (shared rooms are untouched).
 
 // Cancel a pending invite or remove someone (any member; never the owner).
 

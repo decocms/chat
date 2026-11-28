@@ -3068,3 +3068,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium (it moves a folder that running processes use; the link keeps their paths valid)
 - Undo: Revert the commit. A moved folder stays at `~/.deco-chat`, and the old name links to it, so an older CLI keeps working.
 - Status: open
+
+### 2026-11-28 · rename-wave3-src · Wave 3 keeps the names that leave the repo
+
+- Agent: claude-opus-5-5
+- Context: Wave 3 renames the internal "vibebook" text. The owner listed the contracts to keep. Some other strings were not on the list, and it was not clear if they are contracts.
+- Decision:
+  - Keep strings that a model, an old client, another server or a stored row reads. Examples: the router prompt (`src/router.ts`, a bench change), the app document channel `vibebook.app-document.v1`, `ui://vibebook/*` resources, the MCP `serverInfo` and `clientInfo` name, the OAuth client names (`vibebook`, `vibebook sandbox`), the HKDF salts, the OpenRouter `x-title`, the sandbox files (`~/.vibebook-*`, `~/vibebook-setup.log`) and the `vibebook:` lines that `notify_url` prints.
+  - Rename comments, names in the code, test names, documentation text and the product name in agent tool descriptions.
+  - Each pull request of this wave lists the strings that it keeps.
+- Other options: Rename the strings that were not on the list too (a possible break for old installs and the router bench).
+- Risk: low
+- Undo: Rename the kept strings in a later wave.
+- Status: open
