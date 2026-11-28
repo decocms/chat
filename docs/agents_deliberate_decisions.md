@@ -3016,3 +3016,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low (a merge bug shows a stale file list; `files.get` still gives the full list)
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-28 · fix/permission-bubble · A permission request reaches the room from any folder where a listen runs
+
+- Agent: Claude Opus 5.5
+- Context: Gui (#6816): his Claude Code asked for permissions in the terminal, and the request did not show in the app. Gimenes (#6828): use the same Aprovar mechanism of the user center, fix the plugin. The hooks ran only in a folder linked to a room (`.deco-chat`, `.vibebook` or a room link). A Claude started with `/vibebook:listen <room>` in another folder got no room, and the hook stopped without a word. A post that the secret filter refused also stopped it.
+- Decision: The CLI fills in `room_id` from the lock of this agent's live `listen --room` when the folder has no link (`cli/listeningRoom.ts`). The three hooks also continue when such a lock exists. If the post is refused, `permission.sh` posts again with the tool name only, still with Aprovar / Negar.
+- Other options: post the request to every room that the person listens to (noise), or tell the person in the terminal only (the problem as it was).
+- Risk: low. Without a live listen and a link, the hooks stop as before.
+- Undo: Revert the commit.
+- Status: open
