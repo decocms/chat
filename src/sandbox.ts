@@ -133,20 +133,20 @@ if ! command -v node >/dev/null || ! command -v tmux >/dev/null || ! command -v 
 fi
 $S npm install -g @anthropic-ai/claude-code
 curl -fsSL ${o.origin}/install.sh | sh
-export PATH="$HOME/.local/bin:$HOME/.vibebook/bin:$PATH"
-grep -q '.vibebook/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.vibebook/bin:$PATH"' >> "$HOME/.bashrc"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$PATH"
+grep -q '.deco-chat/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$PATH"' >> "$HOME/.bashrc"
 claude plugin marketplace add decocms/chat || true
-claude plugin install vibebook@vibebook || true
-# vibebook login, already authorized by the server for the person who created this sandbox (code + PKCE verifier in
+claude plugin install deco-chat@vibebook || true
+# deco-chat login, already authorized by the server for the person who created this sandbox (code + PKCE verifier in
 # a 0600 file the CLI redeems and deletes). An older sandbox without it falls back to login --paste in the terminal.
-if [ -f /tmp/vibebook-login.json ]; then vibebook login --code-file /tmp/vibebook-login.json || echo "vibebook login failed"; fi
+if [ -f /tmp/vibebook-login.json ]; then deco-chat login --code-file /tmp/vibebook-login.json || echo "deco-chat login failed"; fi
 # The person's Claude token (written by vibebook to /tmp, never echoed): Claude Code starts logged in.
 if [ -f /tmp/vibebook-env ]; then install -m 600 /tmp/vibebook-env "$HOME/.vibebook-env"; rm -f /tmp/vibebook-env; fi
 grep -q vibebook-env "$HOME/.bashrc" 2>/dev/null || echo '[ -f "$HOME/.vibebook-env" ] && . "$HOME/.vibebook-env"' >> "$HOME/.bashrc"
 mkdir -p "$HOME/${o.folder}" && cd "$HOME/${o.folder}"
 [ -d .git ] || git init -q
-printf 'room_id=%s\\n' ${q(o.roomId)} > .vibebook
-grep -qx .vibebook .git/info/exclude 2>/dev/null || echo .vibebook >> .git/info/exclude
+printf 'room_id=%s\\n' ${q(o.roomId)} > .deco-chat
+grep -qx .deco-chat .git/info/exclude 2>/dev/null || echo .deco-chat >> .git/info/exclude
 (
 :
 ${blocks}
@@ -155,10 +155,10 @@ ${blocks}
 node -e 'const f=require("os").homedir()+"/.claude.json",fs=require("fs");let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}j.hasCompletedOnboarding=true;j.projects=j.projects||{};const p=process.argv[1];j.projects[p]={...(j.projects[p]||{}),hasTrustDialogAccepted:true,hasCompletedProjectOnboarding:true};fs.writeFileSync(f,JSON.stringify(j,null,2))' "$HOME/${o.folder}" || true
 cat > "$HOME/.vibebook-start" <<'EOS'
 [ -f "$HOME/.vibebook-env" ] && . "$HOME/.vibebook-env"
-export PATH="$HOME/.local/bin:$HOME/.vibebook/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$PATH"
 cd "$HOME/${o.folder}"
-vibebook status 2>/dev/null | grep -q '"logged_in": true' || vibebook login --paste
-claude "/vibebook:listen"
+deco-chat status 2>/dev/null | grep -q '"logged_in": true' || deco-chat login --paste
+claude "/deco-chat:listen"
 exec bash -l
 EOS
 # Claude runs in tmux session "claude" from now on; the app's terminal attaches to it.

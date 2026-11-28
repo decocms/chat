@@ -1,16 +1,18 @@
 #!/bin/sh
 # "This computer" in one line: curl -fsSL https://chat.decocms.com/setup.sh | sh
 # Everything a computer needs so "✻ Ligar Claude" in a room opens a Claude Code here, each step skipped when it's done:
-# the vibebook CLI, the vibebook plugin in Claude Code, herdr (the terminal the Claudes open in, herdr.dev), the
-# vibebook plugin in herdr (its tab runs `vibebook herdr`), the login, and the deco.chat menu bar app (tray/ in the
-# repo; it runs herdr with no window and `vibebook herdr`, and starts at login). Then herdr opens, or the app does.
-# VIBEBOOK_NO_TRAY=1 skips the app.
+# the deco-chat CLI, the deco-chat plugin in Claude Code, herdr (the terminal the Claudes open in, herdr.dev), the
+# deco.chat plugin in herdr (its tab runs `deco-chat herdr`), the login, and the deco.chat menu bar app (tray/ in the
+# repo; it runs herdr with no window and `deco-chat herdr`, and starts at login). Then herdr opens, or the app does.
+# DECO_CHAT_NO_TRAY=1 skips the app (VIBEBOOK_NO_TRAY=1, the old name, too).
 set -e
-ORIGIN="${VIBEBOOK_ORIGIN:-https://chat.decocms.com}"
-TRAY_REPO="${VIBEBOOK_TRAY_REPO:-decocms/chat}"
+ORIGIN="${DECO_CHAT_ORIGIN:-${VIBEBOOK_ORIGIN:-https://chat.decocms.com}}"
+TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-decocms/chat}}"
 LOCAL="$HOME/.local/bin"
 PATH_BEFORE="$PATH"
-export PATH="$HOME/.vibebook/bin:$LOCAL:$PATH"
+export PATH="$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$LOCAL:$PATH"
+# The CLI command: deco-chat, or its old name vibebook (a CLI from before 1.8.1 has only that one).
+vb() { command -v deco-chat 2>/dev/null || command -v vibebook 2>/dev/null; }
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$1" >&2; exit 1; }
 
@@ -19,13 +21,13 @@ fail() { printf '\n\033[31m%s\033[0m\n' "$1" >&2; exit 1; }
 MIN_CLI=1.7.0
 # True when version $1 is older than $2 (x.y.z).
 older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]; }
-cli_version() { vibebook --version 2>/dev/null | head -1 | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || echo 0.0.0; }
+cli_version() { "$(vb)" --version 2>/dev/null | head -1 | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || echo 0.0.0; }
 
-step "1/6 vibebook CLI"
-if command -v vibebook >/dev/null 2>&1; then
+step "1/6 deco-chat CLI"
+if [ -n "$(vb)" ]; then
   V=$(cli_version)
   if older "$V" "$MIN_CLI"; then
-    echo "vibebook $V at $(command -v vibebook) is too old (it talks to vibebook.dev, which is gone): updating"
+    echo "deco-chat $V at $(vb) is too old (it talks to vibebook.dev, which is gone): updating"
     # Installed with npm: update it there, so the old one doesn't stay first in PATH. Else the standalone install.
     # The npm package is @decocms/chat; the old one (vibebook.dev) is removed first, as both own the vibebook command.
     if command -v npm >/dev/null 2>&1 && npm ls -g vibebook.dev >/dev/null 2>&1; then
@@ -35,26 +37,32 @@ if command -v vibebook >/dev/null 2>&1; then
     else curl -fsSL "$ORIGIN/install.sh" | sh; fi
     hash -r 2>/dev/null || true
     V=$(cli_version)
-    older "$V" "$MIN_CLI" && fail "vibebook at $(command -v vibebook) is still $V. Remove it, then run this line again."
+    older "$V" "$MIN_CLI" && fail "deco-chat at $(vb) is still $V. Remove it, then run this line again."
   fi
-  echo "ok: $(command -v vibebook) $V"
+  echo "ok: $(vb) $V"
 else curl -fsSL "$ORIGIN/install.sh" | sh; fi
 
-step "2/6 vibebook in Claude Code"
+step "2/6 deco-chat in Claude Code"
 command -v claude >/dev/null 2>&1 || fail "Claude Code not found. Install it (https://claude.com/claude-code), then run this line again."
 claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
-claude plugin install vibebook@vibebook >/dev/null 2>&1 || fail "Couldn't install the vibebook plugin. Run: claude plugin install vibebook@vibebook"
+claude plugin marketplace update vibebook >/dev/null 2>&1 || true
+claude plugin install deco-chat@vibebook >/dev/null 2>&1 || fail "Couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@vibebook"
+# The old plugin (vibebook@vibebook) becomes its stub: commands that point to deco-chat and no room hooks.
+claude plugin list 2>/dev/null | grep -q "vibebook@vibebook" && { claude plugin update vibebook@vibebook >/dev/null 2>&1 || true; }
 echo "ok"
 
 step "3/6 herdr (where your Claudes open, herdr.dev)"
 if command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
 else curl -fsSL https://herdr.dev/install.sh | sh; command -v herdr >/dev/null 2>&1 || fail "herdr didn't install. See https://herdr.dev"; fi
 
-step "4/6 vibebook in herdr"
-herdr plugin install --yes decocms/chat/herdr-plugin </dev/null || fail "Couldn't add the vibebook plugin to herdr. Run: herdr plugin install decocms/chat/herdr-plugin"
+step "4/6 deco.chat in herdr"
+herdr plugin install --yes decocms/chat/herdr-plugin </dev/null || fail "Couldn't add the deco.chat plugin to herdr. Run: herdr plugin install decocms/chat/herdr-plugin"
 
 step "5/6 Connect this computer"
-SESSION="${VIBEBOOK_HOME:-$HOME/.vibebook}/session.json"
+# The CLI moved its folder to ~/.deco-chat (step 1 ran it once, which moves an old ~/.vibebook).
+CLI_HOME="${DECO_CHAT_HOME:-${VIBEBOOK_HOME:-}}"
+[ -n "$CLI_HOME" ] || { CLI_HOME="$HOME/.deco-chat"; [ -e "$CLI_HOME" ] || [ ! -d "$HOME/.vibebook" ] || CLI_HOME="$HOME/.vibebook"; }
+SESSION="$CLI_HOME/session.json"
 # A session made for another server (vibebook.dev, before CLI 1.7.0) is no connection here: set aside, log in again.
 if [ -f "$SESSION" ] && grep -q "\"origin\": *\"$ORIGIN\"" "$SESSION"; then echo "ok: already connected"
 else
@@ -62,7 +70,7 @@ else
     mv "$SESSION" "$SESSION.old"
     echo "The saved login is for another server (kept as $SESSION.old): logging in to $ORIGIN"
   fi
-  vibebook login </dev/null || fail "Login didn't finish. Run: vibebook login"
+  "$(vb)" login </dev/null || fail "Login didn't finish. Run: deco-chat login"
 fi
 
 # The app from the newest tray-v* release of the repo (.github/workflows/release-tray.yml names the files).
@@ -113,7 +121,7 @@ PL
 tray_linux() {
   BIN="$LOCAL/deco.chat.AppImage"
   UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-  command -v systemctl >/dev/null 2>&1 || { echo "skipped: no systemd here. Run: vibebook watch"; return 0; }
+  command -v systemctl >/dev/null 2>&1 || { echo "skipped: no systemd here. Run: deco-chat watch"; return 0; }
   mkdir -p "$LOCAL" "$UNITS"
   curl -fsSL "$1" -o "$BIN.new" || fail "Couldn't download the deco.chat app ($1). Run this line again."
   chmod +x "$BIN.new"
@@ -122,21 +130,21 @@ tray_linux() {
   if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && busctl --user list 2>/dev/null | grep -q org.kde.StatusNotifierWatcher; then
     RUN="$BIN"; TARGET=graphical-session.target; TRAY=menu
   else
-    RUN="$(command -v vibebook) watch"; TARGET=default.target; TRAY=watch
+    RUN="$(vb) watch"; TARGET=default.target; TRAY=watch
   fi
   # Without FUSE 2 an AppImage can't mount itself: it unpacks each time instead.
   FUSE=""; ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2' || FUSE="Environment=APPIMAGE_EXTRACT_AND_RUN=1"
   cat > "$UNITS/deco-chat.service" <<UNIT
 [Unit]
-Description=deco.chat (menu bar app, herdr and vibebook herdr)
+Description=deco.chat (menu bar app, herdr and deco-chat herdr)
 After=$TARGET
 PartOf=$TARGET
 
 [Service]
 ExecStart=$RUN
-Environment=PATH=$HOME/.vibebook/bin:$LOCAL:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$LOCAL:/usr/local/bin:/usr/bin:/bin
 $FUSE
-# Stop only the app or vibebook watch: herdr, which it started, keeps the Claudes.
+# Stop only the app or deco-chat watch: herdr, which it started, keeps the Claudes.
 KillMode=process
 Restart=on-failure
 RestartSec=30
@@ -148,11 +156,11 @@ UNIT
   systemctl --user enable deco-chat.service >/dev/null 2>&1 || fail "Couldn't enable deco-chat.service. Run: systemctl --user enable --now deco-chat.service"
   systemctl --user restart deco-chat.service || fail "Couldn't start deco-chat.service. See: journalctl --user -u deco-chat"
   if [ "$TRAY" = menu ]; then echo "ok: $BIN (starts at login, deco-chat.service)"
-  else echo "ok: no tray on this desktop, so deco-chat.service runs \`vibebook watch\` (starts at login)"; fi
+  else echo "ok: no tray on this desktop, so deco-chat.service runs \`deco-chat watch\` (starts at login)"; fi
 }
 
 step "6/6 deco.chat app (menu bar)"
-if [ -n "${VIBEBOOK_NO_TRAY:-}" ]; then echo "skipped (VIBEBOOK_NO_TRAY)"
+if [ -n "${DECO_CHAT_NO_TRAY:-${VIBEBOOK_NO_TRAY:-}}" ]; then echo "skipped (DECO_CHAT_NO_TRAY)"
 else
   case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) ASSET=macos-aarch64.app.tar.gz;;

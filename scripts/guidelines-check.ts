@@ -40,7 +40,7 @@ const MARKDOWN_ALLOWED = [
   /^README\.md$/,
   /^AGENTS\.md$/,
   /^docs\/[^/]+\.md$/,
-  /^claude-plugin\/commands\/[^/]+\.md$/,
+  /^claude-plugin(-vibebook)?\/commands\/[^/]+\.md$/,
   /^claude-plugin\/skills\/[^/]+\/SKILL\.md$/,
   /^herdr-plugin\/README\.md$/,
   /^tray\/README\.md$/,

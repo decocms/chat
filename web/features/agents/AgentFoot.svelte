@@ -382,8 +382,8 @@
                 data-agent-cli-down
                 title={text("offlineFix")}
                 class="mx-2 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
-                onclick={() => void copy("fix", "vibebook herdr")}
-                >vibebook herdr<span class="font-sans text-muted-foreground"
+                onclick={() => void copy("fix", "deco-chat herdr")}
+                >deco-chat herdr<span class="font-sans text-muted-foreground"
                   >{label("fix", text("copyCmd"))}</span
                 ></button
               >{/if}

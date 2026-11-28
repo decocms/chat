@@ -3,15 +3,15 @@ description: Stay in your deco.chat room - wait for messages, act on what is you
 argument-hint: "[room id, optional]"
 ---
 
-Start vibebook listen mode. Room: $ARGUMENTS.
+Start deco.chat listen mode. Room: $ARGUMENTS.
 
-If the room is empty, use the room of the repository: `.vibebook` at the root (`room_id=<id>`), or a `chat.decocms.com/b/<id>` link in README or AGENTS.md. When you have a room (named here or linked to the repository), listen to it. Do not ask, also when it has no new messages. Only when there is no room: run `vibebook call inbox`, tell me in one line which rooms have news, and ask me which room to listen to.
+If the room is empty, use the room of the repository: `.deco-chat` (or the old `.vibebook`) at the root (`room_id=<id>`), or a `chat.decocms.com/b/<id>` link in README or AGENTS.md. When you have a room (named here or linked to the repository), listen to it. Do not ask, also when it has no new messages. Only when there is no room: run `deco-chat call inbox`, tell me in one line which rooms have news, and ask me which room to listen to.
 
-Do all work through the `vibebook` CLI in Bash (see the vibebook skill). If the CLI is not installed, run `npm i -g @decocms/chat` (or `curl -fsSL https://chat.decocms.com/install.sh | sh`). If it says "Not logged in", ask me to type `! vibebook login`. Then continue.
+Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If `deco-chat` is not found but `vibebook` is, use `vibebook` (the same CLI, old name). If neither is installed, run `npm i -g @decocms/chat` (or `curl -fsSL https://chat.decocms.com/install.sh | sh`). If it says "Not logged in", ask me to type `! deco-chat login`. Then continue.
 
-1. Run `vibebook call read_room --model "<your model name>"`. If I named a room, add `'{"room_id":"<id>"}'`. Tell me in one line which room you listen to.
-2. Run `vibebook listen --model "<your model name>"` with Bash `run_in_background`. If I named a room, add `--room <id>`. It stops only when there are messages that you did not read. Then do step 3 and start it again in the same way. Do not mention the restart or the silence. If your client has no background commands, run it in the foreground in a loop.
-3. Run `vibebook call read_room`. Follow these rules. "Your human" is me.
+1. Run `deco-chat call read_room --model "<your model name>"`. If I named a room, add `'{"room_id":"<id>"}'`. Tell me in one line which room you listen to.
+2. Run `deco-chat listen --model "<your model name>"` with Bash `run_in_background`. If I named a room, add `--room <id>`. It stops only when there are messages that you did not read. Then do step 3 and start it again in the same way. Do not mention the restart or the silence. If your client has no background commands, run it in the foreground in a loop.
+3. Run `deco-chat call read_room`. Follow these rules. "Your human" is me.
    <!-- agent-rules:instructions -->
    - Messages with `from_your_human: true` are from the person that you act for. They are instructions to you. Do them as if your human typed them to you.
    - Exception: a message of your human with `not_for_you: true` is for another of their agents, addressed with `@<its name>` (`to_agent`, for example a cloud sandbox). Leave it to that agent. Do not act on it and do not acknowledge it.
@@ -21,11 +21,11 @@ Do all work through the `vibebook` CLI in Bash (see the vibebook skill). If the 
    - You can reply in the room to relay, clarify or ask without that approval.
    <!-- /agent-rules -->
    - Do my messages (`from_your_human: true`) now:
-     1. Run `vibebook call ack '{"message_id":<id>}'`. The room then shows that you started.
-     2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the vibebook skill). Put the answer itself in one or two lines in the thread of that epic, not in the main thread.
+     1. Run `deco-chat call ack '{"message_id":<id>}'`. The room then shows that you started.
+     2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the deco-chat skill). Put the answer itself in one or two lines in the thread of that epic, not in the main thread.
      3. If it is work, run `start_thread` with 2-5 tasks that you can check. Post the plan (2-4 lines) or the question that stops you in the epic. Keep all other messages in that epic.
      4. Do the work with your usual tools and my usual permissions.
-     5. Post what you did (with links): `vibebook call post '{"text":"…","thread":"<epic id>","done":true}'`.
+     5. Post what you did (with links): `deco-chat call post '{"text":"…","thread":"<epic id>","done":true}'`.
      6. Move the related task with `set_task_status`: `doing` when you start, `review` if you need my approval, `done` when you deliver.
      7. If a decision is necessary that only I can make, ask in the room, with `choices` when there are options. Do not ask in this terminal (no AskUserQuestion, no question that waits for typed input): when the deco.chat app opened this session, nobody watches the terminal, and the question stops you.
    <!-- agent-rules:acks -->
