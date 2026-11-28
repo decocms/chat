@@ -2,6 +2,7 @@
 // edit changes every consumer's type. Browser-safe: zod/mini only, no Worker or database types.
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
+import { LEGACY_CLIENT_KINDS } from "./legacy";
 import { ClientIdSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
 import {
@@ -135,6 +136,8 @@ export const ForwardedBody = z.object({
 });
 
 export const OkResult = z.object({ ok: z.literal(true) });
+/** POST /api/legacy: the browser saw an old vibebook name (shared/legacy.ts). */
+export const LegacyBody = z.object({ kind: z.enum(LEGACY_CLIENT_KINDS) });
 export type OkResult = z.infer<typeof OkResult>;
 export const PushKeyResult = z.object({ key: z.nullable(z.string()) });
 export type PushKeyResult = z.infer<typeof PushKeyResult>;

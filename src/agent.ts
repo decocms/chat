@@ -68,6 +68,7 @@ import { track } from "./track";
 import { findSecret } from "./secrets";
 import { AGENT_RULES } from "../shared/agentRules";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
+import { legacyFromCli, recordLegacy } from "./legacy";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -3309,6 +3310,8 @@ export async function handleAgentMcp(
     ctx.waitUntil(env.DB.prepare(`UPDATE agents SET role = ? WHERE id = ? AND coalesce(role, '') != coalesce(?, '')`).bind(role, agentId, role).run().catch(() => {}));
   }
   const me: Me = { ...props, agent: agentId, role };
+  // Old names that this CLI still uses (src/legacy.ts): at most one event per kind, person and day.
+  for (const use of legacyFromCli(request.headers)) ctx.waitUntil(recordLegacy(env, use, { user: props.email }));
   // The CLI reads its Claude Code session's transcript and sends "tokens/window" (x-deco-chat-context): the room shows
   // how full each Claude's context is. Anything else is ignored.
   const cx = cliHeader(request, "context")?.match(/^(\d{1,8})\/(\d{5,8})$/);

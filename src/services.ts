@@ -16,6 +16,7 @@ import { corporateDomain, isDmId, MUTUAL } from "../shared/dm";
 import { answerInvite, befriend, bookStub, invitesFor, joinRoom, createBook, FILE_TYPES, inbox, inviteMember, isMember, maxBytes, searchRooms, sizeError, setRoomIcon, storeFile, typesError, waitsFor } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
+import { recordLegacy } from "./legacy";
 import { callAnswer, callClose, callJoin, callsOn, callTracks, startRecorder } from "./calls";
 import { pushTo } from "./webpush";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
@@ -207,6 +208,7 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     sql: async (query, ...binds) => { await env.DB.prepare(query).bind(...binds).run(); },
     sqlBatch: async (query, rows) => { const st = env.DB.prepare(query); await env.DB.batch(rows.map((r) => st.bind(...r))); return; },
     track: (name, dims) => ctx.waitUntil(track(env, name, { user: email, ...(dims ? { dims } : {}) })),
+    legacy: (kind) => ctx.waitUntil(recordLegacy(env, { kind }, { user: email })),
     pokeMe: () => ctx.waitUntil(poke(env, [email], { t: "me" })),
     waitCleared: (bookId, ref) => ctx.waitUntil(bookStub(env, bookId).waitCleared(ref, email).catch((e) => console.error("wait cleared", String(e)))),
     vapidKey: env.VAPID_PUBLIC_KEY ?? null,

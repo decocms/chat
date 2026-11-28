@@ -8,7 +8,12 @@ import {
   appSessionFailure,
   type AppsAuthority,
 } from "./authority";
-import { createAppsApi, createAppMetrics, type AppsApi } from "./api";
+import {
+  createAppsApi,
+  createAppMetrics,
+  createLegacyReport,
+  type AppsApi,
+} from "./api";
 import { createAppRequests } from "./requests";
 import { appDocumentAction } from "./documentAction";
 import { createRoomAppTools, roomTools } from "./tools";
@@ -37,7 +42,8 @@ export function mountChatApp(options: {
     frame = options.frame,
     requests = createAppRequests(),
     api = options.api ?? createAppsApi(roomId),
-    metrics = options.metrics ?? createAppMetrics();
+    metrics = options.metrics ?? createAppMetrics(),
+    legacy = createLegacyReport();
   let active = true,
     bridge: RoomAppBridge | null = null;
   const current = () => {
@@ -114,6 +120,7 @@ export function mountChatApp(options: {
           .run((signal) => metrics(kind, roomId, roomOnly, signal, days))
           .catch((error) => appSessionFailure(authority, error)),
       t: options.t,
+      legacy,
     });
     bridge = protocol.createRoomAppBridge({
       frame,
@@ -134,6 +141,7 @@ export function mountChatApp(options: {
       embed: true,
       open: options.open,
       t: options.t,
+      legacy,
       context: () => {
         const room = options.room() || initial,
           rect = frame.getBoundingClientRect(),

@@ -4,7 +4,7 @@
   import { get } from "svelte/store";
   import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
   import type { AppsProps, AppBridgeModule } from "./types";
-  import { AppsFailure } from "./api";
+  import { AppsFailure, createLegacyReport } from "./api";
   import { appIdentity, roomApps, signinUrl } from "./model";
   import type { RoomAppBridge } from "./bridge";
   import { createAppConsent, type AppQuestion } from "./consent";
@@ -135,6 +135,7 @@
       props.owner.revoke();
     throw error;
   };
+  const legacy = createLegacyReport();
   const tools = createRoomAppTools({
     room: () => (documentCurrent() ? room() : null),
     current: documentCurrent,
@@ -162,6 +163,7 @@
         throw error;
       }),
     t: (text, vars) => props.t(text, vars),
+    legacy,
   });
   async function start() {
     if (!frame || !selected || !initialKey) return;
@@ -263,6 +265,7 @@
               );
             },
         t: (text, vars) => props.t(text, vars),
+        legacy,
       });
       await bridge.ready;
       if (!current()) return;

@@ -270,6 +270,21 @@ function addDecoChatCommand(dir, home, platform = process.platform) {
   } catch {}
 }
 
+// shared/legacy.ts
+var CLI_FALLBACKS = {
+  env: "cli_env",
+  home: "cli_home",
+  room: "cli_room_file",
+  plugin: "plugin_alias"
+};
+
+// cli/legacy.ts
+var oldEnvNames = (env) => Object.keys(env).some((k) => k.startsWith("VIBEBOOK_") && env[k] !== undefined && env[`DECO_CHAT_${k.slice(9)}`] === undefined);
+function legacyHeaders(version, used) {
+  const list = Object.keys(CLI_FALLBACKS).filter((f) => used.has(f));
+  return { "x-deco-chat-cli": version, ...list.length ? { "x-deco-chat-legacy": list.join(",") } : {} };
+}
+
 // shared/agentKinds.ts
 var AGENT_KINDS = ["claude", "codex", "agy", "opencode"];
 function agentVersion(raw) {
@@ -277,14 +292,17 @@ function agentVersion(raw) {
 }
 
 // cli/deco-chat.ts
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.0" */
-var VERSION = "1.10.0";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.1" */
+var VERSION = "1.10.1";
 var PKG = "@decocms/chat";
 var OLD_PKG = "vibebook.dev";
+var FALLBACKS = new Set(oldEnvNames(process.env) ? ["env"] : []);
 for (const [k, v] of Object.entries(process.env))
   if (k.startsWith("DECO_CHAT_") && v !== undefined)
     process.env[`VIBEBOOK_${k.slice(10)}`] = v;
 var HOME = process.env.VIBEBOOK_HOME || resolveHome(homedir());
+if (basename(HOME) === OLD_DIR)
+  FALLBACKS.add("home");
 if (!process.env.VIBEBOOK_HOME)
   addDecoChatCommand(HOME, homedir());
 var OWN_INSTALL = [HOME, join4(homedir(), OLD_DIR)].some((d) => import.meta.url.startsWith(`file://${d}/`));
@@ -374,7 +392,10 @@ function repoRoot() {
 var ROOM_FILES = [".deco-chat", ".vibebook"];
 var linkedRoom = (root) => {
   const f = ROOM_FILES.map((n) => join4(root, n)).find((p) => existsSync3(p)) ?? join4(root, ".vibebook");
-  return readFileSync2(f, "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
+  const room = readFileSync2(f, "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
+  if (room && basename(f) === ".vibebook")
+    FALLBACKS.add("room");
+  return room;
 };
 function roomHere(root) {
   try {
@@ -385,6 +406,8 @@ function roomHere(root) {
   for (const f of ["README.md", "AGENTS.md", "CLAUDE.md"]) {
     try {
       const m = readFileSync2(join4(root, f), "utf8").match(/(?:chat\.decocms\.com|vibebook\.dev)\/b\/([a-z0-9]{12})/);
+      if (m && m[0].startsWith("vibebook.dev"))
+        FALLBACKS.add("room");
       if (m)
         return m[1];
     } catch {}
@@ -775,7 +798,7 @@ async function rpc(method, params, agent) {
   const s = await session();
   const r = await fetch(`${s.origin}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent) },
+    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...cliLegacyHeaders() },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params })
   });
   if (r.status === 401)
@@ -786,6 +809,15 @@ async function rpc(method, params, agent) {
   if (j.error)
     die(j.error.message);
   return j.result;
+}
+var oldPluginChecked = false;
+function cliLegacyHeaders() {
+  if (!oldPluginChecked) {
+    oldPluginChecked = true;
+    if (installedPlugin(OLD_PLUGIN))
+      FALLBACKS.add("plugin");
+  }
+  return legacyHeaders(VERSION, FALLBACKS);
 }
 var listTools = async (agent) => (await rpc("tools/list", {}, agent)).tools;
 async function callTool(name, args, agent, tools) {

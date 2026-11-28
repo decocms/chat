@@ -4,6 +4,7 @@ import type { Room } from "../../../shared/room";
 import type { Connection, InfraWindow } from "../../../shared/schemas";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { AppMetric } from "./api";
+import type { LegacyClientKind } from "../../../shared/legacy";
 import { createSendIds } from "../../lib/client/sendIds";
 /**
  * The old prefix of the room tools (until Nov 2026). Saved room apps, HTML embeds and old plugins still call
@@ -187,6 +188,8 @@ export function createRoomAppTools(options: {
     days?: InfraWindow,
   ): Promise<unknown>;
   t(text: string, vars?: Record<string, string | number>): string;
+  /** The app used an old vibebook name (shared/legacy.ts). */
+  legacy?(kind: LegacyClientKind): void;
 }) {
   const t = options.t;
   // A post that failed keeps its client_id: the app posting the same text there again is the same send.
@@ -199,6 +202,7 @@ export function createRoomAppTools(options: {
     current() && (await options.ask(what, detail)) && current();
   return async (called: string, raw: unknown): Promise<CallToolResult> => {
     const name = roomToolName(called);
+    if (name !== called) options.legacy?.("app_tool");
     if (!current()) return toolError("App is no longer active");
     const room = options.room();
     if (!room) return toolError("Room unavailable");

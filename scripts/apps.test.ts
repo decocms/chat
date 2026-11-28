@@ -19,6 +19,7 @@ import {
   APP_REFERENCE,
   OLD_APP_COMPOSE,
   OLD_APP_REFERENCE,
+  usesOldAppKeys,
 } from "../web/features/apps/model";
 import { decodeAppEnvelope } from "../web/features/apps/transport";
 import {
@@ -178,6 +179,12 @@ test("an app that sends the old vibebook/* keys still makes a draft and a quote"
       { type: "text", text: "new", _meta: { [APP_COMPOSE]: true } },
     ]),
   ).toEqual({ text: "new", quotes: [{ label: "old", text: "> «old»" }] });
+  expect(
+    usesOldAppKeys([{ type: "text", _meta: { [OLD_APP_REFERENCE]: {} } }]),
+  ).toBe(true);
+  expect(
+    usesOldAppKeys([{ type: "text", _meta: { [APP_COMPOSE]: true } }]),
+  ).toBe(false);
 });
 test("existing inferred HTTP routes preserve raw argument objects and validate returned runtime envelopes", async () => {
   const seen: { url: string; method: string; body: unknown }[] = [];
@@ -455,8 +462,10 @@ test("room tools list only the deco_chat_ names and still run the old vibebook_ 
     true,
   );
   const r = room();
-  const metrics: string[] = [];
+  const metrics: string[] = [],
+    legacy: string[] = [];
   const tools = createRoomAppTools({
+    legacy: (kind) => legacy.push(kind),
     room: () => r,
     current: () => true,
     name: (email) => email,
@@ -472,7 +481,9 @@ test("room tools list only the deco_chat_ names and still run the old vibebook_ 
   });
   const read = await tools("vibebook_read", {});
   expect(read.isError).toBeFalsy();
+  expect(legacy).toEqual(["app_tool"]); // reported (shared/legacy.ts); the new name is not
   expect(read).toEqual(await tools("deco_chat_read", {}));
+  expect(legacy).toEqual(["app_tool"]);
   expect((await tools("vibebook_growth", {})).isError).toBeFalsy();
   expect(metrics).toEqual(["growth"]);
   expect((await tools("vibebook_unknown", {})).isError).toBe(true);
