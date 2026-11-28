@@ -174,6 +174,7 @@ test("a resume knows which other lists and which docs changed after a rev", () =
   expect(changed.has("ack")).toBe(false);
   expect(changed.doc("doc:e1")).toBe(true);
   expect(changed.doc("doc")).toBe(false);
+  expect(changed.epicDoc()).toBe(true);
   const none = changedSince(
     db.query(CHANGED_SINCE_REV_SQL).all(rev()) as {
       kind: string;
@@ -181,6 +182,18 @@ test("a resume knows which other lists and which docs changed after a rev", () =
     }[],
   );
   expect(none.has("pin")).toBe(false);
+  expect(none.epicDoc()).toBe(false);
+  // Only the room's doc: no thread doc changed.
+  const at = rev();
+  db.exec("INSERT INTO meta (k, v) VALUES ('doc', 'room')");
+  expect(
+    changedSince(
+      db.query(CHANGED_SINCE_REV_SQL).all(at) as {
+        kind: string;
+        ref: string;
+      }[],
+    ).epicDoc(),
+  ).toBe(false);
 });
 
 test("validRev takes a whole number up to the room's newest rev", () => {
