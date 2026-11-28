@@ -13,7 +13,10 @@ command -v node >/dev/null 2>&1 || exit 0
 [ -n "$DECO_CHAT_ROOM" ] && VIBEBOOK_ROOM=$DECO_CHAT_ROOM
 if [ -z "$VIBEBOOK_ROOM" ]; then
   root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd)
-  [ -f "$root/.deco-chat" ] || [ -f "$root/.vibebook" ] || grep -qsE "(chat\.decocms\.com|vibebook\.dev)/b/" "$root/README.md" "$root/AGENTS.md" "$root/CLAUDE.md" || exit 0
+  [ -f "$root/.deco-chat" ] || [ -f "$root/.vibebook" ] || grep -qsE "(chat\.decocms\.com|vibebook\.dev)/b/" "$root/README.md" "$root/AGENTS.md" "$root/CLAUDE.md" \
+    || ls "${VIBEBOOK_HOME:-$HOME/.vibebook}"/listen-*.pid "$HOME/.deco-chat"/listen-*.pid 2>/dev/null | grep -qv -- '-all\.pid$' || exit 0
+  # No link, but a `listen --room` runs on this computer (a Claude started with /vibebook:listen <room> in any folder,
+  # Gui #6816): the CLI fills in the room that this session listens to, or the post fails and the terminal asks.
 fi
 exec node -e '
 const { execFileSync, execFile } = require("node:child_process");

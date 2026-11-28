@@ -11,7 +11,10 @@ command -v node >/dev/null 2>&1 || exit 0
 [ -n "$DECO_CHAT_ROOM" ] && VIBEBOOK_ROOM=$DECO_CHAT_ROOM
 if [ -z "$VIBEBOOK_ROOM" ]; then
   root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd)
-  [ -f "$root/.deco-chat" ] || [ -f "$root/.vibebook" ] || grep -qsE "(chat\.decocms\.com|vibebook\.dev)/b/" "$root/README.md" "$root/AGENTS.md" "$root/CLAUDE.md" || exit 0
+  [ -f "$root/.deco-chat" ] || [ -f "$root/.vibebook" ] || grep -qsE "(chat\.decocms\.com|vibebook\.dev)/b/" "$root/README.md" "$root/AGENTS.md" "$root/CLAUDE.md" \
+    || ls "${VIBEBOOK_HOME:-$HOME/.vibebook}"/listen-*.pid "$HOME/.deco-chat"/listen-*.pid 2>/dev/null | grep -qv -- '-all\.pid$' || exit 0
+  # No link, but a `listen --room` runs on this computer (a Claude started with /vibebook:listen <room> in any folder,
+  # Gui #6816): the CLI fills in the room that this session listens to, or the post fails and the terminal asks.
 fi
 input=$(cat)
 # A Claude's question (AskUserQuestion) is question.sh's: it posts the choices, not Aprovar / Negar.
@@ -42,6 +45,12 @@ let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
   process.stdout.write(JSON.stringify({text:"⏸ Seu Claude pede permissão: **"+tool+"**"+(head?" · "+head:"")+"\n`"+what.replace(/`/g,"ʼ")+"`\n\nSó vale a resposta da sua conta logada aqui.",choices:["Aprovar","Negar"]}));
 })') || exit 0
 id=$(vibebook call post "$q" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id))}catch{}})')
+# Refused (the secret filter saw a token in the command, or the text was too long): ask again with the tool's name only,
+# so the question still reaches the room and the user center (Gui #6816). Approving there approves the same request.
+if [ -z "$id" ]; then
+  q=$(printf %s "$input" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{let j={};try{j=JSON.parse(d)}catch{};const tool=String(j.tool_name||"uma ferramenta").replace(/[^\w.:-]/g,"").slice(0,60);process.stdout.write(JSON.stringify({text:"⏸ Seu Claude pede permissão: **"+tool+"**\nO comando não pôde vir pra sala; ele está no terminal.\n\nSó vale a resposta da sua conta logada aqui.",choices:["Aprovar","Negar"]}))})') || exit 0
+  id=$(vibebook call post "$q" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id))}catch{}})')
+fi
 [ -n "$id" ] || exit 0
 # No answer from the room (timed out, or Claude Code ended this hook because the person answered in the terminal):
 # mark the question closed in the room so it doesn't sit there open.

@@ -12,9 +12,10 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { createAgentRunners, type MachineAgent } from "./agentRunners";
 import { menuOf } from "./menu";
+import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-const VERSION = "1.8.2";
+const VERSION = "1.8.3";
 /** The npm package (Gimenes #5917, #6702). The old one, vibebook.dev, moves to it on update. */
 const PKG = "@decocms/chat";
 const OLD_PKG = "vibebook.dev";
@@ -498,7 +499,10 @@ async function callTool(name: string, args: Record<string, unknown>, agent: stri
   // Fill what this folder already knows: its room, its repo name, the model the agent said it is.
   const root = repoRoot();
   // search spans every room by default (its room_id means "only this one"), so the folder's room isn't filled in.
-  if (props.includes("room_id") && args.room_id === undefined && name !== "search" && roomHere(root)) args.room_id = roomHere(root);
+  if (props.includes("room_id") && args.room_id === undefined && name !== "search") {
+    const room = roomHere(root) ?? listeningRoomIn(HOME, agent);
+    if (room) args.room_id = room;
+  }
   if (props.includes("repo") && args.repo === undefined) args.repo = basename(root);
   const model = flag("model") ?? process.env.VIBEBOOK_MODEL;
   if (props.includes("model") && args.model === undefined && model) args.model = model;
