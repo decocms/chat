@@ -3102,6 +3102,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - Only the text of the error message changes. The check, the steps and the package names stay.
 - Other options: Also rename the other "vibebook" text in the workflow (the old npm package `vibebook.dev` is real, so it stays).
+
+### 2026-11-28 · rename-wave4-router · The router prompt says deco.chat
+
+- Agent: claude-opus-5-5
+- Context: The owner approved wave 4 part 1. Wave 3 kept the router prompt (`src/router.ts`, `SYSTEM`) because a prompt change needs the router bench.
+- Decision:
+  - The `SYSTEM` prompt of the Haiku arm says "deco.chat hub", not "vibebook hub". No other word changes.
+  - The router bench does not call `SYSTEM` (it runs the rule, Jev and the actions). The "Router bench" workflow ran on main and on the branch. The pull request has both scores.
+- Other options: Keep "vibebook" in the prompt (the name that the product no longer uses).
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
