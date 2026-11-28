@@ -150,7 +150,7 @@ export function clientBoundary(options: ClientBoundaryOptions): Plugin {
   const { assertClient } = createClientBoundaryPolicy(options);
   let publicDir = "";
   return {
-    name: "vibebook-client-boundary",
+    name: "deco-chat-client-boundary",
     enforce: "pre",
     applyToEnvironment(environment) {
       return environment.config.consumer === "client";
