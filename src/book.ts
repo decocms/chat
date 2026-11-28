@@ -13,7 +13,7 @@ import { isMarkDone } from "../shared/epicStatus";
 import { STALE_THREAD_MS, threadWaitText } from "../shared/threadWait";
 import { notificationFrom, notificationTitle } from "../shared/notificationTitle";
 import type { PostMessageResponse } from "../shared/rpc";
-import type { RoomEvent, Room, BookMeta, Attachment, Message, Poll, Suggestion, EpicStatus } from "../shared/room";
+import type { RoomEvent, Room, BookMeta, Attachment, FilesPatch, Message, Poll, Suggestion, EpicStatus } from "../shared/room";
 import { RoomEventSchemas, type RoomStateEvent } from "../shared/events";
 import { parseRoomCall } from "../shared/validation";
 import { encodeCall, encodeError, encodeResult, RpcErrorCode, type RpcId } from "../shared/jsonRpc";
@@ -90,6 +90,8 @@ const PEEK_SOCKET = "peek";
 const wireHash = (x: string) => { let a = 5381; for (let i = 0; i < x.length; i++) a = (a * 33 + x.charCodeAt(i)) | 0; return (a >>> 0).toString(36) + x.length.toString(36); };
 /** A reconnect resumes (cache plan PR 2) only from a state at most this old, with at most this many changed rows. */
 const RESUME_MAX_AGE_MS = 6 * 3600_000, RESUME_MAX_ROWS = 200;
+/** A resume's files patch (Book.filesSince) holds at most this many changed files; more = the short list, as before. */
+const FILES_PATCH_MAX = 200;
 /** How many recent epics states (their `eh`) the Book remembers per-epic hashes for, so a reconnect gets only the
  *  threads that changed (epicsDelta). Kept in meta, ~5 KB each in the product room. */
 const EPICS_KEPT = 20;
@@ -460,7 +462,7 @@ export class Book extends DurableObject<Env> {
     for (const m of this.messageRows(rows)) messages.set(m.id, m);
     // With a rev, the log also says which other lists changed: the state leaves out the rest (Gimenes #6240).
     const changed = rev === null ? null : changedSince(this.sql.exec<{ kind: string; ref: string }>(CHANGED_SINCE_REV_SQL, rev).toArray());
-    return { messages: [...messages.values()].sort((a, b) => a.id - b.id), epicsSame: q.get("eh") === eh, changed };
+    return { messages: [...messages.values()].sort((a, b) => a.id - b.id), epicsSame: q.get("eh") === eh, changed, rev };
   }
   /** What a room open sends: the newest 60 messages of the open thread and the newest 5 of every other one (enough for
    * the sidebar, thread cards and the ✻); the app pages the rest with "older" when a thread opens. Apart, in origins
@@ -651,6 +653,22 @@ export class Book extends DurableObject<Env> {
   }
   files(limit = -1): FileMeta[] {
     return storedFileRows(this.sql.exec(`SELECT * FROM files WHERE deleted IS NULL ORDER BY ts DESC LIMIT ?`, limit).toArray(), (kind) => console.warn("book stored projection", kind));
+  }
+  /** The files changed after a rev (src/bookChanges.ts), for a resume: the ones still in the room, and the ids of the ones
+   *  gone. pins = a pin changed too, so the pinned files come (a short list must hold every pinned file). The full list
+   *  (`files`, ~96 KB in the product room) went out about 245 times a day, because each resume with a file change reset
+   *  the app's filesAll and the next look at the files asked for all of them again (Nov 2026). null = too many changed:
+   *  send the short list. */
+  filesSince(rev: number, pins: boolean): FilesPatch | null {
+    const ids = this.sql.exec<{ ref: string }>(`SELECT ref FROM changes WHERE kind = 'file' AND rev > ? LIMIT ?`, rev, FILES_PATCH_MAX + 1).toArray().map((r) => r.ref);
+    if (ids.length > FILES_PATCH_MAX) return null;
+    const rows = this.sql.exec(`SELECT * FROM files WHERE deleted IS NULL AND (id IN (SELECT ref FROM changes WHERE kind = 'file' AND rev > ?)${pins ? ` OR id IN (SELECT ref FROM pins WHERE kind = 'file')` : ""}) ORDER BY ts DESC`, rev).toArray();
+    const changed = storedFileRows(rows, (kind) => console.warn("book stored projection", kind));
+    const live = new Set(changed.map((f) => f.id));
+    return { changed, removed: ids.filter((id) => !live.has(id)) };
+  }
+  private filesCount() {
+    return this.sql.exec<{ n: number }>(`SELECT count(*) AS n FROM files WHERE deleted IS NULL`).one().n;
   }
   polls(ids?: string[]): Record<string, Poll> {
     const rows = this.sql.exec(`SELECT * FROM polls`).toArray();
@@ -1950,8 +1968,11 @@ export class Book extends DurableObject<Env> {
       this.sql.exec(`INSERT INTO message_edits (msg_id, kind, text, files, card, by, ts) VALUES (?, 'delete', ?, ?, ?, ?, ?)`, id, row.text, row.files, row.card, by.agent ? `${by.email}#agent` : by.email, now);
       this.sql.exec(`UPDATE messages SET text = '', files = NULL, card = NULL, choices = NULL, poll = NULL, deleted = ? WHERE id = ?`, now, id);
       // Its files leave the room too (Files tab, links, get_file): only the owner still opens them, from the history.
-      for (const f of storedFileRefs(row.files)) this.sql.exec(`UPDATE files SET deleted = ? WHERE id = ?`, now, f.id);
+      const gone = storedFileRefs(row.files).map((f) => f.id);
+      for (const f of gone) this.sql.exec(`UPDATE files SET deleted = ? WHERE id = ?`, now, f);
       this.broadcastAbout(id, { t: "msgEdit", id, text: "", deleted: now });
+      // Only the ids that left: the Files tab drops them (before, no event went out and they stayed until a reload).
+      if (gone.length) this.broadcast({ t: "filesPatch", changed: [], removed: gone, filesN: this.filesCount() });
       return { ok: true };
     }
     if (!author) return { ok: false, error: "only its author can edit a message" };
@@ -3364,6 +3385,8 @@ export class Book extends DurableObject<Env> {
       fresh = (kind: "file" | "pin" | "reminder" | "poll" | "decision") => !changed || changed.has(kind),
       openEpic = q.get("t") || "";
     const files = fresh("file") || fresh("pin");
+    // fp=1: the app merges a files patch, so a resume sends only the files that changed and the app keeps its filesAll.
+    const filesPatch = files && resume?.changed && resume.rev !== null && q.get("fp") === "1" ? this.filesSince(resume.rev, resume.changed.has("pin")) : null;
     const state: RoomStateEvent = {
         t: "state",
         me: email,
@@ -3385,10 +3408,12 @@ export class Book extends DurableObject<Env> {
         rev: this.currentRev(),
         complete: false,
         // The newest 12 and the pinned ones; the whole list (~100 KB in the product room) when Arquivos opens ("files.get").
-        ...(files
+        ...(filesPatch
+          ? { filesPatch, filesN: this.filesCount() }
+          : files
           ? {
               files: storedFileRows(this.sql.exec(`SELECT * FROM files WHERE deleted IS NULL AND (id IN (SELECT id FROM files WHERE deleted IS NULL ORDER BY ts DESC LIMIT 12) OR id IN (SELECT ref FROM pins WHERE kind = 'file')) ORDER BY ts DESC`).toArray(), (kind) => console.warn("book stored projection", kind)),
-              filesN: this.sql.exec<{ n: number }>(`SELECT count(*) AS n FROM files WHERE deleted IS NULL`).one().n,
+              filesN: this.filesCount(),
             }
           : {}),
         ...(fresh("reminder") ? { reminders: this.reminders() } : {}),
@@ -3436,7 +3461,7 @@ export class Book extends DurableObject<Env> {
     return { epics: epics.filter((e) => prev[e.id] !== hashes[e.id]), order: epics.map((e) => e.id) };
   }
   /** GET /api/books/:id/room (a light socket's first read). The route checks membership first. */
-  async roomState(bookId: string, email: string, query: { t: string; since?: number; at?: number; eh?: string; ed?: string; rev?: number }): Promise<RoomStateEvent> {
+  async roomState(bookId: string, email: string, query: { t: string; since?: number; at?: number; eh?: string; ed?: string; fp?: string; rev?: number }): Promise<RoomStateEvent> {
     this.bind(bookId);
     const q = new URLSearchParams({ t: query.t });
     if (query.since && query.at) {
@@ -3446,6 +3471,7 @@ export class Book extends DurableObject<Env> {
       if (query.rev !== undefined) q.set("rev", String(query.rev));
     }
     if (query.ed) q.set("ed", "1");
+    if (query.fp) q.set("fp", "1");
     return (await this.roomSnapshot(email, bookId, q)).state;
   }
 

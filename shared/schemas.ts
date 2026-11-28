@@ -303,6 +303,8 @@ export const RoomStateQuery = z.object({
   rev: z.optional(z.coerce.number().check(z.nonnegative())),
   /** ed=1: the app merges epics by id, so a resume sends only the changed ones (Book.epicsDelta). */
   ed: z.optional(z.literal("1")),
+  /** fp=1: the app merges a files patch, so a resume sends only the files that changed (Book.filesSince). */
+  fp: z.optional(z.literal("1")),
 });
 export type RoomStateQuery = z.infer<typeof RoomStateQuery>;
 /** GET /api/books/:id/link: where a link to this app goes (a chip in the chat, web/features/rich-text/AppLinkChip).

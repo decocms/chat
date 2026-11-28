@@ -3001,5 +3001,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision: `shared/callable.ts` builds `callable`: one row per @name (your agents with or without a process, your hand sessions while they listen, the room's sandboxes), with one rule: `listening` = the switch is on and a process waits here. `GET /api/books/:id/agents` sends it next to the old fields. The app moves to it in the next PR; `agents` and `personas` stay until every open tab has the new app.
 - Other options: compute the rows only in the app. The server copy lets the CLI and future clients read the same rule.
 - Risk: low. A new optional field; nothing reads it yet.
+### 2026-11-28 · perf/files-patch · A files change sends only the changed files (filesPatch)
+
+- Agent: Claude Opus 5.5
+- Context: The `files` socket event was 23.4 MB in one day (245 sends of about 96 KB). The request was a `filesPatch` event for each file change. But uploads already send only the new file (`fileAdd`, Nov 10), and no live change sends `files`. The only sender of `files` is the answer to `files.get`. The app asks for it when it needs all the files and `filesAll` is not true. A resume with a file or pin change sent the short list again and set `filesAll` to false, so the next look at the files asked for all of them again.
+- Decision:
+  - A resume of an app that sends `fp=1` gets `filesPatch: { changed, removed }` in the `state`, in place of the short list: the files changed after its `rev` (src/bookChanges.ts), plus the pinned files when a pin changed. The app merges it into the list it has and keeps its `filesAll`. More than 200 changed files: the short list, as before.
+  - A deleted message's files go out live as `{ t: "filesPatch", changed: [], removed, filesN }`. Before, no event went out and the files stayed in each open list until a reload.
+  - `files.get` still answers with the full `files` list. `fileAdd` stays for uploads.
+  - The patch is gated by `fp=1`, as `ed=1` gates the epics delta: an old app gets the short list as before.
+  - An old tab does not know the live `filesPatch` event. Its socket handler throws "Invalid room event" for that one message and goes on; that tab keeps the deleted files in its list until a reload, as before this change.
+- Other options: Send a patch in place of the full answer to `files.get` (the app has no full list to patch on a first open). Send a patch to old apps too (they would miss the new files until a reload).
+- Risk: low (a merge bug shows a stale file list; `files.get` still gives the full list)
 - Undo: Revert the commit.
 - Status: open

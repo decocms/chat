@@ -267,6 +267,77 @@ describe("Book room state reducer", () => {
     expect(initial.filesN).toBe(100);
   });
 
+  test("filesPatch upserts changed files by id, drops removed ones, newest first, and keeps filesAll", () => {
+    const at = (f: Attachment, ts: number) => ({ ...f, ts });
+    const all = room({
+      files: [at(file("c"), 3), at(file("b"), 2), at(file("a"), 1)],
+      filesN: 3,
+      filesAll: true,
+    });
+    // An upload, a rename (same id, new name) and a delete in one patch.
+    const next = apply(all, {
+      t: "filesPatch",
+      changed: [at(file("d"), 4), at(file("b", "renamed.txt"), 2)],
+      removed: ["a"],
+      filesN: 3,
+    });
+    expect(next.files?.map((f) => f.id)).toEqual(["d", "c", "b"]);
+    expect(next.files?.find((f) => f.id === "b")?.name).toBe("renamed.txt");
+    expect(next.filesN).toBe(3);
+    expect(next.filesAll).toBe(true);
+    // A removal alone, with no count: the count stays.
+    const less = apply(next, { t: "filesPatch", changed: [], removed: ["c"] });
+    expect(less.files?.map((f) => f.id)).toEqual(["d", "b"]);
+    expect(less.filesN).toBe(3);
+    // The short list: a new file joins it, and the list is still not all of them.
+    const short = room({ files: [at(file("x"), 5)], filesN: 40 });
+    const grown = apply(short, {
+      t: "filesPatch",
+      changed: [at(file("y"), 6)],
+      removed: ["not-loaded"],
+      filesN: 41,
+    });
+    expect(grown.files?.map((f) => f.id)).toEqual(["y", "x"]);
+    expect(grown.filesAll).toBeUndefined();
+    expect(grown.filesN).toBe(41);
+  });
+
+  test("a resume with a filesPatch merges it into the room's list and keeps filesAll; a full files list resets it", () => {
+    const old = room({
+      files: [
+        { ...file("f2"), ts: 2 },
+        { ...file("f1"), ts: 1 },
+      ],
+      filesN: 2,
+      filesAll: true,
+    });
+    const { id: _id, typing: _typing, files: _f, filesN: _n, ...base } = room();
+    const resumed = apply(old, {
+      t: "state",
+      ...base,
+      messages: [],
+      epicsSame: true,
+      resume: true,
+      filesPatch: { changed: [{ ...file("f3"), ts: 3 }], removed: ["f1"] },
+      filesN: 2,
+    });
+    expect(resumed.files?.map((f) => f.id)).toEqual(["f3", "f2"]);
+    expect(resumed.filesAll).toBe(true);
+    expect(resumed.filesN).toBe(2);
+    expect("filesPatch" in resumed).toBe(false);
+    // The short list (an app without fp, or too many changes) still means "not all".
+    const reset = apply(old, {
+      t: "state",
+      ...base,
+      messages: [],
+      epicsSame: true,
+      resume: true,
+      files: [file("f3")],
+      filesN: 3,
+    });
+    expect(reset.filesAll).toBeUndefined();
+  });
+
   test("non-snapshot events from a previous room are ignored", () => {
     const initial = room();
     expect(

@@ -76,3 +76,12 @@ test("ed=1 (the app merges a resume's threads by id) reaches the Book; any other
     "https://book/ws?book=abcdef&t=main",
   );
 });
+
+test("fp=1 (the app merges a resume's files patch) reaches the Book; any other value is dropped", () => {
+  expect(bookSocketUrl("abcdef", query("ed=1&fp=1"))).toBe(
+    "https://book/ws?book=abcdef&t=main&ed=1&fp=1",
+  );
+  expect(bookSocketUrl("abcdef", query("fp=yes"))).toBe(
+    "https://book/ws?book=abcdef&t=main",
+  );
+});

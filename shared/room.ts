@@ -132,6 +132,13 @@ export const AttachmentSchema = z.object({
   embed: opt(bool),
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
+/** Only the files that changed (Book.filesSince): the app upserts `changed` by id and drops `removed` from the list it
+ *  has, so the full list (~100 KB in the product room) is not sent again. It never makes a short list complete. */
+export const FilesPatchSchema = z.object({
+  changed: z.array(AttachmentSchema),
+  removed: strings,
+});
+export type FilesPatch = z.infer<typeof FilesPatchSchema>;
 export const MessageSchema = z.object({
   id: num,
   thread: str,
@@ -292,6 +299,9 @@ export const RoomSnapshotSchema = z.object({
   /** A resume for an app that asked ed=1 (Book.epicsDelta): epics holds only the threads that changed, and this is
    *  the order of all of them (one missing is gone). */
   epicsOrder: opt(strings),
+  /** A resume for an app that asked fp=1, when files or pins changed: in place of `files`, only what changed. The app
+   *  merges it into its list and keeps its filesAll. */
+  filesPatch: opt(FilesPatchSchema),
 });
 /** The room as the browser keeps it: the snapshot plus its id and who is typing. */
 export type Room = z.infer<typeof RoomSnapshotSchema> & {
