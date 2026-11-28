@@ -622,9 +622,9 @@ test("a resume with fp=1 sends only the files changed after its rev; without fp,
   const m = book.addMessage("main", email, "with a file", { files: [gone] });
   const rev = book.currentRev();
   const fresh = await upload(book, "fresh", 5000);
-  expect(
-    await book.changeMessage(m.id, { email, agent: false }, null),
-  ).toEqual({ ok: true });
+  expect(await book.changeMessage(m.id, { email, agent: false }, null)).toEqual(
+    { ok: true },
+  );
   const resume = (since: number, fp: boolean) =>
     book.roomState("abcdef", email, {
       t: "main",
@@ -648,4 +648,26 @@ test("a resume with fp=1 sends only the files changed after its rev; without fp,
   const same = await resume(book.currentRev(), true);
   expect(same.files).toBeUndefined();
   expect(same.filesPatch).toBeUndefined();
+});
+
+test("a resume sends the docs map again when another thread's doc changed, so the app drops its old copy (Gui #6769)", async () => {
+  const { book } = fixture();
+  book.set("doc:e1", "old");
+  const m = book.addMessage("main", email, "hi");
+  const rev = book.currentRev();
+  const resume = (since: number) =>
+    book.roomState("abcdef", email, {
+      t: "main",
+      since: m.id,
+      at: Date.now(),
+      rev: since,
+    });
+  // Nothing changed: the app keeps its docs.
+  expect((await resume(rev)).docs).toBeUndefined();
+  // Another thread's doc changed while the app was away: the map comes again (only the open thread's doc, here none),
+  // so the app's copy of e1 goes and is read again when e1 opens.
+  book.set("doc:e1", "new");
+  const after = await resume(rev);
+  expect(after.resume).toBe(true);
+  expect(after.docs).toEqual({});
 });
