@@ -86,6 +86,7 @@ import {
   agentPresence,
   agentQueue,
   agentStatus,
+  callableAgents,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
@@ -1340,17 +1341,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     }
                   },
                 },
-                // Your sandboxes and your Claudes here by @name (#290): `@claude-2` calls that one.
-                agents: [
-                  ...(data?.sandboxes ?? []),
-                  ...(data?.agents ?? [])
-                    .filter((agent) => agent.id && agent.name)
-                    .map((agent) => ({
-                      name: agent.name!,
-                      email: agent.email,
-                      sandbox: false,
-                    })),
-                ],
+                // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
+                agents: data ? callableAgents(data, scope.account) : [],
                 rooms: mentionRooms(me()?.books ?? []),
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, thread);

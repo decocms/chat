@@ -826,3 +826,22 @@ test("queue excludes server-marked approval replies even when the parent questio
   ];
   expect(agentQueue(room, 200).map((item) => item.message.id)).toEqual([2]);
 });
+
+test("the @ list has every agent you call here: sandboxes, agents with or without a process, hand-opened Claudes (Gimenes #6546)", async () => {
+  const { callableAgents } = await import("../web/features/agents/model");
+  const data = {
+    sandboxes: [{ name: "nuvem", email: "me@x.com" }],
+    personas: [{ name: "claude" }, { name: "codex" }],
+    agents: [
+      { id: "s_1", name: "claude-3", email: "me@x.com" },
+      { id: "s_2", name: "codex", email: "me@x.com" },
+      { name: "claude", email: "ana@x.com" },
+    ],
+  } as unknown as Parameters<typeof callableAgents>[0];
+  expect(callableAgents(data, "me@x.com")).toEqual([
+    { name: "nuvem", email: "me@x.com", sandbox: true },
+    { name: "claude", email: "me@x.com", sandbox: false },
+    { name: "codex", email: "me@x.com", sandbox: false },
+    { name: "claude-3", email: "me@x.com", sandbox: false },
+  ]);
+});

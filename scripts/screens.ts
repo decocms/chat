@@ -241,6 +241,70 @@ try {
     await page.screenshot({ path: join(out, "agents-hover-1440.png") });
     shots.push("agents-hover-1440.png");
     await page.close();
+    // The @ list has every agent you call here (Gimenes #6546): the agent claude with no process listening, next to the
+    // claude-3 opened by hand.
+    const solo = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await solo.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const data = (await response.json()) as Record<string, unknown>;
+      const me = (
+        (await (await solo.request.get(`${base}/api/me`)).json()) as {
+          email: string;
+        }
+      ).email;
+      const machine = "m_" + "a".repeat(32);
+      await route.fulfill({
+        response,
+        json: {
+          ...data,
+          agents: [
+            {
+              email: me,
+              who: "claude-opus-5-5",
+              repo: null,
+              seen_at: Date.now(),
+              listening: true,
+              all_rooms: false,
+              context: null,
+              id: "s_" + "2".repeat(32),
+              client: "claude-code",
+              machine,
+              persona: null,
+              delivery: true,
+              room: null,
+              role: null,
+              name: "claude-3",
+            },
+          ],
+          personas: [
+            {
+              id: "p_main",
+              name: "claude",
+              kind: "claude",
+              machine,
+              machine_name: "bugmac",
+              online: true,
+              on: true,
+              listening: false,
+            },
+          ],
+        },
+      });
+    });
+    await solo.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await solo.locator("[contenteditable], textarea").last().click();
+    await solo.keyboard.type("@cla");
+    const list = solo.locator('[role="listbox"]:visible');
+    await list.waitFor();
+    const names = await list.innerText();
+    if (!/claude-3/.test(names) || !/(^|\s)@?claude(\s|$)/m.test(names))
+      throw new Error(`agents: the @ list misses an agent (${names})`);
+    await solo.waitForTimeout(300);
+    await solo.screenshot({ path: join(out, "agents-mention-1440.png") });
+    shots.push("agents-mention-1440.png");
+    await solo.close();
   }
   if (flag("edit-room")) {
     // One "Editar sala…" in the room menu, and its dialog with the icon, the color and the name (Gimenes #6163).
