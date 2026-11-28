@@ -18,7 +18,7 @@ export function shellFixture(
   options: { pwa?: () => PwaService; href?: string } = {},
 ) {
   const timer = manualClock();
-  let href = options.href ?? "https://vibebook.test/",
+  let href = options.href ?? "https://deco-chat.test/",
     canonical = me(),
     theme: ApplicationTheme = "auto";
   let themeListener = () => {},
@@ -73,7 +73,7 @@ export function shellFixture(
   };
   const core = createApplicationServices({
     browser: {
-      origin: "https://vibebook.test",
+      origin: "https://deco-chat.test",
       href: () => href,
       history: {
         pushState(_state, _title, url) {
@@ -83,7 +83,7 @@ export function shellFixture(
           href = new URL(String(url), href).href;
         },
       },
-      socketUrl: (path) => `wss://vibebook.test${path}`,
+      socketUrl: (path) => `wss://deco-chat.test${path}`,
       visible: () => true,
       listenVisibility: () => () => stopped.push("visibility"),
       listenPop: () => () => stopped.push("pop"),
@@ -149,7 +149,7 @@ export function shellFixture(
     t: createApplicationCopy("en"),
   };
   const effects: ApplicationShellEffects = {
-    origin: "https://vibebook.test",
+    origin: "https://deco-chat.test",
     theme: () => theme,
     setTheme(value) {
       theme = value;

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "vibebook",
+      "name": "deco-chat",
       "dependencies": {
         "@cloudflare/workers-oauth-provider": "1.2.4",
         "@dnd-kit/dom": "0.5.3",

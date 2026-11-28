@@ -271,7 +271,7 @@ describe("native push ownership", () => {
   });
 });
 test("notification navigation keeps the room target and refuses unsafe targets", () => {
-  const origin = "https://vibebook.example.test",
+  const origin = "https://deco-chat.example.test",
     target = "/b/abc123?t=thread#m1";
   const url = new URL(notificationTarget(target, origin));
   expect(url.searchParams.get("t")).toBe("thread");
@@ -284,7 +284,7 @@ test("notification navigation keeps the room target and refuses unsafe targets",
     expect(new URL(notificationTarget(unsafe, origin)).pathname).toBe("/");
 });
 test("only emitted stable worker assets are public; raw worker realm source and symlink escapes remain private", async () => {
-  const root = await mkdtemp(join(tmpdir(), "vibebook-worker-policy-"));
+  const root = await mkdtemp(join(tmpdir(), "deco-chat-worker-policy-"));
   try {
     await Promise.all(
       ["web", "web/service-worker", "shared", "public"].map((path) =>

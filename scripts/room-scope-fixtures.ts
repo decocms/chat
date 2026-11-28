@@ -147,7 +147,7 @@ export async function roomScopeFixture(
     resources,
     layout,
     browser: {
-      origin: "https://vibebook.test",
+      origin: "https://deco-chat.test",
       href: app.href,
       historyState: () => null,
       history: { pushState() {}, replaceState() {}, back() {} },

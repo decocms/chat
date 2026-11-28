@@ -1,5 +1,5 @@
 {
-  "name": "vibebook",
+  "name": "deco-chat",
   "type": "module",
   "private": true,
   "packageManager": "bun@1.4.4",

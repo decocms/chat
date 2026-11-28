@@ -126,8 +126,8 @@ async function fixture() {
     writes,
     calls,
     pending,
-    ops: sandboxOps(env, ctx, "owner@test", "https://vibebook.test"),
-    outsider: sandboxOps(env, ctx, "other@test", "https://vibebook.test"),
+    ops: sandboxOps(env, ctx, "owner@test", "https://deco-chat.test"),
+    outsider: sandboxOps(env, ctx, "other@test", "https://deco-chat.test"),
     setProvider: (value: unknown) => {
       provider = value;
     },

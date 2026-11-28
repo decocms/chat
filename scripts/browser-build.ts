@@ -9,7 +9,7 @@ import {
 export function bunClientBoundary(root: string): BunPlugin {
   const { assertClient } = createClientBoundaryPolicy({ projectRoot: root });
   return {
-    name: "vibebook-client-boundary",
+    name: "deco-chat-client-boundary",
     target: "browser",
     setup(build) {
       build.onResolve({ filter: /.*/ }, ({ path, importer, resolveDir }) => {

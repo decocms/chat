@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 const expect = baseExpect.configure({ timeout: 30_000 });
 const output =
-  process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-production-room-layout";
+  process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-production-room-layout";
 await mkdir(output, { recursive: true });
 // The gallery that `bun run build:gallery` writes (dist-gallery/), served on a free loopback port.
 const galleryRoot =

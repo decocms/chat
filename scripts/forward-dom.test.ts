@@ -18,7 +18,7 @@ import {
   stopForward,
 } from "../web/features/forward/selection";
 
-const environment = new Window({ url: "https://vibebook.test/b/aaaaaa" });
+const environment = new Window({ url: "https://deco-chat.test/b/aaaaaa" });
 for (const name of [
   "window",
   "document",

@@ -24,7 +24,7 @@ import {
   settle,
   suggestion,
 } from "./home-fixtures";
-const environment = new Window({ url: "https://vibebook.test/" });
+const environment = new Window({ url: "https://deco-chat.test/" });
 for (const name of [
   "window",
   "document",
@@ -325,9 +325,9 @@ test("a phone's Settings bar is only a back: it returns to the page you came fro
   const back = nav.querySelector<HTMLButtonElement>("[data-phone-back]")!;
   expect(back.className.split(/\s+/)).toContain("md:hidden");
   back.click();
-  expect(from.h.backs).toEqual(["https://vibebook.test/settings"]);
+  expect(from.h.backs).toEqual(["https://deco-chat.test/settings"]);
   // Settings loaded first: nothing of this app to go back to, so back goes Home.
-  const direct = await open("https://vibebook.test/settings");
+  const direct = await open("https://deco-chat.test/settings");
   await waitForView(document, "#account-name");
   direct.target
     .querySelector<HTMLButtonElement>(
@@ -622,7 +622,7 @@ test("global Inbox (/?inbox) rejects old connected account controls and closes o
     }),
   );
   await flush();
-  h.services.actions.navigate("https://vibebook.test/?inbox");
+  h.services.actions.navigate("https://deco-chat.test/?inbox");
   await flush();
   await waitForView(
     target,
@@ -656,7 +656,7 @@ async function actualRoomShell(overrides: Partial<HomeApi> = {}) {
   await settle();
   h.services.actions.navigate({ roomId: "aaaaaa" });
   const browser: RoomScopeBrowser = {
-    origin: "https://vibebook.test",
+    origin: "https://deco-chat.test",
     href: h.href,
     historyState: () => window.history.state,
     history: window.history,

@@ -18,7 +18,7 @@ const expect = baseExpect.configure({ timeout: 60_000 });
 const base = process.env.TEST_BASE_URL || "http://127.0.0.1:8797";
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base))
   throw Error("Browser check requires a local test Worker");
-const output = process.env.TEST_OUTPUT_DIR || "/tmp/vibebook-browser-check";
+const output = process.env.TEST_OUTPUT_DIR || "/tmp/deco-chat-browser-check";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,

@@ -31,7 +31,7 @@ results.scope = onlyInbox
     ? "Atomic gallery and Studio"
     : "Gallery and RoomInbox";
 results.sourceRevision = process.env.TEST_APP_REVISION ?? null;
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-design-system";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-design-system";
 let ownedBrowser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
 // The gallery is not in the Worker's bundle: it is the page that `bun run build:gallery` writes (dist-gallery/).
 let gallery: Awaited<ReturnType<typeof serveBuiltGallery>> | null = null;

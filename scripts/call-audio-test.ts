@@ -14,7 +14,7 @@ import { chromium, type Page } from "playwright";
 
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
 assert(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base), "Use a loopback test Worker with DEV_EMAIL enabled");
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-audio";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-audio";
 const input = resolve(process.env.TEST_AUDIO ?? "scripts/fixtures/call-noise.wav");
 const seconds = Number(process.env.TEST_SECONDS ?? 20);
 const label = process.env.TEST_LABEL ?? "received";

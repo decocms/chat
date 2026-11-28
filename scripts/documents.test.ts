@@ -65,7 +65,7 @@ const room = (
 });
 const context = (policy?: RichContext["policy"]): RichContext => ({
   room: room(),
-  pageUrl: "https://vibebook.test/b/aaaaaa",
+  pageUrl: "https://deco-chat.test/b/aaaaaa",
   idPrefix: "private-doc",
   policy,
 });

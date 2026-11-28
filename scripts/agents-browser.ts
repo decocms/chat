@@ -14,7 +14,7 @@ assert(
   /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base),
   "Loopback DEV_EMAIL Worker only",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-agents";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-agents";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,

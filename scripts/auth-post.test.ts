@@ -107,7 +107,7 @@ test("provider-validated AuthorizationError redirects remain untouched for opt-i
     description: "scope refused",
     redirectUri: "https://agent.test/callback",
     state: "original",
-    issuer: "https://vibebook.test",
+    issuer: "https://deco-chat.test",
   });
   const response = await connect.request(here, post("approve"), {
     DEV_EMAIL: "me@test.com",

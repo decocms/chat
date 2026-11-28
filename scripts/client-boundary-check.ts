@@ -7,7 +7,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { clientBoundary, projectRoot } from "../web/build/clientBoundary";
 
 // Real Vite graph builds: these exercise resolution, aliases, transitive imports and type erasure.
-const root = await mkdtemp(join(tmpdir(), "vibebook-client-boundary-"));
+const root = await mkdtemp(join(tmpdir(), "deco-chat-client-boundary-"));
 const entry = join(root, "client/main.ts");
 const backendSentinel = "BACKEND_VALUE_MUST_NEVER_SHIP";
 const privateSentinel = "FAKE_PRIVATE_CONFIG_MUST_NEVER_SHIP";

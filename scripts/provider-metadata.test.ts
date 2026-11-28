@@ -181,7 +181,7 @@ test("actual request context narrows CF metadata without coercion or leaking mal
     { asn: 0 },
   ]) {
     const request = new Request(
-      "https://vibebook.test/b/abcdef?utm_source=fixture",
+      "https://deco-chat.test/b/abcdef?utm_source=fixture",
     );
     Object.defineProperty(request, "cf", { value: cf });
     const result = await requestContext(

@@ -33,7 +33,8 @@ assert.equal(
   new URL(base).hostname,
   "Worker/source must share cookie hostname",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-documents-browser";
+const output =
+  process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-documents-browser";
 await mkdir(output, { recursive: true });
 const results: Record<string, unknown> = {
   status: "running",

@@ -26,7 +26,7 @@ function fixture(after = 0) {
   const read = async (value: unknown, path = "/session") =>
     (
       await app.request(
-        `https://vibebook.test${path}`,
+        `https://deco-chat.test${path}`,
         { headers: { cookie: await cookie(value) } },
         env,
       )
@@ -79,7 +79,7 @@ test("expired or tampered sessions remain signed out", async () => {
     iat: Date.now(),
   });
   const response = await h.app.request(
-    "https://vibebook.test/session",
+    "https://deco-chat.test/session",
     { headers: { cookie: valid + "x" } },
     h.env,
   );

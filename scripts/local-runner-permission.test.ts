@@ -193,7 +193,7 @@ test("inferred focus API sends same-origin POST and rejects a successful non-con
   let response: unknown = { ok: true };
   const api = createAgentsApi(async (input, init) => {
     const request = new Request(
-      new URL(String(input), "https://vibebook.test"),
+      new URL(String(input), "https://deco-chat.test"),
       init,
     );
     calls.push({ url: request.url, method: request.method });

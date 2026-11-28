@@ -9,7 +9,7 @@ import type { Room, Attachment } from "../shared/room";
 import { createSideFileSession } from "../web/features/file-viewer/side";
 import { createFileViewer } from "../web/features/file-viewer/session";
 const environment = new Window({
-  url: "https://vibebook.test/b/aaaaaa",
+  url: "https://deco-chat.test/b/aaaaaa",
 });
 // One environment boundary: Svelte sees the same Happy DOM constructors as the mounted DOM nodes.
 for (const name of [

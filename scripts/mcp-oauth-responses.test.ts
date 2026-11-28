@@ -166,7 +166,7 @@ function fixture(
   const app = new Hono<{ Bindings: Env }>();
   app.get("/start", async (c) =>
     c.json({
-      url: await startAuth(c.env, "https://vibebook.test", {
+      url: await startAuth(c.env, "https://deco-chat.test", {
         email: "member@example.test",
         book: "abcdef",
         cid: "abc123",
@@ -179,7 +179,7 @@ function fixture(
     c.json(
       await finishAuth(
         c.env,
-        "https://vibebook.test",
+        "https://deco-chat.test",
         "member@example.test",
         "exact-state",
         "one-time-code",
@@ -217,7 +217,7 @@ function fixture(
     consumed: () => consumed,
     fetching,
     request: (path: string) =>
-      app.request(`https://vibebook.test${path}`, undefined, env),
+      app.request(`https://deco-chat.test${path}`, undefined, env),
   };
 }
 const normalReply = (url: string) =>
@@ -253,7 +253,7 @@ test("actual startAuth falls back past malformed metadata, then keeps PKCE/fixed
         row.sql.startsWith("INSERT INTO mcp_oauth_states"),
       );
     expect(target.searchParams.get("redirect_uri")).toBe(
-      "https://vibebook.test/api/mcp-oauth/callback",
+      "https://deco-chat.test/api/mcp-oauth/callback",
     );
     expect(target.searchParams.get("code_challenge_method")).toBe("S256");
     const storedState = stored?.values[0];
