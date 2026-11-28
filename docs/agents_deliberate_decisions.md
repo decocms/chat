@@ -2993,3 +2993,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The sidebar and `epics().parent` already showed sub-threads (the threads from before #343).
 - Undo: Revert the commit, and discuss it with Gui first.
 - Status: open
+
+### 2026-11-28 · feat/agents-callable · The agents route sends one list of the @names you call here
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (#6809, "Faz o resto"): the agents list, the footer, the @ list and the count each applied their own rule to `personas` and `agents`, and disagreed (2 agents in the list, 1 in the @ list, "2 ouvindo" in the footer).
+- Decision: `shared/callable.ts` builds `callable`: one row per @name (your agents with or without a process, your hand sessions while they listen, the room's sandboxes), with one rule: `listening` = the switch is on and a process waits here. `GET /api/books/:id/agents` sends it next to the old fields. The app moves to it in the next PR; `agents` and `personas` stay until every open tab has the new app.
+- Other options: compute the rows only in the app. The server copy lets the CLI and future clients read the same rule.
+- Risk: low. A new optional field; nothing reads it yet.
+- Undo: Revert the commit.
+- Status: open

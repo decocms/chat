@@ -845,3 +845,92 @@ test("the @ list has every agent you call here: sandboxes, agents with or withou
     { name: "claude-3", email: "me@x.com", sandbox: false },
   ]);
 });
+
+test("callableRows: one row per @name, one rule for on and listening (Gimenes #6546)", async () => {
+  const { callableRows } = await import("../shared/callable");
+  const ctx = { tokens: 21, window: 100, at: 1, limits: null };
+  const data = {
+    sandboxes: [
+      { id: "b1", name: "nuvem", email: "me@x.com", state: "running" },
+      { id: "b2", name: "dela", email: "ana@x.com", state: "paused" },
+    ],
+    machines: [{ id: "sb_b1", on: false }],
+    personas: [
+      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
+      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
+      { id: "p3", name: "claude-2", kind: "claude", machine: "m1", on: true },
+    ],
+    agents: [
+      // claude-3: a process of the agent claude (two processes, still one row).
+      {
+        id: "a1",
+        name: "claude-3",
+        email: "me@x.com",
+        persona: "p1",
+        machine: "m1",
+        listening: true,
+        context: ctx,
+      },
+      {
+        id: "a2",
+        name: "claude-4",
+        email: "me@x.com",
+        persona: "p1",
+        machine: "m1",
+        listening: true,
+      },
+      // A process of codex, whose switch is off here: not listening.
+      {
+        id: "a3",
+        name: "codex-2",
+        email: "me@x.com",
+        persona: "p2",
+        machine: "m1",
+        listening: true,
+      },
+      // A session opened by hand, listening, delivery on.
+      {
+        id: "a4",
+        name: "claude-5",
+        email: "me@x.com",
+        persona: null,
+        machine: "m1",
+        listening: true,
+        client: "claude-code",
+      },
+      // A hand session that stopped: no name to call.
+      {
+        id: "a5",
+        name: "claude-6",
+        email: "me@x.com",
+        persona: null,
+        machine: "m1",
+        listening: false,
+      },
+      // The sandbox's process: listed on the sandbox, not again.
+      {
+        id: "a6",
+        name: "nuvem-proc",
+        email: "me@x.com",
+        persona: null,
+        machine: "sb_b1",
+        listening: true,
+      },
+      // Another person's agent: theirs to call, not yours.
+      { name: "claude", email: "ana@x.com", listening: true },
+    ],
+  } as unknown as Parameters<typeof callableRows>[0];
+  const rows = callableRows(data, "me@x.com");
+  expect(
+    rows.map((r) => [r.name, r.source, r.on, r.listening, r.process]),
+  ).toEqual([
+    ["nuvem", "sandbox", false, false, "a6"],
+    ["dela", "sandbox", false, false, null],
+    ["claude", "agent", true, true, "a1"],
+    ["codex", "agent", false, false, "a3"],
+    ["claude-2", "agent", true, false, null],
+    ["claude-5", "session", true, true, "a4"],
+  ]);
+  expect(rows.find((r) => r.name === "claude")?.context).toEqual(ctx);
+  expect(rows.filter((r) => r.listening).length).toBe(2);
+});
