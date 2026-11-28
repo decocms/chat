@@ -1,7 +1,7 @@
 // The rules that tell an agent how to behave in a room. This file is the one
 // source. `src/agent.ts` and `src/book.ts` use the strings at run time (MCP
 // instructions, `how_to_answer`, `brief_how`, `create_room` next). The static
-// prompts (`claude-plugin/skills/vibebook/SKILL.md`, `claude-plugin/commands/*.md`,
+// prompts (`claude-plugin/skills/deco-chat/SKILL.md`, `claude-plugin/commands/*.md`,
 // `public/llms.txt`) contain copies between `<!-- agent-rules:<name> -->` and
 // `<!-- /agent-rules -->`. `bun scripts/agent-prompts.ts` writes the copies.
 // `bun run check:agent-prompts` fails when a copy is different.
@@ -112,7 +112,7 @@ export const AGENT_RULES = {
   ),
 
   progress: lines(
-    "When you work on something that belongs to a room (the repository has a `.vibebook` file with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:",
+    "When you work on something that belongs to a room (the repository has a `.deco-chat` file (or the old `.vibebook`) with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:",
     "",
     '- **You start a task from the board**: "começando: <task>". Run `set_task_status` with `doing`.',
     "- **An important commit**: what changed and why it is important, with the short SHA or a link. Do not post each commit. Post the commits that a teammate wants to know about.",

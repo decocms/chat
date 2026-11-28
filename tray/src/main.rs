@@ -34,24 +34,26 @@ struct Frame {
 const ICON_ON: &[u8] = include_bytes!("../icons/tray-on.png");
 const ICON_OFF: &[u8] = include_bytes!("../icons/tray-off.png");
 
-/// The core's command: VIBEBOOK_TRAY_CORE (words split by spaces); else the `vibebook` binary shipped next to this
-/// app's executable, as `vibebook watch --menu`, with the shipped `hc` (herdr-core) beside it (VIBEBOOK_HERDR_DIR); else
+/// The core's command: DECO_CHAT_TRAY_CORE (or the old VIBEBOOK_TRAY_CORE; words split by spaces); else the `vibebook`
+/// binary shipped next to this app's executable (the CLI), as `watch --menu`, with the shipped `hc` (herdr-core) beside it
+/// (DECO_CHAT_HERDR_DIR); else
 /// `vibebook tray` from PATH.
 fn core_command() -> Command {
-    if std::env::var("VIBEBOOK_TRAY_CORE").is_err() {
+    let spec = std::env::var("DECO_CHAT_TRAY_CORE").or_else(|_| std::env::var("VIBEBOOK_TRAY_CORE")).ok();
+    if spec.is_none() {
         if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
             let cli = dir.join(format!("vibebook{}", std::env::consts::EXE_SUFFIX));
             if cli.exists() {
                 let mut cmd = Command::new(cli);
                 // The app's own version: the menu shows it and offers an update when a newer tray-v* release exists.
                 cmd.args(["watch", "--menu"])
-                    .env("VIBEBOOK_HERDR_DIR", &dir)
-                    .env("VIBEBOOK_TRAY_VERSION", env!("CARGO_PKG_VERSION"));
+                    .env("DECO_CHAT_HERDR_DIR", &dir)
+                    .env("DECO_CHAT_TRAY_VERSION", env!("CARGO_PKG_VERSION"));
                 return no_window(cmd);
             }
         }
     }
-    let spec = std::env::var("VIBEBOOK_TRAY_CORE").unwrap_or_else(|_| "vibebook tray".into());
+    let spec = spec.unwrap_or_else(|| "vibebook tray".into());
     let mut words = spec.split_whitespace();
     let mut cmd = Command::new(words.next().unwrap_or("vibebook"));
     cmd.args(words);

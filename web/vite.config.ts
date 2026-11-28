@@ -53,6 +53,7 @@ export default defineConfig(({ mode, command }) => ({
         "**/.dev.vars",
         "**/.dev.vars.*",
         "**/.vibebook/**",
+        "**/.deco-chat/**",
         "**/.wrangler/**",
         "**/.api-types/**",
         "**/scripts/**",

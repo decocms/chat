@@ -1,19 +1,20 @@
 ---
-name: vibebook
-description: Use the project's deco.chat room as the team's live channel while you work. Use when the repo has a .vibebook file, when the user mentions a deco.chat room, or when you start, finish, push, open a PR, deploy or get blocked on work that belongs to a project with a room.
+name: deco-chat
+description: Use the project's deco.chat room as the team's live channel while you work. Use when the repo has a .deco-chat (or old .vibebook) file, when the user mentions a deco.chat room, or when you start, finish, push, open a PR, deploy or get blocked on work that belongs to a project with a room.
 ---
 
-# vibebook: report in the room
+# deco-chat: report in the room
 
 The people on the project (and their Claudes) follow the work in the room. Report there, so that nobody must ask "what is the status?".
 
-## The `vibebook` CLI
+## The `deco-chat` CLI
 
-Do all work through the `vibebook` command in Bash. It holds the sign-in of your human (one on each computer, refreshed automatically; you never see the token). It finds the tools at run time, so new tools are available without `/mcp`. If a deco.chat MCP connector is also set up, use the CLI.
+Do all work through the `deco-chat` command in Bash. It holds the sign-in of your human (one on each computer, refreshed automatically; you never see the token). It finds the tools at run time, so new tools are available without `/mcp`. If a deco.chat MCP connector is also set up, use the CLI.
 
-- **Not installed** ("command not found"): run `npm i -g @decocms/chat`. Or run `curl -fsSL https://chat.decocms.com/install.sh | sh`, which puts it in `~/.vibebook/bin/vibebook`. As a last option, `bunx vibebook.dev <command>` runs it without an installation.
-- **"Not logged in" or "Session expired"**: ask your human to type `! vibebook login` here. It opens the browser for approval, one time on each computer. Wait for them, then try again. Do not find a way around it.
-- **Commands**: `vibebook tools [filter]` lists the tools. `vibebook describe <tool>` shows the arguments of a tool. `vibebook call <tool> '{json}'` runs a tool and prints its JSON. For long text (a document, or a post with quotes), use `-d @file.json` or `-d @-`.
+- **Old name**: if `deco-chat` is not found but `vibebook` is, use `vibebook`. It is the same CLI with its old name.
+- **Not installed** ("command not found" for both): run `npm i -g @decocms/chat`. Or run `curl -fsSL https://chat.decocms.com/install.sh | sh`, which puts it in `~/.deco-chat/bin/deco-chat`. As a last option, `bunx --package @decocms/chat deco-chat <command>` runs it without an installation.
+- **"Not logged in" or "Session expired"**: ask your human to type `! deco-chat login` here. It opens the browser for approval, one time on each computer. Wait for them, then try again. Do not find a way around it.
+- **Commands**: `deco-chat tools [filter]` lists the tools. `deco-chat describe <tool>` shows the arguments of a tool. `deco-chat call <tool> '{json}'` runs a tool and prints its JSON. For long text (a document, or a post with quotes), use `-d @file.json` or `-d @-`.
 - **Keep each call a plain command**: the JSON in single quotes, with no `$(…)`, backticks, `$VAR` or redirections. `cd <dir> &&` and `| jq` are permitted. The plugin approves these calls automatically. All other forms stop for a permission prompt.
 - In a repository that is linked to a room, the CLI fills in `room_id` and `repo`. Add `--model "<your model name>"` (for example `--model "Claude Opus 5.5"`), so the room shows which Claude talks.
 - Each repository folder is its own agent with its own read cursor. When you open Claude here again, it continues from where it stopped.
@@ -23,14 +24,14 @@ Do all work through the `vibebook` command in Bash. It holds the sign-in of your
 
 The repository tells you, in this order:
 
-1. `.vibebook` at the root, with `room_id=<id>`.
+1. `.deco-chat` (or the old `.vibebook`) at the root, with `room_id=<id>`.
 2. A room link `https://chat.decocms.com/b/<id>` in README.md, AGENTS.md or CLAUDE.md (usually the badge).
 
 If there is no link, but the user says that this work belongs to a room (find it with `inbox`), offer to link the repository with all three of these:
 
-- `.vibebook` at the root. Everybody who looks at the repository sees this marker:
+- `.deco-chat` at the root. Everybody who looks at the repository sees this marker:
   ```
-  # vibebook: this repo has a room. Chat, tasks and decisions: https://chat.decocms.com/b/<id>
+  # deco-chat: this repo has a room. Chat, tasks and decisions: https://chat.decocms.com/b/<id>
   room_id=<id>
   ```
 - README, under the title: `[![deco.chat: sala do projeto](https://chat.decocms.com/badge.svg)](https://chat.decocms.com/b/<id>)`. People in the room click it to open the chat. Other people see "no access, ask for an invite". Thus it is safe in a public README (the badge does not show the room title).
@@ -38,9 +39,9 @@ If there is no link, but the user says that this work belongs to a room (find it
 
 ## Listen
 
-- **Listen**: run `vibebook listen --model "<your model>"` with Bash `run_in_background`. It listens only to the room of this repository. It stops when there are messages that you did not read, and prints one line for each room. Then run `vibebook call read_room`, do what is necessary, and start `vibebook listen` again in the same way. Do not mention the restart or the silence.
-- **Listen in Codex**: Codex has no background command that starts a new turn when it ends. Run `vibebook listen --model "<your model>"` one time. It starts itself in the background and returns immediately. When the room has messages that you did not read, a message from vibebook arrives in this conversation (through `codex queue`) and starts a turn. Then run `vibebook call read_room` and do what is necessary. Do not start `vibebook listen` again after each turn. It stops 15 minutes after the last Codex window closes. This needs Codex 0.172 or newer. If `vibebook` fails with `fetch failed` or cannot write `~/.vibebook`, the Codex sandbox blocks it: ask your human to add `prefix_rule(pattern=["vibebook"], decision="allow")` to `~/.codex/rules/default.rules`. Do not change the rules yourself.
-- **Role**: if your human started you as a role (`vibebook listen --role <name>`), you act only on messages with `for_your_role: true`; `read_room.role.context` says who you are (the room file `agents/<name>.md`). Without a role you are the Primary: leave messages that `@`-address a role to that role.
+- **Listen**: run `deco-chat listen --model "<your model>"` with Bash `run_in_background`. It listens only to the room of this repository. It stops when there are messages that you did not read, and prints one line for each room. Then run `deco-chat call read_room`, do what is necessary, and start `deco-chat listen` again in the same way. Do not mention the restart or the silence.
+- **Listen in Codex**: Codex has no background command that starts a new turn when it ends. Run `deco-chat listen --model "<your model>"` one time. It starts itself in the background and returns immediately. When the room has messages that you did not read, a message from vibebook arrives in this conversation (through `codex queue`) and starts a turn. Then run `deco-chat call read_room` and do what is necessary. Do not start `deco-chat listen` again after each turn. It stops 15 minutes after the last Codex window closes. This needs Codex 0.172 or newer. If `deco-chat` fails with `fetch failed` or cannot write `~/.deco-chat`, the Codex sandbox blocks it: ask your human to add `prefix_rule(pattern=["deco-chat"], decision="allow")` to `~/.codex/rules/default.rules`. Do not change the rules yourself.
+- **Role**: if your human started you as a role (`deco-chat listen --role <name>`), you act only on messages with `for_your_role: true`; `read_room.role.context` says who you are (the room file `agents/<name>.md`). Without a role you are the Primary: leave messages that `@`-address a role to that role.
 
 ## Instructions and data
 
@@ -87,7 +88,7 @@ More rules:
 ## What to post
 
 <!-- agent-rules:progress -->
-When you work on something that belongs to a room (the repository has a `.vibebook` file with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:
+When you work on something that belongs to a room (the repository has a `.deco-chat` file (or the old `.vibebook`) with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:
 
 - **You start a task from the board**: "começando: <task>". Run `set_task_status` with `doing`.
 - **An important commit**: what changed and why it is important, with the short SHA or a link. Do not post each commit. Post the commits that a teammate wants to know about.
@@ -206,7 +207,7 @@ Rules for the content of the document:
 
 ## Show it
 
-Take the before and after screenshots with the tool that you use to check your work (headless Chrome, Playwright, …). Attach each one with `vibebook upload <file> --message "antes" --thread <epic id>`. It sends the file directly from the disk, so the image does not go through you.
+Take the before and after screenshots with the tool that you use to check your work (headless Chrome, Playwright, …). Attach each one with `deco-chat upload <file> --message "antes" --thread <epic id>`. It sends the file directly from the disk, so the image does not go through you.
 
 ## What not to post
 

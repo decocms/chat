@@ -41,10 +41,11 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder | Contents |
 |---|---|
 | `recorder/` | The call recorder: a Worker of its own (`src/index.ts`) and its container (`container/`), a browser that joins a call and sends the recording to Grain. |
-| `cli/` | The `vibebook` CLI (`vibebook.ts`) and its npm package. |
-| `claude-plugin/` | The Claude Code plugin: hooks, the `vibebook` skill, the `/vibebook:setup` and `/vibebook:listen` commands. |
+| `cli/` | The `deco-chat` CLI (`vibebook.ts`; old name `vibebook`), its folder move (`home.ts`) and its npm package. |
+| `claude-plugin/` | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands. |
+| `claude-plugin-vibebook/` | The stub that keeps the old plugin name `vibebook`: it installs `deco-chat@vibebook` and points `/vibebook:listen` and `/vibebook:setup` to the new commands. |
 | `herdr-plugin/` | The herdr plugin. It opens one Claude Code for each room. |
-| `tray/` | The deco.chat menu bar app: a Tauri 2 shell (Rust) that draws the menu of `vibebook watch --menu`. It ships the compiled CLI and herdr. See `tray/README.md`. |
+| `tray/` | The deco.chat menu bar app: a Tauri 2 shell (Rust) that draws the menu of `deco-chat watch --menu`. It ships the compiled CLI and herdr. See `tray/README.md`. |
 | `.claude-plugin/` | The plugin marketplace file. |
 | `og/` | HTML that makes `public/og.png` and `public/email-logo.png`. The app icons are the capybara PNGs in `public/` (see the decision log, 2026-11-27). |
 
@@ -70,4 +71,4 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | `AGENTS.md` | Global rules for agents. |
 | `README.md` | The project for humans, and the security model. |
 | `wrangler.jsonc` | Worker configuration: bindings, variables, routes. |
-| `.vibebook` | The link to the project room. |
+| `.vibebook` | The link to the project room (the old name; new links are `.deco-chat`). |

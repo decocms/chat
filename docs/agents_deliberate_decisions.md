@@ -3051,3 +3051,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the rendering changes; the stored text and the router stay the same.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-28 · rename-wave-2 · New things get the deco-chat names (wave 2)
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved wave 2 of the rename (#6527): what setup makes uses the new names, `~/.vibebook` moves to `~/.deco-chat`, and the plugin is `deco-chat`, with `vibebook` still working. Wave 1 (#605) made everything read both names.
+- Decision:
+  - The folder: `cli/home.ts` moves a real `~/.vibebook` to `~/.deco-chat` with one rename, only when `~/.deco-chat` is missing. Then it links `~/.vibebook` to it (a junction on Windows). If the rename fails, the CLI keeps the old folder. If the link fails, the folder moves back. Two CLIs at the same time: one rename wins, the other uses the result. An empty folder that an old process makes in the gap is replaced by the link. `install.sh` writes into an old `~/.vibebook` that is still there, so the CLI moves it on its first run. It also adds `bin/deco-chat` beside `bin/vibebook`.
+  - The plugin: the marketplace keeps its name `vibebook`, because Claude Code keys each install by `<plugin>@<marketplace>` and documents no move for a marketplace rename. The plugin is `deco-chat@vibebook` (`claude-plugin/`). The entry `vibebook` is a stub (`claude-plugin-vibebook/`): `/vibebook:listen` and `/vibebook:setup` point to the new commands, and its only hook installs `deco-chat@vibebook`. It has no room hooks, so no hook runs twice. I did not use the marketplace `renames` map: with it, `/vibebook:listen` stops at once, and the CLIs that are already installed still type it.
+  - The runner installs `deco-chat@vibebook`, updates an installed `vibebook@vibebook` to the stub, and types `/deco-chat:listen` (else `/vibebook:listen` when only the old plugin is installed). In Codex, it adds `deco-chat@vibebook` only when neither plugin is there, because Codex does not get the stub by the runner.
+  - The texts say `deco-chat`. Where an agent must type the command, the hooks and the runner use `vibebook` when the machine has only that command.
+  - The runner gives `DECO_CHAT_ROOM` and `DECO_CHAT_HC` to its children. The menu bar app gives `DECO_CHAT_HERDR_DIR` and `DECO_CHAT_TRAY_VERSION` to the CLI that it ships. The CLI still copies each `DECO_CHAT_<X>` onto `VIBEBOOK_<X>`.
+  - The CLI writes `.deco-chat` for a new link. A folder that has only `.vibebook` keeps it. Internal names stay: the herdr plugin id `vibebook`, the hc label `vibebook.room`, the shipped binary name, and `/tmp/vibebook-*` in the sandboxes.
+  - CLI 1.9.0, plugin 0.26.0. The tag `cli-v1.9.0` is for a person to push.
+- Other options: The `renames` map of the marketplace (documented, but no alias for the old commands). Rename the marketplace (breaks every install). Keep both plugins with the full hooks (each hook runs twice).
+- Risk: medium (it moves a folder that running processes use; the link keeps their paths valid)
+- Undo: Revert the commit. A moved folder stays at `~/.deco-chat`, and the old name links to it, so an older CLI keeps working.
+- Status: open

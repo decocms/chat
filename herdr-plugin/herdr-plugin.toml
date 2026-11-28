@@ -2,10 +2,10 @@ id = "vibebook"
 name = "vibebook"
 version = "0.1.0"
 min_herdr_version = "0.9.0"
-description = "Your vibebook rooms as herdr workspaces: one Claude Code per room, in the room's folder, listening. Switch it on or off from the room's ✻ button on chat.decocms.com."
+description = "Your deco.chat rooms as herdr workspaces: one Claude Code per room, in the room's folder, listening. Switch it on or off from the room's ✻ button on chat.decocms.com."
 platforms = ["linux", "macos"]
 
-# Installs the vibebook CLI (~/.vibebook) when it's missing. Login stays yours: run `vibebook login` once.
+# Installs the deco-chat CLI (~/.deco-chat) when it is missing. Login stays yours: run `deco-chat login` once.
 [[build]]
 command = ["sh", "install-cli.sh"]
 
@@ -13,7 +13,7 @@ command = ["sh", "install-cli.sh"]
 [[startup]]
 command = ["sh", "start.sh"]
 
-# The runner: `vibebook herdr`, keeping one workspace per room that has Claude switched on.
+# The runner: `deco-chat herdr`, keeping one workspace per room that has Claude switched on.
 [[panes]]
 id = "runner"
 title = "vibebook"
@@ -22,13 +22,13 @@ command = ["sh", "runner.sh"]
 
 [[actions]]
 id = "start"
-title = "vibebook: start the room runner"
+title = "deco.chat: start the room runner"
 contexts = ["workspace"]
 command = ["sh", "start.sh"]
 
 [[actions]]
 id = "open-room"
-title = "vibebook: open this room's Claude"
+title = "deco.chat: open this room's Claude"
 contexts = ["workspace"]
 command = ["sh", "open-room.sh"]
 

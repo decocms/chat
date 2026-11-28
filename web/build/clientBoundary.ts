@@ -66,7 +66,7 @@ export function createClientBoundaryPolicy(options: ClientBoundaryOptions) {
     insideRoot(id)
       .split(/[/\\]/)
       .some((part) =>
-        /^(?:\.env(?:\..*)?|\.dev\.vars(?:\..*)?|\.git|\.ssh|\.vibebook|\.wrangler|\.api-types|\.claude|\.codex|\.cursor|\.cache|\.vercel|\.netlify)$/i.test(
+        /^(?:\.env(?:\..*)?|\.dev\.vars(?:\..*)?|\.git|\.ssh|\.vibebook|\.deco-chat|\.wrangler|\.api-types|\.claude|\.codex|\.cursor|\.cache|\.vercel|\.netlify)$/i.test(
           part,
         ),
       );

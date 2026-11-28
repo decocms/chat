@@ -56,7 +56,7 @@
     opencode: null,
   };
   const personas = $derived(data.personas ?? []);
-  /** Sessions of yours that listen here and are no agent's process (opened by hand with /vibebook:listen): they
+  /** Sessions of yours that listen here and are no agent's process (opened by hand with /deco-chat:listen): they
    *  also run the CLI on a computer, so they are listed with it (Gimenes #6444, #6453). */
   const sessions = $derived(
     callableOf(data, owner.account).flatMap((row) => {
