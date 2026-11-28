@@ -3001,6 +3001,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision: `shared/callable.ts` builds `callable`: one row per @name (your agents with or without a process, your hand sessions while they listen, the room's sandboxes), with one rule: `listening` = the switch is on and a process waits here. `GET /api/books/:id/agents` sends it next to the old fields. The app moves to it in the next PR; `agents` and `personas` stay until every open tab has the new app.
 - Other options: compute the rows only in the app. The server copy lets the CLI and future clients read the same rule.
 - Risk: low. A new optional field; nothing reads it yet.
+
 ### 2026-11-28 · perf/files-patch · A files change sends only the changed files (filesPatch)
 
 - Agent: Claude Opus 5.5
