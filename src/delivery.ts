@@ -31,7 +31,7 @@ export const sandboxMachine = (sandboxId: string) => `sb_${sandboxId}`;
 export const MACHINE_FRESH = 7 * 60_000;
 
 /** The person counts as set up (no "Instale o app", no app_hint) while one of their computers ran the runner (the
- *  app's, kind app; or `vibebook herdr`, kind herdr or herdr-app) within this long (Gimenes #5843, #5960). A machine
+ *  app's, kind app; or `deco-chat herdr`, kind herdr or herdr-app) within this long (Gimenes #5843, #5960). A machine
  *  that only made CLI calls (kind cli) does not count. */
 export const APP_FRESH = 30 * 864e5;
 /** Binds (email, the oldest seen_at that counts). */

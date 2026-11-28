@@ -1,7 +1,7 @@
 import { studioSignIn } from "./studioSandbox";
 import { ConnectionDeleteIdentity, connectionRow, type StoredConnection } from "./connectionRows";
 import { Connection, ConnectionsResult } from "../shared/schemas";
-// MCP connections and apps (Nov 2026, F1 of "MCP apps no vibebook"): a room links remote MCP servers (Rituals,
+// MCP connections and apps (Nov 2026, F1 of "MCP apps no deco.chat"): a room links remote MCP servers (Rituals,
 // anjo.chat's admin, anything speaking Streamable HTTP) and opens their MCP Apps (tools with `_meta.ui.resourceUri`)
 // as a tab of the doc panel.
 // - Scope: "room" = every member (and their Claudes) sees it, each signed in with their own account; "me" = only the
@@ -9,7 +9,7 @@ import { Connection, ConnectionsResult } from "../shared/schemas";
 //   their own OAuth sign-in).
 // - The app's HTML (`ui://` resource) is served with a CSP built from the resource's own `_meta.ui.csp` and runs in an
 //   opaque-origin iframe (srcdoc, sandbox allow-scripts); its tools/call go through the host page to /call here.
-// - Agents: MCP tools `connections`, `app_open` (src/agent.ts). No app_call: vibebook is not an MCP proxy (Gui #2608).
+// - Agents: MCP tools `connections`, `app_open` (src/agent.ts). No app_call: deco.chat is not an MCP proxy (Gui #2608).
 import * as z from "zod/mini";
 import { toolList, cachedTools, type Tool } from "./mcpTools";
 import type { Context, Hono } from "hono";
@@ -158,7 +158,7 @@ export async function callTool(env: Env, c: Conn, name: string, args: unknown, w
   return rpc(env, c, "tools/call", { name, arguments: args && typeof args === "object" ? args : {} }, who);
 }
 
-/** Links a remote MCP server to a room (the app's Conectar MCP, MCP connect_mcp, `vibebook connect`). Throws a user-facing Error. */
+/** Links a remote MCP server to a room (the app's Conectar MCP, MCP connect_mcp, `deco-chat connect`). Throws a user-facing Error. */
 export async function createConn(env: Env, book: string, email: string, b: { url?: unknown; token?: unknown; scope?: unknown; title?: unknown }, wait: (p: Promise<unknown>) => void, track: (env: Env, name: string, o: object) => Promise<unknown>, origin = "https://vibebook.dev") {
   const raw = String(b.url ?? "").trim();
   // Local dev may point at a loopback MCP (the test server); prod only reaches public hosts.

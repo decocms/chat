@@ -7,7 +7,7 @@ import { forget, signedInTo, startAuth, tokenFor } from "./mcpauth";
 // sandbox, nothing keeps listening there: a Studio agent is one run per message, in the sandbox of a Studio chat.
 // - The person connects Studio with the OAuth sign-in that MCP connections already use (src/mcpauth.ts): no key to
 //   paste. The grant (access and refresh token) is sealed in mcp_grants, for the resource `<studio>/mcp`.
-// - "Criar agent do Studio" starts a Studio chat with its sandbox and, inside it, installs the vibebook CLI with a
+// - "Criar agent do Studio" starts a Studio chat with its sandbox and, inside it, installs the deco-chat CLI with a
 //   login that reaches only this room (the same server-made grant a freestyle sandbox gets).
 // - A message of that person that names the agent (`@<name>`) is sent to the Studio chat. The run reads the room and
 //   answers in it through the CLI, as the person's agent.
@@ -114,7 +114,7 @@ export async function studioExec(env: StudioEnv, s: StudioAuth, threadId: string
 export const STUDIO_CLI = "$HOME/.npm-global/bin/vibebook";
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 
-/** The command that prepares a Studio sandbox: the newest vibebook CLI (it changes often, so it is installed at each
+/** The command that prepares a Studio sandbox: the newest deco-chat CLI (it changes often, so it is installed at each
  *  setup and not kept in Studio's image) and the room login, redeemed from a 0600 file the CLI deletes. Detached, so
  *  the request returns at once; the app polls ~/.vibebook-setup-done like it does for a freestyle sandbox. */
 export function studioSetupCommand(o: { roomId: string; login: string }) {
@@ -139,7 +139,7 @@ export function studioWakeText(o: { room: string; title: string; name: string; t
 
 ${o.text.slice(0, 8000)}
 
-Do what it asks, then answer in the room, not here. The vibebook CLI in this sandbox is already logged in to that room only:
+Do what it asks, then answer in the room, not here. The deco-chat CLI in this sandbox is already logged in to that room only:
 - Read the room first: ${STUDIO_CLI} call read_room '{"room_id":"${o.room}"}' --model "<your model>"
 - Say you started: ${STUDIO_CLI} call ack '{"room_id":"${o.room}","message_id":${o.msgId}}'
 - Answer: write {"room_id":"${o.room}","thread":"${o.thread}","reply_to":${o.msgId},"text":"...","done":true} to a file and run ${STUDIO_CLI} call post -d @<file>

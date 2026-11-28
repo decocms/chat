@@ -19,7 +19,7 @@ const TOOLS = [
   {
     name: "admin_overview",
     description:
-      "Back office do deco.chat: usuários, salas, mensagens e chamadas @ai no período, atividade por dia, funil (landing → login → sala → convite → @ai), uso da AI por modo, usuários recentes e vibebooks mais ativos.",
+      "Back office do deco.chat: usuários, salas, mensagens e chamadas @ai no período, atividade por dia, funil (landing → login → sala → convite → @ai), uso da AI por modo, usuários recentes e salas mais ativas.",
     inputSchema: { type: "object", properties: { days: { type: "number", description: "Janela em dias (1-90, padrão 30)" } } },
     _meta: { ui: { resourceUri: "ui://vibebook/admin" } },
     run: (env: Env, a: Record<string, unknown>) => adminOverview(env, Number(a.days) || undefined),

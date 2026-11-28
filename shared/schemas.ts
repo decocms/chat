@@ -424,12 +424,12 @@ export const RoomAgent = z.object({
   delivery: z.optional(z.boolean()),
   /** Only on your own agents: the title of the room it listens to (null = all rooms or none). */
   room: z.optional(str),
-  /** Its role in the room (vibebook listen --role, shared/roles.ts); null = the Primary. */
+  /** Its role in the room (deco-chat listen --role, shared/roles.ts); null = the Primary. */
   role: z.optional(str),
   /** Its @name in the room (src/agentNames.ts): claude, claude-2, codex or its role. */
   name: z.optional(str),
 });
-/** Your machines (src/delivery.ts): computers running `vibebook herdr` and your sandboxes in this room. */
+/** Your machines (src/delivery.ts): computers running `deco-chat herdr` and your sandboxes in this room. */
 export const RoomMachine = z.object({
   id: z.string(),
   name: z.string(),
@@ -917,7 +917,7 @@ export const AccessContext = z.object({
 });
 export type AccessContext = z.infer<typeof AccessContext>;
 
-/** Your connected Claudes (one per OAuth grant: each `vibebook login` or connector), on the home's side box.
+/** Your connected Claudes (one per OAuth grant: each `deco-chat login` or connector), on the home's side box.
  *  used_at: last use of that grant; null = never seen, absent = an older grant with no per-grant record. */
 export const AgentGrant = z.object({
   id: z.string(),
@@ -996,7 +996,7 @@ export const RouterStats = z.object({
 });
 export type RouterStats = z.infer<typeof RouterStats>;
 
-/** What vibebook spent on models (src/reports.ts aiSpend), for the report rooms' app. */
+/** What deco.chat spent on models (src/reports.ts aiSpend), for the report rooms' app. */
 export const AiSpend = z.object({
   recorded: z.object({
     jev: z.number(),
