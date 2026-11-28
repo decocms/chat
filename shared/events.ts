@@ -6,6 +6,7 @@ import {
   AccessRequestSchema,
   AckSchema,
   AttachmentSchema,
+  FilesPatchSchema,
   DecisionSchema,
   EpicSchema,
   MessageSchema,
@@ -114,6 +115,12 @@ export const RoomEventSchemas = {
   }),
   files: event("files", { files: z.array(AttachmentSchema) }),
   fileAdd: event("fileAdd", { file: AttachmentSchema }),
+  // Files that changed or left the room (a deleted message takes its files): only those, never the whole list.
+  // filesN = how many files the room has now.
+  filesPatch: z.extend(FilesPatchSchema, {
+    t: z.literal("filesPatch"),
+    filesN: z.optional(num),
+  }),
   // An agent opened this file beside the chat for its human (MCP open_file): sent only to that person's tabs.
   openSide: event("openSide", { file: AttachmentSchema }),
   // An agent opened an app for its human (MCP app_open; a room app it just uploaded): ref = "<connection>/<tool>" or "room/<name>".

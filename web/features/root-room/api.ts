@@ -54,6 +54,8 @@ export function createMessagesApi(fetcher?: FetchLike) {
               t: query.thread,
               // The room merges a resume's threads by id (Book.epicsDelta).
               ed: "1",
+              // And a resume's files patch (Book.filesSince).
+              fp: "1",
               ...(resume
                 ? {
                     since: resume.since,
