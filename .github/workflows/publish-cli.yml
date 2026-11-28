@@ -23,7 +23,7 @@ jobs:
         run: |
           v=$(node -p "require('./cli/package.json').version")
           test "cli-v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != cli/package.json $v"; exit 1; }
-          grep -q "VERSION = \"$v\"" cli/cli.mjs || { echo "cli/vibebook.ts VERSION != $v"; exit 1; }
+          grep -q "VERSION = \"$v\"" cli/cli.mjs || { echo "cli/deco-chat.ts VERSION != $v"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 24

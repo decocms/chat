@@ -3094,6 +3094,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The CLI messages and logs say deco.chat or `deco-chat herdr`. The message for an old login says `vibebook.dev moved to`, because that is the old site. The Codex wake text uses the command of the machine (`deco-chat`, else `vibebook`). CLI 1.9.1. The tag `cli-v1.9.1` is for a person to push.
   - Kept: the `vibebook:` lines that the listen and `notify_url` print, the herdr tab `vibebook`, the title `Novo vibebook` that the server compares with stored titles, and the sandbox files.
 - Other options: Rename the `vibebook:` lines too (a model and the hooks read them).
+
+### 2026-11-28 · rename-wave4-publish-cli · The publish error names cli/deco-chat.ts
+
+- Agent: claude-opus-5-5
+- Context: #632 renamed `cli/vibebook.ts` to `cli/deco-chat.ts`. The version check in `.github/workflows/publish-cli.yml` still printed the old file name. The owner approved this one change to the workflow.
+- Decision:
+  - Only the text of the error message changes. The check, the steps and the package names stay.
+- Other options: Also rename the other "vibebook" text in the workflow (the old npm package `vibebook.dev` is real, so it stays).
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
