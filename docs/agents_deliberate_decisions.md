@@ -3141,3 +3141,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium
 - Undo: Revert the commit. A version cannot go down for people that installed 1.10.0, so the next version must be higher than 1.10.0.
 - Status: open
+
+### 2026-11-28 · router-d1-cases · The router reads "cc", questions about another agent, and "você" in a live talk
+
+- Agent: claude-opus-5-5
+- Context: The owner approved a fix for the production cases (D1 `router_feedback`) that the router bench failed since 2026-11-25. Those cases are real room content, so the repository gets new anonymized cases with the same shape.
+- Decision:
+  - `own()` (`src/router-jev.ts`): a "cc @person" copies that person in. It is not an @mention signal and it does not move the line to 0.5. Jev gets a note about it.
+  - The `to_claude` question says that a question to your agent about another person's agent is for your agent. Only an order to another person's agent is "no". A bug report, an idea or a product suggestion that calls nobody is for your agent.
+  - The `person` veto of `answer_thread` also catches "você" or "you" said to one of the people in `conversation_before`.
+  - The bench passes `to_own_agent` to `rule()`, as `gate()` does. A repository case can list the author's agent @names in `agents`. A D1 case has no names, so its result does not change.
+- Other options: Remove the "another person's agent" clause. Keep a "cc" as an @mention and change only the question. Make a fixed rule for "você" instead of a veto question.
+- Risk: medium
+- Undo: Revert the commit.
+- Status: open

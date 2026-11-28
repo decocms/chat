@@ -81,5 +81,8 @@
   {"action": "waits", "note": "reports what a person asked, asks nothing of her", "text": "a Carla pediu pra eu revisar o texto, vou fazer agora", "waits": []},
   {"action": "waits", "note": "'alguém' with no name: for the author's own Claude", "text": "alguém sabe a senha do staging?", "waits": []},
   {"action": "waits", "note": "tells own Claude to ask a person: the message itself does not wait on Bruno", "text": "pergunta pro Bruno se ele pode cobrir meu plantão sábado", "waits": []},
-  {"action": "waits", "note": "in a thread, OK to a person's question", "topic": "Revisão da landing", "before": "Carla: Leo, você consegue revisar até sexta?", "text": "ok Carla, combinado", "waits": []}
+  {"action": "waits", "note": "in a thread, OK to a person's question", "topic": "Revisão da landing", "before": "Carla: Leo, você consegue revisar até sexta?", "text": "ok Carla, combinado", "waits": []},
+  {"action": "answer_thread", "note": "'você' to a person in a live talk", "before": "Ana: acho que dava pra juntar as duas telas de relatório\nCarla: não entendi nada da sua mensagem\nLeo: kkkkk foi o ditado\nLeo: tipo", "text": "a gente já tem o canal de relatórios, você tá nele né?", "expected": false},
+  {"action": "answer_thread", "note": "opinion asked of a person right after she spoke", "before": "Ana: @leo será que não vale juntar o relatório de frete com o de estoque?\nLeo: pra mim o que faz mais sentido é isso, porque a gente já tem aquela outra sala de relatórios", "text": "o que que você acha?", "expected": false},
+  {"action": "answer_thread", "note": "numbers question while people talk, said to nobody", "before": "Ana: acho que dava pra juntar as duas telas de relatório\nCarla: pode ser", "text": "quantas pessoas usaram o filtro de datas essa semana?", "expected": true}
 ]
