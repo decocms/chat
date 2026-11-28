@@ -1,4 +1,4 @@
-// vibebook's own numbers, yesterday vs the 7 days before, as markdown for the MCP tool `metrics` (METRICS_EMAILS only).
+// deco.chat's own numbers, yesterday vs the 7 days before, as markdown for the MCP tool `metrics` (METRICS_EMAILS only).
 // The daily posts are room reminders (reminders/*.md in vibebook-growth and vibebook-product) that tell a Claude to call it.
 // - growth: our own D1 events: visitors, pageviews, the funnel, active people, top pages/sources.
 // - product: Cloudflare's GraphQL analytics for the Worker `chat` (requests, errors, CPU/wall time, response bytes)
@@ -374,7 +374,7 @@ async function zoneId(env: Env) {
   return readZoneResponse(r);
 }
 
-// What vibebook spent on models (Gui, room #1965): every model call that records its cost in D1 events (by event and
+// What deco.chat spent on models (Gui, room #1965): every model call that records its cost in D1 events (by event and
 // model), the hub router's own log, and OpenRouter's word for the whole key (it also covers calls that don't record a
 // cost, like creating a room in one step). Jev is billed through OpenRouter too, on input only.
 const COST_EVENTS: Record<string, "jev" | "llm"> = {
@@ -423,7 +423,7 @@ export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
     router: router.results,
     days,
     openrouter_key: key,
-    note: "recorded = the calls that log their cost in vibebook's events; openrouter_key = OpenRouter's own total for the key (everything billed on it, including calls that don't log a cost).",
+    note: "recorded = the calls that log their cost in deco.chat's events; openrouter_key = OpenRouter's own total for the key (everything billed on it, including calls that don't log a cost).",
   });
 }
 
