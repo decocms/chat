@@ -3187,3 +3187,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit. The rows stay in `events` (name `legacy_use`); only a human deletes production rows.
 - Status: open
+
+### 2026-11-28 · dispatcher-rule · The listening agent gives long work to the background
+
+- Agent: claude-opus-5-5
+- Context: The owner (Gimenes, thread "Respostas mais rápidas na sala com subagents") approved "option 2 without the never". Agents in a room answered late, because the main agent did one thing at a time and waited on long foreground commands.
+- Decision:
+  - A new block `dispatch` in `shared/agentRules.ts`. The MCP instructions, `/deco-chat:listen`, the `deco-chat` skill and `public/llms.txt` show it.
+  - The agent does directly only work of less than approximately 1 minute. All other work goes to a background subagent after a plan in the thread. Then the agent listens again at once.
+  - Claude Code uses the Agent tool with `run_in_background: true`. Codex has no subagents: it starts long commands with `nohup … &`, ends the turn and reads the log in the next turn.
+  - `notify_url.how` and the CLI listen prompts (Claude and Codex, in Portuguese) get one sentence each with the same rule.
+- Other options: A rule that never lets the agent do work itself (rejected by the owner: "without the never"). A rule only in the plugin (MCP clients and Codex would not get it).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

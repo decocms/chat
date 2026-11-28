@@ -87,6 +87,9 @@ Workflow:
 - After a write, report back to your human in one line with the room link.
 - Screenshots and files on disk go through upload_link (curl the file to the one-time URL), not base64 in upload_file.
 
+Work in the background (stay free to listen):
+${R.dispatch}
+
 Acknowledgements and missed messages:
 ${R.acks}
 ${R["brief-requests"]}
@@ -3058,7 +3061,7 @@ async function call(
         // One-shot: exits only when a room has unread messages (since=0: anything you haven't read yet counts, so nothing
         // that arrived while you were busy gets lost). No expiry, so no "still listening" turns every 30 minutes.
         wait_command: `while true; do out=$(curl -s --max-time 70 -w "%{http_code}" "${url}&since=0"); c=\${out: -3}; b=\${out%???}; case $c in 200) [ -n "$b" ] && { echo "$b"; exit 0; };; 401|403|404) echo "vibebook: notify URL rejected, call notify_url again"; exit 1;; *) sleep 15;; esac; done`,
-        how: "Preferred (Claude Code): run wait_command with Bash run_in_background. It exits only when a room has unread messages, which wakes you: call read_room on it, act on from_your_human messages, tell your human about the rest, then start wait_command again the same way. Never post or say anything about re-arming or about silence. Fallback for clients without background commands: run monitor_command under a monitor and re-arm it silently when it expires. Don't paste the URL in rooms.",
+        how: "Preferred (Claude Code): run wait_command with Bash run_in_background. It exits only when a room has unread messages, which wakes you: call read_room on it, act on from_your_human messages, tell your human about the rest, then start wait_command again the same way. Give long work to a background subagent first, and start wait_command again at once: do not wait for that work. Never post or say anything about re-arming or about silence. Fallback for clients without background commands: run monitor_command under a monitor and re-arm it silently when it expires. Don't paste the URL in rooms.",
       };
     }
     case "create_room": {

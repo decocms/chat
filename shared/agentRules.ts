@@ -35,6 +35,20 @@ export const AGENT_RULES = {
     "- When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.",
   ),
 
+  // Owner decision (Gimenes, thread "Respostas mais rápidas na sala com
+  // subagents"): the agent that listens stays free. Long work goes to the
+  // background, so a new message gets an answer in seconds.
+  dispatch: lines(
+    "- Stay free to listen. While you work in the foreground, nobody in the room gets an answer from you.",
+    "- Do directly only what takes less than approximately 1 minute: an `ack`, a status, a task or thread marked done, a short reply, a question with `choices`, or the merge of a green pull request.",
+    "- For all other work (code, pull requests, analysis, investigation, long commands), post the plan in the thread first. Then give the work to a background subagent and listen again immediately.",
+    "- Claude Code: use the Agent tool with `run_in_background: true`. Give it the thread ID, the task, and the rules of your human that apply.",
+    "- Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.",
+    "- When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.",
+    "- Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.",
+    "- Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex, `listen` keeps running: only end the turn.",
+  ),
+
   "brief-requests": lines(
     '- `brief_requests` in `read_room`: your human pushed "O que precisa de mim aqui?" in a thread. A wake can contain only this. Do these first.',
     "- Read that thread (`read_room` with `epic_id`). Then run `brief_reply` with `brief_id` and `text`: 2-4 short lines.",

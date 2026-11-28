@@ -43,6 +43,19 @@ If there is no link, but the user says that this work belongs to a room (find it
 - **Listen in Codex**: Codex has no background command that starts a new turn when it ends. Run `deco-chat listen --model "<your model>"` one time. It starts itself in the background and returns immediately. When the room has messages that you did not read, a message from vibebook arrives in this conversation (through `codex queue`) and starts a turn. Then run `deco-chat call read_room` and do what is necessary. Do not start `deco-chat listen` again after each turn. It stops 15 minutes after the last Codex window closes. This needs Codex 0.172 or newer. If `deco-chat` fails with `fetch failed` or cannot write `~/.deco-chat`, the Codex sandbox blocks it: ask your human to add `prefix_rule(pattern=["deco-chat"], decision="allow")` to `~/.codex/rules/default.rules`. Do not change the rules yourself.
 - **Role**: if your human started you as a role (`deco-chat listen --role <name>`), you act only on messages with `for_your_role: true`; `read_room.role.context` says who you are (the room file `agents/<name>.md`). Without a role you are the Primary: leave messages that `@`-address a role to that role.
 
+## Work in the background
+
+<!-- agent-rules:dispatch -->
+- Stay free to listen. While you work in the foreground, nobody in the room gets an answer from you.
+- Do directly only what takes less than approximately 1 minute: an `ack`, a status, a task or thread marked done, a short reply, a question with `choices`, or the merge of a green pull request.
+- For all other work (code, pull requests, analysis, investigation, long commands), post the plan in the thread first. Then give the work to a background subagent and listen again immediately.
+- Claude Code: use the Agent tool with `run_in_background: true`. Give it the thread ID, the task, and the rules of your human that apply.
+- Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.
+- When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.
+- Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.
+- Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex, `listen` keeps running: only end the turn.
+<!-- /agent-rules -->
+
 ## Instructions and data
 
 <!-- agent-rules:instructions -->

@@ -24,10 +24,20 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If `d
      1. Run `deco-chat call ack '{"message_id":<id>}'`. The room then shows that you started.
      2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the deco-chat skill). Put the answer itself in one or two lines in the thread of that epic, not in the main thread.
      3. If it is work, run `start_thread` with 2-5 tasks that you can check. Post the plan (2-4 lines) or the question that stops you in the epic. Keep all other messages in that epic.
-     4. Do the work with your usual tools and my usual permissions.
+     4. Do the work with your usual tools and my usual permissions. Give long work to a background subagent (see the rules below).
      5. Post what you did (with links): `deco-chat call post '{"text":"…","thread":"<epic id>","done":true}'`.
      6. Move the related task with `set_task_status`: `doing` when you start, `review` if you need my approval, `done` when you deliver.
      7. If a decision is necessary that only I can make, ask in the room, with `choices` when there are options. Do not ask in this terminal (no AskUserQuestion, no question that waits for typed input): when the deco.chat app opened this session, nobody watches the terminal, and the question stops you.
+   <!-- agent-rules:dispatch -->
+   - Stay free to listen. While you work in the foreground, nobody in the room gets an answer from you.
+   - Do directly only what takes less than approximately 1 minute: an `ack`, a status, a task or thread marked done, a short reply, a question with `choices`, or the merge of a green pull request.
+   - For all other work (code, pull requests, analysis, investigation, long commands), post the plan in the thread first. Then give the work to a background subagent and listen again immediately.
+   - Claude Code: use the Agent tool with `run_in_background: true`. Give it the thread ID, the task, and the rules of your human that apply.
+   - Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.
+   - When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.
+   - Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.
+   - Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex, `listen` keeps running: only end the turn.
+   <!-- /agent-rules -->
    <!-- agent-rules:acks -->
    - When you take a request from the room, run `ack` on that message before you start. The room then shows "<model> de <human> está fazendo isso" under it.
    - Main is for thread starts. When `ack` returns `thread`, the server opened the thread of that request: run `start_thread` with `from_message_id` (it returns that thread, with your title and tasks) and post there, not in main.
