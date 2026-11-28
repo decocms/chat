@@ -199,6 +199,8 @@ try {
         response,
         json: {
           ...data,
+          // The rows are rebuilt from the lists below (shared/callable.ts), not the server's.
+          callable: undefined,
           agents: [
             agent("s_" + "1".repeat(32), "claude", "p_main"),
             agent("s_" + "2".repeat(32), "claude-3", null),
@@ -259,6 +261,7 @@ try {
         response,
         json: {
           ...data,
+          callable: undefined,
           agents: [
             {
               email: me,

@@ -19,6 +19,7 @@
     RoomPersona,
   } from "../../../shared/schemas";
   import type { RoomAgentSession } from "./room";
+  import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   /**
    * Your agents in this room (Gimenes #6283, #6288): one flat list, each agent like a person: its kind's logo, its
@@ -58,15 +59,13 @@
   /** Sessions of yours that listen here and are no agent's process (opened by hand with /vibebook:listen): they
    *  also run the CLI on a computer, so they are listed with it (Gimenes #6444, #6453). */
   const sessions = $derived(
-    data.agents.filter(
-      (a) =>
-        !!a.id &&
-        !!a.name &&
-        a.listening &&
-        !a.persona &&
-        !!a.machine &&
-        !a.machine.startsWith("sb_"),
-    ),
+    callableOf(data, owner.account).flatMap((row) => {
+      const agent =
+        row.source === "session"
+          ? data.agents.find((a) => a.id === row.process)
+          : undefined;
+      return agent ? [agent] : [];
+    }),
   );
   const sessionKind = (client: string | null | undefined): AgentKind =>
     /codex/i.test(client ?? "") ? "codex" : "claude";

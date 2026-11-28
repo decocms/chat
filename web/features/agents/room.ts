@@ -453,6 +453,9 @@ export function createRoomAgentSession(
               data: {
                 ...value.data,
                 ...("all" in target ? { claude_on: on } : {}),
+                // The rows are rebuilt from the switched lists below (shared/callable.ts), so the footer, list, count
+                // and @ agree before the refetch.
+                callable: undefined,
                 machines: value.data.machines?.map((m) =>
                   hit(m.id, "machine") ? { ...m, on } : m,
                 ),

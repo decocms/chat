@@ -830,11 +830,16 @@ test("queue excludes server-marked approval replies even when the parent questio
 test("the @ list has every agent you call here: sandboxes, agents with or without a process, hand-opened Claudes (Gimenes #6546)", async () => {
   const { callableAgents } = await import("../web/features/agents/model");
   const data = {
-    sandboxes: [{ name: "nuvem", email: "me@x.com" }],
-    personas: [{ name: "claude" }, { name: "codex" }],
+    sandboxes: [{ id: "b1", name: "nuvem", email: "me@x.com" }],
+    personas: [
+      { id: "p1", name: "claude" },
+      { id: "p2", name: "codex" },
+    ],
     agents: [
-      { id: "s_1", name: "claude-3", email: "me@x.com" },
-      { id: "s_2", name: "codex", email: "me@x.com" },
+      { id: "s_1", name: "claude-3", email: "me@x.com", listening: true },
+      { id: "s_2", name: "codex", email: "me@x.com", listening: true },
+      // A hand session that stopped is no name to call.
+      { id: "s_3", name: "claude-9", email: "me@x.com" },
       { name: "claude", email: "ana@x.com" },
     ],
   } as unknown as Parameters<typeof callableAgents>[0];
@@ -933,4 +938,47 @@ test("callableRows: one row per @name, one rule for on and listening (Gimenes #6
   ]);
   expect(rows.find((r) => r.name === "claude")?.context).toEqual(ctx);
   expect(rows.filter((r) => r.listening).length).toBe(2);
+});
+
+test("liveAgents: one per name, switch on, so the footer and ✻ count what the list shows (Gimenes #6546)", async () => {
+  const { liveAgents, agentPresence } =
+    await import("../web/features/agents/model");
+  const data = {
+    claude_on: true,
+    sandboxes: [],
+    personas: [
+      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
+      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
+    ],
+    agents: [
+      {
+        id: "a1",
+        name: "claude-3",
+        email: "me@x.com",
+        persona: "p1",
+        listening: true,
+        seen_at: 0,
+      },
+      {
+        id: "a2",
+        name: "claude-4",
+        email: "me@x.com",
+        persona: "p1",
+        listening: true,
+        seen_at: 0,
+      },
+      {
+        id: "a3",
+        name: "codex-2",
+        email: "me@x.com",
+        persona: "p2",
+        listening: true,
+        seen_at: 0,
+      },
+    ],
+  } as unknown as Parameters<typeof liveAgents>[0];
+  expect(liveAgents(data, "me@x.com").map((a) => a.id)).toEqual(["a1"]);
+  // Only codex listens, and it is off here: not live.
+  const off = { ...data!, agents: data!.agents.slice(2) };
+  expect(agentPresence(off, "me@x.com", 0).live).toBe(false);
 });
