@@ -10,7 +10,7 @@ import { delimiter, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-/** The CLI's agent id for a Claude Code session (cli/vibebook.ts agentId). */
+/** The CLI's agent id for a Claude Code session (cli/deco-chat.ts agentId). */
 export const agentOf = (session) =>
   `s_${createHash("sha256").update(`claude-code:${session}`).digest("hex").slice(0, 32)}`;
 

@@ -1,5 +1,5 @@
 // Connecting an agent: OAuth 2.1 (DCR + CIMD + PKCE, via workers-oauth-provider) in front of /mcp.
-// /authorize signs the person in with the normal vibebook session and asks for consent; the grant's
+// /authorize signs the person in with the normal deco.chat session and asks for consent; the grant's
 // props carry only their email. The app lists and revokes grants through /api/agents.
 import { reqLang } from "./lang";
 import { authPage, consentLoginUrl } from "./auth-page";

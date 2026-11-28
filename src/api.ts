@@ -302,7 +302,7 @@ export interface ApiServices {
   setReadReceipts(on: boolean): Promise<ReadReceiptsResult>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(handle: string): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
-  /** vibebook's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
+  /** deco.chat's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
   reportRoom(roomId: string): boolean;
   aiSpend(): Promise<AiSpend>;
   /** The Worker and the site per day (src/reports.ts infraMonitor), same rooms and people as aiSpend. */
@@ -1009,7 +1009,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       me0,
       now - 14 * 86400_000,
     ),
-    // Your computers that ran `vibebook herdr` in the last 14 days, with their switch here.
+    // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here.
     svc.sqlAll(
       `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds, coalesce(mr.on_, m.claude_on, 0) AS on_
        FROM machines x JOIN members m ON m.email = x.email AND m.book_id = ?1
@@ -1297,7 +1297,7 @@ export const uploadsApi = meApi
     if (room && !(await svc.isMember(room))) return c.json(forbidden, 403);
     return c.json((await svc.routerStats(room)) satisfies RouterStats, 200);
   })
-  // vibebook's model spend, for the report rooms' app apps/gastos-ia.html (vibebook_ai_spend).
+  // deco.chat's model spend, for the report rooms' app apps/gastos-ia.html (vibebook_ai_spend).
   .get("/api/metrics/ai-spend", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") ?? "";
     if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);

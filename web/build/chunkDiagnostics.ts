@@ -95,7 +95,7 @@ export function chunkDiagnostics(options: {
   const label = diagnosticModuleLabel(options.root);
   let report: ChunkDiagnostic | null = null;
   return {
-    name: "vibebook-chunk-diagnostics",
+    name: "deco-chat-chunk-diagnostics",
     apply: "build",
     enforce: "post",
     generateBundle(_output, bundle) {

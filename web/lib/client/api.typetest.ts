@@ -325,7 +325,7 @@ sameAs<
 >(true);
 void api.api.books[":id"].stt.$post({
   param: { id: "room" },
-  query: { lang: "pt", prompt: "vibebook" },
+  query: { lang: "pt", prompt: "deco.chat" },
 });
 void api.api.books[":id"].stt.$post({
   param: { id: "room" },

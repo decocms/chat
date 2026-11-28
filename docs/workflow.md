@@ -190,7 +190,7 @@ The recorder (`recorder/`) is a Worker of its own, `chat-recorder`, with a conta
 
 ## Release the CLI
 
-1. Increase the version in `cli/package.json` and `VERSION` in `cli/vibebook.ts`.
+1. Increase the version in `cli/package.json` and `VERSION` in `cli/deco-chat.ts`.
 2. Run `bun run build:cli`. Commit.
 3. Push the tag `cli-v<version>`.
 4. `.github/workflows/publish-cli.yml` publishes to npm (Trusted Publishing, no token).

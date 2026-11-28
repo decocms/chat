@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// cli/vibebook.ts
+// cli/deco-chat.ts
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, chmodSync as chmodSync2, closeSync, existsSync as existsSync3, fstatSync, mkdirSync, openSync, readdirSync as readdirSync4, readFileSync as readFileSync2, readSync, realpathSync, renameSync as renameSync2, rmSync, statSync as statSync3, unlinkSync, writeFileSync } from "node:fs";
@@ -276,7 +276,7 @@ function agentVersion(raw) {
   return /\d+(?:\.\d+){0,3}(?:[-+][\w.]+)?/.exec(raw)?.[0]?.slice(0, 24) ?? "";
 }
 
-// cli/vibebook.ts
+// cli/deco-chat.ts
 var VERSION = "1.9.0";
 var PKG = "@decocms/chat";
 var OLD_PKG = "vibebook.dev";

@@ -4,7 +4,7 @@ The menu bar app (the "tray") keeps a computer connected to deco.chat with no te
 
 ## How it works
 
-The app is a Tauri 2 shell (`src/main.rs`). It only draws the menu. The logic is in the deco-chat CLI (`cli/vibebook.ts`).
+The app is a Tauri 2 shell (`src/main.rs`). It only draws the menu. The logic is in the deco-chat CLI (`cli/deco-chat.ts`).
 
 1. The app starts the CLI binary that is next to its executable (its file name is still `vibebook`): `watch --menu`. It sets `DECO_CHAT_HERDR_DIR` to that folder, where the app ships `hc` (herdr-core).
 2. `deco-chat watch` uses an installed `hc` first (the one that the Herdr app uses), else the `hc` that the app ships. It gives that path to the runner in `DECO_CHAT_HC`. If no `hc` starts, it starts `herdr server` as before, when herdr is installed.
@@ -14,7 +14,7 @@ The app is a Tauri 2 shell (`src/main.rs`). It only draws the menu. The logic is
 
 The words of the menu are in Portuguese or English. The CLI selects the language from `DECO_CHAT_LANG`, `LANG` or, on macOS, the system locale.
 
-To test the core without the app, run `deco-chat tray`. To use another core, set `DECO_CHAT_TRAY_CORE` (for example `bun cli/vibebook.ts tray`).
+To test the core without the app, run `deco-chat tray`. To use another core, set `DECO_CHAT_TRAY_CORE` (for example `bun cli/deco-chat.ts tray`).
 
 ## Updates
 
