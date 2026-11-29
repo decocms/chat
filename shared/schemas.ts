@@ -1069,7 +1069,7 @@ export type InfraMonitor = z.infer<typeof InfraMonitor>;
 
 /** deco.chat's growth, for the report rooms' app apps/growth.html (src/reports.ts growthMetrics). Counts only, no
  *  e-mails. days: per São Paulo day for 2 × window days (this window and the one before), oldest first. Test people
- *  (@test.vibebook.dev) are left out. */
+ *  (shared/testPeople.ts) are left out. */
 export const GrowthMetrics = z.object({
   window: InfraWindow,
   days: z.array(

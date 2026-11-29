@@ -3,4 +3,4 @@
 . ./lib.sh
 pid=$(cat "$VB_HOME/herdr.pid" 2>/dev/null || true)
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then exit 0; fi
-exec "$HERDR" plugin pane open --plugin vibebook --entrypoint runner --placement tab --no-focus
+exec "$HERDR" plugin pane open --plugin deco-chat --entrypoint runner --placement tab --no-focus

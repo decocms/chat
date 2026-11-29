@@ -1,4 +1,4 @@
-// The deco.chat menu bar app (Gimenes #4428, #4521). The shell only draws: the core is `vibebook tray`, run as a
+// The deco.chat menu bar app (Gimenes #4428, #4521). The shell only draws: the core is `deco-chat tray`, run as a
 // child process. The core writes one JSON line per menu, {"menu":[{id,label,checked?,enabled?}|{"sep":true}],
 // "icon":"on"|"off"}, and this app writes one line per click, {"click":id}. The app has no logic of its own, so the
 // shell can change later without a change to the core.
@@ -34,16 +34,18 @@ struct Frame {
 const ICON_ON: &[u8] = include_bytes!("../icons/tray-on.png");
 const ICON_OFF: &[u8] = include_bytes!("../icons/tray-off.png");
 
-/// The core's command: DECO_CHAT_TRAY_CORE (or the old VIBEBOOK_TRAY_CORE; words split by spaces); else the `vibebook`
-/// binary shipped next to this app's executable (the CLI), as `watch --menu`, with the shipped `hc` (herdr-core) beside it
-/// (DECO_CHAT_HERDR_DIR); else
-/// `vibebook tray` from PATH.
+/// The core's command: DECO_CHAT_TRAY_CORE (or the old VIBEBOOK_TRAY_CORE; words split by spaces); else the `deco-chat`
+/// binary shipped next to this app's executable (the CLI; `vibebook` in an app from before 1.10.2), as `watch --menu`,
+/// with the shipped `hc` (herdr-core) beside it (DECO_CHAT_HERDR_DIR); else `deco-chat tray` from PATH.
 fn core_command() -> Command {
     let spec = std::env::var("DECO_CHAT_TRAY_CORE").or_else(|_| std::env::var("VIBEBOOK_TRAY_CORE")).ok();
     if spec.is_none() {
         if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
-            let cli = dir.join(format!("vibebook{}", std::env::consts::EXE_SUFFIX));
-            if cli.exists() {
+            let cli = ["deco-chat", "vibebook"]
+                .iter()
+                .map(|name| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+                .find(|p| p.exists());
+            if let Some(cli) = cli {
                 let mut cmd = Command::new(cli);
                 // The app's own version: the menu shows it and offers an update when a newer tray-v* release exists.
                 cmd.args(["watch", "--menu"])
@@ -53,9 +55,9 @@ fn core_command() -> Command {
             }
         }
     }
-    let spec = spec.unwrap_or_else(|| "vibebook tray".into());
+    let spec = spec.unwrap_or_else(|| "deco-chat tray".into());
     let mut words = spec.split_whitespace();
-    let mut cmd = Command::new(words.next().unwrap_or("vibebook"));
+    let mut cmd = Command::new(words.next().unwrap_or("deco-chat"));
     cmd.args(words);
     no_window(cmd)
 }
@@ -110,7 +112,7 @@ fn main() {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
                 .spawn()
-                .map_err(|e| format!("could not start the core (vibebook tray): {e}"))?;
+                .map_err(|e| format!("could not start the core (deco-chat tray): {e}"))?;
             let stdin = Arc::new(Mutex::new(child.stdin.take().expect("core stdin")));
             let stdout = child.stdout.take().expect("core stdout");
             app.manage(Core(stdin.clone()));

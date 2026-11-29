@@ -85,7 +85,7 @@ run([
   "--compile",
   `--target=${pin.bun}`,
   "--outfile",
-  join(out, `vibebook-${triple}${exe}`),
+  join(out, `deco-chat-${triple}${exe}`),
 ]);
 
 // 2. herdr-core, from its release, checked before it is used. The archive has the `herdr-core` program (it answers as
@@ -144,4 +144,4 @@ if (exe) {
   cpSync(conpty, join(out, "conpty"), { recursive: true });
 }
 rmSync(dir, { recursive: true, force: true });
-console.info(`tray/binaries: vibebook and hc ${HC_VERSION} for ${triple}`);
+console.info(`tray/binaries: deco-chat and hc ${HC_VERSION} for ${triple}`);

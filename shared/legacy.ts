@@ -16,7 +16,9 @@ export const LEGACY_KINDS = {
   cli_room_file:
     "the CLI found its room in a .vibebook file or a vibebook.dev/b/ link",
   plugin_alias:
-    "the vibebook@vibebook Claude Code plugin is installed beside the CLI",
+    "the old vibebook Claude Code plugin (its stub) is installed beside the CLI",
+  marketplace:
+    "Claude Code has the deco-chat marketplace under its old name vibebook (deco-chat@vibebook)",
   ui_uri: "the admin MCP read a ui://vibebook/* resource",
   host: "a request reached the Worker on vibebook.dev",
   app_tool: "a room app or an embed called a vibebook_* room tool",
@@ -41,4 +43,9 @@ export const CLI_FALLBACKS = {
   home: "cli_home",
   room: "cli_room_file",
   plugin: "plugin_alias",
+  marketplace: "marketplace",
 } as const satisfies Record<string, LegacyKind>;
+
+/** The domain of the test people before Nov 2026. Their rows stay in D1, so reports leave out both domains
+ *  (shared/testPeople.ts). */
+export const LEGACY_TEST_EMAIL_DOMAIN = "test.vibebook.dev";

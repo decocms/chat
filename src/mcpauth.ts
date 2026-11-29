@@ -10,6 +10,7 @@
 import type { Env } from "./index";
 import { checkUrl } from "./reader";
 import { seal, unseal } from "./sandbox";
+import { LEGACY_IDENTITY_SALT } from "./legacy";
 import { protectedResourceMetadata, authorizationServerMetadata, clientRegistration, providerGrant, providerOAuthError, type AuthorizationServerMetadata, type ProviderGrant } from "./mcpOAuthResponses";
 
 const te = new TextEncoder();
@@ -21,7 +22,7 @@ let keyP: Promise<{ priv: CryptoKey; jwk: Record<string, string> }> | null = nul
 function identityKey(env: Pick<Env, "SESSION_SECRET">) {
   return (keyP ??= (async () => {
     const base = await crypto.subtle.importKey("raw", te.encode(env.SESSION_SECRET), "HKDF", false, ["deriveBits"]);
-    const seed = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: te.encode("vibebook"), info: te.encode("identity-seal v1") }, base, 256));
+    const seed = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: te.encode(LEGACY_IDENTITY_SALT), info: te.encode("identity-seal v1") }, base, 256));
     // PKCS#8 wrapper for a raw Ed25519 seed (RFC 8410).
     const pkcs8 = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20, ...seed]);
     const priv = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
@@ -81,7 +82,7 @@ async function clientFor(env: Env, issuer: string, as: AuthorizationServerMetada
   if (!as.registration_endpoint) throw new Error("o servidor não aceita registro de cliente (DCR); conecte por outro caminho");
   const r = await fetch(okUrl(env, as.registration_endpoint), {
     method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(10_000),
-    body: JSON.stringify({ client_name: "vibebook", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
+    body: JSON.stringify({ client_name: "deco.chat", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
   });
   const j = clientRegistration(await r.json().catch(() => null));
   if (!r.ok || !j?.client_id) throw new Error(`registro de cliente falhou (${r.status})`);

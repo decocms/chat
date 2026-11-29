@@ -71,3 +71,27 @@ export function legacyFromCli(headers: Headers): LegacyUse[] {
 
 /** A host of the old site. The Worker has no route for it today; this counts it if one is added or proxied. */
 export const isOldHost = (host: string) => host === "vibebook.dev" || host.endsWith(".vibebook.dev");
+
+// ---- old names that stay readable ----
+
+/** HKDF salts. They must never change: a new salt is a new key, and the sealed rows (freestyle keys, the identity
+ *  seal's signing key) would stop opening. Only the name of the constant says that they are old. */
+export const LEGACY_IDENTITY_SALT = "vibebook";
+export const LEGACY_FREESTYLE_SALT = "vibebook-freestyle";
+
+/** The setup files in a sandbox that was set up before Nov 2026 (src/sandbox.ts reads both names). */
+export const LEGACY_SANDBOX_FILES = {
+  done: ".vibebook-setup-done",
+  log: "vibebook-setup.log",
+  env: ".vibebook-env",
+  start: ".vibebook-start",
+} as const;
+
+/** The OAuth client name of a sandbox's CLI login. Grants made before Nov 2026 have the old one. */
+export const SANDBOX_CLIENT = "deco-chat sandbox";
+export const SANDBOX_CLIENTS = [SANDBOX_CLIENT, "vibebook sandbox"] as const;
+
+/** The client name in the person-wide agent id (`c_<email>|<client>`, src/agent.ts). A new login of the CLI or of a
+ *  sandbox registers the new client name; the id keeps the old one, so the agent and its read cursor stay the same. */
+const OLD_CLIENT_NAMES: Record<string, string> = { "deco-chat CLI": "vibebook CLI", [SANDBOX_CLIENT]: "vibebook sandbox" };
+export const agentIdClient = (client: string) => OLD_CLIENT_NAMES[client] ?? client;
