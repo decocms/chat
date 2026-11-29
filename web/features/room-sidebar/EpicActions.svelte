@@ -94,4 +94,16 @@
 <!-- Right after the epic's title (Gimenes #3975). -->
 <span data-epic-bar-actions class="flex shrink-0 items-center gap-1">
   {@render pill()}
+  <!-- Done in one click, without opening the menu (Gui #6983). -->
+  {#if current !== "done"}<button
+      type="button"
+      data-epic-done={epic.id}
+      disabled={busy}
+      onclick={() => choose("done")}
+      class={cn(
+        buttonVariants({ variant: "ghost", size: "xs" }),
+        "rounded-full font-semibold text-success hover:bg-success/15 hover:text-success",
+      )}
+      ><Icon icon="check-circle" class="size-3.5" />{t("Marcar feito")}</button
+    >{/if}
 </span>

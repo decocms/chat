@@ -33,7 +33,8 @@ const epicStatusLooks = {
   review: {
     label: "Requer ação",
     icon: "eye",
-    pill: "bg-brand-purple-tint text-brand-purple-text",
+    // The tint stays light in dark mode: tint from the text color like the others.
+    pill: "bg-brand-purple-text/15 text-brand-purple-text",
     text: "text-brand-purple-text",
   },
   done: {

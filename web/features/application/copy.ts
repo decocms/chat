@@ -890,6 +890,7 @@ const EN: Readonly<Record<string, string>> = {
   Fazendo: "Doing",
   "Requer ação": "Requires action",
   Feito: "Done",
+  "Marcar feito": "Mark done",
   "Arraste, ou use ← →. Clique pra abrir a thread.":
     "Drag, or use ← →. Click to open the thread.",
   você: "you",
