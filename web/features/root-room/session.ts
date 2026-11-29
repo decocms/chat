@@ -225,7 +225,11 @@ export function createRootRoomSession(options: {
       // A light socket (lite=1) sends hello; the state comes over HTTP with the params this socket was opened with.
       // Events after hello wait in `queue` until that state is applied: each one is newer than the read (the Book
       // sends hello first), and each kind is an upsert by id or a whole value, so applying it again is safe.
+      // fallback: the next socket only opens without lite (a failed HTTP read); the one after tries lite again. It used
+      // to stay off for the connection's life, and every reconnect of that tab got the whole room or a clock resume
+      // over the socket (212 of 225 ws_state via=clock in a week came after another one; 29/11/2026).
       let lite = !!options.room,
+        fallback = false,
         asked: {
           thread: string;
           resume?: { since: number; at: number; eh?: string; rev?: number };
@@ -242,6 +246,7 @@ export function createRootRoomSession(options: {
           // No room over HTTP: the same room again without lite, whose socket sends the state.
           if (!state) {
             lite = false;
+            fallback = true;
             connection.resync();
             return;
           }
@@ -263,6 +268,8 @@ export function createRootRoomSession(options: {
                 ? { since, at: had.at, eh: had.eh, rev: had.rev }
                 : undefined,
           };
+          lite = !!options.room && !fallback;
+          fallback = false;
           return options.url(roomId, asked.thread, code, asked.resume, lite);
         },
         onEvent: (event) => {
