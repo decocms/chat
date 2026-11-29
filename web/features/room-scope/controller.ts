@@ -87,6 +87,7 @@ import {
   agentQueue,
   agentStatus,
   callableAgents,
+  callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
@@ -1286,12 +1287,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                       (message) => message.id > (value.countsAt ?? 0),
                     ).length
                   : visible.length,
-                // Whose agents are which @names: another person's `@reviewer` is a chip of their agent.
+                // Whose agents are which @names: another person's `@reviewer` is a chip of their agent. Every row,
+                // also the ones switched off: an old message that names `@claude-3` stays a chip of that agent.
                 vb: {
                   ...bridge,
                   agentNames: roomAgentNames(roomMessages(value), [
                     ...(data?.agents ?? []),
-                    ...(data ? callableAgents(data, scope.account) : []),
+                    ...(data ? callableOf(data, scope.account) : []),
                   ]),
                 },
                 actions,
@@ -1349,6 +1351,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   },
                 },
                 // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
+                // Only the ones switched on: the same rows and the same switch as the agents list.
                 agents: data ? callableAgents(data, scope.account) : [],
                 rooms: mentionRooms(me()?.books ?? []),
                 navigate: (id) => {

@@ -3267,5 +3267,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - It also covers a session opened by hand: its switch, else its machine's switch, else "Ligar Claude" (`members.claude_on`). A person who turned "Ligar Claude" off in a room now also stops their hand-opened Claudes from posting there, not only from waking there.
 - Other options: Hide the switch for MCP-only agents (it can be enforced, so it is not needed). Keep `read_room` working and refuse only `post` (the agent still reads "@claude-3 …" and acts on it in the repo). Return the messages with an "off" note (a model can ignore a note).
 - Risk: medium (a Claude that used to report in a room where it is off now gets an error there; its human turns it on in that room)
+
+### 2026-11-29 · callable-mentions · The @ list offers only the names that are on here
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes saw `@claude-3` and `@claude-4` in the @ list, but the agents list showed them with their switch off. They were sessions opened by hand that listen here with delivery off (`callable` rows with `source: "session"`, `on: false`). `callableAgents` gave the composer every row and did not read `on`.
+- Decision: `callableAgents` (the composer's @ list) gives only the rows with `on: true`. The @ list does not show an off row as a grey item: the list of picks has no disabled item, and a pick of an off name reaches no one. The chips in old messages (`roomAgentNames`) still read every row, so an old `@claude-3` stays an agent chip.
+- Other options: show the off names grey and not insertable in the @ list.
+- Risk: low. An off agent is no longer in the @ list. To call it, switch it on in the agents list.
 - Undo: Revert the commit.
 - Status: open

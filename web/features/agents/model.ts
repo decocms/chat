@@ -19,16 +19,23 @@ export const callableOf = (
     Partial<Pick<AgentsResult, "personas" | "machines" | "callable">>,
   me: string,
 ) => data.callable ?? callableRows(data, me);
-/** The composer's @ list: every row, so `@claude` shows even when only its claude-3 process listens. */
+/** The composer's @ list: every row that is on, so `@claude` shows even when only its claude-3 process listens. A row
+ *  switched off here (the list shows it grey with its switch off) is no name you can call, so @ does not offer it. */
 export const callableAgents = (
   data: Parameters<typeof callableOf>[0],
   me: string,
 ) =>
-  callableOf(data, me).map((row) => ({
-    name: row.name,
-    email: row.email,
-    sandbox: row.source === "sandbox",
-  }));
+  callableOf(data, me).flatMap((row) =>
+    row.on
+      ? [
+          {
+            name: row.name,
+            email: row.email,
+            sandbox: row.source === "sandbox",
+          },
+        ]
+      : [],
+  );
 /** Your names that listen here now (switch on, a process waiting), as their processes: one per name, so an agent with
  *  two Claudes open counts once. The footer, ✻ and banners read this. */
 export function liveAgents(data: AgentsResult | null, me: string) {
