@@ -3293,3 +3293,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Between the merge of a version bump and the npm publish (the `v*` tag), an npm CLI at the previous version gets the hint, and `npm i -g` still finds the previous version for those minutes.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-29 · socket-resume-rev · Keep the clock resume for now; fix the two causes of socket resumes without rev
+
+- Agent: Claude Opus 5.5
+- Context: The owner chose "measure, then remove the clock resume" (the `since`/`at` path in `Book.resumeOf` used when a resume has no `rev`). Production D1 `events`, 22/11–29/11/2026 (read-only SELECT): `room_state` (the HTTP read) had 11 `via=clock` against 914 `via=log`, the last clock one on 28/11 01:21. `ws_state` (the socket) had 225 `via=clock` and 0 `via=log`, about 80 a day and still on 29/11, from 8 people. 212 of the 225 came right after another clock one on the same person and room, and the chains start after a `lite` socket.
+- Decision:
+  - Not remove the clock path in this change: rev-less resumes are not near zero.
+  - Fix the two causes found. The worker's `bookSocketUrl` dropped `rev`, so every socket resume went by the clocks, even from apps that send `rev`. It now passes `rev` with `since` and `at` (`0` included). And a failed HTTP read of the room (`room` gives null) turned `lite` off for the life of the connection, so every later reconnect of that tab got the room over the socket. Now only the next socket is without lite; the one after tries lite again.
+  - Remove the clock path in a later change, after a few days of `ws_state`/`room_state` show `via=clock` near zero.
+- Other options: Remove the clock path now and send the full state when there is no rev (about 80 full states a day more over the socket, until these fixes ship). Only forward `rev` (the sticky fallback would keep those tabs on socket states).
+- Risk: low. A rev the room cannot answer is already refused by `validRev` and resumes by the clocks. A tab whose HTTP read keeps failing now does one more HTTP try per reconnect.
+- Undo: Revert the commit.
+- Status: open

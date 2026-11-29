@@ -258,6 +258,11 @@ test("a failed HTTP read of the room reconnects without lite, and that socket's 
   socket.callbacks.onEvent(snapshot(room()));
   expect(h.owner.read().phase).toBe("live");
   expect(h.transitions.map((t) => t.event.t)).toEqual(["state"]);
+  // Only that one socket goes without lite: the next reconnect is light again and reads over HTTP on its hello.
+  expect(socket.callbacks.url("1006")).toBe("aaaaaa/main/1006/lite");
+  socket.callbacks.onEvent({ t: "hello", at: 3 });
+  await flush();
+  expect(reads).toBe(2);
   h.owner.dispose();
 });
 test("cache first paint is distinct from authoritative reconnect state and cannot mark reads", () => {
