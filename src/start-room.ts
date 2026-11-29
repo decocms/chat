@@ -8,6 +8,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
 import { bookStub, createBook, inviteMember } from "./rooms";
+import { poke } from "./person";
 import { MUTUAL } from "../shared/dm";
 import type { Lang } from "./lang";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
@@ -73,6 +74,9 @@ export async function startRoom(env: Env, ctx: { waitUntil(p: Promise<unknown>):
   }
   const id = await createBook(env, email, shortTitle(title || text.replace(START_WORDS, "")) || undefined);
   await env.DB.prepare(`UPDATE members SET claude_on = 1 WHERE book_id = ? AND email = ?`).bind(id, email).run();
+  // The runner on your computer caches its room list until an {t:"agents"} poke (the ✻ switch sends one): without
+  // it the new room waited up to 5 min, or for an off/on, to get its Claude (Gui #6987).
+  await poke(env, [email], { t: "agents", book: id });
   await bookStub(env, id).humanPost(id, email, text, "main");
   for (const who of invited.slice(0, 5)) await inviteMember(env, ctx, origin, email, id, who, lang);
   return { id, invited, unknown, cost };
