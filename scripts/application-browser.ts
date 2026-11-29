@@ -505,6 +505,8 @@ try {
         { headers: { origin: base }, data: { yes: true } },
       );
       assert(joined.ok(), `Join status ${joined.status()}`);
+      // Agents start off in a room (#658): the owner switches the fixture agent on.
+      await agent.switchOn(roomA);
       epic = z.object({ epic_id: z.string() }).parse(
         await agent("start_thread", {
           room_id: roomA,

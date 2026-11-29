@@ -131,6 +131,8 @@ export async function auditInlineAppOpen(
       assert(created.ok(), `Create room ${created.status()}`);
       const roomId = CreateRoomResult.parse(await created.json()).id;
       result.roomId = roomId;
+      // Agents start off in a room (#658): each person switches their fixture agent on.
+      await readerAgent.switchOn(roomId);
       result.phase = "post-marker";
       const posted = await ownerContext.request.post(
         `${fixture.base}/api/books/${roomId}/post`,
@@ -237,6 +239,7 @@ export async function auditInlineAppOpen(
       );
       assert(joined.ok(), `Join status ${joined.status()}`);
       const authorAgent = await testAgent(author.page, fixture.base);
+      await authorAgent.switchOn(roomId);
       let doc = `# Inline opening proof\n\n[[app:${connection.id}/mutate_a|m]]\n\n[[app:${connection.id}/mutate_b|m]]\n`;
       const update = async (source: string) => {
         await authorAgent("update_doc", {

@@ -163,6 +163,8 @@ try {
   });
   step("Creating real file history and a local MCP app connection");
   const agent = await testAgent(page, base);
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(id);
   const upload = async (name: string, text: string) => {
     const response = await context.request.post(
       `${base}/api/books/${id}/files`,

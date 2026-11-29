@@ -79,6 +79,8 @@ try {
       errors.push(message.text());
   });
   const agent = await testAgent(page, base);
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(id);
   // Reuse the application's typed upload API. The fetch adapter carries the real
   // browser-context session through Playwright; responses retain schema validation.
   const api = createRoomApi(id, async (input, init) => {

@@ -168,6 +168,8 @@ export async function auditDocumentAnswers(
       assert(created.ok());
       const roomId = CreateRoomResult.parse(await created.json()).id;
       result.roomId = roomId;
+      // Agents start off in a room (#658): the owner switches the fixture agent on.
+      await agent.switchOn(roomId);
       const epicTitle = "Controlled document epic";
       const epic = z.object({ epic_id: z.string() }).parse(
         await agent("start_thread", {

@@ -288,6 +288,8 @@ try {
   assert(created.ok());
   const room = z.object({ id: z.string() }).parse(await created.json()).id;
   results.room = room;
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(room);
   async function invite(email: string) {
     const response = await owner.request.post(
       `${base}/api/books/${room}/members`,
