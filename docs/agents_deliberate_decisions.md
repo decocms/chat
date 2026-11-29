@@ -3319,3 +3319,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A malicious client that a person approves with `person` can do what the person can in the browser. The consent page warns, the grant shows in the connected agents list, and revoking it has immediate effect. "Sign out everywhere" does not revoke these grants; revoke them in the list.
 - Undo: Revoke the `person` grants first, then revert the commit. After a revert, `/mcp` would accept a `person` grant as an agent token.
 - Status: open
+
+### 2026-11-29 · agents-default-off · No switch row means off, with a migration
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved the model: running the CLI or the app only makes a computer a possible target. A new room, a joined room and a DM start with no agent on, and the person turns agents on in the web app, per room and per machine. A session opened by hand and an MCP client with no machine are off too until they are turned on. Before, no row was on (`members.claude_on` NULL counted as on), so `DELIVERS` and the agents list did not agree.
+- Decision:
+  - `PERSONA_ON` and `DELIVERS` read only rows: no row = off. Only a sandbox is on in its own room. `members.claude_on` is not a default any more. It stays the "Ligar Claude" state that the runner reads for its room list, and `claude_on` in `GET /api/books/:id/agents`.
+  - The migration (`AGENTS_DEFAULT_OFF`) gives a main agent a row only where the person pressed "Ligar Claude" (`claude_on = 1`), not where `claude_on` is NULL. In those rooms the runner did not open a Claude, and a row would open one in every room of the person. Each computer gets a row in each room with `claude_on` NULL or 1, because the runner does not read `machine_rooms` for its list. An MCP session with no machine gets rows only when it was seen in the last 30 days, to keep the migration small. The migration runs one time (`schema_v` key `agents_default_off`), so it does not turn on rooms that are joined later.
+  - A main agent that is made later (`ensurePersonas`) copies only the rooms where its machine is on and `claude_on = 1`. The migration rows of the computer do not make its runner open a Claude in every room.
+  - "Ligar Claude", `switch_claude` and `/delivery {all}` write an explicit row for each main agent and each computer of the person (`CLAUDE_SWITCH`). An explicit off row of a main agent is replaced.
+  - A session opened by hand still follows its computer's switch when it has no switch of its own (`coalesce(mr.on_, 0)`): the person turned that computer on in that room.
+  - A new session of an MCP client with no machine takes the switches of the newest earlier session of the same person and client (`INHERIT_DELIVERY`). Each Claude.ai conversation is a new session, and without this the person must turn it on again in each room for each conversation.
+  - Every room tool refuses an agent that is off (`OffRoom` in `room()`), except `switch_claude`, the sandbox tools, `metrics`, `ai_spend`, `router_stats`, `router_feedback_suggested` and `report_issue`. A refused session gets `agent_reads.seen_at`, so it shows in the room's agents list and its person can turn it on. `inbox` lists an off room with `off: true` and no count, so the agent can tell its human.
+  - The router posts no answer and no ack for an agent that is off (`rulesOnly`). It still writes its decision.
+- Other options: Give the main agents a row in every room with `claude_on` NULL too (the runner opens a Claude in each such room). Keep `members.claude_on` as the default for computers (no row = off would not be true for hand sessions). No inheritance for MCP sessions (each new Claude.ai conversation is off in every room).
+- Risk: medium (a person whose agent answered in a room by default must now turn it on there; the agents list shows it)
+- Undo: Revert the commit. The rows that the migration wrote keep the same rooms on with the old code.
+- Status: open

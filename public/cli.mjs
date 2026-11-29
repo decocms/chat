@@ -2590,10 +2590,18 @@ async function main() {
       let lines = [];
       const say = (l) => wake ? lines.push(l) : process.stdout.write(`${l}
 `);
+      let toldOff = false;
       const check = async (timeout) => {
         lines = [];
         const res = await callTool("wait_for_messages", { timeout_seconds: timeout, ...room ? { room_id: room } : {} }, agent, tools);
         const out = JSON.parse(res.content[0]?.text ?? "{}");
+        if (out.off && !toldOff && !wake) {
+          toldOff = true;
+          process.stdout.write(`deco-chat: ${(out.error ?? "this agent is off in this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen continua esperando e acorda quando ele for ligado.
+`);
+        }
+        if (!out.off)
+          toldOff = false;
         if (out.stalled?.length) {
           const one = (t) => (t ?? "").replace(/[\p{Cc}"`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
           say(`deco-chat: tarefas suas paradas (${out.stalled.length}). ${(out.next ?? "").replace(/[\p{Cc}`]/gu, " ").slice(0, 700)}`);

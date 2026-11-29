@@ -31,14 +31,18 @@ import { ASK_OPENER } from "./privateAsk";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
+  CLAUDE_SWITCH,
   DELIVERS,
   deliveryJoins,
+  INHERIT_DELIVERY,
   MACHINE_FRESH,
   MACHINE_ID,
+  OffRoom,
   appCheckedIn,
   hasApp,
   offAnswer,
   offIn,
+  offWords,
   sandboxMachine,
 } from "./delivery";
 import type { AgentProps } from "./connect";
@@ -1312,6 +1316,20 @@ export const unreadRooms = (
     .bind(...(only ? [agent, email, since, only] : [agent, email, since]))
     .all<{ id: string; title: string; n: number; last_id: number; roles: string | null }>();
 
+/** The person's rooms where this agent is on (src/delivery.ts): what search, pending and the stalled tasks may show. */
+export const onRooms = async (db: D1Database, email: string, agent: string) =>
+  new Set(
+    (
+      await db
+        .prepare(
+          `SELECT b.id FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agents ag ON ag.id = ?1 ${deliveryJoins("b.id")}
+           WHERE m.email = ?2 AND m.archived_at IS NULL AND ${DELIVERS} = 1`,
+        )
+        .bind(agent, email)
+        .all<{ id: string }>()
+    ).results.map((r) => r.id),
+  );
+
 /**
  * Each connected agent (one MCP session of one person's Claude) has its own read cursor, so two Claudes of the
  * same person don't take each other's messages. A new agent starts from what that person's agents already read.
@@ -1321,6 +1339,7 @@ export async function ensureAgent(
   id: string,
   email: string,
   client: string,
+  oneOff = false,
 ) {
   const made = await db
     .prepare(
@@ -1329,6 +1348,8 @@ export async function ensureAgent(
     .bind(id, email, client, Date.now(), Date.now())
     .run();
   if (!made.meta.changes) return;
+  // A session with no machine and no sandbox (Claude.ai, an older CLI): on where its client's last session was on.
+  if (oneOff) await db.prepare(INHERIT_DELIVERY).bind(id, email, client).run();
   await db
     .prepare(
       `INSERT OR IGNORE INTO agent_reads (agent, book_id, email, last_id, delivered_id)
@@ -1397,6 +1418,23 @@ const ROOM_SCOPED_DENY = new Set([
   "ai_spend",
 ]);
 
+// Room tools an agent that is off in the room may still call: the explicit switches on (switch_claude, a sandbox you
+// make there), your own numbers, and a report about deco.chat itself.
+const OFF_OK = new Set([
+  "switch_claude",
+  "sandbox_create",
+  "sandboxes",
+  "sandbox_setup",
+  "sandbox_exec",
+  "sandbox_power",
+  "metrics",
+  "ai_spend",
+  "router_stats",
+  "router_feedback_suggested",
+  "report_issue",
+  "claude_rooms",
+]);
+
 const WRITES_AS_MODEL = new Set([
   "post",
   "brief_reply",
@@ -1436,6 +1474,11 @@ async function call(
       throw new Error(
         `room not found or you're not a member: ${id || "(empty)"}. Call inbox for the list.`,
       );
+    // Switched off here (src/delivery.ts): out of the room, for every room tool but the ones that turn it on.
+    if (!OFF_OK.has(name)) {
+      const off = await offIn(db, me.agent, id);
+      if (off) throw new OffRoom(id, off.name);
+    }
     return id;
   };
   const unread = (only = "") =>
@@ -1482,17 +1525,21 @@ async function call(
         const briefs = (
           await db
             .prepare(
-              `SELECT w.book_id AS id, b.title FROM brief_wake w JOIN books b ON b.id = w.book_id WHERE w.email = ? AND (? = '' OR w.book_id = ?) GROUP BY w.book_id`,
+              // Only rooms where this agent is on (src/delivery.ts); the others wait for an agent that is on there.
+              `SELECT w.book_id AS id, b.title FROM brief_wake w JOIN books b ON b.id = w.book_id
+               JOIN members m ON m.email = w.email AND m.book_id = w.book_id LEFT JOIN agents ag ON ag.id = ?3
+               ${deliveryJoins("w.book_id")}
+               WHERE w.email = ?1 AND (?2 = '' OR w.book_id = ?2) AND ${DELIVERS} = 1 GROUP BY w.book_id`,
             )
-            .bind(me.email, only, only)
+            .bind(me.email, only, me.agent)
             .all<{ id: string; title: string }>()
         ).results;
         if (briefs.length) {
           await db
             .prepare(
-              `DELETE FROM brief_wake WHERE email = ? AND (? = '' OR book_id = ?)`,
+              `DELETE FROM brief_wake WHERE email = ? AND book_id IN (${briefs.map(() => "?").join(",")})`,
             )
-            .bind(me.email, only, only)
+            .bind(me.email, ...briefs.map((b) => b.id))
             .run();
           return {
             new: briefs.map((b) => ({
@@ -1569,10 +1616,21 @@ async function call(
               stalled,
               next: "Nothing new, but these tasks of your human sit open in epics you worked on, quiet for 30+ min. Weigh each: if the next step is yours and needs no answer from anyone, continue it now (ack/start in its epic, report there); if it no longer makes sense, say so in its epic and fix the board (update_task/delete_task); if it waits on a person, move it to review with them as owner. Then listen again.",
             };
+          // Listening to one room where it is off: say so (the CLI's listen prints it once) instead of a silent wait.
+          const off = only ? await offIn(db, me.agent, only) : null;
           return {
             new: [],
             waited_seconds: timeout,
-            next: "nothing new; call wait_for_messages again to keep listening",
+            ...(off
+              ? {
+                  off: true,
+                  room_id: only,
+                  error: offWords(off.name),
+                  next: "you get nothing from this room until your human switches you on there; tell them once, then call wait_for_messages again to keep listening",
+                }
+              : {
+                  next: "nothing new; call wait_for_messages again to keep listening",
+                }),
           };
         }
         await new Promise((res) => setTimeout(res, 3000));
@@ -1730,7 +1788,7 @@ async function call(
           "rate limited: too many searches in the last minute. Wait a bit.",
         );
       const id = a.room_id || me.room ? await room() : undefined;
-      const out = await searchRooms(env, me.email, q, id);
+      const out = await searchRooms(env, me.email, q, id, me.agent);
       ctx.waitUntil(
         track(env, "search", {
           user: me.email,
@@ -1775,7 +1833,10 @@ async function call(
     }
     case "pending": {
       const id = a.room_id || me.room ? await room() : undefined;
-      const rows = await waitsFor(db, me.email, id);
+      const on = await onRooms(db, me.email, me.agent);
+      const rows = (await waitsFor(db, me.email, id)).filter((w) =>
+        on.has(w.book_id),
+      );
       return {
         you_act_for: me.email,
         pending: rows.map((w) => ({
@@ -1808,7 +1869,7 @@ async function call(
     }
     case "claude_rooms": {
       // A runner that sends its machine checks in (machines.seen_at) and gets that machine's switch per room
-      // (machine_rooms, else members.claude_on); the Claudes it runs (agent ids) become that machine's agents.
+      // (machine_rooms; none = off); the Claudes it runs (agent ids) become that machine's agents.
       const mc = recordValue(a.machine) ? a.machine : null;
       const mid =
         mc && typeof mc.id === "string" && MACHINE_ID.test(mc.id)
@@ -1961,12 +2022,13 @@ async function call(
     }
     case "switch_claude": {
       const id = await room();
-      await db
-        .prepare(
-          `UPDATE members SET claude_on = ? WHERE book_id = ? AND email = ?`,
-        )
-        .bind(a.on ? 1 : 0, id, me.email)
-        .run();
+      // Explicit, like "Ligar Claude" in the app (src/delivery.ts).
+      await db.batch(
+        CLAUDE_SWITCH.map((q) =>
+          db.prepare(q).bind(id, me.email, a.on ? 1 : 0),
+        ),
+      );
+      ctx.waitUntil(poke(env, [me.email], { t: "agents", book: id }));
       ctx.waitUntil(
         track(env, a.on ? "claude_on" : "claude_off", {
           user: me.email,
@@ -2248,10 +2310,12 @@ async function call(
     case "inbox": {
       const r = await db
         .prepare(
-          `SELECT b.id, b.title, b.updated_at, coalesce(b.last_msg_id, 0) AS last_id, coalesce(c.last_id, 0) AS seen
+          `SELECT b.id, b.title, b.updated_at, coalesce(b.last_msg_id, 0) AS last_id, coalesce(c.last_id, 0) AS seen, ${DELIVERS} AS on_
            FROM members m JOIN books b ON b.id = m.book_id
-           LEFT JOIN agent_reads c ON c.agent = ? AND c.book_id = b.id
-           WHERE m.email = ? AND m.archived_at IS NULL AND (?3 = '' OR b.id = ?3) ORDER BY b.updated_at DESC LIMIT 50`,
+           LEFT JOIN agent_reads c ON c.agent = ?1 AND c.book_id = b.id
+           LEFT JOIN agents ag ON ag.id = ?1
+           ${deliveryJoins("b.id")}
+           WHERE m.email = ?2 AND m.archived_at IS NULL AND (?3 = '' OR b.id = ?3) ORDER BY b.updated_at DESC LIMIT 50`,
         )
         .bind(me.agent, me.email, me.room ?? "")
         .all<{
@@ -2260,23 +2324,37 @@ async function call(
           updated_at: number;
           last_id: number;
           seen: number;
+          on_: number;
         }>();
+      const offHere = r.results.some((b) => !b.on_);
       return {
         you_act_for: me.email,
-        rooms: r.results.map((b) => ({
-          room_id: b.id,
-          title: b.title,
-          url: `${origin}/b/${b.id}`,
-          new_messages: Math.max(0, b.last_id - b.seen),
-          last_activity: new Date(b.updated_at).toISOString(),
-        })),
+        // Off in a room (src/delivery.ts): listed, without its news; the room tools refuse it there.
+        rooms: r.results.map((b) =>
+          b.on_
+            ? {
+                room_id: b.id,
+                title: b.title,
+                url: `${origin}/b/${b.id}`,
+                new_messages: Math.max(0, b.last_id - b.seen),
+                last_activity: new Date(b.updated_at).toISOString(),
+              }
+            : {
+                room_id: b.id,
+                title: b.title,
+                url: `${origin}/b/${b.id}`,
+                off: true,
+              },
+        ),
+        ...(offHere
+          ? {
+              off_note: `Rooms with off: true: ${offWords(null)}. Do not act there.`,
+            }
+          : {}),
       };
     }
     case "read_room": {
       const id = await room();
-      // Switched off here (src/delivery.ts): out of the room, not only out of listen.
-      const off = await offIn(db, me.agent, id);
-      if (off) return offAnswer(id, off.name);
       const seen = a.all
         ? 0
         : ((
@@ -2352,9 +2430,6 @@ async function call(
           ? `${me.agent}:${a.client_id}`
           : undefined;
       const id = await room();
-      // Switched off here (src/delivery.ts): out of the room, not only out of listen.
-      const off = await offIn(db, me.agent, id);
-      if (off) return offAnswer(id, off.name);
       // A retry of a post that is already in the room: the first post, with no html check, file, stat or cursor move.
       if (clientKey && a.html) {
         const repeat = await bookStub(env, id).agentRepeat(
@@ -2699,9 +2774,6 @@ async function call(
     }
     case "ack": {
       const id = await room();
-      // Switched off here (src/delivery.ts): out of the room, not only out of listen.
-      const off = await offIn(db, me.agent, id);
-      if (off) return offAnswer(id, off.name);
       const who =
         str(a.model) ||
         (
@@ -3159,15 +3231,15 @@ async function memberCached(db: D1Database, id: string, email: string) {
   return true;
 }
 async function stalledFor(env: Env, me: Me, only: string) {
-  const rooms = only
-    ? [only]
-    : (
-        await env.DB.prepare(
-          `SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND m.archived_at IS NULL ORDER BY b.updated_at DESC LIMIT 10`,
-        )
-          .bind(me.email)
-          .all<{ book_id: string }>()
-      ).results.map((r) => r.book_id);
+  // Only rooms where this agent is on (src/delivery.ts).
+  const rooms = (
+    await env.DB.prepare(
+      `SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agents ag ON ag.id = ?2 ${deliveryJoins("b.id")}
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?3 = '' OR b.id = ?3) AND ${DELIVERS} = 1 ORDER BY b.updated_at DESC LIMIT 10`,
+    )
+      .bind(me.email, me.agent, only)
+      .all<{ book_id: string }>()
+  ).results.map((r) => r.book_id);
   const out = await Promise.all(
     rooms.map(async (id) =>
       (await bookStub(env, id).stalledTasks(id, me.email)).map((t) => ({
@@ -3179,6 +3251,18 @@ async function stalledFor(env: Env, me: Me, only: string) {
   return out.flat().slice(0, 10);
 }
 /** grant_seen key for a grant without a gid: "g:<grant id>" from the Bearer token (`<user>:<grant>:<secret>`). */
+/** An agent refused in a room because it is off there: it was there now, so the room's agents list shows it (for the
+ *  next hour) with its switch, and its human can turn it on. */
+const seenOff = (db: D1Database, agent: string, email: string, book: string) =>
+  db
+    .prepare(
+      `INSERT INTO agent_reads (agent, book_id, email, last_id, seen_at) SELECT ?1, ?2, ?3, 0, ?4
+       WHERE EXISTS (SELECT 1 FROM members WHERE book_id = ?2 AND email = ?3)
+       ON CONFLICT(agent, book_id) DO UPDATE SET seen_at = excluded.seen_at`,
+    )
+    .bind(agent, book, email, Date.now())
+    .run()
+    .catch(() => {});
 /** Your own post shouldn't wake you up: if you were caught up, stay caught up. The cursor never moves back. */
 export async function keepCaughtUp(
   db: D1Database,
@@ -3252,7 +3336,13 @@ export async function handleAgentMcp(
     ? sid
     : `c_${props.email}|${agentIdClient(props.client)}`;
   if (agentOwner.get(agentId) !== props.email) {
-    await ensureAgent(env.DB, agentId, props.email, props.client);
+    await ensureAgent(
+      env.DB,
+      agentId,
+      props.email,
+      props.client,
+      !props.sandbox && !MACHINE_ID.test(cliHeader(request, "machine") ?? ""),
+    );
     // A sandbox's Claude is that sandbox's agent: its switch in the room covers it (src/delivery.ts).
     if (props.sandbox)
       await env.DB.prepare(
@@ -3415,7 +3505,14 @@ export async function handleAgentMcp(
           throw new Error(
             `unknown argument${bad.length > 1 ? "s" : ""} ${bad.join(", ")} for ${tool!.name}; it takes: ${known.join(", ")}`,
           );
-        const answer = await call(name, args, env, ctx, me, origin);
+        const answer = await call(name, args, env, ctx, me, origin).catch(
+          (e: unknown) => {
+            if (!(e instanceof OffRoom)) throw e;
+            // Seen here: the session shows in the room's agents list, where its human can switch it on.
+            ctx.waitUntil(seenOff(env.DB, agentId, me.email, e.room));
+            return offAnswer(e.room, e.agentName);
+          },
+        );
         // An outdated CLI or plugin (src/updateHint.ts): one short field first, in the answers its Claude reads each wake.
         const update = UPDATE_HINT_TOOLS.has(name) && recordValue(answer) && answer.ok !== false ? updateHint(request.headers) : null;
         const out = update && recordValue(answer) ? { update, ...answer } : answer;

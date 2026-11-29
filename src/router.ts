@@ -132,6 +132,8 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
     if (!ins.meta.changes) continue;
     wake ||= out.decision === "wake";
     if (out.decision === "wake") continue;
+    // Delivery off: the agent is out of the room (src/delivery.ts), so the router posts no answer and no ack for it.
+    if (rulesOnly) continue;
     const label = `roteador · ${{ jev: "Jev", hybrid: "Jev + Haiku", haiku: "Haiku", rule: "regra" }[out.arm]}`;
     if (out.decision === "answer" && out.reply) {
       const posted = await stub.agentPost(bookId, me.email, `${out.reply}\n\n*${label} · fonte: ${out.source}*`, m.thread, [], label, false, false, m.id, undefined, undefined, me.agent);

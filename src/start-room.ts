@@ -1,14 +1,13 @@
 import { providerCost } from "./providerMetadata";
 // A new room in one step: the person says what it is and with whom. One cheap model call (MODEL_ROUTE, reasoning
 // off) turns that into a short title and the people it names; names are matched against the person's connections and the people in their rooms here
-// (never by the model), emails are taken as written. Then: the room, its first message, the invites, and the
-// person's Claude switched on for it (deco-chat herdr opens it where it runs).
+// (never by the model), emails are taken as written. Then: the room, its first message and the invites. No agent is
+// on in it until the person turns one on (src/delivery.ts).
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
 import { bookStub, createBook, inviteMember } from "./rooms";
-import { poke } from "./person";
 import { MUTUAL } from "../shared/dm";
 import type { Lang } from "./lang";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
@@ -73,10 +72,7 @@ export async function startRoom(env: Env, ctx: { waitUntil(p: Promise<unknown>):
     else if (!who) unknown.push(p.slice(0, 60));
   }
   const id = await createBook(env, email, shortTitle(title || text.replace(START_WORDS, "")) || undefined);
-  await env.DB.prepare(`UPDATE members SET claude_on = 1 WHERE book_id = ? AND email = ?`).bind(id, email).run();
-  // The runner on your computer caches its room list until an {t:"agents"} poke (the ✻ switch sends one): without
-  // it the new room waited up to 5 min, or for an off/on, to get its Claude (Gui #6987).
-  await poke(env, [email], { t: "agents", book: id });
+  // No agent is on here yet (src/delivery.ts): your human turns one on in the room's agents list.
   await bookStub(env, id).humanPost(id, email, text, "main");
   for (const who of invited.slice(0, 5)) await inviteMember(env, ctx, origin, email, id, who, lang);
   return { id, invited, unknown, cost };

@@ -2138,10 +2138,17 @@ async function main() {
       // One server check: prints what woke us and says so (true), else false.
       let lines: string[] = [];
       const say = (l: string) => (wake ? lines.push(l) : process.stdout.write(`${l}\n`));
+      // Off in this room (src/delivery.ts): say it once, then keep waiting quietly (it wakes when its human switches it on).
+      let toldOff = false;
       const check = async (timeout: number) => {
         lines = [];
         const res = await callTool("wait_for_messages", { timeout_seconds: timeout, ...(room ? { room_id: room } : {}) }, agent, tools);
-        const out = JSON.parse(res.content[0]?.text ?? "{}") as { new?: { room_id: string; title: string; new_messages: number; url?: string }[]; stalled?: { room_id: string; epic: string; task: string; status: string }[]; next?: string };
+        const out = JSON.parse(res.content[0]?.text ?? "{}") as { new?: { room_id: string; title: string; new_messages: number; url?: string }[]; stalled?: { room_id: string; epic: string; task: string; status: string }[]; next?: string; off?: boolean; error?: string };
+        if (out.off && !toldOff && !wake) {
+          toldOff = true;
+          process.stdout.write(`deco-chat: ${(out.error ?? "this agent is off in this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen continua esperando e acorda quando ele for ligado.\n`);
+        }
+        if (!out.off) toldOff = false;
         if (out.stalled?.length) {
           // Nothing new for a while, but tasks of your human sit half done: wake up and weigh them (≤1 an hour).
           const one = (t: string) => (t ?? "").replace(/[\p{Cc}"`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);

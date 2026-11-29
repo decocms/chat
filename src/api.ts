@@ -1,6 +1,6 @@
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows } from "../shared/callable";
-import { APP_FRESH, APP_SQL, DELIVERS, deliveryJoins, MACHINE_FRESH, PERSONA_ON, sandboxMachine } from "./delivery";
+import { APP_FRESH, APP_SQL, CLAUDE_SWITCH, DELIVERS, deliveryJoins, MACHINE_FRESH, PERSONA_ON, sandboxMachine } from "./delivery";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "./personas";
 
@@ -657,8 +657,10 @@ export const roomApi = accountApi
     const svc = c.get("svc"), id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const on = !!c.req.valid("json").on;
-    await svc.sql(`UPDATE members SET claude_on = ? WHERE book_id = ? AND email = ?`, on ? 1 : 0, id, c.get("email"));
+    // An explicit switch for your main agents and computers here, not only a default (src/delivery.ts).
+    for (const q of CLAUDE_SWITCH) await svc.sql(q, id, c.get("email"), on ? 1 : 0);
     svc.pokeAgents(id);
+    if (on) svc.pokeListeners(id);
     svc.track(on ? "claude_on" : "claude_off", { book: id });
     return c.json({ ok: true as const, claude_on: on } satisfies ClaudeToggleResult, 200);
   })
@@ -672,10 +674,9 @@ export const roomApi = accountApi
     const sandboxes = await svc.sqlAll(`SELECT id FROM sandboxes WHERE book_id = ? AND email = ?`, id, email);
     const sbIds = sandboxes.map((r) => sandboxMachine(String((r as { id: string }).id)));
     if (all) {
-      // Every switch at once: the default for your computers (members.claude_on, which also opens or keeps their
-      // Claude), your sandboxes here, and every one-off agent of yours that has been in this room.
-      await svc.sql(`UPDATE members SET claude_on = ? WHERE book_id = ? AND email = ?`, v, id, email);
-      await svc.sql(`DELETE FROM machine_rooms WHERE book_id = ? AND machine_id IN (SELECT id FROM machines WHERE email = ?)`, id, email);
+      // Every switch at once: "Ligar Claude" (members.claude_on, which also opens or keeps their Claude, and each of
+      // your computers here), your sandboxes here, and every one-off agent of yours that has been in this room.
+      for (const q of CLAUDE_SWITCH) await svc.sql(q, id, email, v);
       // A session's own switch on a computer (agent_rooms) gives way to the new default.
       await svc.sql(`UPDATE agent_rooms SET delivery = NULL WHERE book_id = ? AND agent IN (SELECT id FROM agents WHERE email = ? AND machine_id IS NOT NULL)`, id, email);
       for (const m of sbIds) await svc.sql(`INSERT OR REPLACE INTO machine_rooms (machine_id, book_id, on_) VALUES (?, ?, ?)`, m, id, v);
@@ -1020,7 +1021,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     ),
     // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here.
     svc.sqlAll(
-      `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds, coalesce(mr.on_, m.claude_on, 0) AS on_
+      `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds, coalesce(mr.on_, 0) AS on_
        FROM machines x JOIN members m ON m.email = x.email AND m.book_id = ?1
        LEFT JOIN machine_rooms mr ON mr.machine_id = x.id AND mr.book_id = ?1
        WHERE x.email = ?2 AND x.seen_at > ?3 ORDER BY x.created_at`,

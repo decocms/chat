@@ -5,6 +5,7 @@ export { AUDIO_TYPES, FILE_TYPES, MAX_FILE_BYTES, MAX_AUDIO_BYTES, maxBytes } fr
 import type { UploadFileResponse } from "../shared/rpc";
 import { checkEmbed } from "./embed";
 import { poke } from "./person";
+import { DELIVERS, deliveryJoins } from "./delivery";
 // Room (deco.chat) operations shared by the app API and the agent MCP.
 import type { Lang } from "./lang";
 import { sendInviteEmail } from "./invite-mail";
@@ -201,14 +202,16 @@ export const waitsFor = async (db: D1Database, email: string, bookId?: string) =
 // Search across the person's rooms (⌘K and MCP search): the newest-opened 30 rooms, each asked in parallel
 // (Book.search), merged newest first. Worst case per call: 30 DO calls, no network or model call behind them.
 // ponytail: fan-out over rooms; a D1 index of messages if people get hundreds of rooms.
-export async function searchRooms(env: Env, email: string, q: string, room?: string) {
+/** `agent`: an agent's search, only in the rooms where it is on (src/delivery.ts). */
+export async function searchRooms(env: Env, email: string, q: string, room?: string, agent?: string) {
   const rooms = (
     await env.DB.prepare(
       `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2)
+       LEFT JOIN agents ag ON ag.id = ?3 ${deliveryJoins("b.id")}
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${DELIVERS} = 1)
        ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
     )
-      .bind(email, room ?? null)
+      .bind(email, room ?? null, agent ?? null)
       .all<{ id: string; title: string }>()
   ).results;
   const per = await Promise.all(
