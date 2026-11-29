@@ -9,6 +9,7 @@ import { createRoomMutations } from "../web/features/room-sidebar/session";
 import {
   treeFiles,
   agentRows,
+  presenceRows,
   roomListenerCount,
   contextPercent,
   suggestionAt,
@@ -266,6 +267,72 @@ test("presence coalesces reconnects listening first and clamps untrusted context
   expect(contextPercent(10, 0)).toBe(0);
 });
 
+test("your rows under you are the room's list: each name once, its kind, green only when on and listening (Gimenes #6546)", () => {
+  const presence = {
+    sandboxes: [],
+    personas: [
+      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
+      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
+    ],
+    agents: [
+      // Two processes of claude: one row.
+      {
+        id: "a1",
+        name: "claude-3",
+        email: "me@x",
+        who: "Claude Opus",
+        persona: "p1",
+        listening: true,
+        seen_at: 1,
+        all_rooms: false,
+        repo: null,
+        context: null,
+      },
+      {
+        id: "a2",
+        name: "claude-4",
+        email: "me@x",
+        who: "Claude Opus",
+        persona: "p1",
+        listening: true,
+        seen_at: 1,
+        all_rooms: false,
+        repo: null,
+        context: null,
+      },
+      // A process of codex, which is off here: it listens, but no green dot.
+      {
+        id: "a3",
+        name: "codex-2",
+        email: "me@x",
+        who: "gpt-5",
+        persona: "p2",
+        listening: true,
+        seen_at: 1,
+        all_rooms: false,
+        repo: null,
+        context: null,
+      },
+    ],
+  } as unknown as Parameters<typeof presenceRows>[0];
+  expect(
+    presenceRows(presence, "me@x", "me@x").map((r) => [
+      r.name,
+      r.via,
+      r.on,
+      r.listening,
+    ]),
+  ).toEqual([
+    ["claude", "claude", true, true],
+    ["codex", "codex", false, false],
+  ]);
+  // Another person's rows stay the processes the room sees.
+  expect(presenceRows(presence, "me@x").map((r) => r.name)).toEqual([
+    "claude-3",
+    "claude-4",
+    "codex-2",
+  ]);
+});
 test("duplicate room listeners exclude dedicated Fire Haiku and all-room workers, but keep active rows", () => {
   const agent = {
     email: "me@test",

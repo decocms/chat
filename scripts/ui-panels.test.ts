@@ -3439,6 +3439,51 @@ describe("chat", () => {
     expect(target.querySelector("#m3 [data-vote]") !== null).toBe(true);
     expect(target.querySelectorAll("#m2 [data-thread-card]")).toHaveLength(2);
   });
+  test("an agent's message and its ack lines show the agent as the room's list does: its @name and its kind's mark (Gimenes #6546)", () => {
+    // agent_kind wins over the model: a Claude agent that reported a GPT model is still Claude's mark.
+    const stamped = {
+      ...message(1, "done"),
+      via: "gpt-5",
+      agent_name: "claude-3",
+      agent_kind: "claude",
+    };
+    // An older message has only the model: the mark comes from it.
+    const older = { ...message(2, "old"), author: "bia@test", via: "gpt-5" };
+    const request = {
+      ...message(3, "please do it"),
+      author: "ana@test",
+      kind: null,
+    };
+    const { target } = renderChat({
+      ...fixture(),
+      messages: [stamped, older, request],
+      acks: [
+        {
+          msg_id: 3,
+          agent: "s_1",
+          email: "you@test",
+          who: "claude-opus-5-5",
+          name: "reviewer",
+          kind: "codex",
+          status: "doing",
+          ts: Date.now(),
+        },
+      ],
+    });
+    const tile = (id: number) =>
+      target
+        .querySelector(`#m${id} [data-message-avatar] [data-agent-tile]`)
+        ?.getAttribute("data-agent-tile");
+    expect(tile(1)).toBe("claude");
+    expect(tile(2)).toBe("codex");
+    expect(
+      target.querySelector("#m1 [data-message-head]")?.textContent,
+    ).toContain("claude-3");
+    const doing = target.querySelector('#m3 [data-ack-state="doing"]')!;
+    expect(doing.textContent).toContain("reviewer");
+    expect(doing.textContent).not.toContain("Opus");
+    expect(doing.querySelector("[data-ack-mark]")?.textContent).toBe("◎");
+  });
   test("room replacement disposes action feedback and detached message handlers", async () => {
     let resolveCopy!: () => void;
     window.navigator.clipboard.writeText = () =>
@@ -8070,8 +8115,24 @@ describe("collapsed sidebar and typed presence", () => {
         waitsIn: () => [],
       },
       presence: {
+        // Your rows under you are your agents in the room's list (shared/callable.ts).
+        personas: [
+          {
+            id: "p1",
+            name: "codex",
+            kind: "codex",
+            machine: "m1",
+            machine_name: "Mac",
+            online: true,
+            on: true,
+            listening: true,
+          },
+        ],
         agents: [
           {
+            id: "a1",
+            name: "codex",
+            persona: "p1",
             email: room.me,
             who: "Codex",
             repo: null,

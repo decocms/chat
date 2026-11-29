@@ -1,12 +1,12 @@
-/** Which coding agent it is, from the model or client it reported. Unknown names (e.g. "deco-chat CLI", which
- * Claude Code drives) keep the Claude mark. */
+/** Which coding agent it is, from its kind (shared/agentKinds.ts: claude, codex, agy…), or from the model or client
+ * it reported. Unknown names (e.g. "deco-chat CLI", which Claude Code drives) keep the Claude mark. */
 export type AgentProvider =
   "claude" | "codex" | "gemini" | "cursor" | "copilot";
 export function agentProvider(via: string | null | undefined): AgentProvider {
   const value = via || "";
   return /codex|gpt|openai|\bo[1-9]\b/i.test(value)
     ? "codex"
-    : /gemini|antigravity/i.test(value)
+    : /gemini|antigravity|^agy$/i.test(value)
       ? "gemini"
       : /cursor/i.test(value)
         ? "cursor"
@@ -40,3 +40,9 @@ export const AGENT_NAMES: Record<AgentProvider, string> = {
   cursor: "text-agent-cursor-text",
   copilot: "text-agent-copilot-text",
 };
+/** What picks a message's mark and color: the kind of the agent that posted it (agent_kind, stamped by the server),
+ *  else the model it reported (older messages). */
+export const agentVia = (m: {
+  agent_kind?: string | null;
+  via?: string | null;
+}) => m.agent_kind || m.via;

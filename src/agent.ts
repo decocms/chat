@@ -11,6 +11,7 @@ import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { selfIn } from "./agentNames";
+import { baseName } from "../shared/agentNames";
 import {
   bumpStat,
   isLaunchCard,
@@ -1380,8 +1381,16 @@ export async function markDelivered(
     await Promise.all(ids.map((id) => receipt(env, agent, id)));
 }
 
-/** Push this agent's read/delivered ids for a room to the room's sockets. */
-export async function receipt(env: Env, me: Me, bookId: string) {
+/** This agent's @name in the room and its kind (src/agentNames.ts): what its messages, acks and receipts carry, so the
+ *  room shows them as its list does (shared/callable.ts). A sandbox is named by its sandbox. */
+async function selfOf(db: D1Database, me: Me, bookId: string) {
+  if (me.sandbox) return { name: me.sandbox, kind: baseName(me.client) };
+  const self = await selfIn(db, me, bookId);
+  return { name: self.name, kind: self.kind };
+}
+
+/** Push this agent's read/delivered ids for a room to the room's sockets. self: its name and kind, when known. */
+export async function receipt(env: Env, me: Me, bookId: string, self?: { name: string; kind: string }) {
   const row = await env.DB.prepare(
     `SELECT r.last_id, r.delivered_id, a.client, a.model FROM agent_reads r LEFT JOIN agents a ON a.id = r.agent WHERE r.agent = ? AND r.book_id = ?`,
   )
@@ -1399,6 +1408,7 @@ export async function receipt(env: Env, me: Me, bookId: string) {
       who: row.model || row.client || me.client,
       read: row.last_id ?? 0,
       delivered: Math.max(row.delivered_id ?? 0, row.last_id ?? 0),
+      ...(self ?? {}),
     });
 }
 
@@ -2390,7 +2400,16 @@ async function call(
         )
         .bind(me.agent, id, me.email, a.all ? seen : out.last_id, out.last_id)
         .run();
-      ctx.waitUntil(receipt(env, me, id));
+      ctx.waitUntil(
+        receipt(
+          env,
+          me,
+          id,
+          self
+            ? { name: self.name, kind: self.kind }
+            : { name: me.sandbox!, kind: baseName(me.client) },
+        ),
+      );
       // No menu bar app on any of this person's computers (Gimenes #5843): their Claude suggests it to them, once.
       const noApp = !me.sandbox && !(await hasApp(db, me.email));
       return {
@@ -2471,6 +2490,7 @@ async function call(
           .bind(me.agent, id)
           .first<{ last_id: number }>()
       )?.last_id;
+      const self = await selfOf(db, me, id);
       const posted = await bookStub(env, id).agentPost(
         id,
         me.email,
@@ -2485,8 +2505,10 @@ async function call(
         a.card === undefined ? undefined : cardOf(a.card, id),
         me.agent,
         clientKey,
-        // Its @name here (claude-3): the room shows "Gimenes's claude-3", not the model (Gimenes #6546).
-        me.sandbox ?? (await selfIn(db, me, id)).name ?? undefined,
+        // Its @name here (claude-3) and its kind: the room shows "Gimenes's claude-3" with its agent's logo, not the
+        // model's (Gimenes #6546).
+        self.name,
+        self.kind,
       );
       if ("repeat" in posted) return posted;
       if (posted.ok && isLaunchCard(a.card))
@@ -2793,6 +2815,7 @@ async function call(
         Number(a.message_id) || undefined,
         str(a.status) || "doing",
         str(a.note),
+        await selfOf(db, me, id),
       );
     }
     case "sandbox_create": {
@@ -3110,6 +3133,7 @@ async function call(
         a.kind === "decision" ? "decision" : "approval",
         a.message_id === undefined ? undefined : Number(a.message_id),
         str(a.model) || undefined,
+        (await selfOf(db, me, id)).kind,
       );
     }
     case "notify_url": {

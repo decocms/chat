@@ -33,7 +33,11 @@
   } from "./model";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
-  import { AGENT_NAMES, agentProvider } from "../../lib/components/agent";
+  import {
+    AGENT_NAMES,
+    agentProvider,
+    agentVia,
+  } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -385,7 +389,7 @@
           class={[
             "shrink-0 font-medium",
             quote.kind === "agent"
-              ? AGENT_NAMES[agentProvider(quote.via)]
+              ? AGENT_NAMES[agentProvider(agentVia(quote))]
               : "text-foreground/80",
           ]}>@{author(quote)}</span
         ><span class="min-w-0 truncate group-hover/quote:text-foreground"
@@ -419,7 +423,7 @@
             lang={vb.locale?.startsWith("en") ? "en" : "pt"}
             ><div class="relative size-10" title={author(m)}>
               <AgentMark
-                via={m.via}
+                via={agentVia(m)}
                 tint
                 size="base"
                 class="text-lg"
@@ -456,7 +460,7 @@
               // The name is as big as the message under it; only the weight differs.
               "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6",
               m.kind === "agent"
-                ? AGENT_NAMES[agentProvider(m.via)]
+                ? AGENT_NAMES[agentProvider(agentVia(m))]
                 : "text-foreground",
             ]}>{author(m)}</span
           ><!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge

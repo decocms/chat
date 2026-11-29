@@ -727,6 +727,7 @@ const EN: Readonly<Record<string, string>> = {
   Semana: "Week",
   "ouvindo esta sala agora": "listening to this room now",
   "visto há {ago}": "seen {ago} ago",
+  "desligado nesta sala": "off in this room",
   "está trabalhando nisso": "is working on this",
   "estão trabalhando nisso": "are working on this",
   "está trabalhando em": "is working on",

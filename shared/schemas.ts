@@ -182,6 +182,9 @@ export const SearchResult = z.object({
       author: z.string(),
       by_agent: z.boolean(),
       via: z.nullable(z.string()),
+      /** The agent's @name and kind when it posted (src/agentNames.ts); null on older messages. */
+      agent_name: z.optional(z.nullable(z.string())),
+      agent_kind: z.optional(z.nullable(z.string())),
       ts: z.number(),
       files: z.array(z.object({ id: z.string(), name: z.string() })),
       snippet: z.string(),
@@ -212,6 +215,9 @@ export const RoomSearchResult = z.object({
       author: z.string(),
       by_agent: z.boolean(),
       via: z.nullable(z.string()),
+      /** The agent's @name and kind when it posted (src/agentNames.ts); null on older messages. */
+      agent_name: z.optional(z.nullable(z.string())),
+      agent_kind: z.optional(z.nullable(z.string())),
       ts: z.number(),
       files: z.array(z.object({ id: z.string(), name: z.string() })),
       snippet: z.string(),

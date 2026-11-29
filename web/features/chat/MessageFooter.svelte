@@ -2,7 +2,8 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { MessageFooter } from "./model";
-  import { prettyModel } from "./model";
+  import { agentOf, prettyModel } from "./model";
+  import { agentMark } from "../../lib/components/agent";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -17,7 +18,8 @@
   // Readers and the agents that looked and passed, one face each.
   const faces = $derived([
     ...footer.readers.map((r) => ({
-      who: r.receipt.who,
+      who: agentOf(r.receipt),
+      kind: r.receipt.kind || r.receipt.who,
       email: r.receipt.email,
       read: r.read as boolean | undefined,
       person: !!r.receipt.person,
@@ -27,11 +29,13 @@
         (p) =>
           !footer.readers.some(
             (r) =>
-              r.receipt.who === p.ack.who && r.receipt.email === p.ack.email,
+              agentOf(r.receipt) === agentOf(p.ack) &&
+              r.receipt.email === p.ack.email,
           ),
       )
       .map((p) => ({
-        who: p.ack.who,
+        who: agentOf(p.ack),
+        kind: p.ack.kind || p.ack.who,
         email: p.ack.email,
         read: undefined as boolean | undefined,
         person: false,
@@ -47,13 +51,15 @@
         ? vb.t("visto por {n}", { n: read })
         : vb.t("visto por {n} de {m}", { n: read, m: footer.readers.length }),
   );
-  const who = (model: string, email: string) =>
-    vb.t("{via} de {who}", { via: prettyModel(model), who: vb.name(email) });
-  /** A reader's name: a person's own ("Ana"), an agent's with its person ("Claude Opus 5.5 de Ana"). */
+  /** An agent with its person, as its messages sign: "claude-3 de Ana" (its @name here), or the model on older rows. */
+  const who = (row: { name?: string | null; who: string; email: string }) =>
+    vb.t("{via} de {who}", {
+      via: row.name || prettyModel(row.who),
+      who: vb.name(row.email),
+    });
+  /** A reader's name: a person's own ("Ana"), an agent's with its person ("claude-3 de Ana"). */
   const readerName = (reader: MessageFooter["readers"][number]) =>
-    reader.receipt.person
-      ? vb.name(reader.receipt.email)
-      : who(reader.receipt.who, reader.receipt.email);
+    reader.receipt.person ? vb.name(reader.receipt.email) : who(reader.receipt);
   // "Visto por Ana, Bia e Claude de Ana": who read it, people first (the model's order), in the app's language.
   const seenBy = $derived.by(() => {
     const names = footer.readers.filter((r) => r.read).map(readerName);
@@ -81,7 +87,7 @@
   data-message-footer
   class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
 >
-  {#each footer.statuses as status (`${status.ack.who}|${status.ack.email}`)}
+  {#each footer.statuses as status (`${agentOf(status.ack)}|${status.ack.email}`)}
     <span
       data-ack-state={status.kind}
       class={status.kind === "blocked"
@@ -89,23 +95,25 @@
         : "whitespace-pre-wrap break-words"}
     >
       {#if status.kind === "blocked"}⏸ {vb.t("{who} espera você no terminal", {
-          who: who(status.ack.who, status.ack.email),
+          who: who(status.ack),
         })}{status.ack.note ? `: ${status.ack.note}` : ""}
       {:else if status.kind === "doing"}<span
           aria-hidden="true"
-          class="inline-block animate-spin motion-reduce:animate-none">✻</span
+          data-ack-mark
+          class="inline-block animate-spin motion-reduce:animate-none"
+          >{agentMark(status.ack.kind || status.ack.who)}</span
         >
         {vb.t("{who} está fazendo isso", {
-          who: who(status.ack.who, status.ack.email),
+          who: who(status.ack),
         })}
       {:else if status.kind === "done"}✓ {vb.t("{who} fez isso", {
-          who: who(status.ack.who, status.ack.email),
+          who: who(status.ack),
         })}
       {:else if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
           who: status.owners.map(vb.name).join(", "),
         })}
       {:else}– {vb.t("{who} parou", {
-          who: who(status.ack.who, status.ack.email),
+          who: who(status.ack),
         })}{/if}
       {#if ["blocked", "doing", "idle"].includes(status.kind)}
         · <time title={vb.dateTime?.(status.ack.ts)}
@@ -177,7 +185,7 @@
               />{#if !face.person}<AgentMark
                   size="3xs"
                   tint
-                  via={face.who}
+                  via={face.kind}
                   class="absolute -bottom-0.5 -left-0.5 size-2.5 rounded-full text-[6px] ring-[1.5px] ring-background"
                 />{/if}</span
             >{/snippet}</AvatarStack
@@ -191,7 +199,7 @@
           {#if seenBy}<p data-readers-seen-by class="m-0 mb-1 font-medium">
               {seenBy}
             </p>{/if}
-          {#each footer.readers as reader (`${reader.receipt.who}|${reader.receipt.email}`)}<div
+          {#each footer.readers as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}<div
               class="flex items-center gap-2"
             >
               <PersonAvatar
@@ -210,7 +218,7 @@
                       : "recebeu",
                 )}</span
               >
-            </div>{/each}{#each footer.passed as status (`${status.ack.who}|${status.ack.email}`)}<div
+            </div>{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
               data-ack-state="idle"
               class="flex items-center gap-2"
             >
@@ -219,8 +227,7 @@
                 size="xs"
                 email={status.ack.email}
                 version={vb.avatarVersion(status.ack.email)}
-              /><span class="min-w-0 flex-1 break-words"
-                >{who(status.ack.who, status.ack.email)}</span
+              /><span class="min-w-0 flex-1 break-words">{who(status.ack)}</span
               ><span
                 >{vb.t("parou")} ·
                 <time title={vb.dateTime?.(status.ack.ts)}

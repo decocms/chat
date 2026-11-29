@@ -310,6 +310,7 @@
         <AgentPresenceRows
           {presence}
           email={room.me}
+          me={room.me}
           t={vb.t}
           name={vb.name}
           ago={vb.ago}

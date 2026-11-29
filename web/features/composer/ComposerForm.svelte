@@ -550,6 +550,7 @@
             onclick={() => choose(index)}
             >{#if item.agent}<AgentMark
                 size="xs"
+                via={item.kind}
               />{:else if item.email}<PersonAvatar
                 data-avatar="person"
                 size="xs"

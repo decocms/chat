@@ -181,6 +181,10 @@ export function storedMessageRows(
         typeof row.agent_name === "string" && row.agent_name
           ? row.agent_name
           : undefined,
+      agent_kind:
+        typeof row.agent_kind === "string" && row.agent_kind
+          ? row.agent_kind
+          : undefined,
     });
     if (
       !base.success ||

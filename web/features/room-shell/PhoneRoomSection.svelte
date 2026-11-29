@@ -34,6 +34,7 @@
     {#snippet agents(email: string)}<AgentPresenceRows
         presence={sidebar.presence ?? { agents: [], sandboxes: [] }}
         {email}
+        me={sidebar.room.me}
         t={sidebar.vb.t}
         name={sidebar.vb.name}
         ago={sidebar.vb.ago}

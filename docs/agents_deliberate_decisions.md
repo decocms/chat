@@ -3336,4 +3336,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Give the main agents a row in every room with `claude_on` NULL too (the runner opens a Claude in each such room). Keep `members.claude_on` as the default for computers (no row = off would not be true for hand sessions). No inheritance for MCP sessions (each new Claude.ai conversation is off in every room).
 - Risk: medium (a person whose agent answered in a room by default must now turn it on there; the agents list shows it)
 - Undo: Revert the commit. The rows that the migration wrote keep the same rooms on with the old code.
+
+### 2026-11-29 · agents-ui-consistent · The room shows your agents from one list: names, marks, acks, presence and the header
+
+- Agent: Claude Opus 5.5
+- Context: The product owner asked that a room shows one array of agents for each person, the callable rows (`shared/callable.ts`), and that every part of the room agrees with it: the agents popover, the @ list, the author and mark of an agent's message, the "X is doing this" lines, the rows under a person, and the header. Before, a message took its mark from its model (`via`), so a Claude that reported a GPT model got the Codex mark. A process of an agent with a role signed with the role, not with the agent's name. The ack lines used the model's name and always the ✻ mark. The sidebar showed processes, so an agent that was switched off here still had a green dot. The header read `members.claude_on`.
+- Decision:
+  - The server stamps the agent on what it writes: `agent_kind` on each agent message (next to `agent_name`), `name` and `kind` on acks and receipts, and `agent_kind` on decisions. The kind is the agent's kind, else `baseName(client)`. An ack that the room makes (from `start_thread`) has no name: it copies the agent's last ack. The app takes the mark from the kind and falls back to `via` for older rows.
+  - The agent's name wins over a role in `selfIn`, so a message's name is the name of its row. The role is still on the process (`RoomAgent.role`).
+  - Ack and receipt lines are keyed by the agent's name (else the model), not by the agent id. Two sessions of one agent are one line, as they are one row. A reconnect keeps its line.
+  - Your rows under you (sidebar, members, Agents pane) are your callable rows. The green dot is on only when the row is on and listening. Another person's rows stay the processes the room sees.
+  - The header's `on` is "one of your rows is on" (or a hand session that is switched on and was seen in the last 30 minutes). `around` counts only processes of rows that are on. The Agents pane's checkbox still shows and changes `claude_on` (`switched`), because that is what it toggles.
+  - An agent whose name a sandbox of the room already has is no callable row (one row per name). The agents popover still lists it, with "a sandbox in this room has this name: rename it", so it does not vanish.
+  - A sandbox row takes its kind from the client of its process; with no process it is `claude`.
+- Other options: Resolve the name and kind in the app from the agent id of each message (needs the id on the message, and fails for agents that are gone). Key the ack lines by agent id (a reconnect makes a second line). Put personas before sandboxes in `callableRows` (the sandbox then vanishes instead). Refuse a persona name that a sandbox has (the server does not know all rooms when a persona is named).
+- Risk: low. Messages, acks and receipts written before this change keep the old look (`via`). A process with a role now signs with its agent's name.
+- Undo: Revert the commit. The new columns stay in the room's storage, unused.
 - Status: open

@@ -5,6 +5,7 @@
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
+  import { presenceRows } from "../room-sidebar/model";
   import SetupInstructions from "./SetupInstructions.svelte";
   import { buttonVariants } from "../../lib/studio/button";
   import { settingsHref, settingsText } from "../account/settings";
@@ -96,9 +97,9 @@
           }}>{text("focus")}</Button
         >{/if}
       <Checkbox
-        bind:checked={() => presence.on, () => void owner.toggle()}
+        bind:checked={() => presence.switched, () => void owner.toggle()}
         disabled={busy || !$view.data}
-        aria-label={text(presence.on ? "turnOff" : "turnOn")}
+        aria-label={text(presence.switched ? "turnOff" : "turnOn")}
       />
     </div>
     <p class="m-0 text-xs text-muted-foreground">
@@ -191,14 +192,17 @@
         >{text("reviewed")}</Button
       >{/if}
   </section>
-  {#if presence.mine.length}<section aria-label={text("connected")}>
+  {#if $view.data && presenceRows($view.data, owner.account, owner.account).length}<section
+      aria-label={text("connected")}
+    >
       <Heading
         level={3}
         class="m-0 font-sans text-base font-semibold tracking-normal"
         >{text("connected")}</Heading
       ><AgentPresenceRows
-        presence={{ agents: presence.mine, sandboxes: [] }}
+        presence={$view.data}
         email={owner.account}
+        me={owner.account}
         t={vb.t}
         {name}
         ago={vb.ago}

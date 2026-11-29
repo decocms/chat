@@ -72,29 +72,46 @@
   /** The Claudes of a machine that are listening now (the ones that stopped are not listed). */
   const liveOf = (m: RoomMachine) =>
     mine.filter((a) => a.machine === m.id && a.listening);
-  /** Your agents (src/personas.ts). With them, the list is theirs (each with its switch here); the machine rows
-   *  stay only for cloud sandboxes. */
-  const personas = $derived(data?.personas ?? []);
+  /** Your rows in the room's list (shared/callable.ts): the same names, kinds and switches as the @ list. */
+  const rows = $derived(
+    callableOf(data ?? { sandboxes: [], agents: [] }, owner.account).filter(
+      (row) => row.email === owner.account,
+    ),
+  );
+  /** Your agents (src/personas.ts), as their rows say, with their computer's state from `personas`. With them, the
+   *  list is theirs (each with its switch here); the machine rows stay only for cloud sandboxes. */
+  const personas = $derived(
+    rows.flatMap((row) =>
+      row.source === "agent"
+        ? [
+            {
+              on: row.on,
+              online:
+                data?.personas?.find((p) => p.id === row.id)?.online ?? false,
+            },
+          ]
+        : [],
+    ),
+  );
+  /** An agent of yours whose name a sandbox here has is no row, but it is still yours to list and rename. */
+  const hasPersonas = $derived(
+    personas.length > 0 || (data?.personas?.length ?? 0) > 0,
+  );
   const sandboxes = $derived(machines.filter((m) => m.kind === "sandbox"));
-  const listed = $derived(personas.length ? sandboxes : machines);
-  const empty = $derived(!machines.length && !personas.length);
+  const listed = $derived(hasPersonas ? sandboxes : machines);
+  const empty = $derived(!machines.length && !hasPersonas);
   /** Your names that listen here (shared/callable.ts): one per agent, switch on, a process waiting. */
   const live = $derived(liveAgents(data, owner.account));
   /** Sessions you opened by hand that are switched on here: with them on, the footer is not "off". */
   const sessionsOn = $derived(
-    callableOf(data ?? { sandboxes: [], agents: [] }, owner.account).filter(
-      (row) =>
-        row.email === owner.account && row.source === "session" && row.on,
-    ),
+    rows.filter((row) => row.source === "session" && row.on),
   );
   type Foot =
     "none" | "off" | "working" | "listening" | "opening" | "down" | "paused";
   const foot = $derived.by((): Foot => {
     if (empty) return "none";
     const on = [
-      ...(personas.length
-        ? personas.map((p) => ({ ...p, kind: "computer" }))
-        : []),
+      ...personas.map((p) => ({ ...p, kind: "computer" })),
       ...sessionsOn.map(() => ({ on: true, online: true, kind: "computer" })),
       ...listed,
     ].filter((m) => m.on);
@@ -197,9 +214,12 @@
       void owner.runner.focus(owner.roomId);
   }
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
-  /** The agent that answers here (the first one listening), for its mark and color. */
-  const lead = $derived(live[0] ?? mine.find((a) => a.listening) ?? null);
-  const provider = $derived(agentProvider(lead?.who ?? lead?.client));
+  /** The agent that answers here (the first row listening, else the first on), for its mark and color: its kind, as
+   *  the @ list and its messages show it. */
+  const lead = $derived(
+    rows.find((row) => row.listening) ?? rows.find((row) => row.on) ?? null,
+  );
+  const provider = $derived(agentProvider(lead?.kind));
   const mark2 = $derived(AGENT_MARK_OF(provider));
   /** The row reads like yours under it: "Agent" (or "Agents"), and how it is under that. */
   const rowTitle = $derived(
@@ -277,13 +297,13 @@
         sideOffset={8}
         class="grid w-72 max-w-[calc(100vw-16px)] gap-1 p-1.5 font-sans text-sm text-foreground"
       >
-        {#if personas.length}<AgentPersonas
+        {#if hasPersonas}<AgentPersonas
             {owner}
             {data}
             {lang}
             onother={() => (more = true)}
           />{/if}
-        {#if !empty}{#if !personas.length && machines.length > 1}<p
+        {#if !empty}{#if !hasPersonas && machines.length > 1}<p
               class="m-0 px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground"
             >
               {L("Ouvindo nesta sala", "Listening in this room")}
@@ -388,7 +408,7 @@
                 ></button
               >{/if}
           {/each}
-          {#if !more && !personas.length}<button
+          {#if !more && !hasPersonas}<button
               type="button"
               data-agent-more
               class="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 text-left font-sans text-sm text-muted-foreground hover:bg-accent hover:text-foreground"

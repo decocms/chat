@@ -190,7 +190,7 @@ export class Book extends DurableObject<Env> {
     const epicCols = this.sql.exec<{ name: string }>(`PRAGMA table_info(epics)`).toArray().map((c) => c.name);
     if (epicCols.includes("archived") && !epicCols.includes("done")) this.sql.exec(`ALTER TABLE epics RENAME COLUMN archived TO done`);
     // Columns added after launch; ALTER fails harmlessly once they exist.
-    for (const [table, col] of [["messages", "files TEXT"], ["messages", "poll TEXT"], ["messages", "kind TEXT"], ["messages", "via TEXT"], ["messages", "tag TEXT"], ["messages", "reply_to INTEGER"], ["messages", "choices TEXT"], ["messages", "card TEXT"], ["messages", "viewing TEXT"], ["tasks", "owner TEXT"], ["tasks", "due TEXT"], ["tasks", "status TEXT"], ["epics", "done INTEGER"], ["epics", "from_msg INTEGER"], ["epics", "prod TEXT"], ["epics", "pos INTEGER"], ["epics", "owner TEXT"], ["epics", "pinned INTEGER"], ["epics", "status TEXT"], ["messages", "for_who TEXT"], ["acks", "note TEXT"], ["reminders", "name TEXT"], ["reminders", "enabled INTEGER DEFAULT 1"], ["reminders", "error TEXT"], ["reminders", "every TEXT"], ["reminders", "file_id TEXT"], ["messages", "reactions TEXT"], ["messages", "client_id TEXT"], ["messages", "edited INTEGER"], ["messages", "deleted INTEGER"], ["files", "deleted INTEGER"], ["decisions", "msg INTEGER"], ["decisions", "email TEXT"], ["decisions", "via TEXT"], ["messages", "private_to TEXT"], ["messages", "agent_name TEXT"]]) {
+    for (const [table, col] of [["messages", "files TEXT"], ["messages", "poll TEXT"], ["messages", "kind TEXT"], ["messages", "via TEXT"], ["messages", "tag TEXT"], ["messages", "reply_to INTEGER"], ["messages", "choices TEXT"], ["messages", "card TEXT"], ["messages", "viewing TEXT"], ["tasks", "owner TEXT"], ["tasks", "due TEXT"], ["tasks", "status TEXT"], ["epics", "done INTEGER"], ["epics", "from_msg INTEGER"], ["epics", "prod TEXT"], ["epics", "pos INTEGER"], ["epics", "owner TEXT"], ["epics", "pinned INTEGER"], ["epics", "status TEXT"], ["messages", "for_who TEXT"], ["acks", "note TEXT"], ["reminders", "name TEXT"], ["reminders", "enabled INTEGER DEFAULT 1"], ["reminders", "error TEXT"], ["reminders", "every TEXT"], ["reminders", "file_id TEXT"], ["messages", "reactions TEXT"], ["messages", "client_id TEXT"], ["messages", "edited INTEGER"], ["messages", "deleted INTEGER"], ["files", "deleted INTEGER"], ["decisions", "msg INTEGER"], ["decisions", "email TEXT"], ["decisions", "via TEXT"], ["messages", "private_to TEXT"], ["messages", "agent_name TEXT"], ["messages", "agent_kind TEXT"], ["acks", "name TEXT"], ["acks", "kind TEXT"], ["receipts", "name TEXT"], ["receipts", "kind TEXT"], ["decisions", "agent_kind TEXT"]]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
       } catch {}
@@ -517,16 +517,16 @@ export class Book extends DurableObject<Env> {
   /** Decisions and approvals, oldest first: what the room agreed and who said yes. */
   decisions() {
     return this.sql
-      .exec<{ id: number; text: string; who: string; kind: string; ts: number; msg: number | null; email: string | null; via: string | null }>(`SELECT * FROM (SELECT * FROM decisions ORDER BY id DESC LIMIT 100) ORDER BY id`)
+      .exec<{ id: number; text: string; who: string; kind: string; ts: number; msg: number | null; email: string | null; via: string | null; agent_kind: string | null }>(`SELECT * FROM (SELECT * FROM decisions ORDER BY id DESC LIMIT 100) ORDER BY id`)
       .toArray()
-      .map(({ msg, email, via, ...d }) => ({ ...d, ...(msg ? { msg } : {}), ...(email ? { email } : {}), ...(via ? { via } : {}) }));
+      .map(({ msg, email, via, agent_kind, ...d }) => ({ ...d, ...(msg ? { msg } : {}), ...(email ? { email } : {}), ...(via ? { via } : {}), ...(agent_kind ? { agent_kind } : {}) }));
   }
   /** msg: the message the decision came from, so the Decisions pane can jump to it. by: whose it is (their avatar)
    * and, when an agent logged it, the agent's model (its mark on the avatar). */
-  logDecision(text: string, who: string, kind: "decision" | "approval" = "decision", msg?: number | null, by?: { email: string; via?: string }) {
+  logDecision(text: string, who: string, kind: "decision" | "approval" = "decision", msg?: number | null, by?: { email: string; via?: string; kind?: string }) {
     const t = text.trim().slice(0, 400);
     if (!t) return null;
-    const id = this.sql.exec(`INSERT INTO decisions (text, who, kind, ts, msg, email, via) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`, t, who.slice(0, 200), kind, Date.now(), msg || null, by?.email || null, by?.via?.slice(0, 80) || null).one().id as number;
+    const id = this.sql.exec(`INSERT INTO decisions (text, who, kind, ts, msg, email, via, agent_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, t, who.slice(0, 200), kind, Date.now(), msg || null, by?.email || null, by?.via?.slice(0, 80) || null, by?.kind?.slice(0, 20) || null).one().id as number;
     this.broadcast({ t: "decisions", decisions: this.decisions() });
     return id;
   }
@@ -1256,7 +1256,7 @@ export class Book extends DurableObject<Env> {
   }
 
   // ---- mutations (shared by humans over WS and by AI tools) ----
-  addMessage(thread: string, author: string, text: string, extra: { files?: FileMeta[]; poll?: string; kind?: "agent" | "transcript"; via?: string; tag?: "done" | "reminder" | "issue" | "notice" | "fire" | "call"; replyTo?: number; choices?: { options: string[]; multi: boolean }; forWho?: string; card?: Card; quiet?: boolean; clientId?: string; agentName?: string } = {}): Msg {
+  addMessage(thread: string, author: string, text: string, extra: { files?: FileMeta[]; poll?: string; kind?: "agent" | "transcript"; via?: string; tag?: "done" | "reminder" | "issue" | "notice" | "fire" | "call"; replyTo?: number; choices?: { options: string[]; multi: boolean }; forWho?: string; card?: Card; quiet?: boolean; clientId?: string; agentName?: string; agentKind?: string } = {}): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
     const replied = extra.replyTo ? this.sql.exec<{ thread: string; author: string; kind: string | null; text: string | null; choices: string | null }>(`SELECT thread, author, kind, text, choices FROM messages WHERE id = ?`, extra.replyTo).toArray()[0] : undefined;
     const replyTo = replied ? extra.replyTo! : null;
@@ -1266,7 +1266,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -1283,9 +1283,10 @@ export class Book extends DurableObject<Env> {
         extra.clientId ?? null,
         privateTo,
         extra.agentName ?? null,
+        extra.agentKind ?? null,
       )
       .one().id as number;
-    const m: Msg = { id, thread, author, text, ts, files, poll: extra.poll ?? null, kind: extra.kind ?? null, via: extra.via ?? null, tag: extra.tag ?? null, reply_to: replyTo, ...(replied && replied.thread !== thread ? { reply_thread: replied.thread } : {}), choices: extra.choices ? JSON.stringify(extra.choices) : null, for_who: extra.forWho ?? null, card: extra.card ? JSON.stringify(extra.card) : null, ...(extra.clientId ? { client_id: extra.clientId } : {}), ...(extra.agentName ? { agent_name: extra.agentName } : {}) };
+    const m: Msg = { id, thread, author, text, ts, files, poll: extra.poll ?? null, kind: extra.kind ?? null, via: extra.via ?? null, tag: extra.tag ?? null, reply_to: replyTo, ...(replied && replied.thread !== thread ? { reply_thread: replied.thread } : {}), choices: extra.choices ? JSON.stringify(extra.choices) : null, for_who: extra.forWho ?? null, card: extra.card ? JSON.stringify(extra.card) : null, ...(extra.clientId ? { client_id: extra.clientId } : {}), ...(extra.agentName ? { agent_name: extra.agentName } : {}), ...(extra.agentKind ? { agent_kind: extra.agentKind } : {}) };
     // quiet: @vibe's routine lines (done/reopened, nudges, the issue feed): drawn in the thread, but no unread dot,
     // no listener wake, no chime and no mention e-mail; the morning/evening catch-up carries them.
     const event = { t: "msg", m: extra.quiet ? { ...m, quiet: true } : m } satisfies RoomEvent;
@@ -2524,7 +2525,7 @@ export class Book extends DurableObject<Env> {
   }
 
   // via: the agent's own model name ("Claude Opus 5.5"), shown as "Claude Opus 5.5 de Gui" in the app.
-  async agentPost(bookId: string, email: string, raw: string, thread = "main", fileIds: string[] = [], via = "", done = false, embed = false, replyTo?: number, choices?: { options: string[]; multi: boolean }, card?: Card, agent?: string, clientKey?: string, agentName?: string) {
+  async agentPost(bookId: string, email: string, raw: string, thread = "main", fileIds: string[] = [], via = "", done = false, embed = false, replyTo?: number, choices?: { options: string[]; multi: boolean }, card?: Card, agent?: string, clientKey?: string, agentName?: string, agentKind?: string) {
     this.bind(bookId);
     const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
     // embed: the file is HTML the agent posted inline (checked by checkEmbed); the app draws it inside the message.
@@ -2567,7 +2568,7 @@ export class Book extends DurableObject<Env> {
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
     if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
       return { ok: false, paused: true, error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.` };
-    const m = this.addMessage(thread, email, text, { kind: "agent", files, via: model, tag: done ? "done" : undefined, replyTo, choices, card, clientId: clientKey, agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined });
+    const m = this.addMessage(thread, email, text, { kind: "agent", files, via: model, tag: done ? "done" : undefined, replyTo, choices, card, clientId: clientKey, agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined, agentKind: agentKind?.slice(0, 20) || undefined });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
     if (thread !== "main" && text && (done || replyTo) && this.answerPending(thread)) {
@@ -2622,14 +2623,16 @@ export class Book extends DurableObject<Env> {
    *  tab never loads; a page fetched later brings its own (older / fillOf). */
   acksList(ids: number[]) {
     if (!ids.length) return [];
-    return this.sql.exec<{msg_id:number;agent:string;email:string;who:string;status:string;ts:number;note:string|null}>(`SELECT msg_id, agent, email, who, status, note, ts FROM acks WHERE msg_id IN (SELECT value FROM json_each(?)) ORDER BY ts DESC`, JSON.stringify(ids)).toArray();
+    return this.sql.exec<{msg_id:number;agent:string;email:string;who:string;status:string;ts:number;note:string|null;name:string|null;kind:string|null}>(`SELECT msg_id, agent, email, who, status, note, ts, name, kind FROM acks WHERE msg_id IN (SELECT value FROM json_each(?)) ORDER BY ts DESC`, JSON.stringify(ids)).toArray();
   }
   /** Only the ack rows that changed (the app merges them by message + agent), not the whole list on every post. */
   pushAcks(where: string, ...args: unknown[]) {
-    const acks = this.sql.exec<{msg_id:number;agent:string;email:string;who:string;status:string;ts:number;note:string|null}>(`SELECT msg_id, agent, email, who, status, note, ts FROM acks WHERE ${where}`, ...args).toArray();
+    const acks = this.sql.exec<{msg_id:number;agent:string;email:string;who:string;status:string;ts:number;note:string|null;name:string|null;kind:string|null}>(`SELECT msg_id, agent, email, who, status, note, ts, name, kind FROM acks WHERE ${where}`, ...args).toArray();
     if (acks.length) this.broadcast({ t: "ackRows", acks });
   }
-  agentAck(bookId: string, agent: string, email: string, who: string, msgId?: number, status = "doing", rawNote = "") {
+  /** self: the agent's @name here and its kind (src/agentNames.ts), so the line under the request reads "claude-3 de
+   *  Ana" with its logo, as its messages do. Without it (an ack the room makes itself), the agent's last ack's. */
+  agentAck(bookId: string, agent: string, email: string, who: string, msgId?: number, status = "doing", rawNote = "", self?: { name: string; kind: string }) {
     this.bind(bookId);
     // A message_id that isn't here, or an old one nobody of yours is on, is most likely another room's (the CLI fills
     // room_id from the folder's .deco-chat or its old name): an error, not a silent ack (Nov 2026: msg 127 of the wrong room got acked).
@@ -2655,8 +2658,11 @@ export class Book extends DurableObject<Env> {
     // The same Claude after a /mcp reconnect is a new session: one ack per person + model per message.
     this.sql.exec(`DELETE FROM acks WHERE msg_id = ? AND email = ? AND who = ? AND agent != ?`, id, email, who.slice(0, 40), agent);
     this.sql.exec(
-      `INSERT INTO acks (msg_id, agent, email, who, status, note, ts) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET status = excluded.status, note = excluded.note, who = excluded.who, ts = excluded.ts`,
-      id, agent, email, who.slice(0, 40), status, note, Date.now(),
+      `INSERT INTO acks (msg_id, agent, email, who, status, note, ts, name, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+         coalesce(?8, (SELECT name FROM acks WHERE agent = ?2 AND name IS NOT NULL ORDER BY ts DESC LIMIT 1)),
+         coalesce(?9, (SELECT kind FROM acks WHERE agent = ?2 AND kind IS NOT NULL ORDER BY ts DESC LIMIT 1)))
+       ON CONFLICT DO UPDATE SET status = excluded.status, note = excluded.note, who = excluded.who, ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind)`,
+      id, agent, email, who.slice(0, 40), status, note, Date.now(), self?.name.replace(/^@/, "").slice(0, 40) || null, self?.kind.slice(0, 20) || null,
     );
     this.pushAcks(`msg_id = ? AND agent = ?`, id, agent);
     if (status === "doing" || status === "done") this.latencyOnce(status === "doing" ? "ack" : "reply", bookId, email, who, [id as number]);
@@ -2772,10 +2778,10 @@ export class Book extends DurableObject<Env> {
   // person's read point (markRead: the room open, or a post while it is open), keyed p:<email>. People have no
   // "delivered": what reached their open room is what they saw. Only the room's members get this list (its sockets).
   async receiptsFor(): Promise<NonNullable<Room["receipts"]>> {
-    type Row = { agent: string; email: string; who: string; read: number; delivered: number; ts: number };
+    type Row = { agent: string; email: string; who: string; read: number; delivered: number; ts: number; name: string | null; kind: string | null };
     const since = Date.now() - 14 * 864e5;
-    const agents = this.sql.exec<Row>(`SELECT agent, email, who, read, delivered, ts FROM receipts WHERE ts > ? AND substr(agent, 1, 2) NOT IN ('n_', 'p:') ORDER BY ts DESC LIMIT 20`, since).toArray();
-    const people = this.sql.exec<Row>(`SELECT agent, email, who, read, delivered, ts FROM receipts WHERE ts > ? AND substr(agent, 1, 2) = 'p:' ORDER BY ts DESC LIMIT 50`, since).toArray();
+    const agents = this.sql.exec<Row>(`SELECT agent, email, who, read, delivered, ts, name, kind FROM receipts WHERE ts > ? AND substr(agent, 1, 2) NOT IN ('n_', 'p:') ORDER BY ts DESC LIMIT 20`, since).toArray();
+    const people = this.sql.exec<Row>(`SELECT agent, email, who, read, delivered, ts, name, kind FROM receipts WHERE ts > ? AND substr(agent, 1, 2) = 'p:' ORDER BY ts DESC LIMIT 50`, since).toArray();
     // A DM is reciprocal, like WhatsApp: when either person turned read receipts off, neither sees the other's. Rooms
     // always show them. Agents' reads are not a person's and always go.
     return [...agents, ...((await this.peopleReceiptsHidden()) ? [] : people.map((r) => ({ ...r, person: true })))];
@@ -2790,13 +2796,16 @@ export class Book extends DurableObject<Env> {
   async pushReceipts() {
     this.broadcast({ t: "receipts", receipts: await this.receiptsFor() });
   }
-  receipt(r: { agent: string; email: string; who: string; read: number; delivered: number }) {
-    const old = this.sql.exec<{ who: string; read: number; delivered: number }>(`SELECT who, read, delivered FROM receipts WHERE agent = ?`, r.agent).toArray()[0];
-    const same = old && old.who === r.who.slice(0, 40) && old.read >= r.read && old.delivered >= r.delivered;
+  /** name, kind: the agent's @name here and its kind (src/agentNames.ts), when the caller knows them; kept otherwise. */
+  receipt(r: { agent: string; email: string; who: string; read: number; delivered: number; name?: string; kind?: string }) {
+    const old = this.sql.exec<{ who: string; read: number; delivered: number; name: string | null; kind: string | null }>(`SELECT who, read, delivered, name, kind FROM receipts WHERE agent = ?`, r.agent).toArray()[0];
+    const name = r.name?.replace(/^@/, "").slice(0, 40) || null,
+      kind = r.kind?.slice(0, 20) || null;
+    const same = old && old.who === r.who.slice(0, 40) && old.read >= r.read && old.delivered >= r.delivered && (!name || old.name === name) && (!kind || old.kind === kind);
     this.sql.exec(
-      `INSERT INTO receipts (agent, email, who, read, delivered, ts) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(agent) DO UPDATE SET who = excluded.who, read = max(read, excluded.read), delivered = max(delivered, excluded.delivered), ts = excluded.ts`,
-      r.agent, r.email, r.who.slice(0, 40), r.read, r.delivered, Date.now(),
+      `INSERT INTO receipts (agent, email, who, read, delivered, ts, name, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(agent) DO UPDATE SET who = excluded.who, read = max(read, excluded.read), delivered = max(delivered, excluded.delivered), ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind)`,
+      r.agent, r.email, r.who.slice(0, 40), r.read, r.delivered, Date.now(), name, kind,
     );
     // Every listener's wait/read lands here: push only when a ✓ moves (a busy room sent the same list 1000×/day), and
     // at most one push per ~2s per room (10 agents reading one message were 10 full lists to every tab: 118 MB in a day).
@@ -2900,7 +2909,7 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     return this.pinDel(id);
   }
-  async agentDecision(bookId: string, email: string, text: string, kind: "decision" | "approval", messageId?: number, via?: string) {
+  async agentDecision(bookId: string, email: string, text: string, kind: "decision" | "approval", messageId?: number, via?: string, agentKind?: string) {
     this.bind(bookId);
     const names = await this.names();
     const secret = findSecret(text);
@@ -2910,7 +2919,7 @@ export class Book extends DurableObject<Env> {
         ? (this.sql.exec<{ id: number }>(`SELECT id FROM messages WHERE id = ? AND coalesce(deleted, 0) = 0`, messageId).toArray()[0]?.id ?? null)
         : null;
     if (messageId !== undefined && !msg) return { ok: false, error: `no message ${messageId} in this room` };
-    const id = this.logDecision(text, `${names[email] ?? email.split("@")[0]} · via agent`, kind, msg, { email, via: via || "agent" });
+    const id = this.logDecision(text, `${names[email] ?? email.split("@")[0]} · via agent`, kind, msg, { email, via: via || "agent", kind: agentKind });
     return id ? { ok: true, id } : { ok: false, error: "empty" };
   }
 
@@ -3245,8 +3254,8 @@ export class Book extends DurableObject<Env> {
       ? `((${like("coalesce(text, '')")}) OR (${like("coalesce(files, '')")}))`
       : `(coalesce(text, '') != '' OR files IS NOT NULL)`;
     const rows = this.sql
-      .exec<{ id: number; thread: string; author: string; kind: string | null; via: string | null; text: string | null; files: string | null; ts: number }>(
-        `SELECT id, thread, author, kind, via, text, files, ts FROM messages
+      .exec<{ id: number; thread: string; author: string; kind: string | null; via: string | null; agent_name: string | null; agent_kind: string | null; text: string | null; files: string | null; ts: number }>(
+        `SELECT id, thread, author, kind, via, agent_name, agent_kind, text, files, ts FROM messages
          WHERE author != 'ai' AND thread != '${CALL_THREAD}' AND ${VISIBLE_SQL()} AND ${match}
          ${from ? `AND author = ? AND coalesce(kind, '') != 'agent'` : ""} ${before ? "AND id < ?" : ""}
          ORDER BY id DESC LIMIT ?`,
@@ -3258,7 +3267,7 @@ export class Book extends DurableObject<Env> {
       .map((m) => {
         const text = m.text ?? "", low = text.toLowerCase(), at = terms.length ? Math.max(0, low.indexOf(terms[0]) - 60) : 0;
         const files = storedFileRefs(m.files, (kind) => console.warn("book stored projection", kind));
-        return { id: m.id, thread: m.thread, topic: m.thread === "main" ? null : titles.get(m.thread) ?? null, author: m.author, by_agent: m.kind === "agent", via: m.via, ts: m.ts, files,
+        return { id: m.id, thread: m.thread, topic: m.thread === "main" ? null : titles.get(m.thread) ?? null, author: m.author, by_agent: m.kind === "agent", via: m.via, agent_name: m.agent_name, agent_kind: m.agent_kind, ts: m.ts, files,
           snippet: (at ? "…" : "") + text.slice(at, at + 200).replace(/\s+/g, " ") + (text.length > at + 200 ? "…" : "") };
       });
     if (from) return { messages, epics: [], more };

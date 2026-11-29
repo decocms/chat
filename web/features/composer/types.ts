@@ -15,7 +15,11 @@ export type ComposerUpload = (
 export type ComposerAgent = Pick<
   AgentsResult["sandboxes"][number],
   "name" | "email"
-> & { sandbox?: boolean };
+> & {
+  sandbox?: boolean;
+  /** Its kind (claude, codex…): the mark the @ list shows. */
+  kind?: string;
+};
 /** A room you can mention with `#` (your rooms from /api/me, not DMs). */
 export type ComposerRoom = Readonly<{
   id: string;

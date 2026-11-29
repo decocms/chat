@@ -83,6 +83,7 @@ export function mentionPicks(
       handle: mentionHandle(email, tagPeople),
       label: room.names?.[email] || names[email] || email.split("@")[0],
       agent: false,
+      kind: undefined as string | undefined,
     }));
   for (const agent of agents)
     if (
@@ -99,6 +100,7 @@ export function mentionPicks(
             ? "seu agent nesta sala"
             : "seu agent no sandbox",
         agent: true,
+        kind: agent.kind,
       });
   // @room calls everyone in the room (the server reads @sala/@todos the same way).
   people.push({
@@ -106,6 +108,7 @@ export function mentionPicks(
     handle: "room",
     label: "todos na sala",
     agent: false,
+    kind: undefined,
   });
   return {
     start: before.length - match[2].length - 1,
