@@ -37,7 +37,8 @@ export function callableRows(data: Input, me: string): CallableAgent[] {
       name: s.name ?? "",
       email: s.email,
       source: "sandbox",
-      kind: "claude",
+      // Its kind from the client its process runs (a sandbox runs Claude today); none known = claude.
+      kind: process ? baseName(process.client) : "claude",
       machine,
       process: process?.id ?? null,
       on,

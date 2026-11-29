@@ -254,6 +254,26 @@ test("a process of an agent takes its name in the room; another process does not
   ).toContain("claude");
 });
 
+test("an agent's process signs with the agent's name and kind, even with a role (Gimenes #6546)", async () => {
+  const w = world();
+  const r = await createPersona(w.db, ME, { machine: MAC, kind: "codex" });
+  if ("error" in r) throw new Error(r.error);
+  w.agent("s_6", "claude-code", MAC, r.id);
+  // The list shows the agent as "codex": its messages say "codex" with Codex's mark, not the role or the client.
+  expect(
+    await selfIn(
+      w.db,
+      { agent: "s_6", email: ME, client: "claude-code", role: "reviewer" },
+      ROOM_A,
+    ),
+  ).toMatchObject({ name: "codex", kind: "codex" });
+  // A session opened by hand: its kind is its client's.
+  w.agent("s_7", "codex-cli", null);
+  expect(
+    await selfIn(w.db, { agent: "s_7", email: ME, client: "codex-cli" }, ROOM_A),
+  ).toMatchObject({ kind: "codex" });
+});
+
 test("a runner's rooms: its agent's switch, else its kind's, else any agent of the machine", async () => {
   const w = world();
   const [claude] = await ensurePersonas(w.db, ME, MAC, "claude");

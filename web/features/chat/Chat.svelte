@@ -282,22 +282,20 @@
          squircle, the person it works for the small round picture on its corner. -->
       <div
         data-chat-working
-        data-agent-tile={agentProvider(workers[0].who)}
+        data-agent-tile={agentProvider(workers[0].kind || workers[0].who)}
         class={[
           "mx-3 mt-4 flex items-center gap-3 rounded-surface px-4 py-3",
-          AGENT_TILES[agentProvider(workers[0].who)],
+          AGENT_TILES[agentProvider(workers[0].kind || workers[0].who)],
         ]}
       >
         <!-- One squircle per kind of agent (two Claudes are still one ✻), with the people they work for stacked on its corner. -->
         <div class="flex shrink-0 items-end">
           <span class="flex -space-x-1.5">
-            {#each [...new Set(workers.map( (w) => agentProvider(w.who) ))].slice(0, 3) as provider (provider)}<span
+            {#each [...new Set(workers.map( (w) => agentProvider(w.kind || w.who) ))].slice(0, 3) as provider (provider)}<span
                 aria-hidden="true"
                 data-avatar="agent"
                 class="grid size-8 place-items-center rounded-[0.625rem] bg-current/15 text-base leading-none"
-                >{agentMark(
-                  workers.find((w) => agentProvider(w.who) === provider)?.who,
-                )}</span
+                >{agentMark(provider)}</span
               >{/each}
           </span>
           <span class="-mb-1 -ml-2.5 flex -space-x-1.5"
@@ -314,7 +312,7 @@
           {workers
             .map((w) =>
               vb.t("{via} de {who}", {
-                via: prettyModel(w.who),
+                via: w.name || prettyModel(w.who),
                 who: vb.name(w.email),
               }),
             )

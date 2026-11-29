@@ -177,6 +177,16 @@ export type MessageFooter = {
   /** Agents that looked and did nothing: a face beside the read receipts, "stopped" only on hover. */
   passed: MessageStatus[];
 };
+/** Which agent an ack or a receipt is: its @name here (claude-3) when it said it, else its model (older rows). Two
+ *  sessions of one agent are one line, as they are one row of the room's list (shared/callable.ts). */
+export const agentOf = (row: { name?: string | null; who: string }) =>
+  row.name || row.who;
+const workerOf = (ack: NonNullable<Room["acks"]>[number]): Worker => ({
+  who: ack.who,
+  email: ack.email,
+  name: ack.name,
+  kind: ack.kind,
+});
 export function messageFooters(
   room: Room,
   thread: string,
@@ -194,7 +204,7 @@ export function messageFooters(
   };
   const latest = new Set<string>();
   for (const ack of [...(room.acks || [])].sort((a, b) => b.ts - a.ts)) {
-    const key = `${ack.msg_id}|${ack.who}|${ack.email}`;
+    const key = `${ack.msg_id}|${agentOf(ack)}|${ack.email}`;
     if (latest.has(key)) continue;
     latest.add(key);
     if (ack.status === "dismissed") continue;
@@ -230,7 +240,7 @@ export function messageFooters(
   );
   const readers = new Map<string, Receipt>();
   for (const receipt of room.receipts || []) {
-    const key = `${receipt.who}|${receipt.email}`;
+    const key = `${agentOf(receipt)}|${receipt.email}`;
     const previous = readers.get(key);
     readers.set(
       key,
@@ -255,7 +265,10 @@ export function messageFooters(
           ? m.author === receipt.email && m.kind !== "agent"
           : m.kind === "agent" && m.author === receipt.email),
     );
-    if (!message || seen.has(`${message.id}|${receipt.who}|${receipt.email}`))
+    if (
+      !message ||
+      seen.has(`${message.id}|${agentOf(receipt)}|${receipt.email}`)
+    )
       continue;
     at(message.id).readers.push({ receipt, read: receipt.read >= message.id });
   }
@@ -268,13 +281,14 @@ export function messageFooters(
       last = list[i + 1].id;
     const has = (who: string, email: string) =>
       to.readers.some(
-        (r) => r.receipt.who === who && r.receipt.email === email,
-      ) || to.passed.some((p) => p.ack.who === who && p.ack.email === email);
+        (r) => agentOf(r.receipt) === who && r.receipt.email === email,
+      ) ||
+      to.passed.some((p) => agentOf(p.ack) === who && p.ack.email === email);
     for (const r of from.readers)
-      if (!has(r.receipt.who, r.receipt.email))
+      if (!has(agentOf(r.receipt), r.receipt.email))
         to.readers.push({ receipt: r.receipt, read: r.receipt.read >= last });
     for (const p of from.passed)
-      if (!has(p.ack.who, p.ack.email)) to.passed.push(p);
+      if (!has(agentOf(p.ack), p.ack.email)) to.passed.push(p);
     from.readers = [];
     from.passed = [];
     if (!from.statuses.length) footers.delete(list[i].id);
@@ -291,6 +305,9 @@ export function messageFooters(
 export type Worker = {
   who: string;
   email: string;
+  /** Its @name here and its kind, when it acked with them (src/agentNames.ts). */
+  name?: string | null;
+  kind?: string | null;
   /** The epic this work happens in, when the agent took a message of another thread (the main thread) to it. */
   epic?: { id: string; title: string };
 };
@@ -320,7 +337,7 @@ function ackEpic(
 function latestAcks(room: Room) {
   const latest = new Map<string, NonNullable<Room["acks"]>[number]>();
   for (const ack of room.acks || []) {
-    const key = `${ack.msg_id}|${ack.who}|${ack.email}`;
+    const key = `${ack.msg_id}|${agentOf(ack)}|${ack.email}`;
     const prior = latest.get(key);
     if (!prior || ack.ts > prior.ts) latest.set(key, ack);
   }
@@ -336,7 +353,7 @@ function movedFinished(room: Room, epic: string) {
         .filter(
           (a) =>
             a.msg_id === ack.msg_id &&
-            a.who === ack.who &&
+            agentOf(a) === agentOf(ack) &&
             a.email === ack.email,
         )
         .map((a) => a.ts),
@@ -351,9 +368,9 @@ function movedWorkers(room: Room, epic: string, now: number): Worker[] {
       ack.status === "doing" &&
       now - ack.ts < 20 * 60_000 &&
       ackEpic(room, ack)?.id === epic &&
-      !out.some((w) => w.who === ack.who && w.email === ack.email)
+      !out.some((w) => agentOf(w) === agentOf(ack) && w.email === ack.email)
     )
-      out.push({ who: ack.who, email: ack.email });
+      out.push(workerOf(ack));
   return out;
 }
 export function threadWorkers(
@@ -384,7 +401,7 @@ export function threadWorkers(
     .filter((a) => ids.has(a.msg_id))
     .sort((a, b) => b.ts - a.ts)
     .filter((a) => {
-      const key = `${a.msg_id}|${a.who}|${a.email}`;
+      const key = `${a.msg_id}|${agentOf(a)}|${a.email}`;
       if (logical.has(key)) return false;
       logical.add(key);
       return true;
@@ -393,36 +410,37 @@ export function threadWorkers(
     seen = new Set<string>(),
     workers: Worker[] = [];
   for (const ack of acks) {
-    const key = `${ack.who}|${ack.email}`;
+    const key = `${agentOf(ack)}|${ack.email}`;
     if (
       ack.status === "doing" &&
       now - ack.ts < 20 * 60_000 &&
       !seen.has(key) &&
       acks.find(
         (a) =>
-          a.msg_id === ack.msg_id && a.who === ack.who && a.email === ack.email,
+          a.msg_id === ack.msg_id &&
+          agentOf(a) === agentOf(ack) &&
+          a.email === ack.email,
       ) === ack
     ) {
       seen.add(key);
       const moved = epic ? undefined : ackEpic(room, ack);
       workers.push({
-        who: ack.who,
-        email: ack.email,
+        ...workerOf(ack),
         ...(moved ? { epic: moved } : {}),
       });
     }
   }
   if (epic)
     for (const worker of movedWorkers(room, epic.id, now))
-      if (!seen.has(`${worker.who}|${worker.email}`)) {
-        seen.add(`${worker.who}|${worker.email}`);
+      if (!seen.has(`${agentOf(worker)}|${worker.email}`)) {
+        seen.add(`${agentOf(worker)}|${worker.email}`);
         workers.push(worker);
       }
   if (workers.length || !epic) return workers;
   const doing = acks.find(
     (a) => a.status === "doing" && now - a.ts < 20 * 60_000,
   );
-  if (doing) return [{ who: doing.who, email: doing.email }];
+  if (doing) return [workerOf(doing)];
   if (
     latest[0]?.status === "done" ||
     latest[0]?.status === "dismissed" ||
@@ -434,7 +452,14 @@ export function threadWorkers(
     (m) => m.thread === thread && m.kind === "agent",
   );
   return last && last.tag !== "done" && now - last.ts < 3 * 60_000
-    ? [{ who: last.via || "Agent", email: last.author }]
+    ? [
+        {
+          who: last.via || "Agent",
+          email: last.author,
+          name: last.agent_name,
+          kind: last.agent_kind,
+        },
+      ]
     : [];
 }
 /** Day divider (Gui #3423): true when `current` starts a new local calendar day after `previous`. */

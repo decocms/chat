@@ -55,25 +55,48 @@
     agy: "gemini",
     opencode: null,
   };
-  const personas = $derived(data.personas ?? []);
+  /** Your rows in the room's list (shared/callable.ts): this list, the @ list and the sidebar read the same ones. */
+  const rows = $derived(
+    callableOf(data, owner.account).filter(
+      (row) => row.email === owner.account,
+    ),
+  );
+  /** Your agents as their rows say (name, kind, switch, listening), with their computer from `personas`. An agent
+   *  whose name a sandbox of this room already has is no row (one row per name): it is still listed, with a hint to
+   *  rename it, so it does not vanish. */
+  const personas = $derived.by(() => {
+    const all = data.personas ?? [];
+    const listed = rows.flatMap((row) => {
+      const p =
+        row.source === "agent" ? all.find((x) => x.id === row.id) : undefined;
+      return p
+        ? [
+            {
+              ...p,
+              name: row.name,
+              kind: row.kind,
+              on: row.on,
+              listening: row.listening,
+              taken: false,
+            },
+          ]
+        : [];
+    });
+    return [
+      ...listed,
+      ...all
+        .filter((p) => !listed.some((x) => x.id === p.id))
+        .map((p) => ({ ...p, taken: true })),
+    ];
+  });
   /** Sessions of yours that listen here and are no agent's process (opened by hand with /deco-chat:listen): they
    *  also run the CLI on a computer, so they are listed with it (Gimenes #6444, #6453). */
-  const sessions = $derived(
-    callableOf(data, owner.account).flatMap((row) => {
-      const agent =
-        row.source === "session"
-          ? data.agents.find((a) => a.id === row.process)
-          : undefined;
-      return agent ? [agent] : [];
-    }),
-  );
-  const sessionKind = (client: string | null | undefined): AgentKind =>
-    /codex/i.test(client ?? "") ? "codex" : "claude";
-  const sessionLine = (a: AgentsResult["agents"][number]) =>
+  const sessions = $derived(rows.filter((row) => row.source === "session"));
+  const sessionLine = (row: (typeof rows)[number]) =>
     [
-      KIND_NAME[sessionKind(a.client)],
+      KIND_NAME[row.kind],
       machineName(
-        (data.machines ?? []).find((m) => m.id === a.machine)?.name ??
+        (data.machines ?? []).find((m) => m.id === row.machine)?.name ??
           (lang === "en" ? "Computer" : "Computador"),
       ),
     ].join(" · ");
@@ -87,9 +110,9 @@
         ? "Computer"
         : "Computador"
       : name;
-  const line = (p: RoomPersona) =>
+  const line = (p: RoomPersona & { taken: boolean }) =>
     [
-      KIND_NAME[p.kind],
+      p.taken ? text("personaSandboxName") : KIND_NAME[p.kind],
       machineName(p.machine_name),
       p.online ? "" : text("personaOffline"),
     ]
@@ -159,7 +182,7 @@
     if (status === null) adding = false;
     else error = errorText(status);
   }
-  async function rename(p: RoomPersona) {
+  async function rename(p: Pick<RoomPersona, "id" | "name">) {
     if (busy) return;
     if (!newName.trim() || newName.trim() === p.name) {
       renaming = "";
@@ -173,7 +196,7 @@
     if (status === null) renaming = "";
     else error = errorText(status);
   }
-  async function remove(p: RoomPersona) {
+  async function remove(p: Pick<RoomPersona, "id">) {
     if (busy) return;
     busy = true;
     error = "";
@@ -249,7 +272,10 @@
             ></span></span
           ><span class="grid min-w-0 flex-1"
             ><span class="truncate text-sm font-medium">@{p.name}</span><span
-              class="truncate text-xs text-muted-foreground">{line(p)}</span
+              class={cn(
+                "truncate text-xs",
+                p.taken ? "text-warning" : "text-muted-foreground",
+              )}>{line(p)}</span
             ></span
           >
         </div>
@@ -291,19 +317,15 @@
   {#each sessions as a (a.id)}
     <div
       data-agent-session={a.id}
-      data-agent-session-on={a.delivery !== false}
+      data-agent-session-on={a.on}
       class="flex min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-accent"
     >
-      <div class={cn(ROW, a.delivery === false && "text-muted-foreground")}>
+      <div class={cn(ROW, !a.on && "text-muted-foreground")}>
         <span class="relative shrink-0"
-          >{@render logo(
-            sessionKind(a.client),
-            "md",
-            a.delivery === false,
-          )}<span
+          >{@render logo(a.kind, "md", !a.on)}<span
             class={cn(
               "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-popover",
-              a.delivery !== false ? "bg-brand" : "bg-muted-foreground",
+              a.listening ? "bg-brand" : "bg-muted-foreground",
             )}
           ></span></span
         ><span class="grid min-w-0 flex-1"
@@ -315,9 +337,9 @@
       </div>
       <!-- Nothing to rename or remove: a session opened by hand ends with its terminal. -->
       <Switch
-        checked={a.delivery !== false}
+        checked={a.on}
         onCheckedChange={(on) => {
-          if (owner.current() && a.id) void owner.delivery({ agent: a.id }, on);
+          if (owner.current()) void owner.delivery({ agent: a.id }, on);
         }}
         aria-label={text("personaSwitch", { name: `@${a.name}` })}
       />

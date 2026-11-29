@@ -32,6 +32,7 @@ export const callableAgents = (
             name: row.name,
             email: row.email,
             sandbox: row.source === "sandbox",
+            kind: row.kind,
           },
         ]
       : [],
@@ -107,16 +108,50 @@ export function agentQueue(room: Room, now: number) {
     })
     .filter((item) => item.phase !== null);
 }
+/** Where your agents stand here, from the room's list (shared/callable.ts) so the header agrees with it: `on` when
+ *  one of your rows is switched on, `live` when one listens, `around` when a process of a row that is on was seen in
+ *  the last 30 minutes (working, not waiting). `switched` is the room's own switch ("Ligar Claude"), for its toggle. */
 export function agentPresence(
   data: AgentsResult | null,
   account: string,
   now: number,
 ) {
   const mine = data?.agents.filter((agent) => agent.email === account) ?? [],
-    live = liveAgents(data, account).length > 0,
-    around =
-      live || mine.some((agent) => now - (agent.seen_at ?? 0) < 30 * 60e3);
-  return { mine, live, around, on: data?.claude_on ?? false };
+    rows = data
+      ? callableOf(data, account).filter((row) => row.email === account)
+      : [],
+    on = rows.some((row) => row.on),
+    live = liveAgents(data, account).length > 0;
+  /** The row a process is of: its agent, its sandbox, or itself (a session opened by hand). */
+  const rowOf = (agent: (typeof mine)[number]) =>
+    rows.find((row) =>
+      agent.persona
+        ? row.source === "agent" && row.id === agent.persona
+        : agent.machine?.startsWith("sb_")
+          ? row.source === "sandbox" && row.machine === agent.machine
+          : row.process === agent.id,
+    );
+  // A session opened by hand that is working is no row (the list has only the ones that listen): its own switch says.
+  const onProcess = (agent: (typeof mine)[number]) => {
+    const row = rowOf(agent);
+    return row
+      ? row.on
+      : !agent.persona &&
+          !agent.machine?.startsWith("sb_") &&
+          agent.delivery !== false;
+  };
+  const around =
+    live ||
+    mine.some(
+      (agent) => onProcess(agent) && now - (agent.seen_at ?? 0) < 30 * 60e3,
+    );
+  return {
+    mine,
+    live,
+    around,
+    on: on || around,
+    switched: data?.claude_on ?? false,
+  };
 }
 export const preparing = (state: string, ready: boolean) =>
   !ready || (state !== "running" && /ing$/.test(state));

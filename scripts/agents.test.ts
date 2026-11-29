@@ -832,8 +832,8 @@ test("the @ list has every agent you call here: sandboxes, agents with or withou
   const data = {
     sandboxes: [{ id: "b1", name: "nuvem", email: "me@x.com" }],
     personas: [
-      { id: "p1", name: "claude", on: true },
-      { id: "p2", name: "codex", on: true },
+      { id: "p1", name: "claude", kind: "claude", on: true },
+      { id: "p2", name: "codex", kind: "codex", on: true },
     ],
     agents: [
       { id: "s_1", name: "claude-3", email: "me@x.com", listening: true },
@@ -844,10 +844,10 @@ test("the @ list has every agent you call here: sandboxes, agents with or withou
     ],
   } as unknown as Parameters<typeof callableAgents>[0];
   expect(callableAgents(data, "me@x.com")).toEqual([
-    { name: "nuvem", email: "me@x.com", sandbox: true },
-    { name: "claude", email: "me@x.com", sandbox: false },
-    { name: "codex", email: "me@x.com", sandbox: false },
-    { name: "claude-3", email: "me@x.com", sandbox: false },
+    { name: "nuvem", email: "me@x.com", sandbox: true, kind: "claude" },
+    { name: "claude", email: "me@x.com", sandbox: false, kind: "claude" },
+    { name: "codex", email: "me@x.com", sandbox: false, kind: "codex" },
+    { name: "claude-3", email: "me@x.com", sandbox: false, kind: "claude" },
   ]);
 });
 
@@ -901,6 +901,14 @@ test("the @ list offers exactly the names the agents list shows on: a hand sessi
     .map((row) => row.name);
   const offered = callableAgents(data, "me@x.com").map((agent) => agent.name);
   expect(offered).toEqual(shownOn);
+  // Each with the kind its row has: the @ list draws the same mark as the list.
+  expect(
+    callableAgents(data, "me@x.com").map((agent) => [agent.name, agent.kind]),
+  ).toEqual(
+    callableOf(data, "me@x.com")
+      .filter((row) => row.on)
+      .map((row) => [row.name, row.kind]),
+  );
   expect(offered).toEqual(["bugmac", "bugmachine", "claude-5"]);
   // The server's rows (`callable`) win over the old fields, with the same rule.
   const served = {
@@ -1042,4 +1050,67 @@ test("liveAgents: one per name, switch on, so the footer and ✻ count what the 
   // Only codex listens, and it is off here: not live.
   const off = { ...data!, agents: data!.agents.slice(2) };
   expect(agentPresence(off, "me@x.com", 0).live).toBe(false);
+});
+
+test("a sandbox's row takes its kind from the client its process runs (Gimenes #6546)", async () => {
+  const { callableRows } = await import("../shared/callable");
+  const data = {
+    sandboxes: [
+      { id: "b1", name: "nuvem", email: "me@x.com", state: "running" },
+      { id: "b2", name: "outra", email: "me@x.com", state: "running" },
+    ],
+    agents: [
+      {
+        id: "a1",
+        email: "me@x.com",
+        machine: "sb_b1",
+        listening: true,
+        client: "codex-cli",
+      },
+    ],
+  } as unknown as Parameters<typeof callableRows>[0];
+  expect(callableRows(data, "me@x.com").map((r) => [r.name, r.kind])).toEqual([
+    ["nuvem", "codex"],
+    ["outra", "claude"],
+  ]);
+});
+
+test("the header's on/off follows your rows, not the room's old switch (Gimenes #6546)", async () => {
+  const { agentPresence, agentStatus } =
+    await import("../web/features/agents/model");
+  const agent = {
+    id: "a1",
+    name: "claude",
+    email: "me@x.com",
+    persona: "p1",
+    listening: false,
+    seen_at: 0,
+  };
+  const data = (on: boolean, claude_on: boolean) =>
+    ({
+      claude_on,
+      sandboxes: [],
+      personas: [
+        { id: "p1", name: "claude", kind: "claude", machine: "m1", on },
+      ],
+      agents: [agent],
+    }) as unknown as Parameters<typeof agentPresence>[0];
+  // The room's switch is on but your only agent is off here: off, and its process seen a minute ago is not "working".
+  const off = agentPresence(data(false, true), "me@x.com", 60e3);
+  expect(off).toMatchObject({ on: false, around: false, switched: true });
+  expect(agentStatus(off, true, 0, 60e3)).toBe("off");
+  // Your agent is on while the old switch is off: on, and working (seen a minute ago).
+  const on = agentPresence(data(true, false), "me@x.com", 60e3);
+  expect(on).toMatchObject({ on: true, around: true, switched: false });
+  expect(agentStatus(on, true, 0, 60e3)).toBe("working");
+  // A process of it waits here: listening.
+  const listening = agentPresence(
+    {
+      ...data(true, false)!,
+      agents: [{ ...agent, listening: true }],
+    } as Parameters<typeof agentPresence>[0],
+    "me@x.com",
+    60e3,
+  );
+  expect(agentStatus(listening, true, 0, 60e3)).toBe("listening");
 });

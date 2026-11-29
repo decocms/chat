@@ -48,6 +48,8 @@ export const DecisionSchema = z.object({
   email: opt(str),
   /** Set when an agent logged it: the agent's model, or "agent". */
   via: opt(str),
+  /** The kind of the agent that logged it (claude, codex…): its mark. Absent = older: the mark comes from via. */
+  agent_kind: opt(str),
 });
 export type Decision = z.infer<typeof DecisionSchema>;
 /** Someone in the room's call: their SFU session and the names of the tracks they publish ("mic", "screen"). */
@@ -152,6 +154,9 @@ export const MessageSchema = z.object({
   // An agent's own @name in the room when it posted (claude-3), shown as "Gimenes's claude-3" (Gimenes #6546). Absent =
   // an older message or not an agent's: the app shows via (the model) instead.
   agent_name: opt(str),
+  // The kind of agent that posted it (claude, codex…: its agent's kind, src/agentNames.ts): its logo and color. Absent
+  // = an older message: the app picks them from via.
+  agent_kind: opt(str),
   reply_to: maybe(num),
   // The thread of the message it answers, only when that is another thread: a click on the quote opens it there
   // even when the quoted message isn't loaded (it may be weeks back, or in a thread the room open didn't send).
@@ -190,6 +195,9 @@ export const AckSchema = z.object({
   status: str,
   ts: num,
   note: maybe(str),
+  /** The agent's @name in the room and its kind when it acked (src/agentNames.ts); absent on older acks. */
+  name: maybe(str),
+  kind: maybe(str),
 });
 export type Ack = z.infer<typeof AckSchema>;
 export const ReminderSchema = z.object({
@@ -221,6 +229,9 @@ export const ReceiptSchema = z.object({
   ts: opt(num),
   /** A person's read point (no agent): the face has no agent badge and reads "Ana", not "Claude de Ana". */
   person: opt(bool),
+  /** An agent's @name in the room and its kind (src/agentNames.ts); absent on older receipts. */
+  name: maybe(str),
+  kind: maybe(str),
 });
 
 /** "O que precisa de mim aqui" asked by a person, answered by their own Claude (Gui #3011): only that person's

@@ -152,6 +152,7 @@ const pt = {
   personaNameBad: "Use letras minúsculas, números e -.",
   personaFailed: "Não deu certo. Tente de novo.",
   personaOffline: "offline",
+  personaSandboxName: "um sandbox desta sala já usa esse nome: renomeie",
   offlineFix: "Seu computador saiu do ar. Rode no terminal pra voltar:",
   optComputer: "No seu computador",
   optComputerSub: "Com o computador ligado",
@@ -314,6 +315,7 @@ const en: Record<RoomAgentCopyKey, string> = {
   personaNameBad: "Use lowercase letters, digits and -.",
   personaFailed: "That did not work. Try again.",
   personaOffline: "offline",
+  personaSandboxName: "a sandbox in this room has this name: rename it",
   offlineFix:
     "Your computer went offline. Run this in a terminal to bring it back:",
   optComputer: "On your computer",
