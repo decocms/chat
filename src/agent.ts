@@ -37,6 +37,8 @@ import {
   MACHINE_ID,
   appCheckedIn,
   hasApp,
+  offAnswer,
+  offIn,
   sandboxMachine,
 } from "./delivery";
 import type { AgentProps } from "./connect";
@@ -2271,6 +2273,9 @@ async function call(
     }
     case "read_room": {
       const id = await room();
+      // Switched off here (src/delivery.ts): out of the room, not only out of listen.
+      const off = await offIn(db, me.agent, id);
+      if (off) return offAnswer(id, off.name);
       const seen = a.all
         ? 0
         : ((
@@ -2346,6 +2351,9 @@ async function call(
           ? `${me.agent}:${a.client_id}`
           : undefined;
       const id = await room();
+      // Switched off here (src/delivery.ts): out of the room, not only out of listen.
+      const off = await offIn(db, me.agent, id);
+      if (off) return offAnswer(id, off.name);
       // A retry of a post that is already in the room: the first post, with no html check, file, stat or cursor move.
       if (clientKey && a.html) {
         const repeat = await bookStub(env, id).agentRepeat(
@@ -2690,6 +2698,9 @@ async function call(
     }
     case "ack": {
       const id = await room();
+      // Switched off here (src/delivery.ts): out of the room, not only out of listen.
+      const off = await offIn(db, me.agent, id);
+      if (off) return offAnswer(id, off.name);
       const who =
         str(a.model) ||
         (

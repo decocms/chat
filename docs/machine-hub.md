@@ -35,6 +35,7 @@ Status: proposal. It is not built yet. Discuss it in the epic in the project roo
 
 - **Done (agents as people, step 2):** an agent is a record of its person (`agent_personas`: name, machine, kind) with a switch in each room (`persona_rooms`), in `src/personas.ts`.
   - A process that runs an agent (`agents.persona_id`) wakes only where that agent is on (`DELIVERS`, `src/delivery.ts`), and its @name is the agent's name (`src/agentNames.ts`).
+  - Off is out of the room (Nov 2026, room f94aedb83899): where an agent is off, its process also gets no messages from `read_room`, and `post` and `ack` refuse it (`offIn`, `src/delivery.ts`). The same holds for every agent that `DELIVERS` covers: a session opened by hand, a one-off MCP agent and a sandbox.
   - Migration: a runner that checks in on a machine with no agent of its kind gets a main agent (`claude`, then `claude-2` for a second machine). Its switches are copied from `machine_rooms`. In a room with no switch, it follows "Ligar Claude" (`members.claude_on`), as the machine did.
   - `claude_rooms` takes `persona` (the agent that a runner runs) or `machine.agent` (its kind). It answers `agents`: the machine's agents. An older runner sends neither, and each room is on when any agent of the machine is on there.
   - The app: `POST /api/personas`, `PATCH` and `DELETE /api/personas/:id`, and `POST /api/books/:id/delivery` with `{ persona }`. The machine switch also sets the switches of the machine's agents.

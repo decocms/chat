@@ -3255,3 +3255,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit. Put `allow-vibebook.mjs` back in `hooks.json` with it.
 - Status: open
+
+### 2026-11-29 · off-agent-out-of-room · An agent that is off in a room cannot read, post or ack there
+
+- Agent: claude-opus-5-5
+- Context: In room f94aedb83899, the owner saw `claude-3` off in "Seus agents", and `claude-3` still read a message there and answered. The switch was enforced only in `wait_for_messages` (and its push URL): an off agent did not wake for the room. `read_room`, `post` and `ack` did not check it ("reading and posting still work", `src/delivery.ts`). So a process of an off agent that was in the room anyway still got the messages and answered as that agent. Examples: a Claude that the runner opened for another room, whose repo links this room as its project room, or a Claude that was switched off in the middle of a task. The owner asked for one of two fixes: enforce the switch, or hide the switch where it cannot be enforced.
+- Decision:
+  - Enforce it on the server. The server knows the agent of each MCP call (its `Mcp-Session-Id`, or the CLI's session id), and `DELIVERS` already gives its switch in each room. This includes a Claude that connects only through MCP (no CLI, no app). So the switch can be enforced for every agent that has one, and no switch must be hidden.
+  - `offIn` (`src/delivery.ts`) reads `DELIVERS` for the caller and the room. Where it is off, `read_room` (also with `all: true`), `post` and `ack` answer `{ ok: false, off: true, error }`, with the agent's @name in the error. They return no message and do not move the read cursor, so turning the agent back on still hands over what was held, as before.
+  - Not gated: the other tools (tasks, the doc, files, reactions, edit and delete of a message, `brief_reply`, `upload_file`) and the router's own replies (`src/router.ts`). They are not "receive a message and answer it". A follow-up can gate them too.
+  - It also covers a session opened by hand: its switch, else its machine's switch, else "Ligar Claude" (`members.claude_on`). A person who turned "Ligar Claude" off in a room now also stops their hand-opened Claudes from posting there, not only from waking there.
+- Other options: Hide the switch for MCP-only agents (it can be enforced, so it is not needed). Keep `read_room` working and refuse only `post` (the agent still reads "@claude-3 …" and acts on it in the repo). Return the messages with an "off" note (a model can ignore a note).
+- Risk: medium (a Claude that used to report in a room where it is off now gets an error there; its human turns it on in that room)
+- Undo: Revert the commit.
+- Status: open
