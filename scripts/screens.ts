@@ -294,6 +294,8 @@ try {
           agents: [
             agent("s_" + "1".repeat(32), "claude", "p_main"),
             agent("s_" + "2".repeat(32), "claude-3", null),
+            // A hand session switched off here: the list shows it grey, the @ list does not offer it.
+            { ...agent("s_" + "4".repeat(32), "claude-4", null), delivery: false },
           ],
           machines: [
             {
@@ -323,7 +325,7 @@ try {
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await page.locator("[data-agent-summary]").first().click();
-    await page.locator("[data-agent-session]").waitFor();
+    await page.locator("[data-agent-session]").first().waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "agents-1440.png") });
     shots.push("agents-1440.png");
@@ -334,7 +336,7 @@ try {
     shots.push("agents-hover-1440.png");
     await page.close();
     // The @ list has every agent you call here (Gimenes #6546): the agent claude with no process listening, next to the
-    // claude-3 opened by hand.
+    // claude-3 opened by hand. The claude-4 opened by hand is switched off, so it is not offered.
     const solo = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -370,6 +372,23 @@ try {
               role: null,
               name: "claude-3",
             },
+            {
+              email: me,
+              who: "claude-opus-5-5",
+              repo: null,
+              seen_at: Date.now(),
+              listening: true,
+              all_rooms: false,
+              context: null,
+              id: "s_" + "4".repeat(32),
+              client: "claude-code",
+              machine,
+              persona: null,
+              delivery: false,
+              room: null,
+              role: null,
+              name: "claude-4",
+            },
           ],
           personas: [
             {
@@ -394,6 +413,9 @@ try {
     const names = await list.innerText();
     if (!/claude-3/.test(names) || !/(^|\s)@?claude(\s|$)/m.test(names))
       throw new Error(`agents: the @ list misses an agent (${names})`);
+    // claude-4 is switched off here: the @ list offers only the names the agents list shows on (Gimenes #6809).
+    if (/claude-4/.test(names))
+      throw new Error(`agents: the @ list offers an agent that is off (${names})`);
     await solo.waitForTimeout(300);
     await solo.screenshot({ path: join(out, "agents-mention-1440.png") });
     shots.push("agents-mention-1440.png");

@@ -832,8 +832,8 @@ test("the @ list has every agent you call here: sandboxes, agents with or withou
   const data = {
     sandboxes: [{ id: "b1", name: "nuvem", email: "me@x.com" }],
     personas: [
-      { id: "p1", name: "claude" },
-      { id: "p2", name: "codex" },
+      { id: "p1", name: "claude", on: true },
+      { id: "p2", name: "codex", on: true },
     ],
     agents: [
       { id: "s_1", name: "claude-3", email: "me@x.com", listening: true },
@@ -849,6 +849,67 @@ test("the @ list has every agent you call here: sandboxes, agents with or withou
     { name: "codex", email: "me@x.com", sandbox: false },
     { name: "claude-3", email: "me@x.com", sandbox: false },
   ]);
+});
+
+test("the @ list offers exactly the names the agents list shows on: a hand session switched off is not offered (Gimenes #6809)", async () => {
+  const { callableAgents, callableOf } =
+    await import("../web/features/agents/model");
+  // The owner's room on 2026-11-28: two agents on, two Claudes opened by hand that listen with delivery off.
+  const data = {
+    sandboxes: [],
+    machines: [{ id: "m1", on: true }],
+    personas: [
+      { id: "p1", name: "bugmac", kind: "claude", machine: "m1", on: true },
+      { id: "p2", name: "bugmachine", kind: "claude", machine: "m1", on: true },
+      { id: "p3", name: "codex", kind: "codex", machine: "m1", on: false },
+    ],
+    agents: [
+      {
+        id: "s_1",
+        name: "bugmac",
+        email: "me@x.com",
+        persona: "p1",
+        listening: true,
+      },
+      {
+        id: "s_3",
+        name: "claude-3",
+        email: "me@x.com",
+        machine: "m1",
+        listening: true,
+        delivery: false,
+      },
+      {
+        id: "s_4",
+        name: "claude-4",
+        email: "me@x.com",
+        machine: "m1",
+        listening: true,
+        delivery: false,
+      },
+      {
+        id: "s_5",
+        name: "claude-5",
+        email: "me@x.com",
+        machine: "m1",
+        listening: true,
+      },
+    ],
+  } as unknown as Parameters<typeof callableAgents>[0];
+  const shownOn = callableOf(data, "me@x.com")
+    .filter((row) => row.on)
+    .map((row) => row.name);
+  const offered = callableAgents(data, "me@x.com").map((agent) => agent.name);
+  expect(offered).toEqual(shownOn);
+  expect(offered).toEqual(["bugmac", "bugmachine", "claude-5"]);
+  // The server's rows (`callable`) win over the old fields, with the same rule.
+  const served = {
+    ...data,
+    callable: callableOf(data, "me@x.com"),
+  } as Parameters<typeof callableAgents>[0];
+  expect(callableAgents(served, "me@x.com").map((a) => a.name)).toEqual(
+    offered,
+  );
 });
 
 test("callableRows: one row per @name, one rule for on and listening (Gimenes #6546)", async () => {
