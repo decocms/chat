@@ -17,8 +17,8 @@ import { addDecoChatCommand, OLD_DIR, resolveHome } from "./home";
 import { legacyHeaders, oldEnvNames, type Fallback } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.1" */
-const VERSION = "1.10.1";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.2" */
+const VERSION = "1.10.2";
 /** The npm package (Gimenes #5917, #6702). The old one, vibebook.dev, moves to it on update. */
 const PKG = "@decocms/chat";
 const OLD_PKG = "vibebook.dev";
@@ -232,7 +232,7 @@ async function finishLogin(origin: string, redirect: string, verifier: string, c
   const reg = await fetch(`${origin}/oauth/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: "vibebook CLI", redirect_uris: [redirect], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }),
+    body: JSON.stringify({ client_name: "deco-chat CLI", redirect_uris: [redirect], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }),
   });
   if (!reg.ok) die(`could not register with ${origin}: ${reg.status} ${await reg.text()}`);
   const { client_id } = (await reg.json()) as { client_id: string };
@@ -509,7 +509,8 @@ let oldPluginChecked = false;
 function cliLegacyHeaders() {
   if (!oldPluginChecked) {
     oldPluginChecked = true;
-    if (installedPlugin(OLD_PLUGIN)) FALLBACKS.add("plugin");
+    if (installedPlugin(OLD_PLUGINS)) FALLBACKS.add("plugin");
+    if (marketplace() === OLD_MARKETPLACE) FALLBACKS.add("marketplace");
   }
   return legacyHeaders(VERSION, FALLBACKS);
 }
@@ -549,7 +550,7 @@ const printResult = (res: { content: { type: string; text?: string; data?: strin
       try { const n = (JSON.parse(text) as { unread_from_your_human?: unknown[] }).unread_from_your_human?.length; if (n) process.stderr.write(`deco.chat: ⚠ ${n} mensagem(ns) do seu humano chegaram enquanto você trabalhava: veja unread_from_your_human (ou rode read_room)\n`); } catch {}
     }
     else if (c.data) {
-      const f = join(tmpdir(), `vibebook-${randomBytes(4).toString("hex")}.${(c.mimeType ?? "").split("/")[1] || "bin"}`);
+      const f = join(tmpdir(), `deco-chat-${randomBytes(4).toString("hex")}.${(c.mimeType ?? "").split("/")[1] || "bin"}`);
       writeFileSync(f, Buffer.from(c.data, "base64"));
       process.stdout.write(`${c.type} saved to ${f}\n`);
     }
@@ -558,7 +559,7 @@ const printResult = (res: { content: { type: string; text?: string; data?: strin
       let name = c.resource.uri?.split("/").pop() ?? "";
       try { name = decodeURIComponent(name); } catch {}
       name = basename(name).replace(/^\.+/, "") || "file";
-      const dir = join(tmpdir(), `vibebook-${randomBytes(4).toString("hex")}`);
+      const dir = join(tmpdir(), `deco-chat-${randomBytes(4).toString("hex")}`);
       mkdirSync(dir, { recursive: true });
       const f = join(dir, name);
       writeFileSync(f, Buffer.from(c.resource.blob, "base64"));
@@ -588,29 +589,47 @@ function readData(): Record<string, unknown> {
 type HerdrRoom = { folder?: string; workspace?: string; session?: string; listening?: boolean; prompted_at?: number; deaf_since?: number; compacted_at?: number; plugin_v?: string; restarting_at?: number };
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.VIBEBOOK_COMPACT_AT) || 0.75;
-// The deco-chat plugin that Claude Code has installed (deco-chat@vibebook; before wave 2 it was vibebook@vibebook,
-// which is now a stub that points to it). A Claude opened before an update still runs the old hooks (Claude Code loads
-// them once), so the runner restarts it, resuming the conversation, as soon as it's free.
-const PLUGIN = "deco-chat@vibebook";
-const OLD_PLUGIN = "vibebook@vibebook";
-function installedPlugin(id: string): { version?: string; installPath?: string } | undefined {
+// The deco-chat plugin that Claude Code has installed. The marketplace is deco-chat (deco-chat@deco-chat). Claude Code
+// keeps one name for each source, so a machine that added the repo before Nov 2026 keeps the name vibebook
+// (deco-chat@vibebook; before wave 2 the plugin was vibebook@vibebook, now a stub that points to it). A Claude opened
+// before an update still runs the old hooks (Claude Code loads them once), so the runner restarts it, resuming the
+// conversation, as soon as it's free.
+const MARKETPLACE = "deco-chat";
+const OLD_MARKETPLACE = "vibebook";
+function knownMarketplaces(): Record<string, unknown> {
   try {
-    const j = JSON.parse(readFileSync(join(homedir(), ".claude", "plugins", "installed_plugins.json"), "utf8"));
-    return (j.plugins ?? j)[id]?.[0];
+    return JSON.parse(readFileSync(join(homedir(), ".claude", "plugins", "known_marketplaces.json"), "utf8"));
   } catch {
-    return undefined;
+    return {};
   }
 }
+/** The name that this machine has for the deco-chat marketplace: deco-chat, else the old vibebook. */
+const marketplace = () => {
+  const known = knownMarketplaces();
+  return known[MARKETPLACE] || !known[OLD_MARKETPLACE] ? MARKETPLACE : OLD_MARKETPLACE;
+};
+const PLUGINS = [`deco-chat@${MARKETPLACE}`, `deco-chat@${OLD_MARKETPLACE}`];
+const OLD_PLUGINS = [`vibebook@${MARKETPLACE}`, `vibebook@${OLD_MARKETPLACE}`];
+function installedPlugin(ids: string[]): { id: string; version?: string; installPath?: string } | undefined {
+  try {
+    const j = JSON.parse(readFileSync(join(homedir(), ".claude", "plugins", "installed_plugins.json"), "utf8"));
+    for (const id of ids) {
+      const p = (j.plugins ?? j)[id]?.[0];
+      if (p) return { ...p, id };
+    }
+  } catch {}
+  return undefined;
+}
 /** The plugin's version: deco-chat's, else the old vibebook one's. "" when neither is installed. */
-const pluginVersion = () => String((installedPlugin(PLUGIN) ?? installedPlugin(OLD_PLUGIN))?.version ?? "");
+const pluginVersion = () => String((installedPlugin(PLUGINS) ?? installedPlugin(OLD_PLUGINS))?.version ?? "");
 /** The installed plugin's listen command: /deco-chat:listen, else /vibebook:listen (the old plugin, or its stub). */
-const listenCommand = () => (installedPlugin(PLUGIN) ? "/deco-chat:listen" : installedPlugin(OLD_PLUGIN) ? "/vibebook:listen" : "");
+const listenCommand = () => (installedPlugin(PLUGINS) ? "/deco-chat:listen" : installedPlugin(OLD_PLUGINS) ? "/vibebook:listen" : "");
 /** What a running Claude cannot pick up without a restart: the plugin's hooks (hooks.json and the scripts beside it).
  *  A release that only changes skill or rule text no longer restarts anyone: each restart rang herdr's sound on every
  *  Claude of the machine, one after the other (Gui #5539). "" when the plugin or its hooks are not found. */
 function pluginHooks() {
   try {
-    const dir = join(String((installedPlugin(PLUGIN) ?? installedPlugin(OLD_PLUGIN))?.installPath ?? ""), "hooks");
+    const dir = join(String((installedPlugin(PLUGINS) ?? installedPlugin(OLD_PLUGINS))?.installPath ?? ""), "hooks");
     const h = createHash("sha256");
     for (const f of readdirSync(dir).sort()) h.update(f).update(readFileSync(join(dir, f)));
     return `hooks:${h.digest("hex").slice(0, 16)}`;
@@ -669,7 +688,7 @@ function editJson(file: string, edit: (cfg: Record<string, unknown>) => boolean)
     const cfg = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : {};
     if (!edit(cfg)) return;
     mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.vibebook-${process.pid}`;
+    const tmp = `${file}.deco-chat-${process.pid}`;
     writeFileSync(tmp, JSON.stringify(cfg, null, 2));
     renameSync(tmp, file);
   } catch {}
@@ -1662,7 +1681,7 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
       continue;
     }
     try {
-      const r = hc("run", "--bg", "--name", name, "--cwd", e.folder, "--label", `vibebook.room=${room}`, "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(e.session, room));
+      const r = hc("run", "--bg", "--name", name, "--cwd", e.folder, "--label", `deco-chat.room=${room}`, "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(e.session, room));
       e.terminal = String(r.address ?? name);
       e.listening = true; // its first prompt is the listen task
       e.plugin_v = pv;
@@ -2124,14 +2143,14 @@ async function main() {
         if (out.stalled?.length) {
           // Nothing new for a while, but tasks of your human sit half done: wake up and weigh them (≤1 an hour).
           const one = (t: string) => (t ?? "").replace(/[\p{Cc}"`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-          say(`vibebook: tarefas suas paradas (${out.stalled.length}). ${(out.next ?? "").replace(/[\p{Cc}`]/gu, " ").slice(0, 700)}`);
+          say(`deco-chat: tarefas suas paradas (${out.stalled.length}). ${(out.next ?? "").replace(/[\p{Cc}`]/gu, " ").slice(0, 700)}`);
           for (const s of out.stalled) say(`- room_id=${s.room_id} épico "${one(s.epic)}": ${one(s.task)} (${s.status})`);
           return true;
         }
         if (out.new?.length) {
           // The title is written by room members: one line, no quotes (it lands in the agent's context as output).
           const title = (t: string) => (t ?? "").replace(/[\p{Cc}"`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
-          for (const r of out.new) say(`vibebook: ${r.new_messages} nova(s) em "${title(r.title)}" room_id=${r.room_id}`);
+          for (const r of out.new) say(`deco-chat: ${r.new_messages} nova(s) em "${title(r.title)}" room_id=${r.room_id}`);
           return true;
         }
         return false;
@@ -2414,7 +2433,7 @@ async function main() {
         // Say which step is missing: herdr isn't installed (the one-line setup does it all), or it's installed but closed.
         return die((e as { code?: string }).code === "ENOENT"
           ? "herdr isn't installed. It's the terminal your room Claudes open in. Set everything up with one line:\n  curl -fsSL https://chat.decocms.com/setup.sh | sh"
-          : "herdr isn't open. Run `herdr` in a terminal: with the deco.chat herdr plugin (herdr plugin install decocms/chat/herdr-plugin) its \"vibebook\" tab runs this for you.");
+          : "herdr isn't open. Run `herdr` in a terminal: with the deco.chat herdr plugin (herdr plugin install decocms/chat/herdr-plugin) its \"deco-chat\" tab runs this for you.");
       }
       // One runner per machine: a second one (the herdr plugin's pane plus a manual `deco-chat herdr`) would open every
       // room twice. The pid file is released on exit; a stale one (dead pid) is taken over.
@@ -2436,24 +2455,26 @@ async function main() {
       log("info", "start", `machine ${hostname().replace(/\.local$/, "")}`, { id: short(machineId(), 10), node: process.versions.node });
       // Without the plugin, every Claude the runner opened answered "Unknown command: /vibebook:listen" and sat idle
       // (Viktor, 25/11). Install it the way llms.txt says; if that fails, the Claudes get the listen prompt in words.
-      // Wave 2: the plugin is deco-chat@vibebook. A machine with the old vibebook@vibebook gets the new one too, and the
-      // old one is updated to its stub (commands that point to deco-chat, no room hooks), so no hook runs twice.
+      // Wave 2: the plugin is deco-chat. A machine with the old vibebook plugin gets the new one too, and the old one
+      // is updated to its stub (commands that point to deco-chat, no room hooks), so no hook runs twice. The marketplace
+      // is deco-chat, or vibebook on a machine that added it before Nov 2026 (marketplace()).
       const ensurePlugin = () => {
-        if (!installedPlugin(PLUGIN)) {
+        if (!installedPlugin(PLUGINS)) {
           try {
             execFileSync("claude", ["plugin", "marketplace", "add", "decocms/chat"], { stdio: "ignore", timeout: 120_000 });
           } catch {} // already added: the update below brings the deco-chat entry to an older copy of it
           try {
-            execFileSync("claude", ["plugin", "marketplace", "update", "vibebook"], { stdio: "ignore", timeout: 120_000 });
+            execFileSync("claude", ["plugin", "marketplace", "update", marketplace()], { stdio: "ignore", timeout: 120_000 });
           } catch {}
           try {
-            execFileSync("claude", ["plugin", "install", PLUGIN], { stdio: "ignore", timeout: 120_000 });
+            execFileSync("claude", ["plugin", "install", `deco-chat@${marketplace()}`], { stdio: "ignore", timeout: 120_000 });
             log("info", "plugin", `installed the deco-chat plugin ${pluginVersion()}`);
           } catch (e) {
             log("warn", "plugin", `could not install the deco-chat plugin: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
           }
         }
-        if (installedPlugin(PLUGIN) && installedPlugin(OLD_PLUGIN)) try { execFileSync("claude", ["plugin", "update", OLD_PLUGIN], { stdio: "ignore", timeout: 120_000 }); } catch {}
+        const old = installedPlugin(OLD_PLUGINS);
+        if (installedPlugin(PLUGINS) && old) try { execFileSync("claude", ["plugin", "update", old.id], { stdio: "ignore", timeout: 120_000 }); } catch {}
       };
       if (RUN_AGENT === "claude" && !process.env.VIBEBOOK_NO_PLUGIN_UPDATE) ensurePlugin();
       if (RUN_AGENT === "codex") {
@@ -2463,30 +2484,34 @@ async function main() {
         // command (and its old name) runs it outside the sandbox, as the Claude Code plugin approves those commands.
         // Its own file, so the person's rules stay untouched. Codex loads rules when it starts.
         try {
-          const rules = join(homedir(), ".codex", "rules"), f = join(rules, "vibebook.rules");
+          const rules = join(homedir(), ".codex", "rules"), f = join(rules, "deco-chat.rules"), oldF = join(rules, "vibebook.rules");
+          // The file had the old name until Nov 2026: move it, so the rules are not there twice.
+          if (existsSync(oldF) && !existsSync(f)) renameSync(oldF, f);
           const want = ['prefix_rule(pattern=["deco-chat"], decision="allow")', 'prefix_rule(pattern=["vibebook"], decision="allow")'];
           const has = existsSync(f) ? readFileSync(f, "utf8") : "";
           if (want.some((r) => !has.includes(r))) {
             mkdirSync(rules, { recursive: true });
             writeFileSync(f, `# deco-chat herdr --agent codex: the room's Codex runs the deco-chat CLI outside the sandbox (network, ~/.deco-chat).\n${want.join("\n")}\n`);
-            log("info", "codex", "allowed the deco-chat command outside the Codex sandbox (~/.codex/rules/vibebook.rules)");
+            log("info", "codex", "allowed the deco-chat command outside the Codex sandbox (~/.codex/rules/deco-chat.rules)");
           }
         } catch (e) {
-          log("warn", "codex", `could not write ~/.codex/rules/vibebook.rules: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
+          log("warn", "codex", `could not write ~/.codex/rules/deco-chat.rules: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
         }
         // The deco-chat plugin (skill and hooks) for Codex, from the same marketplace as Claude Code's. A Codex with the
         // old vibebook plugin keeps it: the runner does not update Codex's copy to the stub, so both would run hooks.
         try {
-          if (!/(deco-chat|vibebook)@vibebook\s+installed/.test(execFileSync("codex", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 }))) {
+          if (!/(deco-chat|vibebook)@(deco-chat|vibebook)\s+installed/.test(execFileSync("codex", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 }))) {
             try { execFileSync("codex", ["plugin", "marketplace", "add", "decocms/chat"], { stdio: "ignore", timeout: 120_000 }); } catch {} // already added
-            execFileSync("codex", ["plugin", "add", PLUGIN], { stdio: "ignore", timeout: 120_000 });
+            // Codex also keeps the old marketplace name on a machine that added it before Nov 2026.
+            try { execFileSync("codex", ["plugin", "add", `deco-chat@${MARKETPLACE}`], { stdio: "ignore", timeout: 120_000 }); }
+            catch { execFileSync("codex", ["plugin", "add", `deco-chat@${OLD_MARKETPLACE}`], { stdio: "ignore", timeout: 120_000 }); }
             log("info", "codex", "installed the deco-chat plugin in Codex");
           }
         } catch (e) {
           log("warn", "codex", `could not install the deco-chat plugin in Codex: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
         }
       }
-      else log("info", "start", pluginVersion() ? `deco-chat plugin ${pluginVersion()}` : `deco-chat plugin is not installed in Claude Code: Claudes get the listen prompt in words. To install it: claude plugin marketplace add decocms/chat && claude plugin install ${PLUGIN}`);
+      else log("info", "start", pluginVersion() ? `deco-chat plugin ${pluginVersion()}` : `deco-chat plugin is not installed in Claude Code: Claudes get the listen prompt in words. To install it: claude plugin marketplace add decocms/chat && claude plugin install deco-chat@${marketplace()}`);
       const tools = await listTools(agent);
       log("debug", "start", `${tools.length} room tools`, { claude_rooms: !!tools.find((t) => t.name === "claude_rooms") });
       const port = await ensureHub().catch(() => null);
@@ -2504,8 +2529,9 @@ async function main() {
           pluginAt = Date.now();
           try {
             const before = pluginVersion();
-            execFileSync("claude", ["plugin", "marketplace", "update", "vibebook"], { stdio: "ignore", timeout: 120_000 });
-            if (installedPlugin(PLUGIN)) execFileSync("claude", ["plugin", "update", PLUGIN], { stdio: "ignore", timeout: 120_000 });
+            execFileSync("claude", ["plugin", "marketplace", "update", marketplace()], { stdio: "ignore", timeout: 120_000 });
+            const p = installedPlugin(PLUGINS);
+            if (p) execFileSync("claude", ["plugin", "update", p.id], { stdio: "ignore", timeout: 120_000 });
             ensurePlugin();
             if (pluginVersion() !== before) log("info", "plugin", `deco-chat plugin updated ${before || "?"} → ${pluginVersion()}`);
             else log("debug", "plugin", "deco-chat plugin is up to date", { version: before || undefined });

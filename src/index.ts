@@ -62,7 +62,7 @@ export type Env = {
   PUBLIC_ORIGIN?: string;
   /** Domain the emails come from (login@, mention@, convite@); default: PUBLIC_ORIGIN's host (src/host.ts). */
   MAIL_DOMAIN?: string;
-  /** Cloudflare zone of the product report's traffic numbers (src/reports.ts); default vibebook.dev. */
+  /** Cloudflare zone of the product report's traffic numbers (src/reports.ts); default decocms.com. */
   CF_ZONE?: string;
   /** deco Studio, the identity provider (src/auth.ts). Default https://studio.decocms.com. */
   STUDIO_ORIGIN?: string;
@@ -395,7 +395,7 @@ app.get("/api/notify", async (c) => {
     if (r.results.length) {
       c.executionCtx.waitUntil(markDelivered(c.env, { email: row.email, client: row.client ?? "", agent: row.agent }, r.results));
       // Titles are written by room members: one line, no quotes, so they can't pose as more output.
-      return c.text(r.results.map((b) => `vibebook: ${b.n} nova(s) em "${safeTitle(b.title)}" room_id=${b.id} ${origin}/b/${b.id}`).join("\n") + "\n");
+      return c.text(r.results.map((b) => `deco-chat: ${b.n} nova(s) em "${safeTitle(b.title)}" room_id=${b.id} ${origin}/b/${b.id}`).join("\n") + "\n");
     }
     if (Date.now() + 3000 > deadline) return c.body(null, 204);
     await new Promise((res) => setTimeout(res, 3000));

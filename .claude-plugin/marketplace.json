@@ -1,5 +1,5 @@
 {
-  "name": "vibebook",
+  "name": "deco-chat",
   "owner": {
     "name": "deco.chat",
     "email": "gui@deco.cx"
@@ -30,7 +30,7 @@
     {
       "name": "vibebook",
       "source": "./claude-plugin-vibebook",
-      "description": "The old name of the deco-chat plugin. It installs deco-chat@vibebook and keeps /vibebook:listen and /vibebook:setup working; it has no other hooks. Install deco-chat@vibebook instead.",
+      "description": "The old name of the deco-chat plugin. It installs the deco-chat plugin and keeps /vibebook:listen and /vibebook:setup working; it has no other hooks. Install deco-chat instead.",
       "author": {
         "name": "deco.chat",
         "email": "gui@deco.cx"

@@ -1,7 +1,7 @@
 #!/bin/sh
 # SessionStart: a repo with a .deco-chat file (or the old .vibebook; room_id=...) gets the two-way channel opened; any other session just checks the inbox.
 # No network here: the deco-chat CLI (and its OAuth token) lives in the client.
-# Codex runs this hook too (codex plugin add deco-chat@vibebook). Its input names a Codex rollout file
+# Codex runs this hook too (codex plugin add deco-chat@deco-chat). Its input names a Codex rollout file
 # (~/.codex/sessions/.../rollout-*.jsonl) and the model. Codex has no Bash run_in_background, so it gets its own listen step.
 input=$(cat 2>/dev/null)
 codex=; printf %s "$input" | grep -q '"transcript_path":"[^"]*/rollout-[^"]*\.jsonl"' && codex=1

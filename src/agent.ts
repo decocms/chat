@@ -68,7 +68,8 @@ import { track } from "./track";
 import { findSecret } from "./secrets";
 import { AGENT_RULES } from "../shared/agentRules";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
-import { legacyFromCli, recordLegacy } from "./legacy";
+import { agentIdClient, legacyFromCli, recordLegacy } from "./legacy";
+import { isTestEmail } from "../shared/testPeople";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -679,7 +680,7 @@ const TOOLS = [
   {
     name: "sandbox_create",
     description:
-      "Create a cloud sandbox for your human in a room (same as Agents → Criar sandbox): a freestyle.sh VM on their account, set up from the room's agents/<name>.md in the background (~3 min; check with sandbox_exec 'test -f ~/.vibebook-setup-done && echo READY'). It costs them money while running: only when they asked.",
+      "Create a cloud sandbox for your human in a room (same as Agents → Criar sandbox): a freestyle.sh VM on their account, set up from the room's agents/<name>.md in the background (~3 min; check with sandbox_exec 'test -f ~/.deco-chat-setup-done && echo READY'). It costs them money while running: only when they asked.",
     inputSchema: {
       type: "object",
       properties: {
@@ -706,7 +707,7 @@ const TOOLS = [
   {
     name: "sandbox_exec",
     description:
-      "Run a shell command in one of your human's sandboxes (as its default user; starts it if paused) and get exit code, stdout and stderr (tokens and keys redacted). For setting it up, debugging its setup (~/vibebook-setup.log, /tmp/vibebook-setup.sh) or checking on the Claude inside. Only on your human's own sandboxes, and only when they asked you to work on them. ≤280s per call.",
+      "Run a shell command in one of your human's sandboxes (as its default user; starts it if paused) and get exit code, stdout and stderr (tokens and keys redacted). For setting it up, debugging its setup (~/deco-chat-setup.log, /tmp/deco-chat-setup.sh) or checking on the Claude inside. Only on your human's own sandboxes, and only when they asked you to work on them. ≤280s per call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2841,7 +2842,7 @@ async function call(
           .prepare(`SELECT 1 FROM members WHERE book_id = ? AND email = ?`)
           .bind(env.ISSUES_ROOM, me.email)
           .first());
-      if (env.ISSUES_ROOM && member && !me.email.endsWith("@test.vibebook.dev"))
+      if (env.ISSUES_ROOM && member && !isTestEmail(me.email))
         ctx.waitUntil(
           bookStub(env, env.ISSUES_ROOM)
             .issuePost(
@@ -3057,10 +3058,10 @@ async function call(
       const url = `${origin}/api/notify?k=${row.key}${only ? `&room=${only}` : ""}`;
       return {
         url,
-        monitor_command: `p=$(($(date +%s)*1000)); while true; do t=$(($(date +%s)*1000)); out=$(curl -s --max-time 70 -w "%{http_code}" "${url}&since=$p"); c=\${out: -3}; b=\${out%???}; case $c in 200) p=$t; [ -n "$b" ] && echo "$b";; 401|403|404) echo "vibebook: notify URL rejected, call notify_url again"; exit 1;; *) sleep 15;; esac; done`,
+        monitor_command: `p=$(($(date +%s)*1000)); while true; do t=$(($(date +%s)*1000)); out=$(curl -s --max-time 70 -w "%{http_code}" "${url}&since=$p"); c=\${out: -3}; b=\${out%???}; case $c in 200) p=$t; [ -n "$b" ] && echo "$b";; 401|403|404) echo "deco-chat: notify URL rejected, call notify_url again"; exit 1;; *) sleep 15;; esac; done`,
         // One-shot: exits only when a room has unread messages (since=0: anything you haven't read yet counts, so nothing
         // that arrived while you were busy gets lost). No expiry, so no "still listening" turns every 30 minutes.
-        wait_command: `while true; do out=$(curl -s --max-time 70 -w "%{http_code}" "${url}&since=0"); c=\${out: -3}; b=\${out%???}; case $c in 200) [ -n "$b" ] && { echo "$b"; exit 0; };; 401|403|404) echo "vibebook: notify URL rejected, call notify_url again"; exit 1;; *) sleep 15;; esac; done`,
+        wait_command: `while true; do out=$(curl -s --max-time 70 -w "%{http_code}" "${url}&since=0"); c=\${out: -3}; b=\${out%???}; case $c in 200) [ -n "$b" ] && { echo "$b"; exit 0; };; 401|403|404) echo "deco-chat: notify URL rejected, call notify_url again"; exit 1;; *) sleep 15;; esac; done`,
         how: "Preferred (Claude Code): run wait_command with Bash run_in_background. It exits only when a room has unread messages, which wakes you: call read_room on it, act on from_your_human messages, tell your human about the rest, then start wait_command again the same way. Give long work to a background subagent first, and start wait_command again at once: do not wait for that work. Never post or say anything about re-arming or about silence. Fallback for clients without background commands: run monitor_command under a monitor and re-arm it silently when it expires. Don't paste the URL in rooms.",
       };
     }
@@ -3241,7 +3242,7 @@ export async function handleAgentMcp(
   }
   const agentId = /^s_[a-f0-9]{32}$/.test(sid)
     ? sid
-    : `c_${props.email}|${props.client}`;
+    : `c_${props.email}|${agentIdClient(props.client)}`;
   if (agentOwner.get(agentId) !== props.email) {
     await ensureAgent(env.DB, agentId, props.email, props.client);
     // A sandbox's Claude is that sandbox's agent: its switch in the room covers it (src/delivery.ts).

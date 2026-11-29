@@ -65,12 +65,12 @@ export const PLACES: VersionPlace[] = [
   {
     file: "tray/Cargo.toml",
     label: "[package] version",
-    pattern: /^(\[package\]\nname = "vibebook-tray"\nversion = ")([^"]*)(")/m,
+    pattern: /^(\[package\]\nname = "deco-chat-tray"\nversion = ")([^"]*)(")/m,
   },
   {
     file: "tray/Cargo.lock",
-    label: "vibebook-tray",
-    pattern: /^(name = "vibebook-tray"\nversion = ")([^"]*)(")/m,
+    label: "deco-chat-tray",
+    pattern: /^(name = "deco-chat-tray"\nversion = ")([^"]*)(")/m,
   },
 ];
 

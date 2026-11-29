@@ -47,7 +47,7 @@ export async function decide(
           ? { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }
           : {}),
         "content-type": "application/json",
-        "x-title": "vibebook",
+        "x-title": "deco.chat",
       },
       body: JSON.stringify({
         model: env.MODEL_JUDGE || "~typesafe/jev-latest",

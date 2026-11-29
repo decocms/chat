@@ -51,12 +51,14 @@ test("the setup command carries the room login and installs the CLI in the sandb
     'npm install -g --prefix "$HOME/.npm-global" vibebook.dev',
   );
   expect(scriptB64).toContain(
-    `${STUDIO_CLI} login --code-file /tmp/vibebook-login.json`,
+    `${STUDIO_CLI} login --code-file /tmp/deco-chat-login.json`,
   );
   // The room id is written inside single quotes: nothing but id characters reaches the script.
   expect(scriptB64).toContain("'roomrm-rf'");
-  expect(scriptB64.indexOf("vibebook-setup-done")).toBeLessThan(
-    scriptB64.lastIndexOf("vibebook-setup-done"),
+  // It removes the done file (also the old name) first and writes the new one last.
+  expect(scriptB64.indexOf(".vibebook-setup-done")).toBeGreaterThan(0);
+  expect(scriptB64.indexOf("deco-chat-setup-done")).toBeLessThan(
+    scriptB64.lastIndexOf("deco-chat-setup-done"),
   );
 });
 

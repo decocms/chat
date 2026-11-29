@@ -5,17 +5,18 @@
 //   and, in the zone CF_ZONE, only the requests to our own host (by kind, bandwidth by route, 5xx). The zone holds
 //   other sites too, so the zone-wide daily totals are not used. Needs CF_ANALYTICS_TOKEN (Account Analytics: Read,
 //   Zone Analytics: Read, Zone: Read); without it the report says so instead of showing numbers.
-// Test people (@test.vibebook.dev) are left out. Check: bun scripts/reports-check.ts (formatting only).
+// Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
 import { AiSpend, type GrowthMetrics, type InfraMonitor, type InfraWindow } from "../shared/schemas";
 import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
+import { notTestEmail } from "../shared/testPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
 
 const DAY = 86_400_000;
 const BRT = 3 * 3600_000; // São Paulo, no DST since 2019
-const NOT_TEST = `coalesce(user, '') NOT LIKE '%@test.vibebook.dev'`;
+const NOT_TEST = notTestEmail("coalesce(user, '')");
 const FUNNEL = [
   ["pageview", "visitaram o site"],
   ["login", "fizeram login (e-mail, Google, GitHub ou convite)"],
@@ -131,11 +132,11 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
       .all<{ d: number; n: number }>(),
     env.DB.prepare(
       `SELECT
-         (SELECT count(*) FROM users WHERE email NOT LIKE '%@test.vibebook.dev') AS people,
+         (SELECT count(*) FROM users WHERE ${notTestEmail("email")}) AS people,
          (SELECT count(*) FROM books WHERE dm IS NULL) AS rooms,
-         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND email NOT LIKE '%@test.vibebook.dev') AS agent_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND email NOT LIKE '%@test.vibebook.dev') AS app_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND email NOT LIKE '%@test.vibebook.dev') AS cli_people`,
+         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")}) AS agent_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")}) AS app_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")}) AS cli_people`,
     )
       .bind(now - 7 * DAY)
       .first<{ people: number; rooms: number; agent_people: number; app_people: number; cli_people: number }>(),
@@ -286,7 +287,7 @@ async function agentCallLine(env: Env, start: number, end: number) {
 export async function productReport(env: Env, now = Date.now()) {
   const { start, end } = yesterday(now);
   const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
-  if (!env.CF_ANALYTICS_TOKEN) return `${head}\n\nSem números da Cloudflare ainda: falta o token de analytics (secret \`CF_ANALYTICS_TOKEN\`, leitura de analytics da conta e da zona ${env.CF_ZONE || "vibebook.dev"}).`;
+  if (!env.CF_ANALYTICS_TOKEN) return `${head}\n\nSem números da Cloudflare ainda: falta o token de analytics (secret \`CF_ANALYTICS_TOKEN\`, leitura de analytics da conta e da zona ${env.CF_ZONE || "decocms.com"}).`;
   try {
     const iso = (ms: number) => new Date(ms).toISOString();
     const worker = async (from: number, to: number) => {
@@ -303,7 +304,7 @@ export async function productReport(env: Env, now = Date.now()) {
     const zid = await zoneId(env);
     if (zid) {
       const host = publicHost(env);
-      zone = `\n\n**${host}** (na zona ${env.CF_ZONE || "vibebook.dev"}, só este host)\n`;
+      zone = `\n\n**${host}** (na zona ${env.CF_ZONE || "decocms.com"}, só este host)\n`;
       zone += await kindLines(env, zid, host, start, end, now).catch((e: unknown) => `\n\n(requests por tipo indisponíveis: ${reportError(e).slice(0, 120)})`);
       zone += await bytesLines(env, zid, host, start, end).catch((e: unknown) => `\n\n(banda por rota indisponível: ${reportError(e).slice(0, 120)})`);
     }
@@ -370,7 +371,7 @@ async function bytesLines(env: Env, zone: string, host: string, from: number, to
 const ms = (us?: number | null) => (us == null ? "?" : us >= 1e6 ? `${(us / 1e6).toFixed(1)}s` : `${Math.round(us / 1000)}ms`);
 
 async function zoneId(env: Env) {
-  const r = await fetch(`https://api.cloudflare.com/client/v4/zones?name=${encodeURIComponent(env.CF_ZONE || "vibebook.dev")}`, { headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` } });
+  const r = await fetch(`https://api.cloudflare.com/client/v4/zones?name=${encodeURIComponent(env.CF_ZONE || "decocms.com")}`, { headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` } });
   return readZoneResponse(r);
 }
 

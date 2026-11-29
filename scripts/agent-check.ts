@@ -2,6 +2,7 @@
 // two people connect their agents over OAuth (DCR + PKCE + consent), then talk in a room.
 //   bun scripts/agent-check.ts [http://127.0.0.1:8797]
 import { findSecret } from "../src/secrets";
+import { TEST_EMAIL_DOMAIN } from "../shared/testPeople";
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:8797";
 const REDIRECT = "http://127.0.0.1:9/cb";
@@ -86,9 +87,9 @@ function client(token: string) {
 }
 
 const stamp = Date.now().toString(36);
-const gui = `gui-${stamp}@test.vibebook.dev`;
-const marina = `marina-${stamp}@test.vibebook.dev`;
-const outsider = `outsider-${stamp}@test.vibebook.dev`;
+const gui = `gui-${stamp}@${TEST_EMAIL_DOMAIN}`;
+const marina = `marina-${stamp}@${TEST_EMAIL_DOMAIN}`;
+const outsider = `outsider-${stamp}@${TEST_EMAIL_DOMAIN}`;
 
 const g = await connectAgent(gui, "Claude Code (test)");
 const init = await g.rpc("initialize", { protocolVersion: "2025-06-18" });
@@ -219,7 +220,7 @@ check(ga.result?.content?.some((p: { type: string; mimeType?: string; data?: str
 const upPdf = (await g.tool("upload_file", { room_id: room, filename: "contrato.pdf", content_type: "application/pdf", base64: btoa("%PDF-1.4 test") })).out;
 const gp = await g.rpc("tools/call", { name: "get_file", arguments: { room_id: room, file_id: upPdf?.file?.id } });
 check(gp.result?.content?.some((p: { type: string; resource?: { uri?: string; mimeType?: string; blob?: string } }) => p.type === "resource" && p.resource?.uri?.endsWith("/contrato.pdf") && p.resource.mimeType === "application/pdf" && p.resource.blob === btoa("%PDF-1.4 test")), "get_file returns any other file (a PDF) as its bytes, under its name");
-const gfOut = await connectAgent(`outsider2-${stamp}@test.vibebook.dev`, "Claude Code (test)");
+const gfOut = await connectAgent(`outsider2-${stamp}@${TEST_EMAIL_DOMAIN}`, "Claude Code (test)");
 check((await gfOut.rpc("tools/call", { name: "get_file", arguments: { room_id: room, file_id: att?.id } })).result?.isError === true, "a non-member can't get the file");
 
 // Asked by the person in the main thread: the epic hangs under that message as a thread, no pointer line.

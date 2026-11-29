@@ -2,6 +2,7 @@ import * as z from "zod/mini";
 import { caughtMessage } from "./providerMetadata";
 import type { Env } from "./index";
 import { studioOrigin } from "./auth";
+import { LEGACY_SANDBOX_FILES } from "./legacy";
 import { forget, signedInTo, startAuth, tokenFor } from "./mcpauth";
 // Studio agents: a project's or an organization's agent in deco Studio, plugged into a room. Unlike a freestyle
 // sandbox, nothing keeps listening there: a Studio agent is one run per message, in the sandbox of a Studio chat.
@@ -116,19 +117,19 @@ const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(
 
 /** The command that prepares a Studio sandbox: the newest deco-chat CLI (it changes often, so it is installed at each
  *  setup and not kept in Studio's image) and the room login, redeemed from a 0600 file the CLI deletes. Detached, so
- *  the request returns at once; the app polls ~/.vibebook-setup-done like it does for a freestyle sandbox. */
+ *  the request returns at once; the app polls ~/.deco-chat-setup-done like it does for a freestyle sandbox. */
 export function studioSetupCommand(o: { roomId: string; login: string }) {
   const script = `#!/bin/bash
-exec > "$HOME/vibebook-setup.log" 2>&1
+exec > "$HOME/deco-chat-setup.log" 2>&1
 set -x
-rm -f "$HOME/.vibebook-setup-done"
+rm -f "$HOME/.deco-chat-setup-done" "$HOME/${LEGACY_SANDBOX_FILES.done}"
 mkdir -p "$HOME/.npm-global"
 npm install -g --prefix "$HOME/.npm-global" vibebook.dev || exit 1
-if [ -f /tmp/vibebook-login.json ]; then ${STUDIO_CLI} login --code-file /tmp/vibebook-login.json || { echo "vibebook login failed"; exit 1; }; fi
-printf 'room_id=%s\\n' '${o.roomId.replace(/[^\w-]/g, "")}' > "$HOME/.vibebook-room"
-touch "$HOME/.vibebook-setup-done"
+if [ -f /tmp/deco-chat-login.json ]; then ${STUDIO_CLI} login --code-file /tmp/deco-chat-login.json || { echo "deco-chat login failed"; exit 1; }; fi
+printf 'room_id=%s\\n' '${o.roomId.replace(/[^\w-]/g, "")}' > "$HOME/.deco-chat-room"
+touch "$HOME/.deco-chat-setup-done"
 `;
-  return `umask 077; echo ${b64(o.login)} | base64 -d > /tmp/vibebook-login.json; echo ${b64(script)} | base64 -d > /tmp/vibebook-setup.sh; (setsid nohup bash /tmp/vibebook-setup.sh </dev/null >/dev/null 2>&1 &) ; sleep 1; echo started`;
+  return `umask 077; echo ${b64(o.login)} | base64 -d > /tmp/deco-chat-login.json; echo ${b64(script)} | base64 -d > /tmp/deco-chat-setup.sh; (setsid nohup bash /tmp/deco-chat-setup.sh </dev/null >/dev/null 2>&1 &) ; sleep 1; echo started`;
 }
 
 /** What the Studio run is told when its person names it in the room. The message is its person's own words, so it is

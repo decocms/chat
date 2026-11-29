@@ -6,7 +6,7 @@ The menu bar app (the "tray") keeps a computer connected to deco.chat with no te
 
 The app is a Tauri 2 shell (`src/main.rs`). It only draws the menu. The logic is in the deco-chat CLI (`cli/deco-chat.ts`).
 
-1. The app starts the CLI binary that is next to its executable (its file name is still `vibebook`): `watch --menu`. It sets `DECO_CHAT_HERDR_DIR` to that folder, where the app ships `hc` (herdr-core).
+1. The app starts the CLI binary `deco-chat` that is next to its executable (`vibebook` in an app from before 1.10.2): `watch --menu`. It sets `DECO_CHAT_HERDR_DIR` to that folder, where the app ships `hc` (herdr-core).
 2. `deco-chat watch` uses an installed `hc` first (the one that the Herdr app uses), else the `hc` that the app ships. It gives that path to the runner in `DECO_CHAT_HC`. If no `hc` starts, it starts `herdr server` as before, when herdr is installed.
 3. `deco-chat watch` runs the runner (`deco-chat herdr --core`) as a child. Each room whose Claude is on gets a terminal in herdr-core, in the room's folder. When the Herdr app is open, that terminal goes in a space of the app, with the room's name. Else it is a terminal `vb-<room>` with no window, and it moves into a space when it is free and the app is open. A Claude that already runs in a terminal in that folder is adopted. A Claude from the old herdr mode is closed when it is free and opens again in herdr-core with the same conversation. To look at a Claude, run `hc attach vb-<room>`, or open the Herdr app. If the runner stops, it starts it again after 15 seconds. Only one runner runs on a computer: a second one stops at once.
 4. With `--menu`, the CLI is also the core of the menu. It writes one JSON line for each menu and reads one JSON line for each click (see the comment at the top of `src/main.rs`).
@@ -39,7 +39,7 @@ The agent starts through the login shell (`$SHELL -ilc`), so it gets the person'
 | System | What `public/setup.sh` does |
 |---|---|
 | macOS | It downloads the `.app.tar.gz`, removes the quarantine flag and puts the app in `~/Applications/deco.chat.app`. It adds the LaunchAgent `~/Library/LaunchAgents/com.decochat.tray.plist` (`RunAtLoad` true, `KeepAlive` false, so "Sair" quits the app). It loads it with `launchctl bootstrap gui/$(id -u)`. If you run the script again, it removes the old agent (`launchctl bootout`) and the old app first. |
-| Linux | It puts the AppImage in `~/.local/bin/deco.chat.AppImage` and adds the systemd user service `deco-chat.service`, which starts at login. If the desktop has no tray (no `org.kde.StatusNotifierWatcher` on D-Bus), the service runs `vibebook watch` without a menu. |
+| Linux | It puts the AppImage in `~/.local/bin/deco.chat.AppImage` and adds the systemd user service `deco-chat.service`, which starts at login. If the desktop has no tray (no `org.kde.StatusNotifierWatcher` on D-Bus), the service runs `deco-chat watch` without a menu. |
 | Windows | The script does not run. Install the `.msi` from the release. |
 
 The app has no paid signature. On macOS it has an ad-hoc signature, because Apple Silicon does not run code without a signature. If you download the `.dmg` with a browser, macOS blocks the app the first time. Then go to System Settings > Privacy & Security and click "Open Anyway", or run `xattr -dr com.apple.quarantine /Applications/deco.chat.app`. The app has no automatic update. Run `setup.sh` again to update it.

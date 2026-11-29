@@ -3,9 +3,10 @@
 // for some weeks can go.
 //   bun scripts/legacy-report.ts [--weeks 8] [--json]
 // Reads production D1 (`chat`) with wrangler: it needs a wrangler login or CLOUDFLARE_API_TOKEN (D1 read).
-// Test people (@test.vibebook.dev) are left out. It prints counts only, never who.
+// Test people (shared/testPeople.ts) are left out. It prints counts only, never who.
 import { execFileSync } from "node:child_process";
 import { LEGACY_EVENT, LEGACY_KINDS } from "../shared/legacy";
+import { notTestEmail } from "../shared/testPeople";
 
 const args = process.argv.slice(2);
 const weeks = Math.max(1, Math.min(52, Number(args[args.indexOf("--weeks") + 1]) || 8));
@@ -15,7 +16,7 @@ export const LEGACY_REPORT_SQL = `SELECT strftime('%Y-W%W', ts / 1000, 'unixepoc
   json_extract(dims, '$.kind') AS kind, coalesce(json_extract(dims, '$.v'), '') AS v,
   count(DISTINCT coalesce(user, visitor)) AS people, count(*) AS person_days
 FROM events
-WHERE name = '${LEGACY_EVENT}' AND ts >= ?1 AND coalesce(user, '') NOT LIKE '%@test.vibebook.dev'
+WHERE name = '${LEGACY_EVENT}' AND ts >= ?1 AND ${notTestEmail("coalesce(user, '')")}
 GROUP BY week, kind, v ORDER BY week DESC, people DESC, kind`;
 
 type Row = { week: string; kind: string; v: string; people: number; person_days: number };

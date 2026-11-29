@@ -27,7 +27,7 @@ step "1/6 deco-chat CLI"
 if [ -n "$(vb)" ]; then
   V=$(cli_version)
   if older "$V" "$MIN_CLI"; then
-    echo "deco-chat $V at $(vb) is too old (it talks to vibebook.dev, which is gone): updating"
+    echo "deco-chat $V at $(vb) is too old (it talks to the old server, which is gone): updating"
     # Installed with npm: update it there, so the old one doesn't stay first in PATH. Else the standalone install.
     # The npm package is @decocms/chat; the old one (vibebook.dev) is removed first, as both own the vibebook command.
     if command -v npm >/dev/null 2>&1 && npm ls -g vibebook.dev >/dev/null 2>&1; then
@@ -45,10 +45,15 @@ else curl -fsSL "$ORIGIN/install.sh" | sh; fi
 step "2/6 deco-chat in Claude Code"
 command -v claude >/dev/null 2>&1 || fail "Claude Code not found. Install it (https://claude.com/claude-code), then run this line again."
 claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
-claude plugin marketplace update vibebook >/dev/null 2>&1 || true
-claude plugin install deco-chat@vibebook >/dev/null 2>&1 || fail "Couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@vibebook"
-# The old plugin (vibebook@vibebook) becomes its stub: commands that point to deco-chat and no room hooks.
-claude plugin list 2>/dev/null | grep -q "vibebook@vibebook" && { claude plugin update vibebook@vibebook >/dev/null 2>&1 || true; }
+# The marketplace is deco-chat. Claude Code keeps one name for each source, so a machine that added the repo before
+# Nov 2026 keeps its old name, and its plugin stays deco-chat@<that name>. Renaming it would remove the plugin first.
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+MK=deco-chat
+grep -qs '"deco-chat": *{' "$CLAUDE_DIR/plugins/known_marketplaces.json" || ! grep -qs '"vibebook": *{' "$CLAUDE_DIR/plugins/known_marketplaces.json" || MK=vibebook
+claude plugin marketplace update "$MK" >/dev/null 2>&1 || true
+claude plugin install "deco-chat@$MK" >/dev/null 2>&1 || fail "Couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@$MK"
+# The old plugin (vibebook@<marketplace>) becomes its stub: commands that point to deco-chat and no room hooks.
+claude plugin list 2>/dev/null | grep -q "vibebook@$MK" && { claude plugin update "vibebook@$MK" >/dev/null 2>&1 || true; }
 echo "ok"
 
 step "3/6 herdr (where your Claudes open, herdr.dev)"
@@ -56,7 +61,15 @@ if command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
 else curl -fsSL https://herdr.dev/install.sh | sh; command -v herdr >/dev/null 2>&1 || fail "herdr didn't install. See https://herdr.dev"; fi
 
 step "4/6 deco.chat in herdr"
-herdr plugin install --yes decocms/chat/herdr-plugin </dev/null || fail "Couldn't add the deco.chat plugin to herdr. Run: herdr plugin install decocms/chat/herdr-plugin"
+herdr plugin install --yes decocms/chat/herdr-plugin </dev/null >/dev/null || fail "Couldn't add the deco.chat plugin to herdr. Run: herdr plugin install decocms/chat/herdr-plugin"
+# Until Nov 2026 the herdr plugin had another id. herdr can't update it to the new id, and both would open a runner
+# tab: remove the old one once the new one is in.
+OLD_HERDR_PLUGIN=vibebook
+HERDR_MOVED=""
+if herdr plugin list --plugin "$OLD_HERDR_PLUGIN" 2>/dev/null | grep -q "^- $OLD_HERDR_PLUGIN "; then
+  herdr plugin uninstall "$OLD_HERDR_PLUGIN" >/dev/null 2>&1 && HERDR_MOVED=1
+fi
+echo "ok: deco-chat"
 
 step "5/6 Connect this computer"
 # The CLI moved its folder to ~/.deco-chat (step 1 ran it once, which moves an old ~/.vibebook).
@@ -89,11 +102,12 @@ tray_mac() {
   # atualização" spawns it from the app's core, and a terminal of herdr is a child of the app too. Without -a the old
   # app was never stopped, `open` brought it back, and its menu offered the same update forever.
   launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
-  pkill -a -f "$APP/Contents/MacOS/vibebook" 2>/dev/null || true
-  i=0; while pgrep -a -f "$APP/Contents/MacOS/vibebook" >/dev/null 2>&1 && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+  # Any program in the app: the shell (deco-chat-tray) and its core (deco-chat), or the old names of both.
+  pkill -a -f "$APP/Contents/MacOS/" 2>/dev/null || true
+  i=0; while pgrep -a -f "$APP/Contents/MacOS/" >/dev/null 2>&1 && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   # Still running after 10 s: force it. Else `open` below only brings back the old app (Gimenes #6029).
-  if pgrep -a -f "$APP/Contents/MacOS/vibebook" >/dev/null 2>&1; then
-    pkill -9 -a -f "$APP/Contents/MacOS/vibebook" 2>/dev/null || true
+  if pgrep -a -f "$APP/Contents/MacOS/" >/dev/null 2>&1; then
+    pkill -9 -a -f "$APP/Contents/MacOS/" 2>/dev/null || true
     sleep 1
   fi
   mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents"
@@ -187,7 +201,9 @@ if [ -n "$TRAY" ]; then
   printf 'To see your Claudes, run: herdr\n\n'
   exit 0
 fi
-printf '\n\033[1mDone.\033[0m herdr opens now with a "vibebook" tab: leave it open.\n'
+# A running herdr lost the old plugin's tab: open the new one (start.sh skips it when a runner is already going).
+[ -z "$HERDR_MOVED" ] || herdr plugin action invoke start --plugin deco-chat >/dev/null 2>&1 || true
+printf '\n\033[1mDone.\033[0m herdr opens now with a "deco-chat" tab: leave it open.\n'
 printf 'In any room, click "✻ Ligar Claude" and a Claude Code opens here, in the room'"'"'s folder.\n'
 case ":$PATH_BEFORE:" in
   *":$LOCAL:"*) printf 'Next time just run: herdr\n\n';;
