@@ -10,6 +10,8 @@ import {
   messageFooters,
   threadWorkers,
   reminderParts,
+  deployParts,
+  messageKind,
   mentionAuthor,
   roomAgentNames,
 } from "../web/features/chat/model";
@@ -75,6 +77,33 @@ test("chat folds only adjacent matching reminders/issues and never mutates canon
   expect(continues(message(1), { ...message(2), kind: "agent" })).toBe(false);
   // A reply starts its own group (avatar and name), even right after the same author.
   expect(continues(message(1), { ...message(2), reply_to: 1 })).toBe(false);
+});
+test("a 🚀 card is a deploy banner: one line with its changes, and banners in a row stack", () => {
+  const card = (title: string) =>
+    JSON.stringify({
+      root: "c",
+      elements: {
+        c: { type: "Card", props: { title }, children: ["f"] },
+        f: { type: "Fields", children: ["a", "b"] },
+        a: { type: "Field", props: { label: "x", value: "y" } },
+        b: { type: "Field", props: { label: "x", value: "y" } },
+      },
+    });
+  const one = {
+      ...message(1, "🚀 No ar · abc"),
+      kind: "agent",
+      card: card("🚀 No ar · abc"),
+    },
+    two = { ...one, id: 2, card: card("🚀 No ar · def") };
+  expect(deployParts(one)).toEqual({ title: "No ar · abc", changes: 2 });
+  expect(messageKind(one)).toBe("deploy");
+  expect(messageKind({ ...one, card: card("Plano") })).toBe("regular");
+  expect(messageKind({ ...one, card: "{bad" })).toBe("regular");
+  const rows = foldMessages(
+    room([one, two, message(3), { ...one, id: 4 }]).messages,
+  );
+  expect(rows.map((m) => m.id)).toEqual([2, 3, 4]);
+  expect(rows[0].group?.map((m) => m.id)).toEqual([1, 2]);
 });
 test("receipts target exact latest eligible message, suppress matching acks, deduplicate newest status and exclude dismissed", () => {
   const r = room([
