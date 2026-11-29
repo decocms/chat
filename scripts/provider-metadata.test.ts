@@ -59,6 +59,10 @@ function fixture() {
   return {
     MODEL_ROUTE: "synthetic",
     MODEL_FAST: "synthetic",
+    PEOPLE: {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: async () => new Response(null) }),
+    },
     DB: {
       prepare(sql: string) {
         return {
