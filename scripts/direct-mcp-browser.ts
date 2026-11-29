@@ -113,6 +113,8 @@ export async function auditDirectMcp(
         },
       ]);
       const agent = await testAgent(page, fixture.base);
+      // Agents start off in a room (#658): the owner switches the fixture agent on.
+      await agent.switchOn(room);
       page.on("request", (request) => {
         const url = new URL(request.url());
         if (

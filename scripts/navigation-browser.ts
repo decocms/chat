@@ -62,6 +62,8 @@ try {
   });
   step("Creating real nested epics through local OAuth and MCP");
   const agent = await testAgent(page, base);
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(id);
   const newEpic = async (title: string, parent?: string) => {
     let message: number | undefined;
     if (parent) {

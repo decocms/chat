@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { $ } from "bun";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 import { dmId } from "../src/dm";
+import { switchOn } from "./test-mcp";
 
 const base = process.env.SCREENS_ORIGIN ?? "http://127.0.0.1:8797";
 const args = process.argv.slice(2);
@@ -2382,7 +2383,27 @@ async function connectTestAgent(email: string, clientName: string) {
     (await rpc("tools/call", { name, arguments: args })).result
       ?.structuredContent ?? {};
   await rpc("initialize", { protocolVersion: "2025-06-18" });
-  return tool;
+  const http = async (path: string, body?: unknown) => {
+    const r = await fetch(base + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        cookie,
+        origin: base,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    assert(r.ok, `${path}: ${r.status}`);
+    return r.json();
+  };
+  return Object.assign(tool, {
+    // Agents start off in a room (#658): the person switches this agent on there, as in the room's agents list.
+    switchOn: (room: string) =>
+      switchOn(room, () => tool("open_doc", { room_id: room }), {
+        get: (path) => http(path),
+        post: async (path, body) => void (await http(path, body)),
+      }),
+  });
 }
 
 async function choicesScreens(
@@ -2397,6 +2418,7 @@ async function choicesScreens(
     const { room_id } = (await tool("create_room", {
       title: "Sala de teste",
     })) as { room_id: string };
+    await tool.switchOn(room_id);
     const { id } = (await tool("post", {
       room_id,
       text: "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?\n\n- **BLACK15**: Curto e fácil de digitar.\n- **LOJA15**: Com o nome da loja.",
@@ -2444,6 +2466,7 @@ async function choicesScreens(
     const { room_id } = (await tool("create_room", {
       title: "Sala de teste",
     })) as { room_id: string };
+    await tool.switchOn(room_id);
     await tool("post", {
       room_id,
       text: "❓ Seu Claude pergunta · **Plano**\nQual caminho seguimos?",
@@ -2519,6 +2542,7 @@ async function askScreens(
     const { room_id } = (await tool("create_room", {
       title: "Loja Circulei",
     })) as { room_id: string };
+    await tool.switchOn(room_id);
     const { id } = (await tool("post", {
       room_id,
       text: "⏸ Seu Claude pede permissão: **Bash** · Publica o tema no Shopify\n`shopify theme push --live`\n\nSó vale a resposta da sua conta logada aqui.",
@@ -2569,6 +2593,7 @@ async function askScreens(
     const { room_id } = (await tool("create_room", {
       title: "Loja Circulei",
     })) as { room_id: string };
+    await tool.switchOn(room_id);
     const { id } = (await tool("post", {
       room_id,
       text: "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?",
@@ -2781,6 +2806,7 @@ async function receiptsScreens(
   await say("Combinado.");
   await say("Subi o layout novo da home, dá uma olhada?");
   const agent = await connectTestAgent(ana, "Claude Code");
+  await agent.switchOn(room);
   await agent("read_room", { room_id: room });
   const as = async (email: string, width: number) => {
     const context = await browser.newContext({

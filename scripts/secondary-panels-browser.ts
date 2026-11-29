@@ -171,6 +171,8 @@ try {
     });
   });
   const agent = await testAgent(page, base);
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(room);
   await page.goto(`${base}/b/${room}`);
   await expect(page.locator("#input")).toBeVisible();
   await expect.poll(() => roomStore.get()?.me).toBe(ownerEmail);
