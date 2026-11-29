@@ -123,9 +123,9 @@ test("a machine's first check-in makes its main agent, with the machine's switch
   expect(both.map((x) => x.name).sort()).toEqual(["claude", "codex"]);
 
   w.agent("s_1", "claude-code", MAC, p.id);
-  // Room A: the machine was off there (copied row). Room B: no row, claude_on NULL → on (as the machine was).
+  // Room A: the machine was off there. Room B: no row → off (no row = off, src/delivery.ts).
   expect(w.delivers("s_1", ROOM_A)).toBe(0);
-  expect(w.delivers("s_1", ROOM_B)).toBe(1);
+  expect(w.delivers("s_1", ROOM_B)).toBe(0);
   await setPersonaRoom(w.db, p.id, ROOM_A, true);
   expect(w.delivers("s_1", ROOM_A)).toBe(1);
 });
@@ -201,8 +201,8 @@ test("rename and remove: only your own; a removed agent's process falls back to 
   w.agent("s_3", "codex", MAC, r.id);
   expect(w.delivers("s_3", ROOM_B)).toBe(0);
   expect(await deletePersona(w.db, ME, r.id)).toEqual({ ok: true });
-  // No agent now: the machine's switch (no row, claude_on NULL → on).
-  expect(w.delivers("s_3", ROOM_B)).toBe(1);
+  // No agent now: the machine's switch (no row → off).
+  expect(w.delivers("s_3", ROOM_B)).toBe(0);
   expect(await deletePersona(w.db, ME, r.id)).toMatchObject({ status: 404 });
 });
 
@@ -275,8 +275,8 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
         }[]
       ).map((r) => [r.id, r.claude_on]),
     );
-  // Room A: claude off, codex no row. Room B: claude no row with claude_on NULL (main, so on), codex on.
-  expect(rooms(claude.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
+  // Room A: claude off, codex no row. Room B: claude no row (off), codex on.
+  expect(rooms(claude.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
   expect(rooms(codex.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
   expect(rooms("", "codex")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
   await setPersonaRoom(w.db, codex.id, ROOM_A, true);
@@ -286,8 +286,8 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
   expect(rooms("", "")[ROOM_A]).toBe(1);
   // The main runner of kind codex: the codex agent is not main (it has its own runner), so nothing here.
   expect(rooms("", "codex", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
-  // The main runner of kind claude: only the main claude agent.
-  expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
+  // The main runner of kind claude: only the main claude agent, which has no row on.
+  expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
 });
 
 test("a session opened by hand on a computer follows its own switch when it has one, else the machine's (Gimenes #6453)", () => {
@@ -332,7 +332,9 @@ test("an agent switched off in a room is out of it: read_room, post and ack refu
   const answer = offAnswer(ROOM_B, "claude-3");
   expect(answer).toMatchObject({ ok: false, off: true, room_id: ROOM_B });
   expect(answer).not.toHaveProperty("messages");
-  expect(answer.error).toContain("@claude-3 is switched off in this room");
+  expect(answer.error).toBe(
+    "@claude-3 is off in this room — your human can switch it on in the room's agents list",
+  );
 });
 
 test("a session opened by hand, or an MCP-only Claude, switched off in a room is out of it too", async () => {
@@ -344,13 +346,13 @@ test("a session opened by hand, or an MCP-only Claude, switched off in a room is
     ["s_hand", ROOM_A, "s_mcp", ROOM_A],
   );
   expect(await offIn(w.db, "s_hand", ROOM_A)).toEqual({ name: "claude-4" });
-  // No switch row: an MCP-only Claude is on; its own switch turns it off.
-  expect(await offIn(w.db, "s_mcp", ROOM_A)).toBeNull();
+  // No switch row: an MCP-only Claude is off; its own switch turns it on.
+  expect(await offIn(w.db, "s_mcp", ROOM_A)).toEqual({ name: "claude-5" });
   w.sqlite.run(
-    `UPDATE agent_rooms SET delivery = 0 WHERE agent = ? AND book_id = ?`,
+    `UPDATE agent_rooms SET delivery = 1 WHERE agent = ? AND book_id = ?`,
     ["s_mcp", ROOM_A],
   );
-  expect(await offIn(w.db, "s_mcp", ROOM_A)).toEqual({ name: "claude-5" });
+  expect(await offIn(w.db, "s_mcp", ROOM_A)).toBeNull();
   // An agent the server does not know is not "off": the membership check answers it.
   expect(await offIn(w.db, "s_nobody", ROOM_A)).toBeNull();
 });

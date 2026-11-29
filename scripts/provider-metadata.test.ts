@@ -15,6 +15,7 @@ mock.module("ai", () => ({
   generateText: async () => ({ output, usage }),
 }));
 let routerCosts: unknown[] = [];
+const sqls: string[] = [];
 const stub = {
   humanPost: async () => ({ ok: true, id: 1, thread: "main" }),
   routerInput: async () => ({
@@ -65,6 +66,7 @@ function fixture() {
     },
     DB: {
       prepare(sql: string) {
+        sqls.push(sql);
         return {
           bind(...values: unknown[]) {
             if (sql.startsWith("INSERT INTO router_log"))
@@ -147,6 +149,8 @@ test("all three actual provider usage consumers retain finite charges and reject
       ]),
     );
     expect(started.cost).toBe(value.expected);
+    // A room started from text has no agent on (src/delivery.ts): startRoom no longer turns "Ligar Claude" on.
+    expect(sqls.some((q) => q.includes("claude_on"))).toBe(false);
     routerCosts = [];
     output = {
       action: "answer",

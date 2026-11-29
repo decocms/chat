@@ -35,6 +35,7 @@ import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
+import { AGENTS_DEFAULT_OFF, AGENTS_DEFAULT_OFF_KEY, AGENTS_DEFAULT_OFF_SEEN } from "./delivery";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -187,8 +188,8 @@ const SCHEMA = [
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
-  // Delivery per room: a machine's switch (covers every agent it runs there; none = members.claude_on, a sandbox = on)
-  // and a one-off agent's own (agent_rooms; none = on). Off = listening skips that room for those agents.
+  // Delivery per room (src/delivery.ts): a machine's switch (covers the sessions opened by hand on it; none = off, a
+  // sandbox = on) and a one-off agent's own (agent_rooms; none = off). Off = the agent is out of that room.
   `CREATE TABLE IF NOT EXISTS machine_rooms (machine_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (machine_id, book_id))`,
   `CREATE TABLE IF NOT EXISTS agent_rooms (agent TEXT, book_id TEXT, delivery INTEGER, PRIMARY KEY (agent, book_id))`,
   // Agents as people (src/personas.ts): a person's agent (name, machine, kind) and its switch in each room.
@@ -206,13 +207,26 @@ let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE agent_rooms ADD COLUMN name TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`, `ALTER TABLE users ADD COLUMN read_receipts INTEGER`];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
-const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA, ...alters].join(";")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return String(h); };
+const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA, ...alters, ...ONCE.map((o) => o.k)].join(";")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return String(h); };
+// Data migrations that run once (their schema_v row says done), after the schema. Each one and its row are one batch
+// (one D1 transaction). AGENTS_DEFAULT_OFF: no switch row = off (src/delivery.ts); it keeps the rooms that were on.
+const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
+  { k: AGENTS_DEFAULT_OFF_KEY, run: (db) => AGENTS_DEFAULT_OFF.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - AGENTS_DEFAULT_OFF_SEEN) : db.prepare(q))) },
+];
+const runOnce = async (db: D1Database) => {
+  for (const o of ONCE) {
+    if (await db.prepare(`SELECT 1 AS x FROM schema_v WHERE k = ?`).bind(o.k).first()) continue;
+    await db.batch([...o.run(db), db.prepare(`INSERT OR IGNORE INTO schema_v (k, v) VALUES (?, 'done')`).bind(o.k)]);
+  }
+};
 export const ensureSchema = (db: D1Database) =>
   (schemaReady ??= db.prepare(`SELECT v FROM schema_v WHERE k = 'main'`).first<{ v: string }>().catch(() => null).then((row) => row?.v === schemaKey(ALTERS) ? undefined : migrate(db)));
 const migrate = (db: D1Database) =>
   db.batch(SCHEMA.map((s) => db.prepare(s))).then(() =>
     Promise.all(ALTERS.map((q) => db.prepare(q).run().catch(() => {}))),
-  ).then(() => db.batch([db.prepare(`CREATE TABLE IF NOT EXISTS schema_v (k TEXT PRIMARY KEY, v TEXT)`), db.prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`).bind(schemaKey(ALTERS))]));
+  ).then(() => db.prepare(`CREATE TABLE IF NOT EXISTS schema_v (k TEXT PRIMARY KEY, v TEXT)`).run())
+    // A data migration that fails does not stop the request: the schema stays unmarked, so the next cold isolate tries again.
+    .then(() => runOnce(db).then(() => db.prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`).bind(schemaKey(ALTERS)).run(), (e) => console.error("runOnce", String(e))));
 
 
 const app = new Hono<Ctx>();
