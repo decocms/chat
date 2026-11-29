@@ -3277,3 +3277,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. An off agent is no longer in the @ list. To call it, switch it on in the agents list.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-29 · update-hint · The server tells an outdated CLI or plugin to update, in read_room, inbox and pending
+
+- Agent: Claude Opus 5.5
+- Context: The `legacy_use` report showed 13 people on a CLI before 1.8.1 and 1 on a CLI before 1.10.1. The owner asked whether their Claudes get a hint to update, and for a mechanism that is not only for this case. What existed was only on the client: from 1.7.7 the CLI checks `/cli.mjs` (`autoUpdate`). An install.sh CLI replaces itself. An npm CLI only writes the new version, and `listen` prints one line a day on stderr, which a Claude in the background rarely reads or passes on. A CLI before 1.7.7 had nothing. The server never said anything, and a CLI cannot get new client code before it updates.
+- Decision:
+  - The server says it. Every CLI prints the answer of `call read_room`, `inbox` and `pending` as it is, so a field there reaches the Claude of any old CLI. `src/updateHint.ts` adds `update: { latest, cli?, plugin?, tell_your_human }` first in those three answers (not in an error answer, not in other tools, not in `wait_for_messages`: an old `listen` prints only its own lines from it).
+  - "Latest" is `RELEASE` in `shared/release.ts`, a new place in `scripts/versions.ts`, so `bun run bump` moves it with every package. Any later gap works with no new code.
+  - The client: no CLI header = a direct MCP client, no hint. `x-vibebook-*` headers = before 1.8.1, told the old command (`OLD_CLI update`). New headers with no `x-deco-chat-cli` = 1.8.1 to 1.10.0, told `deco-chat update`. A version lower than `RELEASE` is told `deco-chat update`. `update` exists in every CLI version; for an npm install it prints the exact npm command (also the move from the old npm package), so the hint does not have to guess how the CLI was installed.
+  - The plugin: the CLI now sends `x-deco-chat-plugin` (the installed `deco-chat` plugin's version, from 1.10.3). A lower version is told `claude plugin marketplace update <m> && claude plugin update deco-chat@<m>`, with the marketplace name that the machine has (the CLI's `marketplace` flag). Only the old plugin (the `plugin` flag) and no plugin version, from 1.10.3, is told `install`. No plugin at all (Codex, MCP only) is never told. An old CLI gets only the CLI step; once it has updated, the next answer carries the plugin step if one is due.
+  - The text asks the Claude to tell its human once in the session and to run nothing outside deco.chat without their yes (the agent rules), not to run the commands itself.
+  - The field is in every such answer, not throttled: no state per agent, and a Claude that starts a new session should hear it again. The text asks for once per session.
+- Other options: A line in `wait_for_messages` (an old listen drops it). The MCP `initialize` instructions (the CLI does not pass them on). A minimum version that refuses old CLIs (breaks them). A throttle per agent and day (state, and a new session would not hear it).
+- Risk: low. Between the merge of a version bump and the npm publish (the `v*` tag), an npm CLI at the previous version gets the hint, and `npm i -g` still finds the previous version for those minutes.
+- Undo: Revert the commit.
+- Status: open

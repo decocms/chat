@@ -71,6 +71,7 @@ import { findSecret } from "./secrets";
 import { AGENT_RULES } from "../shared/agentRules";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
 import { agentIdClient, cliHeader, LEGACY_SANDBOX_FILES, legacyFromCli, recordLegacy } from "./legacy";
+import { UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
 import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
 
@@ -3414,7 +3415,10 @@ export async function handleAgentMcp(
           throw new Error(
             `unknown argument${bad.length > 1 ? "s" : ""} ${bad.join(", ")} for ${tool!.name}; it takes: ${known.join(", ")}`,
           );
-        const out = await call(name, args, env, ctx, me, origin);
+        const answer = await call(name, args, env, ctx, me, origin);
+        // An outdated CLI or plugin (src/updateHint.ts): one short field first, in the answers its Claude reads each wake.
+        const update = UPDATE_HINT_TOOLS.has(name) && recordValue(answer) && answer.ok !== false ? updateHint(request.headers) : null;
+        const out = update && recordValue(answer) ? { update, ...answer } : answer;
         const model =
           typeof args.model === "string" ? args.model.trim().slice(0, 40) : "";
         const repo =

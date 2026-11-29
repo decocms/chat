@@ -502,15 +502,20 @@ async function rpc(method: string, params: unknown, agent: string): Promise<any>
   if (j.error) die(j.error.message);
   return j.result;
 }
-/** x-deco-chat-cli and x-deco-chat-legacy (cli/legacy.ts). The old plugin is looked up once a process. */
+/** x-deco-chat-cli and x-deco-chat-legacy (cli/legacy.ts), and x-deco-chat-plugin: the version of the deco-chat Claude
+ *  Code plugin on this machine, so the Worker can say when it is behind (src/updateHint.ts). The plugins are looked up
+ *  once a process. */
 let oldPluginChecked = false;
+let pluginHeader: Record<string, string> = {};
 function cliLegacyHeaders() {
   if (!oldPluginChecked) {
     oldPluginChecked = true;
     if (installedPlugin(OLD_PLUGINS)) FALLBACKS.add("plugin");
     if (marketplace() === OLD_MARKETPLACE) FALLBACKS.add("marketplace");
+    const v = String(installedPlugin(PLUGINS)?.version ?? "");
+    if (/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v)) pluginHeader = { "x-deco-chat-plugin": v };
   }
-  return legacyHeaders(VERSION, FALLBACKS);
+  return { ...legacyHeaders(VERSION, FALLBACKS), ...pluginHeader };
 }
 const listTools = async (agent: string) => ((await rpc("tools/list", {}, agent)) as { tools: Tool[] }).tools;
 /** A tools/call result: JSON text when it parses, else the text; isError exits non-zero. */

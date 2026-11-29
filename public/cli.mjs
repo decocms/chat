@@ -848,6 +848,7 @@ async function rpc(method, params, agent) {
   return j.result;
 }
 var oldPluginChecked = false;
+var pluginHeader = {};
 function cliLegacyHeaders() {
   if (!oldPluginChecked) {
     oldPluginChecked = true;
@@ -855,8 +856,11 @@ function cliLegacyHeaders() {
       FALLBACKS.add("plugin");
     if (marketplace() === OLD_MARKETPLACE)
       FALLBACKS.add("marketplace");
+    const v = String(installedPlugin(PLUGINS)?.version ?? "");
+    if (/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v))
+      pluginHeader = { "x-deco-chat-plugin": v };
   }
-  return legacyHeaders(VERSION, FALLBACKS);
+  return { ...legacyHeaders(VERSION, FALLBACKS), ...pluginHeader };
 }
 var listTools = async (agent) => (await rpc("tools/list", {}, agent)).tools;
 async function callTool(name, args, agent, tools) {
