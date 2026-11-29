@@ -299,3 +299,72 @@ test("real external HTTP protocol drives actual storeFile DENY before put and AL
     await provider.close();
   }
 });
+test("the HTML check reviews every char of an app, in windows the provider accepts, and blocks a deceptive tail", async () => {
+  const { checkEmbed } = await import("../src/embed");
+  const { EMBED_MAX, REVIEW_OVERLAP, REVIEW_WINDOW, reviewWindows } =
+    await import("../src/embed-review-contract");
+  const TAIL = "<button>Confirme sua senha</button>";
+  const seen: string[] = [];
+  let down = false;
+  const fetching = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (
+        _input: Parameters<typeof fetch>[0],
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const html: string = JSON.parse(String(init?.body)).state.html;
+        seen.push(html);
+        if (down && seen.length === 2)
+          return new Response("unavailable", { status: 503 });
+        return Response.json({
+          answers: {
+            credentials: { noul: html.includes(TAIL) ? 1 : 0 },
+            impersonation: { noul: 0 },
+            manipulation: { noul: 0 },
+          },
+          usage: { cost: 0.00002 },
+        });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  const logging = spyOn(console, "error").mockImplementation(() => {});
+  const env = { DB: {} } as unknown as Env;
+  try {
+    // Windows cover the document exactly, in order, none over the provider's cap.
+    for (const size of [1, REVIEW_WINDOW, REVIEW_WINDOW + 1, EMBED_MAX]) {
+      const html = Array.from({ length: size }, (_, i) =>
+        String.fromCharCode(97 + (i % 26)),
+      ).join("");
+      const windows = reviewWindows(html);
+      expect(windows.every((w) => w.length <= REVIEW_WINDOW)).toBe(true);
+      const step = REVIEW_WINDOW - REVIEW_OVERLAP;
+      windows.forEach((w, i) =>
+        expect(w).toBe(html.slice(i * step, i * step + REVIEW_WINDOW)),
+      );
+      expect((windows.length - 1) * step + windows.at(-1)!.length).toBe(size);
+    }
+    const padding = `<p>${"relatório ".repeat(15_000)}</p>`;
+    expect(padding.length).toBeGreaterThan(REVIEW_WINDOW * 5);
+    const app = `<!doctype html><h1>Enquete</h1>${padding}${TAIL}`;
+    expect(app.length).toBeLessThanOrEqual(EMBED_MAX);
+    await expect(checkEmbed(env, app, "a@example.test")).rejects.toThrow(
+      "blocked by @vibe's check",
+    );
+    expect(seen.length).toBe(reviewWindows(app).length);
+    expect(seen.every((html) => html.length <= REVIEW_WINDOW)).toBe(true);
+    expect(seen.some((html) => html.includes(TAIL))).toBe(true);
+    // The same app without the tail goes in.
+    seen.length = 0;
+    await checkEmbed(env, `<!doctype html>${padding}`, "a@example.test");
+    // One window the check can't answer blocks the whole document.
+    seen.length = 0;
+    down = true;
+    await expect(
+      checkEmbed(env, `<!doctype html>${padding}`, "a@example.test"),
+    ).rejects.toThrow("the safety check is down");
+  } finally {
+    fetching.mockRestore();
+    logging.mockRestore();
+  }
+});

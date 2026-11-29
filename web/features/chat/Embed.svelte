@@ -205,7 +205,8 @@
                   what: intent.what,
                 })}
               </p>
-              <q class="block break-words text-xs text-muted-foreground"
+              <q
+                class="block max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs text-muted-foreground"
                 >{intent.detail}</q
               >
               <div class="flex flex-wrap gap-2">
