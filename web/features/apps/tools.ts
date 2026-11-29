@@ -1,4 +1,4 @@
-import { visibleChatMessages } from "../chat/privacy";
+import { appVisibleMessages } from "../chat/privacy";
 import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Room } from "../../../shared/room";
 import type { Connection, InfraWindow } from "../../../shared/schemas";
@@ -158,7 +158,7 @@ export function roomRead(
       title: task.title,
       status: task.status,
     })),
-    messages: visibleChatMessages(room, thread)
+    messages: appVisibleMessages(room, thread)
       .slice(-limit)
       .map((message) => ({
         id: message.id,
@@ -185,6 +185,9 @@ export function createRoomAppTools(options: {
   t(text: string, vars?: Record<string, string | number>): string;
   /** The app used an old name (shared/legacy.ts). */
   legacy?(kind: LegacyClientKind): void;
+  /** HTML drawn inside a message: it runs as soon as someone scrolls past it, with no click to open it, so its
+   *  reads ask the person first too (once per tool while it stays mounted). */
+  embed?: boolean;
 }) {
   const t = options.t;
   // A post that failed keeps its client_id: the app posting the same text there again is the same send.
@@ -195,6 +198,13 @@ export function createRoomAppTools(options: {
   };
   const ask = async (what: string, detail: string) =>
     current() && (await options.ask(what, detail)) && current();
+  const granted = new Set<string>();
+  const askRead = async (name: string, what: string, detail: string) => {
+    if (!options.embed || granted.has(name)) return true;
+    if (!(await ask(what, detail))) return false;
+    granted.add(name);
+    return true;
+  };
   return async (called: string, raw: unknown): Promise<CallToolResult> => {
     const name = roomToolName(called);
     if (name !== called) options.legacy?.("app_tool");
@@ -210,9 +220,23 @@ export function createRoomAppTools(options: {
         : "main";
     switch (name) {
       case "deco_chat_read":
-        return toolOutput(roomRead(room, args, options.name));
+        if (
+          !(await askRead(
+            name,
+            t("ler a sala"),
+            t("o doc, as tarefas, os membros e as mensagens de {room}", {
+              room: room.book.title,
+            }),
+          ))
+        )
+          return toolError("the person cancelled");
+        return current()
+          ? toolOutput(roomRead(options.room() || room, args, options.name))
+          : toolError("App is no longer active");
       case "deco_chat_ai_spend":
       case "deco_chat_router_stats": {
+        if (!(await askRead(name, t("ver métricas"), name)))
+          return toolError("the person cancelled");
         const value = await options.metric(
           name === "deco_chat_ai_spend" ? "spend" : "router",
           !!args.room,
@@ -228,6 +252,8 @@ export function createRoomAppTools(options: {
           args.days === 7 || args.days === 14 || args.days === 30
             ? args.days
             : fallback;
+        if (!(await askRead(name, t("ver métricas"), name)))
+          return toolError("the person cancelled");
         const value = await options.metric(
           name === "deco_chat_growth" ? "growth" : "infra",
           false,
@@ -238,6 +264,14 @@ export function createRoomAppTools(options: {
           : toolError("App is no longer active");
       }
       case "deco_chat_connections": {
+        if (
+          !(await askRead(
+            name,
+            t("ver suas conexões"),
+            t("os nomes e as ferramentas das suas conexões MCP"),
+          ))
+        )
+          return toolError("the person cancelled");
         const connections = await options.connections();
         return current()
           ? toolOutput(

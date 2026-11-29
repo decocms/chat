@@ -121,6 +121,7 @@ export function mountChatApp(options: {
           .catch((error) => appSessionFailure(authority, error)),
       t: options.t,
       legacy,
+      embed: true,
     });
     bridge = protocol.createRoomAppBridge({
       frame,
