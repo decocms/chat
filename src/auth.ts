@@ -107,9 +107,19 @@ const sameOrigin = (c: Context) => {
   return !origin || origin === new URL(c.req.url).origin;
 };
 
+/** A native app of the person (OAuth scope "person", src/connect.ts): Authorization: Bearer acts as the session
+ *  cookie does. Agent tokens (scope "rooms") never pass here; they act only on /mcp, as agents. */
+async function personTokenEmail<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
+  const token = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+  if (!token) return null;
+  const summary = await c.env.OAUTH_PROVIDER.unwrapToken<{ email?: string; person?: true }>(token).catch(() => null);
+  const who = summary?.grant.scope.includes("person") && summary.grant.props?.person ? summary.grant.props.email : undefined;
+  return who && EMAIL_RE.test(who) ? who.toLowerCase() : null;
+}
+
 /** Signed-in email; in local dev (DEV_EMAIL) the dev_as cookie picks the identity so two browsers can be two people. */
 export async function identify<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
-  const email = await sessionEmail(c);
+  const email = (await sessionEmail(c)) ?? (await personTokenEmail(c));
   const env = c.env;
   // DEV_EMAIL is local dev only: even if it ever reached production config, it works on loopback alone.
   if (email || !env.DEV_EMAIL || !/^(127\.0\.0\.1|localhost)$/.test(new URL(c.req.url).hostname)) return email;
