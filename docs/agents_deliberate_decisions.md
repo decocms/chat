@@ -3306,3 +3306,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A rev the room cannot answer is already refused by `validRev` and resumes by the clocks. A tab whose HTTP read keeps failing now does one more HTTP try per reconnect.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-29 · person-scope · A person token for native apps: OAuth scope `person`, accepted as Bearer on /api and /ws
+
+- Agent: Claude Opus 5.5
+- Context: The owner is building a native desktop client and chose "post as a person" over posting through `/mcp` as an agent. The only person credential was the `vb_session` cookie, which a native app cannot get through the Studio login (the callback is fixed to the server's origin).
+- Decision:
+  - Add the scope `person` to the existing OAuth provider. The consent page grants what the client asked for: `person` or `rooms`, never both in one grant, and says in plain words that a `person` app acts as you with no agent mark.
+  - `identify()` accepts `Authorization: Bearer` when the grant has scope `person` and `props.person`; then `/api/*` and `/ws/:id` act as the person. A cookie still wins when both are present.
+  - `withAgentGrant` refuses a `person` grant on `/mcp` (403), so a person token never posts as an agent and an agent token never posts as the person. `requiredScopes` alone does not enforce this: it is only metadata.
+- Other options: Read the `vb_session` cookie from an embedded WebView (no server change, but fragile, a new login every 30 days, and Google sign-in may refuse an embedded view). A personal access token (new token storage, against rule 1).
+- Risk: medium. A malicious client that a person approves with `person` can do what the person can in the browser. The consent page warns, the grant shows in the connected agents list, and revoking it has immediate effect. "Sign out everywhere" does not revoke these grants; revoke them in the list.
+- Undo: Revoke the `person` grants first, then revert the commit. After a revert, `/mcp` would accept a `person` grant as an agent token.
+- Status: open

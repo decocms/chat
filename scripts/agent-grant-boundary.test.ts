@@ -72,3 +72,16 @@ test("unknown metadata never becomes authority and dispatched failures propagate
   ).rejects.toThrow("owned-dispatch-failure");
   expect(calls).toBe(1);
 });
+
+test("a person token (props.person) never enters MCP", async () => {
+  let effects = 0;
+  const response = await withAgentGrant(
+    { email: "a@example.test", client: "Desktop", gid: "g", person: true },
+    () => {
+      effects++;
+      return new Response("unexpected");
+    },
+  );
+  expect(response.status).toBe(403);
+  expect(effects).toBe(0);
+});

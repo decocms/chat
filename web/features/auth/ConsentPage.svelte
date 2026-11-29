@@ -50,13 +50,17 @@
       <ul class="m-0 flex list-disc flex-col gap-2 pl-5">
         <li>{text("rooms")}</li>
         <li>{text("read")}</li>
-        <li>{text("post")}</li>
+        {#if $view.context.scope.includes("person")}<li class="text-foreground">
+            {text("person")}
+          </li>{:else}<li>{text("post")}</li>{/if}
       </ul>
     </section>
     <section
       class="flex flex-col gap-2 border-t border-border pt-5 text-muted-foreground"
     >
-      <p class="m-0">{text("cant")}</p>
+      <p class="m-0">
+        {text($view.context.scope.includes("person") ? "personCant" : "cant")}
+      </p>
       <p class="m-0 break-words">
         {$view.context.client_domain
           ? text("publisher", { domain: $view.context.client_domain })
