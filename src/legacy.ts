@@ -45,7 +45,7 @@ export async function recordLegacy(env: Pick<Env, "DB">, use: LegacyUse, who: Le
 export const forgetLegacy = () => seen.clear();
 
 /** `a` < `b` for "x.y.z" versions. */
-const older = (a: string, b: string) => {
+export const older = (a: string, b: string) => {
   const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
   for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0);
   return false;
@@ -59,18 +59,26 @@ export const cliHeader = (request: Request, name: string) =>
 /** The headers that only the CLI sends (cliHeader). */
 const CLI_HEADERS = ["machine", "context", "usage", "limits", "role"];
 
-/** The old names in one agent MCP request from the CLI (src/agent.ts). Only requests with a CLI header count:
- *  a direct MCP client (claude mcp add) sends none. */
-export function legacyFromCli(headers: Headers): LegacyUse[] {
+/** What one agent MCP request says about the CLI that sent it, or null for a request with no CLI header (a direct
+ *  MCP client, claude mcp add, sends none). `oldHeaders`: it sent x-vibebook-* (CLI before 1.8.1). `version`: its
+ *  x-deco-chat-cli (from 1.10.1), else null. `said`: the fallbacks in x-deco-chat-legacy. */
+export function cliClient(headers: Headers): { oldHeaders: boolean; version: string | null; said: Set<string> } | null {
   const oldHeaders = CLI_HEADERS.some((h) => headers.has(`${OLD_HEADER_PREFIX}${h}`));
-  if (!oldHeaders && !CLI_HEADERS.some((h) => headers.has(`x-deco-chat-${h}`))) return [];
+  if (!oldHeaders && !CLI_HEADERS.some((h) => headers.has(`x-deco-chat-${h}`))) return null;
+  const version = headers.get("x-deco-chat-cli")?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ?? null;
+  const said = new Set((headers.get("x-deco-chat-legacy") ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+  return { oldHeaders, version, said };
+}
+
+/** The old names in one agent MCP request from the CLI (src/agent.ts). Only requests with a CLI header count. */
+export function legacyFromCli(headers: Headers): LegacyUse[] {
+  const cli = cliClient(headers);
+  if (!cli) return [];
   const out: LegacyUse[] = [];
-  if (oldHeaders) out.push({ kind: "header" });
-  const version = headers.get("x-deco-chat-cli")?.match(/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/);
-  if (!version) out.push({ kind: "cli_old", v: oldHeaders ? "pre-1.8.1" : `pre-${LEGACY_CLI_MIN}` });
-  else if (older(version[0], LEGACY_CLI_MIN)) out.push({ kind: "cli_old", v: `${version[1]}.${version[2]}` });
-  const said = new Set((headers.get("x-deco-chat-legacy") ?? "").split(",").map((s) => s.trim()));
-  for (const [flag, kind] of Object.entries(CLI_FALLBACKS)) if (said.has(flag)) out.push({ kind });
+  if (cli.oldHeaders) out.push({ kind: "header" });
+  if (!cli.version) out.push({ kind: "cli_old", v: cli.oldHeaders ? "pre-1.8.1" : `pre-${LEGACY_CLI_MIN}` });
+  else if (older(cli.version, LEGACY_CLI_MIN)) out.push({ kind: "cli_old", v: cli.version.split(".").slice(0, 2).join(".") });
+  for (const [flag, kind] of Object.entries(CLI_FALLBACKS)) if (cli.said.has(flag)) out.push({ kind });
   return out;
 }
 

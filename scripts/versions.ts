@@ -44,6 +44,11 @@ export const PLACES: VersionPlace[] = [
     built: true,
   },
   {
+    file: "shared/release.ts",
+    label: "RELEASE",
+    pattern: /^(export const RELEASE = ")([^"]*)(")/m,
+  },
+  {
     file: "claude-plugin/.claude-plugin/plugin.json",
     label: "version",
     pattern: /^(\s*"version": ")([^"]*)(")/m,

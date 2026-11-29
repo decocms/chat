@@ -197,6 +197,7 @@ All the packages that ship have one version: the CLI, the `deco-chat` and `vibeb
 - The version must be `x.y.z` and higher than each current version. The update checks offer only a higher version.
 - `bun run check:versions` (part of `bun run check`) fails when two places have different versions. If it fails, run `bun run bump`.
 - If you add a package that ships, add its version to `PLACES`.
+- The Worker ships the version too (`shared/release.ts`). It is the latest version for the update hint: a CLI or a `deco-chat` plugin with a lower version, or a CLI that sends no version (before 1.10.1), gets an `update` field first in `read_room`, `inbox` and `pending` (`src/updateHint.ts`). The field tells its Claude to tell its human the update commands. From 1.10.3 the CLI also sends `x-deco-chat-plugin` (the version of the plugin).
 
 ## Old names (vibebook)
 
