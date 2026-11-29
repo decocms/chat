@@ -78,6 +78,13 @@ let r = await api(`/api/books/${ROOM}/delivery`, { machine: MID, on: false });
 check(r.status === 200, "machine switch off", r);
 await say("hello 2");
 check(!(await woke(machAgent)), "machine agent muted");
+// Off is out of the room, not only out of listen (room f94aedb83899: an off claude-3 read "@claude-3 …" and answered).
+const offRead = await machAgent.tool("read_room", { room_id: ROOM });
+check(offRead.out?.off === true && !offRead.out?.messages, "an off agent's read_room gets no message", offRead);
+const offPost = await machAgent.tool("post", { room_id: ROOM, text: "should not land" });
+check(offPost.out?.off === true && offPost.out?.ok === false, "an off agent cannot post", offPost);
+const offAck = await machAgent.tool("ack", { room_id: ROOM, status: "doing" });
+check(offAck.out?.off === true, "an off agent cannot ack", offAck);
 check(await woke(oneOff), "one-off still wakes");
 const rr = await runner.tool("claude_rooms", { machine: { id: MID, name: "test-mac", kind: "herdr" }, agents: [] });
 check(rr.out?.rooms?.find((x: any) => x.room_id === ROOM)?.on === false, "claude_rooms says off for this machine", rr.out);
@@ -92,6 +99,9 @@ check(r.status === 200, "one-off switch off", r);
 await say("hello 3");
 check(await woke(machAgent), "machine agent wakes");
 check(!(await woke(oneOff)), "one-off muted");
+const offOne = await oneOff.tool("read_room", { room_id: ROOM });
+check(offOne.out?.off === true && !offOne.out?.messages, "an off one-off agent (MCP only) gets no message", offOne);
+check((await oneOff.tool("post", { room_id: ROOM, text: "should not land" })).out?.off === true, "an off one-off agent cannot post");
 r = await api(`/api/books/${ROOM}/delivery`, { agent: machAgent.sid(), on: false });
 check(r.status === 400, "a machine's agent has no switch of its own", r);
 
