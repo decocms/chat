@@ -113,7 +113,7 @@
       (child) => card.elements[child]?.type === "Actions",
     )}<CardBox
       size="flush"
-      class="max-w-[36rem] gap-0 overflow-hidden font-sans text-sm [&_h2]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap"
+      class="max-w-[36rem] gap-0 overflow-hidden font-sans text-sm break-words [&_h2]:whitespace-pre-wrap [&_p]:whitespace-pre-wrap"
     >
       {#snippet child({ props })}<section {...props}>
           <!-- Title, the content, then the actions as real buttons in a footer of their own. -->
@@ -225,7 +225,7 @@
   {:else if element.type === "Button"}{@const value =
       element.props.value || element.props.label}{#if actionable}<Button
         data-card-answer={value}
-        class="h-auto min-h-8 whitespace-pre-wrap text-left"
+        class="h-auto min-h-8 max-w-full py-1.5 whitespace-pre-wrap text-left wrap-anywhere"
         size="sm"
         variant={element.props.style === "danger"
           ? "destructive"
@@ -237,15 +237,15 @@
       >{:else}<span
         data-card-picked={answer?.text === value ? value : undefined}
         class={answer?.text === value
-          ? "inline-flex items-center gap-1 whitespace-pre-wrap rounded-button border border-primary bg-primary/10 px-3 py-1.5 text-sm"
-          : "inline-flex items-center whitespace-pre-wrap rounded-button border border-border px-3 py-1.5 text-sm text-muted-foreground"}
+          ? "inline-flex max-w-full items-center gap-1 whitespace-pre-wrap rounded-button wrap-anywhere border border-primary bg-primary/10 px-3 py-1.5 text-sm"
+          : "inline-flex max-w-full items-center whitespace-pre-wrap rounded-button wrap-anywhere border border-border px-3 py-1.5 text-sm text-muted-foreground"}
         >{#if answer?.text === value}<Icon
             icon="check"
             size={16}
           />{/if}{element.props.label}</span
       >{/if}
   {:else if element.type === "LinkButton"}{#if element.props.url.startsWith("#")}<Button
-        class="h-8 gap-1.5 whitespace-nowrap"
+        class="h-auto min-h-8 max-w-full gap-1.5 py-1.5 whitespace-normal text-left wrap-anywhere"
         size="sm"
         variant={element.props.style === "primary" ? "default" : "outline"}
         onclick={(event) => navigate(element.props.url, event)}
@@ -259,7 +259,7 @@
             variant: element.props.style === "primary" ? "default" : "outline",
             size: "sm",
           }),
-          "h-8 gap-1.5 whitespace-nowrap no-underline",
+          "h-auto min-h-8 max-w-full gap-1.5 py-1.5 whitespace-normal text-left wrap-anywhere no-underline",
         )}>{element.props.label}<Icon icon="link-external-01" size={14} /></a
       >{/if}
   {/if}

@@ -4,6 +4,8 @@
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type { Choices } from "./model";
   import { answerOf, canAnswer } from "./model";
+  import { mergeProps } from "bits-ui";
+  import TapTooltip from "../../lib/components/TapTooltip.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { buttonVariants } from "../../lib/studio/button";
   import { cn } from "../../lib/studio/utils";
@@ -63,18 +65,33 @@
             .join(" · ");
     actions.draftReply({ messageId: message.id, thread: message.thread, text });
   }
+  // A long option stays on one line and ends in "…" (it widened the thread before); the tooltip shows it in full,
+  // only when it is cut. The label keeps the full text, so a screen reader reads all of it.
+  const cut = (trigger: HTMLElement) => {
+    const text = trigger.querySelector<HTMLElement>("[data-choice-label]");
+    return !!text && text.scrollWidth > text.clientWidth;
+  };
+  const OPTION = "h-auto min-h-8 min-w-0 max-w-full justify-start text-left";
 </script>
 
 <!-- The options are real buttons in every state: yours to pick (they fill the reply box), the one picked (filled,
      ✓), or someone else's question (disabled, with whose it is under them). -->
-{#snippet option(label: string, on: boolean, disabled: boolean)}<span
-    class={cn(
-      buttonVariants({ variant: on ? "default" : "outline", size: "sm" }),
-      "pointer-events-none h-auto min-h-8 whitespace-pre-wrap text-left",
-      disabled && !on && "text-muted-foreground",
-    )}
-    >{#if on}<Icon icon="check" size={14} />{/if}{label}</span
+{#snippet text(label: string)}<span data-choice-label class="min-w-0 truncate"
+    >{label}</span
   >{/snippet}
+{#snippet option(label: string, on: boolean, disabled: boolean)}{#snippet chip(
+    props: Record<string, unknown>,
+  )}<span
+      {...props}
+      class={cn(
+        buttonVariants({ variant: on ? "default" : "outline", size: "sm" }),
+        OPTION,
+        "cursor-default active:translate-y-0",
+        on ? "hover:bg-primary" : "hover:bg-card data-[state=open]:bg-card",
+        disabled && !on && "text-muted-foreground hover:text-muted-foreground",
+      )}
+      >{#if on}<Icon icon="check" size={14} />{/if}{@render text(label)}</span
+    >{/snippet}<TapTooltip {label} show={cut} trigger={chip} />{/snippet}
 <div data-choices class="space-y-2 font-sans text-sm text-foreground">
   {#if answer}<div class="flex flex-wrap gap-2">
       {#each choices.options as label}{@render option(
@@ -94,20 +111,27 @@
     >
       {#each [...choices.options, vb.t("Outro") + "…"] as label, index}{@const value =
           index === choices.options.length ? -1 : index}{@const on =
-          selected.includes(value)}<button
-          type="button"
-          role={choices.multi ? "checkbox" : "radio"}
-          aria-checked={on}
-          class={cn(
-            buttonVariants({ variant: on ? "default" : "outline", size: "sm" }),
-            "h-auto min-h-8 whitespace-pre-wrap text-left",
-          )}
-          onclick={() => choose(value, choices.multi ? !on : true)}
-          >{#if on && value !== -1}<Icon
-              icon="check"
-              size={14}
-            />{/if}{label}</button
-        >{/each}
+          selected.includes(value)}{#snippet pick(
+          props: Record<string, unknown>,
+        )}<button
+            {...mergeProps(props, {
+              onclick: () => choose(value, choices.multi ? !on : true),
+            })}
+            type="button"
+            role={choices.multi ? "checkbox" : "radio"}
+            aria-checked={on}
+            class={cn(
+              buttonVariants({
+                variant: on ? "default" : "outline",
+                size: "sm",
+              }),
+              OPTION,
+            )}
+            >{#if on && value !== -1}<Icon
+                icon="check"
+                size={14}
+              />{/if}{@render text(label)}</button
+          >{/snippet}<TapTooltip {label} show={cut} trigger={pick} />{/each}
     </div>
     <!-- "Outro…" only opens the reply box: nothing is sent yet, and the Claude waits until the person sends their
          answer (a person read the filled ✓ as answered, and their Claude hung). Say it where they look. -->

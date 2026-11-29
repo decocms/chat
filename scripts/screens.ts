@@ -2435,12 +2435,60 @@ async function choicesScreens(
         `choices: the typed answer did not reach permission_wait (${JSON.stringify(answer)})`,
       );
   };
+  // A very long option stays on one line with "…" and the thread gets no horizontal scroll; its tooltip (hover, or a
+  // tap on a phone) and its accessible name hold the whole text.
+  const longOption =
+    "Reescrever o fluxo inteiro de checkout com o novo provedor de pagamentos antes da Black Friday, mesmo atrasando";
+  const unbroken = "BLACK15-LOJA15-CUPOM-" + "X".repeat(80);
+  const long = async (page: Page, file: string, touch: boolean) => {
+    const { room_id } = (await tool("create_room", {
+      title: "Sala de teste",
+    })) as { room_id: string };
+    await tool("post", {
+      room_id,
+      text: "❓ Seu Claude pergunta · **Plano**\nQual caminho seguimos?",
+      choices: [longOption, unbroken, "Esperar"],
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    const option = page.locator('[data-choices] [role="radio"]:visible', {
+      hasText: longOption.slice(0, 20),
+    });
+    await option.waitFor();
+    const widths = await page.evaluate(() => {
+      const pane = document.querySelector<HTMLElement>("[data-room-chat]")!;
+      const root = document.scrollingElement!;
+      return [
+        pane.scrollWidth,
+        pane.clientWidth,
+        root.scrollWidth,
+        root.clientWidth,
+      ];
+    });
+    if (widths[0]! > widths[1]! || widths[2]! > widths[3]!)
+      throw new Error(
+        `choices: a long option widened the thread (${widths.join(" ")})`,
+      );
+    if ((await option.textContent())?.trim() !== longOption)
+      throw new Error(
+        "choices: the option lost its full text (screen readers read it)",
+      );
+    if (touch) await option.tap();
+    else await option.hover();
+    const tip = page.locator('[data-slot="tooltip-content"]', {
+      hasText: longOption,
+    });
+    await tip.waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
+  };
   const desk = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
   });
   await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
   await ask(await desk.newPage(), "choices-outro-1440", "pt");
+  await long(await desk.newPage(), "choices-long-1440", false);
   await desk.close();
   const phone = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -2450,6 +2498,7 @@ async function choicesScreens(
   });
   await phone.addCookies([{ name: "dev_as", value: email, url: base }]);
   await ask(await phone.newPage(), "choices-other-390", "en");
+  await long(await phone.newPage(), "choices-long-390", true);
   await phone.close();
 }
 
