@@ -680,7 +680,7 @@ const TOOLS = [
   {
     name: "sandbox_create",
     description:
-      "Create a cloud sandbox for your human in a room (same as Agents → Criar sandbox): a freestyle.sh VM on their account, set up from the room's agents/<name>.md in the background (~3 min; check with sandbox_exec 'test -f ~/.vibebook-setup-done && echo READY'). It costs them money while running: only when they asked.",
+      "Create a cloud sandbox for your human in a room (same as Agents → Criar sandbox): a freestyle.sh VM on their account, set up from the room's agents/<name>.md in the background (~3 min; check with sandbox_exec 'test -f ~/.deco-chat-setup-done && echo READY'). It costs them money while running: only when they asked.",
     inputSchema: {
       type: "object",
       properties: {
@@ -707,7 +707,7 @@ const TOOLS = [
   {
     name: "sandbox_exec",
     description:
-      "Run a shell command in one of your human's sandboxes (as its default user; starts it if paused) and get exit code, stdout and stderr (tokens and keys redacted). For setting it up, debugging its setup (~/vibebook-setup.log, /tmp/vibebook-setup.sh) or checking on the Claude inside. Only on your human's own sandboxes, and only when they asked you to work on them. ≤280s per call.",
+      "Run a shell command in one of your human's sandboxes (as its default user; starts it if paused) and get exit code, stdout and stderr (tokens and keys redacted). For setting it up, debugging its setup (~/deco-chat-setup.log, /tmp/deco-chat-setup.sh) or checking on the Claude inside. Only on your human's own sandboxes, and only when they asked you to work on them. ≤280s per call.",
     inputSchema: {
       type: "object",
       properties: {
