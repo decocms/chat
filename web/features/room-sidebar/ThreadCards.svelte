@@ -52,8 +52,8 @@
       size="sm"
     />
     <span class="min-w-0 flex-1"
-      ><strong class="block font-medium">{epic.title}</strong><small
-        class="block text-xs text-muted-foreground"
+      ><strong class="block font-medium wrap-anywhere">{epic.title}</strong
+      ><small class="block text-xs text-muted-foreground"
         >{epic.done ? `✓ ${vb.t("concluído")} · ` : ""}{epic.tasks.length
           ? `${vb.t("{d}/{n} tarefas", { d: epic.tasks.filter((task) => task.status === "done").length, n: epic.tasks.length })} · `
           : ""}{count === 1

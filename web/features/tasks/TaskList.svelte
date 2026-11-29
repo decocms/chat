@@ -217,7 +217,7 @@
                 data-task-title={task.id}
                 variant="ghost"
                 class={cn(
-                  "h-auto w-full justify-start whitespace-normal rounded-sm p-0 text-left font-normal leading-5 hover:bg-transparent",
+                  "h-auto w-full justify-start whitespace-normal rounded-sm p-0 text-left font-normal leading-5 wrap-anywhere hover:bg-transparent",
                   task.done && "text-muted-foreground line-through",
                 )}
                 title={vb.t("Clique para editar")}

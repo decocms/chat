@@ -3352,4 +3352,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Resolve the name and kind in the app from the agent id of each message (needs the id on the message, and fails for agents that are gone). Key the ack lines by agent id (a reconnect makes a second line). Put personas before sandboxes in `callableRows` (the sandbox then vanishes instead). Refuse a persona name that a sandbox has (the server does not know all rooms when a persona is named).
 - Risk: low. Messages, acks and receipts written before this change keep the old look (`via`). A process with a role now signs with its agent's name.
 - Undo: Revert the commit. The new columns stay in the room's storage, unused.
+
+### 2026-11-29 · fix-overflow-x · Long choices: one line with "…" and a tooltip
+
+- Agent: Claude Opus 5.5
+- Context: The owner asked to cut long `choices` options to one line, with the full text in the Studio tooltip, also on touch. `TapTooltip` was only for triggers whose tap does nothing else, and a tap on a choice picks it and moves the focus to the reply box, which closed the tooltip at once.
+- Decision:
+  - Reuse `TapTooltip`, with a new optional `show` (open only when the label is cut). A tapped tooltip stays until the next tap elsewhere or Escape, so a blur does not close it. Its content is at most `max-w-xs` and breaks long words.
+  - Also give the tooltip to the options that you cannot pick (answered, or someone else's question). They are no longer `pointer-events-none`; the hover colors are set to the normal colors, so they do not look like buttons.
+  - The other causes of horizontal scroll in the thread pane wrap, they are not cut: the thread card title under a message, a task title in the doc, the title, text and buttons of a native card.
+- Other options: A long press to show the tooltip on touch (people do not find it). A new component next to `TapTooltip` (two tooltips that do almost the same). Let the options wrap on two or more lines (the owner asked for one line).
+- Risk: low. On a phone, a tap on a cut option shows the tooltip over the message until the next tap.
+- Undo: Revert the commit.
 - Status: open
