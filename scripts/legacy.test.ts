@@ -2,10 +2,11 @@
 // row per kind, person and day (also across isolates, in SQL), the CLI headers, the browser report and the weekly report.
 import { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
-import { legacyHeaders, oldEnvNames } from "../cli/legacy";
+import { cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, oldEnvNames, ROOM_LINK, setEnvName, useBothEnvNames } from "../cli/legacy";
 import { LEGACY_CLIENT_KINDS, LEGACY_KINDS } from "../shared/legacy";
 import { LegacyBody } from "../shared/schemas";
-import { forgetLegacy, isOldHost, legacyFromCli, recordLegacy } from "../src/legacy";
+import { cliHeader, forgetLegacy, isOldHost, LEGACY_DEFAULT_TITLE, legacyFromCli, newUiUri, recordLegacy, refusedIdentity } from "../src/legacy";
+import { newToolName, usesOldAppKeys } from "../web/features/apps/legacy";
 import { createLegacyReport } from "../web/features/apps/api";
 import { formatReport, LEGACY_REPORT_SQL } from "./legacy-report";
 
@@ -143,4 +144,47 @@ test("only the old site counts as the old host", () => {
   expect(isOldHost("www.vibebook.dev")).toBe(true);
   expect(isOldHost("chat.decocms.com")).toBe(false);
   expect(isOldHost("notvibebook.dev")).toBe(false);
+});
+
+test("the CLI gives each variable both names, and the new name wins", () => {
+  const env: Record<string, string | undefined> = { VIBEBOOK_ROOM: "old", DECO_CHAT_HOME: "/new", VIBEBOOK_HOME: "/old", VIBEBOOK_ROLE: "dev" };
+  expect(oldEnvNames(env)).toBe(true);
+  useBothEnvNames(env);
+  expect(env).toEqual({ VIBEBOOK_ROOM: "old", DECO_CHAT_ROOM: "old", DECO_CHAT_HOME: "/new", VIBEBOOK_HOME: "/new", VIBEBOOK_ROLE: "dev", DECO_CHAT_ROLE: "dev" });
+  expect(oldEnvNames(env)).toBe(false); // a child of this CLI does not count
+  setEnvName(env, "HC", "/bin/hc");
+  expect([env.DECO_CHAT_HC, env.VIBEBOOK_HC]).toEqual(["/bin/hc", "/bin/hc"]);
+});
+
+test("the CLI's old command, room link and listen process", () => {
+  expect(cliName(() => undefined)).toBe("deco-chat");
+  expect(cliName((c) => (c === "vibebook" ? "/bin/vibebook" : undefined))).toBe("vibebook");
+  expect(cliName(() => "/bin/x")).toBe("deco-chat");
+  const old = "see https://vibebook.dev/b/abcdefabcdef".match(ROOM_LINK);
+  expect([old?.[1], isOldRoomLink(old?.[0] ?? "")]).toEqual(["abcdefabcdef", true]);
+  const neu = "https://chat.decocms.com/b/abcdefabcdef".match(ROOM_LINK);
+  expect([neu?.[1], isOldRoomLink(neu?.[0] ?? "")]).toEqual(["abcdefabcdef", false]);
+  expect(LISTEN_PROCESS.test("node /x/vibebook listen --model m")).toBe(true);
+  expect(LISTEN_PROCESS.test("node /x/deco-chat listen")).toBe(true);
+  expect(LISTEN_PROCESS.test("node /x/other serve")).toBe(false);
+});
+
+test("the Worker reads the old header, ui URI, refusal and default title", () => {
+  const r = (h: Record<string, string>) => new Request("https://chat.decocms.com/mcp", { headers: h });
+  expect(cliHeader(r({ "x-vibebook-machine": "m1" }), "machine")).toBe("m1");
+  expect(cliHeader(r({ "x-vibebook-machine": "m1", "x-deco-chat-machine": "m2" }), "machine")).toBe("m2");
+  expect(newUiUri("ui://vibebook/admin")).toBe("ui://deco-chat/admin");
+  expect(newUiUri("ui://deco-chat/admin")).toBe("ui://deco-chat/admin");
+  expect(newUiUri(3)).toBe(3);
+  expect(refusedIdentity("invalid vibebook identity")).toBe(true);
+  expect(refusedIdentity("invalid deco.chat identity")).toBe(true);
+  expect(refusedIdentity("forbidden")).toBe(false);
+  expect(LEGACY_DEFAULT_TITLE).toBe("Novo vibebook");
+});
+
+test("the browser maps an old room tool and sees an old app key", () => {
+  expect(newToolName("vibebook_read")).toBe("deco_chat_read");
+  expect(newToolName("deco_chat_read")).toBe("deco_chat_read");
+  expect(usesOldAppKeys([{ _meta: { "vibebook/compose": true } }])).toBe(true);
+  expect(usesOldAppKeys([{ _meta: { "deco-chat/compose": true } }])).toBe(false);
 });

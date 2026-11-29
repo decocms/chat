@@ -4,6 +4,8 @@
 // shell can change later without a change to the core.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod legacy;
+
 use serde::Deserialize;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{ChildStdin, Command, Stdio};
@@ -34,14 +36,14 @@ struct Frame {
 const ICON_ON: &[u8] = include_bytes!("../icons/tray-on.png");
 const ICON_OFF: &[u8] = include_bytes!("../icons/tray-off.png");
 
-/// The core's command: DECO_CHAT_TRAY_CORE (or the old VIBEBOOK_TRAY_CORE; words split by spaces); else the `deco-chat`
-/// binary shipped next to this app's executable (the CLI; `vibebook` in an app from before 1.10.2), as `watch --menu`,
+/// The core's command: DECO_CHAT_TRAY_CORE (or its old name, legacy.rs; words split by spaces); else the `deco-chat`
+/// binary shipped next to this app's executable (the CLI; its old name in an app from before 1.10.2), as `watch --menu`,
 /// with the shipped `hc` (herdr-core) beside it (DECO_CHAT_HERDR_DIR); else `deco-chat tray` from PATH.
 fn core_command() -> Command {
-    let spec = std::env::var("DECO_CHAT_TRAY_CORE").or_else(|_| std::env::var("VIBEBOOK_TRAY_CORE")).ok();
+    let spec = std::env::var("DECO_CHAT_TRAY_CORE").or_else(|_| std::env::var(legacy::OLD_TRAY_CORE_ENV)).ok();
     if spec.is_none() {
         if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
-            let cli = ["deco-chat", "vibebook"]
+            let cli = ["deco-chat", legacy::OLD_CLI]
                 .iter()
                 .map(|name| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
                 .find(|p| p.exists());

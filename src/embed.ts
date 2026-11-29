@@ -2,6 +2,7 @@ import type { Env } from "./index";
 import { decide } from "./jev";
 import { findSecret } from "./secrets";
 import { track } from "./track";
+import { LEGACY_EMBED_GLOBAL_JS } from "./legacy";
 import {
   EMBED_MAX,
   EMBED_QUESTIONS as QUESTIONS,
@@ -62,9 +63,8 @@ export async function checkEmbed(env: Env, html: string, who: string) {
 // Appended to every embed: a tiny MCP Apps client, so an embed talks to the same host as the panel's apps (public/app.html
 // makeHost): its height (ui/notifications/size-changed), window.decoChat.send(text) = ui/message (the person is asked
 // before it's posted as them) and window.decoChat.call(name, args) = tools/call (deco.chat's tools, writes asked too).
-// window.vibebook is the old name of the same object: embeds in old messages call it. Its first read sends one log
-// notification (logger "deco-chat", data "legacy:embed_global"), so the host can count it (src/legacy.ts).
-const BRIDGE = `<script>(()=>{let n=0;const w={};const s=(m)=>parent.postMessage(Object.assign({jsonrpc:"2.0"},m),"*");const rq=(method,params)=>new Promise((r)=>{const id="vb"+ ++n;w[id]=r;s({id,method,params})});addEventListener("message",(e)=>{const m=e.data;if(m&&w[m.id]){w[m.id](m.error?{isError:true,content:[{type:"text",text:m.error.message}]}:m.result);delete w[m.id]}});const h=()=>s({method:"ui/notifications/size-changed",params:{height:document.documentElement.scrollHeight}});new ResizeObserver(h).observe(document.documentElement);addEventListener("load",h);const api={send:(t)=>rq("ui/message",{role:"user",content:[{type:"text",text:String(t).slice(0,1000)}]}),call:(name,args)=>rq("tools/call",{name,arguments:args||{}})};window.decoChat=api;let old=0;Object.defineProperty(window,"vibebook",{configurable:true,get:()=>{if(!old){old=1;s({method:"notifications/message",params:{level:"info",logger:"deco-chat",data:"legacy:embed_global"}})}return api},set:(v)=>Object.defineProperty(window,"vibebook",{value:v,writable:true,configurable:true})});})()</script>`;
+// The old global of the same object stays for embeds in old messages (LEGACY_EMBED_GLOBAL_JS, src/legacy.ts).
+const BRIDGE = `<script>(()=>{let n=0;const w={};const s=(m)=>parent.postMessage(Object.assign({jsonrpc:"2.0"},m),"*");const rq=(method,params)=>new Promise((r)=>{const id="vb"+ ++n;w[id]=r;s({id,method,params})});addEventListener("message",(e)=>{const m=e.data;if(m&&w[m.id]){w[m.id](m.error?{isError:true,content:[{type:"text",text:m.error.message}]}:m.result);delete w[m.id]}});const h=()=>s({method:"ui/notifications/size-changed",params:{height:document.documentElement.scrollHeight}});new ResizeObserver(h).observe(document.documentElement);addEventListener("load",h);const api={send:(t)=>rq("ui/message",{role:"user",content:[{type:"text",text:String(t).slice(0,1000)}]}),call:(name,args)=>rq("tools/call",{name,arguments:args||{}})};window.decoChat=api;${LEGACY_EMBED_GLOBAL_JS}})()</script>`;
 // First thing in the page (after a doctype): the embed's own scripts can call window.decoChat as they load.
 export const withBridge = (html: string) => {
   const dt = html.match(/^\s*<!doctype[^>]*>/i)?.[0] ?? "";

@@ -1,8 +1,9 @@
-// The bridge that every HTML embed gets (src/embed.ts): window.decoChat, and window.vibebook as its old name.
+// The bridge that every HTML embed gets (src/embed.ts): window.decoChat, and its old name (shared/legacy.ts).
 import { expect, test } from "bun:test";
 import { withBridge } from "../src/embed";
+import { OLD_EMBED_GLOBAL } from "../shared/legacy";
 
-test("an embed gets window.decoChat, and window.vibebook is the same object, counted on its first read", () => {
+test("an embed gets window.decoChat, and the old global is the same object, counted on its first read", () => {
   const html = withBridge("<!doctype html><p>x</p>");
   expect(html.startsWith("<!doctype html><script>")).toBe(true);
   const code = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
@@ -34,8 +35,8 @@ test("an embed gets window.decoChat, and window.vibebook is the same object, cou
     }),
   };
   expect(sent).not.toContainEqual(expect.objectContaining(legacy));
-  expect(win.vibebook).toBe(api);
-  expect(win.vibebook).toBe(api);
+  expect(win[OLD_EMBED_GLOBAL]).toBe(api);
+  expect(win[OLD_EMBED_GLOBAL]).toBe(api);
   // The first read of the old name logs once, so the host can count it (src/legacy.ts).
   expect(
     sent.filter(

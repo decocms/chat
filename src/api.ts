@@ -180,7 +180,7 @@ export interface ApiServices {
   sqlBatch(query: string, rows: Bind[][]): Promise<void>;
   /** First-party analytics for the signed-in person (runs after the response). */
   track(name: string, dims?: Record<string, string | number | boolean | undefined>): void;
-  /** The browser saw an old vibebook name (shared/legacy.ts): at most one event per kind, person and day. */
+  /** The browser saw an old name (shared/legacy.ts): at most one event per kind, person and day. */
   legacy(kind: LegacyClientKind): void;
   /** Tell the person's other tabs and devices to refetch /api/me (after the response). */
   pokeMe(): void;
@@ -469,7 +469,7 @@ export const api = roomPosts
     svc.track("rail_saved", { folders: items.filter((item) => "folder" in item).length });
     return c.json(ok, 200);
   })
-  // The browser saw an old vibebook name: a room tool vibebook_*, an app key vibebook/*, window.vibebook (src/legacy.ts).
+  // The browser saw an old name: a room tool, an app key or the embed global (shared/legacy.ts, LEGACY_CLIENT_KINDS).
   .post("/api/legacy", body(LegacyBody), (c) => {
     c.get("svc").legacy(c.req.valid("json").kind);
     return c.json(ok, 200);

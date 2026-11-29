@@ -191,11 +191,67 @@ function listeningRoom(home, agent) {
   return live.sort((a, b) => b.at - a.at).find((x) => /^[a-z0-9]+$/.test(x.room))?.room;
 }
 
-// cli/home.ts
+// cli/legacy.ts
 import { copyFileSync, chmodSync, existsSync as existsSync2, lstatSync, readdirSync as readdirSync3, renameSync, rmdirSync, symlinkSync } from "node:fs";
 import { join as join3 } from "node:path";
+
+// shared/legacy.ts
+var CLI_FALLBACKS = {
+  env: "cli_env",
+  home: "cli_home",
+  room: "cli_room_file",
+  plugin: "plugin_alias",
+  marketplace: "marketplace"
+};
+var OLD_NAME = "vibebook";
+var OLD_CLI = OLD_NAME;
+var OLD_HOST = "vibebook.dev";
+var OLD_ORIGIN = `https://${OLD_HOST}`;
+var OLD_NPM_PACKAGE = OLD_HOST;
+var OLD_ROOM_FILE = ".vibebook";
+var OLD_HOME_DIR = ".vibebook";
+var OLD_ENV_PREFIX = "VIBEBOOK_";
+var OLD_HEADER_PREFIX = "x-vibebook-";
+var OLD_IDENTITY_HEADER = `${OLD_HEADER_PREFIX}identity`;
+var OLD_PLUGIN = OLD_NAME;
+var OLD_MARKETPLACE = OLD_NAME;
+var LEGACY_PLUGIN_DIR = `claude-plugin-${OLD_NAME}`;
+
+// cli/legacy.ts
+var oldEnvNames = (env) => Object.keys(env).some((k) => k.startsWith(OLD_ENV_PREFIX) && env[k] !== undefined && env[`DECO_CHAT_${k.slice(OLD_ENV_PREFIX.length)}`] === undefined);
+function useBothEnvNames(env) {
+  for (const k of Object.keys(env))
+    if (k.startsWith(OLD_ENV_PREFIX) && env[k] !== undefined && env[`DECO_CHAT_${k.slice(OLD_ENV_PREFIX.length)}`] === undefined)
+      env[`DECO_CHAT_${k.slice(OLD_ENV_PREFIX.length)}`] = env[k];
+  for (const [k, v] of Object.entries(env))
+    if (k.startsWith("DECO_CHAT_") && v !== undefined)
+      env[`${OLD_ENV_PREFIX}${k.slice(10)}`] = v;
+}
+function setEnvName(env, name, value) {
+  env[`DECO_CHAT_${name}`] = value;
+  env[`${OLD_ENV_PREFIX}${name}`] = value;
+}
+function legacyHeaders(version, used) {
+  const list = Object.keys(CLI_FALLBACKS).filter((f) => used.has(f));
+  return { "x-deco-chat-cli": version, ...list.length ? { "x-deco-chat-legacy": list.join(",") } : {} };
+}
+var cliName = (find) => find("deco-chat") || !find(OLD_CLI) ? "deco-chat" : OLD_CLI;
+var findCli = (find) => find("deco-chat") ?? find(OLD_CLI);
+var movedOrigins = (origin) => ({ [OLD_ORIGIN]: origin });
+var movedMessage = (moved) => `${OLD_HOST} moved to ${moved}. Ask your human to run, in their own terminal: deco-chat login
+` + `O ${OLD_HOST} mudou para ${moved}. Peça pro seu humano rodar, no terminal dele: deco-chat login`;
+var LISTEN_PROCESS = new RegExp(`(${OLD_CLI}|deco-chat).*listen|cli\\.mjs.*listen`);
+var CODEX_NOT_OPEN = new RegExp(`app-server|exec-server|code-mode|${OLD_CLI}|(^|\\/)codex\\s+(queue|exec|e|mcp|plugin|features|login|doctor)(\\s|$)`);
+var ROOM_FILES = [".deco-chat", OLD_ROOM_FILE];
+var ROOM_LINK = new RegExp(`(?:chat\\.decocms\\.com|${OLD_HOST.replace(".", "\\.")})\\/b\\/([a-z0-9]{12})`);
+var isOldRoomLink = (link) => link.startsWith(OLD_HOST);
+var oldPlugins = (marketplace) => [`${OLD_PLUGIN}@${marketplace}`, `${OLD_PLUGIN}@${OLD_MARKETPLACE}`];
+var OLD_LISTEN_COMMAND = `/${OLD_PLUGIN}:listen`;
+var OLD_CODEX_RULES = `${OLD_CLI}.rules`;
+var OLD_CODEX_RULE = `prefix_rule(pattern=["${OLD_CLI}"], decision="allow")`;
+var CODEX_PLUGIN_LINE = new RegExp(`(deco-chat|${OLD_PLUGIN})@(deco-chat|${OLD_MARKETPLACE})\\s+installed`);
 var NEW_DIR = ".deco-chat";
-var OLD_DIR = ".vibebook";
+var OLD_DIR = OLD_HOME_DIR;
 var realFs = {
   lstat: (p) => {
     try {
@@ -259,31 +315,15 @@ function addDecoChatCommand(dir, home, platform = process.platform) {
     return;
   try {
     const bin = join3(dir, "bin");
-    const old = join3(bin, "vibebook"), neu = join3(bin, "deco-chat");
+    const old = join3(bin, OLD_CLI), neu = join3(bin, "deco-chat");
     if (!existsSync2(old) || existsSync2(neu))
       return;
     copyFileSync(old, neu);
     chmodSync(neu, 493);
     const local = join3(home, ".local", "bin");
-    if (lstatSync(join3(local, "vibebook"), { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync2(join3(local, "deco-chat")))
+    if (lstatSync(join3(local, OLD_CLI), { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync2(join3(local, "deco-chat")))
       symlinkSync(neu, join3(local, "deco-chat"));
   } catch {}
-}
-
-// shared/legacy.ts
-var CLI_FALLBACKS = {
-  env: "cli_env",
-  home: "cli_home",
-  room: "cli_room_file",
-  plugin: "plugin_alias",
-  marketplace: "marketplace"
-};
-
-// cli/legacy.ts
-var oldEnvNames = (env) => Object.keys(env).some((k) => k.startsWith("VIBEBOOK_") && env[k] !== undefined && env[`DECO_CHAT_${k.slice(9)}`] === undefined);
-function legacyHeaders(version, used) {
-  const list = Object.keys(CLI_FALLBACKS).filter((f) => used.has(f));
-  return { "x-deco-chat-cli": version, ...list.length ? { "x-deco-chat-legacy": list.join(",") } : {} };
 }
 
 // shared/agentKinds.ts
@@ -296,22 +336,20 @@ function agentVersion(raw) {
 /*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.2" */
 var VERSION = "1.10.2";
 var PKG = "@decocms/chat";
-var OLD_PKG = "vibebook.dev";
+var OLD_PKG = OLD_NPM_PACKAGE;
 var FALLBACKS = new Set(oldEnvNames(process.env) ? ["env"] : []);
-for (const [k, v] of Object.entries(process.env))
-  if (k.startsWith("DECO_CHAT_") && v !== undefined)
-    process.env[`VIBEBOOK_${k.slice(10)}`] = v;
-var HOME = process.env.VIBEBOOK_HOME || resolveHome(homedir());
+useBothEnvNames(process.env);
+var HOME = process.env.DECO_CHAT_HOME || resolveHome(homedir());
 if (basename(HOME) === OLD_DIR)
   FALLBACKS.add("home");
-if (!process.env.VIBEBOOK_HOME)
+if (!process.env.DECO_CHAT_HOME)
   addDecoChatCommand(HOME, homedir());
 var OWN_INSTALL = [HOME, join4(homedir(), OLD_DIR)].some((d) => import.meta.url.startsWith(`file://${d}/`));
-var CLI_NAME = () => findAgent("deco-chat") || !findAgent("vibebook") ? "deco-chat" : "vibebook";
+var CLI_NAME = () => cliName(findAgent);
 var SESSION = join4(HOME, "session.json");
 var AGENTS = join4(HOME, "agents.json");
 var DEFAULT_ORIGIN = "https://chat.decocms.com";
-var MOVED = { "https://vibebook.dev": DEFAULT_ORIGIN };
+var MOVED = movedOrigins(DEFAULT_ORIGIN);
 var jsonErrors = false;
 var die = (msg, code = 1) => {
   if (jsonErrors)
@@ -390,11 +428,10 @@ function repoRoot() {
     return process.cwd();
   }
 }
-var ROOM_FILES = [".deco-chat", ".vibebook"];
 var linkedRoom = (root) => {
-  const f = ROOM_FILES.map((n) => join4(root, n)).find((p) => existsSync3(p)) ?? join4(root, ".vibebook");
+  const f = ROOM_FILES.map((n) => join4(root, n)).find((p) => existsSync3(p)) ?? join4(root, OLD_ROOM_FILE);
   const room = readFileSync2(f, "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
-  if (room && basename(f) === ".vibebook")
+  if (room && basename(f) === OLD_ROOM_FILE)
     FALLBACKS.add("room");
   return room;
 };
@@ -406,20 +443,20 @@ function roomHere(root) {
   } catch {}
   for (const f of ["README.md", "AGENTS.md", "CLAUDE.md"]) {
     try {
-      const m = readFileSync2(join4(root, f), "utf8").match(/(?:chat\.decocms\.com|vibebook\.dev)\/b\/([a-z0-9]{12})/);
-      if (m && m[0].startsWith("vibebook.dev"))
+      const m = readFileSync2(join4(root, f), "utf8").match(ROOM_LINK);
+      if (m && isOldRoomLink(m[0]))
         FALLBACKS.add("room");
       if (m)
         return m[1];
     } catch {}
   }
-  return process.env.VIBEBOOK_ROOM?.match(/^[a-z0-9]{6,40}$/)?.[0];
+  return process.env.DECO_CHAT_ROOM?.match(/^[a-z0-9]{6,40}$/)?.[0];
 }
 var codexThread = () => process.env.CLAUDE_CODE_SESSION_ID ? undefined : process.env.CODEX_THREAD_ID?.match(/^[\w-]{8,80}$/)?.[0];
 function codexOpen() {
   try {
     return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split(`
-`).some((c) => /Codex\.app\/Contents\/MacOS\//.test(c) || /(^|\/)codex(\s|$)/.test(c) && !/app-server|exec-server|code-mode|vibebook|(^|\/)codex\s+(queue|exec|e|mcp|plugin|features|login|doctor)(\s|$)/.test(c));
+`).some((c) => /Codex\.app\/Contents\/MacOS\//.test(c) || /(^|\/)codex(\s|$)/.test(c) && !CODEX_NOT_OPEN.test(c));
   } catch {
     return true;
   }
@@ -440,7 +477,7 @@ function agentId(root) {
 }
 var b64url = (b) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 function openBrowser(url) {
-  if (process.env.VIBEBOOK_NO_BROWSER)
+  if (process.env.DECO_CHAT_NO_BROWSER)
     return;
   const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
   const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
@@ -534,8 +571,7 @@ async function session() {
     return die("Not logged in. Ask your human to run, in their own terminal: deco-chat login");
   const moved = MOVED[s.origin.replace(/\/$/, "")];
   if (moved)
-    return die(`vibebook.dev moved to ${moved}. Ask your human to run, in their own terminal: deco-chat login
-` + `O vibebook.dev mudou para ${moved}. Peça pro seu humano rodar, no terminal dele: deco-chat login`);
+    return die(movedMessage(moved));
   if (fresh(s))
     return s;
   const lock = `${SESSION}.lock`;
@@ -580,7 +616,7 @@ async function session() {
     rmSync(lock, { recursive: true, force: true });
   }
 }
-var CTX_WINDOW = Number(process.env.VIBEBOOK_CONTEXT_WINDOW) || 1e6;
+var CTX_WINDOW = Number(process.env.DECO_CHAT_CONTEXT_WINDOW) || 1e6;
 function transcriptTail(sid, max = 4 << 20) {
   if (!/^[\w-]{8,80}$/.test(sid))
     return;
@@ -778,7 +814,7 @@ function machineHeaders() {
 }
 var ROLES = join4(HOME, "roles.json");
 function roleHeaders(agent) {
-  const given = flag("role") ?? process.env.VIBEBOOK_ROLE;
+  const given = flag("role") ?? process.env.DECO_CHAT_ROLE;
   const all = readJson(ROLES, {});
   let r = (given ?? all[agent] ?? "").trim().toLowerCase();
   if (r === "primary")
@@ -836,7 +872,7 @@ async function callTool(name, args, agent, tools) {
   }
   if (props.includes("repo") && args.repo === undefined)
     args.repo = basename(root);
-  const model = flag("model") ?? process.env.VIBEBOOK_MODEL;
+  const model = flag("model") ?? process.env.DECO_CHAT_MODEL;
   if (props.includes("model") && args.model === undefined && model)
     args.model = model;
   const host = hostApp();
@@ -899,9 +935,8 @@ function readData() {
     return die(`arguments must be a JSON object, e.g. '{"room_id":"abc"}' (or -d @file.json, -d @-)`);
   }
 }
-var COMPACT_AT = Number(process.env.VIBEBOOK_COMPACT_AT) || 0.75;
+var COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 var MARKETPLACE = "deco-chat";
-var OLD_MARKETPLACE = "vibebook";
 function knownMarketplaces() {
   try {
     return JSON.parse(readFileSync2(join4(homedir(), ".claude", "plugins", "known_marketplaces.json"), "utf8"));
@@ -914,7 +949,7 @@ var marketplace = () => {
   return known[MARKETPLACE] || !known[OLD_MARKETPLACE] ? MARKETPLACE : OLD_MARKETPLACE;
 };
 var PLUGINS = [`deco-chat@${MARKETPLACE}`, `deco-chat@${OLD_MARKETPLACE}`];
-var OLD_PLUGINS = [`vibebook@${MARKETPLACE}`, `vibebook@${OLD_MARKETPLACE}`];
+var OLD_PLUGINS = oldPlugins(MARKETPLACE);
 function installedPlugin(ids) {
   try {
     const j = JSON.parse(readFileSync2(join4(homedir(), ".claude", "plugins", "installed_plugins.json"), "utf8"));
@@ -927,7 +962,7 @@ function installedPlugin(ids) {
   return;
 }
 var pluginVersion = () => String((installedPlugin(PLUGINS) ?? installedPlugin(OLD_PLUGINS))?.version ?? "");
-var listenCommand = () => installedPlugin(PLUGINS) ? "/deco-chat:listen" : installedPlugin(OLD_PLUGINS) ? "/vibebook:listen" : "";
+var listenCommand = () => installedPlugin(PLUGINS) ? "/deco-chat:listen" : installedPlugin(OLD_PLUGINS) ? OLD_LISTEN_COMMAND : "";
 function pluginHooks() {
   try {
     const dir = join4(String((installedPlugin(PLUGINS) ?? installedPlugin(OLD_PLUGINS))?.installPath ?? ""), "hooks");
@@ -945,7 +980,7 @@ var herdr = (...args) => JSON.parse(execFileSync("herdr", args, { stdio: ["ignor
 var PROJECTS = join4(homedir(), "Projects");
 var LISTEN_PROMPT = (vb = CLI_NAME()) => `Ouça a sala do deco.chat desta pasta: rode \`${vb} listen --model "<seu modelo>"\` em background (Bash run_in_background); quando ele sair, \`${vb} call read_room\`, aja nas mensagens from_your_human e volte a ouvir. Trabalho longo (código, PR, análise, esperar CI) vai para um subagent em background (Agent com run_in_background): poste o plano na thread e volte a ouvir na hora. Pergunte na sala (com choices), nunca neste terminal: ninguém olha ele. (Com o plugin, é o /deco-chat:listen.)`;
 var CODEX_LISTEN_PROMPT = (vb = CLI_NAME()) => `Ouça a sala do deco.chat desta pasta: rode \`${vb} listen --model "<seu modelo>"\` uma vez (no Codex ele fica em segundo plano e manda uma mensagem nesta conversa quando a sala tiver novidade); depois \`${vb} call read_room\` e aja nas mensagens from_your_human. Comando longo (CI, build, publish) roda em background (nohup … &): poste o plano na thread e termine o turno. Não rode listen de novo a cada turno.`;
-var RUN_AGENT = (flag("agent") ?? process.env.VIBEBOOK_AGENT) === "codex" ? "codex" : "claude";
+var RUN_AGENT = (flag("agent") ?? process.env.DECO_CHAT_AGENT) === "codex" ? "codex" : "claude";
 var RUN_NAME = RUN_AGENT === "codex" ? "Codex" : "Claude";
 var PERSONA = /^p_[a-f0-9]{32}$/.test(flag("persona") ?? "") ? flag("persona") : "";
 var PERSONA_AS = (flag("as") ?? "").replace(/[^a-z0-9-]/g, "").slice(0, 24);
@@ -1046,7 +1081,7 @@ function roomFolder(room, title) {
 }
 function linkFolder(folder, room) {
   mkdirSync(folder, { recursive: true });
-  const name = existsSync3(join4(folder, ".vibebook")) && !existsSync3(join4(folder, ".deco-chat")) ? ".vibebook" : ".deco-chat";
+  const name = existsSync3(join4(folder, OLD_ROOM_FILE)) && !existsSync3(join4(folder, ".deco-chat")) ? OLD_ROOM_FILE : ".deco-chat";
   const f = join4(folder, name);
   let linked = false;
   try {
@@ -1101,7 +1136,7 @@ function terminalApp() {
 function herdrServer(mode = "terminal") {
   const appMode = mode === "app";
   const allowed = new Set([readJson(SESSION, null)?.origin ?? DEFAULT_ORIGIN, DEFAULT_ORIGIN]);
-  const port = Number(process.env.VIBEBOOK_HERDR_PORT || 47321);
+  const port = Number(process.env.DECO_CHAT_HERDR_PORT || 47321);
   createServer((req, res) => {
     const origin = req.headers.origin ?? "";
     const send = (code, body) => {
@@ -1368,7 +1403,7 @@ async function herdrSync(agent, tools) {
   const panes = herdr("pane", "list").panes;
   const mapped = new Set(Object.values(map).map((e) => e.workspace).filter(Boolean));
   const managed = panes.filter((p) => p.agent === RUN_AGENT && mapped.has(p.workspace_id) && p.agent_session?.value).map((p) => sessionAgent(p.agent_session.value));
-  const res = await claudeRooms(agent, tools, process.env.VIBEBOOK_HERDR_DIR ? "app" : "herdr", managed);
+  const res = await claudeRooms(agent, tools, process.env.DECO_CHAT_HERDR_DIR ? "app" : "herdr", managed);
   const rooms = JSON.parse(res.content[0]?.text ?? "{}").rooms ?? [];
   const deaf = new Set(rooms.filter((r) => r.on && r.listening === false).map((r) => r.room_id));
   const on = new Map(rooms.filter((r) => r.on).map((r) => [r.room_id, r.title]));
@@ -1634,7 +1669,7 @@ function hc(...args) {
   const env = { ...process.env };
   for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"])
     delete env[k];
-  const out = execFileSync(process.env.VIBEBOOK_HC || "hc", [args[0], "--json", ...args.slice(1)], { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: true }).toString();
+  const out = execFileSync(process.env.DECO_CHAT_HC || "hc", [args[0], "--json", ...args.slice(1)], { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: true }).toString();
   try {
     return JSON.parse(out);
   } catch {
@@ -1764,7 +1799,7 @@ async function herdrCoreSync(agent, tools) {
     e.session = sid;
     managed.push(sessionAgent(sid));
   }
-  const res = await claudeRooms(agent, tools, process.env.VIBEBOOK_HERDR_DIR ? "app" : "herdr", managed);
+  const res = await claudeRooms(agent, tools, process.env.DECO_CHAT_HERDR_DIR ? "app" : "herdr", managed);
   const rooms = JSON.parse(res.content[0]?.text ?? "{}").rooms ?? [];
   const deaf = new Set(rooms.filter((r) => r.on && r.listening === false).map((r) => r.room_id));
   const on = new Map(rooms.filter((r) => r.on).map((r) => [r.room_id, r.title]));
@@ -2019,7 +2054,7 @@ function herdrOrder(order, map) {
   log("info", "herdr", `reordered ${desired.length - i} workspace(s): rooms in your deco.chat order, then the rest`);
 }
 function trayWords() {
-  let lang = process.env.VIBEBOOK_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
+  let lang = process.env.DECO_CHAT_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
   if (!lang && process.platform === "darwin") {
     try {
       lang = execFileSync("defaults", ["read", "-g", "AppleLocale"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -2081,7 +2116,7 @@ var agentDirs = () => {
     join4(h, ".bun", "bin"),
     join4(h, ".npm-global", "bin"),
     join4(h, ".deco-chat", "bin"),
-    join4(h, ".vibebook", "bin"),
+    join4(h, OLD_DIR, "bin"),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin"
@@ -2140,7 +2175,7 @@ function agentVersion2(bin) {
     });
   });
 }
-var HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for you and your Claude). The old name, vibebook, is the same CLI.
+var HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for you and your Claude). The old name, ${OLD_CLI}, is the same CLI.
 
   deco-chat login                connect this machine (opens the browser; once per machine)
   deco-chat logout
@@ -2201,7 +2236,7 @@ var hubPort = () => {
   }
 };
 async function ensureHub() {
-  if (typeof WebSocket === "undefined" || process.env.VIBEBOOK_NO_HUB)
+  if (typeof WebSocket === "undefined" || process.env.DECO_CHAT_NO_HUB)
     return null;
   const h = readJson(HUB, null);
   if (h && h.v !== VERSION && hubPort()) {
@@ -2376,7 +2411,7 @@ async function hub() {
         if (m.t === "me" || m.t === "agents" || m.t === "focus")
           note({ kind: m.t, book: typeof m.book === "string" && m.book ? m.book : undefined });
         if (m.t === "focus" && typeof m.book === "string") {
-          const port = Number(process.env.VIBEBOOK_HERDR_PORT || 47321);
+          const port = Number(process.env.DECO_CHAT_HERDR_PORT || 47321);
           fetch(`http://127.0.0.1:${port}/focus?room=${encodeURIComponent(m.book)}`, { headers: { origin: s.origin } }).catch(() => {});
         }
       } catch {}
@@ -2526,7 +2561,7 @@ async function main() {
       const lock = join4(HOME, `listen-${agent}-${room ?? "all"}.pid`);
       try {
         const old = Number(readFileSync2(lock, "utf8"));
-        if (old > 1 && old !== process.pid && /(vibebook|deco-chat).*listen|cli\.mjs.*listen/.test(execFileSync("ps", ["-p", String(old), "-o", "command="], { encoding: "utf8" })))
+        if (old > 1 && old !== process.pid && LISTEN_PROCESS.test(execFileSync("ps", ["-p", String(old), "-o", "command="], { encoding: "utf8" })))
           process.kill(old, "SIGUSR2");
       } catch {}
       try {
@@ -2626,11 +2661,10 @@ Rode \`${CLI_NAME()} call read_room${model ? ` --model "${model.replace(/["`$\\]
       }
     }
     case "watch": {
-      const shipped = process.env.VIBEBOOK_HERDR_DIR ? join4(process.env.VIBEBOOK_HERDR_DIR, `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
-      process.env.VIBEBOOK_HC ||= findAgent("hc") ?? (shipped && existsSync3(shipped) ? shipped : "");
-      process.env.DECO_CHAT_HC = process.env.VIBEBOOK_HC;
-      if (process.env.VIBEBOOK_HERDR_DIR)
-        process.env.PATH = `${process.env.VIBEBOOK_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
+      const shipped = process.env.DECO_CHAT_HERDR_DIR ? join4(process.env.DECO_CHAT_HERDR_DIR, `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
+      setEnvName(process.env, "HC", process.env.DECO_CHAT_HC || (findAgent("hc") ?? (shipped && existsSync3(shipped) ? shipped : "")));
+      if (process.env.DECO_CHAT_HERDR_DIR)
+        process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
       const core = (() => {
         try {
           hc("ls");
@@ -2685,7 +2719,7 @@ Rode \`${CLI_NAME()} call read_room${model ? ` --model "${model.replace(/["`$\\]
       const out = (m) => process.stdout.write(`${JSON.stringify(m)}
 `);
       const tr = trayWords();
-      const appVersion = process.env.VIBEBOOK_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
+      const appVersion = process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
       const deco = { appLatest: "", cli: "", cliVersion: "", cliLatest: "", installed: "", state: "" };
       let rest;
       const restSoon = () => {
@@ -2699,7 +2733,7 @@ Rode \`${CLI_NAME()} call read_room${model ? ` --model "${model.replace(/["`$\\]
         }, 30000);
       };
       const scan = async () => {
-        deco.cli = findAgent("deco-chat") ?? findAgent("vibebook") ?? "";
+        deco.cli = findCli(findAgent) ?? "";
         await Promise.all([
           appVersion ? trayLatest().then((v) => deco.appLatest = v) : Promise.resolve(),
           deco.cli ? agentVersion2(deco.cli).then((v) => deco.cliVersion = v) : Promise.resolve(),
@@ -2919,15 +2953,15 @@ Rode \`${CLI_NAME()} call read_room${model ? ` --model "${model.replace(/["`$\\]
             execFileSync("claude", ["plugin", "update", old.id], { stdio: "ignore", timeout: 120000 });
           } catch {}
       };
-      if (RUN_AGENT === "claude" && !process.env.VIBEBOOK_NO_PLUGIN_UPDATE)
+      if (RUN_AGENT === "claude" && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE)
         ensurePlugin();
       if (RUN_AGENT === "codex") {
         log("info", "start", "opens Codex in each room (--agent codex)");
         try {
-          const rules = join4(homedir(), ".codex", "rules"), f = join4(rules, "deco-chat.rules"), oldF = join4(rules, "vibebook.rules");
+          const rules = join4(homedir(), ".codex", "rules"), f = join4(rules, "deco-chat.rules"), oldF = join4(rules, OLD_CODEX_RULES);
           if (existsSync3(oldF) && !existsSync3(f))
             renameSync2(oldF, f);
-          const want = ['prefix_rule(pattern=["deco-chat"], decision="allow")', 'prefix_rule(pattern=["vibebook"], decision="allow")'];
+          const want = ['prefix_rule(pattern=["deco-chat"], decision="allow")', OLD_CODEX_RULE];
           const has = existsSync3(f) ? readFileSync2(f, "utf8") : "";
           if (want.some((r) => !has.includes(r))) {
             mkdirSync(rules, { recursive: true });
@@ -2942,7 +2976,7 @@ ${want.join(`
 `)[0].slice(0, 100)}`);
         }
         try {
-          if (!/(deco-chat|vibebook)@(deco-chat|vibebook)\s+installed/.test(execFileSync("codex", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 }))) {
+          if (!CODEX_PLUGIN_LINE.test(execFileSync("codex", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 }))) {
             try {
               execFileSync("codex", ["plugin", "marketplace", "add", "decocms/chat"], { stdio: "ignore", timeout: 120000 });
             } catch {}
@@ -2966,14 +3000,14 @@ ${want.join(`
       if (port)
         log("info", "hub", `hub ${h?.v ?? "?"} running`, { pid: h?.pid, port });
       else
-        log("warn", "hub", "no hub (Node without WebSocket, or VIBEBOOK_NO_HUB): asking the server for the room list every 15s");
+        log("warn", "hub", "no hub (Node without WebSocket, or DECO_CHAT_NO_HUB): asking the server for the room list every 15s");
       if (flags.verbose && !flags.once)
         tailHub();
       if (!flags.once && !PERSONA)
         herdrServer(appMode ? "app" : coreMode ? "core" : "terminal");
       let pluginAt = 0;
       for (;; ) {
-        if (RUN_AGENT === "claude" && !flags.once && Date.now() - pluginAt > 3600000 && !process.env.VIBEBOOK_NO_PLUGIN_UPDATE) {
+        if (RUN_AGENT === "claude" && !flags.once && Date.now() - pluginAt > 3600000 && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE) {
           pluginAt = Date.now();
           try {
             const before = pluginVersion();

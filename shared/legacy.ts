@@ -49,3 +49,52 @@ export const CLI_FALLBACKS = {
 /** The domain of the test people before Nov 2026. Their rows stay in D1, so reports leave out both domains
  *  (shared/testPeople.ts). */
 export const LEGACY_TEST_EMAIL_DOMAIN = "test.vibebook.dev";
+
+// ---- the old names themselves ----
+// Every old name that code outside the legacy modules still needs is a constant here or in the legacy module of its
+// side (src/legacy.ts, cli/legacy.ts, web/features/apps/legacy.ts, claude-plugin/hooks/legacy.sh and legacy.mjs,
+// herdr-plugin/legacy.sh, tray/src/legacy.rs). `bun scripts/check-legacy-names.ts` fails on the old name anywhere else
+// (scripts/data/legacy-names-allowlist.json). The final purge deletes these modules (docs/workflow.md, "Old names").
+
+/** The old product name, also the old command, plugin and marketplace name. */
+export const OLD_NAME = "vibebook";
+/** The old command of the CLI (the same CLI, the `bin` alias in cli/package.json). */
+export const OLD_CLI = OLD_NAME;
+/** The old site. */
+export const OLD_HOST = "vibebook.dev";
+export const OLD_ORIGIN = `https://${OLD_HOST}`;
+/** The old npm package of the CLI. */
+export const OLD_NPM_PACKAGE = OLD_HOST;
+/** The old file that links a folder to a room (`room_id=<id>`), and the old CLI folder (~/.vibebook). */
+export const OLD_ROOM_FILE = ".vibebook";
+export const OLD_HOME_DIR = ".vibebook";
+/** The prefix of the old environment variables (VIBEBOOK_<X>; the new one is DECO_CHAT_<X>). */
+export const OLD_ENV_PREFIX = "VIBEBOOK_";
+/** The prefix of the old CLI headers (x-vibebook-<name>; the new one is x-deco-chat-<name>). */
+export const OLD_HEADER_PREFIX = "x-vibebook-";
+/** The old name of the identity header (X-Deco-Chat-Identity). The browser's direct MCP calls still send only it. */
+export const OLD_IDENTITY_HEADER = `${OLD_HEADER_PREFIX}identity`;
+/** The same header as the docs and the tool texts write it. */
+export const OLD_IDENTITY_HEADER_NAME = "X-Vibebook-Identity";
+/** The old prefix of the room tools in an app or an embed (vibebook_<x> runs deco_chat_<x>). */
+export const OLD_TOOL_PREFIX = "vibebook_";
+/** The old prefix of the admin MCP's app resources (ui://vibebook/* reads ui://deco-chat/*). */
+export const OLD_UI_PREFIX = "ui://vibebook/";
+/** The old `_meta` keys of an MCP app's ui/message. */
+export const OLD_APP_COMPOSE = "vibebook/compose";
+export const OLD_APP_REFERENCE = "vibebook/reference";
+/** The old global of an HTML embed (window.vibebook is window.decoChat). */
+export const OLD_EMBED_GLOBAL = OLD_NAME;
+/** The old plugin (now a stub that installs deco-chat) and the old marketplace name. */
+export const OLD_PLUGIN = OLD_NAME;
+export const OLD_MARKETPLACE = OLD_NAME;
+/** The folder of the stub plugin in this repo. */
+export const LEGACY_PLUGIN_DIR = `claude-plugin-${OLD_NAME}`;
+/** The name that the browser and the admin MCP give as their MCP client and server name. MCP servers and apps can
+ *  see it, so it stays until a change of it is deliberate. */
+export const LEGACY_MCP_NAME = OLD_NAME;
+/** The postMessage channel of the app document (shared/appDocumentProtocol.ts). An open page and an app document of
+ *  another release must still agree. */
+export const LEGACY_APP_DOCUMENT_CHANNEL = "vibebook.app-document.v1";
+/** The Web Lock that guards the push endpoint (web/features/notifications/api.ts). Tabs of two releases share it. */
+export const LEGACY_PUSH_LOCK = "vibebook.push.endpoint";

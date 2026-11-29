@@ -17,10 +17,13 @@ import {
   appDraft,
   APP_COMPOSE,
   APP_REFERENCE,
+} from "../web/features/apps/model";
+import {
   OLD_APP_COMPOSE,
   OLD_APP_REFERENCE,
   usesOldAppKeys,
-} from "../web/features/apps/model";
+} from "../web/features/apps/legacy";
+import { OLD_TOOL_PREFIX } from "../shared/legacy";
 import { decodeAppEnvelope } from "../web/features/apps/transport";
 import {
   createRoomAppTools,
@@ -163,7 +166,7 @@ test("a draft block with a reference label is a quote chip, not text for the fie
   // An empty quote is dropped.
   expect(appDraft([quote("vazio", "  ")])).toEqual({ text: "", quotes: [] });
 });
-test("an app that sends the old vibebook/* keys still makes a draft and a quote", () => {
+test("an app that sends the old keys still makes a draft and a quote", () => {
   expect(APP_COMPOSE).toBe("deco-chat/compose");
   expect(APP_REFERENCE).toBe("deco-chat/reference");
   expect(
@@ -457,7 +460,7 @@ test("a successful command ACK with no canonical task change is reported unconfi
   ).toBe(true);
   expect(writes).toBe(2);
 });
-test("room tools list only the deco_chat_ names and still run the old vibebook_ names", async () => {
+test("room tools list only the deco_chat_ names and still run the old names", async () => {
   expect(roomTools.every((tool) => tool.name.startsWith("deco_chat_"))).toBe(
     true,
   );
@@ -479,14 +482,14 @@ test("room tools list only the deco_chat_ names and still run the old vibebook_ 
       return {};
     },
   });
-  const read = await tools("vibebook_read", {});
+  const read = await tools(`${OLD_TOOL_PREFIX}read`, {});
   expect(read.isError).toBeFalsy();
   expect(legacy).toEqual(["app_tool"]); // reported (shared/legacy.ts); the new name is not
   expect(read).toEqual(await tools("deco_chat_read", {}));
   expect(legacy).toEqual(["app_tool"]);
-  expect((await tools("vibebook_growth", {})).isError).toBeFalsy();
+  expect((await tools(`${OLD_TOOL_PREFIX}growth`, {})).isError).toBeFalsy();
   expect(metrics).toEqual(["growth"]);
-  expect((await tools("vibebook_unknown", {})).isError).toBe(true);
+  expect((await tools(`${OLD_TOOL_PREFIX}unknown`, {})).isError).toBe(true);
 });
 test("opaque iframe policy requires exact live source, null origin and unchanged owner together", async () => {
   const { acceptsAppSource } = await import("../web/features/apps/transport");

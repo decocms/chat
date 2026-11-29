@@ -104,7 +104,7 @@ function fakeEnv(
   return { env, reads, stored: () => stored, bump: () => gen++ };
 }
 const ctx = { waitUntil: (p: Promise<unknown>) => void p };
-const req = new Request("https://vibebook.dev/api/me", {
+const req = new Request("https://chat.decocms.com/api/me", {
   headers: { cookie: "vb_lang=pt" },
 });
 const flush = () => new Promise((r) => setTimeout(r, 0));

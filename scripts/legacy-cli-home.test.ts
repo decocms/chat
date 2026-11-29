@@ -1,10 +1,10 @@
-// The CLI's folder moves from ~/.vibebook to ~/.deco-chat (cli/home.ts, rename wave 2): safely, once, with a link
+// The CLI's folder moves from ~/.vibebook to ~/.deco-chat (cli/legacy.ts, rename wave 2): safely, once, with a link
 // left at the old name, and the old folder kept when anything fails.
 import { expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addDecoChatCommand, resolveHome } from "../cli/home";
+import { addDecoChatCommand, resolveHome } from "../cli/legacy";
 
 const home = () => mkdtempSync(join(tmpdir(), "dc-home-"));
 const withOld = () => {
@@ -110,7 +110,7 @@ test("an empty folder that an old process made again in the moment of the move i
 test("CLIs that start at the same time end with one moved folder and one link", async () => {
   for (let round = 0; round < 3; round++) {
     const h = withOld();
-    const script = `import { resolveHome } from ${JSON.stringify(join(import.meta.dir, "..", "cli", "home.ts"))}; process.stdout.write(resolveHome(${JSON.stringify(h)}));`;
+    const script = `import { resolveHome } from ${JSON.stringify(join(import.meta.dir, "..", "cli", "legacy.ts"))}; process.stdout.write(resolveHome(${JSON.stringify(h)}));`;
     const runs = Array.from({ length: 8 }, () => Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" }));
     const outs = await Promise.all(runs.map((p) => new Response(p.stdout).text()));
     // Each one used a folder that works: the new one, or (a CLI that looked before the move) the old name, now a link.

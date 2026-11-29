@@ -1,3 +1,4 @@
+import { LEGACY_SANDBOX_FILES, LEGACY_STUDIO_PACKAGE } from "../src/legacy";
 import { afterEach, expect, mock, test } from "bun:test";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {},
@@ -48,7 +49,7 @@ test("the setup command carries the room login and installs the CLI in the sandb
   expect(command).toContain("umask 077");
   expect(command).not.toContain("code-fixture");
   expect(scriptB64).toContain(
-    'npm install -g --prefix "$HOME/.npm-global" vibebook.dev',
+    `npm install -g --prefix "$HOME/.npm-global" ${LEGACY_STUDIO_PACKAGE}`,
   );
   expect(scriptB64).toContain(
     `${STUDIO_CLI} login --code-file /tmp/deco-chat-login.json`,
@@ -56,7 +57,7 @@ test("the setup command carries the room login and installs the CLI in the sandb
   // The room id is written inside single quotes: nothing but id characters reaches the script.
   expect(scriptB64).toContain("'roomrm-rf'");
   // It removes the done file (also the old name) first and writes the new one last.
-  expect(scriptB64.indexOf(".vibebook-setup-done")).toBeGreaterThan(0);
+  expect(scriptB64.indexOf(LEGACY_SANDBOX_FILES.done)).toBeGreaterThan(0);
   expect(scriptB64.indexOf("deco-chat-setup-done")).toBeLessThan(
     scriptB64.lastIndexOf("deco-chat-setup-done"),
   );

@@ -1,7 +1,7 @@
 import "server-only";
 import { FILE_TYPES } from "../shared/composition";
 
-// Uploaded HTML runs in an opaque origin: scripts may run (reports draw charts) but can't reach vibebook.dev's
+// Uploaded HTML runs in an opaque origin: scripts may run (reports draw charts) but can't reach the site's
 // cookies or storage, can't fetch anything, submit forms, open popups or navigate the top page. Images only from
 // here or data: (no tracking pixels); fonts from Google Fonts. It may frame https pages (a room app that shows a
 // live preview, e.g. a tunnel to someone's dev server); nested frames inherit the sandbox, so no forms or popups.

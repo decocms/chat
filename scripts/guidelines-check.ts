@@ -2,6 +2,7 @@
 // a failing check. Old code breaks some rules, so the counts per rule and file
 // are a ratchet in scripts/data/guidelines-baseline.json: a new violation or a
 // higher count fails, and a lower count asks for a lower baseline (`--update`).
+import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
@@ -40,7 +41,8 @@ const MARKDOWN_ALLOWED = [
   /^README\.md$/,
   /^AGENTS\.md$/,
   /^docs\/[^/]+\.md$/,
-  /^claude-plugin(-vibebook)?\/commands\/[^/]+\.md$/,
+  /^claude-plugin\/commands\/[^/]+\.md$/,
+  new RegExp(`^${LEGACY_PLUGIN_DIR}/commands/[^/]+\\.md$`),
   /^claude-plugin\/skills\/[^/]+\/SKILL\.md$/,
   /^herdr-plugin\/README\.md$/,
   /^tray\/README\.md$/,

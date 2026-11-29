@@ -10,14 +10,8 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { OpaqueAppTransport } from "./transport";
-import {
-  APP_COMPOSE,
-  appDraft,
-  OLD_APP_COMPOSE,
-  safeOpenLink,
-  usesOldAppKeys,
-  type AppDraft,
-} from "./model";
+import { APP_COMPOSE, appDraft, safeOpenLink, type AppDraft } from "./model";
+import { LEGACY_MCP_NAME, OLD_APP_COMPOSE, usesOldAppKeys } from "./legacy";
 import type { LegacyClientKind } from "../../../shared/legacy";
 import { toolError, type AppAsk } from "./tools";
 export type RoomAppBridgeOptions = {
@@ -37,7 +31,7 @@ export type RoomAppBridgeOptions = {
   embed?: boolean;
   t(text: string, vars?: Record<string, string | number>): string;
   revoked?(): void;
-  /** The app used an old vibebook name (shared/legacy.ts). */
+  /** The app used an old name (shared/legacy.ts). */
   legacy?(kind: LegacyClientKind): void;
 };
 /** The installed SDK owns negotiation, request schemas and protocol lifecycle. Host policy owns capabilities and scope. */
@@ -78,7 +72,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
       : options.context();
   const bridge = new AppBridge(
     null,
-    { name: "vibebook", version: "1" },
+    { name: LEGACY_MCP_NAME, version: "1" },
     {
       openLinks: {},
       serverTools: {},
@@ -164,7 +158,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     }
     return {};
   };
-  // The embed bridge (src/embed.ts) logs the first read of window.vibebook.
+  // The embed bridge (src/embed.ts) logs the first read of the old global (./legacy.ts).
   bridge.onloggingmessage = ({ logger, data }) => {
     if (logger === "deco-chat" && data === "legacy:embed_global")
       options.legacy?.("embed_global");

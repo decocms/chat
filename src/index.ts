@@ -69,7 +69,7 @@ export type Env = {
   MODEL_ROUTE: string;
   // Daily reports (src/reports.ts): rooms to post in, and the read-only Cloudflare analytics token (secret).
   METRICS_ROOMS?: string;
-  /** The room every report_issue is posted in (vibebook-product). */
+  /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
   AGENT_STREAK_OFF?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
@@ -183,7 +183,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, vm_id TEXT, identity_id TEXT, ready INTEGER DEFAULT 0, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS sandboxes_book ON sandboxes (book_id)`,
   `CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, email TEXT, p256dh TEXT, auth TEXT, ua TEXT, created_at INTEGER)`,
-  // Machines (Nov 2026): a computer running `deco-chat herdr` checks in through claude_rooms (id from ~/.vibebook/machine.json,
+  // Machines (Nov 2026): a computer running `deco-chat herdr` checks in through claude_rooms (id from machine.json in the CLI folder,
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
@@ -539,7 +539,7 @@ app.route("/", uploadsApi);
 
 
 
-// "Novo vibebook" in one step (src/start-room.ts): what it is and with whom → titled room, first message, invites,
+// A new room in one step (src/start-room.ts): what it is and with whom → titled room, first message, invites,
 // Claude on.
 
 // Ask to join a room you opened by link. Silent when already asked or declined (no way to probe or spam).

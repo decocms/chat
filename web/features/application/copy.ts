@@ -698,7 +698,7 @@ const EN: Readonly<Record<string, string>> = {
     "It becomes your request in the room: your agent checks it still makes sense, adjusts the doc and tasks and creates the thread.",
   Descartar: "Dismiss",
   "a pasta onde ele já abriu antes": "the folder where it opened before",
-  "ligada a esta sala pelo arquivo .vibebook":
+  "ligada a esta sala pelo arquivo .deco-chat":
     "linked to this room by its .deco-chat file",
   "a pasta com o nome da sala": "the folder named after the room",
   "pasta nova com o nome da sala, criada ao ligar":

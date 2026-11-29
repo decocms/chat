@@ -3,7 +3,7 @@ name: main red
 # Makes a red main visible. When CI on main fails, this opens an issue with the
 # label `main-red` (or comments on the open one). When CI on main passes, it
 # closes the open `main-red` issues. Only GITHUB_TOKEN: no secret, no post to a
-# vibebook room (vibebook keeps no credentials).
+# deco.chat room (deco.chat keeps no credentials).
 on:
   workflow_run:
     workflows: [CI]

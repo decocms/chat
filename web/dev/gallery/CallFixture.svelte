@@ -104,7 +104,7 @@
     ],
     callRecorded: true,
     handles: {},
-    book: { title: "vibebook-product" },
+    book: { title: "deco-chat-product" },
   } as unknown as Room;
   const store = writable<CallView>({
     phase: params.get("phase") === "idle" ? "idle" : "in",

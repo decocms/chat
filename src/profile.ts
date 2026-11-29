@@ -18,7 +18,7 @@ export function bumpStat(db: Db, email: string, field: StatField) {
     .catch(() => {});
 }
 
-/** x-vibebook-usage from the CLI: "<session id>:<tokens so far in that session>". Adds what's new since the last
+/** x-deco-chat-usage (or its old name, src/legacy.ts cliHeader) from the CLI: "<session id>:<tokens so far in that session>". Adds what's new since the last
  *  report of that session (an agent's sessions only grow; a smaller number is ignored). */
 export function recordUsage(db: Db, email: string, agent: string, header: string | null) {
   const m = header?.match(/^([\w-]{8,80}):(\d{1,13})$/);

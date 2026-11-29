@@ -4,14 +4,15 @@ import { SandboxesResult } from "../shared/schemas";
 import { sandboxTarget, sandboxSetup, sandboxCleanupName, sandboxIdentity, sandboxMetrics, sandboxEstimate, runningSeconds } from "./sandboxRows";
 import { pokeRoom } from "./person";
 import { track as trackEvent } from "./track";
-import { LEGACY_FREESTYLE_SALT, LEGACY_SANDBOX_FILES, SANDBOX_CLIENT, SANDBOX_CLIENTS } from "./legacy";
+import { LEGACY_FREESTYLE_SALT, LEGACY_SANDBOX_FILES, legacySandboxMetadata, SANDBOX_CLIENT, SANDBOX_CLIENTS } from "./legacy";
+import { OLD_HOME_DIR, OLD_MARKETPLACE } from "../shared/legacy";
 // Cloud agents: a Claude Code that lives in a freestyle.sh VM instead of on someone's computer.
 // - The person connects their own freestyle account by pasting an API key in the app (POST /api/freestyle). It's
 //   checked against freestyle, then kept AES-GCM encrypted in D1 (key derived from SESSION_SECRET); it never goes to
 //   an agent, a room or the browser again.
 // - "Criar sandbox" creates a VM on their account (outbound internet only), writes the room's agents/<name>.md as the
 //   folder's CLAUDE.md and runs a setup script in the background inside the VM (Node, Claude Code, the deco-chat CLI and
-//   plugin, git, tmux, then any ```sh blocks of the .md). The app polls for ~/.deco-chat-setup-done (~/.vibebook-setup-done in a sandbox set up before Nov 2026).
+//   plugin, git, tmux, then any ```sh blocks of the .md). The app polls for ~/.deco-chat-setup-done (its old name in a sandbox set up before Nov 2026, src/legacy.ts).
 // - The terminal: the Worker mints a 15-minute freestyle identity token that reaches only that VM's terminal and the
 //   browser opens the PTY websocket straight to freestyle (slug "claude", so reopening reattaches). That's where the
 //   person logs in to Claude and to deco.chat (`deco-chat login --paste`) and starts listening.
@@ -134,10 +135,10 @@ if ! command -v node >/dev/null || ! command -v tmux >/dev/null || ! command -v 
 fi
 $S npm install -g @anthropic-ai/claude-code
 curl -fsSL ${o.origin}/install.sh | sh
-export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$PATH"
-grep -q '.deco-chat/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$PATH"' >> "$HOME/.bashrc"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"
+grep -q '.deco-chat/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"' >> "$HOME/.bashrc"
 claude plugin marketplace add decocms/chat || true
-claude plugin install deco-chat@deco-chat || claude plugin install deco-chat@vibebook || true
+claude plugin install deco-chat@deco-chat || claude plugin install deco-chat@${OLD_MARKETPLACE} || true
 # deco-chat login, already authorized by the server for the person who created this sandbox (code + PKCE verifier in
 # a 0600 file the CLI redeems and deletes). An older sandbox without it falls back to login --paste in the terminal.
 if [ -f /tmp/deco-chat-login.json ]; then deco-chat login --code-file /tmp/deco-chat-login.json || echo "deco-chat login failed"; fi
@@ -157,7 +158,7 @@ ${blocks}
 node -e 'const f=require("os").homedir()+"/.claude.json",fs=require("fs");let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}j.hasCompletedOnboarding=true;j.projects=j.projects||{};const p=process.argv[1];j.projects[p]={...(j.projects[p]||{}),hasTrustDialogAccepted:true,hasCompletedProjectOnboarding:true};fs.writeFileSync(f,JSON.stringify(j,null,2))' "$HOME/${o.folder}" || true
 cat > "$HOME/.deco-chat-start" <<'EOS'
 [ -f "$HOME/.deco-chat-env" ] && . "$HOME/.deco-chat-env"
-export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"
 cd "$HOME/${o.folder}"
 deco-chat status 2>/dev/null | grep -q '"logged_in": true' || deco-chat login --paste
 claude "/deco-chat:listen"
@@ -230,7 +231,7 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
   const md = await agentFile(env, bookId, email, name, title, origin);
   const vm = await fs(k, "POST", "/v5/vms", {
     displayName: `deco.chat · ${title}`.slice(0, 60),
-    metadata: { deco_chat_room: bookId, deco_chat_agent: name, vibebook_room: bookId, vibebook_agent: name }, // the old keys too: nothing here reads them, a person can filter by them in freestyle.sh
+    metadata: { deco_chat_room: bookId, deco_chat_agent: name, ...legacySandboxMetadata(bookId, name) },
     firewall: { rules: [{ action: "allow", source: {}, destination: { public: true } }] },
     idleTimeoutSeconds: -1,
   }, FsCreated);
@@ -245,6 +246,8 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
 }
 
 // The setup's done file and log in the sandbox's home. A sandbox set up before Nov 2026 has the old names: read both.
+/** A sandbox_exec that checks the setup (the tool text tells agents to run it): its READY marks the sandbox ready. */
+const SETUP_DONE_TESTS = ["test -f ~/.deco-chat-setup-done", `test -f ~/${LEGACY_SANDBOX_FILES.done}`];
 const SETUP_DONE = `{ [ -f ~/.deco-chat-setup-done ] || [ -f ~/${LEGACY_SANDBOX_FILES.done} ]; }`;
 const SETUP_LOG = `L=~/deco-chat-setup.log; [ -f "$L" ] || L=~/${LEGACY_SANDBOX_FILES.log}`;
 const SETUP_STATE = `${SETUP_LOG}; if ${SETUP_DONE}; then echo done; elif [ -f "$L" ]; then tail -n 2 "$L" | cut -c1-160; else echo nolog; fi`;
@@ -497,6 +500,6 @@ export async function agentSandboxExec(env: Env, email: string, sid: string, com
     command: command.slice(0, 8000),
     timeoutMs: Math.min(Math.max(timeoutS, 1), 280) * 1000,
   }, FsExec);
-  if (/test -f ~\/\.(deco-chat|vibebook)-setup-done/.test(command) && /READY|done/.test(x.stdout ?? "")) await env.DB.prepare(`UPDATE sandboxes SET ready = 1 WHERE id = ?`).bind(r.id).run();
+  if (SETUP_DONE_TESTS.some((t) => command.includes(t)) && /READY|done/.test(x.stdout ?? "")) await env.DB.prepare(`UPDATE sandboxes SET ready = 1 WHERE id = ?`).bind(r.id).run();
   return { exit_code: x.statusCode, stdout: redact(x.stdout ?? "").slice(-12000), stderr: redact(x.stderr ?? "").slice(-4000) };
 }

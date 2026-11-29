@@ -1,6 +1,6 @@
 {
   "name": "deco-chat",
-  "description": "deco.chat for Claude Code, through the deco-chat CLI (one login per machine): links a repo to its room (.deco-chat), listens to it in the background and reports progress there (commits, PRs ready for review, deploys). Start with /deco-chat:setup. It was called vibebook until Nov 2026.",
+  "description": "deco.chat for Claude Code, through the deco-chat CLI (one login per machine): links a repo to its room (.deco-chat), listens to it in the background and reports progress there (commits, PRs ready for review, deploys). Start with /deco-chat:setup.",
   "version": "1.10.2",
   "author": {
     "name": "deco.chat",

@@ -4,16 +4,17 @@
 //   reply  message of a person → the first post of their agent that answers it (reply, its thread, or done)
 //   bun scripts/agent-latency-report.ts [--days 14] [--json]
 // Reads production D1 (`chat`) with wrangler: it needs a wrangler login or CLOUDFLARE_API_TOKEN (D1 read).
-// Test people (@test.vibebook.dev) are left out. It prints the part of the email before the @, never a message.
+// Test people (the old test domain, shared/legacy.ts) are left out. It prints the part of the email before the @, never a message.
 import { execFileSync } from "node:child_process";
 import { AGENT_LATENCY_EVENT } from "../shared/agentLatency";
+import { LEGACY_TEST_EMAIL_DOMAIN } from "../shared/legacy";
 
 /** The query, also for the docs (docs/workflow.md, "Agent answer times"). `?1` is the start in ms. */
 export const AGENT_LATENCY_SQL = `SELECT strftime('%Y-%m-%d', ts / 1000, 'unixepoch') AS day, coalesce(user, '') AS user,
   coalesce(json_extract(dims, '$.kind'), '') AS kind, coalesce(json_extract(dims, '$.model'), '') AS model,
   json_extract(dims, '$.stage') AS stage, json_extract(dims, '$.ms') AS ms
 FROM events
-WHERE name = '${AGENT_LATENCY_EVENT}' AND ts >= ?1 AND coalesce(user, '') NOT LIKE '%@test.vibebook.dev'
+WHERE name = '${AGENT_LATENCY_EVENT}' AND ts >= ?1 AND coalesce(user, '') NOT LIKE '%@${LEGACY_TEST_EMAIL_DOMAIN}'
 ORDER BY ts`;
 
 export type LatencyRow = { day: string; user: string; kind: string; model: string; stage: string; ms: number };

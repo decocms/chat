@@ -1,4 +1,4 @@
-// bun scripts/start-room-check.ts: title cutting and friend matching for "Novo vibebook" (src/start-room.ts).
+// bun scripts/start-room-check.ts: title cutting and friend matching for a new room in one step (src/start-room.ts).
 import { matchFriend, shortTitle } from "../src/start-room";
 const assert = (ok: boolean, m: string) => { if (!ok) throw new Error(m); };
 assert(shortTitle("Viagem de avião para SP com os dogs beto e cado") === "Viagem de avião para SP com os dogs beto", "cuts at a word");

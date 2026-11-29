@@ -1,4 +1,4 @@
-// Backfill of a machine's older Claude Code token use (Gui #3646): the profile's live counter (x-vibebook-usage) only
+// Backfill of a machine's older Claude Code token use (Gui #3646): the profile's live counter (x-deco-chat-usage) only
 // sees sessions from CLI 1.7.6 on. Once per machine the CLI reads every transcript in ~/.claude/projects, sums each
 // model call's tokens (input, cache reads and writes, output; a call split over several lines with one message id
 // counts once) by the UTC day of the entry, and sends the days with the usage_backfill tool. It counts all Claude Code

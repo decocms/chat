@@ -1,12 +1,13 @@
 import { parseMcpRequest, mcpArguments } from "./mcpRequest";
 // Admin MCP: plain JSON-RPC over POST (same shape as holocard), bearer MCP_AUTH_TOKEN.
-// Each tool points at a ui://deco-chat/* MCP-App resource (ui://vibebook/* still reads); deco studio renders the
+// Each tool points at a ui://deco-chat/* MCP-App resource (the old prefix still reads, src/legacy.ts); deco studio renders the
 // single-file bundle (mcp-app/, built into dist-mcp/) in a sandboxed iframe and
 // the app picks its view from the tool name.
 import bundledHtml from "../dist-mcp/index.html";
 import { adminOverview, DIMENSIONS, trafficOverview } from "./analytics";
 import type { Env } from "./index";
-import { recordLegacy } from "./legacy";
+import { newUiUri, recordLegacy } from "./legacy";
+import { LEGACY_MCP_NAME } from "../shared/legacy";
 
 const MCP_APP_MIME = "text/html;profile=mcp-app";
 const HTML = bundledHtml;
@@ -16,8 +17,8 @@ const RESOURCES = [
   { uri: "ui://deco-chat/traffic", name: "Tráfego", description: "Page views com filtro cruzado: páginas, origens, países, navegador, rede." },
 ];
 
-/** The old resource URIs (until Nov 2026): a host that kept them from an older tools/list still reads them. */
-const resourceUri = (uri: unknown) => (typeof uri === "string" ? uri.replace(/^ui:\/\/vibebook\//, "ui://deco-chat/") : uri);
+/** The URI that a resources/read names: an old one reads its new one (src/legacy.ts). */
+const resourceUri = newUiUri;
 
 const TOOLS = [
   {
@@ -82,7 +83,7 @@ export async function handleMcp(request: Request, env: Env): Promise<Response> {
         result = {
           protocolVersion: "2024-11-05",
           capabilities: { tools: { listChanged: false }, resources: {} },
-          serverInfo: { name: "vibebook", version: "0.1.0" },
+          serverInfo: { name: LEGACY_MCP_NAME, version: "0.1.0" },
           instructions: "Back office do deco.chat (somente leitura). Comece por admin_overview; para tráfego e origens use traffic_overview.",
         };
         break;

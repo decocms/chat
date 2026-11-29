@@ -1272,8 +1272,8 @@ test("home rows: wait text is one plain line and every wait has a filter kind", 
   expect(
     plainWaitText("⏸ Seu Claude pede permissão: Bash · npx wrangler deploy"),
   ).toBe("Bash · npx wrangler deploy");
-  expect(plainWaitText("veja [o doc](#m12) e https://vibebook.dev/")).toBe(
-    "veja o doc e vibebook.dev",
+  expect(plainWaitText("veja [o doc](#m12) e https://chat.decocms.com/")).toBe(
+    "veja o doc e chat.decocms.com",
   );
   const base = {
     book_id: "r",

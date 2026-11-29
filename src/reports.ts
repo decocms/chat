@@ -1,5 +1,5 @@
 // deco.chat's own numbers, yesterday vs the 7 days before, as markdown for the MCP tool `metrics` (METRICS_EMAILS only).
-// The daily posts are room reminders (reminders/*.md in vibebook-growth and vibebook-product) that tell a Claude to call it.
+// The daily posts are room reminders (reminders/*.md in the growth and product rooms) that tell a Claude to call it.
 // - growth: our own D1 events: visitors, pageviews, the funnel, active people, top pages/sources.
 // - product: Cloudflare's GraphQL analytics for the Worker `chat` (requests, errors, CPU/wall time, response bytes)
 //   and, in the zone CF_ZONE, only the requests to our own host (by kind, bandwidth by route, 5xx). The zone holds
@@ -10,6 +10,7 @@ import { AiSpend, type GrowthMetrics, type InfraMonitor, type InfraWindow } from
 import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
+import { isOldHost } from "./legacy";
 import { notTestEmail } from "../shared/testPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
@@ -204,7 +205,7 @@ export function externalRefs(rows: { k: string; v: number }[], own = "") {
   for (const r of rows) {
     let host = "";
     try { host = new URL(r.k).hostname.replace(/^www\./, ""); } catch { continue; }
-    if (!host || host === own || /(^|\.)vibebook\.dev$|^127\.0\.0\.1$|^localhost$/.test(host)) continue;
+    if (!host || host === own || isOldHost(host) || /^127\.0\.0\.1$|^localhost$/.test(host)) continue;
     by.set(host, (by.get(host) ?? 0) + r.v);
   }
   return [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => ({ k, v }));

@@ -1,3 +1,4 @@
+import { OLD_ORIGIN } from "../shared/legacy";
 import { expect, test } from "bun:test";
 import {
   BytesAnalytics,
@@ -283,7 +284,7 @@ test("report formatting, BRT day, path folding and referrer totals retain their 
   );
   expect(
     externalRefs([
-      { k: "https://vibebook.dev/pt", v: 9 },
+      { k: `${OLD_ORIGIN}/pt`, v: 9 },
       { k: "https://www.google.com/", v: 2 },
       { k: "https://google.com/search", v: 1 },
     ]),

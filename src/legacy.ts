@@ -3,7 +3,7 @@
 // - per isolate, a key that was recorded today is skipped without a D1 call;
 // - in D1, the insert happens only when no row for the same kind, person, dims and day is there.
 // Only low-cardinality dims (kind, v). The person is the `user` column, as in every other event.
-import { CLI_FALLBACKS, LEGACY_CLI_MIN, LEGACY_EVENT, type LegacyKind } from "../shared/legacy";
+import { CLI_FALLBACKS, LEGACY_CLI_MIN, LEGACY_EVENT, OLD_CLI, OLD_EMBED_GLOBAL, OLD_HEADER_PREFIX, OLD_HOST, OLD_NAME, OLD_NPM_PACKAGE, OLD_UI_PREFIX, type LegacyKind } from "../shared/legacy";
 import type { Env } from "./index";
 
 export type LegacyUse = { kind: LegacyKind; v?: string };
@@ -51,13 +51,18 @@ const older = (a: string, b: string) => {
   return false;
 };
 
-/** The headers that only the CLI sends (src/agent.ts, cliHeader). */
+/** A header that the CLI sends: `x-deco-chat-<name>` from CLI 1.8.1, `x-vibebook-<name>` before (Gimenes #5948).
+ *  Both are read until the old CLIs are gone. */
+export const cliHeader = (request: Request, name: string) =>
+  request.headers.get(`x-deco-chat-${name}`) ?? request.headers.get(`${OLD_HEADER_PREFIX}${name}`);
+
+/** The headers that only the CLI sends (cliHeader). */
 const CLI_HEADERS = ["machine", "context", "usage", "limits", "role"];
 
 /** The old names in one agent MCP request from the CLI (src/agent.ts). Only requests with a CLI header count:
  *  a direct MCP client (claude mcp add) sends none. */
 export function legacyFromCli(headers: Headers): LegacyUse[] {
-  const oldHeaders = CLI_HEADERS.some((h) => headers.has(`x-vibebook-${h}`));
+  const oldHeaders = CLI_HEADERS.some((h) => headers.has(`${OLD_HEADER_PREFIX}${h}`));
   if (!oldHeaders && !CLI_HEADERS.some((h) => headers.has(`x-deco-chat-${h}`))) return [];
   const out: LegacyUse[] = [];
   if (oldHeaders) out.push({ kind: "header" });
@@ -70,7 +75,23 @@ export function legacyFromCli(headers: Headers): LegacyUse[] {
 }
 
 /** A host of the old site. The Worker has no route for it today; this counts it if one is added or proxied. */
-export const isOldHost = (host: string) => host === "vibebook.dev" || host.endsWith(".vibebook.dev");
+export const isOldHost = (host: string) => host === OLD_HOST || host.endsWith(`.${OLD_HOST}`);
+
+/** The admin MCP's old resource URIs (until Nov 2026): a host that kept them from an older tools/list still reads them. */
+export const newUiUri = (uri: unknown) => (typeof uri === "string" && uri.startsWith(OLD_UI_PREFIX) ? `ui://deco-chat/${uri.slice(OLD_UI_PREFIX.length)}` : uri);
+
+/** A 403 of an MCP server that refused the identity seal. Servers that check the old header name say "vibebook identity". */
+export const refusedIdentity = (text: string) => new RegExp(`(${OLD_NAME}|deco\\.chat) identity`, "i").test(text);
+
+/** The part of the embed bridge (src/embed.ts) that keeps window.vibebook as the old name of window.decoChat: embeds in
+ *  old messages call it. Its first read sends one log notification (logger "deco-chat", data "legacy:embed_global"),
+ *  so the host can count it (web/features/apps/bridge.ts). It runs inside the bridge, where `s` posts and `api` is the
+ *  object. */
+export const LEGACY_EMBED_GLOBAL_JS = `let old=0;Object.defineProperty(window,${JSON.stringify(OLD_EMBED_GLOBAL)},{configurable:true,get:()=>{if(!old){old=1;s({method:"notifications/message",params:{level:"info",logger:"deco-chat",data:"legacy:embed_global"}})}return api},set:(v)=>Object.defineProperty(window,${JSON.stringify(OLD_EMBED_GLOBAL)},{value:v,writable:true,configurable:true})});`;
+
+/** The default title of a room made before Nov 2026. A room with it still counts as untitled (src/book.ts), and
+ *  "novo vibebook ..." still starts a room (src/start-room.ts). */
+export const LEGACY_DEFAULT_TITLE = "Novo vibebook";
 
 // ---- old names that stay readable ----
 
@@ -85,7 +106,18 @@ export const LEGACY_SANDBOX_FILES = {
   log: "vibebook-setup.log",
   env: ".vibebook-env",
   start: ".vibebook-start",
+  /** In /tmp. */
+  script: "vibebook-setup.sh",
 } as const;
+
+/** The old freestyle.sh metadata keys of a sandbox VM. Nothing here reads them; a person can filter by them in
+ *  freestyle.sh. */
+export const legacySandboxMetadata = (room: string, agent: string) => ({ vibebook_room: room, vibebook_agent: agent });
+
+/** The CLI that a Studio sandbox installs (src/studioSandbox.ts): the old npm package, which publish-cli.yml publishes
+ *  with the same build, and its old command. */
+export const LEGACY_STUDIO_PACKAGE = OLD_NPM_PACKAGE;
+export const LEGACY_STUDIO_COMMAND = OLD_CLI;
 
 /** The OAuth client name of a sandbox's CLI login. Grants made before Nov 2026 have the old one. */
 export const SANDBOX_CLIENT = "deco-chat sandbox";

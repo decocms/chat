@@ -274,7 +274,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     grants: {
       list: async () => ({
         agents: [
-          { id: "g1", client: "vibebook CLI", connected_at: 1, used_at: 2 },
+          { id: "g1", client: "deco-chat CLI", connected_at: 1, used_at: 2 },
           { id: "g0", client: "Claude", connected_at: 0 },
         ],
         last_used: 2,
@@ -364,7 +364,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
               {
                 book_id: "r1",
                 room: "Room",
-                who: "a@test.vibebook.dev",
+                who: "a@example.test",
                 msg_id: 8,
                 arm: "jev",
                 decision: "ignore",
@@ -385,7 +385,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
         client_domain: null,
         redirect_host: "127.0.0.1",
         redirect_is_loopback: true,
-        scope: ["vibebook"],
+        scope: ["deco-chat"],
         email: "test@example.com",
         handle: "h1",
       },
@@ -865,7 +865,7 @@ test("room agents: members only, listening and context derived from the rows, ba
                 ctx_at: now,
                 ctx_limits: '{"five_hour":{"p":40,"r":1}}',
                 id: "s_a",
-                client: "vibebook CLI",
+                client: "deco-chat CLI",
                 machine_id: null,
                 delivers: 1,
               },
@@ -1375,7 +1375,7 @@ test("connected Claudes (OAuth grants): list, revoke a list, revoke one; bad bod
   const list = await app.request("/api/agents");
   expect(await list.json()).toEqual({
     agents: [
-      { id: "g1", client: "vibebook CLI", connected_at: 1, used_at: 2 },
+      { id: "g1", client: "deco-chat CLI", connected_at: 1, used_at: 2 },
       { id: "g0", client: "Claude", connected_at: 0 },
     ],
     last_used: 2,

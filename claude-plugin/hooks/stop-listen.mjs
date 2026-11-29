@@ -5,16 +5,16 @@
 // alone, and a second stop in a row (stop_hook_active) is never blocked, so it cannot loop.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { cliHome, LISTEN_PROCESS, OLD_CLI } from "./legacy.mjs";
 
 /** The CLI's agent id for a Claude Code session (cli/deco-chat.ts agentId). */
 export const agentOf = (session) =>
   `s_${createHash("sha256").update(`claude-code:${session}`).digest("hex").slice(0, 32)}`;
 
-/** A pid that is a running deco-chat (or vibebook) listen (a reused pid of another program does not count). */
+/** A pid that is a running deco-chat listen (also by its old command) (a reused pid of another program does not count). */
 function listening(pid) {
   if (!(pid > 1)) return false;
   try {
@@ -23,7 +23,7 @@ function listening(pid) {
     return false;
   }
   try {
-    return /(vibebook|deco-chat).*listen|cli\.mjs.*listen/.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }));
+    return LISTEN_PROCESS.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }));
   } catch {
     return false;
   }
@@ -57,10 +57,10 @@ export function stoppedRoom(home, session, alive = listening) {
   return newest.slice(prefix.length, -".pid".length);
 }
 
-/** The CLI command on PATH: deco-chat, or its old name on a machine that has only vibebook. */
+/** The CLI command on PATH: deco-chat, or its old name on a machine that has only that one. */
 export function cliName(path = process.env.PATH || "") {
   const on = (n) => path.split(delimiter).some((d) => d && existsSync(join(d, n)));
-  return on("deco-chat") || !on("vibebook") ? "deco-chat" : "vibebook";
+  return on("deco-chat") || !on(OLD_CLI) ? "deco-chat" : OLD_CLI;
 }
 
 export const reason = (room, vb = "deco-chat") =>
@@ -72,7 +72,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     let j = {};
     try { j = JSON.parse(d); } catch {}
     if (j.stop_hook_active || typeof j.session_id !== "string") return;
-    const home = process.env.DECO_CHAT_HOME || process.env.VIBEBOOK_HOME || (existsSync(join(homedir(), ".deco-chat")) ? join(homedir(), ".deco-chat") : join(homedir(), ".vibebook"));
+    const home = cliHome();
     // A listen started in this same turn may not have written its pid yet: look again a moment later before blocking.
     if (!stoppedRoom(home, j.session_id)) return;
     await new Promise((r) => setTimeout(r, 1500));

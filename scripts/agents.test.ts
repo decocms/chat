@@ -148,22 +148,22 @@ test("terminal destination and control validation preserves VM identity and loca
   const url =
     "wss://api.freestyle.sh/v5/vms/external-one/pty?slug=claude&exec=claude";
   expect(
-    terminalEndpoint(url, "https://vibebook.dev", "external-one").hostname,
+    terminalEndpoint(url, "https://chat.decocms.com", "external-one").hostname,
   ).toBe("api.freestyle.sh");
   expect(() =>
-    terminalEndpoint(url, "https://vibebook.dev", "other"),
+    terminalEndpoint(url, "https://chat.decocms.com", "other"),
   ).toThrow();
   expect(() =>
     terminalEndpoint(
       url.replace("api.freestyle.sh", "evil.test"),
-      "https://vibebook.dev",
+      "https://chat.decocms.com",
       "external-one",
     ),
   ).toThrow();
   expect(() =>
     terminalEndpoint(
       "ws://localhost:123/v5/vms/external-one/pty?slug=claude&exec=claude",
-      "https://vibebook.dev",
+      "https://chat.decocms.com",
       "external-one",
     ),
   ).toThrow();
@@ -274,7 +274,7 @@ test("room denial stays latched across old canonical snapshots and recovers only
       "room",
       fixture.api,
       account,
-      { origin: "https://vibebook.dev" },
+      { origin: "https://chat.decocms.com" },
     ),
     room = fixtureRoom();
   owner.sync(room, "main", [], false, false);
@@ -329,7 +329,7 @@ test("terminal hung factory has an owner deadline and disposes a late renderer",
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
     clock: time.owner,
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
   });
@@ -368,7 +368,7 @@ test("old terminal control ticket cannot write to a newer connection", async () 
     dispose() {},
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
     socket: () => socket,
@@ -402,7 +402,7 @@ test("denied room retry has a deadline and preserves its denial latch after netw
     "room",
     fixture.api,
     account,
-    { origin: "https://vibebook.dev", clock: time.owner },
+    { origin: "https://chat.decocms.com", clock: time.owner },
   );
   owner.sync(fixtureRoom(), "main", [], false, false);
   await flush();
@@ -433,7 +433,7 @@ test("inferred Agent API keeps credential in POST body and validates response me
           : input instanceof URL
             ? input.href
             : input.url,
-        "https://vibebook.dev",
+        "https://chat.decocms.com",
       ),
       init,
     );
@@ -486,7 +486,7 @@ test("old renderer cancellation cannot abort a new terminal mount", async () => 
     send() {},
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
     socket: () => socket,
@@ -518,7 +518,7 @@ test("account replacement synchronously fences old grant replies and clears meta
     pending = deferred<Awaited<ReturnType<AgentsApi["grants"]>>>();
   fixture.api.grants = () => pending.promise;
   const service = createAgentsService({
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       api: fixture.api,
     }),
     first = service.account("first@test")!;
@@ -579,7 +579,7 @@ test("known session loss from toggle clears shared room/account/wait/credential 
     last_used: null,
   });
   const service = createAgentsService({
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     api: fixture.api,
   });
   const account = service.account("me@test")!;
@@ -635,7 +635,7 @@ test("initial terminal focus is owned and respects intervening user intent", asy
     dispose() {},
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
     socket: () => socket,
@@ -664,7 +664,7 @@ test("toggle membership refusal revokes only this room and preserves authorized 
     await import("../web/features/agents/service");
   const fixture = apiFixture(),
     service = createAgentsService({
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       api: fixture.api,
     }),
     account = service.account("me@test")!;
@@ -693,7 +693,7 @@ test("canonical membership removal clears retained room projections and stale sn
     account = createAgentAccountSession("me@test", { api: fixture.api }),
     credentials = createSandboxCredentials("me@test", fixture.api),
     owner = createRoomAgentSession("me@test", "room", fixture.api, account, {
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
     });
   const room = fixtureRoom();
   owner.sync(room, "main", [], false, false);
@@ -772,7 +772,7 @@ test("shared global denial also gates a newly created cached-room actor before e
     { UNAUTHENTICATED } = await import("../shared/schemas");
   const fixture = apiFixture(),
     service = createAgentsService({
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       api: fixture.api,
     });
   const account = service.account("me@test")!;

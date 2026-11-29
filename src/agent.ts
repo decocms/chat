@@ -68,7 +68,8 @@ import { track } from "./track";
 import { findSecret } from "./secrets";
 import { AGENT_RULES } from "../shared/agentRules";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
-import { agentIdClient, legacyFromCli, recordLegacy } from "./legacy";
+import { agentIdClient, cliHeader, LEGACY_SANDBOX_FILES, legacyFromCli, recordLegacy } from "./legacy";
+import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
@@ -323,7 +324,7 @@ const TOOLS = [
   {
     name: "connect_mcp",
     description:
-      "Link a remote MCP server (Streamable HTTP URL) to the room, like the Apps tab's Conectar MCP: its tools and apps show up for the room (scope room) or only for your human and their agents (scope me). No tokens: the server gets a signed identity of whoever calls (X-Vibebook-Identity), and a server that needs its own login has each person sign in from the Apps tab (Entrar em <host>).",
+      `Link a remote MCP server (Streamable HTTP URL) to the room, like the Apps tab's Conectar MCP: its tools and apps show up for the room (scope room) or only for your human and their agents (scope me). No tokens: the server gets a signed identity of whoever calls (${OLD_IDENTITY_HEADER_NAME}), and a server that needs its own login has each person sign in from the Apps tab (Entrar em <host>).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -390,7 +391,7 @@ const TOOLS = [
   {
     name: "notify_url",
     description:
-      "Push mode for clients that can run a command in the background (Claude Code): returns a personal URL that long-polls (≤50s) and prints one line per room with unread messages, no message content, plus wait_command (exits on the first unread room: run it in the background and start it again after handling) and monitor_command (a stream, for monitors). Each line is your cue to call read_room. Pass room_id to hear only that room (do this when the repo has a .deco-chat or old .vibebook file). rotate: true issues a new URL and kills the old one.",
+      `Push mode for clients that can run a command in the background (Claude Code): returns a personal URL that long-polls (≤50s) and prints one line per room with unread messages, no message content, plus wait_command (exits on the first unread room: run it in the background and start it again after handling) and monitor_command (a stream, for monitors). Each line is your cue to call read_room. Pass room_id to hear only that room (do this when the repo has a .deco-chat or old ${OLD_ROOM_FILE} file). rotate: true issues a new URL and kills the old one.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -398,7 +399,7 @@ const TOOLS = [
         room_id: {
           type: "string",
           description:
-            "only this room (the repo's .deco-chat or old .vibebook room); omit to hear every room",
+            `only this room (the repo's .deco-chat or old ${OLD_ROOM_FILE} room); omit to hear every room`,
         },
         model: {
           type: "string",
@@ -433,7 +434,7 @@ const TOOLS = [
   {
     name: "post",
     description:
-      "Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.decoChat.send(text) (old name window.vibebook) asks the person looking at it to post that text as themselves (they see it and confirm).",
+      `Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.decoChat.send(text) (old name window.${OLD_EMBED_GLOBAL}) asks the person looking at it to post that text as themselves (they see it and confirm).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -3113,7 +3114,7 @@ function choicesOf(a: Args) {
 // an agent id's owner never changes; seen_at/model/repo/room-seen writes at most once a minute each.
 const agentOwner = new Map<string, string>();
 /** The machine id to use for this person: the one the CLI sent, unless another login already owns it (rows migrated
- *  from vibebook.dev belong to the old email), then a stable per-person id derived from it. Without this the
+ *  from the old site belong to the old email), then a stable per-person id derived from it. Without this the
  *  machine was ignored, the person had no machine and every room showed "No agent here yet" (Gui #3513). */
 async function ownMachine(db: D1Database, mid: string, email: string) {
   const owner = await db
@@ -3122,11 +3123,6 @@ async function ownMachine(db: D1Database, mid: string, email: string) {
     .first<string>("email");
   return owner && owner !== email ? ownSession(mid, email, "m_") : mid;
 }
-/** A header that the CLI sends: `x-deco-chat-<name>` from CLI 1.8.1, `x-vibebook-<name>` before (Gimenes #5948).
- *  Both are read until the old CLIs are gone. */
-const cliHeader = (request: Request, name: string) =>
-  request.headers.get(`x-deco-chat-${name}`) ??
-  request.headers.get(`x-vibebook-${name}`);
 /** agent → the role this isolate last recorded for it (x-deco-chat-role). */
 const agentRole = new Map<string, string | null>();
 /** agent|machine → when this isolate last recorded that agent's machine (x-deco-chat-machine). */
@@ -3233,7 +3229,7 @@ export async function handleAgentMcp(
           .bind(sid)
           .first<{ email: string }>()
       )?.email;
-    // A session id another person owns (accounts moved from vibebook.dev kept their old agents, so the same
+    // A session id another person owns (accounts moved from the old site kept their old agents, so the same
     // Claude Code session now signs in as another email): its own id for this person, derived from that session,
     // not the person-wide fallback that every Claude of theirs would share (one listener at a time, wrong room
     // labels, Gui #3332).
@@ -3256,7 +3252,7 @@ export async function handleAgentMcp(
     agentOwner.set(agentId, props.email);
   }
   // Every agent belongs to a machine (docs/machine-hub.md): the CLI sends its computer's id (x-deco-chat-machine, from
-  // ~/.vibebook/machine.json) and name. The machine is registered for this person and stays online while its agents
+  // machine.json in the CLI folder) and name. The machine is registered for this person and stays online while its agents
   // call (at most every 2 min per agent and isolate), and the agent follows that machine's switch. A machine id that
   // belongs to someone else maps to a per-person one (ownMachine). A sandbox keeps its own machine.
   const sent = cliHeader(request, "machine") ?? "";

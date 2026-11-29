@@ -1,5 +1,6 @@
 import type { Room, Attachment } from "../../../shared/room";
 import type { Connection } from "../../../shared/schemas";
+import { OLD_APP_COMPOSE, OLD_APP_REFERENCE } from "./legacy";
 export type AppTarget = { connection: string; tool: string };
 /** OAuth returns identify a connection catalog, not an invented tool to run. */
 export type AppRouteTarget = { connection: string; tool?: string };
@@ -95,17 +96,6 @@ export const APP_COMPOSE = "deco-chat/compose";
 /** The `_meta` key that makes a draft block a reference: `{ label }`. The block shows as a chip with the label above
  *  the field, and its text goes before what the person types. A host without it puts the text in the field. */
 export const APP_REFERENCE = "deco-chat/reference";
-/** The old names of the two keys (until Nov 2026). Apps written before still send them, and still look for the old
- *  compose key in the host context: the host reads both and puts both in its context. */
-export const OLD_APP_COMPOSE = "vibebook/compose";
-export const OLD_APP_REFERENCE = "vibebook/reference";
-/** True when a block of the message uses an old key: the host reports it once (shared/legacy.ts, `app_key`). */
-export const usesOldAppKeys = (content: readonly AppMessageBlock[]) =>
-  content.some(
-    (block) =>
-      block._meta?.[OLD_APP_COMPOSE] !== undefined ||
-      block._meta?.[OLD_APP_REFERENCE] !== undefined,
-  );
 type AppMessageBlock = {
   type: string;
   text?: string;

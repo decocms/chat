@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v node >/dev/null 2>&1 && node \"${CLAUDE_PLUGIN_ROOT}/hooks/allow-vibebook.mjs\" || true",
+            "command": "command -v node >/dev/null 2>&1 && node \"${CLAUDE_PLUGIN_ROOT}/hooks/allow-cli.mjs\" || true",
             "timeout": 5
           }
         ]
