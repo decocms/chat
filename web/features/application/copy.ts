@@ -294,6 +294,9 @@ const EN: Readonly<Record<string, string>> = {
   "Convidar alguém pra sala": "Invite someone to the room",
   "Fixar na lateral": "Pin to the sidebar",
   "{n} issues dos agents": "{n} issues from agents",
+  "{n} deploys": "{n} deploys",
+  "1 mudança": "1 change",
+  "{n} mudanças": "{n} changes",
   "Issue de um agent": "Issue from an agent",
   "foi pro terminal": "went to the terminal",
   "Escreva sua resposta na caixa de mensagem e envie. Seu Claude espera por ela.":

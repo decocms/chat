@@ -36,6 +36,34 @@ export const isNotice = (m: ChatMessage) =>
   (m.tag === "notice" ||
     m.tag === "done" ||
     /^↩ (Reabri|I reopened)/.test(m.text));
+/** A deploy banner (Gui #6969): a post whose card title starts with 🚀, as the agent rules ask (src/profile.ts reads
+ *  it the same way). Its title without the rocket and how many changes (Fields) it lists, or null. */
+export function deployParts(m: ChatMessage) {
+  if (!m.card) return null;
+  try {
+    const raw = JSON.parse(m.card) as {
+      root?: unknown;
+      elements?: Record<
+        string,
+        { type?: unknown; props?: { title?: unknown } } | undefined
+      >;
+    };
+    const title =
+      typeof raw.root === "string"
+        ? raw.elements?.[raw.root]?.props?.title
+        : undefined;
+    if (typeof title !== "string" || !title.trimStart().startsWith("🚀"))
+      return null;
+    return {
+      title: title.trimStart().replace(/^🚀\s*/, ""),
+      changes: Object.values(raw.elements ?? {}).filter(
+        (element) => element?.type === "Field",
+      ).length,
+    };
+  } catch {
+    return null;
+  }
+}
 export const messageKind = (m: ChatMessage) =>
   m.tag === "reminder"
     ? "reminder"
@@ -43,13 +71,17 @@ export const messageKind = (m: ChatMessage) =>
       ? "issue"
       : isNotice(m)
         ? "notice"
-        : "regular";
+        : !m.deleted && deployParts(m)
+          ? "deploy"
+          : "regular";
 const foldKey = (m?: ChatMessage) =>
   m?.tag === "reminder"
     ? m.text.split("\n")[0]
     : m?.tag === "issue"
       ? "⚠issue"
-      : null;
+      : m && !m.deleted && deployParts(m)
+        ? "🚀deploy"
+        : null;
 export function foldMessages(list: readonly ChatMessage[]) {
   const out: ChatMessage[] = [];
   for (const m of list) {
