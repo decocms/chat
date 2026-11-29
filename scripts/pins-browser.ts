@@ -388,7 +388,7 @@ try {
   await row(link.id).getByRole("link").click();
   const popup = await popupPromise;
   await expect(popup).toHaveURL(`${base}/llms.txt`);
-  assert((await popup.locator("body").innerText()).includes("vibebook"));
+  assert((await popup.locator("body").innerText()).includes("deco-chat"));
   await popup.close();
 
   step("Checking explicit duplicate no-op and canonical removal once");

@@ -41,7 +41,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder | Contents |
 |---|---|
 | `recorder/` | The call recorder: a Worker of its own (`src/index.ts`) and its container (`container/`), a browser that joins a call and sends the recording to Grain. |
-| `cli/` | The `deco-chat` CLI (`deco-chat.ts`; old name `vibebook`), its folder move (`home.ts`) and its npm package. |
+| `cli/` | The `deco-chat` CLI (`deco-chat.ts`), its old names and its folder move (`legacy.ts`), and its npm package. |
 | `claude-plugin/` | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands. |
 | `claude-plugin-vibebook/` | The stub that keeps the old plugin name `vibebook`: it installs the `deco-chat` plugin and points `/vibebook:listen` and `/vibebook:setup` to the new commands. |
 | `herdr-plugin/` | The herdr plugin. It opens one Claude Code for each room. |
@@ -71,4 +71,3 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | `AGENTS.md` | Global rules for agents. |
 | `README.md` | The project for humans, and the security model. |
 | `wrangler.jsonc` | Worker configuration: bindings, variables, routes. |
-| `.vibebook` | The link to the project room (the old name; new links are `.deco-chat`). |

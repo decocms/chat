@@ -2,7 +2,7 @@ import * as z from "zod/mini";
 import { caughtMessage } from "./providerMetadata";
 import type { Env } from "./index";
 import { studioOrigin } from "./auth";
-import { LEGACY_SANDBOX_FILES } from "./legacy";
+import { LEGACY_SANDBOX_FILES, LEGACY_STUDIO_COMMAND, LEGACY_STUDIO_PACKAGE } from "./legacy";
 import { forget, signedInTo, startAuth, tokenFor } from "./mcpauth";
 // Studio agents: a project's or an organization's agent in deco Studio, plugged into a room. Unlike a freestyle
 // sandbox, nothing keeps listening there: a Studio agent is one run per message, in the sandbox of a Studio chat.
@@ -112,7 +112,7 @@ export async function studioExec(env: StudioEnv, s: StudioAuth, threadId: string
 }
 
 /** Where the setup puts the CLI: the sandbox user can't write npm's global prefix. */
-export const STUDIO_CLI = "$HOME/.npm-global/bin/vibebook";
+export const STUDIO_CLI = `$HOME/.npm-global/bin/${LEGACY_STUDIO_COMMAND}`;
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 
 /** The command that prepares a Studio sandbox: the newest deco-chat CLI (it changes often, so it is installed at each
@@ -124,7 +124,7 @@ exec > "$HOME/deco-chat-setup.log" 2>&1
 set -x
 rm -f "$HOME/.deco-chat-setup-done" "$HOME/${LEGACY_SANDBOX_FILES.done}"
 mkdir -p "$HOME/.npm-global"
-npm install -g --prefix "$HOME/.npm-global" vibebook.dev || exit 1
+npm install -g --prefix "$HOME/.npm-global" ${LEGACY_STUDIO_PACKAGE} || exit 1
 if [ -f /tmp/deco-chat-login.json ]; then ${STUDIO_CLI} login --code-file /tmp/deco-chat-login.json || { echo "deco-chat login failed"; exit 1; }; fi
 printf 'room_id=%s\\n' '${o.roomId.replace(/[^\w-]/g, "")}' > "$HOME/.deco-chat-room"
 touch "$HOME/.deco-chat-setup-done"

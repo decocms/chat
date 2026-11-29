@@ -1,5 +1,6 @@
 import "server-only";
 import { caughtMessage } from "./providerMetadata";
+import { LEGACY_DEFAULT_TITLE } from "./legacy";
 import { askThread } from "./askThread";
 import { CHANGED_SINCE_REV_SQL, CHANGES_SQL, CURRENT_REV_SQL, MESSAGES_SINCE_REV_SQL, changedSince, validRev } from "./bookChanges";
 import { matchesSuggestion } from "../shared/suggestions";
@@ -2631,7 +2632,7 @@ export class Book extends DurableObject<Env> {
   agentAck(bookId: string, agent: string, email: string, who: string, msgId?: number, status = "doing", rawNote = "") {
     this.bind(bookId);
     // A message_id that isn't here, or an old one nobody of yours is on, is most likely another room's (the CLI fills
-    // room_id from the folder's .deco-chat or old .vibebook): an error, not a silent ack (Nov 2026: msg 127 of the wrong room got acked).
+    // room_id from the folder's .deco-chat or its old name): an error, not a silent ack (Nov 2026: msg 127 of the wrong room got acked).
     if (msgId) {
       const m = this.sql.exec<{ id: number; ts: number }>(`SELECT id, ts FROM messages WHERE id = ?`, msgId).toArray()[0];
       if (!m) return { ok: false, error: `message ${msgId} is not in room ${bookId}: pass the right room_id` };
@@ -3993,7 +3994,7 @@ ${transcript}`,
       this.ctx.waitUntil(track(this.env, "classify", { dims: { book: bookId, model: this.env.MODEL_CLASSIFY, ok: true, cost: +costOf(usage).toFixed(6) } }));
       // Rename only rooms still on the default name: a title someone chose (create_room, the home box, a rename) stays.
       const current = await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`).bind(bookId).first<{ title: string }>();
-      const title = this.get("title_locked") || (current && current.title !== DEFAULT_TITLE && current.title !== "Novo vibebook") ? undefined : output.title;
+      const title = this.get("title_locked") || (current && current.title !== DEFAULT_TITLE && current.title !== LEGACY_DEFAULT_TITLE) ? undefined : output.title;
       const summary = output.summary.replace(/\s+/g, " ").trim().slice(0, 180);
       await this.touch({ title, folder: output.folder, summary });
       // No epic suggestions from here any more (Gui #3030): the Claudes open an epic per request, and suggest_thread stays theirs.

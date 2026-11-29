@@ -113,9 +113,9 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
 }
 export type AppsApi = ReturnType<typeof createAppsApi>;
 
-/** The old vibebook names that this page already reported (once per kind and page; the Worker keeps one a day). */
+/** The old names that this page already reported (once per kind and page; the Worker keeps one a day). */
 const legacySent = new Set<LegacyClientKind>();
-/** Reports that an app used an old vibebook name (POST /api/legacy, shared/legacy.ts). Never throws. */
+/** Reports that an app used an old name (POST /api/legacy, shared/legacy.ts). Never throws. */
 export function createLegacyReport(fetcher?: FetchLike) {
   const legacy = client("/", fetcher).api.legacy;
   return (kind: LegacyClientKind) => {

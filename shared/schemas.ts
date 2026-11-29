@@ -136,7 +136,7 @@ export const ForwardedBody = z.object({
 });
 
 export const OkResult = z.object({ ok: z.literal(true) });
-/** POST /api/legacy: the browser saw an old vibebook name (shared/legacy.ts). */
+/** POST /api/legacy: the browser saw an old name (shared/legacy.ts). */
 export const LegacyBody = z.object({ kind: z.enum(LEGACY_CLIENT_KINDS) });
 export type OkResult = z.infer<typeof OkResult>;
 export const PushKeyResult = z.object({ key: z.nullable(z.string()) });

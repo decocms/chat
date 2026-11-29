@@ -1,0 +1,32 @@
+{
+  "about": "The only files that may contain the old name (scripts/check-legacy-names.ts, docs/workflow.md \"Old names\"). Each entry needs a reason. The final purge deletes the legacy modules and their entries.",
+  "allow": [
+    { "path": "shared/legacy.ts", "reason": "legacy module: the shared old names and the legacy_use kinds" },
+    { "path": "src/legacy.ts", "reason": "legacy module: the Worker (old headers, host, salts, sandbox files, client names)" },
+    { "path": "cli/legacy.ts", "reason": "legacy module: the CLI (old env names, command, room file, plugin, the ~/.vibebook move)" },
+    { "path": "web/features/apps/legacy.ts", "reason": "legacy module: the browser (old app keys, tool prefix, embed global)" },
+    { "path": "claude-plugin/hooks/legacy.sh", "reason": "legacy module: the .sh hooks of the plugin" },
+    { "path": "claude-plugin/hooks/legacy.mjs", "reason": "legacy module: the .mjs hooks of the plugin" },
+    { "path": "herdr-plugin/legacy.sh", "reason": "legacy module: the herdr plugin scripts" },
+    { "path": "tray/src/legacy.rs", "reason": "legacy module: the menu bar app" },
+    { "path": "scripts/legacy*.test.ts", "reason": "tests of the legacy modules (the old names are their input)" },
+    { "path": "scripts/data/legacy-names-allowlist.json", "reason": "this list names the stub folder and the .vibebook file" },
+    { "path": "claude-plugin-vibebook/", "reason": "the stub plugin with the old name: old installs update from it" },
+    { "path": ".claude-plugin/marketplace.json", "reason": "the stub plugin's entry in the marketplace" },
+    { "path": ".vibebook", "reason": "this repository's room link for CLIs older than the .deco-chat file" },
+    { "path": "cli/package.json", "reason": "the old command as a bin alias of the npm package" },
+    { "path": "public/cli.mjs", "reason": "generated from cli/ (bun run build:cli): it bundles cli/legacy.ts" },
+    { "path": "shared/generated/appDocumentBootstrap.ts", "reason": "generated (bun run build:app-document): it bundles the old app document channel" },
+    { "path": "public/install.sh", "reason": "a curl | sh script: it cannot import a legacy module (old folder, command, variables)" },
+    { "path": "public/setup.sh", "reason": "a curl | sh script: it cannot import a legacy module (old folder, command, package, plugin)" },
+    { "path": ".github/workflows/publish-cli.yml", "reason": "publishes the same build as the old npm package" },
+    { "path": "herdr-plugin/herdr-plugin.toml", "reason": "the link pattern of the old site: a .toml file cannot import" },
+    { "path": "public/llms.txt", "reason": "agent prompt: tells an agent on an old machine the old command, room file and names" },
+    { "path": "public/mcp-identity.txt", "reason": "for MCP server authors: the old identity header and the old issuer, which servers must still accept" },
+    { "path": "claude-plugin/skills/deco-chat/SKILL.md", "reason": "agent prompt: the old command and room file on an old machine" },
+    { "path": "claude-plugin/commands/*.md", "reason": "agent prompts: the old command and room file on an old machine" },
+    { "path": "docs/workflow.md", "reason": "\"Old names\": the one place that lists the old names, and the final purge" },
+    { "path": "docs/folder-map.md", "reason": "lists the top-level folder of the stub plugin (check:guidelines needs it)" },
+    { "path": "docs/agents_deliberate_decisions.md", "reason": "the history of decisions" }
+  ]
+}

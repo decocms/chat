@@ -10,6 +10,7 @@ import {
   reason,
   stoppedRoom,
 } from "../claude-plugin/hooks/stop-listen.mjs";
+import { OLD_CLI } from "../claude-plugin/hooks/legacy.mjs";
 
 const session = "11111111-2222-3333-4444-555555555555";
 const home = () => mkdtempSync(join(tmpdir(), "vb-stop-"));
@@ -42,17 +43,17 @@ test("a listen that woke and was not restarted blocks the stop, with its room", 
   pid(dir, "f94aedb83899", 4242);
   expect(stoppedRoom(dir, session, () => false)).toBe("f94aedb83899");
   expect(reason("f94aedb83899")).toContain("deco-chat listen");
-  expect(reason("f94aedb83899", "vibebook")).toContain("vibebook listen");
+  expect(reason("f94aedb83899", OLD_CLI)).toContain(`${OLD_CLI} listen`);
 });
 
-test("the reason names deco-chat, or vibebook on a machine that has only the old command", () => {
+test("the reason names deco-chat, or the old command on a machine that has only the old command", () => {
   const bin = (...names: string[]) => {
     const d = home();
     for (const n of names) writeFileSync(join(d, n), "");
     return d;
   };
-  expect(cliName(bin("deco-chat", "vibebook"))).toBe("deco-chat");
-  expect(cliName(bin("vibebook"))).toBe("vibebook");
+  expect(cliName(bin("deco-chat", OLD_CLI))).toBe("deco-chat");
+  expect(cliName(bin(OLD_CLI))).toBe(OLD_CLI);
   expect(cliName(bin())).toBe("deco-chat");
 });
 

@@ -1,4 +1,4 @@
-// Who still uses the old vibebook names: the `legacy_use` events (shared/legacy.ts, src/legacy.ts) per week (SQLite %W,
+// Who still uses the old names: the `legacy_use` events (shared/legacy.ts, src/legacy.ts) per week (SQLite %W,
 // weeks start on Monday) and kind, with the distinct people (or visitors) and the person-days. A kind with no people
 // for some weeks can go.
 //   bun scripts/legacy-report.ts [--weeks 8] [--json]

@@ -6,15 +6,10 @@ import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { AppMetric } from "./api";
 import type { LegacyClientKind } from "../../../shared/legacy";
 import { createSendIds } from "../../lib/client/sendIds";
-/**
- * The old prefix of the room tools (until Nov 2026). Saved room apps, HTML embeds and old plugins still call
- * `vibebook_<x>`: a call with it runs `deco_chat_<x>`. The list (`roomTools`) has only the new names.
- */
-const OLD_PREFIX = "vibebook_";
-export const roomToolName = (name: string) =>
-  name.startsWith(OLD_PREFIX)
-    ? `deco_chat_${name.slice(OLD_PREFIX.length)}`
-    : name;
+import { newToolName } from "./legacy";
+/** The room tool that a call runs: an old name runs its new name (./legacy.ts). The list (`roomTools`) has only the
+ *  new names. */
+export const roomToolName = newToolName;
 export const roomTools: Tool[] = [
   {
     name: "deco_chat_read",
@@ -188,7 +183,7 @@ export function createRoomAppTools(options: {
     days?: InfraWindow,
   ): Promise<unknown>;
   t(text: string, vars?: Record<string, string | number>): string;
-  /** The app used an old vibebook name (shared/legacy.ts). */
+  /** The app used an old name (shared/legacy.ts). */
   legacy?(kind: LegacyClientKind): void;
 }) {
   const t = options.t;

@@ -3232,3 +3232,26 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium (between the merge and the 1.10.2 release, a new machine gets `deco-chat@deco-chat` and the CLI 1.10.1 from npm, which looks only for `@vibebook`: its runner gives the Claudes the listen prompt in words)
 - Undo: Revert the commit. A machine that installed `deco-chat@deco-chat` keeps it; the revert must then accept that key.
 - Status: open
+
+### 2026-11-28 · isolate-legacy-names · Old names live only in legacy modules
+
+- Agent: claude-opus-5-5
+- Context: The owner asked to move every remaining old-name path behind one legacy module for each side, with no change of behavior, and a check that fails on the old name outside a small allowlist. He did not say the module layout, the allowlist contents, or what to do with the files that cannot import.
+- Decision:
+  - Modules: `shared/legacy.ts` (every old name as a constant: `OLD_NAME`, `OLD_HOST`, `OLD_ENV_PREFIX`, `OLD_HEADER_PREFIX`, `OLD_ROOM_FILE`, `OLD_TOOL_PREFIX`, …), `src/legacy.ts` (Worker helpers: `cliHeader`, `newUiUri`, `refusedIdentity`, `LEGACY_EMBED_GLOBAL_JS`, `LEGACY_DEFAULT_TITLE`, the Studio package), `cli/legacy.ts` (`cli/home.ts` moved into it), `web/features/apps/legacy.ts`, `claude-plugin/hooks/legacy.sh` and `legacy.mjs`, `herdr-plugin/legacy.sh` (sourced by `lib.sh`), `tray/src/legacy.rs`.
+  - The CLI read `VIBEBOOK_<X>` after it copied `DECO_CHAT_<X>` onto it. Now `useBothEnvNames` also copies an old name onto a missing new name, and the CLI reads only `DECO_CHAT_<X>`. The values are the same. One difference: a child of a CLI that got only an old name now has both names, so the child does not count `cli_env` again (the parent already counted it).
+  - The .sh hooks source `legacy.sh` from their own folder (`dirname "$0"`). It copies `VIBEBOOK_ROOM`, `_PERMISSION_WAIT` and `_QUESTION_WAIT` onto the new names without `export`, so the CLI that a hook starts sees the same environment as before. `question.sh` gives the wait to its node part as `DC_QUESTION_WAIT`.
+  - `claude-plugin/hooks/allow-vibebook.mjs` is now `allow-cli.mjs`, with `hooks.json` in the same commit. An installed plugin keeps its own copy until it updates.
+  - Contracts stay as constants with their values: the app document channel, the Web Lock name of the push endpoint, the MCP client and server name of the browser and the admin MCP (`LEGACY_MCP_NAME`), the freestyle.sh metadata keys, the HKDF salts. The nonce placeholder of the app document is now `__DECO_CHAT_APP_DOCUMENT_NONCE__`: the build and the Worker make it together, so no running page sees it.
+  - `VIBEBOOK_CHUNK_DIAGNOSTICS` is now `DECO_CHAT_CHUNK_DIAGNOSTICS` in `web/vite.config.ts` and `chunk-diagnostics.yml` (only that workflow sets it). The `main-red.yml` comment says deco.chat.
+  - The dead i18n key "ligada a esta sala pelo arquivo .vibebook" (`roomCopy.ts` has its own copy) now has the `.deco-chat` name. No `t()` call uses it, so no text changes.
+  - Tests that used the old site only as an example origin now use `chat.decocms.com`. Tests of an old-name path import the constant.
+  - The check: `scripts/check-legacy-names.ts` with `scripts/data/legacy-names-allowlist.json` (27 entries), run by `bun run check:legacy-names` in `bun run check`, so `scripts/check-ci.ts` runs it too. It checks the text and the path of tracked and new files, and fails on an entry that matches no hit.
+  - Allowlisted because a file cannot import or must show the old name: the generated `public/cli.mjs` and `shared/generated/appDocumentBootstrap.ts`, `public/setup.sh`, `public/install.sh`, `cli/package.json` (the bin alias), `.claude-plugin/marketplace.json`, `claude-plugin-vibebook/`, `.vibebook`, `publish-cli.yml`, `herdr-plugin/herdr-plugin.toml` (its link pattern), the agent prompts (`public/llms.txt`, the skill, `claude-plugin/commands/*.md`), `public/mcp-identity.txt`, `docs/workflow.md` ("Old names" lists every old name), `docs/folder-map.md` (the stub folder, which `check:guidelines` needs) and this file.
+  - I did not route the agent prompt sentences through `shared/agentRules.ts`: the generated copies would contain the word, so the files would stay in the allowlist anyway.
+  - The description of the `deco-chat` plugin (`claude-plugin/.claude-plugin/plugin.json`) lost "It was called vibebook until Nov 2026". The marketplace entry and the stub plugin still say it.
+  - Not changed (no behavior change asked): the sandbox tool texts still tell agents to test the old setup file names (`create_sandbox`, `sandbox_exec`), although a new sandbox writes the new names. They now come from `LEGACY_SANDBOX_FILES`. A follow-up can change them to the new names.
+- Other options: One legacy module for the whole repository (the CLI, the plugin hooks and the tray cannot import a Worker module). A line-level allowlist (more exact, but a longer list). Rename the stub folder (old installs read its path from the marketplace).
+- Risk: low
+- Undo: Revert the commit. Put `allow-vibebook.mjs` back in `hooks.json` with it.
+- Status: open

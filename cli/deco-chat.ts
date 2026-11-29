@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // deco-chat CLI: one login per machine (OAuth + PKCE, refreshed on its own), the room tools discovered at run time,
 // and `listen` for the room linked to this folder. Agents call it through Bash; the token never reaches them.
-// Built into public/cli.mjs (bun run build:cli); on npm as @decocms/chat (npm i -g @decocms/chat, commands deco-chat and
-// vibebook), or installed by https://chat.decocms.com/install.sh. Until Nov 2026 the package was vibebook.dev.
+// Built into public/cli.mjs (bun run build:cli); on npm as @decocms/chat (npm i -g @decocms/chat, command deco-chat and
+// its old name), or installed by https://chat.decocms.com/install.sh. The old names that it still uses: cli/legacy.ts.
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -13,33 +13,36 @@ import { scanTranscripts } from "./backfill";
 import { createAgentRunners, type MachineAgent } from "./agentRunners";
 import { menuOf } from "./menu";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
-import { addDecoChatCommand, OLD_DIR, resolveHome } from "./home";
-import { legacyHeaders, oldEnvNames, type Fallback } from "./legacy";
+import {
+  addDecoChatCommand, CODEX_NOT_OPEN, CODEX_PLUGIN_LINE, cliName, findCli, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
+  OLD_CLI, OLD_CODEX_RULE, OLD_CODEX_RULES, OLD_DIR, OLD_LISTEN_COMMAND, OLD_MARKETPLACE, OLD_NPM_PACKAGE, OLD_ROOM_FILE, oldEnvNames, oldPlugins,
+  resolveHome, ROOM_FILES, ROOM_LINK, setEnvName, useBothEnvNames, type Fallback,
+} from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
 /*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.2" */
 const VERSION = "1.10.2";
-/** The npm package (Gimenes #5917, #6702). The old one, vibebook.dev, moves to it on update. */
+/** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const PKG = "@decocms/chat";
-const OLD_PKG = "vibebook.dev";
-// The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). DECO_CHAT_<X> wins over VIBEBOOK_<X>: it is
-// copied onto the old name here, so every read below and every child (hooks, runner, tray) sees it.
+const OLD_PKG = OLD_NPM_PACKAGE;
+// The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
+// (cli/legacy.ts), so every read below uses DECO_CHAT_<X> and every child (hooks, runner, tray) sees its name.
 /** The old names this run fell back to; each request names them (cli/legacy.ts), so the server sees who still needs them. */
 const FALLBACKS = new Set<Fallback>(oldEnvNames(process.env) ? ["env"] : []);
-for (const [k, v] of Object.entries(process.env)) if (k.startsWith("DECO_CHAT_") && v !== undefined) process.env[`VIBEBOOK_${k.slice(10)}`] = v;
-/** ~/.deco-chat. Wave 2 moves an old ~/.vibebook there and leaves a link with the old name (cli/home.ts). */
-const HOME = process.env.VIBEBOOK_HOME || resolveHome(homedir());
+useBothEnvNames(process.env);
+/** ~/.deco-chat. Wave 2 moves the old folder there and leaves a link with the old name (cli/legacy.ts). */
+const HOME = process.env.DECO_CHAT_HOME || resolveHome(homedir());
 if (basename(HOME) === OLD_DIR) FALLBACKS.add("home");
-if (!process.env.VIBEBOOK_HOME) addDecoChatCommand(HOME, homedir());
+if (!process.env.DECO_CHAT_HOME) addDecoChatCommand(HOME, homedir());
 /** This CLI is install.sh's copy (in HOME, or in the old folder name that links to it), not npm's. */
 const OWN_INSTALL = [HOME, join(homedir(), OLD_DIR)].some((d) => import.meta.url.startsWith(`file://${d}/`));
-/** The command name to show and type: `deco-chat`, or `vibebook` on a machine that has only the old one. */
-const CLI_NAME = () => (findAgent("deco-chat") || !findAgent("vibebook") ? "deco-chat" : "vibebook");
+/** The command name to show and type: `deco-chat`, or the old one on a machine that has only that one. */
+const CLI_NAME = () => cliName(findAgent);
 const SESSION = join(HOME, "session.json");
 const AGENTS = join(HOME, "agents.json");
 const DEFAULT_ORIGIN = "https://chat.decocms.com";
-// The site moved from vibebook.dev to chat.decocms.com (Nov 2026). A login made on the old host would keep talking to it: ask for a new one.
-const MOVED: Record<string, string> = { "https://vibebook.dev": DEFAULT_ORIGIN };
+// The site moved to chat.decocms.com (Nov 2026). A login made on the old host would keep talking to it: ask for a new one.
+const MOVED = movedOrigins(DEFAULT_ORIGIN);
 
 type Session = { origin: string; client_id: string; access_token: string; refresh_token?: string; expires_at: number };
 type Tool = { name: string; description: string; inputSchema: { properties?: Record<string, { description?: string }>; required?: string[] } };
@@ -111,7 +114,7 @@ function log(level: Level, topic: string, msg: string, kv: Record<string, string
 const tilde = (f?: string) => (f && f.startsWith(homedir()) ? `~${f.slice(homedir().length)}` : f);
 const short = (id?: string, n = 8) => (id && id.length > n + 2 ? `${id.slice(0, n)}…` : id);
 
-// ---- where we are: the repo root, its room (.deco-chat, old .vibebook, or a chat.decocms.com/b/<id> or old vibebook.dev/b/<id> link), the agent id for it ----
+// ---- where we are: the repo root, its room (.deco-chat or its old name, or a chat.decocms.com/b/<id> link or one of the old site), the agent id for it ----
 function repoRoot() {
   try {
     return execSync("git rev-parse --show-toplevel", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
@@ -119,13 +122,11 @@ function repoRoot() {
     return process.cwd();
   }
 }
-/** The files that link a folder to a room: `.deco-chat` (the new name), else `.vibebook`. */
-const ROOM_FILES = [".deco-chat", ".vibebook"];
 /** The room in the folder's link file. Throws when the folder has neither, as readFileSync did. */
 const linkedRoom = (root: string) => {
-  const f = ROOM_FILES.map((n) => join(root, n)).find((p) => existsSync(p)) ?? join(root, ".vibebook");
+  const f = ROOM_FILES.map((n) => join(root, n)).find((p) => existsSync(p)) ?? join(root, OLD_ROOM_FILE);
   const room = readFileSync(f, "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
-  if (room && basename(f) === ".vibebook") FALLBACKS.add("room");
+  if (room && basename(f) === OLD_ROOM_FILE) FALLBACKS.add("room");
   return room;
 };
 function roomHere(root: string): string | undefined {
@@ -135,13 +136,13 @@ function roomHere(root: string): string | undefined {
   } catch {}
   for (const f of ["README.md", "AGENTS.md", "CLAUDE.md"]) {
     try {
-      const m = readFileSync(join(root, f), "utf8").match(/(?:chat\.decocms\.com|vibebook\.dev)\/b\/([a-z0-9]{12})/);
-      if (m && m[0].startsWith("vibebook.dev")) FALLBACKS.add("room");
+      const m = readFileSync(join(root, f), "utf8").match(ROOM_LINK);
+      if (m && isOldRoomLink(m[0])) FALLBACKS.add("room");
       if (m) return m[1];
     } catch {}
   }
   // The room the runner opened this agent for (coreArgv): its hooks and calls reach that room from any folder.
-  return process.env.VIBEBOOK_ROOM?.match(/^[a-z0-9]{6,40}$/)?.[0];
+  return process.env.DECO_CHAT_ROOM?.match(/^[a-z0-9]{6,40}$/)?.[0];
 }
 /** The Codex thread this command runs in: Codex sets CODEX_THREAD_ID in the env of each command (0.172, Nov 2026).
  *  Not inside Claude Code: a Claude started from a Codex shell inherits the variable. */
@@ -151,12 +152,12 @@ const codexThread = () => (process.env.CLAUDE_CODE_SESSION_ID ? undefined : proc
 function codexOpen() {
   try {
     return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n")
-      .some((c) => /Codex\.app\/Contents\/MacOS\//.test(c) || (/(^|\/)codex(\s|$)/.test(c) && !/app-server|exec-server|code-mode|vibebook|(^|\/)codex\s+(queue|exec|e|mcp|plugin|features|login|doctor)(\s|$)/.test(c)));
+      .some((c) => /Codex\.app\/Contents\/MacOS\//.test(c) || (/(^|\/)codex(\s|$)/.test(c) && !CODEX_NOT_OPEN.test(c)));
   } catch {
     return true;
   }
 }
-/** One agent per Claude. Folder alone made three Claudes in ~/Projects/vibebook one agent (Gui, 14/11): one cursor,
+/** One agent per Claude. Folder alone made three Claudes in one ~/Projects folder one agent (Gui, 14/11): one cursor,
  * each listen stopping the other's. Inside Claude Code the agent is the session (stable across --resume), whatever
  * folder a call runs from: folder + session made a read_room from a scratch folder another agent with its own cursor,
  * so the repo's listen kept waking for what that Claude had already read (Nov 2026 product report, missed_message).
@@ -178,7 +179,7 @@ function agentId(root: string) {
 // ---- auth ----
 const b64url = (b: Buffer) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 function openBrowser(url: string) {
-  if (process.env.VIBEBOOK_NO_BROWSER) return;
+  if (process.env.DECO_CHAT_NO_BROWSER) return;
   const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
   const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
   try {
@@ -259,10 +260,7 @@ async function session(): Promise<Session> {
   if (!s) return die("Not logged in. Ask your human to run, in their own terminal: deco-chat login");
   const moved = MOVED[s.origin.replace(/\/$/, "")];
   if (moved)
-    return die(
-      `vibebook.dev moved to ${moved}. Ask your human to run, in their own terminal: deco-chat login\n` +
-        `O vibebook.dev mudou para ${moved}. Peça pro seu humano rodar, no terminal dele: deco-chat login`,
-    );
+    return die(movedMessage(moved));
   if (fresh(s)) return s;
   const lock = `${SESSION}.lock`;
   for (let i = 0; ; i++) {
@@ -304,7 +302,7 @@ async function session(): Promise<Session> {
 // The transcript (~/.claude/projects/<folder>/<session>.jsonl) logs each model call's usage: the newest one's input
 // (fresh + cached) is what the context holds now. A /compact after it means "just emptied". The window isn't in the
 // transcript: 1M (Claude 5), or DECO_CHAT_CONTEXT_WINDOW.
-const CTX_WINDOW = Number(process.env.VIBEBOOK_CONTEXT_WINDOW) || 1_000_000;
+const CTX_WINDOW = Number(process.env.DECO_CHAT_CONTEXT_WINDOW) || 1_000_000;
 /** The last `max` bytes of a Claude Code session's transcript, as lines (the first one is usually cut). */
 function transcriptTail(sid: string, max = 4 << 20): string[] | undefined {
   if (!/^[\w-]{8,80}$/.test(sid)) return;
@@ -475,7 +473,7 @@ function machineHeaders(): Record<string, string> {
  *  Claude keeps it; `--role primary` (or "") clears it. */
 const ROLES = join(HOME, "roles.json");
 function roleHeaders(agent: string): Record<string, string> {
-  const given = flag("role") ?? process.env.VIBEBOOK_ROLE;
+  const given = flag("role") ?? process.env.DECO_CHAT_ROLE;
   const all = readJson<Record<string, string>>(ROLES, {});
   let r = (given ?? all[agent] ?? "").trim().toLowerCase();
   if (r === "primary") r = "";
@@ -528,7 +526,7 @@ async function callTool(name: string, args: Record<string, unknown>, agent: stri
     if (room) args.room_id = room;
   }
   if (props.includes("repo") && args.repo === undefined) args.repo = basename(root);
-  const model = flag("model") ?? process.env.VIBEBOOK_MODEL;
+  const model = flag("model") ?? process.env.DECO_CHAT_MODEL;
   if (props.includes("model") && args.model === undefined && model) args.model = model;
   // Inside an agent app other than a terminal (Antigravity runs Gemini through this CLI), the room shows the app too:
   // "Antigravity · Gemini 3.8 Flash" instead of a bare model name that read as another product.
@@ -588,14 +586,13 @@ function readData(): Record<string, unknown> {
 // conversation). Off: remember the conversation id and close the workspace. Never touches workspaces it doesn't map.
 type HerdrRoom = { folder?: string; workspace?: string; session?: string; listening?: boolean; prompted_at?: number; deaf_since?: number; compacted_at?: number; plugin_v?: string; restarting_at?: number };
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
-const COMPACT_AT = Number(process.env.VIBEBOOK_COMPACT_AT) || 0.75;
+const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 // The deco-chat plugin that Claude Code has installed. The marketplace is deco-chat (deco-chat@deco-chat). Claude Code
-// keeps one name for each source, so a machine that added the repo before Nov 2026 keeps the name vibebook
-// (deco-chat@vibebook; before wave 2 the plugin was vibebook@vibebook, now a stub that points to it). A Claude opened
+// keeps one name for each source, so a machine that added the repo before Nov 2026 keeps the old name
+// (OLD_MARKETPLACE; before wave 2 the plugin had the old name too, now a stub that points to it, cli/legacy.ts). A Claude opened
 // before an update still runs the old hooks (Claude Code loads them once), so the runner restarts it, resuming the
 // conversation, as soon as it's free.
 const MARKETPLACE = "deco-chat";
-const OLD_MARKETPLACE = "vibebook";
 function knownMarketplaces(): Record<string, unknown> {
   try {
     return JSON.parse(readFileSync(join(homedir(), ".claude", "plugins", "known_marketplaces.json"), "utf8"));
@@ -603,13 +600,13 @@ function knownMarketplaces(): Record<string, unknown> {
     return {};
   }
 }
-/** The name that this machine has for the deco-chat marketplace: deco-chat, else the old vibebook. */
+/** The name that this machine has for the deco-chat marketplace: deco-chat, else the old one. */
 const marketplace = () => {
   const known = knownMarketplaces();
   return known[MARKETPLACE] || !known[OLD_MARKETPLACE] ? MARKETPLACE : OLD_MARKETPLACE;
 };
 const PLUGINS = [`deco-chat@${MARKETPLACE}`, `deco-chat@${OLD_MARKETPLACE}`];
-const OLD_PLUGINS = [`vibebook@${MARKETPLACE}`, `vibebook@${OLD_MARKETPLACE}`];
+const OLD_PLUGINS = oldPlugins(MARKETPLACE);
 function installedPlugin(ids: string[]): { id: string; version?: string; installPath?: string } | undefined {
   try {
     const j = JSON.parse(readFileSync(join(homedir(), ".claude", "plugins", "installed_plugins.json"), "utf8"));
@@ -620,10 +617,10 @@ function installedPlugin(ids: string[]): { id: string; version?: string; install
   } catch {}
   return undefined;
 }
-/** The plugin's version: deco-chat's, else the old vibebook one's. "" when neither is installed. */
+/** The plugin's version: deco-chat's, else the old one's. "" when neither is installed. */
 const pluginVersion = () => String((installedPlugin(PLUGINS) ?? installedPlugin(OLD_PLUGINS))?.version ?? "");
-/** The installed plugin's listen command: /deco-chat:listen, else /vibebook:listen (the old plugin, or its stub). */
-const listenCommand = () => (installedPlugin(PLUGINS) ? "/deco-chat:listen" : installedPlugin(OLD_PLUGINS) ? "/vibebook:listen" : "");
+/** The installed plugin's listen command: /deco-chat:listen, else the old plugin's (or its stub's). */
+const listenCommand = () => (installedPlugin(PLUGINS) ? "/deco-chat:listen" : installedPlugin(OLD_PLUGINS) ? OLD_LISTEN_COMMAND : "");
 /** What a running Claude cannot pick up without a restart: the plugin's hooks (hooks.json and the scripts beside it).
  *  A release that only changes skill or rule text no longer restarts anyone: each restart rang herdr's sound on every
  *  Claude of the machine, one after the other (Gui #5539). "" when the plugin or its hooks are not found. */
@@ -650,7 +647,7 @@ const LISTEN_PROMPT = (vb = CLI_NAME()) => `Ouça a sala do deco.chat desta past
 // Codex has no run_in_background: its listen detaches by itself and queues a message into the conversation on news.
 const CODEX_LISTEN_PROMPT = (vb = CLI_NAME()) => `Ouça a sala do deco.chat desta pasta: rode \`${vb} listen --model "<seu modelo>"\` uma vez (no Codex ele fica em segundo plano e manda uma mensagem nesta conversa quando a sala tiver novidade); depois \`${vb} call read_room\` e aja nas mensagens from_your_human. Comando longo (CI, build, publish) roda em background (nohup … &): poste o plano na thread e termine o turno. Não rode listen de novo a cada turno.`;
 /** The agent the runner opens in each room: Claude Code, or Codex with `deco-chat herdr --agent codex` (herdr has a codex kind). */
-const RUN_AGENT: "claude" | "codex" = (flag("agent") ?? process.env.VIBEBOOK_AGENT) === "codex" ? "codex" : "claude";
+const RUN_AGENT: "claude" | "codex" = (flag("agent") ?? process.env.DECO_CHAT_AGENT) === "codex" ? "codex" : "claude";
 const RUN_NAME = RUN_AGENT === "codex" ? "Codex" : "Claude";
 /** The agent this runner runs (agents as people, src/personas.ts): `--persona p_…` and its @name (`--as`), given by
  *  the machine's main runner, which starts one runner for each of the machine's other agents. None = the main runner:
@@ -705,7 +702,7 @@ function acceptBypass() {
 }
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
- *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat or old .vibebook). Never throws. */
+ *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat or its old name). Never throws. */
 function trustFolder(folder: string) {
   try {
     if (linkedRoom(folder) === undefined) return;
@@ -745,7 +742,7 @@ const slug = (t: string) => {
   const words = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   return (words.filter((w) => !STOP.has(w)).slice(0, 3).join("-") || words.slice(0, 3).join("-")).slice(0, 32) || "sala";
 };
-/** The folder whose .deco-chat (or old .vibebook) points at this room (~/Projects, two levels down), else ~/Projects/<title slug>. */
+/** The folder whose .deco-chat (or its old name) points at this room (~/Projects, two levels down), else ~/Projects/<title slug>. */
 function roomFolder(room: string, title: string) {
   const look = (dir: string, depth: number): string | undefined => {
     let names: string[] = [];
@@ -768,10 +765,10 @@ function roomFolder(room: string, title: string) {
   return look(PROJECTS, 2) ?? join(PROJECTS, slug(title));
 }
 /** Link the folder to the room (.deco-chat), kept out of git when it's a repo that doesn't track it. A folder that
- *  already has the old `.vibebook` (and no `.deco-chat`) keeps it: wave 2 renames no file in a person's repo. */
+ *  already has the old file (and no `.deco-chat`) keeps it: wave 2 renames no file in a person's repo. */
 function linkFolder(folder: string, room: string) {
   mkdirSync(folder, { recursive: true });
-  const name = existsSync(join(folder, ".vibebook")) && !existsSync(join(folder, ".deco-chat")) ? ".vibebook" : ".deco-chat";
+  const name = existsSync(join(folder, OLD_ROOM_FILE)) && !existsSync(join(folder, ".deco-chat")) ? OLD_ROOM_FILE : ".deco-chat";
   const f = join(folder, name);
   let linked = false;
   try {
@@ -822,7 +819,7 @@ function terminalApp(): string | undefined {
 function herdrServer(mode: "terminal" | "app" | "core" = "terminal") {
   const appMode = mode === "app";
   const allowed = new Set([readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN, DEFAULT_ORIGIN]);
-  const port = Number(process.env.VIBEBOOK_HERDR_PORT || 47321);
+  const port = Number(process.env.DECO_CHAT_HERDR_PORT || 47321);
   createServer((req, res) => {
     const origin = req.headers.origin ?? "";
     const send = (code: number, body: unknown) => {
@@ -836,7 +833,7 @@ function herdrServer(mode: "terminal" | "app" | "core" = "terminal") {
     const map = readJson<Record<string, CoreRoom & { space?: string }>>(appMode ? HERDR_APP : mode === "core" ? HERDR_CORE : HERDR_FILE, {});
     const target = (r: string) => (appMode ? map[r]?.space : mode === "core" ? map[r]?.terminal : map[r]?.workspace);
     if (u.pathname === "/ping") return send(200, { ok: true, rooms: Object.keys(map).filter((r) => target(r)) });
-    // Where "Ligar Claude" will open this room: the folder it used before, the one linked by .deco-chat or old .vibebook, else
+    // Where "Ligar Claude" will open this room: the folder it used before, the one linked by .deco-chat or its old name, else
     // ~/Projects/<title slug> (how = new when that folder doesn't exist yet). Same rule herdrSync follows.
     if (u.pathname === "/where") {
       const room = u.searchParams.get("room") ?? "";
@@ -1065,7 +1062,7 @@ async function herdrSync(agent: string, tools: Tool[]) {
   const managed = panes.filter((p) => p.agent === RUN_AGENT && mapped.has(p.workspace_id) && p.agent_session?.value).map((p) => sessionAgent(p.agent_session!.value!));
   // Inside the menu bar app (it sets DECO_CHAT_HERDR_DIR for `deco-chat watch`, so for this runner too) the machine is an
   // "app": the server then stops asking this person's Claudes to suggest the app (Gimenes #5843).
-  const res = await claudeRooms(agent, tools, process.env.VIBEBOOK_HERDR_DIR ? "app" : "herdr", managed);
+  const res = await claudeRooms(agent, tools, process.env.DECO_CHAT_HERDR_DIR ? "app" : "herdr", managed);
   const rooms = (JSON.parse(res.content[0]?.text ?? "{}") as { rooms?: { room_id: string; title: string; on: boolean; listening?: boolean }[] }).rooms ?? [];
   const deaf = new Set(rooms.filter((r) => r.on && r.listening === false).map((r) => r.room_id));
   const on = new Map(rooms.filter((r) => r.on).map((r) => [r.room_id, r.title]));
@@ -1359,7 +1356,7 @@ function hc(...args: string[]): any {
   const env = { ...process.env };
   for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"]) delete env[k];
   // --json right after the command: at the end it went past `run`'s `--`, into the agent's own arguments.
-  const out = execFileSync(process.env.VIBEBOOK_HC || "hc", [args[0], "--json", ...args.slice(1)], { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: true }).toString();
+  const out = execFileSync(process.env.DECO_CHAT_HC || "hc", [args[0], "--json", ...args.slice(1)], { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: true }).toString();
   try { return JSON.parse(out); } catch { return {}; }
 }
 /** hc's name for the runner's agent. */
@@ -1491,7 +1488,7 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
     e.session = sid;
     managed.push(sessionAgent(sid));
   }
-  const res = await claudeRooms(agent, tools, process.env.VIBEBOOK_HERDR_DIR ? "app" : "herdr", managed);
+  const res = await claudeRooms(agent, tools, process.env.DECO_CHAT_HERDR_DIR ? "app" : "herdr", managed);
   const rooms = (JSON.parse(res.content[0]?.text ?? "{}") as { rooms?: { room_id: string; title: string; on: boolean; listening?: boolean }[] }).rooms ?? [];
   const deaf = new Set(rooms.filter((r) => r.on && r.listening === false).map((r) => r.room_id));
   const on = new Map(rooms.filter((r) => r.on).map((r) => [r.room_id, r.title]));
@@ -1753,7 +1750,7 @@ function herdrOrder(order: string[], map: Record<string, HerdrRoom>) {
 /** The words of the menu bar app's menu, in the language of this computer (DECO_CHAT_LANG, LC_ALL, LANG; on macOS the
  *  system locale, because an app opened from Finder gets no LANG). Portuguese for "pt*", else English. */
 function trayWords() {
-  let lang = process.env.VIBEBOOK_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
+  let lang = process.env.DECO_CHAT_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
   if (!lang && process.platform === "darwin") {
     try { lang = execFileSync("defaults", ["read", "-g", "AppleLocale"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch {}
   }
@@ -1786,8 +1783,8 @@ async function trayLatest(): Promise<string> {
   } catch { return ""; }
 }
 /** How to update the deco-chat CLI that the room Claudes use (not the one inside the app), as commands to run in order:
- *  npm (or bun) when it installed it (its real path is in the @decocms/chat or the old vibebook.dev package), else its
- *  own `update` (install.sh's ~/.deco-chat/cli.mjs). The old package is removed first: both own the `vibebook` command. */
+ *  npm (or bun) when it installed it (its real path is in the @decocms/chat or the old package), else its
+ *  own `update` (install.sh's ~/.deco-chat/cli.mjs). The old package is removed first: both own the old command. */
 function cliUpdate(bin: string): string[][] | undefined {
   let real = bin;
   try { real = realpathSync(bin); } catch {}
@@ -1810,7 +1807,7 @@ const agentDirs = () => {
   return [
     ...(process.env.PATH ?? "").split(process.platform === "win32" ? ";" : ":"),
     join(h, ".local", "bin"), join(h, ".claude", "local"), join(h, ".bun", "bin"), join(h, ".npm-global", "bin"),
-    join(h, ".deco-chat", "bin"), join(h, ".vibebook", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+    join(h, ".deco-chat", "bin"), join(h, OLD_DIR, "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
   ].filter(Boolean);
 };
 function findAgent(cmd: string): string | undefined {
@@ -1861,7 +1858,7 @@ function agentVersion(bin: string): Promise<string> {
     child.on("close", () => { clearTimeout(stop); done(/\d+\.\d+(\.\d+)?/.exec(out)?.[0] ?? ""); });
   });
 }
-const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for you and your Claude). The old name, vibebook, is the same CLI.
+const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for you and your Claude). The old name, ${OLD_CLI}, is the same CLI.
 
   deco-chat login                connect this machine (opens the browser; once per machine)
   deco-chat logout
@@ -1921,7 +1918,7 @@ const hubPort = () => {
   try { process.kill(h.pid, 0); return h.port; } catch { return null; }
 };
 async function ensureHub(): Promise<number | null> {
-  if (typeof WebSocket === "undefined" || process.env.VIBEBOOK_NO_HUB) return null;
+  if (typeof WebSocket === "undefined" || process.env.DECO_CHAT_NO_HUB) return null;
   // A hub of another CLI version (hubs run for days and never update) is replaced: an old one could have stopped
   // reconnecting for good (before 1.7.4). Its listeners fall back to the server long-poll and come back next time.
   const h = readJson<{ pid: number; v?: string } | null>(HUB, null);
@@ -2012,7 +2009,7 @@ async function hub() {
         // The room's ↗ (POST /api/books/:id/focus): hand it to this machine's herdr runner. A machine without the room
         // answers 404 and nothing happens.
         if (m.t === "focus" && typeof m.book === "string") {
-          const port = Number(process.env.VIBEBOOK_HERDR_PORT || 47321);
+          const port = Number(process.env.DECO_CHAT_HERDR_PORT || 47321);
           fetch(`http://127.0.0.1:${port}/focus?room=${encodeURIComponent(m.book)}`, { headers: { origin: s.origin } }).catch(() => {});
         }
       } catch {}
@@ -2123,7 +2120,7 @@ async function main() {
       // `pkill -f "deco-chat listen"`, which killed every other room's listener on the machine (exit 144, Nov 2026).
       process.on("SIGUSR2", () => { try { process.stdout.write("deco.chat listen: outro listen deste agent nesta sala assumiu; não rode de novo\n"); } catch {} process.exit(0); });
       const lock = join(HOME, `listen-${agent}-${room ?? "all"}.pid`);
-      try { const old = Number(readFileSync(lock, "utf8")); if (old > 1 && old !== process.pid && /(vibebook|deco-chat).*listen|cli\.mjs.*listen/.test(execFileSync("ps", ["-p", String(old), "-o", "command="], { encoding: "utf8" }))) process.kill(old, "SIGUSR2"); } catch {} // the ps check: a pid reused by another program is left alone
+      try { const old = Number(readFileSync(lock, "utf8")); if (old > 1 && old !== process.pid && LISTEN_PROCESS.test(execFileSync("ps", ["-p", String(old), "-o", "command="], { encoding: "utf8" }))) process.kill(old, "SIGUSR2"); } catch {} // the ps check: a pid reused by another program is left alone
       try { mkdirSync(HOME, { recursive: true }); writeFileSync(lock, String(process.pid)); } catch {}
       const tools = await listTools(agent);
       // The CLI's own update and the one-time token backfill run in a detached child (`deco-chat maintain`): a scan of GBs
@@ -2202,14 +2199,13 @@ async function main() {
     case "watch": {
       // One process for this machine (Gimenes #5054, #5117): herdr-core's terminals, else herdr with no window (`herdr server`),
       // the herdr runner beside it, and with --menu the menu bar app's core (below). The app ships its own herdr
-      // binary: DECO_CHAT_HERDR_DIR (VIBEBOOK_HERDR_DIR here) goes first on PATH, so every `herdr` call here and in the runner uses it.
+      // binary: DECO_CHAT_HERDR_DIR goes first on PATH, so every `herdr` call here and in the runner uses it.
       // herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr app talks to), else the
       // one the app ships. The runner child gets it in DECO_CHAT_HC. With hc the Claudes run in its terminals and no
       // herdr server starts.
-      const shipped = process.env.VIBEBOOK_HERDR_DIR ? join(process.env.VIBEBOOK_HERDR_DIR, `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
-      process.env.VIBEBOOK_HC ||= findAgent("hc") ?? (shipped && existsSync(shipped) ? shipped : "");
-      process.env.DECO_CHAT_HC = process.env.VIBEBOOK_HC; // the runner child reads the new name (and copies it onto the old one)
-      if (process.env.VIBEBOOK_HERDR_DIR) process.env.PATH = `${process.env.VIBEBOOK_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
+      const shipped = process.env.DECO_CHAT_HERDR_DIR ? join(process.env.DECO_CHAT_HERDR_DIR, `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
+      setEnvName(process.env, "HC", process.env.DECO_CHAT_HC || (findAgent("hc") ?? (shipped && existsSync(shipped) ? shipped : ""))); // the runner child reads it
+      if (process.env.DECO_CHAT_HERDR_DIR) process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
       const core = (() => { try { hc("ls"); return true; } catch { return false; } })();
       if (!core) {
         // `herdr status server` exits 0 also when no server runs: read its status line.
@@ -2253,7 +2249,7 @@ async function main() {
       // Opening the Claudes stays with `deco-chat herdr`.
       const out = (m: unknown) => process.stdout.write(`${JSON.stringify(m)}\n`);
       const tr = trayWords();
-      const appVersion = process.env.VIBEBOOK_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
+      const appVersion = process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
       // The newest app release, and the CLI on PATH (the one the room Claudes run) with the newest on npm.
       const deco = { appLatest: "", cli: "", cliVersion: "", cliLatest: "", installed: "", state: "" as "" | "checking" | "checked" | "updating" | "failed" };
       // "Atualizado · <version>" stays 30 s, then the line is "Procurar atualizações" again (Gimenes #5958): a click
@@ -2270,7 +2266,7 @@ async function main() {
       };
       // On "Procurar atualizações", and again after an update.
       const scan = async () => {
-        deco.cli = findAgent("deco-chat") ?? findAgent("vibebook") ?? "";
+        deco.cli = findCli(findAgent) ?? "";
         await Promise.all([
           appVersion ? trayLatest().then((v) => (deco.appLatest = v)) : Promise.resolve(),
           deco.cli ? agentVersion(deco.cli).then((v) => (deco.cliVersion = v)) : Promise.resolve(),
@@ -2453,11 +2449,11 @@ async function main() {
       log("info", "start", `deco-chat herdr ${VERSION}, ${appMode ? "Herdr app" : coreMode ? "herdr-core" : "herdr terminal"} mode${flags.once ? ", one pass" : ""}`, { pid: process.pid, verbose: !!flags.verbose || undefined });
       log("info", "start", `logged in as ${loggedInAs(s) ?? "?"}`, { origin: s?.origin.replace(/^https?:\/\//, "") });
       log("info", "start", `machine ${hostname().replace(/\.local$/, "")}`, { id: short(machineId(), 10), node: process.versions.node });
-      // Without the plugin, every Claude the runner opened answered "Unknown command: /vibebook:listen" and sat idle
+      // Without the plugin, every Claude the runner opened answered "Unknown command: <the old listen command>" and sat idle
       // (Viktor, 25/11). Install it the way llms.txt says; if that fails, the Claudes get the listen prompt in words.
-      // Wave 2: the plugin is deco-chat. A machine with the old vibebook plugin gets the new one too, and the old one
+      // Wave 2: the plugin is deco-chat. A machine with the old plugin gets the new one too, and the old one
       // is updated to its stub (commands that point to deco-chat, no room hooks), so no hook runs twice. The marketplace
-      // is deco-chat, or vibebook on a machine that added it before Nov 2026 (marketplace()).
+      // is deco-chat, or its old name on a machine that added it before Nov 2026 (marketplace()).
       const ensurePlugin = () => {
         if (!installedPlugin(PLUGINS)) {
           try {
@@ -2476,7 +2472,7 @@ async function main() {
         const old = installedPlugin(OLD_PLUGINS);
         if (installedPlugin(PLUGINS) && old) try { execFileSync("claude", ["plugin", "update", old.id], { stdio: "ignore", timeout: 120_000 }); } catch {}
       };
-      if (RUN_AGENT === "claude" && !process.env.VIBEBOOK_NO_PLUGIN_UPDATE) ensurePlugin();
+      if (RUN_AGENT === "claude" && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE) ensurePlugin();
       if (RUN_AGENT === "codex") {
         log("info", "start", "opens Codex in each room (--agent codex)");
         // Codex's sandbox has no network and can't write ~/.deco-chat: in a folder it doesn't trust, the CLI said
@@ -2484,10 +2480,10 @@ async function main() {
         // command (and its old name) runs it outside the sandbox, as the Claude Code plugin approves those commands.
         // Its own file, so the person's rules stay untouched. Codex loads rules when it starts.
         try {
-          const rules = join(homedir(), ".codex", "rules"), f = join(rules, "deco-chat.rules"), oldF = join(rules, "vibebook.rules");
+          const rules = join(homedir(), ".codex", "rules"), f = join(rules, "deco-chat.rules"), oldF = join(rules, OLD_CODEX_RULES);
           // The file had the old name until Nov 2026: move it, so the rules are not there twice.
           if (existsSync(oldF) && !existsSync(f)) renameSync(oldF, f);
-          const want = ['prefix_rule(pattern=["deco-chat"], decision="allow")', 'prefix_rule(pattern=["vibebook"], decision="allow")'];
+          const want = ['prefix_rule(pattern=["deco-chat"], decision="allow")', OLD_CODEX_RULE];
           const has = existsSync(f) ? readFileSync(f, "utf8") : "";
           if (want.some((r) => !has.includes(r))) {
             mkdirSync(rules, { recursive: true });
@@ -2498,9 +2494,9 @@ async function main() {
           log("warn", "codex", `could not write ~/.codex/rules/deco-chat.rules: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
         }
         // The deco-chat plugin (skill and hooks) for Codex, from the same marketplace as Claude Code's. A Codex with the
-        // old vibebook plugin keeps it: the runner does not update Codex's copy to the stub, so both would run hooks.
+        // old plugin keeps it: the runner does not update Codex's copy to the stub, so both would run hooks.
         try {
-          if (!/(deco-chat|vibebook)@(deco-chat|vibebook)\s+installed/.test(execFileSync("codex", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 }))) {
+          if (!CODEX_PLUGIN_LINE.test(execFileSync("codex", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 }))) {
             try { execFileSync("codex", ["plugin", "marketplace", "add", "decocms/chat"], { stdio: "ignore", timeout: 120_000 }); } catch {} // already added
             // Codex also keeps the old marketplace name on a machine that added it before Nov 2026.
             try { execFileSync("codex", ["plugin", "add", `deco-chat@${MARKETPLACE}`], { stdio: "ignore", timeout: 120_000 }); }
@@ -2517,7 +2513,7 @@ async function main() {
       const port = await ensureHub().catch(() => null);
       const h = readJson<{ pid?: number; v?: string } | null>(HUB, null);
       if (port) log("info", "hub", `hub ${h?.v ?? "?"} running`, { pid: h?.pid, port });
-      else log("warn", "hub", "no hub (Node without WebSocket, or VIBEBOOK_NO_HUB): asking the server for the room list every 15s");
+      else log("warn", "hub", "no hub (Node without WebSocket, or DECO_CHAT_NO_HUB): asking the server for the room list every 15s");
       if (flags.verbose && !flags.once) void tailHub();
       // The page's local server (one port per machine): only the main runner.
       if (!flags.once && !PERSONA) herdrServer(appMode ? "app" : coreMode ? "core" : "terminal");
@@ -2525,7 +2521,7 @@ async function main() {
       for (;;) {
         // Hourly: pull the deco-chat plugin's new version (Claude Code doesn't auto-update a third-party marketplace);
         // the sync below then restarts each free Claude on it, so new hooks reach Claudes that run for days.
-        if (RUN_AGENT === "claude" && !flags.once && Date.now() - pluginAt > 3600_000 && !process.env.VIBEBOOK_NO_PLUGIN_UPDATE) {
+        if (RUN_AGENT === "claude" && !flags.once && Date.now() - pluginAt > 3600_000 && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE) {
           pluginAt = Date.now();
           try {
             const before = pluginVersion();
@@ -2599,7 +2595,7 @@ async function main() {
       return;
     }
     case "update": {
-      // Installed from npm (@decocms/chat, or the old vibebook.dev): npm updates it. Installed by install.sh:
+      // Installed from npm (@decocms/chat, or the old package): npm updates it. Installed by install.sh:
       // re-download ~/.deco-chat/cli.mjs.
       if (!OWN_INSTALL) {
         process.stdout.write(`Instalado pelo npm: rode ${npmUpdateLine()}\n`);

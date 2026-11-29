@@ -1,3 +1,4 @@
+import { SANDBOX_CLIENTS } from "../src/legacy";
 import { expect, test } from "bun:test";
 import { withAgentGrant, type AgentProps } from "../src/agentGrant";
 
@@ -40,7 +41,7 @@ test("original email/client grants and independent optional historical scopes re
     { email: "a@example.test", client: "CLI", sandbox: "legacy-name" },
     {
       email: "a@example.test",
-      client: "vibebook sandbox",
+      client: SANDBOX_CLIENTS[1],
       gid: "grant",
       sandbox: "worker",
       room: "room-id",

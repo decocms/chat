@@ -119,7 +119,7 @@ test("markdown: allowed files, working links, folder map", () => {
     ".github/ci.yml": "",
     ".cursor/rules": "",
     "web/NOTES.md": "",
-    "claude-plugin/skills/vibebook/SKILL.md": "",
+    "claude-plugin/skills/other/SKILL.md": "",
   };
   const found = auditMarkdown(Object.keys(files), (p) => files[p] ?? "");
   expect(found.map((v) => `${v.rule} ${v.file}:${v.line} ${v.text}`)).toEqual([

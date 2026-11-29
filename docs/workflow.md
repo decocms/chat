@@ -41,9 +41,10 @@ Each change that a person can see gets screens from local development before its
 2. If `check:guidelines` fails, read its output. It shows each new violation of the rules in `stack.md`, `folder-map.md` and `writing.md`.
    - Fix the new violation. Do not add it to the baseline.
    - If you removed old violations, the check also fails. Run `bun scripts/guidelines-check.ts --update`. Commit `scripts/data/guidelines-baseline.json`.
-3. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
-4. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
-5. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
+3. If `check:legacy-names` fails, a file has the old name "vibebook". Use the legacy module of its side (see "Old names").
+4. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
+5. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
+6. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
 
 ## CI
 
@@ -205,13 +206,58 @@ The rename to deco.chat keeps the old vibebook names as aliases. Each path that 
 - The browser reports `app_tool`, `app_key` and `embed_global` with `POST /api/legacy`, once for each page.
 - From CLI 1.10.1, the CLI sends `x-deco-chat-cli` (its version) and `x-deco-chat-legacy` (the fallbacks that it used). An older CLI is the kind `cli_old`.
 
-To see who still uses each old name:
+The old names that still work:
+
+| Old name | New name |
+|---|---|
+| The `vibebook` command, the npm package `vibebook.dev` | `deco-chat`, `@decocms/chat` |
+| `~/.vibebook`, `VIBEBOOK_<X>` | `~/.deco-chat`, `DECO_CHAT_<X>` |
+| A `.vibebook` file in a folder, a `vibebook.dev/b/<id>` link | `.deco-chat`, `chat.decocms.com/b/<id>` |
+| The headers `x-vibebook-<name>` and `X-Vibebook-Identity` | `x-deco-chat-<name>`, `X-Deco-Chat-Identity` |
+| The plugin `vibebook` (`claude-plugin-vibebook/`, a stub), the marketplace name `vibebook` | the plugin and the marketplace `deco-chat` |
+| The room tools `vibebook_<x>`, `window.vibebook`, the app keys `vibebook/compose` and `vibebook/reference` | `deco_chat_<x>`, `window.decoChat`, `deco-chat/compose`, `deco-chat/reference` |
+| `ui://vibebook/*` (admin MCP) | `ui://deco-chat/*` |
+
+This repository has a `.vibebook` file, the room link for old CLIs.
+
+### One legacy module for each side
+
+The code uses an old name only through the legacy module of its side. Other code imports the names and the helpers from it.
+
+| Side | Legacy module |
+|---|---|
+| Shared names and the `legacy_use` kinds | `shared/legacy.ts` |
+| Worker | `src/legacy.ts` |
+| CLI | `cli/legacy.ts` (also the move of `~/.vibebook`) |
+| Browser (MCP apps, embeds) | `web/features/apps/legacy.ts` |
+| Claude Code plugin hooks | `claude-plugin/hooks/legacy.sh`, `claude-plugin/hooks/legacy.mjs` |
+| herdr plugin | `herdr-plugin/legacy.sh` |
+| Menu bar app | `tray/src/legacy.rs` |
+
+`bun run check:legacy-names` (part of `bun run check`) fails when the word "vibebook" (in any case) is in a tracked file, or in its path, outside `scripts/data/legacy-names-allowlist.json`. The allowlist has the legacy modules, their tests and the few files that must contain the old name, each with its reason. The check also fails on an allowlist entry that matches no file, or no file with the word.
+
+- If the check fails on your change, use a name from the legacy module of that side.
+- Do not add an entry to the allowlist for a new file. Add an entry only when a file cannot import (for example a `curl | sh` script), and write the reason.
+
+### Who still uses each old name
 
 1. Run `bun scripts/legacy-report.ts --weeks 8`. It needs a wrangler login or `CLOUDFLARE_API_TOKEN` (D1 read).
 2. Read the people for each week and kind. The last line names the kinds that nobody used in the window.
 3. If a kind has no people for some weeks, ask a human before you remove its alias.
 
 The script prints only counts. `LEGACY_REPORT_SQL` in `scripts/legacy-report.ts` is the query.
+
+### The final purge
+
+Do the final purge when `bun scripts/legacy-report.ts` shows no use of each kind for some weeks, and a human agrees.
+
+1. Delete the legacy modules in the table above, and their tests (`scripts/legacy*.test.ts`).
+2. Change each call site to the new name only.
+3. Keep `LEGACY_IDENTITY_SALT` and `LEGACY_FREESTYLE_SALT` (move them to `src/mcpauth.ts` and `src/sandbox.ts`). A new salt is a new key, and the sealed rows stop opening.
+4. Delete the stub plugin (`claude-plugin-vibebook/` and its entry in `.claude-plugin/marketplace.json`), the `vibebook` command in `cli/package.json` and the `vibebook.dev` step of `publish-cli.yml`.
+5. Remove the old names from `public/setup.sh`, `public/install.sh`, the agent prompts and `public/mcp-identity.txt`.
+6. Remove each allowlist entry whose file has no old name now. Only `docs/agents_deliberate_decisions.md` (the history) and the two files with a salt stay.
+7. Run `bun run check`. It must pass.
 
 ## Agent answer times
 

@@ -24,7 +24,7 @@ export const DELIVERS = `(CASE WHEN p.id IS NOT NULL THEN ${PERSONA_ON}
   WHEN ag.machine_id IS NOT NULL THEN coalesce(mr.on_, m.claude_on, 1)
   ELSE coalesce(dr.delivery, 1) END)`;
 
-/** Machine ids the CLI makes (`m_` + 32 hex, ~/.vibebook/machine.json) and sandboxes (`sb_<sandbox id>`). */
+/** Machine ids the CLI makes (`m_` + 32 hex, machine.json in the CLI folder) and sandboxes (`sb_<sandbox id>`). */
 export const MACHINE_ID = /^m_[a-f0-9]{32}$/;
 export const sandboxMachine = (sandboxId: string) => `sb_${sandboxId}`;
 /** A machine that checked in within this long is online. The runner asks claude_rooms at least every 5 min. */

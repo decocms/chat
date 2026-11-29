@@ -10,6 +10,8 @@
 // Use "your human" for the person that the agent acts for. Use tool names, not
 // CLI commands, because MCP clients without a shell read the same text.
 
+import { OLD_ROOM_FILE } from "./legacy";
+
 const lines = (...rows: string[]) => rows.join("\n");
 
 export const AGENT_RULES = {
@@ -126,7 +128,7 @@ export const AGENT_RULES = {
   ),
 
   progress: lines(
-    "When you work on something that belongs to a room (the repository has a `.deco-chat` file (or the old `.vibebook`) with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:",
+    `When you work on something that belongs to a room (the repository has a \`.deco-chat\` file (or the old \`${OLD_ROOM_FILE}\`) with \`room_id\`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:`,
     "",
     '- **You start a task from the board**: "começando: <task>". Run `set_task_status` with `doing`.',
     "- **An important commit**: what changed and why it is important, with the short SHA or a link. Do not post each commit. Post the commits that a teammate wants to know about.",

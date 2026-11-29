@@ -1,3 +1,4 @@
+import { OLD_NAME } from "../shared/legacy";
 import { createRoomMutations } from "../web/features/room-sidebar/session";
 import { createFileChipIndex } from "../web/features/rich-text/fileIndex";
 import {
@@ -5265,7 +5266,7 @@ describe("stable sidebar integration", () => {
       files: [file],
       filesAll: true,
       pins: [
-        { id: "site", kind: "link", ref: "https://vibebook.dev/" },
+        { id: "site", kind: "link", ref: "https://chat.decocms.com/" },
         {
           id: "repo",
           kind: "link",
@@ -5297,10 +5298,10 @@ describe("stable sidebar integration", () => {
       site.querySelector("[data-pin-icon]")?.getAttribute("data-pin-icon"),
     ).toBe("globe");
     const link = site.querySelector("a")!;
-    expect(link.getAttribute("href")).toBe("https://vibebook.dev/");
+    expect(link.getAttribute("href")).toBe("https://chat.decocms.com/");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(link.textContent).toContain("vibebook.dev");
+    expect(link.textContent).toContain("chat.decocms.com");
     expect(link.textContent).toContain("abre em nova aba");
     // Only local SVG; no favicon or other third-party request.
     expect(site.querySelector("img")).toBeNull();
@@ -5374,7 +5375,7 @@ describe("stable sidebar integration", () => {
       files: [file],
       filesAll: true,
       pins: [
-        { id: "site", kind: "link", ref: "https://vibebook.dev/docs" },
+        { id: "site", kind: "link", ref: "https://chat.decocms.com/docs" },
         { id: "app", kind: "app", ref: "123456abcdef/router", title: "Router" },
         { id: "doc", kind: "file", ref: "f" },
         { id: "gone", kind: "file", ref: "missing", title: "Gone" },
@@ -5409,7 +5410,7 @@ describe("stable sidebar integration", () => {
       );
       menu.item("Copiar link").click();
       await settleMenu();
-      expect(copied).toEqual(["https://vibebook.dev/docs"]);
+      expect(copied).toEqual(["https://chat.decocms.com/docs"]);
       expect(window.document.querySelector("[data-pin-menu=site]")).toBeNull();
       const copyNote = () =>
         rendered.target.querySelector<HTMLElement>("[data-pin-copy]");
@@ -5460,7 +5461,7 @@ describe("stable sidebar integration", () => {
       menu.item("Abrir em nova aba").click();
       await settleMenu();
       expect(opened).toEqual([
-        ["https://vibebook.dev/docs", "_blank", "noopener,noreferrer"],
+        ["https://chat.decocms.com/docs", "_blank", "noopener,noreferrer"],
       ]);
 
       // No standalone URL exists for an app or a download URL for a file in the room data: those items are omitted.
@@ -8378,7 +8379,7 @@ describe("agent settings and sandbox ownership", () => {
     document.body.append(target);
     const view = mountView("agentSettings", target, {
       owner,
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       vb,
       lang: "en",
     });
@@ -8650,7 +8651,7 @@ test("denied agent metadata can recover through explicit read-only retry", async
   document.body.append(target);
   const view = mountView("agentSettings", target, {
     owner,
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     vb,
     lang: "en",
   });
@@ -9283,7 +9284,7 @@ describe("People & agents presence", () => {
   const agent = (extra: Partial<Agent> = {}): Agent => ({
     email: "me@test",
     who: "claude-opus-5-5",
-    repo: "vibebook.dev",
+    repo: "deco-chat",
     listening: true,
     all_rooms: false,
     seen_at: 1,
@@ -9361,7 +9362,7 @@ describe("People & agents presence", () => {
       ["Cursor", "cursor", "▲"],
       ["GitHub Copilot", "copilot", "◉"],
       ["claude-opus-5-5", "claude", "✻"],
-      ["vibebook CLI", "claude", "✻"],
+      [`${OLD_NAME} CLI`, "claude", "✻"],
       ["solo3d", "claude", "✻"],
       [null, "claude", "✻"],
     ];
@@ -9486,9 +9487,7 @@ describe("People & agents presence", () => {
     expect(card!.querySelector("[data-hover-title]")?.textContent?.trim()).toBe(
       "Claude Opus 5.5 · Ana",
     );
-    expect(card!.textContent).toContain(
-      "vibebook.dev · ouvindo esta sala agora",
-    );
+    expect(card!.textContent).toContain("deco-chat · ouvindo esta sala agora");
     expect(
       [...card!.querySelectorAll("[data-hover-section]")].map((section) =>
         section.getAttribute("data-hover-section"),

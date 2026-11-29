@@ -1,4 +1,5 @@
 // Actual SDK/injected HTTP and pure room-owner fixtures. No Worker/browser acceptance.
+import { OLD_IDENTITY_HEADER } from "../shared/legacy";
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import { Connection, ConnectionIdentityResult } from "../shared/schemas";
@@ -293,7 +294,7 @@ test("actual SDK handles JSON and SSE, private identity/session, and exact fetch
     expect(tools.length).toBe(1);
     expect(tools[0]?.headers.get("mcp-session-id")).toBe("synthetic-session");
     for (const request of p.seen) {
-      expect(request.headers.get("x-vibebook-identity")).toBe(proof.identity);
+      expect(request.headers.get(OLD_IDENTITY_HEADER)).toBe(proof.identity);
       expect(request.headers.has("authorization")).toBe(false);
       expect(request.init.credentials).toBe("omit");
       expect(request.init.redirect).toBe("error");
