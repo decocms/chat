@@ -23,6 +23,7 @@ import {
   maxMessageId,
   normalizeFile,
   payloadKey,
+  withChoice,
   type MessageSnapshot,
   type PendingAttachment,
 } from "./model";
@@ -261,6 +262,8 @@ export function createComposerDrafts(
       upload: ComposerUpload | undefined,
       focus: (() => void) | undefined,
       focusToken: symbol | undefined;
+    // The option text that the last click on an agent's option put in the box (see withChoice).
+    let choice = "";
     let operation: MessageOperation | undefined,
       pollOperation: PollOperation | undefined;
     // The unconfirmed send the person kept (review(true)): sending the same draft again reuses its client_id, so the
@@ -468,13 +471,18 @@ export function createComposerDrafts(
           !visibleMessage(room!, canonical)
         )
           return;
-        state.update((s) => ({
-          ...s,
-          text: text === undefined ? s.text : text,
-          replyId: canonical.id,
-          revision: s.revision + 1,
-          notice: "",
-        }));
+        state.update((s) => {
+          const next =
+            text === undefined ? s.text : withChoice(s.text, choice, text);
+          if (text !== undefined) choice = text;
+          return {
+            ...s,
+            text: next,
+            replyId: canonical.id,
+            revision: s.revision + 1,
+            notice: "",
+          };
+        });
         focus?.();
       },
       clearReply() {

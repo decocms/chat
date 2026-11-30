@@ -633,6 +633,11 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (layout.read().sheet) layout.closeSheet();
     entry.focus();
   }
+  /** A suggested prompt (an app, an empty pane) goes after the typed text, never in place of it (Viktor #7074). */
+  function addPrompt(entry: ComposerEntry, prompt: string) {
+    const text = get(entry.state).text;
+    if (!text.includes(prompt)) entry.edit(withDraft(text, prompt));
+  }
   /** A forward that waits for this thread (forward/pending.ts): its text after the draft, its files in the composer,
    *  then the focus, once the composer is on screen. */
   function fillForward(thread: string) {
@@ -977,7 +982,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         const revision = ++chatRevision;
         const appProps: import("../apps/types").AppsProps = {
           ask: (prompt) => {
-            if (owned()) composeIn(thread, (entry) => entry.edit(prompt));
+            if (owned()) composeIn(thread, (entry) => addPrompt(entry, prompt));
           },
           compose: (draft) => {
             if (!owned()) return;
@@ -1067,7 +1072,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ? {}
             : {
                 ask: (prompt: string) => {
-                  if (owned()) composeIn(thread, (entry) => entry.edit(prompt));
+                  if (owned())
+                    composeIn(thread, (entry) => addPrompt(entry, prompt));
                 },
                 attach: (files: readonly File[]) => {
                   if (owned())

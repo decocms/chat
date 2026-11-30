@@ -2486,6 +2486,38 @@ async function choicesScreens(
         `choices: the typed answer did not reach permission_wait (${JSON.stringify(answer)})`,
       );
   };
+  // A click on an option never erases what the person was typing (Viktor #7074): the option goes on the first line,
+  // the typed text stays under it, and a second option replaces only the first one.
+  const draft = async (page: Page, file: string) => {
+    const { room_id } = (await tool("create_room", {
+      title: "Sala de teste",
+    })) as { room_id: string };
+    await tool.switchOn(room_id);
+    await tool("post", {
+      room_id,
+      text: "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?",
+      choices: ["BLACK15", "LOJA15"],
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    const field = page.locator("[data-composer] textarea:visible").first();
+    const typed =
+      "Uma mensagem longa que eu estava escrevendo antes de clicar numa opção.";
+    await field.click();
+    await page.keyboard.type(typed);
+    for (const pick of ["BLACK15", "LOJA15"]) {
+      await page
+        .locator('[data-choices] [role="radio"]:visible', { hasText: pick })
+        .click();
+      await page.waitForTimeout(300);
+      const value = await field.inputValue();
+      if (value !== `${pick}\n\n${typed}`)
+        throw new Error(
+          `choices: an option click changed the typed text (${JSON.stringify(value)})`,
+        );
+    }
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
+  };
   // A very long option stays on one line with "…" and the thread gets no horizontal scroll; its tooltip (hover, or a
   // tap on a phone) and its accessible name hold the whole text.
   const longOption =
@@ -2540,6 +2572,7 @@ async function choicesScreens(
   });
   await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
   await ask(await desk.newPage(), "choices-outro-1440", "pt");
+  await draft(await desk.newPage(), "choices-draft-1440");
   await long(await desk.newPage(), "choices-long-1440", false);
   await desk.close();
   const phone = await browser.newContext({
