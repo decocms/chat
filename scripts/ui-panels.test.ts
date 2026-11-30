@@ -3460,7 +3460,12 @@ describe("chat", () => {
     const footer = target.querySelector<HTMLElement>(
       "#m2 [data-message-footer]",
     )!;
-    const faces = [...footer.querySelectorAll("[data-reader-read]")];
+    // The desktop stack (the phone's, md:hidden, shows one face and "+N").
+    const faces = [
+      ...footer
+        .querySelector(".max-md\\:hidden")!
+        .querySelectorAll("[data-reader-read]"),
+    ];
     expect(faces).toHaveLength(3);
     // People first, then the agent; only the agent's face has the badge.
     expect(faces.map((f) => f.hasAttribute("data-reader-person"))).toEqual([
@@ -3545,8 +3550,13 @@ describe("chat", () => {
     };
     update(next);
     flushSync();
-    expect(target.querySelectorAll("#m3 [data-reader-person]")).toHaveLength(1);
-    expect(target.querySelectorAll("#m2 [data-reader-read]")).toHaveLength(2);
+    // Counted in the desktop stack (the phone's, md:hidden, repeats the first face).
+    expect(
+      target.querySelectorAll("#m3 .max-md\\:hidden [data-reader-person]"),
+    ).toHaveLength(1);
+    expect(
+      target.querySelectorAll("#m2 .max-md\\:hidden [data-reader-read]"),
+    ).toHaveLength(2);
   }, 30_000);
   test("seen popover with only people (or only agents) has one group and no labels", async () => {
     const room: Room = {
