@@ -212,6 +212,16 @@
   const reacted = $derived(
     Object.values(m.reactions ?? {}).some((who) => who.length),
   );
+  // Only the faces of who saw it (and the agents that passed) under the message: no chips, no "doing / done" line.
+  // They sit in the text's right gutter, on its last line, instead of taking a row of their own (Valls), see the body.
+  const facesOnly = $derived(
+    !origin &&
+      !editing &&
+      !reacted &&
+      !!footer &&
+      !footer.statuses.length &&
+      footer.readers.length + footer.passed.length > 0,
+  );
   const quote = $derived(
     m.reply_to
       ? [...room.messages, ...(room.origins || [])].find(
@@ -332,11 +342,16 @@
   onfocusin={selecting ? undefined : showToolbar}
   onclickcapture={pickClick}
   class={[
+    // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
+    // previous message's last line, its text or choices, or the row of reaction chips under it (the faces of who saw
+    // it sit in the text's gutter and never change it). 24px, one line of text: the middle of the 8px a message with
+    // nothing under it had and the 36px one with the faces row had (Valls liked that one more). A follow-up in a run,
+    // 6px (pt-1.5), less than the 8px between paragraphs of one message, so a run still reads as one person.
     compact
       ? "group relative rounded-control py-0.5 pr-3 font-sans text-xs text-muted-foreground max-md:text-sm transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
       : continuous
-        ? "group relative rounded-control pt-0.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
-        : "group relative mt-1 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
+        ? "group relative rounded-control pt-1.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
+        : "group relative mt-5 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -450,7 +465,21 @@
           >{vb.hhmm(m.ts)}</time
         >{/if}
     </div>
-    <div data-message-body class="min-w-0 flex-1 space-y-1">
+    <!-- The text keeps a right gutter on every message, so the column of text is the same everywhere and nothing
+         in it reaches the faces: 88px, three faces, "+N" and the ✓ (MessageFooter), and 60px on a phone, where the
+         footer shows one face and "+N". With faces only under the text (facesOnly), the row sits in that gutter,
+         right-aligned, on the text's last line, and takes no height: the next message is as far as after a message
+         with nothing under it (Valls). With a file, card or embed after the text, the row stays a row. -->
+    <div
+      data-message-body
+      class={[
+        "min-w-0 flex-1 space-y-1",
+        !origin &&
+          "[&>[data-rich-content]]:pr-22 max-md:[&>[data-rich-content]]:pr-15",
+        facesOnly &&
+          "relative [&>[data-rich-content]:has(+[data-faces-only])]:mb-0",
+      ]}
+    >
       {#if !continuous && !compact}<div
           data-message-head
           class="-mb-0.5 flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted-foreground max-md:text-sm"
@@ -623,10 +652,18 @@
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
       {#if !origin && !editing && (footer || reacted)}<div
           data-reaction-row={m.id}
+          data-faces-only={facesOnly || undefined}
           class={[
             "-mt-1 flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
+            // Faces only, right after the text: in its gutter, a 24px box on its last line box (the text's bottom, its
+            // last block has no bottom margin), 1px up so the faces center on the x-height; no height of its own.
+            facesOnly && [
+              "[[data-rich-content]+&]:absolute [[data-rich-content]+&]:right-0 [[data-rich-content]+&]:bottom-px [[data-rich-content]+&]:mt-0 [[data-rich-content]+&]:h-6",
+              // A code block's last line (20px) sits above its 12px padding.
+              "[[data-rich-content]:has(>pre:last-child)+&]:bottom-[11px]",
+            ],
           ]}
         >
           <!-- The chips and their 🙂 only once there is a reaction: a row with only acks or "seen" offers none (the

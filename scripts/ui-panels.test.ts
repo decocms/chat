@@ -2588,6 +2588,104 @@ describe("chat", () => {
     for (const column of columns)
       expect(column.classList).toContain("max-h-10");
   });
+  test("seen faces live in the text's right gutter: faces only sit there on the last line (no row of height); chips or a status keep the row", () => {
+    const pass = (msg_id: number, email = "agent@test") => ({
+      msg_id,
+      email,
+      who: "Codex",
+      status: "idle" as const,
+      ts: Date.now(),
+    });
+    // 1: faces only. 2: faces and a 👍. 3: faces and a "done". 4: a person's message, five faces (three, then "+2").
+    const { target } = renderChat({
+      ...fixture(),
+      messages: [
+        message(1, "Faces only"),
+        {
+          ...message(2, "Faces and a chip"),
+          author: "ana@test",
+          reactions: { "👍": ["ana@test"] },
+        },
+        message(3, "Faces and a status"),
+        {
+          ...message(4, "A person, five faces"),
+          author: "ana@test",
+          kind: null,
+        },
+      ],
+      acks: [
+        pass(1),
+        pass(2),
+        pass(3),
+        { ...pass(3, "c@test"), status: "done" as const },
+        ...["a", "b", "c", "d", "e"].map((who) => pass(4, `${who}@test`)),
+      ],
+    });
+    // Every message's text keeps the same gutter: 88px, 60px on a phone.
+    for (const id of [1, 2, 3, 4])
+      expect(
+        target.querySelector<HTMLElement>(`#m${id} [data-message-body]`)!
+          .className,
+      ).toContain("[&>[data-rich-content]]:pr-22");
+    const row = (id: number) =>
+      target.querySelector<HTMLElement>(`[data-reaction-row="${id}"]`)!;
+    for (const id of [1, 4]) {
+      expect(row(id).hasAttribute("data-faces-only")).toBe(true);
+      // Right after the text, so the CSS puts it in the gutter, on the last line.
+      expect(
+        row(id).previousElementSibling?.hasAttribute("data-rich-content"),
+      ).toBe(true);
+      expect(row(id).className).toContain("[[data-rich-content]+&]:absolute");
+    }
+    for (const id of [2, 3]) {
+      expect(row(id).hasAttribute("data-faces-only")).toBe(false);
+      expect(row(id).className).not.toContain("absolute");
+    }
+    // Three faces and "+2"; on a phone (the md:hidden stack), one face and "+4".
+    const stacks = row(4).querySelectorAll(
+      "[data-message-footer] .flex.items-end",
+    );
+    expect(stacks.length).toBe(2);
+    expect(stacks[0].querySelectorAll("[data-avatar-stack-item]").length).toBe(
+      3,
+    );
+    expect(
+      stacks[0].querySelector("[data-avatar-stack-more]")?.textContent,
+    ).toBe("+2");
+    expect(stacks[1].classList.contains("md:hidden")).toBe(true);
+    expect(stacks[1].querySelectorAll("[data-avatar-stack-item]").length).toBe(
+      1,
+    );
+    expect(
+      stacks[1].querySelector("[data-avatar-stack-more]")?.textContent,
+    ).toBe("+4");
+  });
+  test("spacing comes from the layout: a group starts 24px down whatever sits under the message above, a run 6px", () => {
+    // 1 and 2: one agent's run (2 has a reaction). 3: someone else, a new group right after a row. 4: a reply from
+    // the same agent (its own group). 5: a new group after a message with nothing under it.
+    const { target } = renderChat({
+      ...fixture(),
+      messages: [
+        message(1, "First line of a run"),
+        { ...message(2, "Second, liked"), reactions: { "👍": ["ana@test"] } },
+        { ...message(3, "Someone else"), author: "ana@test", kind: null },
+        { ...message(4, "A reply"), reply_to: 3 },
+        { ...message(5, "Back to a person"), author: "ana@test", kind: null },
+      ],
+    });
+    const article = (id: number) =>
+      target.querySelector<HTMLElement>(`#m${id}`)!.classList;
+    expect(article(2).contains("pt-1.5")).toBe(true);
+    expect(article(2).contains("mt-5")).toBe(false);
+    for (const id of [1, 3, 4, 5]) {
+      expect(article(id).contains("mt-5")).toBe(true);
+      expect(article(id).contains("pt-1")).toBe(true);
+    }
+    // Nothing under a bare message holds space: no empty row and no spacer.
+    expect(target.querySelector('[data-reaction-row="1"]')).toBeNull();
+    expect(target.querySelector('[data-reaction-row="2"]')).not.toBeNull();
+    expect(target.querySelector('[data-reaction-row="4"]')).toBeNull();
+  });
   test("quick reactions sit in the hover toolbar with reply, yours pressed (plus any other you gave), and nothing opens under a message on hover", async () => {
     const sent: RoomCommand[] = [];
     const theirs = {
@@ -3262,8 +3360,12 @@ describe("chat", () => {
     const footer = target.querySelector<HTMLElement>(
       "#m1 [data-message-footer]",
     )!;
-    expect(footer.querySelectorAll("[data-reader-read]")).toHaveLength(3);
-    expect(footer.textContent).toContain("+4");
+    // Three faces and "+4"; the phone's stack (md:hidden) shows one face and "+6".
+    const [desk, phone] = footer.querySelectorAll(".flex.items-end");
+    expect(desk.querySelectorAll("[data-reader-read]")).toHaveLength(3);
+    expect(desk.textContent).toContain("+4");
+    expect(phone.querySelectorAll("[data-reader-read]")).toHaveLength(1);
+    expect(phone.textContent).toContain("+6");
     expect(footer.querySelector("script") === null).toBe(true);
     expect(footer.textContent).toContain("<script>unsafe()</script>");
     const seen = footer.querySelector<HTMLButtonElement>(
@@ -3358,7 +3460,12 @@ describe("chat", () => {
     const footer = target.querySelector<HTMLElement>(
       "#m2 [data-message-footer]",
     )!;
-    const faces = [...footer.querySelectorAll("[data-reader-read]")];
+    // The desktop stack (the phone's, md:hidden, shows one face and "+N").
+    const faces = [
+      ...footer
+        .querySelector(".max-md\\:hidden")!
+        .querySelectorAll("[data-reader-read]"),
+    ];
     expect(faces).toHaveLength(3);
     // People first, then the agent; only the agent's face has the badge.
     expect(faces.map((f) => f.hasAttribute("data-reader-person"))).toEqual([
@@ -3454,8 +3561,13 @@ describe("chat", () => {
     };
     update(next);
     flushSync();
-    expect(target.querySelectorAll("#m3 [data-reader-person]")).toHaveLength(1);
-    expect(target.querySelectorAll("#m2 [data-reader-read]")).toHaveLength(2);
+    // Counted in the desktop stack (the phone's, md:hidden, repeats the first face).
+    expect(
+      target.querySelectorAll("#m3 .max-md\\:hidden [data-reader-person]"),
+    ).toHaveLength(1);
+    expect(
+      target.querySelectorAll("#m2 .max-md\\:hidden [data-reader-read]"),
+    ).toHaveLength(2);
   }, 30_000);
   test("seen popover with only people (or only agents) has one group and no labels", async () => {
     const room: Room = {
