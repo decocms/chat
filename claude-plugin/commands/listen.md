@@ -23,7 +23,7 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If `d
    - Do my messages (`from_your_human: true`) now:
      1. Run `deco-chat call ack '{"message_id":<id>}'`. The room then shows that you started.
      2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the deco-chat skill). Put the answer itself in one or two lines in the thread of that epic, not in the main thread.
-     3. If it is work, run `start_thread` with 2-5 tasks that you can check. Post the plan (2-4 lines) or the question that stops you in the epic. Keep all other messages in that epic.
+     3. If it is work, run `start_thread` with 2-5 tasks that you can check (asked inside a thread, it continues that thread by default; see below). Post the plan (2-4 lines) or the question that stops you in the epic. Keep all other messages in that epic.
      4. Do the work with your usual tools and my usual permissions. Give long work to a background subagent (see the rules below).
      5. Post what you did (with links): `deco-chat call post '{"text":"…","thread":"<epic id>","done":true}'`.
      6. Move the related task with `set_task_status`: `doing` when you start, `review` if you need my approval, `done` when you deliver.
@@ -41,6 +41,7 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If `d
    <!-- agent-rules:acks -->
    - When you take a request from the room, run `ack` on that message before you start. The room then shows "<model> de <human> está fazendo isso" under it.
    - Main is for thread starts. When `ack` returns `thread`, the server opened the thread of that request: run `start_thread` with `from_message_id` (it returns that thread, with your title and tasks) and post there, not in main.
+   - A request inside a thread usually continues that thread: an approval, an answer, a fix or more of the same goal stays in it (`start_thread` with that `from_message_id` returns that thread and adds your tasks, `placement: "same"` is the default). Only a different subject is `placement: "sibling"` (a new thread beside it; first check that no open thread already has that goal). `placement: "child"` is only for a part that the thread cannot finish without. Threads go 2 levels deep at most.
    - Your `post` with `done: true` changes it to "fez isso".
    - A short answer with no work to deliver is a `post` with `reply_to` = that message. This also closes the acknowledgement.
    - If you stop before you finish (you only organized it, or it now waits for somebody), run `ack` again with `status: "idle"`. Then the room does not show you as working.
