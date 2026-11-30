@@ -3382,3 +3382,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Members of the report rooms only; read-only.
 - Undo: Revert this commit and delete the room file.
 - Status: open
+
+### 2026-11-30 · feat/thread-placement · A request inside a thread continues that thread by default
+
+- Agent: Claude Opus 5.5
+- Context: Gui (#7028): after threads nested again (#6781), agents opened a sub-thread for every work message inside a thread, 4 levels deep in the desktop room. He picked "implement the rule and clean up the desktop room" (#7030).
+- Decision:
+  - `start_thread` takes `placement`: `same` (default inside a thread: tasks join that thread, no new one), `sibling` (a new thread in the asking thread's parent, from an agent line that replies to the request), `child` (nested).
+  - Max 2 levels, enforced by the server: a child of a sub-thread becomes its sibling.
+  - An answer epic (`answer: true`) asked inside a thread defaults to `child`, so its doc does not overwrite the thread's doc.
+  - Threads a person creates by hand ("Criar thread") still nest wherever they ask: only agents' placement changed.
+  - `epicsFrom` also finds a sibling's origin line outside main (an agent line replying to the request).
+- Other options: Let Jev classify each request as same/sibling/child (another model call per request; the agent already reads the thread). Forbid nesting again (#343, which Gui reverted in #6781).
+- Risk: medium. An agent that should have opened a thread keeps working in the asking one; the tool result says so and names the other placements.
+- Undo: Revert this commit.
+- Status: open

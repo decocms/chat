@@ -1114,7 +1114,7 @@ const TOOLS = [
   {
     name: "start_thread",
     description:
-      "Returns url (the thread's link from anywhere) and link (#e<id>, for messages in this room): use them, never build a thread link yourself. Turn a request into its own thread: creates an epic (the request as its first task, or the tasks you pass, plus a doc that starts with the goal) and shows it as a thread under the request's message in the main thread (from_message_id, or the request you just acked as doing; with neither, the thread starts from its own title and why in main, never from someone's unrelated message). Threads do not nest: for a request inside another thread, the room writes one line in the main thread that links it, and the new thread starts from that line. Then talk, report progress and say it's done inside that epic (post with thread = epic_id) and move its tasks with set_task_status; when every task is done the epic moves to review, and it is done when your human says so. A DM has no epics: asked for one in a DM, pick the room it belongs to (inbox lists your human's rooms; ask if it's unclear), start_thread there with its room_id, and answer in the DM with the link.",
+      "Returns url (the thread's link from anywhere) and link (#e<id>, for messages in this room): use them, never build a thread link yourself. Turn a request into its own thread: creates an epic (the request as its first task, or the tasks you pass, plus a doc that starts with the goal) and shows it as a thread under the request's message in the main thread (from_message_id, or the request you just acked as doing; with neither, the thread starts from its own title and why in main, never from someone's unrelated message). A request asked inside another thread (from_message_id in that thread) continues that thread by default (placement same: your tasks join it, no new thread; the result's thread is that one); placement sibling opens a new thread beside it for a different subject; placement child nests one under it only for a part it can't finish without (at most 2 levels: deeper becomes a sibling). Then talk, report progress and say it's done inside that epic (post with thread = epic_id) and move its tasks with set_task_status; when every task is done the epic moves to review, and it is done when your human says so. A DM has no epics: asked for one in a DM, pick the room it belongs to (inbox lists your human's rooms; ask if it's unclear), start_thread there with its room_id, and answer in the DM with the link.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1152,6 +1152,12 @@ const TOOLS = [
           type: "boolean",
           description:
             'true = this epic answers a question or analysis your human asked: the epic and its doc open in their tabs right now (with "Claude is writing the answer…" until you write); the doc is only the answer (no task list in it, its task is unowned, so nothing waits on your human). Call it right after the ack, before researching.',
+        },
+        placement: {
+          type: "string",
+          enum: ["same", "sibling", "child"],
+          description:
+            'only for a request asked inside a thread. "same" (default): it continues that thread, your tasks are added there and no thread opens (an approval, an answer, a fix, more of the same goal). "sibling": a different subject, a new thread beside that one. "child": a part that thread cannot finish without, nested under it (max 2 levels). An answer (answer: true) defaults to "child".',
         },
         backlog: {
           type: "boolean",
@@ -3008,6 +3014,9 @@ async function call(
         str(a.owner),
         a.backlog === true,
         a.answer === true,
+        a.placement === "same" || a.placement === "sibling" || a.placement === "child"
+          ? a.placement
+          : undefined,
       );
       // The thread's link, so an agent never builds one (Gimenes #6309: a guessed ?t= showed "Private room"). url opens
       // it from anywhere; link (#e<id>) is the form to use inside this room's messages.

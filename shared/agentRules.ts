@@ -27,6 +27,7 @@ export const AGENT_RULES = {
   acks: lines(
     '- When you take a request from the room, run `ack` on that message before you start. The room then shows "<model> de <human> está fazendo isso" under it.',
     "- Main is for thread starts. When `ack` returns `thread`, the server opened the thread of that request: run `start_thread` with `from_message_id` (it returns that thread, with your title and tasks) and post there, not in main.",
+    '- A request inside a thread usually continues that thread: an approval, an answer, a fix or more of the same goal stays in it (`start_thread` with that `from_message_id` returns that thread and adds your tasks, `placement: "same"` is the default). Only a different subject is `placement: "sibling"` (a new thread beside it; first check that no open thread already has that goal). `placement: "child"` is only for a part that the thread cannot finish without. Threads go 2 levels deep at most.',
     '- Your `post` with `done: true` changes it to "fez isso".',
     "- A short answer with no work to deliver is a `post` with `reply_to` = that message. This also closes the acknowledgement.",
     '- If you stop before you finish (you only organized it, or it now waits for somebody), run `ack` again with `status: "idle"`. Then the room does not show you as working.',

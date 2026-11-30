@@ -3024,11 +3024,11 @@ export class Book extends DurableObject<Env> {
   answerEpicOf(msgId: number) {
     return this.epicsFrom(msgId).find((e) => this.get(`answer:${e.id}`) === "1")?.id;
   }
-  /** The threads a request became, newest first: started from it, or from the line in main that links it (a request
-   *  inside a thread, threadOrigin). `open`: not done. */
+  /** The threads a request became, newest first: started from it, or from the line that links it (a reply to it: in
+   *  main from #343, or a sibling's line in the asking thread's parent, agentEpic). `open`: not done. */
   epicsFrom(msgId: number, open = false) {
     return this.sql
-      .exec<{ id: string }>(`SELECT e.id FROM epics e LEFT JOIN messages o ON o.id = e.from_msg WHERE (e.from_msg = ? OR (o.thread = 'main' AND o.reply_to = ?))${open ? " AND COALESCE(e.done, 0) <= 0" : ""} ORDER BY e.ts DESC`, msgId, msgId)
+      .exec<{ id: string }>(`SELECT e.id FROM epics e LEFT JOIN messages o ON o.id = e.from_msg WHERE (e.from_msg = ? OR (o.reply_to = ? AND (o.thread = 'main' OR o.kind = 'agent')))${open ? " AND COALESCE(e.done, 0) <= 0" : ""} ORDER BY e.ts DESC`, msgId, msgId)
       .toArray();
   }
   /** The request `agent` took a moment ago: its latest "doing" ack within ACK_REQUEST_MS, while that message has no
@@ -3038,7 +3038,7 @@ export class Book extends DurableObject<Env> {
     if (id === undefined || !this.sql.exec(`SELECT 1 FROM messages WHERE id = ?`, id).toArray().length) return;
     return this.epicsFrom(id).every((e) => this.get(`auto:${e.id}`) === "1") ? id : undefined;
   }
-  async agentEpic(bookId: string, email: string, title: string, why = "", tasks: string[] = [], via = "", fromMsg?: number, agent = "", owner = "", backlog = false, answer = false) {
+  async agentEpic(bookId: string, email: string, title: string, why = "", tasks: string[] = [], via = "", fromMsg?: number, agent = "", owner = "", backlog = false, answer = false, placement?: "same" | "sibling" | "child") {
     this.bind(bookId);
     // A DM is only a conversation: an epic asked for here goes to the room it belongs to.
     if (this.isDm) return { ok: false, error: "A DM has no epics. Create it in the room it belongs to (start_thread with that room's room_id; inbox lists the rooms), then say in this DM where it went, with the link." };
@@ -3094,13 +3094,46 @@ export class Book extends DurableObject<Env> {
       const e = this.epics().find((x) => x.id === had.id);
       return { ok: true, epic_id: had.id, thread: had.id, tasks: e?.tasks.map((x) => ({ id: x.id, title: x.title, status: x.status })) ?? [], note: `message ${src} already has this thread ("${e?.title ?? ""}"): write there (thread = ${had.id}); a message never gets a second thread.` };
     }
+    // A request asked inside a thread (Gui #7028: every "sim, faz" had become one more level, 4 deep). Where it goes:
+    // same = it continues that thread (the default: an approval, an answer, more of the same goal): its tasks join
+    // that thread and no new one opens; sibling = a new subject: a thread beside that one (same parent), started from
+    // a line there that replies to the request; child = a part that thread can't finish without, nested under it.
+    // At most 2 levels: a child asked inside a thread that is itself a child becomes its sibling.
+    const asked = src && !backlog ? this.sql.exec<{ thread: string }>(`SELECT thread FROM messages WHERE id = ?`, src).toArray()[0]?.thread : undefined;
+    const inThread = asked && asked !== "main" && this.sql.exec(`SELECT 1 FROM epics WHERE id = ?`, asked).toArray().length ? asked : undefined;
+    let siblingOf: string | undefined;
+    if (inThread) {
+      const where = placement ?? (answer ? "child" : "same");
+      const parentOf = (id: string) => this.sql.exec<{ p: string }>(`SELECT m.thread AS p FROM epics e JOIN messages m ON m.id = e.from_msg WHERE e.id = ? AND m.thread != e.id`, id).toArray()[0]?.p ?? "main";
+      if (where === "same") {
+        this.reopenIfDone(inThread);
+        const have = new Set(this.sql.exec<{ title: string }>(`SELECT title FROM tasks WHERE epic_id = ?`, inThread).toArray().map((x) => x.title));
+        for (const title of tasks.slice(0, 12)) {
+          if (have.has(title.trim())) continue;
+          const task = this.addTask(inThread, title);
+          if (task) this.sql.exec(`UPDATE tasks SET owner = ? WHERE id = ?`, email.toLowerCase(), task);
+        }
+        this.epicsChanged();
+        if (agent) this.agentAck(bookId, agent, email, via || "agent", Number(src));
+        const e = this.epics().find((x) => x.id === inThread);
+        return { ok: true, epic_id: inThread, thread: inThread, placement: "same", tasks: e?.tasks.map((x) => ({ id: x.id, title: x.title, status: x.status })) ?? [], note: `asked inside the thread "${e?.title ?? ""}": it continues there (thread = ${inThread}), with your tasks added. A different subject is placement "sibling"; a part this thread can't finish without is "child".` };
+      }
+      if (where === "sibling" || parentOf(inThread) !== "main") siblingOf = parentOf(inThread);
+    }
     // The agent took the work, so its human owns the tasks (self-assign).
     const id = this.createEpic(t, (tasks.length ? tasks : [t]).slice(0, 12).map((title) => ({ title, owner: backlog || answer ? undefined : email })), [email.toLowerCase()], why); // an answer's task is unowned: nothing waits on the person who asked
     // An answer (Gui #2735): its doc's task list goes last, and the doc opens in its human's tabs right now (below).
     if (answer) this.set(`answer:${id}`, "1"), this.setDoc(`# ${t}\n`, "tasks", undefined, id);
     this.sql.exec(`UPDATE epics SET owner = ? WHERE id = ?`, own, id);
-    if (src) {
-      // The thread starts from the request itself (Gui #6781): asked inside another thread, it nests there.
+    if (src && siblingOf) {
+      // A sibling starts from its own line in the asking thread's parent, a reply to the request (epicsFrom finds it).
+      const goal = why.trim().slice(0, 500);
+      const line = this.addMessage(siblingOf, email, `**${t}**${goal ? `\n\n${goal}` : ""}`.slice(0, MESSAGE_TEXT_LIMIT), { kind: "agent", via: via || undefined, replyTo: Number(src) });
+      this.sql.exec(`UPDATE epics SET from_msg = ? WHERE id = ?`, line.id, id);
+      this.epicsChanged();
+      if (agent && !backlog) this.agentAck(bookId, agent, email, via || "agent", Number(src));
+    } else if (src) {
+      // The thread starts from the request itself (Gui #6781): asked inside another thread, it nests there (child).
       this.sql.exec(`UPDATE epics SET from_msg = ? WHERE id = ?`, this.threadOrigin({ author: email, kind: "agent", via: via || undefined }, Number(src), t), id);
       this.epicsChanged();
       // Opening an epic for a request is taking it: the request itself shows "X está fazendo isso".
