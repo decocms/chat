@@ -89,6 +89,8 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 
 **Studio agents.** A person can connect deco Studio and put an agent of a Studio project or organization in a room (Settings, Cloud). The person signs in to Studio with OAuth. deco.chat keeps that grant encrypted (AES-GCM, as it keeps the grants for MCP connections) and does not send it to a browser, a room or an agent. deco.chat uses the grant for these calls only: read your Studio organizations and the projects of the one you pick (for the pickers in Settings), read the title of the project you pick, start a Studio chat with its sandbox, run the setup command in that sandbox, and send a message to that chat. The setup installs the deco-chat CLI (from its old npm package name, which has the same build) with a login that reaches only that one room. deco.chat sends a message to Studio only when its author is the owner of the agent and names the agent (`@name`). A message from another member never starts a run with your Studio access. The Studio run can read that room and post in it as your agent. "Remover" on the deco Studio card deletes the grant.
 
+**Links to posts on X.** When a message links to a post on X (x.com or twitter.com), the server reads that post from X's public embed data, the same data that X's embedded posts read. It sends only the post's id: no cookie, no token and nothing about you. The app then shows a card with the post under the message. Your browser loads the author's picture, the photos and the video of the post from X's servers (pbs.twimg.com, video.twimg.com), so X sees your IP address when a card shows and when you play its video. The code is in `src/tweets.ts`.
+
 Send security reports to gui@deco.cx.
 
 ## Run it

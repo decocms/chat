@@ -3455,3 +3455,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a phone the send button was already the way to send.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-30 · feat/tweet-preview · A card with the post under a message that links to X
+
+- Agent: Claude Opus 5.5
+- Context: Viktor (#7119) asked that a link to a post on X shows the post and its video in the chat, and that the video plays there.
+- Decision:
+  - The server reads the post from X's public embed data (`cdn.syndication.twimg.com/tweet-result`, the JSON that X's embedded posts read) in `src/tweets.ts`. It needs no key. Cloudflare's cache keeps each answer for 1 hour, and the route has the per-person limit of `AGENT_LIMIT`.
+  - The card is our own (`web/features/link-preview/TweetCard.svelte`), not X's embed iframe. It uses a `<video>` with the browser's controls and the mp4 of up to 720p.
+  - The browser loads the media from X's hosts directly. The server accepts only media URLs on `pbs.twimg.com` and `video.twimg.com`.
+  - X refuses its videos to a Referer on http or with a path. The app keeps the browser's default policy, which sends only the origin (`https://chat.decocms.com/`); X accepts that. Do not change the app's referrer policy to one that sends the path.
+  - At most 2 cards under one message. Nothing shows when X has no visible post: the link stays.
+- Other options: X's embed iframe (X's script and cookies in the app, a page that looks like X, and its height changes after it loads). The official X API (a paid key that deco.chat would store). A proxy for the media in the Worker (the video bytes go through Cloudflare and cost bandwidth).
+- Risk: medium. The embed JSON is not a documented API: X can change or close it. Then the cards stop showing and the links stay as they are.
+- Undo: Revert the commit.
+- Status: open

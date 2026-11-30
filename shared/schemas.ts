@@ -194,6 +194,31 @@ export const SearchResult = z.object({
   ),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
+/** A post on X, read from X's public embed data (GET /api/tweets/:id, src/tweets.ts) for the card under a message
+ *  that links to it. Media URLs are on X's media hosts (pbs.twimg.com, video.twimg.com) only. */
+export const TweetMedia = z.object({
+  kind: z.enum(["photo", "video", "gif"]),
+  /** The image, or the mp4 of a video or a GIF. */
+  url: z.string(),
+  /** The still frame of a video or a GIF. */
+  poster: z.optional(z.string()),
+  width: z.number(),
+  height: z.number(),
+});
+export type TweetMedia = z.infer<typeof TweetMedia>;
+export const TweetResult = z.object({
+  id: z.string(),
+  url: z.string(),
+  text: z.string(),
+  ts: z.number(),
+  author: z.object({
+    name: z.string(),
+    handle: z.string(),
+    avatar: z.string(),
+  }),
+  media: z.array(TweetMedia),
+});
+export type TweetResult = z.infer<typeof TweetResult>;
 /** Query values remain permissive strings; the existing handler trims/slices q. */
 export const SearchQuery = z.object({ q: z.optional(z.string()) });
 export type SearchQuery = z.infer<typeof SearchQuery>;
