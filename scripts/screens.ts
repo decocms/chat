@@ -1267,6 +1267,7 @@ try {
   if (flag("footer")) await footerScreens(browser, shots);
   if (flag("enter")) await enterScreens(browser, shots, room);
   if (flag("tweet")) await tweetScreens(browser, shots, room);
+  if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -2730,6 +2731,69 @@ async function tweetScreens(
   shots.push("tweet-card-390.png");
   await phone.close();
   await chrome?.close();
+}
+
+async function codeCopyScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  // A code block in a message has a copy button (Viktor #7126).
+  const code = "bun install\nbun run dev -- --port 8797";
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  const desk = await context.newPage();
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const box = desk.locator("[data-composer] textarea:visible").first();
+  await box.click();
+  await box.fill(`Roda isso:\n\n\`\`\`sh\n${code}\n\`\`\``);
+  await box.press("Enter");
+  const block = desk.locator("[data-code-block]").last();
+  await block.waitFor({ timeout: 10000 });
+  await block.scrollIntoViewIfNeeded();
+  const button = block.locator("[data-code-copy]");
+  if (
+    Number(await button.evaluate((b) => getComputedStyle(b).opacity)) !== 0
+  )
+    throw new Error("codecopy: the button shows before a hover");
+  await block.hover();
+  await desk.waitForTimeout(300);
+  await desk.screenshot({ path: join(out, "codecopy-hover-1440.png") });
+  shots.push("codecopy-hover-1440.png");
+  await desk.evaluate(() => navigator.clipboard.writeText(""));
+  await button.click();
+  await desk.waitForTimeout(300);
+  const copied = await desk.evaluate(() => navigator.clipboard.readText());
+  if (copied !== code)
+    throw new Error(
+      `codecopy: the clipboard has ${JSON.stringify(copied)}, not the code`,
+    );
+  if ((await button.getAttribute("data-code-copy")) !== "copied")
+    throw new Error("codecopy: the button does not show that it copied");
+  await desk.screenshot({ path: join(out, "codecopy-copied-1440.png") });
+  shots.push("codecopy-copied-1440.png");
+  await context.close();
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await phone.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const small = phone.locator("[data-code-block]").last();
+  await small.waitFor({ timeout: 10000 });
+  await small.scrollIntoViewIfNeeded();
+  await phone.waitForTimeout(500);
+  const shown = await small
+    .locator("[data-code-copy]")
+    .evaluate((b) => getComputedStyle(b).opacity);
+  if (Number(shown) !== 1)
+    throw new Error("codecopy: the button is hidden on a touch screen");
+  await phone.screenshot({ path: join(out, "codecopy-390.png") });
+  shots.push("codecopy-390.png");
+  await phone.close();
 }
 
 async function choicesScreens(
