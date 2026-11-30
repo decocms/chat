@@ -8,7 +8,7 @@ import { chromium, type Page } from "playwright";
 
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
 assert(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base), "Use a loopback test Worker with DEV_EMAIL enabled");
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-browser";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-browser";
 const withRecorder = process.env.TEST_RECORDER === "1";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
@@ -16,6 +16,8 @@ const browser = await chromium.launch({
     "--use-fake-ui-for-media-stream",
     "--use-fake-device-for-media-stream",
     "--auto-select-desktop-capture-source=Entire screen",
+    // TEST_AUDIO: a speech file as the microphones (the live transcript needs words, not the fake beep).
+    ...(process.env.TEST_AUDIO ? [`--use-file-for-fake-audio-capture=${process.env.TEST_AUDIO}`] : []),
   ],
 });
 const shots: string[] = [];
@@ -45,10 +47,12 @@ try {
   await Promise.all([ana.goto(`${base}/b/${room}`), bia.goto(`${base}/b/${room}`)]);
   await Promise.all([dismiss(ana), dismiss(bia)]);
 
-  await ana.getByRole("button", { name: /Iniciar call/ }).first().click();
+  await ana.getByRole("button", { name: /Iniciar (call|chamada)/ }).first().click();
   // Bia has the room open: she is not pulled in. She joins with a click.
   await bia.locator("[data-call-start]").first().click();
-  await bia.getByRole("button", { name: /Desativar o microfone|Ativar o microfone/ }).first().waitFor({ timeout: 30_000 });
+  await bia.getByRole("button", { name: /Silenciar o microfone|Desativar o microfone|Ativar o microfone/ }).first().waitFor({ timeout: 30_000 });
+  // TEST_BIA_MUTED: only Ana speaks (with TEST_AUDIO, each word of the transcript is hers).
+  if (process.env.TEST_BIA_MUTED) await bia.getByRole("button", { name: "Silenciar o microfone" }).first().dispatchEvent("click");
   if (withRecorder) {
     
     
@@ -58,10 +62,13 @@ try {
     await ana.waitForTimeout(25_000);
   } else await shot(ana, "call");
 
+  // The session hears that Bia is in from the call's own socket, a moment after her tile shows: alone, the share
+  // is refused ("Só você está na call").
+  await ana.waitForTimeout(3000);
   await ana.getByRole("button", { name: /Compartilhar a tela/ }).first().click();
   await bia.waitForFunction(() => (document.querySelector<HTMLVideoElement>("[data-call-stage] video:not([data-call-cam])")?.videoWidth ?? 0) > 0, null, { timeout: 30_000 });
   await shot(bia, "screen-at-bia");
-  if (withRecorder) await ana.waitForTimeout(15_000);
+  if (withRecorder) await ana.waitForTimeout(Number(process.env.TEST_TALK_MS ?? 15_000));
 
   await bia.getByRole("button", { name: /Sair da call/ }).first().click();
   await ana.getByRole("button", { name: /Sair da call/ }).first().click();

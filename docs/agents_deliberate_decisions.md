@@ -1600,7 +1600,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Return the new ID in the RPC result (more protocol work). A long-press menu on phones (a new component). Keep sub-threads for agents.
 - Risk: medium. Every new thread now writes one more message in the main thread when it does not start from a main message.
 - Undo: Revert this commit.
-- Status: open
+- Status: undone on 2026-11-28 (fix/nested-threads, Gui #6781)
 
 ### 2026-11-23 · feat/thread-tool-names · The thread tools have thread names
 
@@ -2760,7 +2760,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - **Why:** (a) works in every mode (herdr terminal, herdr-core, Herdr app) and needs no change in the app. Keeping the old files for the main agent keeps every open Claude and its conversation. (c) needs a rewrite of the three sync loops.
 - **Reviewer can change:** move the start to the app (b) if the herdr tab mode goes away.
 
-
 ## 2026-11-27 · feat/rail-folders
 
 - **Decision:** Rail folders are a new table `rail_folders` (per email) and a new column `members.rail_folder`. `books.folder` is not used: it is the room's project folder, the same for all members. One write, `POST /api/rail`, saves the whole rail (rooms and folders, in order), so a drop that makes, joins or leaves a folder is one request.
@@ -2812,6 +2811,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision: The two icon buttons sit between the name and the switch. They take no space until the row has the pointer or keyboard focus (`group-hover`, `group-has-focus-visible`), so the machine name is not cut at rest. On a device with no hover they always show. The trash removes at once, as the old menu item did. A session opened by hand has neither: it ends with its terminal.
 - Other options: Keep the space for the icons at all times (cuts the machine name). Show the icons over the text.
 - Risk: low
+
 ### 2026-11-27 · fix/question-answer-locally · A Claude's question goes to the room and to the app at the same time
 
 - Agent: Claude Opus 5.5
@@ -2823,5 +2823,610 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `permission.sh` (matcher `.*`) skips AskUserQuestion, so the room never shows "Aprovar / Negar" for a question.
 - Other options: Post to the room only when nobody uses the app (no signal for that). A shorter wait in the room before the app asks.
 - Risk: low. If Claude Code changes the transcript format, the room question stays open until the wait ends, the same as before.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-27 · fix/hooks-room-without-git · The question hooks find the room without git
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes's agent in deco-blocks-product asked every permission in the terminal (#6490). Its folder (`~/Projects/deco-cms-v8`) has `.vibebook`, but it is not a git repo. `permission.sh`, `question.sh` and `notify.sh` began with `git rev-parse --show-toplevel || exit 0`, so they never ran in a room folder that the runner made. Gimenes chose the three-step plan (#6514); this is step 1.
+- Decision:
+  - The hooks use `VIBEBOOK_ROOM` when it is set, else `.vibebook` or a room link at the git root, else in the current folder. They do not look in parent folders, because the CLI does not either: a hook that finds a room the CLI cannot post to does nothing useful.
+  - The runner (terminal mode, `coreArgv`) starts each agent with `VIBEBOOK_ROOM=<room>`. The CLI uses it as the last fallback in `roomHere`.
+  - Plugin 0.25.9, CLI 1.7.14. The runner part reaches the app machines with the next tray release.
+- Other options: Make every room folder a git repo. Look in parent folders.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-27 · feat/question-current-thread · A terminal stuck at a menu no hook saw asks in the room
+
+- Agent: Claude Opus 5.5
+- Context: Step 3 of the plan Gimenes chose (#6508, #6514). Some menus never reach a plugin hook: the Claude in Chrome site question, "Make auto mode your default?". The terminal waits there and nobody sees it. Step 2 (the question goes to the thread where that Claude works) was already in `Book.agentPost` (`askThread`), so it needed no change.
+- Decision:
+  - The runner (terminal mode, `herdrCoreSync`) reads its own terminal when it has been `blocked` for 20 s. If the foot of the screen is a menu (`1. …`, `2. …`, `cli/menu.ts`) that the hooks do not handle (`HOOKED_MENU`: "Do you want to proceed", AskUserQuestion, a plan), it posts "❓ Seu Claude pergunta no terminal: <question>" with the options as choices.
+  - It posts as that Claude (`CLAUDE_CODE_SESSION_ID` = its session), so the server puts it in that Claude's current thread, and only the person can answer.
+  - The answer comes back as the option's number key (`hc keys`). When the terminal moves on without it, the room question closes.
+  - CLI 1.7.15. It reaches app machines with the next tray release.
+- Other options: Answer some menus by itself (always "Allow"). Ask for every blocked screen, also the hooked ones.
+- Risk: medium (it types into the agent's terminal, only the option the person picked)
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-27 · feat/deco-chat-names-wave1 · The CLI and hooks accept the deco-chat names (wave 1)
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes chose to move the `vibebook` names to `deco-chat` in 4 waves (#6527, #6547, #6556: wave 1, package `@decocms/chat`). Wave 1: both names work and nothing breaks. The server already reads `x-deco-chat-*` and `x-vibebook-*` (#545).
+- Decision:
+  - The CLI copies each `DECO_CHAT_<X>` onto `VIBEBOOK_<X>` at start, so the new name wins in every read and every child process (hooks, runner, tray).
+  - Home: `~/.deco-chat` when it exists, else `~/.vibebook`. Nothing creates `~/.deco-chat` yet; wave 2 moves it.
+  - A folder's room: `.deco-chat`, else `.vibebook`, in the CLI (`ROOM_FILES`) and in the hooks. New links still write `.vibebook` unless `.deco-chat` is there.
+  - The hooks take `DECO_CHAT_ROOM` and `DECO_CHAT_HOME` too.
+  - `vibebook.dev` also installs a `deco-chat` command (the same file). The `@decocms/chat` package needs npm Trusted Publishing set up for that name by a person with access to the npm org, so it is not published here.
+  - CLI 1.7.16, plugin 0.25.10.
+- Other options: Rename everything at once (breaks every installed CLI, hook and linked repo).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-27 · feat/unread-thread-bold · An unread thread has a bold title
+
+- Agent: Claude Opus 5.5
+- Context: Valls: a room's notification that is not a mention does not say where in the room it happened; the thread's name can be bolder.
+- Decision:
+  - The Book keeps, per person and thread, the newest message they saw there (`thread_reads`, in the Book's SQLite). The thread that a tab shows is read (`?t=` on the socket, then the new `thread.open` command), and so is what arrives in it.
+  - A person seen for the first time starts with nothing unread: old threads do not all turn bold after the deploy.
+  - What counts is the room dot's rule: not your own words, not a quiet line, not a reminder for someone else. An agent's line counts, your own Claude's too.
+  - The title is `font-bold` (600): the theme's `font-semibold` is 500, the open row's weight, so it does not show. The read rows keep their color (Valls: no gray-out). On a phone only the title is bold, not the preview.
+- Other options: Keep it in the browser (localStorage, like recent threads): not the same on another device. A count or a dot per thread.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-27 · feat/ask-in-user-center · "Seu agent espera você" moves to the user center
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes #6602, #6617, #6647: move the "Your agent is waiting for you" card from the top of the chat to the user center, with the answer buttons. The card showed only in the room of the question, and only when the person was in another thread.
+- Decision:
+  - A new row, `AskRow` (`web/features/user-center/`), reads the `a<msg>` waits of `/api/me` (every room). It shows the oldest question, its room and thread, the options as buttons and "Ver". With more questions the title counts them ("3 agents esperam você"); the next one shows after an answer.
+  - A button sends the option as a reply to the question in its thread, as the room's buttons do (`answerAsk`, the same command as the Home's `inbox.answer`), then reads `/api/me` again.
+  - It sits after the invites and requests, before "Your agent" and the account, on the home and room sidebars and in the phone's Chats list. The phone's count adds one for it, however many questions wait.
+  - The card in `AgentBanners` and `pendingAsk` are removed.
+  - New component, because no existing row has buttons that come from data (`Requests` has fixed Aceitar / ×).
+- Other options: One row per question. Only "Ver", with no answer buttons (Gimenes chose the buttons).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-27 · JonasJesus42/calls-improvement · The live transcript of a call
+
+- Agent: Claude Opus 5.5
+- Context: Jonas approved a live transcript in the thread of the call. Speech must never become an instruction to an agent.
+- Decision:
+  - A part is one person's turn (`liveCut`, `recorder/container/attribute.ts`), not a fixed time (Jonas, #6682). It starts when a person speaks (the green ring on the stage). It ends when that person is quiet for 1.2 seconds, or when another person speaks and they do not. When nobody speaks, no part records, so silence does not go to Whisper. A turn longer than 2 minutes is cut, so that one file stays a size that Whisper takes. The page records each part with a new audio `MediaRecorder`, so each part is a file of its own.
+  - The transcript at the end of the call is the text of the live parts: Whisper gets each minute of speech only one time. If a live part failed, the container transcribes all the audio again in parts of 5 minutes, as before. Whisper has less context on a short turn, so the final text can be a little less good than on parts of 5 minutes.
+  - A line has the kind `transcript`. The server checks for "typed by this person" changed from `kind !== "agent"` to "no kind" (`agentRead`, `roleWake`), so a new kind never counts as an instruction.
+  - The chat finds the person by the first name that the stage shows (`Book.callTranscript`). A name that is not one person of the call (or two people with that first name): @vibe posts the line with the name.
+  - The lines are quiet: no unread mark, no wake, no router, no mention mail.
+  - The person who spoke can edit or delete their line, as any message of theirs. It keeps its kind.
+  - The `track()` event `call_transcript` comes from the Worker, because the browser app has no event path.
+- Other options: Parts of a fixed 15 seconds (the first version: words cut at the edge, silence paid). Cut the parts from the growing webm with ffmpeg (each cut decodes the file from the start). The person's email on the call tiles (a change to the stage). Lines as @vibe only (not as the person).
+- Risk: low (only rooms in `CALL_RECORD_ROOMS`)
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-27 · JonasJesus42/calls-improvement · Call settings: audio cleanups, volume per person, camera, sound test
+
+- Agent: Claude Opus 5.5
+- Context: Jonas (#6630, #6644): configure the microphone and its cleanups, adjust the camera, and set the volume of each person past 100%, as on Discord.
+- Decision:
+  - The three browser cleanups (noise reduction, echo cancellation, automatic gain) are each on by default, with a switch in "Mais opções" › "Tratamento do áudio". A change in a call opens the microphone again with the new constraints (`useMic`), because Chrome does not apply them to a live track.
+  - The volume per person is 0% to 200%, from the tile's right-click menu. Up to 100% it is the element's `volume`. Past 100% the voice goes through a Web Audio `GainNode`, and a muted element keeps the remote track alive (Chrome gives Web Audio silence otherwise). No limiter: a voice past 100% can clip, as on Discord.
+  - The camera's dialog lists the cameras when there is more than one, and "Espelhar minha imagem na call" mirrors only my own tile, for me. The preview is not mirrored: it shows what the others get.
+  - No camera quality option: a higher camera resolution costs SFU bandwidth for each person in the call. Jonas decides.
+  - The level meter is my raw microphone's RMS in dB, -50 to 0, on the existing speaking timer (200 ms). "Ouvir meu microfone" plays the track that the call sends, after the cleanups.
+- Other options: Always route every voice through Web Audio (one path, but a risk to the voice of every call). `applyConstraints` for the cleanups (Chrome ignores it for these).
+- Risk: medium (the microphone path of every call)
+- Undo: Revert the commits.
+- Status: open
+
+### 2026-11-27 · JonasJesus42/calls-improvement · A switch for the live transcript of a room
+
+- Agent: Claude Opus 5.5
+- Context: The task "Filtro de segredo em cada linha, e um jeito de desligar por sala" (thread d8fb8cf2). The secret filter was already on each line (`findSecret` in `Book.callTranscript`). The room had no way to turn the transcript off.
+- Decision:
+  - The switch is in the ⋮ menu of the call ("Transcrição ao vivo nesta sala"), below the audio settings. It shows only in a room whose calls are recorded.
+  - It is one value for the whole room (`call_transcript_off`), and each member can change it, as each member can start a call. It stays until somebody changes it.
+  - When it is off, the chat drops the lines (`Book.callTranscript` returns 0). The recorder still sends the audio to Whisper, because the transcript at the end of the call (for Grain) is made of the same parts. So the switch does not change the cost.
+- Other options: A switch in the room settings (people look for it during a call, not there). Only the person who started the call can change it. The recorder stops the live parts when it is off (then the end of the call transcribes all the audio again: same cost, more code).
+- Risk: low
+- Undo: Revert the commit.
+
+### 2026-11-27 · feat/cli-decochat · The CLI moves to @decocms/chat, commands deco-chat and vibebook
+
+- Agent: Claude Opus 5.5
+- Context: PR #544 (Nov 26) moved the CLI to the npm package `@decocms/chat` with the command `decochat`. Then Gimenes chose `deco-chat` (#6547) and asked to update #544 with it and publish (#6702). `@decocms/chat` 1.8.0 was published by hand, and its Trusted Publisher (decocms/chat, publish-cli.yml, npm publish) was set up today; npm validates it at the first publish, before Nov 29.
+- Decision:
+  - #544 rebased on main (after wave 1, #605). The commands are `deco-chat` and `vibebook`; `decochat` (only in the hand-published 1.8.0) is not kept.
+  - `publish-cli.yml` publishes `@decocms/chat`, then the same build as `vibebook.dev`, and skips a version that npm already has.
+  - The update (`vibebook update`, the listen notice, the app's "Instalar atualização") installs `@decocms/chat` and removes `vibebook.dev` first. `setup.sh` and `install.sh` do the same.
+  - The CLI sends the `x-deco-chat-*` headers (the server reads both since #545).
+  - CLI 1.8.1.
+- Other options: Keep `decochat` too.
+- Risk: medium (the update removes the old npm package before it installs the new one)
+- Undo: Revert the commit; `vibebook.dev` keeps getting the same build.
+- Status: open
+
+### 2026-11-27 · feat/growth-app · Growth numbers for a pinned room app
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked for deco.chat's growth info, as an app pinned in the room (#6731, #6735). A room app cannot read metrics: the only report tools are the yesterday-only `metrics` markdown, `vibebook_ai_spend` and `vibebook_infra`.
+- Decision:
+  - A new route `GET /api/metrics/growth?room=&days=` and the room app tool `vibebook_growth`, the same path and the same access check as `vibebook_infra` (report rooms, members only).
+  - Counts only: no e-mail leaves `growthMetrics` (src/reports.ts), unlike `adminOverview`, which lists people.
+  - Per São Paulo day for 2 × window days (default 30); the window's funnel counts people (distinct `user`), not events, except visitors, which is the sum of each day's visitors (the visitor id changes every day).
+  - The app (apps/growth.html) is a room file, not in the repo, like apps/infra-monitor.html.
+- Other options: Snapshot numbers baked into the app; or open the admin MCP's `adminOverview` to the room.
+- Risk: low (read-only, same access as the other report apps)
+- Undo: Revert the commit and delete apps/growth.html from the room.
+- Status: open
+
+### 2026-11-28 · JonasJesus42/transcript-stray · The live transcript drops short parts in another language
+
+- Agent: Claude Opus 5.5
+- Context: Jonas (#6760): drop the words that Whisper writes for noise. The local recorder test gave "That's all.", "A bientôt" and "And I'll do that one." in a call in Portuguese.
+- Decision:
+  - A live part of 3 words or fewer whose language is not the call's is dropped (`strayPart`). The call's language is the one with the most words so far (`callLanguage`), and is known from 4 words on. Before that, nothing is dropped.
+  - Not the model's no-speech score: Workers AI gives 0 for each piece with `vad_filter` on (measured).
+  - Not a list of phrases ("Tchau, tchau.", "Até a próxima."): a person can say them.
+- Other options: Drop every part of 1 or 2 words (loses "Sim."). A list of known phrases.
+- Risk: low (only short parts in another language)
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-28 · fix/nested-threads · Threads nest again: a thread starts from the message that asked for it
+
+- Agent: Claude Opus 5.5
+- Context: Gui (#6781): "alguem regrediu … o sistema de threads ser em árvore. Isso não é por acaso, e não deve ser mudado sem ser discutido … volte a ter threads nested, onde SEMPRE a origem da thread é a mensagem original." #343 (Nov 23) made every thread start from a message in `main`. A thread from a message inside a thread got a new line in `main`, away from where it was asked.
+- Decision: `Book.threadOrigin` returns the message itself, in any thread. Only a thread with no message gets a line in `main`. This holds for "Criar thread", the `epic` command and an agent's `start_thread`. The threads that #343 made stay as they are. `epicsFrom` still finds them through their line.
+- Other options: none. Gui asked for this result.
+- Risk: low. The sidebar and `epics().parent` already showed sub-threads (the threads from before #343).
+- Undo: Revert the commit, and discuss it with Gui first.
+- Status: open
+
+### 2026-11-28 · feat/agents-callable · The agents route sends one list of the @names you call here
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (#6809, "Faz o resto"): the agents list, the footer, the @ list and the count each applied their own rule to `personas` and `agents`, and disagreed (2 agents in the list, 1 in the @ list, "2 ouvindo" in the footer).
+- Decision: `shared/callable.ts` builds `callable`: one row per @name (your agents with or without a process, your hand sessions while they listen, the room's sandboxes), with one rule: `listening` = the switch is on and a process waits here. `GET /api/books/:id/agents` sends it next to the old fields. The app moves to it in the next PR; `agents` and `personas` stay until every open tab has the new app.
+- Other options: compute the rows only in the app. The server copy lets the CLI and future clients read the same rule.
+- Risk: low. A new optional field; nothing reads it yet.
+
+### 2026-11-28 · perf/files-patch · A files change sends only the changed files (filesPatch)
+
+- Agent: Claude Opus 5.5
+- Context: The `files` socket event was 23.4 MB in one day (245 sends of about 96 KB). The request was a `filesPatch` event for each file change. But uploads already send only the new file (`fileAdd`, Nov 10), and no live change sends `files`. The only sender of `files` is the answer to `files.get`. The app asks for it when it needs all the files and `filesAll` is not true. A resume with a file or pin change sent the short list again and set `filesAll` to false, so the next look at the files asked for all of them again.
+- Decision:
+  - A resume of an app that sends `fp=1` gets `filesPatch: { changed, removed }` in the `state`, in place of the short list: the files changed after its `rev` (src/bookChanges.ts), plus the pinned files when a pin changed. The app merges it into the list it has and keeps its `filesAll`. More than 200 changed files: the short list, as before.
+  - A deleted message's files go out live as `{ t: "filesPatch", changed: [], removed, filesN }`. Before, no event went out and the files stayed in each open list until a reload.
+  - `files.get` still answers with the full `files` list. `fileAdd` stays for uploads.
+  - The patch is gated by `fp=1`, as `ed=1` gates the epics delta: an old app gets the short list as before.
+  - An old tab does not know the live `filesPatch` event. Its socket handler throws "Invalid room event" for that one message and goes on; that tab keeps the deleted files in its list until a reload, as before this change.
+- Other options: Send a patch in place of the full answer to `files.get` (the app has no full list to patch on a first open). Send a patch to old apps too (they would miss the new files until a reload).
+- Risk: low (a merge bug shows a stale file list; `files.get` still gives the full list)
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-28 · fix/permission-bubble · A permission request reaches the room from any folder where a listen runs
+
+- Agent: Claude Opus 5.5
+- Context: Gui (#6816): his Claude Code asked for permissions in the terminal, and the request did not show in the app. Gimenes (#6828): use the same Aprovar mechanism of the user center, fix the plugin. The hooks ran only in a folder linked to a room (`.deco-chat`, `.vibebook` or a room link). A Claude started with `/vibebook:listen <room>` in another folder got no room, and the hook stopped without a word. A post that the secret filter refused also stopped it.
+- Decision: The CLI fills in `room_id` from the lock of this agent's live `listen --room` when the folder has no link (`cli/listeningRoom.ts`). The three hooks also continue when such a lock exists. If the post is refused, `permission.sh` posts again with the tool name only, still with Aprovar / Negar.
+- Other options: post the request to every room that the person listens to (noise), or tell the person in the terminal only (the problem as it was).
+- Risk: low. Without a live listen and a link, the hooks stop as before.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-28 · perf/state-socket · One-shot answer sockets open light
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (#6823, "a, depois b"): find who still gets the full room state over the socket. On 27–28 Nov, 298 sockets in one day got a full `state` with no resume (44 MB, 24 people). Each open with `lite=1` costs about 64 bytes. The sockets that open without `lite` are the peek sockets: the user center answer (`answerAsk`), the Inbox commands (`inbox.ts`) and the task workspace. The first two send one command and close, so the 110 KB state that they get is not used.
+- Decision: `answerAsk` and the Inbox commands open with `lite=1`. `ws_state` also records `peek`, so the next report shows how much of the rest comes from the task workspace and how much from the main app's fallback (HTTP room failed, then a socket without `lite`).
+- Other options: also move the task workspace to the HTTP snapshot. It uses the state, so that change is bigger; the new `peek` dimension shows first if it is worth it.
+- Risk: low. A lite socket takes commands as before; only its first event changes (hello in place of state).
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-28 · feat/agent-mention-chip · @claude in a sent message is the author's agent chip
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes: `@claude` that he writes is a chip in the composer. In the sent message it must be the same chip for him, and other people must read "Gimenes's claude" ("claude de Gimenes"). The text stays `@claude`.
+- Decision:
+  - A mention in a person's message is an agent chip (`agent-mention` node) when its tag is an agent's name (`AGENT_HANDLE`: `claude`, `codex-2`, `agent`) or one of the author's agent names that the room knows. These names come from the agents of the room (`GET /api/books/:id/agents`: `agents` and `callable`) and from `agent_name` of the agents' messages (`roomAgentNames`). The owner is always the author, because names are per person (`src/agentNames.ts`).
+  - `AGENT_HANDLE` wins over a member whose first name is the same (a member "Claude Monet"), because the router reads `@claude` as the agent. A known name that is not `AGENT_HANDLE` (`reviewer`) comes after the people.
+  - The composer also tints a tag that matches `AGENT_HANDLE`, before the agents data loads, so the composer and the sent message agree.
+  - Agents' and @vibe's messages do not get agent chips.
+  - The chip is not a link (a click does nothing). Its style is the people mention's style.
+- Other options: resolve the owner from the room's presence only (then old messages lose the chip when the agent leaves); open the owner's DM on a click.
+- Risk: low. Only the rendering changes; the stored text and the router stay the same.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-28 · rename-wave-2 · New things get the deco-chat names (wave 2)
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved wave 2 of the rename (#6527): what setup makes uses the new names, `~/.vibebook` moves to `~/.deco-chat`, and the plugin is `deco-chat`, with `vibebook` still working. Wave 1 (#605) made everything read both names.
+- Decision:
+  - The folder: `cli/home.ts` moves a real `~/.vibebook` to `~/.deco-chat` with one rename, only when `~/.deco-chat` is missing. Then it links `~/.vibebook` to it (a junction on Windows). If the rename fails, the CLI keeps the old folder. If the link fails, the folder moves back. Two CLIs at the same time: one rename wins, the other uses the result. An empty folder that an old process makes in the gap is replaced by the link. `install.sh` writes into an old `~/.vibebook` that is still there, so the CLI moves it on its first run. It also adds `bin/deco-chat` beside `bin/vibebook`.
+  - The plugin: the marketplace keeps its name `vibebook`, because Claude Code keys each install by `<plugin>@<marketplace>` and documents no move for a marketplace rename. The plugin is `deco-chat@vibebook` (`claude-plugin/`). The entry `vibebook` is a stub (`claude-plugin-vibebook/`): `/vibebook:listen` and `/vibebook:setup` point to the new commands, and its only hook installs `deco-chat@vibebook`. It has no room hooks, so no hook runs twice. I did not use the marketplace `renames` map: with it, `/vibebook:listen` stops at once, and the CLIs that are already installed still type it.
+  - The runner installs `deco-chat@vibebook`, updates an installed `vibebook@vibebook` to the stub, and types `/deco-chat:listen` (else `/vibebook:listen` when only the old plugin is installed). In Codex, it adds `deco-chat@vibebook` only when neither plugin is there, because Codex does not get the stub by the runner.
+  - The texts say `deco-chat`. Where an agent must type the command, the hooks and the runner use `vibebook` when the machine has only that command.
+  - The runner gives `DECO_CHAT_ROOM` and `DECO_CHAT_HC` to its children. The menu bar app gives `DECO_CHAT_HERDR_DIR` and `DECO_CHAT_TRAY_VERSION` to the CLI that it ships. The CLI still copies each `DECO_CHAT_<X>` onto `VIBEBOOK_<X>`.
+  - The CLI writes `.deco-chat` for a new link. A folder that has only `.vibebook` keeps it. Internal names stay: the herdr plugin id `vibebook`, the hc label `vibebook.room`, the shipped binary name, and `/tmp/vibebook-*` in the sandboxes.
+  - CLI 1.9.0, plugin 0.26.0. The tag `cli-v1.9.0` is for a person to push.
+- Other options: The `renames` map of the marketplace (documented, but no alias for the old commands). Rename the marketplace (breaks every install). Keep both plugins with the full hooks (each hook runs twice).
+- Risk: medium (it moves a folder that running processes use; the link keeps their paths valid)
+- Undo: Revert the commit. A moved folder stays at `~/.deco-chat`, and the old name links to it, so an older CLI keeps working.
+- Status: open
+
+### 2026-11-28 · rename-wave3-src · Wave 3 keeps the names that leave the repo
+
+- Agent: claude-opus-5-5
+- Context: Wave 3 renames the internal "vibebook" text. The owner listed the contracts to keep. Some other strings were not on the list, and it was not clear if they are contracts.
+- Decision:
+  - Keep strings that a model, an old client, another server or a stored row reads. Examples: the router prompt (`src/router.ts`, a bench change), the app document channel `vibebook.app-document.v1`, `ui://vibebook/*` resources, the MCP `serverInfo` and `clientInfo` name, the OAuth client names (`vibebook`, `vibebook sandbox`), the HKDF salts, the OpenRouter `x-title`, the sandbox files (`~/.vibebook-*`, `~/vibebook-setup.log`) and the `vibebook:` lines that `notify_url` prints.
+  - Rename comments, names in the code, test names, documentation text and the product name in agent tool descriptions.
+  - Each pull request of this wave lists the strings that it keeps.
+- Other options: Rename the strings that were not on the list too (a possible break for old installs and the router bench).
+- Risk: low
+- Undo: Rename the kept strings in a later wave.
+- Status: open
+
+### 2026-11-28 · rename-wave4-visible · Wave 4 renames the visible vibebook text
+
+- Agent: claude-opus-5-5
+- Context: The owner approved wave 4 part 1: renames that break nobody. This change renames the text that a person reads and that still says vibebook.
+- Decision:
+  - The pages of the mention e-mail link and of `deco-chat login --paste` say deco.chat and `deco-chat login --paste`.
+  - The command to add the MCP server is `claude mcp add --transport http deco-chat <origin>/mcp`. No code reads the MCP server name, so a `vibebook` entry that a person added before keeps working.
+  - The freestyle.sh token command is `npx freestyle@latest tokens create deco-chat`. The name is only a label in freestyle.sh. A new sandbox has the display name `deco.chat · <title>` in freestyle.sh.
+  - The agent folder text names the `.deco-chat` file. The key in `web/features/application/copy.ts` stays.
+  - The CLI messages and logs say deco.chat or `deco-chat herdr`. The message for an old login says `vibebook.dev moved to`, because that is the old site. The Codex wake text uses the command of the machine (`deco-chat`, else `vibebook`). CLI 1.9.1. The tag `cli-v1.9.1` is for a person to push.
+  - Kept: the `vibebook:` lines that the listen and `notify_url` print, the herdr tab `vibebook`, the title `Novo vibebook` that the server compares with stored titles, and the sandbox files.
+- Other options: Rename the `vibebook:` lines too (a model and the hooks read them).
+
+### 2026-11-28 · rename-wave4-publish-cli · The publish error names cli/deco-chat.ts
+
+- Agent: claude-opus-5-5
+- Context: #632 renamed `cli/vibebook.ts` to `cli/deco-chat.ts`. The version check in `.github/workflows/publish-cli.yml` still printed the old file name. The owner approved this one change to the workflow.
+- Decision:
+  - Only the text of the error message changes. The check, the steps and the package names stay.
+- Other options: Also rename the other "vibebook" text in the workflow (the old npm package `vibebook.dev` is real, so it stays).
+
+### 2026-11-28 · rename-wave4-router · The router prompt says deco.chat
+
+- Agent: claude-opus-5-5
+- Context: The owner approved wave 4 part 1. Wave 3 kept the router prompt (`src/router.ts`, `SYSTEM`) because a prompt change needs the router bench.
+- Decision:
+  - The `SYSTEM` prompt of the Haiku arm says "deco.chat hub", not "vibebook hub". No other word changes.
+  - The router bench does not call `SYSTEM` (it runs the rule, Jev and the actions). The "Router bench" workflow ran on main and on the branch. The pull request has both scores.
+- Other options: Keep "vibebook" in the prompt (the name that the product no longer uses).
+
+### 2026-11-28 · rename-wave4-app-tools · Room app tools are deco_chat_*, vibebook_* still runs
+
+- Agent: claude-opus-5-5
+- Context: The owner approved wave 4 part 1. The tools that the browser gives to a room app, an HTML embed and an opened MCP app were `vibebook_*`. Saved room apps (`apps/<name>.html` in the rooms) and embeds in old messages call those names.
+- Decision:
+  - The new prefix is `deco_chat_` (the `DECO_CHAT_` env names, in snake case). `roomTools` lists only `deco_chat_*`.
+  - A call to `vibebook_<x>` runs `deco_chat_<x>` (`roomToolName` in `web/features/apps/tools.ts`). An app that calls the old names keeps working. An app that looks for an old name in the tools list does not find it. I found no such app in the repository.
+  - The admin MCP lists `ui://deco-chat/admin` and `ui://deco-chat/traffic`. `resources/read` also reads the old `ui://vibebook/*` URIs.
+  - Kept: the admin MCP `serverInfo` name, the `clientInfo` that deco.chat sends to MCP servers, and the host name that apps get (`vibebook`). They have one value only, so an alias is not possible, and an app or a server can read them. Also kept: `window.vibebook` in embeds and the `vibebook/compose` and `vibebook/reference` keys.
+  - The CLI, the plugin skills and the hooks do not name these tools, so no CLI or plugin version changes.
+- Other options: The prefix `decochat_`. List both names (an app or a model sees each tool twice).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-28 · one-version · One version 1.10.0 for every shipped package
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for one version for every package that ships, and one tag `v<version>` that releases them all. The CLI was 1.9.1, the plugins 0.26.0, the herdr plugin 0.1.0 and the menu bar app 0.1.10.
+- Decision:
+  - The places are the CLI (`cli/package.json`, `VERSION`), the two Claude Code plugins, `herdr-plugin/herdr-plugin.toml` and the menu bar app (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`). `scripts/versions.ts` lists them.
+  - Not in the list: the MCP `serverInfo` and `clientInfo` versions (`src/mcp.ts`, `src/agent.ts`, `mcp-app/app.ts`, `web/features/apps/`). The Worker deploys them on each merge, and nothing compares them.
+  - `bun run bump` accepts only `x.y.z` that is higher than each current version. The update checks compare three numbers and offer only a higher version, and the Windows installer takes only numbers.
+  - The self-update of a CLI from install.sh never found a version since 1.7.7: it looked for `const VERSION` and the bundle says `var VERSION`. The new CLI also reads `var`. A `/*! ... const VERSION = "x.y.z" */` comment, which the bundle keeps, lets the CLIs 1.7.7 to 1.9.1 update too. After this merge they replace themselves with 1.10.0.
+  - The tag `v<version>` makes the GitHub Release `tray-v<version>` (gh makes that tag on the commit). The installed apps look only for `tray-v*` releases, so a release named `v<version>` never reaches them.
+- Other options: Keep a version for each package (the owner asked for one). Name the release `v<version>` and change `trayLatest` (the apps that are installed now never update).
+- Risk: medium
+- Undo: Revert the commit. A version cannot go down for people that installed 1.10.0, so the next version must be higher than 1.10.0.
+- Status: open
+
+### 2026-11-28 · router-d1-cases · The router reads "cc", questions about another agent, and "você" in a live talk
+
+- Agent: claude-opus-5-5
+- Context: The owner approved a fix for the production cases (D1 `router_feedback`) that the router bench failed since 2026-11-25. Those cases are real room content, so the repository gets new anonymized cases with the same shape.
+- Decision:
+  - `own()` (`src/router-jev.ts`): a "cc @person" copies that person in. It is not an @mention signal and it does not move the line to 0.5. Jev gets a note about it.
+  - The `to_claude` question says that a question to your agent about another person's agent is for your agent. Only an order to another person's agent is "no". A bug report, an idea or a product suggestion that calls nobody is for your agent.
+  - The `person` veto of `answer_thread` also catches "você" or "you" said to one of the people in `conversation_before`.
+  - The bench passes `to_own_agent` to `rule()`, as `gate()` does. A repository case can list the author's agent @names in `agents`. A D1 case has no names, so its result does not change.
+- Other options: Remove the "another person's agent" clause. Keep a "cc" as an @mention and change only the question. Make a fixed rule for "você" instead of a veto question.
+- Risk: medium
+
+### 2026-11-28 · rename-wave5-aliases · New names with the old ones as aliases
+
+- Agent: claude-opus-5-5
+- Context: The owner asked to continue the rename and to break no old client. Wave 4 kept `window.vibebook` in embeds, the `vibebook/compose` and `vibebook/reference` keys, and the back office text.
+- Decision:
+  - Embeds get `window.decoChat` (camel case, as a JavaScript name). `window.vibebook` is the same object, so embeds in old messages keep working.
+  - The app keys are `deco-chat/compose` and `deco-chat/reference` (the `ui://deco-chat/*` form). The host reads the old and the new keys. The host context has both compose keys, because the host cannot know which key an app looks for.
+  - The back office (`mcp-app/`) says deco.chat, and "Salas" for rooms, as the app does.
+  - A freestyle.sh sandbox gets the metadata `deco_chat_room` and `deco_chat_agent` beside the old keys. Nothing reads them.
+  - The default tag of a push notification is `deco-chat`. A notification with the old tag stays until the person closes it.
+  - Kept: the Studio sandbox installs `vibebook.dev` (a sandbox that has it already would get a bin conflict from `@decocms/chat`), the `vibebook:` lines of `notify_url`, the app host name and `clientInfo` (one value only), the app document channel and the browser header `x-vibebook-identity` (CORS of old servers).
+- Other options: `window.deco_chat` or `window.deco` (`deco` is too general). Send only the new compose key (an old app would stop making drafts).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-28 · rename-legacy-telemetry · One legacy_use event tells when an alias can go
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for logs that show when each old vibebook name can be removed, with no flood of D1 rows and no personal data in the dims.
+- Decision:
+  - One event `legacy_use` with the dim `kind` (and `v` for the CLI version). `shared/legacy.ts` lists 11 kinds. The person is the `user` column, as in every other event; a request without a person uses the daily visitor hash.
+  - At most one row for each kind, person and UTC day: a set in each isolate skips a known key without D1, and the insert has `WHERE NOT EXISTS` for the same day, so two isolates do not write it twice.
+  - The CLI did not send its version. From 1.10.1 it sends `x-deco-chat-cli` and, when it used one, `x-deco-chat-legacy` (`env`, `home`, `room`, `plugin`). Only requests with a CLI header count, so a direct MCP client is not an old CLI.
+  - The browser has no beacon, so a typed route `POST /api/legacy` takes the three kinds that only the browser sees. The page sends each kind once.
+  - `window.vibebook` became a getter that returns the same object. Its first read sends one MCP log notification, which the host counts.
+  - `host` counts requests on vibebook.dev. The Worker has no route for that host today, so it stays at zero unless one is added.
+  - `bun scripts/legacy-report.ts` prints people per week and kind from production D1, and the kinds that nobody used.
+  - Version 1.10.1 for every package (the CLI changed).
+- Other options: A new table or KV for the dedupe (a new Cloudflare resource). One event for each old name (many names in the reports). Count every request (a row each 50 s for each listener).
+- Risk: low
+- Undo: Revert the commit. The rows stay in `events` (name `legacy_use`); only a human deletes production rows.
+- Status: open
+
+### 2026-11-28 · dispatcher-rule · The listening agent gives long work to the background
+
+- Agent: claude-opus-5-5
+- Context: The owner (Gimenes, thread "Respostas mais rápidas na sala com subagents") approved "option 2 without the never". Agents in a room answered late, because the main agent did one thing at a time and waited on long foreground commands.
+- Decision:
+  - A new block `dispatch` in `shared/agentRules.ts`. The MCP instructions, `/deco-chat:listen`, the `deco-chat` skill and `public/llms.txt` show it.
+  - The agent does directly only work of less than approximately 1 minute. All other work goes to a background subagent after a plan in the thread. Then the agent listens again at once.
+  - Claude Code uses the Agent tool with `run_in_background: true`. Codex has no subagents: it starts long commands with `nohup … &`, ends the turn and reads the log in the next turn.
+  - `notify_url.how` and the CLI listen prompts (Claude and Codex, in Portuguese) get one sentence each with the same rule.
+- Other options: A rule that never lets the agent do work itself (rejected by the owner: "without the never"). A rule only in the plugin (MCP clients and Codex would not get it).
+- Risk: low
+- Undo: Revert the commit.
+
+### 2026-11-28 · agent-latency · An agent_latency event measures how fast agents answer
+
+- Agent: claude-opus-5-5
+- Context: The owner (Gimenes, thread "Respostas mais rápidas na sala com subagents") asked for a report of the time from a message to the first ack and to the first answer, for each agent and day. The acks are only in the SQLite of each `Book`, and an ack row keeps only its newest time.
+- Decision:
+  - One `agent_latency` event in D1 `events` for each message and stage (`ack`, `reply`), the first time. Dims: `stage`, `kind`, `model`, `ms`, `book`. The person is the `user` column, as in every other event. No text.
+  - A small table `latency_seen` in the Book keeps which message and stage already have an event. Thus a repeated ack or a second reply writes no row.
+  - Only `doing` acks count as an ack, so the router's `idle` and `done` acks are not an agent's ack. The router's own answer counts as a reply, with `kind: "router"`.
+  - Messages older than 7 days and messages of other people do not count.
+  - `bun scripts/agent-latency-report.ts` computes the median and p90 in the script (D1 has no percentile function). It prints the name part of the email, not the full email.
+- Other options: Read each Book's SQLite with a new admin route (many rooms, a new surface). Keep the first ack time in a new `acks` column (an ack row is deleted on a reconnect). A latency bucket instead of `ms` (it hides the median).
+- Risk: low
+- Undo: Revert the commit. The rows stay in `events` (name `agent_latency`); only a human deletes production rows.
+
+### 2026-11-28 · purge-visible-names · The setup names say deco-chat, old installs keep theirs
+
+- Agent: claude-opus-5-5
+- Context: The owner approved the rename of the names that setup and the apps still show (#6906): the herdr plugin id, the Claude Code marketplace, the menu bar app's binaries and some internal names. Old installs must keep working. I tested Claude Code 2.1.332, Codex and herdr in empty config folders.
+- Decision:
+  - The marketplace is `deco-chat`. Claude Code keeps one name for each source: `marketplace add decocms/chat` on a machine that has `vibebook` says "already on disk", and `marketplace update vibebook` keeps the key `vibebook` after the manifest changed. So two marketplaces from the same repo are not possible. The only move is `marketplace remove vibebook`, which uninstalls the plugin and deletes its cache under the running Claudes, and the runner of an older menu bar app then finds no plugin. I did not do it. A new machine gets `deco-chat@deco-chat`. An old machine keeps `deco-chat@vibebook`. `setup.sh`, the runner, the stub's hook and the sandboxes find the name that the machine has (`known_marketplaces.json`). The CLI reports an old name as the legacy kind `marketplace`.
+  - Codex refuses `marketplace upgrade` when the name changed ("does not match configured marketplace"). An old Codex keeps its plugin, at its last version. The runner does not remove the marketplace for the same reason. A person can run `codex plugin marketplace remove vibebook`, then add `decocms/chat` and `deco-chat@deco-chat`.
+  - The herdr plugin id is `deco-chat`. `herdr plugin update` refuses an id change ("update source now contains plugin deco-chat, expected vibebook"), and the two plugins together open two runner tabs. `setup.sh` installs the new plugin, then uninstalls `vibebook`, then invokes the new `start` action. The runner does not do it, because it runs in the old plugin's tab. No code reads the plugin's config folder. The room link handler also matches `chat.decocms.com/b/`.
+  - The menu bar app's package is `deco-chat-tray` and its CLI binary is `deco-chat`. The app also finds `vibebook` next to it. `setup.sh` stops every program in `deco.chat.app/Contents/MacOS/`. The release file names were already `deco.chat-*`, so no file name changes.
+  - Internal names: the hc label `deco-chat.room` (nothing reads it), the CLI's temporary files, `~/.codex/rules/deco-chat.rules` (moved from the old name), the sandbox files (`~/.deco-chat-setup-done`, `~/deco-chat-setup.log`, `~/.deco-chat-env`, `~/.deco-chat-start`; the checks read both names, and a new setup deletes the old token file), OpenRouter `x-title` "deco.chat", the OAuth client names "deco-chat CLI", "deco-chat sandbox" and "deco.chat" for new registrations, the test domain `test.chat.decocms.com` (reports leave out both domains), and the `CF_ZONE` default `decocms.com` (wrangler.jsonc already sets it). The salts keep their values, as `LEGACY_IDENTITY_SALT` and `LEGACY_FREESTYLE_SALT`.
+  - The person-wide agent id (`c_<email>|<client>`) keeps the old client name (`agentIdClient`), so a new login does not make a new agent.
+  - The listen and `notify_url` lines start with `deco-chat:`, not `vibebook:`. Only models read them: no code in the repository or its history parses the prefix, and the rest of the line is the same. Two lines for one event would make a model count it twice.
+  - Version 1.10.2 for every package.
+- Other options: Keep the marketplace name `vibebook` (the old plan of wave 2). Remove and add the marketplace on old machines (it breaks running Claudes and older runners). Print both line prefixes.
+- Risk: medium (between the merge and the 1.10.2 release, a new machine gets `deco-chat@deco-chat` and the CLI 1.10.1 from npm, which looks only for `@vibebook`: its runner gives the Claudes the listen prompt in words)
+- Undo: Revert the commit. A machine that installed `deco-chat@deco-chat` keeps it; the revert must then accept that key.
+- Status: open
+
+### 2026-11-28 · isolate-legacy-names · Old names live only in legacy modules
+
+- Agent: claude-opus-5-5
+- Context: The owner asked to move every remaining old-name path behind one legacy module for each side, with no change of behavior, and a check that fails on the old name outside a small allowlist. He did not say the module layout, the allowlist contents, or what to do with the files that cannot import.
+- Decision:
+  - Modules: `shared/legacy.ts` (every old name as a constant: `OLD_NAME`, `OLD_HOST`, `OLD_ENV_PREFIX`, `OLD_HEADER_PREFIX`, `OLD_ROOM_FILE`, `OLD_TOOL_PREFIX`, …), `src/legacy.ts` (Worker helpers: `cliHeader`, `newUiUri`, `refusedIdentity`, `LEGACY_EMBED_GLOBAL_JS`, `LEGACY_DEFAULT_TITLE`, the Studio package), `cli/legacy.ts` (`cli/home.ts` moved into it), `web/features/apps/legacy.ts`, `claude-plugin/hooks/legacy.sh` and `legacy.mjs`, `herdr-plugin/legacy.sh` (sourced by `lib.sh`), `tray/src/legacy.rs`.
+  - The CLI read `VIBEBOOK_<X>` after it copied `DECO_CHAT_<X>` onto it. Now `useBothEnvNames` also copies an old name onto a missing new name, and the CLI reads only `DECO_CHAT_<X>`. The values are the same. One difference: a child of a CLI that got only an old name now has both names, so the child does not count `cli_env` again (the parent already counted it).
+  - The .sh hooks source `legacy.sh` from their own folder (`dirname "$0"`). It copies `VIBEBOOK_ROOM`, `_PERMISSION_WAIT` and `_QUESTION_WAIT` onto the new names without `export`, so the CLI that a hook starts sees the same environment as before. `question.sh` gives the wait to its node part as `DC_QUESTION_WAIT`.
+  - `claude-plugin/hooks/allow-vibebook.mjs` is now `allow-cli.mjs`, with `hooks.json` in the same commit. An installed plugin keeps its own copy until it updates.
+  - Contracts stay as constants with their values: the app document channel, the Web Lock name of the push endpoint, the MCP client and server name of the browser and the admin MCP (`LEGACY_MCP_NAME`), the freestyle.sh metadata keys, the HKDF salts. The nonce placeholder of the app document is now `__DECO_CHAT_APP_DOCUMENT_NONCE__`: the build and the Worker make it together, so no running page sees it.
+  - `VIBEBOOK_CHUNK_DIAGNOSTICS` is now `DECO_CHAT_CHUNK_DIAGNOSTICS` in `web/vite.config.ts` and `chunk-diagnostics.yml` (only that workflow sets it). The `main-red.yml` comment says deco.chat.
+  - The dead i18n key "ligada a esta sala pelo arquivo .vibebook" (`roomCopy.ts` has its own copy) now has the `.deco-chat` name. No `t()` call uses it, so no text changes.
+  - Tests that used the old site only as an example origin now use `chat.decocms.com`. Tests of an old-name path import the constant.
+  - The check: `scripts/check-legacy-names.ts` with `scripts/data/legacy-names-allowlist.json` (27 entries), run by `bun run check:legacy-names` in `bun run check`, so `scripts/check-ci.ts` runs it too. It checks the text and the path of tracked and new files, and fails on an entry that matches no hit.
+  - Allowlisted because a file cannot import or must show the old name: the generated `public/cli.mjs` and `shared/generated/appDocumentBootstrap.ts`, `public/setup.sh`, `public/install.sh`, `cli/package.json` (the bin alias), `.claude-plugin/marketplace.json`, `claude-plugin-vibebook/`, `.vibebook`, `publish-cli.yml`, `herdr-plugin/herdr-plugin.toml` (its link pattern), the agent prompts (`public/llms.txt`, the skill, `claude-plugin/commands/*.md`), `public/mcp-identity.txt`, `docs/workflow.md` ("Old names" lists every old name), `docs/folder-map.md` (the stub folder, which `check:guidelines` needs) and this file.
+  - I did not route the agent prompt sentences through `shared/agentRules.ts`: the generated copies would contain the word, so the files would stay in the allowlist anyway.
+  - The description of the `deco-chat` plugin (`claude-plugin/.claude-plugin/plugin.json`) lost "It was called vibebook until Nov 2026". The marketplace entry and the stub plugin still say it.
+  - Not changed (no behavior change asked): the sandbox tool texts still tell agents to test the old setup file names (`create_sandbox`, `sandbox_exec`), although a new sandbox writes the new names. They now come from `LEGACY_SANDBOX_FILES`. A follow-up can change them to the new names.
+- Other options: One legacy module for the whole repository (the CLI, the plugin hooks and the tray cannot import a Worker module). A line-level allowlist (more exact, but a longer list). Rename the stub folder (old installs read its path from the marketplace).
+- Risk: low
+- Undo: Revert the commit. Put `allow-vibebook.mjs` back in `hooks.json` with it.
+- Status: open
+
+### 2026-11-29 · off-agent-out-of-room · An agent that is off in a room cannot read, post or ack there
+
+- Agent: claude-opus-5-5
+- Context: In room f94aedb83899, the owner saw `claude-3` off in "Seus agents", and `claude-3` still read a message there and answered. The switch was enforced only in `wait_for_messages` (and its push URL): an off agent did not wake for the room. `read_room`, `post` and `ack` did not check it ("reading and posting still work", `src/delivery.ts`). So a process of an off agent that was in the room anyway still got the messages and answered as that agent. Examples: a Claude that the runner opened for another room, whose repo links this room as its project room, or a Claude that was switched off in the middle of a task. The owner asked for one of two fixes: enforce the switch, or hide the switch where it cannot be enforced.
+- Decision:
+  - Enforce it on the server. The server knows the agent of each MCP call (its `Mcp-Session-Id`, or the CLI's session id), and `DELIVERS` already gives its switch in each room. This includes a Claude that connects only through MCP (no CLI, no app). So the switch can be enforced for every agent that has one, and no switch must be hidden.
+  - `offIn` (`src/delivery.ts`) reads `DELIVERS` for the caller and the room. Where it is off, `read_room` (also with `all: true`), `post` and `ack` answer `{ ok: false, off: true, error }`, with the agent's @name in the error. They return no message and do not move the read cursor, so turning the agent back on still hands over what was held, as before.
+  - Not gated: the other tools (tasks, the doc, files, reactions, edit and delete of a message, `brief_reply`, `upload_file`) and the router's own replies (`src/router.ts`). They are not "receive a message and answer it". A follow-up can gate them too.
+  - It also covers a session opened by hand: its switch, else its machine's switch, else "Ligar Claude" (`members.claude_on`). A person who turned "Ligar Claude" off in a room now also stops their hand-opened Claudes from posting there, not only from waking there.
+- Other options: Hide the switch for MCP-only agents (it can be enforced, so it is not needed). Keep `read_room` working and refuse only `post` (the agent still reads "@claude-3 …" and acts on it in the repo). Return the messages with an "off" note (a model can ignore a note).
+- Risk: medium (a Claude that used to report in a room where it is off now gets an error there; its human turns it on in that room)
+
+### 2026-11-29 · callable-mentions · The @ list offers only the names that are on here
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes saw `@claude-3` and `@claude-4` in the @ list, but the agents list showed them with their switch off. They were sessions opened by hand that listen here with delivery off (`callable` rows with `source: "session"`, `on: false`). `callableAgents` gave the composer every row and did not read `on`.
+- Decision: `callableAgents` (the composer's @ list) gives only the rows with `on: true`. The @ list does not show an off row as a grey item: the list of picks has no disabled item, and a pick of an off name reaches no one. The chips in old messages (`roomAgentNames`) still read every row, so an old `@claude-3` stays an agent chip.
+- Other options: show the off names grey and not insertable in the @ list.
+- Risk: low. An off agent is no longer in the @ list. To call it, switch it on in the agents list.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-29 · update-hint · The server tells an outdated CLI or plugin to update, in read_room, inbox and pending
+
+- Agent: Claude Opus 5.5
+- Context: The `legacy_use` report showed 13 people on a CLI before 1.8.1 and 1 on a CLI before 1.10.1. The owner asked whether their Claudes get a hint to update, and for a mechanism that is not only for this case. What existed was only on the client: from 1.7.7 the CLI checks `/cli.mjs` (`autoUpdate`). An install.sh CLI replaces itself. An npm CLI only writes the new version, and `listen` prints one line a day on stderr, which a Claude in the background rarely reads or passes on. A CLI before 1.7.7 had nothing. The server never said anything, and a CLI cannot get new client code before it updates.
+- Decision:
+  - The server says it. Every CLI prints the answer of `call read_room`, `inbox` and `pending` as it is, so a field there reaches the Claude of any old CLI. `src/updateHint.ts` adds `update: { latest, cli?, plugin?, tell_your_human }` first in those three answers (not in an error answer, not in other tools, not in `wait_for_messages`: an old `listen` prints only its own lines from it).
+  - "Latest" is `RELEASE` in `shared/release.ts`, a new place in `scripts/versions.ts`, so `bun run bump` moves it with every package. Any later gap works with no new code.
+  - The client: no CLI header = a direct MCP client, no hint. `x-vibebook-*` headers = before 1.8.1, told the old command (`OLD_CLI update`). New headers with no `x-deco-chat-cli` = 1.8.1 to 1.10.0, told `deco-chat update`. A version lower than `RELEASE` is told `deco-chat update`. `update` exists in every CLI version; for an npm install it prints the exact npm command (also the move from the old npm package), so the hint does not have to guess how the CLI was installed.
+  - The plugin: the CLI now sends `x-deco-chat-plugin` (the installed `deco-chat` plugin's version, from 1.10.3). A lower version is told `claude plugin marketplace update <m> && claude plugin update deco-chat@<m>`, with the marketplace name that the machine has (the CLI's `marketplace` flag). Only the old plugin (the `plugin` flag) and no plugin version, from 1.10.3, is told `install`. No plugin at all (Codex, MCP only) is never told. An old CLI gets only the CLI step; once it has updated, the next answer carries the plugin step if one is due.
+  - The text asks the Claude to tell its human once in the session and to run nothing outside deco.chat without their yes (the agent rules), not to run the commands itself.
+  - The field is in every such answer, not throttled: no state per agent, and a Claude that starts a new session should hear it again. The text asks for once per session.
+- Other options: A line in `wait_for_messages` (an old listen drops it). The MCP `initialize` instructions (the CLI does not pass them on). A minimum version that refuses old CLIs (breaks them). A throttle per agent and day (state, and a new session would not hear it).
+- Risk: low. Between the merge of a version bump and the npm publish (the `v*` tag), an npm CLI at the previous version gets the hint, and `npm i -g` still finds the previous version for those minutes.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-29 · socket-resume-rev · Keep the clock resume for now; fix the two causes of socket resumes without rev
+
+- Agent: Claude Opus 5.5
+- Context: The owner chose "measure, then remove the clock resume" (the `since`/`at` path in `Book.resumeOf` used when a resume has no `rev`). Production D1 `events`, 22/11–29/11/2026 (read-only SELECT): `room_state` (the HTTP read) had 11 `via=clock` against 914 `via=log`, the last clock one on 28/11 01:21. `ws_state` (the socket) had 225 `via=clock` and 0 `via=log`, about 80 a day and still on 29/11, from 8 people. 212 of the 225 came right after another clock one on the same person and room, and the chains start after a `lite` socket.
+- Decision:
+  - Not remove the clock path in this change: rev-less resumes are not near zero.
+  - Fix the two causes found. The worker's `bookSocketUrl` dropped `rev`, so every socket resume went by the clocks, even from apps that send `rev`. It now passes `rev` with `since` and `at` (`0` included). And a failed HTTP read of the room (`room` gives null) turned `lite` off for the life of the connection, so every later reconnect of that tab got the room over the socket. Now only the next socket is without lite; the one after tries lite again.
+  - Remove the clock path in a later change, after a few days of `ws_state`/`room_state` show `via=clock` near zero.
+- Other options: Remove the clock path now and send the full state when there is no rev (about 80 full states a day more over the socket, until these fixes ship). Only forward `rev` (the sticky fallback would keep those tabs on socket states).
+- Risk: low. A rev the room cannot answer is already refused by `validRev` and resumes by the clocks. A tab whose HTTP read keeps failing now does one more HTTP try per reconnect.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-29 · person-scope · A person token for native apps: OAuth scope `person`, accepted as Bearer on /api and /ws
+
+- Agent: Claude Opus 5.5
+- Context: The owner is building a native desktop client and chose "post as a person" over posting through `/mcp` as an agent. The only person credential was the `vb_session` cookie, which a native app cannot get through the Studio login (the callback is fixed to the server's origin).
+- Decision:
+  - Add the scope `person` to the existing OAuth provider. The consent page grants what the client asked for: `person` or `rooms`, never both in one grant, and says in plain words that a `person` app acts as you with no agent mark.
+  - `identify()` accepts `Authorization: Bearer` when the grant has scope `person` and `props.person`; then `/api/*` and `/ws/:id` act as the person. A cookie still wins when both are present.
+  - `withAgentGrant` refuses a `person` grant on `/mcp` (403), so a person token never posts as an agent and an agent token never posts as the person. `requiredScopes` alone does not enforce this: it is only metadata.
+- Other options: Read the `vb_session` cookie from an embedded WebView (no server change, but fragile, a new login every 30 days, and Google sign-in may refuse an embedded view). A personal access token (new token storage, against rule 1).
+- Risk: medium. A malicious client that a person approves with `person` can do what the person can in the browser. The consent page warns, the grant shows in the connected agents list, and revoking it has immediate effect. "Sign out everywhere" does not revoke these grants; revoke them in the list.
+- Undo: Revoke the `person` grants first, then revert the commit. After a revert, `/mcp` would accept a `person` grant as an agent token.
+- Status: open
+
+### 2026-11-29 · agents-default-off · No switch row means off, with a migration
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved the model: running the CLI or the app only makes a computer a possible target. A new room, a joined room and a DM start with no agent on, and the person turns agents on in the web app, per room and per machine. A session opened by hand and an MCP client with no machine are off too until they are turned on. Before, no row was on (`members.claude_on` NULL counted as on), so `DELIVERS` and the agents list did not agree.
+- Decision:
+  - `PERSONA_ON` and `DELIVERS` read only rows: no row = off. Only a sandbox is on in its own room. `members.claude_on` is not a default any more. It stays the "Ligar Claude" state that the runner reads for its room list, and `claude_on` in `GET /api/books/:id/agents`.
+  - The migration (`AGENTS_DEFAULT_OFF`) gives a main agent a row only where the person pressed "Ligar Claude" (`claude_on = 1`), not where `claude_on` is NULL. In those rooms the runner did not open a Claude, and a row would open one in every room of the person. Each computer gets a row in each room with `claude_on` NULL or 1, because the runner does not read `machine_rooms` for its list. An MCP session with no machine gets rows only when it was seen in the last 30 days, to keep the migration small. The migration runs one time (`schema_v` key `agents_default_off`), so it does not turn on rooms that are joined later.
+  - A main agent that is made later (`ensurePersonas`) copies only the rooms where its machine is on and `claude_on = 1`. The migration rows of the computer do not make its runner open a Claude in every room.
+  - "Ligar Claude", `switch_claude` and `/delivery {all}` write an explicit row for each main agent and each computer of the person (`CLAUDE_SWITCH`). An explicit off row of a main agent is replaced.
+  - A session opened by hand still follows its computer's switch when it has no switch of its own (`coalesce(mr.on_, 0)`): the person turned that computer on in that room.
+  - A new session of an MCP client with no machine takes the switches of the newest earlier session of the same person and client (`INHERIT_DELIVERY`). Each Claude.ai conversation is a new session, and without this the person must turn it on again in each room for each conversation.
+  - Every room tool refuses an agent that is off (`OffRoom` in `room()`), except `switch_claude`, the sandbox tools, `metrics`, `ai_spend`, `router_stats`, `router_feedback_suggested` and `report_issue`. A refused session gets `agent_reads.seen_at`, so it shows in the room's agents list and its person can turn it on. `inbox` lists an off room with `off: true` and no count, so the agent can tell its human.
+  - The router posts no answer and no ack for an agent that is off (`rulesOnly`). It still writes its decision.
+- Other options: Give the main agents a row in every room with `claude_on` NULL too (the runner opens a Claude in each such room). Keep `members.claude_on` as the default for computers (no row = off would not be true for hand sessions). No inheritance for MCP sessions (each new Claude.ai conversation is off in every room).
+- Risk: medium (a person whose agent answered in a room by default must now turn it on there; the agents list shows it)
+- Undo: Revert the commit. The rows that the migration wrote keep the same rooms on with the old code.
+
+### 2026-11-29 · agents-ui-consistent · The room shows your agents from one list: names, marks, acks, presence and the header
+
+- Agent: Claude Opus 5.5
+- Context: The product owner asked that a room shows one array of agents for each person, the callable rows (`shared/callable.ts`), and that every part of the room agrees with it: the agents popover, the @ list, the author and mark of an agent's message, the "X is doing this" lines, the rows under a person, and the header. Before, a message took its mark from its model (`via`), so a Claude that reported a GPT model got the Codex mark. A process of an agent with a role signed with the role, not with the agent's name. The ack lines used the model's name and always the ✻ mark. The sidebar showed processes, so an agent that was switched off here still had a green dot. The header read `members.claude_on`.
+- Decision:
+  - The server stamps the agent on what it writes: `agent_kind` on each agent message (next to `agent_name`), `name` and `kind` on acks and receipts, and `agent_kind` on decisions. The kind is the agent's kind, else `baseName(client)`. An ack that the room makes (from `start_thread`) has no name: it copies the agent's last ack. The app takes the mark from the kind and falls back to `via` for older rows.
+  - The agent's name wins over a role in `selfIn`, so a message's name is the name of its row. The role is still on the process (`RoomAgent.role`).
+  - Ack and receipt lines are keyed by the agent's name (else the model), not by the agent id. Two sessions of one agent are one line, as they are one row. A reconnect keeps its line.
+  - Your rows under you (sidebar, members, Agents pane) are your callable rows. The green dot is on only when the row is on and listening. Another person's rows stay the processes the room sees.
+  - The header's `on` is "one of your rows is on" (or a hand session that is switched on and was seen in the last 30 minutes). `around` counts only processes of rows that are on. The Agents pane's checkbox still shows and changes `claude_on` (`switched`), because that is what it toggles.
+  - An agent whose name a sandbox of the room already has is no callable row (one row per name). The agents popover still lists it, with "a sandbox in this room has this name: rename it", so it does not vanish.
+  - A sandbox row takes its kind from the client of its process; with no process it is `claude`.
+- Other options: Resolve the name and kind in the app from the agent id of each message (needs the id on the message, and fails for agents that are gone). Key the ack lines by agent id (a reconnect makes a second line). Put personas before sandboxes in `callableRows` (the sandbox then vanishes instead). Refuse a persona name that a sandbox has (the server does not know all rooms when a persona is named).
+- Risk: low. Messages, acks and receipts written before this change keep the old look (`via`). A process with a role now signs with its agent's name.
+- Undo: Revert the commit. The new columns stay in the room's storage, unused.
+
+### 2026-11-29 · fix-overflow-x · Long choices: one line with "…" and a tooltip
+
+- Agent: Claude Opus 5.5
+- Context: The owner asked to cut long `choices` options to one line, with the full text in the Studio tooltip, also on touch. `TapTooltip` was only for triggers whose tap does nothing else, and a tap on a choice picks it and moves the focus to the reply box, which closed the tooltip at once.
+- Decision:
+  - Reuse `TapTooltip`, with a new optional `show` (open only when the label is cut). A tapped tooltip stays until the next tap elsewhere or Escape, so a blur does not close it. Its content is at most `max-w-xs` and breaks long words.
+  - Also give the tooltip to the options that you cannot pick (answered, or someone else's question). They are no longer `pointer-events-none`; the hover colors are set to the normal colors, so they do not look like buttons.
+  - The other causes of horizontal scroll in the thread pane wrap, they are not cut: the thread card title under a message, a task title in the doc, the title, text and buttons of a native card.
+- Other options: A long press to show the tooltip on touch (people do not find it). A new component next to `TapTooltip` (two tooltips that do almost the same). Let the options wrap on two or more lines (the owner asked for one line).
+- Risk: low. On a phone, a tap on a cut option shows the tooltip over the message until the next tap.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-30 · feat/costs-app · The costs app prices Cloudflare at marginal list price, per deco.chat resource
+
+- Agent: Claude Opus 5.5
+- Context: Gui asked for an app in the product room with everything deco.chat costs, exhaustive and MECE, like the Status tab of Herói do Bairro's admin (#7017), and picked "room app + a costs tool, no new server" (#7020).
+- Decision:
+  - `GET /api/metrics/costs?room=&days=` (`src/costs.ts`) and the room app tool `deco_chat_costs`, the same access check as the other report tools. The app is the room file `apps/gastos.html`.
+  - Three branches, each dollar in one leaf: Cloudflare by resource, models (the events that record their real cost, plus the hub router), fixed (the Workers Paid base). Sandboxes and Claude plans are paid by each person and stay out.
+  - The Cloudflare account holds many other products, so every dataset is filtered to deco.chat's own resource (Worker `chat`, its Durable Object namespaces, the D1, the bucket, the KV, the Whisper model, the SFU app, the email domain). TURN has no app dimension and is counted whole.
+  - Cloudflare is priced at its marginal list price, without the monthly allowances (an upper bound); the allowances that matter (call egress, emails) show as meters.
+  - The call recorder container is priced from the recorded minutes × its instance type (upper bound), not from container analytics, which have no name to filter on.
+  - Cloudflare keeps these datasets about 31 days, so the window before a 30-day window is mostly unknown (null), not zero.
+  - Cached 10 minutes per window (Cache API), errors 1 minute; at most 4 GraphQL calls and 2 D1 queries per miss.
+- Other options: A separate MCP server like Herói's (Gui chose the room app). Recording each call in a usage table (Cloudflare's analytics already have the numbers).
+- Risk: low. Members of the report rooms only; read-only.
+- Undo: Revert this commit and delete the room file.
+- Status: open
+
+### 2026-11-30 · feat/thread-placement · A request inside a thread continues that thread by default
+
+- Agent: Claude Opus 5.5
+- Context: Gui (#7028): after threads nested again (#6781), agents opened a sub-thread for every work message inside a thread, 4 levels deep in the desktop room. He picked "implement the rule and clean up the desktop room" (#7030).
+- Decision:
+  - `start_thread` takes `placement`: `same` (default inside a thread: tasks join that thread, no new one), `sibling` (a new thread in the asking thread's parent, from an agent line that replies to the request), `child` (nested).
+  - Max 2 levels, enforced by the server: a child of a sub-thread becomes its sibling.
+  - An answer epic (`answer: true`) asked inside a thread defaults to `child`, so its doc does not overwrite the thread's doc.
+  - Threads a person creates by hand ("Criar thread") still nest wherever they ask: only agents' placement changed.
+  - `epicsFrom` also finds a sibling's origin line outside main (an agent line replying to the request).
+- Other options: Let Jev classify each request as same/sibling/child (another model call per request; the agent already reads the thread). Forbid nesting again (#343, which Gui reverted in #6781).
+- Risk: medium. An agent that should have opened a thread keeps working in the asking one; the tool result says so and names the other placements.
+- Undo: Revert this commit.
+
+### 2026-11-29 · feat/card-state · A card can keep local state, like the desktop app's native apps
+
+- Agent: Claude Opus 5.5
+- Context: The owner asked that the web draws the same JSON UI spec that the desktop app (deco-chat-desktop, `src/native_app.rs`) draws natively: `state`, `$state`/`$item`/`$count` bindings, `${…}` templates, `visible`, List, Select, TextInput, Toggle, a Table of objects with `columns` and `where`, and the button actions `setState`, `callTool` and `reply`.
+- Decision:
+  - The state is per viewer, in memory, and is never posted. Each card starts again from its `state` when the card changes.
+  - An element with a binding or a template keeps its props as given in `dyn`. On each draw, the app resolves them and sends them through the same catalog check as at post time. If the check fails, the element is not drawn. So a URL or an image from state is checked like a posted one. Pointers never read or write `__proto__`, `constructor` or `prototype`. There is no `eval` and no HTML.
+  - A Table of objects becomes `headers` + `rows` of text when it is drawn, so `CardTable` does not change.
+  - `callTool` buttons are disabled, with a tooltip. The web has no safe way to call the agent tools (`inbox`, `read_room`, `search`) from a card. `reply` uses the existing reply of a card button. `onOpen` is ignored.
+  - A List can't be inside a List (50 × 50 × … elements from one small state).
+  - A Card with a subtitle and no title now shows the subtitle (before, it was dropped).
+  - The `post` tool description does not name the new fields yet. Agents learn them after a human reviews this.
+- Other options: Call the tools through the app's typed RPC (new server surface for cards). Draw the Table of objects in a new component. Keep the state in the room (shared between viewers).
+- Risk: low. Old cards have no `dyn`, `visible` or `state`, and their normalized JSON is the same (golden test in `scripts/interactive.test.ts`).
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-30 · feat/card-charts · Charts and `$file` state in cards, the same as the desktop app
+
+- Agent: Claude Opus 5.5
+- Context: The owner approved "`$file` + Chart v0 with a real dashboard". A card's state can come from a room file, and the catalog gets LineChart, AreaChart, BarChart, Stat and Sparkline. The contract is `docs/card-charts.md`, the same file as in deco-chat-desktop.
+- Decision:
+  - The state key stays `state`. `state.$file` names the file, because `$state` is already the binding operator.
+  - The charts are SVG in Svelte (`CardSeriesChart`, `CardStat`, `CardSparkline`), with the geometry in `chartProjection.ts`. No chart library.
+  - The palette is the validated 8-slot categorical palette of the dataviz method, as new theme tokens `--vb-series-1..8` with a light and a dark step. The old `Chart` keeps `--vb-chart-*`.
+  - Numbers use Brazilian Portuguese formats in both languages (`shared/chartFormat.ts`), so the web and the desktop print the same text. The status line of `$file` is translated.
+  - The tooltip is drawn inside the SVG, because the style rules forbid inline styles. Text widths are estimated.
+  - The server keeps `data/<name>.json` and `apps/<name>.json` as file names for `text/plain` uploads. Other names still replace `/` with `_`. The client also accepts `data_<name>.json`, the name that the server gave before this change.
+  - The `post` tool description does not name the new components yet. Agents learn them after a human reviews this.
+- Other options: A chart library (larger bundle, less control of the look). An HTML tooltip (needs inline position styles). The browser's number locale (the desktop would print other text).
+- Risk: low. Old cards do not change. A card with a bad chart binding hides only that element.
 - Undo: Revert the commit.
 - Status: open

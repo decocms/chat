@@ -1,8 +1,8 @@
 [package]
-name = "vibebook-tray"
-version = "0.1.10"
+name = "deco-chat-tray"
+version = "1.10.3"
 edition = "2021"
-description = "The deco.chat menu bar app: a shell that draws the menu that `vibebook tray` sends"
+description = "The deco.chat menu bar app: a shell that draws the menu that `deco-chat tray` sends"
 license = "MIT"
 publish = false
 

@@ -177,6 +177,14 @@ export function storedMessageRows(
       ...row,
       text: row.text ?? "",
       answers_ask: answersAsk,
+      agent_name:
+        typeof row.agent_name === "string" && row.agent_name
+          ? row.agent_name
+          : undefined,
+      agent_kind:
+        typeof row.agent_kind === "string" && row.agent_kind
+          ? row.agent_kind
+          : undefined,
     });
     if (
       !base.success ||

@@ -25,7 +25,7 @@ import { auditPresentation, auditTailwind } from "./style-policy";
 
 function fixture() {
   const entries: { href: string; state: unknown }[] = [
-    { href: "https://vibebook.test/b/abcdef#emain", state: null },
+    { href: "https://deco-chat.test/b/abcdef#emain", state: null },
   ];
   let index = 0,
     backs = 0,
@@ -109,7 +109,7 @@ function fixture() {
     },
     foreign() {
       entries[index] = {
-        href: "https://vibebook.test/b/ffffff",
+        href: "https://deco-chat.test/b/ffffff",
         state: { another: true },
       };
     },

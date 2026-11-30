@@ -9,7 +9,7 @@ assert(
   /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base),
   "Use a loopback DEV_EMAIL Worker",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-account";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-account";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,

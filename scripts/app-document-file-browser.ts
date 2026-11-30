@@ -287,9 +287,9 @@ export async function auditAppDocumentFilePost(options: {
           frame,
           current: () => frame.isConnected,
           context: () => ({ theme: "light", displayMode: "fullscreen" }),
-          tools: [{ name: "vibebook_read", inputSchema: { type: "object" } }],
+          tools: [{ name: "deco_chat_read", inputSchema: { type: "object" } }],
           call: async (name) => {
-            if (name !== "vibebook_read")
+            if (name !== "deco_chat_read")
               throw Error("Unexpected fixture tool");
             state.calls++;
             return {

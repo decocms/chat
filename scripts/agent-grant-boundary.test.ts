@@ -1,3 +1,4 @@
+import { SANDBOX_CLIENTS } from "../src/legacy";
 import { expect, test } from "bun:test";
 import { withAgentGrant, type AgentProps } from "../src/agentGrant";
 
@@ -40,7 +41,7 @@ test("original email/client grants and independent optional historical scopes re
     { email: "a@example.test", client: "CLI", sandbox: "legacy-name" },
     {
       email: "a@example.test",
-      client: "vibebook sandbox",
+      client: SANDBOX_CLIENTS[1],
       gid: "grant",
       sandbox: "worker",
       room: "room-id",
@@ -70,4 +71,17 @@ test("unknown metadata never becomes authority and dispatched failures propagate
     ),
   ).rejects.toThrow("owned-dispatch-failure");
   expect(calls).toBe(1);
+});
+
+test("a person token (props.person) never enters MCP", async () => {
+  let effects = 0;
+  const response = await withAgentGrant(
+    { email: "a@example.test", client: "Desktop", gid: "g", person: true },
+    () => {
+      effects++;
+      return new Response("unexpected");
+    },
+  );
+  expect(response.status).toBe(403);
+  expect(effects).toBe(0);
 });

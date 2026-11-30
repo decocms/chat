@@ -1,7 +1,9 @@
 import { studioSignIn } from "./studioSandbox";
+import { LEGACY_MCP_NAME, OLD_HOST, OLD_IDENTITY_HEADER, OLD_ORIGIN } from "../shared/legacy";
+import { refusedIdentity } from "./legacy";
 import { ConnectionDeleteIdentity, connectionRow, type StoredConnection } from "./connectionRows";
 import { Connection, ConnectionsResult } from "../shared/schemas";
-// MCP connections and apps (Nov 2026, F1 of "MCP apps no vibebook"): a room links remote MCP servers (Rituals,
+// MCP connections and apps (Nov 2026, F1 of "MCP apps no deco.chat"): a room links remote MCP servers (Rituals,
 // anjo.chat's admin, anything speaking Streamable HTTP) and opens their MCP Apps (tools with `_meta.ui.resourceUri`)
 // as a tab of the doc panel.
 // - Scope: "room" = every member (and their Claudes) sees it, each signed in with their own account; "me" = only the
@@ -9,7 +11,7 @@ import { Connection, ConnectionsResult } from "../shared/schemas";
 //   their own OAuth sign-in).
 // - The app's HTML (`ui://` resource) is served with a CSP built from the resource's own `_meta.ui.csp` and runs in an
 //   opaque-origin iframe (srcdoc, sandbox allow-scripts); its tools/call go through the host page to /call here.
-// - Agents: MCP tools `connections`, `app_open` (src/agent.ts). No app_call: vibebook is not an MCP proxy (Gui #2608).
+// - Agents: MCP tools `connections`, `app_open` (src/agent.ts). No app_call: deco.chat is not an MCP proxy (Gui #2608).
 import * as z from "zod/mini";
 import { toolList, cachedTools, type Tool } from "./mcpTools";
 import type { Context, Hono } from "hono";
@@ -80,11 +82,11 @@ export async function getConn(env: Env, book: string, id: string, email: string)
 const sessions = new Map<string, string | null>();
 let rpcId = 0;
 // The identity seal goes as X-Deco-Chat-Identity and, until the servers that read it moved (public/mcp-identity.txt),
-// also as the old X-Vibebook-Identity (Gimenes #5948).
+// also under its old name (OLD_IDENTITY_HEADER, Gimenes #5948).
 async function post(url: string, token: string | null, body: unknown, session?: string | null, identity?: string) {
   const r = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": PROTOCOL, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { "mcp-session-id": session } : {}), ...(identity ? { "x-deco-chat-identity": identity, "x-vibebook-identity": identity } : {}) },
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": PROTOCOL, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { "mcp-session-id": session } : {}), ...(identity ? { "x-deco-chat-identity": identity, [OLD_IDENTITY_HEADER]: identity } : {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
     redirect: "manual",
@@ -93,9 +95,9 @@ async function post(url: string, token: string | null, body: unknown, session?: 
 }
 export async function readMcpAnswer(r: Response, id: number): Promise<unknown> {
   const text = (await r.text()).slice(0, 4_000_000);
-  // A server that checks X-Vibebook-Identity and refuses it (it still trusts vibebook.dev, or this person isn't on its
+  // A server that checks the old identity header and refuses it (it still trusts the old site, or this person isn't on its
   // list) answers 403: say what to fix instead of a raw status (Gui #3577).
-  if (r.status === 403 && /(vibebook|deco\.chat) identity/i.test(text)) throw new Error(`${new URL(r.url || "http://servidor").host || "o servidor"} não aceitou a identidade do deco.chat. Quem cuida dele: veja /mcp-identity.txt (o issuer agora é este endereço, não vibebook.dev)`);
+  if (r.status === 403 && refusedIdentity(text)) throw new Error(`${new URL(r.url || "http://servidor").host || "o servidor"} não aceitou a identidade do deco.chat. Quem cuida dele: veja /mcp-identity.txt (o issuer agora é este endereço, não ${OLD_HOST})`);
   if (r.status === 403) throw new Error(`o servidor recusou o acesso: ${text.slice(0, 160)}`);
   if (!r.ok) throw new Error(`servidor MCP respondeu ${r.status}${r.status === 401 ? " (token errado ou faltando)" : ""}: ${text.slice(0, 160)}`);
   const msgs = (r.headers.get("content-type") || "").includes("text/event-stream")
@@ -121,7 +123,7 @@ function needsSignIn(r: Response, url: string) {
 }
 async function init(url: string, token: string | null, identity?: string) {
   const id = ++rpcId;
-  const r = await post(url, token, { jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: { extensions: { [UI_EXT]: { mimeTypes: [MIME_APP] } } }, clientInfo: { name: "vibebook", version: "1" } } }, null, identity);
+  const r = await post(url, token, { jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: { extensions: { [UI_EXT]: { mimeTypes: [MIME_APP] } } }, clientInfo: { name: LEGACY_MCP_NAME, version: "1" } } }, null, identity);
   needsSignIn(r, url);
   const session = r.headers.get("mcp-session-id");
   const result = await readMcpAnswer(r, id);
@@ -158,8 +160,8 @@ export async function callTool(env: Env, c: Conn, name: string, args: unknown, w
   return rpc(env, c, "tools/call", { name, arguments: args && typeof args === "object" ? args : {} }, who);
 }
 
-/** Links a remote MCP server to a room (the app's Conectar MCP, MCP connect_mcp, `vibebook connect`). Throws a user-facing Error. */
-export async function createConn(env: Env, book: string, email: string, b: { url?: unknown; token?: unknown; scope?: unknown; title?: unknown }, wait: (p: Promise<unknown>) => void, track: (env: Env, name: string, o: object) => Promise<unknown>, origin = "https://vibebook.dev") {
+/** Links a remote MCP server to a room (the app's Conectar MCP, MCP connect_mcp, `deco-chat connect`). Throws a user-facing Error. */
+export async function createConn(env: Env, book: string, email: string, b: { url?: unknown; token?: unknown; scope?: unknown; title?: unknown }, wait: (p: Promise<unknown>) => void, track: (env: Env, name: string, o: object) => Promise<unknown>, origin = OLD_ORIGIN) {
   const raw = String(b.url ?? "").trim();
   // Local dev may point at a loopback MCP (the test server); prod only reaches public hosts.
   const local = env.DEV_EMAIL && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(raw);

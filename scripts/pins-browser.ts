@@ -19,7 +19,7 @@ assert(
   /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
   "Use a loopback test Worker with DEV_EMAIL enabled",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-pins-browser";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-pins-browser";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
@@ -163,6 +163,8 @@ try {
   });
   step("Creating real file history and a local MCP app connection");
   const agent = await testAgent(page, base);
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(id);
   const upload = async (name: string, text: string) => {
     const response = await context.request.post(
       `${base}/api/books/${id}/files`,
@@ -388,7 +390,7 @@ try {
   await row(link.id).getByRole("link").click();
   const popup = await popupPromise;
   await expect(popup).toHaveURL(`${base}/llms.txt`);
-  assert((await popup.locator("body").innerText()).includes("vibebook"));
+  assert((await popup.locator("body").innerText()).includes("deco-chat"));
   await popup.close();
 
   step("Checking explicit duplicate no-op and canonical removal once");

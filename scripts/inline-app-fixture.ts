@@ -169,7 +169,7 @@ export async function startInlineAppFixture(hostOrigin: string) {
               .get("content-type")
               ?.startsWith("application/json") ||
             !record(input) ||
-            input.client_name !== "vibebook" ||
+            input.client_name !== "deco.chat" ||
             !Array.isArray(input.redirect_uris) ||
             input.redirect_uris.length !== 1 ||
             input.redirect_uris[0] !== hostOrigin + "/api/mcp-oauth/callback" ||

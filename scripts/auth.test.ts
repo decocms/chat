@@ -91,20 +91,23 @@ test("continuations stay on supported local routes", () => {
     "javascript:alert(1)",
     "/api/private",
   ])
-    expect(authContinuation(unsafe, "https://vibebook.test")).toBe("/");
+    expect(authContinuation(unsafe, "https://deco-chat.test")).toBe("/");
   expect(
     authContinuation(
       "/authorize?client_id=x&redirect_uri=https%3A%2F%2Fagent.test%2Fcallback",
-      "https://vibebook.test",
+      "https://deco-chat.test",
     ),
   ).toBe(
     "/authorize?client_id=x&redirect_uri=https%3A%2F%2Fagent.test%2Fcallback",
   );
   expect(
-    authContinuation("/b/abcdef?t=epic#file", "https://vibebook.test"),
+    authContinuation("/b/abcdef?t=epic#file", "https://deco-chat.test"),
   ).toBe("/b/abcdef?t=epic#file");
   expect(
-    authContinuation("/api/books/abcdef/files/123abc", "https://vibebook.test"),
+    authContinuation(
+      "/api/books/abcdef/files/123abc",
+      "https://deco-chat.test",
+    ),
   ).toBe("/api/books/abcdef/files/123abc");
   expect(consentReturn("javascript:alert(1)")).toBeNull();
   expect(consentReturn("https://user:pass@agent.test/callback")).toBeNull();
@@ -465,7 +468,7 @@ test("failed consent metadata creates no handle and retry remains explicit;500 p
   const shell = await authShell();
   const response = await authPage(
     { ASSETS: { fetch: async () => new Response(shell) } },
-    new Request("https://vibebook.test/authorize?client_id=x"),
+    new Request("https://deco-chat.test/authorize?client_id=x"),
     "consent",
     { status: 500, consentFailure: true },
   );
@@ -475,8 +478,8 @@ test("failed consent metadata creates no handle and retry remains explicit;500 p
   );
   expect(response.headers.get("cache-control")).toBe("no-store");
   const login = new URL(
-    consentLoginUrl("https://vibebook.test/authorize?client_id=x"),
-    "https://vibebook.test",
+    consentLoginUrl("https://deco-chat.test/authorize?client_id=x"),
+    "https://deco-chat.test",
   );
   expect(login.searchParams.get("next")).toBe("/authorize?client_id=x");
 });
@@ -494,12 +497,12 @@ test("file-access shell preserves denial status and no-store/frame boundary", as
           },
         },
       },
-      new Request("https://vibebook.test/api/books/abcdef/files/aa"),
+      new Request("https://deco-chat.test/api/books/abcdef/files/aa"),
       "file-access",
       { status },
     );
     // One shell: auth pages are the app's web/index.html.
-    expect(fetched).toEqual(["https://vibebook.test/"]);
+    expect(fetched).toEqual(["https://deco-chat.test/"]);
     expect(response.status).toBe(status);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("x-frame-options")).toBe("DENY");

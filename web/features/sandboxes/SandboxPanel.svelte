@@ -208,7 +208,7 @@
         {#if !configured}
           {@const command =
             kind === "key"
-              ? "npx freestyle@latest tokens create vibebook"
+              ? "npx freestyle@latest tokens create deco-chat"
               : "claude setup-token"}
           <div class="flex items-center gap-2">
             <code class="min-w-0 flex-1 overflow-auto font-mono text-xs"

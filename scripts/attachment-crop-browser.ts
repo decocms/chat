@@ -11,7 +11,7 @@ assert(
   /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base),
   "Use a loopback DEV_EMAIL Worker",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-attachment-crop";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-attachment-crop";
 await mkdir(output, { recursive: true });
 // The expected chat image geometry: 220-320px wide, at most 260px high, cropped from the top.
 const imageRule =

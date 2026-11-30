@@ -1,5 +1,5 @@
 // Puts the two programs that the menu bar app (tray/) ships into tray/binaries/, with the target triple in the name
-// that Tauri's bundle.externalBin needs: the vibebook CLI, compiled with Bun for the target, and herdr-core (`hc`) from
+// that Tauri's bundle.externalBin needs: the deco-chat CLI, compiled with Bun for the target, and herdr-core (`hc`) from
 // its release, checked against the SHA-256 below. The release workflow (.github/workflows/release-tray.yml) and a
 // local build both run it: bun scripts/tray-bins.ts [<target triple>] (default: this computer's).
 import {
@@ -81,11 +81,11 @@ mkdirSync(out, { recursive: true });
 run([
   "bun",
   "build",
-  "cli/vibebook.ts",
+  "cli/deco-chat.ts",
   "--compile",
   `--target=${pin.bun}`,
   "--outfile",
-  join(out, `vibebook-${triple}${exe}`),
+  join(out, `deco-chat-${triple}${exe}`),
 ]);
 
 // 2. herdr-core, from its release, checked before it is used. The archive has the `herdr-core` program (it answers as
@@ -144,4 +144,4 @@ if (exe) {
   cpSync(conpty, join(out, "conpty"), { recursive: true });
 }
 rmSync(dir, { recursive: true, force: true });
-console.info(`tray/binaries: vibebook and hc ${HC_VERSION} for ${triple}`);
+console.info(`tray/binaries: deco-chat and hc ${HC_VERSION} for ${triple}`);

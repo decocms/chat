@@ -2,7 +2,7 @@
   import type { Room } from "../../../shared/room";
   import { onDestroy } from "svelte";
   import { createRichSession } from "./session";
-  import type { RichActions, RichMode, RichPolicy } from "./types";
+  import type { RichActions, RichAuthor, RichMode, RichPolicy } from "./types";
   import RichNodes from "./RichNodes.svelte";
   import { scopedRichFileIndex } from "./fileContext";
   import {
@@ -18,6 +18,7 @@
     pageUrl,
     policy,
     fileLabel,
+    author,
     t = createApplicationCopy(
       resolveApplicationLanguage(document.cookie, navigator.language),
     ),
@@ -30,8 +31,10 @@
     pageUrl?: string;
     policy?: RichPolicy;
     fileLabel?: string;
-    /** The app's copy, for the chips of links to this app. */
-    t?: (text: string) => string;
+    /** A person's message: who wrote it, so their `@claude` is a chip of their agent. */
+    author?: RichAuthor;
+    /** The app's copy, for the chips of links to this app and of agents. */
+    t?: (text: string, vars?: Record<string, string | number>) => string;
   } = $props();
   const idPrefix = $props.id();
   const fileIndex = scopedRichFileIndex();
@@ -46,6 +49,7 @@
       idPrefix,
       fileLabel,
       fileIndex,
+      author,
     }),
   );
 </script>

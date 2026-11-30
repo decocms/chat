@@ -19,6 +19,18 @@ export function withAgentGrant(
   raw: unknown,
   dispatch: (props: AgentProps) => Response | Promise<Response>,
 ): Response | Promise<Response> {
+  // A person token (OAuth scope "person", src/connect.ts) acts as the person on /api and /ws, never as an agent here.
+  if (raw && typeof raw === "object" && "person" in raw)
+    return Response.json(
+      { error: "person token: use /api, not /mcp" },
+      {
+        status: 403,
+        headers: {
+          "www-authenticate":
+            'Bearer error="insufficient_scope", scope="rooms"',
+        },
+      },
+    );
   const parsed = AgentPropsSchema.safeParse(raw);
   if (!parsed.success)
     return Response.json(UNAUTHENTICATED, {

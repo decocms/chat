@@ -8,7 +8,7 @@ import { buildBrowser } from "./browser-build";
 import { projectRoot } from "../web/build/clientBoundary";
 
 const output = resolve(
-  process.env.TEST_OUTPUT ?? "/tmp/vibebook-app-document-browser",
+  process.env.TEST_OUTPUT ?? "/tmp/deco-chat-app-document-browser",
 );
 await mkdir(output, { recursive: true });
 await buildAppDocument();

@@ -37,7 +37,7 @@ export const routerOn = async (db: D1Database, email: string) =>
 const prompt = (name: string, memory: string, m: Msg) =>
   `${memory}\n\nThread: ${m.topic}${m.epic_doc ? `\nThis epic's doc (start):\n${m.epic_doc}` : ""}\n\nRecent in this thread:\n${m.recent || "(none)"}\n\nNEW MESSAGE from ${m.from}${m.agent ? " (someone's Claude)" : ""}:\n${m.text}`;
 
-const SYSTEM = (name: string) => `You are the router of ${name}'s vibebook hub. Each room has ${name}'s Claude Code agent, which can be woken; waking it costs about a minute and real money, so wake it only for real work.
+const SYSTEM = (name: string) => `You are the router of ${name}'s deco.chat hub. Each room has ${name}'s Claude Code agent, which can be woken; waking it costs about a minute and real money, so wake it only for real work.
 For the new message, decide:
 - "ignore": nothing for ${name}'s Claude to do (FYIs, other people talking among themselves or to their own agents, thanks, acks, status updates).
 - "answer": a quick reply you can give right now from the room memory below (a status question whose answer is in the doc, the epics or the recent messages; where a link is; what was decided). Write the reply in the message's language, short, and say where it came from in "source" (the doc, an epic's name, or "#<message id>"). Only facts that are in the memory, stated there; never answer for another person. If the memory doesn't hold the answer ("not recorded", "I don't know"), that is "wake", not an answer.
@@ -132,6 +132,8 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
     if (!ins.meta.changes) continue;
     wake ||= out.decision === "wake";
     if (out.decision === "wake") continue;
+    // Delivery off: the agent is out of the room (src/delivery.ts), so the router posts no answer and no ack for it.
+    if (rulesOnly) continue;
     const label = `roteador · ${{ jev: "Jev", hybrid: "Jev + Haiku", haiku: "Haiku", rule: "regra" }[out.arm]}`;
     if (out.decision === "answer" && out.reply) {
       const posted = await stub.agentPost(bookId, me.email, `${out.reply}\n\n*${label} · fonte: ${out.source}*`, m.thread, [], label, false, false, m.id, undefined, undefined, me.agent);

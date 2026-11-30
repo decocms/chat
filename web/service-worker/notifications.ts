@@ -20,7 +20,7 @@ self.addEventListener("push", (event) => {
     body: data.body || "",
     icon: "/icon-192.png",
     badge: "/icon-192.png",
-    tag: data.tag || "vibebook",
+    tag: data.tag || "deco-chat",
     renotify: true,
     data: { url: notificationTarget(data.url, self.location.origin) },
   } satisfies NotificationOptions & { renotify: boolean };

@@ -2,6 +2,7 @@
 // two people connect their agents over OAuth (DCR + PKCE + consent), then talk in a room.
 //   bun scripts/agent-check.ts [http://127.0.0.1:8797]
 import { findSecret } from "../src/secrets";
+import { TEST_EMAIL_DOMAIN } from "../shared/testPeople";
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:8797";
 const REDIRECT = "http://127.0.0.1:9/cb";
@@ -42,10 +43,11 @@ async function connectAgent(email: string, clientName: string) {
     resource: `${BASE}/mcp`,
   });
   const me = `dev_as=${encodeURIComponent(email)}`;
-  const page = await fetch(`${BASE}/authorize?${q}`, { headers: { cookie: me }, redirect: "manual" });
-  const html = await page.text();
-  const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
-  check(page.status === 200 && handle && html.includes(clientName), `${email}: consent page shows the client`);
+  // The consent page is the app now; it reads who asks from this JSON (the handle stopped being in the HTML).
+  const page = await fetch(`${BASE}/api/authorize/context?${q}`, { headers: { cookie: me }, redirect: "manual" });
+  const ctx = (await page.json().catch(() => ({}))) as { handle?: string; client_name?: string };
+  const handle = ctx.handle;
+  check(page.status === 200 && handle && ctx.client_name === clientName, `${email}: consent page shows the client`);
   const form = new URLSearchParams({ handle: handle ?? "", decision: "approve" });
   const ok = await fetch(`${BASE}/authorize?${q}`, {
     method: "POST",
@@ -85,9 +87,9 @@ function client(token: string) {
 }
 
 const stamp = Date.now().toString(36);
-const gui = `gui-${stamp}@test.vibebook.dev`;
-const marina = `marina-${stamp}@test.vibebook.dev`;
-const outsider = `outsider-${stamp}@test.vibebook.dev`;
+const gui = `gui-${stamp}@${TEST_EMAIL_DOMAIN}`;
+const marina = `marina-${stamp}@${TEST_EMAIL_DOMAIN}`;
+const outsider = `outsider-${stamp}@${TEST_EMAIL_DOMAIN}`;
 
 const g = await connectAgent(gui, "Claude Code (test)");
 const init = await g.rpc("initialize", { protocolVersion: "2025-06-18" });
@@ -99,7 +101,7 @@ check(tools.result?.tools?.map((t: { name: string }) => t.name).join() === "inbo
 const created = await g.tool("create_room", { title: `Site novo da Giro ${stamp}`, invite: [marina] });
 const room = created.out?.room_id;
 check(room && created.out.invited?.[0] === marina, "create_room creates the room and invites Marina");
-// "Meu Claude" toggle: the app switches it, claude_rooms (read by vibebook herdr) reports it.
+// "Meu Claude" toggle: the app switches it, claude_rooms (read by deco-chat herdr) reports it.
 const toggle = (on: boolean) => fetch(`${BASE}/api/books/${room}/claude`, { method: "POST", headers: { cookie: `dev_as=${encodeURIComponent(gui)}`, "content-type": "application/json" }, body: JSON.stringify({ on }) });
 check(!(await g.tool("claude_rooms")).out?.rooms?.some((r: { room_id: string }) => r.room_id === room), "claude_rooms: a room never switched on isn't listed");
 await toggle(true);
@@ -209,7 +211,16 @@ check((await fetch(ul.url, { method: "PUT", headers: { "content-type": "image/pn
 const att = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.flatMap((x: { files?: { id: string; name: string }[] }) => x.files ?? []).find((f: { name: string }) => f.name === "antes.png");
 const gf = await g.rpc("tools/call", { name: "get_file", arguments: { room_id: room, file_id: att?.id } });
 check(gf.result?.content?.some((p: { type: string; mimeType?: string; data?: string }) => p.type === "image" && p.mimeType === "image/png" && p.data?.length > 10), "get_file returns the attached image as an image");
-const gfOut = await connectAgent(`outsider2-${stamp}@test.vibebook.dev`, "Claude Code (test)");
+// An audio file comes back as its bytes (Gui #6772: a Claude could not get an .m4a and tried curl with the token).
+const audio = Uint8Array.from({ length: 64 }, (_, i) => i);
+const upAudio = (await g.tool("upload_file", { room_id: room, filename: "nota.m4a", content_type: "audio/mp4", base64: btoa(String.fromCharCode(...audio)) })).out;
+const ga = await g.rpc("tools/call", { name: "get_file", arguments: { room_id: room, file_id: upAudio?.file?.id } });
+check(ga.result?.content?.some((p: { type: string; mimeType?: string; data?: string }) => p.type === "audio" && p.mimeType === "audio/mp4" && p.data === btoa(String.fromCharCode(...audio))), "get_file returns an attached audio as its bytes");
+// Any other file (a PDF here) comes back as an embedded resource, its uri ending in the file's name.
+const upPdf = (await g.tool("upload_file", { room_id: room, filename: "contrato.pdf", content_type: "application/pdf", base64: btoa("%PDF-1.4 test") })).out;
+const gp = await g.rpc("tools/call", { name: "get_file", arguments: { room_id: room, file_id: upPdf?.file?.id } });
+check(gp.result?.content?.some((p: { type: string; resource?: { uri?: string; mimeType?: string; blob?: string } }) => p.type === "resource" && p.resource?.uri?.endsWith("/contrato.pdf") && p.resource.mimeType === "application/pdf" && p.resource.blob === btoa("%PDF-1.4 test")), "get_file returns any other file (a PDF) as its bytes, under its name");
+const gfOut = await connectAgent(`outsider2-${stamp}@${TEST_EMAIL_DOMAIN}`, "Claude Code (test)");
 check((await gfOut.rpc("tools/call", { name: "get_file", arguments: { room_id: room, file_id: att?.id } })).result?.isError === true, "a non-member can't get the file");
 
 // Asked by the person in the main thread: the epic hangs under that message as a thread, no pointer line.

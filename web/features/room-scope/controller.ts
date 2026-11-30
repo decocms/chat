@@ -73,7 +73,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
-import { threadWorkers } from "../chat/model";
+import { roomAgentNames, threadWorkers } from "../chat/model";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
 import { holdForward, takeForward } from "../forward/pending";
@@ -86,6 +86,8 @@ import {
   agentPresence,
   agentQueue,
   agentStatus,
+  callableAgents,
+  callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
@@ -1285,7 +1287,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                       (message) => message.id > (value.countsAt ?? 0),
                     ).length
                   : visible.length,
-                vb: bridge,
+                // Whose agents are which @names: another person's `@reviewer` is a chip of their agent. Every row,
+                // also the ones switched off: an old message that names `@claude-3` stays a chip of that agent.
+                vb: {
+                  ...bridge,
+                  agentNames: roomAgentNames(roomMessages(value), [
+                    ...(data?.agents ?? []),
+                    ...(data ? callableOf(data, scope.account) : []),
+                  ]),
+                },
                 actions,
                 onloadolder: () => {
                   if (owned()) viewport.loadOlder();
@@ -1340,17 +1350,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     }
                   },
                 },
-                // Your sandboxes and your Claudes here by @name (#290): `@claude-2` calls that one.
-                agents: [
-                  ...(data?.sandboxes ?? []),
-                  ...(data?.agents ?? [])
-                    .filter((agent) => agent.id && agent.name)
-                    .map((agent) => ({
-                      name: agent.name!,
-                      email: agent.email,
-                      sandbox: false,
-                    })),
-                ],
+                // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
+                // Only the ones switched on: the same rows and the same switch as the agents list.
+                agents: data ? callableAgents(data, scope.account) : [],
                 rooms: mentionRooms(me()?.books ?? []),
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, thread);

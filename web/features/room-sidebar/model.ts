@@ -8,6 +8,7 @@ import {
 import type { IconName } from "../../lib/studio/icons";
 import { prettyModel } from "../chat/model";
 import { epicStatus as storedStatus } from "../../../shared/epicStatus";
+import { callableOf } from "../agents/model";
 /** A thread has 4 states (Gimenes #3989): to do, doing, requires action
  * (stored as `review`) and done. An old client's `dismissed` shows as done. */
 export const epicStatus = (
@@ -33,7 +34,8 @@ const epicStatusLooks = {
   review: {
     label: "Requer ação",
     icon: "eye",
-    pill: "bg-brand-purple-tint text-brand-purple-text",
+    // The tint stays light in dark mode: tint from the text color like the others.
+    pill: "bg-brand-purple-text/15 text-brand-purple-text",
     text: "text-brand-purple-text",
   },
   done: {
@@ -61,7 +63,8 @@ export const epicStatusChoices = EPIC_STATUSES.filter(
   ...epicStatusLooks[value],
 }));
 import type { AgentsResult } from "../../../shared/schemas";
-export type Presence = Pick<AgentsResult, "agents" | "sandboxes">;
+export type Presence = Pick<AgentsResult, "agents" | "sandboxes"> &
+  Partial<Pick<AgentsResult, "personas" | "machines" | "callable">>;
 export { suggestionIdentity } from "../../../shared/suggestions";
 export { sandboxCost } from "../../../shared/sandboxCost";
 export const epicIdentity = (value: Epic) => JSON.stringify(value);
@@ -160,6 +163,66 @@ export function agentRows(presence: Presence, email: string) {
       return true;
     })
     .slice(0, Math.max(3, roomListenerCount(presence, email)));
+}
+/** One agent row under a person (sidebar, members, Agents pane). */
+export type PresenceRow = {
+  key: string;
+  /** Its @name here (claude, claude-2, a role). */
+  name: string | null;
+  role: string | null;
+  /** What picks its mark: its kind, or the model it reported. */
+  via: string;
+  /** The model a process of it reports (Opus 4.5); null = no process here. */
+  who: string | null;
+  repo: string | null;
+  /** Its switch here. */
+  on: boolean;
+  /** On, and a process of it waits on this room now: the green dot. */
+  listening: boolean;
+  all_rooms: boolean;
+  seen_at: number | null;
+  context: AgentRow["context"];
+};
+/** The rows under a person. Yours are the room's list (shared/callable.ts), so the sidebar says what the agents popover
+ *  and the @ list say: each name once, its kind, its switch, green only when on and listening. Another person's are
+ *  the processes the room sees (their list is theirs). */
+export function presenceRows(
+  presence: Presence,
+  email: string,
+  me?: string,
+): PresenceRow[] {
+  if (me && email === me)
+    return callableOf(presence, me)
+      .filter((row) => row.email === me)
+      .map((row) => {
+        const process = presence.agents.find((a) => a.id === row.process);
+        return {
+          key: `${row.source}:${row.id}`,
+          name: row.name,
+          role: process?.role ?? null,
+          via: row.kind,
+          who: process?.who ?? null,
+          repo: process?.repo ?? null,
+          on: row.on,
+          listening: row.listening,
+          all_rooms: process?.all_rooms ?? false,
+          seen_at: process?.seen_at ?? null,
+          context: row.context,
+        };
+      });
+  return agentRows(presence, email).map((agent, index) => ({
+    key: `${index}:${agent.id ?? agent.who}`,
+    name: agent.name ?? null,
+    role: agent.role ?? null,
+    via: agent.who,
+    who: agent.who,
+    repo: agent.repo,
+    on: true,
+    listening: agent.listening,
+    all_rooms: agent.all_rooms,
+    seen_at: agent.seen_at,
+    context: agent.context,
+  }));
 }
 export function contextPercent(tokens: number, window: number) {
   return Number.isFinite(tokens) && Number.isFinite(window) && window > 0

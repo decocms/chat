@@ -5,6 +5,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin, ResolverFunction } from "vite";
 import { canonicalFilesystemPath } from "./filesystemPaths";
+import { OLD_HOME_DIR } from "../../shared/legacy";
 
 type ClientBoundaryOptions = {
   projectRoot: string;
@@ -65,10 +66,12 @@ export function createClientBoundaryPolicy(options: ClientBoundaryOptions) {
   const privatePath = (id: string) =>
     insideRoot(id)
       .split(/[/\\]/)
-      .some((part) =>
-        /^(?:\.env(?:\..*)?|\.dev\.vars(?:\..*)?|\.git|\.ssh|\.vibebook|\.wrangler|\.api-types|\.claude|\.codex|\.cursor|\.cache|\.vercel|\.netlify)$/i.test(
-          part,
-        ),
+      .some(
+        (part) =>
+          part.toLowerCase() === OLD_HOME_DIR ||
+          /^(?:\.env(?:\..*)?|\.dev\.vars(?:\..*)?|\.git|\.ssh|\.deco-chat|\.wrangler|\.api-types|\.claude|\.codex|\.cursor|\.cache|\.vercel|\.netlify)$/i.test(
+            part,
+          ),
       );
   const serverFile = (id: string) => /\.server\.[cm]?[jt]sx?$/.test(id);
   const within = (file: string, directory: string) => {
@@ -150,7 +153,7 @@ export function clientBoundary(options: ClientBoundaryOptions): Plugin {
   const { assertClient } = createClientBoundaryPolicy(options);
   let publicDir = "";
   return {
-    name: "vibebook-client-boundary",
+    name: "deco-chat-client-boundary",
     enforce: "pre",
     applyToEnvironment(environment) {
       return environment.config.consumer === "client";

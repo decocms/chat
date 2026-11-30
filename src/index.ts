@@ -25,15 +25,17 @@ import { sendDigests } from "./digest";
 import { jwks } from "./mcpauth";
 import { avatarEmail, profileFor } from "./profile";
 import { bookStub, createBook, setRoomIcon, docRoomName, docRoomStub, FILE_TYPES, fileHeaders, inviteMember, isMember, maxBytes, searchRooms, sizeError, TYPES_ERROR, storeFile, waitsFor } from "./rooms";
-import { requestContext, track } from "./track";
+import { requestContext, track, visitorHash } from "./track";
+import { isOldHost, recordLegacy } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
-import { RecordedBody } from "../shared/schemas";
+import { LiveBody, RecordedBody } from "../shared/schemas";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
+import { AGENTS_DEFAULT_OFF, AGENTS_DEFAULT_OFF_KEY, AGENTS_DEFAULT_OFF_SEEN } from "./delivery";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -61,14 +63,14 @@ export type Env = {
   PUBLIC_ORIGIN?: string;
   /** Domain the emails come from (login@, mention@, convite@); default: PUBLIC_ORIGIN's host (src/host.ts). */
   MAIL_DOMAIN?: string;
-  /** Cloudflare zone of the product report's traffic numbers (src/reports.ts); default vibebook.dev. */
+  /** Cloudflare zone of the product report's traffic numbers (src/reports.ts); default decocms.com. */
   CF_ZONE?: string;
   /** deco Studio, the identity provider (src/auth.ts). Default https://studio.decocms.com. */
   STUDIO_ORIGIN?: string;
   MODEL_ROUTE: string;
   // Daily reports (src/reports.ts): rooms to post in, and the read-only Cloudflare analytics token (secret).
   METRICS_ROOMS?: string;
-  /** The room every report_issue is posted in (vibebook-product). */
+  /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
   AGENT_STREAK_OFF?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
@@ -174,7 +176,7 @@ const SCHEMA = [
   // A write someone else asked to make with a room connection's token: waits for its owner (Aprovar/Negar in the Apps tab).
   `CREATE TABLE IF NOT EXISTS mcp_pending (id TEXT PRIMARY KEY, book_id TEXT, conn_id TEXT, owner TEXT, requester TEXT, via TEXT, tool TEXT, args TEXT, status TEXT, result TEXT, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS mcp_pending_conn ON mcp_pending (conn_id, status)`,
-  // Sign-in per person on a connection's server (src/mcpauth.ts): the OAuth client vibebook registered there (DCR),
+  // Sign-in per person on a connection's server (src/mcpauth.ts): the OAuth client deco.chat registered there (DCR),
   // the PKCE flows in progress (10 min) and each person's grant (identifies them on that server; sealed).
   `CREATE TABLE IF NOT EXISTS mcp_oauth_clients (issuer TEXT, redirect TEXT, client_id TEXT, secret_enc TEXT, secret_iv TEXT, token_endpoint TEXT, at INTEGER, PRIMARY KEY (issuer, redirect))`,
   `CREATE TABLE IF NOT EXISTS mcp_oauth_states (state TEXT PRIMARY KEY, email TEXT, book_id TEXT, conn_id TEXT, resource TEXT, issuer TEXT, verifier TEXT, back TEXT, expires_at INTEGER)`,
@@ -182,12 +184,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, vm_id TEXT, identity_id TEXT, ready INTEGER DEFAULT 0, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS sandboxes_book ON sandboxes (book_id)`,
   `CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, email TEXT, p256dh TEXT, auth TEXT, ua TEXT, created_at INTEGER)`,
-  // Machines (Nov 2026): a computer running `vibebook herdr` checks in through claude_rooms (id from ~/.vibebook/machine.json,
+  // Machines (Nov 2026): a computer running `deco-chat herdr` checks in through claude_rooms (id from machine.json in the CLI folder,
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
-  // Delivery per room: a machine's switch (covers every agent it runs there; none = members.claude_on, a sandbox = on)
-  // and a one-off agent's own (agent_rooms; none = on). Off = listening skips that room for those agents.
+  // Delivery per room (src/delivery.ts): a machine's switch (covers the sessions opened by hand on it; none = off, a
+  // sandbox = on) and a one-off agent's own (agent_rooms; none = off). Off = the agent is out of that room.
   `CREATE TABLE IF NOT EXISTS machine_rooms (machine_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (machine_id, book_id))`,
   `CREATE TABLE IF NOT EXISTS agent_rooms (agent TEXT, book_id TEXT, delivery INTEGER, PRIMARY KEY (agent, book_id))`,
   // Agents as people (src/personas.ts): a person's agent (name, machine, kind) and its switch in each room.
@@ -203,15 +205,28 @@ const SCHEMA = [
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
-const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE agent_rooms ADD COLUMN name TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`];
+const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE agent_rooms ADD COLUMN name TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`, `ALTER TABLE users ADD COLUMN read_receipts INTEGER`];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
-const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA, ...alters].join(";")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return String(h); };
+const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA, ...alters, ...ONCE.map((o) => o.k)].join(";")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return String(h); };
+// Data migrations that run once (their schema_v row says done), after the schema. Each one and its row are one batch
+// (one D1 transaction). AGENTS_DEFAULT_OFF: no switch row = off (src/delivery.ts); it keeps the rooms that were on.
+const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
+  { k: AGENTS_DEFAULT_OFF_KEY, run: (db) => AGENTS_DEFAULT_OFF.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - AGENTS_DEFAULT_OFF_SEEN) : db.prepare(q))) },
+];
+const runOnce = async (db: D1Database) => {
+  for (const o of ONCE) {
+    if (await db.prepare(`SELECT 1 AS x FROM schema_v WHERE k = ?`).bind(o.k).first()) continue;
+    await db.batch([...o.run(db), db.prepare(`INSERT OR IGNORE INTO schema_v (k, v) VALUES (?, 'done')`).bind(o.k)]);
+  }
+};
 export const ensureSchema = (db: D1Database) =>
   (schemaReady ??= db.prepare(`SELECT v FROM schema_v WHERE k = 'main'`).first<{ v: string }>().catch(() => null).then((row) => row?.v === schemaKey(ALTERS) ? undefined : migrate(db)));
 const migrate = (db: D1Database) =>
   db.batch(SCHEMA.map((s) => db.prepare(s))).then(() =>
     Promise.all(ALTERS.map((q) => db.prepare(q).run().catch(() => {}))),
-  ).then(() => db.batch([db.prepare(`CREATE TABLE IF NOT EXISTS schema_v (k TEXT PRIMARY KEY, v TEXT)`), db.prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`).bind(schemaKey(ALTERS))]));
+  ).then(() => db.prepare(`CREATE TABLE IF NOT EXISTS schema_v (k TEXT PRIMARY KEY, v TEXT)`).run())
+    // A data migration that fails does not stop the request: the schema stays unmarked, so the next cold isolate tries again.
+    .then(() => runOnce(db).then(() => db.prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`).bind(schemaKey(ALTERS)).run(), (e) => console.error("runOnce", String(e))));
 
 
 const app = new Hono<Ctx>();
@@ -263,6 +278,14 @@ app.post("/api/calls/recorded", async (c) => {
   if (!body.success) return c.text("bad request", 400);
   // The people of the call: the recorder shares the recording in Grain with them.
   return c.json({ emails: await callRecorded(c.env, body.data) });
+});
+// The live transcript: each short part of the call, as it is said (Book.callTranscript).
+app.post("/api/calls/live", async (c) => {
+  const secret = c.env.RECORDER_SECRET;
+  if (!secret || !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)) return c.text("forbidden", 403);
+  const body = LiveBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.text("bad request", 400);
+  return c.json({ posted: await bookStub(c.env, body.data.room).callTranscript(body.data.room, body.data.lines) });
 });
 
 // Page views are counted server-side (no client script, no cookie), off the response path.
@@ -386,7 +409,7 @@ app.get("/api/notify", async (c) => {
     if (r.results.length) {
       c.executionCtx.waitUntil(markDelivered(c.env, { email: row.email, client: row.client ?? "", agent: row.agent }, r.results));
       // Titles are written by room members: one line, no quotes, so they can't pose as more output.
-      return c.text(r.results.map((b) => `vibebook: ${b.n} nova(s) em "${safeTitle(b.title)}" room_id=${b.id} ${origin}/b/${b.id}`).join("\n") + "\n");
+      return c.text(r.results.map((b) => `deco-chat: ${b.n} nova(s) em "${safeTitle(b.title)}" room_id=${b.id} ${origin}/b/${b.id}`).join("\n") + "\n");
     }
     if (Date.now() + 3000 > deadline) return c.body(null, 204);
     await new Promise((res) => setTimeout(res, 3000));
@@ -404,10 +427,10 @@ app.get("/mail/:onoff{off|on}", async (c) => {
   const en = (row?.lang ?? reqLang(c.req.raw)) === "en";
   c.executionCtx.waitUntil(track(c.env, on ? "mention_mail_on" : "mention_mail_off", { user: email }));
   const back = `/mail/${on ? "off" : "on"}?e=${encodeURIComponent(email)}&s=${encodeURIComponent(c.req.query("s") ?? "")}`;
-  return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>deco.chat</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color:#1a2130"><h1 style="font-size:22px">${en ? (on ? "Mention emails on." : "Done, no more mention emails.") : on ? "Emails de menção ligados." : "Pronto, sem emails de menção."}</h1><p>${en ? (on ? "When someone mentions you and you don't see it within 5 minutes, you get an email." : "You still see your mentions on vibebook.") : on ? "Quando alguém te mencionar e você não vir em 5 minutos, chega um email." : "Você continua vendo as menções no vibebook."}</p><p><a href="${back}">${en ? (on ? "Turn them off again" : "I changed my mind, I want the emails") : on ? "Desligar de novo" : "Mudei de ideia, quero os emails"}</a> · <a href="/">${en ? "Open vibebook" : "Abrir o vibebook"}</a></p></body>`);
+  return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>deco.chat</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color:#1a2130"><h1 style="font-size:22px">${en ? (on ? "Mention emails on." : "Done, no more mention emails.") : on ? "Emails de menção ligados." : "Pronto, sem emails de menção."}</h1><p>${en ? (on ? "When someone mentions you and you don't see it within 5 minutes, you get an email." : "You still see your mentions on deco.chat.") : on ? "Quando alguém te mencionar e você não vir em 5 minutos, chega um email." : "Você continua vendo as menções no deco.chat."}</p><p><a href="${back}">${en ? (on ? "Turn them off again" : "I changed my mind, I want the emails") : on ? "Desligar de novo" : "Mudei de ideia, quero os emails"}</a> · <a href="/">${en ? "Open deco.chat" : "Abrir o deco.chat"}</a></p></body>`);
 });
 
-// `vibebook login --paste` (a cloud sandbox, an SSH box): the consent page lands here and shows the code to paste
+// `deco-chat login --paste` (a cloud sandbox, an SSH box): the consent page lands here and shows the code to paste
 // into that terminal. Public: the code alone is useless without the CLI's PKCE verifier.
 app.get("/oauth/code", (c) => {
   const code = (c.req.query("code") ?? "").slice(0, 500);
@@ -416,7 +439,7 @@ app.get("/oauth/code", (c) => {
   return c.html(`<!doctype html><html lang="${en ? "en" : "pt-BR"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>deco.chat · ${en ? "code" : "código"}</title>
 <body style="font:16px system-ui;padding:32px;max-width:560px;margin:auto;color-scheme:light dark">${code
     ? `<h2>${en ? "Paste this code in the terminal" : "Cole este código no terminal"}</h2><pre id="c" style="white-space:pre-wrap;word-break:break-all;padding:14px;border:1px solid #8884;border-radius:10px;font-size:15px">${esc(code)}</pre><button onclick="navigator.clipboard.writeText(document.getElementById('c').textContent).then(()=>this.textContent='${en ? "Copied" : "Copiado"} ✓')" style="font:inherit;padding:10px 16px;border-radius:10px">${en ? "Copy" : "Copiar"}</button>`
-    : `<h2>${en ? "No code" : "Sem código"}</h2><p>${esc(c.req.query("error_description") ?? c.req.query("error") ?? (en ? "Go back to the terminal and run vibebook login --paste again." : "Volte ao terminal e rode vibebook login --paste de novo."))}</p>`}</body>`);
+    : `<h2>${en ? "No code" : "Sem código"}</h2><p>${esc(c.req.query("error_description") ?? c.req.query("error") ?? (en ? "Go back to the terminal and run deco-chat login --paste again." : "Volte ao terminal e rode deco-chat login --paste de novo."))}</p>`}</body>`);
 });
 
 // A file link opened in a browser tab (not fetched by the app): the room id, so it gets a page instead of JSON.
@@ -520,17 +543,17 @@ app.get("/api/avatar/:email", (c) =>
 app.use("/api/*", async (c, next) => { c.set("svc", services(c.env, c.executionCtx, c.get("email"), c.req.raw)); await next(); });
 app.route("/", uploadsApi);
 
-// "Meu Claude" toggle: the person wants a Claude of theirs on this room. `vibebook herdr` on their machine reads it
+// "Meu Claude" toggle: the person wants a Claude of theirs on this room. `deco-chat herdr` on their machine reads it
 // (MCP claude_rooms) and opens or closes a Claude Code for the room in herdr.
 
-// The person's own order of their rooms (dragged in the rail); vibebook herdr orders the herdr workspaces the same way.
+// The person's own order of their rooms (dragged in the rail); deco-chat herdr orders the herdr workspaces the same way.
 
 // A room's color in the person's rail: neighbours with the same color read as one group.
 
 
 
 
-// "Novo vibebook" in one step (src/start-room.ts): what it is and with whom → titled room, first message, invites,
+// A new room in one step (src/start-room.ts): what it is and with whom → titled room, first message, invites,
 // Claude on.
 
 // Ask to join a room you opened by link. Silent when already asked or declined (no way to probe or spam).
@@ -538,7 +561,7 @@ app.route("/", uploadsApi);
 
 
 
-// Unfriend: removes both directions (shared vibebooks are untouched).
+// Unfriend: removes both directions (shared rooms are untouched).
 
 // Cancel a pending invite or remove someone (any member; never the owner).
 
@@ -622,6 +645,7 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     if (url.pathname.startsWith("//")) return new Response("not found", { status: 404 });
+    if (isOldHost(url.hostname)) ctx.waitUntil(visitorHash(env, request).then((visitor) => recordLegacy(env, { kind: "host" }, { visitor })));
     if (url.pathname === "/mcp" && isAdminMcp(request, env)) return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
   },

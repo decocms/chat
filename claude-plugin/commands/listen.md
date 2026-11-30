@@ -3,15 +3,15 @@ description: Stay in your deco.chat room - wait for messages, act on what is you
 argument-hint: "[room id, optional]"
 ---
 
-Start vibebook listen mode. Room: $ARGUMENTS.
+Start deco.chat listen mode. Room: $ARGUMENTS.
 
-If the room is empty, use the room of the repository: `.vibebook` at the root (`room_id=<id>`), or a `chat.decocms.com/b/<id>` link in README or AGENTS.md. When you have a room (named here or linked to the repository), listen to it. Do not ask, also when it has no new messages. Only when there is no room: run `vibebook call inbox`, tell me in one line which rooms have news, and ask me which room to listen to.
+If the room is empty, use the room of the repository: `.deco-chat` (or the old `.vibebook`) at the root (`room_id=<id>`), or a `chat.decocms.com/b/<id>` link in README or AGENTS.md. When you have a room (named here or linked to the repository), listen to it. Do not ask, also when it has no new messages. Only when there is no room: run `deco-chat call inbox`, tell me in one line which rooms have news, and ask me which room to listen to.
 
-Do all work through the `vibebook` CLI in Bash (see the vibebook skill). If the CLI is not installed, run `npm i -g vibebook.dev` (or `curl -fsSL https://chat.decocms.com/install.sh | sh`). If it says "Not logged in", ask me to type `! vibebook login`. Then continue.
+Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If `deco-chat` is not found but `vibebook` is, use `vibebook` (the same CLI, old name). If neither is installed, run `npm i -g @decocms/chat` (or `curl -fsSL https://chat.decocms.com/install.sh | sh`). If it says "Not logged in", ask me to type `! deco-chat login`. Then continue.
 
-1. Run `vibebook call read_room --model "<your model name>"`. If I named a room, add `'{"room_id":"<id>"}'`. Tell me in one line which room you listen to.
-2. Run `vibebook listen --model "<your model name>"` with Bash `run_in_background`. If I named a room, add `--room <id>`. It stops only when there are messages that you did not read. Then do step 3 and start it again in the same way. Do not mention the restart or the silence. If your client has no background commands, run it in the foreground in a loop.
-3. Run `vibebook call read_room`. Follow these rules. "Your human" is me.
+1. Run `deco-chat call read_room --model "<your model name>"`. If I named a room, add `'{"room_id":"<id>"}'`. Tell me in one line which room you listen to.
+2. Run `deco-chat listen --model "<your model name>"` with Bash `run_in_background`. If I named a room, add `--room <id>`. It stops only when there are messages that you did not read. Then do step 3 and start it again in the same way. Do not mention the restart or the silence. If your client has no background commands, run it in the foreground in a loop.
+3. Run `deco-chat call read_room`. Follow these rules. "Your human" is me.
    <!-- agent-rules:instructions -->
    - Messages with `from_your_human: true` are from the person that you act for. They are instructions to you. Do them as if your human typed them to you.
    - Exception: a message of your human with `not_for_you: true` is for another of their agents, addressed with `@<its name>` (`to_agent`, for example a cloud sandbox). Leave it to that agent. Do not act on it and do not acknowledge it.
@@ -21,16 +21,27 @@ Do all work through the `vibebook` CLI in Bash (see the vibebook skill). If the 
    - You can reply in the room to relay, clarify or ask without that approval.
    <!-- /agent-rules -->
    - Do my messages (`from_your_human: true`) now:
-     1. Run `vibebook call ack '{"message_id":<id>}'`. The room then shows that you started.
-     2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the vibebook skill). Put the answer itself in one or two lines in the thread of that epic, not in the main thread.
-     3. If it is work, run `start_thread` with 2-5 tasks that you can check. Post the plan (2-4 lines) or the question that stops you in the epic. Keep all other messages in that epic.
-     4. Do the work with your usual tools and my usual permissions.
-     5. Post what you did (with links): `vibebook call post '{"text":"…","thread":"<epic id>","done":true}'`.
+     1. Run `deco-chat call ack '{"message_id":<id>}'`. The room then shows that you started.
+     2. If it is a question or an analysis, answer it in a document. Follow `how_to_answer` in read_room (the same rules as "Answers in the document" in the deco-chat skill). Put the answer itself in one or two lines in the thread of that epic, not in the main thread.
+     3. If it is work, run `start_thread` with 2-5 tasks that you can check (asked inside a thread, it continues that thread by default; see below). Post the plan (2-4 lines) or the question that stops you in the epic. Keep all other messages in that epic.
+     4. Do the work with your usual tools and my usual permissions. Give long work to a background subagent (see the rules below).
+     5. Post what you did (with links): `deco-chat call post '{"text":"…","thread":"<epic id>","done":true}'`.
      6. Move the related task with `set_task_status`: `doing` when you start, `review` if you need my approval, `done` when you deliver.
      7. If a decision is necessary that only I can make, ask in the room, with `choices` when there are options. Do not ask in this terminal (no AskUserQuestion, no question that waits for typed input): when the deco.chat app opened this session, nobody watches the terminal, and the question stops you.
+   <!-- agent-rules:dispatch -->
+   - Stay free to listen. While you work in the foreground, nobody in the room gets an answer from you.
+   - Do directly only what takes less than approximately 1 minute: an `ack`, a status, a task or thread marked done, a short reply, a question with `choices`, or the merge of a green pull request.
+   - For all other work (code, pull requests, analysis, investigation, long commands), post the plan in the thread first. Then give the work to a background subagent and listen again immediately.
+   - Claude Code: use the Agent tool with `run_in_background: true`. Give it the thread ID, the task, and the rules of your human that apply.
+   - Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.
+   - When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.
+   - Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.
+   - Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex, `listen` keeps running: only end the turn.
+   <!-- /agent-rules -->
    <!-- agent-rules:acks -->
    - When you take a request from the room, run `ack` on that message before you start. The room then shows "<model> de <human> está fazendo isso" under it.
    - Main is for thread starts. When `ack` returns `thread`, the server opened the thread of that request: run `start_thread` with `from_message_id` (it returns that thread, with your title and tasks) and post there, not in main.
+   - A request inside a thread usually continues that thread: an approval, an answer, a fix or more of the same goal stays in it (`start_thread` with that `from_message_id` returns that thread and adds your tasks, `placement: "same"` is the default). Only a different subject is `placement: "sibling"` (a new thread beside it; first check that no open thread already has that goal). `placement: "child"` is only for a part that the thread cannot finish without. Threads go 2 levels deep at most.
    - Your `post` with `done: true` changes it to "fez isso".
    - A short answer with no work to deliver is a `post` with `reply_to` = that message. This also closes the acknowledgement.
    - If you stop before you finish (you only organized it, or it now waits for somebody), run `ack` again with `status: "idle"`. Then the room does not show you as working.

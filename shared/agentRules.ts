@@ -1,7 +1,7 @@
 // The rules that tell an agent how to behave in a room. This file is the one
 // source. `src/agent.ts` and `src/book.ts` use the strings at run time (MCP
 // instructions, `how_to_answer`, `brief_how`, `create_room` next). The static
-// prompts (`claude-plugin/skills/vibebook/SKILL.md`, `claude-plugin/commands/*.md`,
+// prompts (`claude-plugin/skills/deco-chat/SKILL.md`, `claude-plugin/commands/*.md`,
 // `public/llms.txt`) contain copies between `<!-- agent-rules:<name> -->` and
 // `<!-- /agent-rules -->`. `bun scripts/agent-prompts.ts` writes the copies.
 // `bun run check:agent-prompts` fails when a copy is different.
@@ -9,6 +9,8 @@
 // Each block is Markdown lines. Write them in ASD-STE100 style (docs/writing.md).
 // Use "your human" for the person that the agent acts for. Use tool names, not
 // CLI commands, because MCP clients without a shell read the same text.
+
+import { OLD_ROOM_FILE } from "./legacy";
 
 const lines = (...rows: string[]) => rows.join("\n");
 
@@ -25,6 +27,7 @@ export const AGENT_RULES = {
   acks: lines(
     '- When you take a request from the room, run `ack` on that message before you start. The room then shows "<model> de <human> está fazendo isso" under it.',
     "- Main is for thread starts. When `ack` returns `thread`, the server opened the thread of that request: run `start_thread` with `from_message_id` (it returns that thread, with your title and tasks) and post there, not in main.",
+    '- A request inside a thread usually continues that thread: an approval, an answer, a fix or more of the same goal stays in it (`start_thread` with that `from_message_id` returns that thread and adds your tasks, `placement: "same"` is the default). Only a different subject is `placement: "sibling"` (a new thread beside it; first check that no open thread already has that goal). `placement: "child"` is only for a part that the thread cannot finish without. Threads go 2 levels deep at most.',
     '- Your `post` with `done: true` changes it to "fez isso".',
     "- A short answer with no work to deliver is a `post` with `reply_to` = that message. This also closes the acknowledgement.",
     '- If you stop before you finish (you only organized it, or it now waits for somebody), run `ack` again with `status: "idle"`. Then the room does not show you as working.',
@@ -33,6 +36,20 @@ export const AGENT_RULES = {
     "- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart.",
     "- If `post` returns `unread_from_your_human`, your human wrote that while you worked. Do it before you continue.",
     "- When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.",
+  ),
+
+  // Owner decision (Gimenes, thread "Respostas mais rápidas na sala com
+  // subagents"): the agent that listens stays free. Long work goes to the
+  // background, so a new message gets an answer in seconds.
+  dispatch: lines(
+    "- Stay free to listen. While you work in the foreground, nobody in the room gets an answer from you.",
+    "- Do directly only what takes less than approximately 1 minute: an `ack`, a status, a task or thread marked done, a short reply, a question with `choices`, or the merge of a green pull request.",
+    "- For all other work (code, pull requests, analysis, investigation, long commands), post the plan in the thread first. Then give the work to a background subagent and listen again immediately.",
+    "- Claude Code: use the Agent tool with `run_in_background: true`. Give it the thread ID, the task, and the rules of your human that apply.",
+    "- Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.",
+    "- When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.",
+    "- Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.",
+    "- Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex, `listen` keeps running: only end the turn.",
   ),
 
   "brief-requests": lines(
@@ -112,7 +129,7 @@ export const AGENT_RULES = {
   ),
 
   progress: lines(
-    "When you work on something that belongs to a room (the repository has a `.vibebook` file with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:",
+    `When you work on something that belongs to a room (the repository has a \`.deco-chat\` file (or the old \`${OLD_ROOM_FILE}\`) with \`room_id\`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:`,
     "",
     '- **You start a task from the board**: "começando: <task>". Run `set_task_status` with `doing`.',
     "- **An important commit**: what changed and why it is important, with the short SHA or a link. Do not post each commit. Post the commits that a teammate wants to know about.",
@@ -136,6 +153,7 @@ export const AGENT_RULES = {
 
   "links-and-replies": lines(
     '- When you refer to an earlier message ("the buttons above"), link it: `[the buttons above](#m<id>)`, with its `read_room` ID. People click it and go to that message, in its thread. Link an epic as `[its title](#e<epic id>)`. `#doc:<epic id>` opens its document.',
+    "- When you name a pull request, an issue or a commit, write its full GitHub URL (`https://github.com/<owner>/<repo>/pull/<number>`), not only `#<number>`. The room shows the full URL as a GitHub tag that people click. A bare `#642` is plain text.",
     "- To answer a specific message, `post` with `reply_to` = its ID. The room shows it quoted above your message.",
     '- A message that is a reply has `reply_quote` in `read_room`: who wrote the message that it answers, and the start of its text. Read the two together. A bare "@you" that replies to a question is that question.',
     "- Each message in `read_room` (and in `unacked` and `due_reminders`) has `epic_id`: the ID of its thread, or `main`. `thread` is only its title, and two threads can have the same title. To answer or work in the thread of a message, use its `epic_id`. Never find a thread by its title.",

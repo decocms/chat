@@ -5,7 +5,11 @@
   import VibeCube from "../home/VibeCube.svelte";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
-  import { AGENT_NAMES, agentProvider } from "../../lib/components/agent";
+  import {
+    AGENT_NAMES,
+    agentProvider,
+    agentVia,
+  } from "../../lib/components/agent";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import {
@@ -31,6 +35,9 @@
     /** Written by the person's agent (kind "agent"), in their name. */
     kind?: string | null;
     via?: string | null;
+    /** Its @name and kind when it posted (src/agentNames.ts); absent on older messages. */
+    agent_name?: string | null;
+    agent_kind?: string | null;
     deleted?: number | null;
     files?: readonly { name: string }[] | null;
   };
@@ -86,6 +93,8 @@
     text: m.snippet,
     kind: m.by_agent ? "agent" : null,
     via: m.via,
+    agent_name: m.agent_name,
+    agent_kind: m.agent_kind,
     files: m.files,
   });
   /** One page from the server, then `done` with it (null: it failed, the list keeps what it has), unless a newer
@@ -206,7 +215,7 @@
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"
               ><AgentMark
-                via={hit.via}
+                via={agentVia(hit)}
                 tint
                 size="sm"
                 class="text-base"
@@ -225,13 +234,14 @@
               ><b
                 class={[
                   "truncate text-sm font-semibold",
-                  hit.kind === "agent" && AGENT_NAMES[agentProvider(hit.via)],
+                  hit.kind === "agent" &&
+                    AGENT_NAMES[agentProvider(agentVia(hit))],
                 ]}
                 >{hit.author === "ai"
                   ? "@vibe"
                   : hit.kind === "agent"
                     ? vb.t("{via} de {who}", {
-                        via: hit.via || "agent",
+                        via: hit.agent_name || hit.via || "agent",
                         who: vb.name(hit.author),
                       })
                     : vb.name(hit.author)}</b

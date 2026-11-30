@@ -1,3 +1,4 @@
+import { OLD_NAME } from "../shared/legacy";
 import { createRoomMutations } from "../web/features/room-sidebar/session";
 import { createFileChipIndex } from "../web/features/rich-text/fileIndex";
 import {
@@ -1747,7 +1748,7 @@ describe("chat", () => {
     ).not.toContain("correções em andamento");
   });
   test("older bare file chips request one canonical index and replace localized fallback with the exact escaped filename", async () => {
-    const url = "https://vibebook.test/api/books/abc123/files/aa11";
+    const url = "https://deco-chat.test/api/books/abc123/files/aa11";
     const room: Room = {
       ...fixture(),
       id: "abc123",
@@ -1779,7 +1780,7 @@ describe("chat", () => {
     };
     const { target, update } = renderChat(room, {
       vb: bridge({
-        pageUrl: "https://vibebook.test/b/abc123",
+        pageUrl: "https://deco-chat.test/b/abc123",
         t: (text) => (text === "arquivo" ? "file" : text),
       }),
       actions,
@@ -3280,6 +3281,100 @@ describe("chat", () => {
     ).toBe("visto por 1");
     expect(target.querySelectorAll("[data-message-footer]")).toHaveLength(1);
   }, 30_000);
+  test("the read receipts setting is on by default, saves the switch and goes back when saving fails", async () => {
+    const target = window.document.createElement("div");
+    window.document.body.append(target);
+    const saved: boolean[] = [];
+    let fail = false;
+    const view = mountView("readReceipts", target, {
+      on: true,
+      lang: "pt",
+      save: async (on: boolean) => {
+        saved.push(on);
+        return fail ? null : on;
+      },
+    });
+    active.push(view);
+    const row = target.querySelector<HTMLElement>(
+      "[data-read-receipts-setting]",
+    )!;
+    expect(row.textContent).toContain("Confirmação de leitura");
+    expect(row.textContent).toContain("Nas salas aparece sempre");
+    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    toggle.click();
+    await tick();
+    flushSync();
+    expect(saved).toEqual([false]);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fail = true;
+    toggle.click();
+    await tick();
+    flushSync();
+    expect(saved).toEqual([false, true]);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(row.querySelector('[role="alert"]') === null).toBe(false);
+  });
+  test("people and agents share one seen stack: no badge on a person, not yourself, names in the tooltip", async () => {
+    const person = (id: number, author: string, text: string) => ({
+      ...message(id, text),
+      author,
+      kind: undefined,
+    });
+    const room: Room = {
+      ...fixture(),
+      messages: [person(1, "bia@test", "Oi"), person(2, "you@test", "Olá")],
+    };
+    room.receipts = [
+      { email: "ana@test", who: "", read: 2, delivered: 2, person: true },
+      { email: "bia@test", who: "", read: 2, delivered: 2, person: true },
+      { email: "me@test", who: "", read: 2, delivered: 2, person: true },
+      { email: "ana@test", who: "Claude", read: 2, delivered: 2 },
+    ];
+    const { target, update } = renderChat(room);
+    expect(target.querySelector("#m1 [data-reader-read]") === null).toBe(true);
+    const footer = target.querySelector<HTMLElement>(
+      "#m2 [data-message-footer]",
+    )!;
+    const faces = [...footer.querySelectorAll("[data-reader-read]")];
+    expect(faces).toHaveLength(3);
+    // People first, then the agent; only the agent's face has the badge.
+    expect(faces.map((f) => f.hasAttribute("data-reader-person"))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(faces[0].querySelector('[data-avatar="agent"]') === null).toBe(true);
+    expect(faces[2].querySelector('[data-avatar="agent"]') === null).toBe(
+      false,
+    );
+    expect(footer.innerHTML).not.toContain("me@test");
+    const seen = footer.querySelector<HTMLButtonElement>(
+      "button[aria-expanded]",
+    )!;
+    expect(seen.getAttribute("aria-label")).toBe("visto por 3");
+    seen.focus();
+    await tick();
+    flushSync();
+    const tip = footer.querySelector('[role="tooltip"]')!;
+    const names =
+      tip.querySelector("[data-readers-seen-by]")?.textContent ?? "";
+    expect(names).toMatch(
+      /^\s*Visto por ana@test, bia@test,? (and|e) Claude de ana@test\s*$/,
+    );
+    // Live: the second person reads the new message and their face moves there, with no new footer row elsewhere.
+    const next = {
+      ...room,
+      messages: [...room.messages, person(3, "ana@test", "E aí")],
+      receipts: room.receipts.map((r) =>
+        r.email === "bia@test" ? { ...r, read: 3, delivered: 3 } : r,
+      ),
+    };
+    update(next);
+    flushSync();
+    expect(target.querySelectorAll("#m3 [data-reader-person]")).toHaveLength(1);
+    expect(target.querySelectorAll("#m2 [data-reader-read]")).toHaveLength(2);
+  }, 30_000);
   test("quiet rows retain folding, status ownership and canonical thread cards", async () => {
     const reminder = {
       ...message(1, "⏰ **daily** report\n\nDetails"),
@@ -3343,6 +3438,51 @@ describe("chat", () => {
     expect(target.querySelector("#m3 [data-choices]") !== null).toBe(true);
     expect(target.querySelector("#m3 [data-vote]") !== null).toBe(true);
     expect(target.querySelectorAll("#m2 [data-thread-card]")).toHaveLength(2);
+  });
+  test("an agent's message and its ack lines show the agent as the room's list does: its @name and its kind's mark (Gimenes #6546)", () => {
+    // agent_kind wins over the model: a Claude agent that reported a GPT model is still Claude's mark.
+    const stamped = {
+      ...message(1, "done"),
+      via: "gpt-5",
+      agent_name: "claude-3",
+      agent_kind: "claude",
+    };
+    // An older message has only the model: the mark comes from it.
+    const older = { ...message(2, "old"), author: "bia@test", via: "gpt-5" };
+    const request = {
+      ...message(3, "please do it"),
+      author: "ana@test",
+      kind: null,
+    };
+    const { target } = renderChat({
+      ...fixture(),
+      messages: [stamped, older, request],
+      acks: [
+        {
+          msg_id: 3,
+          agent: "s_1",
+          email: "you@test",
+          who: "claude-opus-5-5",
+          name: "reviewer",
+          kind: "codex",
+          status: "doing",
+          ts: Date.now(),
+        },
+      ],
+    });
+    const tile = (id: number) =>
+      target
+        .querySelector(`#m${id} [data-message-avatar] [data-agent-tile]`)
+        ?.getAttribute("data-agent-tile");
+    expect(tile(1)).toBe("claude");
+    expect(tile(2)).toBe("codex");
+    expect(
+      target.querySelector("#m1 [data-message-head]")?.textContent,
+    ).toContain("claude-3");
+    const doing = target.querySelector('#m3 [data-ack-state="doing"]')!;
+    expect(doing.textContent).toContain("reviewer");
+    expect(doing.textContent).not.toContain("Opus");
+    expect(doing.querySelector("[data-ack-mark]")?.textContent).toBe("◎");
   });
   test("room replacement disposes action feedback and detached message handlers", async () => {
     let resolveCopy!: () => void;
@@ -4719,6 +4859,39 @@ describe("stable sidebar integration", () => {
     flushSync();
     await expectFocusedAfterUpdates(draft);
   }, 30_000);
+  test("a thread with a message you have not seen has a bolder name, until it is the one open (Valls)", () => {
+    const room = fixture();
+    room.epics.push({ id: "other", title: "Other", tasks: [] });
+    const rendered = sidebar({ ...room, unread: ["other", "main"] });
+    const row = (id: string) =>
+      rendered.target.querySelector<HTMLElement>(
+        `[data-epic-thread="${id}"] [data-epic-title]`,
+      )!;
+    const unread = (id: string) =>
+      rendered.target
+        .querySelector(`[data-epic-thread="${id}"]`)!
+        .hasAttribute("data-epic-unread");
+    expect(unread("other")).toBe(true);
+    // Bold (600): the theme's semibold is 500, the open row's weight.
+    expect(row("other").classList.contains("font-bold")).toBe(true);
+    // The open thread is read, whatever the list says.
+    rendered.view.update({
+      ...rendered.props,
+      room: { ...room, unread: ["e"] },
+    });
+    flushSync();
+    expect(unread("e")).toBe(false);
+    expect(row("e").classList.contains("font-bold")).toBe(false);
+    expect(row("other").classList.contains("font-bold")).toBe(false);
+    rendered.view.update({
+      ...rendered.props,
+      room: { ...room, unread: ["main"] },
+    });
+    flushSync();
+    const main = rendered.target.querySelector("[data-room-home] h2")!;
+    expect(main.hasAttribute("data-main-unread")).toBe(true);
+    expect(main.classList.contains("font-bold")).toBe(true);
+  });
   test("repeated room updates preserve keyed navigation rows", () => {
     let room = fixture();
     const target = window.document.createElement("div");
@@ -5138,7 +5311,7 @@ describe("stable sidebar integration", () => {
       files: [file],
       filesAll: true,
       pins: [
-        { id: "site", kind: "link", ref: "https://vibebook.dev/" },
+        { id: "site", kind: "link", ref: "https://chat.decocms.com/" },
         {
           id: "repo",
           kind: "link",
@@ -5170,10 +5343,10 @@ describe("stable sidebar integration", () => {
       site.querySelector("[data-pin-icon]")?.getAttribute("data-pin-icon"),
     ).toBe("globe");
     const link = site.querySelector("a")!;
-    expect(link.getAttribute("href")).toBe("https://vibebook.dev/");
+    expect(link.getAttribute("href")).toBe("https://chat.decocms.com/");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(link.textContent).toContain("vibebook.dev");
+    expect(link.textContent).toContain("chat.decocms.com");
     expect(link.textContent).toContain("abre em nova aba");
     // Only local SVG; no favicon or other third-party request.
     expect(site.querySelector("img")).toBeNull();
@@ -5247,7 +5420,7 @@ describe("stable sidebar integration", () => {
       files: [file],
       filesAll: true,
       pins: [
-        { id: "site", kind: "link", ref: "https://vibebook.dev/docs" },
+        { id: "site", kind: "link", ref: "https://chat.decocms.com/docs" },
         { id: "app", kind: "app", ref: "123456abcdef/router", title: "Router" },
         { id: "doc", kind: "file", ref: "f" },
         { id: "gone", kind: "file", ref: "missing", title: "Gone" },
@@ -5282,7 +5455,7 @@ describe("stable sidebar integration", () => {
       );
       menu.item("Copiar link").click();
       await settleMenu();
-      expect(copied).toEqual(["https://vibebook.dev/docs"]);
+      expect(copied).toEqual(["https://chat.decocms.com/docs"]);
       expect(window.document.querySelector("[data-pin-menu=site]")).toBeNull();
       const copyNote = () =>
         rendered.target.querySelector<HTMLElement>("[data-pin-copy]");
@@ -5333,7 +5506,7 @@ describe("stable sidebar integration", () => {
       menu.item("Abrir em nova aba").click();
       await settleMenu();
       expect(opened).toEqual([
-        ["https://vibebook.dev/docs", "_blank", "noopener,noreferrer"],
+        ["https://chat.decocms.com/docs", "_blank", "noopener,noreferrer"],
       ]);
 
       // No standalone URL exists for an app or a download URL for a file in the room data: those items are omitted.
@@ -7690,12 +7863,26 @@ describe("room sidebar header and suggestion ownership", () => {
         (node) =>
           node.hasAttribute("data-epic-status")
             ? "status"
-            : node.getAttribute("data-orientation"),
+            : node.hasAttribute("data-epic-done")
+              ? "done"
+              : node.getAttribute("data-orientation"),
       ),
-    ).toEqual(["status"]);
+    ).toEqual(["status", "done"]);
     expect(
       target.querySelector("[data-thread-title]")?.nextElementSibling,
     ).toBe(target.querySelector("[data-epic-bar-actions]"));
+  });
+  test("desktop thread bar: Marcar feito marks the epic done in one click, without the menu (Gui #6983)", async () => {
+    const commands: RoomCommand[] = [];
+    const { target } = barTitle(fixture(), { thread: "e" }, async (command) => {
+      commands.push(command);
+      return { ok: true };
+    });
+    const button = target.querySelector<HTMLElement>("[data-epic-done]")!;
+    expect(button.textContent?.trim()).toBe("Marcar feito");
+    button.click();
+    await tick();
+    expect(commands).toEqual([{ t: "epic.status", id: "e", status: "done" }]);
   });
   test("desktop thread bar: the status menu lists the 4 states (Gimenes #3989), Feito sends epic.status and the pill follows the server; detached pills cannot write", async () => {
     const room = fixture(),
@@ -7747,6 +7934,7 @@ describe("room sidebar header and suggestion ownership", () => {
     expect(
       target.querySelector("[data-epic-status]")?.textContent?.trim(),
     ).toBe("Feito");
+    expect(target.querySelector("[data-epic-done]")).toBeNull();
     // Without a chosen status a done thread with open tasks shows done too: there is no other closed state.
     const dropped: Room = {
       ...doneRoom,
@@ -7927,8 +8115,24 @@ describe("collapsed sidebar and typed presence", () => {
         waitsIn: () => [],
       },
       presence: {
+        // Your rows under you are your agents in the room's list (shared/callable.ts).
+        personas: [
+          {
+            id: "p1",
+            name: "codex",
+            kind: "codex",
+            machine: "m1",
+            machine_name: "Mac",
+            online: true,
+            on: true,
+            listening: true,
+          },
+        ],
         agents: [
           {
+            id: "a1",
+            name: "codex",
+            persona: "p1",
             email: room.me,
             who: "Codex",
             repo: null,
@@ -8251,7 +8455,7 @@ describe("agent settings and sandbox ownership", () => {
     document.body.append(target);
     const view = mountView("agentSettings", target, {
       owner,
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       vb,
       lang: "en",
     });
@@ -8523,7 +8727,7 @@ test("denied agent metadata can recover through explicit read-only retry", async
   document.body.append(target);
   const view = mountView("agentSettings", target, {
     owner,
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     vb,
     lang: "en",
   });
@@ -9156,7 +9360,7 @@ describe("People & agents presence", () => {
   const agent = (extra: Partial<Agent> = {}): Agent => ({
     email: "me@test",
     who: "claude-opus-5-5",
-    repo: "vibebook.dev",
+    repo: "deco-chat",
     listening: true,
     all_rooms: false,
     seen_at: 1,
@@ -9234,7 +9438,7 @@ describe("People & agents presence", () => {
       ["Cursor", "cursor", "▲"],
       ["GitHub Copilot", "copilot", "◉"],
       ["claude-opus-5-5", "claude", "✻"],
-      ["vibebook CLI", "claude", "✻"],
+      [`${OLD_NAME} CLI`, "claude", "✻"],
       ["solo3d", "claude", "✻"],
       [null, "claude", "✻"],
     ];
@@ -9359,9 +9563,7 @@ describe("People & agents presence", () => {
     expect(card!.querySelector("[data-hover-title]")?.textContent?.trim()).toBe(
       "Claude Opus 5.5 · Ana",
     );
-    expect(card!.textContent).toContain(
-      "vibebook.dev · ouvindo esta sala agora",
-    );
+    expect(card!.textContent).toContain("deco-chat · ouvindo esta sala agora");
     expect(
       [...card!.querySelectorAll("[data-hover-section]")].map((section) =>
         section.getAttribute("data-hover-section"),

@@ -1,4 +1,5 @@
 // Route/provider input unit fixtures, not real OAuth/server/Worker acceptance.
+import { OLD_IDENTITY_HEADER } from "../shared/legacy";
 import { expect, mock, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import type { Ctx } from "../src/index";
@@ -143,7 +144,7 @@ function routes(
   };
   return {
     request: (path: string) =>
-      app.request(`https://vibebook.test${path}`, undefined, env),
+      app.request(`https://deco-chat.test${path}`, undefined, env),
     consumes: () => consumes,
     insertedStates,
   };
@@ -231,7 +232,7 @@ test("authorization preserves the fixed provider callback and exact stored rando
       expect(location).not.toBeNull();
       const target = new URL(location!);
       expect(target.searchParams.get("redirect_uri")).toBe(
-        "https://vibebook.test/api/mcp-oauth/callback",
+        "https://deco-chat.test/api/mcp-oauth/callback",
       );
       const storedState = fixture.insertedStates[0]?.[0];
       if (typeof storedState !== "string")
@@ -281,7 +282,7 @@ test("signed-out HTML connection navigation keeps401 before any OAuth handler or
     "/api/books/abcdef/connections/abc123/signin",
   ]) {
     const response = await app.request(
-      `https://vibebook.test${path}`,
+      `https://deco-chat.test${path}`,
       { headers: { accept: "text/html" } },
       env,
     );
@@ -303,7 +304,7 @@ test("signed-out HTML connection navigation keeps401 before any OAuth handler or
     ["/api/me", "GET", "text/html"],
   ]) {
     const response = await app.request(
-      `https://vibebook.test${path}`,
+      `https://deco-chat.test${path}`,
       { method, headers: { accept } },
       env,
     );
@@ -453,7 +454,7 @@ test("actual SQLite connection listing isolates malformed rows and projects only
       env,
       { waitUntil() {} },
       "member@example.test",
-      "https://vibebook.test",
+      "https://deco-chat.test",
       async () => {},
     ]);
     if (typeof operations !== "object" || operations === null)
@@ -528,7 +529,7 @@ test("actual SQLite connection listing isolates malformed rows and projects only
 test("actual direct identity signer binds requester, stored audience and five-minute EdDSA lifetime", async () => {
   const { identityJwt, jwks } = await import("../src/mcpauth");
   const env = { SESSION_SECRET: "controlled-direct-identity-test-only" };
-  const token = await identityJwt(env, "https://vibebook.test", {
+  const token = await identityJwt(env, "https://deco-chat.test", {
     email: "reader@example.test",
     room: "room",
     aud: "https://remote.example/mcp",
@@ -540,7 +541,7 @@ test("actual direct identity signer binds requester, stored audience and five-mi
     );
   const claims: unknown = JSON.parse(new TextDecoder().decode(decode(payload)));
   expect(claims).toMatchObject({
-    iss: "https://vibebook.test",
+    iss: "https://deco-chat.test",
     sub: "reader@example.test",
     email: "reader@example.test",
     room: "room",
@@ -605,7 +606,7 @@ test("actual signed viewer identity ignores historical owner credentials and ret
     sign: (room, url) =>
       identityJwt(
         { SESSION_SECRET: "controlled-direct-identity-test-only" },
-        "https://vibebook.test",
+        "https://deco-chat.test",
         { email: "current-viewer@example.test", room, aud: url },
       ),
     track() {},
@@ -690,13 +691,13 @@ test("actual RPC and public projection never read historical pasted credentials"
         const signed = request.headers.get("x-deco-chat-identity");
         if (!signed) throw Error("Expected actual viewer JWT");
         // The old name carries the same seal until the servers moved (public/mcp-identity.txt).
-        expect(request.headers.get("x-vibebook-identity")).toBe(signed);
+        expect(request.headers.get(OLD_IDENTITY_HEADER)).toBe(signed);
         const claims: unknown = JSON.parse(
           Buffer.from(signed.split(".")[1], "base64url").toString("utf8"),
         );
         schema
           .strictObject({
-            iss: schema.literal("https://vibebook.test"),
+            iss: schema.literal("https://deco-chat.test"),
             sub: schema.literal(requester),
             email: schema.literal(requester),
             room: schema.literal("room"),
@@ -740,7 +741,7 @@ test("actual RPC and public projection never read historical pasted credentials"
       row,
       "tools/call",
       { name: "read", arguments: {} },
-      { email: requester, room: "room", origin: "https://vibebook.test" },
+      { email: requester, room: "room", origin: "https://deco-chat.test" },
     ]);
     expect(result).toEqual({
       content: [{ type: "text", text: "current reader only" }],

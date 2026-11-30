@@ -3,9 +3,9 @@
 // (persona_rooms). A process that runs it (agents.persona_id) wakes only where that switch is on (src/delivery.ts).
 //
 // Migration: a machine's runner that checks in with no agent yet gets one (`claude`, or the kind it runs), marked
-// `main`. A main agent follows the room's old switches: its rows are copied from machine_rooms, and a room with no row
-// follows members.claude_on ("Ligar Claude"), as the machine did. An agent the person adds has explicit rows only
-// (no row = off).
+// `main`. It is on only where the machine was on and its person had pressed "Ligar Claude" (members.claude_on = 1),
+// the rooms where the runner opened a Claude before. Every agent has explicit rows only: no row = off
+// (src/delivery.ts).
 
 import {
   AGENT_KINDS,
@@ -88,9 +88,10 @@ export async function ensurePersonas(
       .bind(p.id, p.email, p.name, p.machine_id, p.kind, p.main, p.created_at),
     db
       .prepare(
-        `INSERT OR IGNORE INTO persona_rooms (persona_id, book_id, on_) SELECT ?, book_id, on_ FROM machine_rooms WHERE machine_id = ?`,
+        `INSERT OR IGNORE INTO persona_rooms (persona_id, book_id, on_) SELECT ?1, mr.book_id, 1 FROM machine_rooms mr
+         JOIN members m ON m.book_id = mr.book_id AND m.email = ?2 WHERE mr.machine_id = ?3 AND mr.on_ = 1 AND m.claude_on = 1`,
       )
-      .bind(p.id, machine),
+      .bind(p.id, email, machine),
   ]);
   // Two check-ins at once: the unique name made one of them a no-op. Read what is there.
   return (await personasOf(db, email)).filter((x) => x.machine_id === machine);

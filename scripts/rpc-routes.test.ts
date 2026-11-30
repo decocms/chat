@@ -147,6 +147,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       writes.push(...rows.map((values) => ({ query, values })));
     },
     track: () => {},
+    legacy: () => {},
     pokeMe: () => {},
     waitCleared: () => {},
     vapidKey: "public-key",
@@ -273,7 +274,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     grants: {
       list: async () => ({
         agents: [
-          { id: "g1", client: "vibebook CLI", connected_at: 1, used_at: 2 },
+          { id: "g1", client: "deco-chat CLI", connected_at: 1, used_at: 2 },
           { id: "g0", client: "Claude", connected_at: 0 },
         ],
         last_used: 2,
@@ -300,6 +301,57 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       worker_error: null,
       generated_at: "2026-11-24T00:00:00.000Z",
     }),
+    costs: async (window) => ({
+      window,
+      days: ["2026-11-29"],
+      branches: [
+        {
+          id: "fixed",
+          name: "Fixos",
+          leaves: [
+            {
+              id: "workers_paid",
+              name: "Workers Paid",
+              unit: "dias",
+              price: "US$ 5 / mês",
+              units: [1],
+              usd: [0.17],
+            },
+          ],
+        },
+      ],
+      balances: {
+        openrouter: null,
+        sfu_month_gb: null,
+        sfu_free_gb: 1000,
+        email_month: null,
+        email_free: 3000,
+      },
+      errors: [],
+      generated_at: "2026-11-29T00:00:00.000Z",
+    }),
+    growthMetrics: async (window) => ({
+      window,
+      days: [],
+      totals: {
+        people: 10,
+        rooms: 4,
+        agent_people_7d: 3,
+        app_people_7d: 1,
+        cli_people_7d: 2,
+      },
+      funnel: [{ step: "pageview", n: 5 }],
+      retention: {
+        last_week: 0,
+        this_week: 1,
+        back: 0,
+        rate: null,
+        cohorts: [],
+      },
+      sources: [],
+      utm: [],
+      generated_at: "2026-11-24T00:00:00.000Z",
+    }),
     aiSpend: async () => ({
       recorded: {
         jev: 0.01,
@@ -322,6 +374,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       note: "n",
     }),
     setProfilePublic: async (on) => ({ handle: "test", public: on }),
+    setReadReceipts: async (on) => ({ on }),
     setHandle: async (handle) =>
       handle === "taken" ? { error: "taken" as const } : { handle },
     routerStats: async (room) => {
@@ -340,7 +393,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
               {
                 book_id: "r1",
                 room: "Room",
-                who: "a@test.vibebook.dev",
+                who: "a@example.test",
                 msg_id: 8,
                 arm: "jev",
                 decision: "ignore",
@@ -361,7 +414,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
         client_domain: null,
         redirect_host: "127.0.0.1",
         redirect_is_loopback: true,
-        scope: ["vibebook"],
+        scope: ["deco-chat"],
         email: "test@example.com",
         handle: "h1",
       },
@@ -841,7 +894,7 @@ test("room agents: members only, listening and context derived from the rows, ba
                 ctx_at: now,
                 ctx_limits: '{"five_hour":{"p":40,"r":1}}',
                 id: "s_a",
-                client: "vibebook CLI",
+                client: "deco-chat CLI",
                 machine_id: null,
                 delivers: 1,
               },
@@ -1351,7 +1404,7 @@ test("connected Claudes (OAuth grants): list, revoke a list, revoke one; bad bod
   const list = await app.request("/api/agents");
   expect(await list.json()).toEqual({
     agents: [
-      { id: "g1", client: "vibebook CLI", connected_at: 1, used_at: 2 },
+      { id: "g1", client: "deco-chat CLI", connected_at: 1, used_at: 2 },
       { id: "g0", client: "Claude", connected_at: 0 },
     ],
     last_used: 2,
@@ -1444,6 +1497,45 @@ test("infra monitor: only in the report rooms, for their members, 7/14/30 days",
   const outsider = fixture({ isMember: async () => false });
   expect(
     (await outsider.app.request("/api/metrics/infra?room=report")).status,
+  ).toBe(403);
+});
+
+test("costs: only in the report rooms, for their members, 30 days by default", async () => {
+  const { app } = fixture();
+  const r = await app.request("/api/metrics/costs?room=report&days=7");
+  expect(r.status).toBe(200);
+  expect((await r.json()).window).toBe(7);
+  expect(
+    (await (await app.request("/api/metrics/costs?room=report")).json()).window,
+  ).toBe(30);
+  expect(
+    (await app.request("/api/metrics/costs?room=report&days=90")).status,
+  ).toBe(400);
+  expect((await app.request("/api/metrics/costs?room=other")).status).toBe(403);
+  const outsider = fixture({ isMember: async () => false });
+  expect(
+    (await outsider.app.request("/api/metrics/costs?room=report")).status,
+  ).toBe(403);
+});
+
+test("growth: only in the report rooms, for their members, 30 days by default", async () => {
+  const { app } = fixture();
+  const r = await app.request("/api/metrics/growth?room=report&days=7");
+  expect(r.status).toBe(200);
+  expect((await r.json()).window).toBe(7);
+  expect(
+    (await (await app.request("/api/metrics/growth?room=report")).json())
+      .window,
+  ).toBe(30);
+  expect(
+    (await app.request("/api/metrics/growth?room=report&days=90")).status,
+  ).toBe(400);
+  expect((await app.request("/api/metrics/growth?room=other")).status).toBe(
+    403,
+  );
+  const outsider = fixture({ isMember: async () => false });
+  expect(
+    (await outsider.app.request("/api/metrics/growth?room=report")).status,
   ).toBe(403);
 });
 
@@ -2408,4 +2500,19 @@ test("the rail with folders: the body is checked, a room not yours or a folder n
   expect((await f.json("/api/rail/folders/fabc1234", { name: 3 })).status).toBe(
     400,
   );
+});
+
+test("POST legacy: the browser reports an old name; only its kinds pass", async () => {
+  const seen: string[] = [];
+  const f = fixture({ legacy: (kind) => void seen.push(kind) });
+  const post = (body: unknown) =>
+    f.app.request("/api/legacy", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  expect((await post({ kind: "app_tool" })).status).toBe(200);
+  expect((await post({ kind: "header" })).status).toBe(400);
+  expect((await post({})).status).toBe(400);
+  expect(seen).toEqual(["app_tool"]);
 });

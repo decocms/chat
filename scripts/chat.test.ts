@@ -10,6 +10,10 @@ import {
   messageFooters,
   threadWorkers,
   reminderParts,
+  deployParts,
+  messageKind,
+  mentionAuthor,
+  roomAgentNames,
 } from "../web/features/chat/model";
 import { agentMark } from "../web/lib/components/agent";
 const message = (id: number, text = "text", thread = "main"): Message => ({
@@ -73,6 +77,33 @@ test("chat folds only adjacent matching reminders/issues and never mutates canon
   expect(continues(message(1), { ...message(2), kind: "agent" })).toBe(false);
   // A reply starts its own group (avatar and name), even right after the same author.
   expect(continues(message(1), { ...message(2), reply_to: 1 })).toBe(false);
+});
+test("a 🚀 card is a deploy banner: one line with its changes, and banners in a row stack", () => {
+  const card = (title: string) =>
+    JSON.stringify({
+      root: "c",
+      elements: {
+        c: { type: "Card", props: { title }, children: ["f"] },
+        f: { type: "Fields", children: ["a", "b"] },
+        a: { type: "Field", props: { label: "x", value: "y" } },
+        b: { type: "Field", props: { label: "x", value: "y" } },
+      },
+    });
+  const one = {
+      ...message(1, "🚀 No ar · abc"),
+      kind: "agent",
+      card: card("🚀 No ar · abc"),
+    },
+    two = { ...one, id: 2, card: card("🚀 No ar · def") };
+  expect(deployParts(one)).toEqual({ title: "No ar · abc", changes: 2 });
+  expect(messageKind(one)).toBe("deploy");
+  expect(messageKind({ ...one, card: card("Plano") })).toBe("regular");
+  expect(messageKind({ ...one, card: "{bad" })).toBe("regular");
+  const rows = foldMessages(
+    room([one, two, message(3), { ...one, id: 4 }]).messages,
+  );
+  expect(rows.map((m) => m.id)).toEqual([2, 3, 4]);
+  expect(rows[0].group?.map((m) => m.id)).toEqual([1, 2]);
 });
 test("receipts target exact latest eligible message, suppress matching acks, deduplicate newest status and exclude dismissed", () => {
   const r = room([
@@ -240,6 +271,61 @@ test("receipt reconnect rows coalesce logical readers without duplicate keys or 
   expect(footer.readers).toHaveLength(1);
   expect(footer.readers[0].read).toBe(true);
   expect(r.receipts).toHaveLength(2);
+});
+
+test("people's read points: one face per person beside agents, never yourself, never on their own message", () => {
+  const by = (id: number, author: string, kind?: "agent") => ({
+    ...message(id),
+    author,
+    ...(kind ? { kind } : {}),
+  });
+  // 1 Ana, 2 me, 3 me (one run), 4 Ana's Claude, 5 Bia
+  const r = room([
+    by(1, "ana@test"),
+    by(2, "me@test"),
+    by(3, "me@test"),
+    by(4, "ana@test", "agent"),
+    by(5, "bia@test"),
+  ]);
+  r.receipts = [
+    { email: "me@test", who: "", read: 5, delivered: 5, person: true },
+    // Ana read up to 2: her face moves to the end of my run (3), as having read part of it.
+    { email: "ana@test", who: "", read: 2, delivered: 2, person: true },
+    // Bia read everything, but 5 is hers: her face sits on 4, the last message of someone else.
+    { email: "bia@test", who: "", read: 5, delivered: 5, person: true },
+    { email: "ana@test", who: "Claude", read: 4, delivered: 4 },
+  ];
+  const footers = messageFooters(r, "main", 10);
+  const at = (id: number) =>
+    (footers.get(id)?.readers ?? []).map(
+      (x) => `${x.receipt.person ? "p" : "a"}:${x.receipt.email}:${x.read}`,
+    );
+  expect(at(1)).toEqual([]);
+  expect(at(2)).toEqual([]);
+  // One seen per run: Ana moved to the run's last message (read in part); her Claude never sits on its own reply (4).
+  expect(at(3)).toEqual(["a:ana@test:true", "p:ana@test:false"]);
+  expect(at(4)).toEqual(["p:bia@test:true"]);
+  expect(at(5)).toEqual([]);
+  // Nobody shows you your own read point.
+  expect(
+    [...footers.values()]
+      .flatMap((f) => f.readers)
+      .some((x) => x.receipt.email === "me@test"),
+  ).toBe(false);
+});
+
+test("read faces sort people before agents, read before delivered", () => {
+  const r = room([{ ...message(1), author: "x@test" }]);
+  r.receipts = [
+    { email: "c@test", who: "Claude", read: 1, delivered: 1 },
+    { email: "b@test", who: "", read: 1, delivered: 1, person: true },
+    { email: "d@test", who: "Codex", read: 0, delivered: 1 },
+  ];
+  expect(
+    messageFooters(r, "main", 2)
+      .get(1)
+      ?.readers.map((x) => x.receipt.email),
+  ).toEqual(["b@test", "c@test", "d@test"]);
 });
 
 test("Fire transcript pieces stay canonical while visible rows and receipt placement exclude them", () => {
@@ -415,4 +501,45 @@ test("agent replies in a row are separate groups: each keeps its own seen row, s
     expect(footers.get(id)?.passed.map((p) => p.ack.who)).toEqual(["Codex"]);
   expect(footers.has(4)).toBe(false);
   expect(footers.get(5)?.passed.map((p) => p.ack.who)).toEqual(["Codex"]);
+});
+test("a person's message carries its author and their agents' names, for the chips of @claude", () => {
+  const names = roomAgentNames(
+    [
+      {
+        ...message(1),
+        author: "g@x.com",
+        kind: "agent",
+        agent_name: "claude-3",
+      },
+      {
+        ...message(2),
+        author: "g@x.com",
+        kind: "agent",
+        agent_name: "claude-3",
+      },
+      { ...message(3), author: "v@x.com", kind: null, agent_name: "nope" },
+    ],
+    [
+      { email: "g@x.com", name: "reviewer" },
+      { email: "v@x.com", name: null },
+      { email: "v@x.com", name: "codex" },
+    ],
+  );
+  expect(names).toEqual({
+    "g@x.com": ["reviewer", "claude-3"],
+    "v@x.com": ["codex"],
+  });
+  const vb = {
+    name: (email: string) => email.split("@")[0]!,
+    agentNames: names,
+  };
+  expect(mentionAuthor({ author: "g@x.com", kind: null }, vb)).toEqual({
+    email: "g@x.com",
+    name: "g",
+    agents: ["reviewer", "claude-3"],
+  });
+  expect(
+    mentionAuthor({ author: "g@x.com", kind: "agent" }, vb),
+  ).toBeUndefined();
+  expect(mentionAuthor({ author: "ai", kind: null }, vb)).toBeUndefined();
 });

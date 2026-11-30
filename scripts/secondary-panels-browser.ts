@@ -28,7 +28,7 @@ assert(
   /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
   "Use a loopback test Worker",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-secondary-panels";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-secondary-panels";
 const expect = baseExpect.configure({ timeout: 60_000 });
 const token = randomBytes(5).toString("hex");
 const ownerEmail = `secondary-owner-${token}@example.test`;
@@ -171,6 +171,8 @@ try {
     });
   });
   const agent = await testAgent(page, base);
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(room);
   await page.goto(`${base}/b/${room}`);
   await expect(page.locator("#input")).toBeVisible();
   await expect.poll(() => roomStore.get()?.me).toBe(ownerEmail);

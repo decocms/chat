@@ -7,7 +7,7 @@
   import RichContent from "../rich-text/RichContent.svelte";
   import { jumboEmojiCount } from "./jumboEmoji";
   import { cn } from "../../lib/studio/utils";
-  import type { RichMode } from "../rich-text/types";
+  import type { RichAuthor, RichMode } from "../rich-text/types";
   import type { Room } from "../../../shared/room";
   import type {
     ChatActions,
@@ -23,15 +23,21 @@
     issueParts,
     messageKind,
     messageAuthor,
+    mentionAuthor,
     messageSnippet,
     newThreadId,
     reminderParts,
+    deployParts,
     threadTitle,
     type MessageFooter as Footer,
   } from "./model";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
-  import { AGENT_NAMES, agentProvider } from "../../lib/components/agent";
+  import {
+    AGENT_NAMES,
+    agentProvider,
+    agentVia,
+  } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -225,6 +231,19 @@
       : jumboEmojiCount(m.text || ""),
   );
   const reminder = $derived(reminderParts(m));
+  const deploy = $derived(deployParts(m));
+  // Reminders, issues, deploy banners and notices are one small line that opens on a click (Gui #6969): no avatar,
+  // no name, smaller than what people say, and a run of them stacks tight.
+  const compact = $derived(kind !== "regular");
+  // One line, cut with an ellipsis; the whole line opens it. Its icon is the row's mark, at the avatar's place.
+  const SUMMARY =
+    "block cursor-pointer list-none truncate rounded-control leading-5 max-md:leading-6 [&::-webkit-details-marker]:hidden [&_b]:font-medium [&_b]:text-foreground pointer-fine:hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+  const NOTICE_ICON = {
+    reminder: "bell-01",
+    issue: "alert-triangle",
+    deploy: "rocket-01",
+    notice: "stars-01",
+  } as const;
   // An agent's card usually comes with its title again as the message text (the fallback for notifications):
   // when the text is one line whose words are all in the card's title, the card alone says it.
   const words = (text: string) =>
@@ -262,15 +281,22 @@
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
   const author = (message: ChatMessage) => messageAuthor(message, vb);
+  // A person's message: their `@claude` is their own agent, a chip that names it as messageAuthor does.
+  const speaker = $derived(mentionAuthor(m, vb));
   const day = (ts: number) =>
     new Date(ts).toDateString() === new Date().toDateString()
       ? vb.hhmm(ts)
       : `${new Date(ts).toLocaleDateString(vb.locale, { day: "numeric", month: "short" })} ${vb.hhmm(ts)}`;
 </script>
 
-{#snippet rich(text: string, mode: RichMode = "markdown")}<RichContent
+{#snippet rich(
+  text: string,
+  mode: RichMode = "markdown",
+  author?: RichAuthor,
+)}<RichContent
     {text}
     {mode}
+    {author}
     {room}
     {actions}
     names={vb.knownNames}
@@ -306,9 +332,11 @@
   onfocusin={selecting ? undefined : showToolbar}
   onclickcapture={pickClick}
   class={[
-    continuous
-      ? "group relative rounded-control pt-0.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
-      : "group relative mt-1 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
+    compact
+      ? "group relative rounded-control py-0.5 pr-3 font-sans text-xs text-muted-foreground max-md:text-sm transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
+      : continuous
+        ? "group relative rounded-control pt-0.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
+        : "group relative mt-1 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -361,7 +389,7 @@
           class={[
             "shrink-0 font-medium",
             quote.kind === "agent"
-              ? AGENT_NAMES[agentProvider(quote.via)]
+              ? AGENT_NAMES[agentProvider(agentVia(quote))]
               : "text-foreground/80",
           ]}>@{author(quote)}</span
         ><span class="min-w-0 truncate group-hover/quote:text-foreground"
@@ -382,7 +410,11 @@
         ].join(" ")}
       />{/if}
     <div data-message-avatar class={MESSAGE_AVATAR}>
-      {#if !continuous}{#if m.author === "ai"}<VibeCube
+      {#if kind !== "regular"}<span
+          aria-hidden="true"
+          class="flex h-5 justify-end text-muted-foreground max-md:h-6"
+          ><Icon icon={NOTICE_ICON[kind]} size={14} /></span
+        >{:else if !continuous}{#if m.author === "ai"}<VibeCube
             size="base"
             class="text-base"
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
@@ -391,7 +423,7 @@
             lang={vb.locale?.startsWith("en") ? "en" : "pt"}
             ><div class="relative size-10" title={author(m)}>
               <AgentMark
-                via={m.via}
+                via={agentVia(m)}
                 tint
                 size="base"
                 class="text-lg"
@@ -419,7 +451,7 @@
         >{/if}
     </div>
     <div data-message-body class="min-w-0 flex-1 space-y-1">
-      {#if !continuous}<div
+      {#if !continuous && !compact}<div
           data-message-head
           class="-mb-0.5 flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted-foreground max-md:text-sm"
         >
@@ -428,13 +460,21 @@
               // The name is as big as the message under it; only the weight differs.
               "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6",
               m.kind === "agent"
-                ? AGENT_NAMES[agentProvider(m.via)]
+                ? AGENT_NAMES[agentProvider(agentVia(m))]
                 : "text-foreground",
             ]}>{author(m)}</span
           ><!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge
+            >{/if}{#if m.kind === "transcript"}<!-- Said aloud in the call (the live transcript), not typed. --><Badge
+              size="sm"
+              class="select-none"
+              variant="muted"
+              data-transcript-mark
+              ><Icon icon="microphone-01" size={12} />{vb.t(
+                "transcrição",
+              )}</Badge
             >{/if}<time title={timestamp}
             >{vb.hhmm(m.ts)}<span
               data-time-zone
@@ -477,6 +517,7 @@
         {:else if m.text && !echoesCard}{@render rich(
             m.text,
             m.author === "ai" || m.kind === "agent" ? "markdown" : "human",
+            speaker,
           )}{/if}{#if m.edited && !m.deleted && !editing}<span
             data-message-edited
             class="text-xs text-muted-foreground select-none"
@@ -496,10 +537,8 @@
             {vb}
           />{/if}
       {:else if kind === "reminder"}<details class="space-y-2">
-          <summary
-            class="cursor-pointer rounded-control leading-6 focus-visible:outline-2 focus-visible:outline-ring"
-            ><span aria-hidden="true" class="select-none">⏰</span>
-            {#if reminder.name}<b>{reminder.name}</b>
+          <summary class={SUMMARY}
+            >{#if reminder.name}<b>{reminder.name}</b>
             {/if}{reminder.head} · {reminder.runs.length > 1
               ? `${vb.t("rodou {n}×", { n: reminder.runs.length })} · `
               : ""}<time title={timestamp}>{day(m.ts)}</time></summary
@@ -511,11 +550,28 @@
               {reminder.runs.map(day).join(" · ")}
             </p>{/if}
         </details>
+      {:else if kind === "deploy" && deploy}<details class="space-y-2">
+          <summary class={SUMMARY} data-deploy-summary
+            ><b
+              >{group.length > 1
+                ? vb.t("{n} deploys", { n: group.length })
+                : deploy.title}</b
+            >{#if group.length > 1}
+              · {deploy.title}{/if}{#if group.length === 1 && deploy.changes}
+              · {deploy.changes === 1
+                ? vb.t("1 mudança")
+                : vb.t("{n} mudanças", { n: deploy.changes })}{/if}
+            · {author(m)} · <time title={timestamp}>{day(m.ts)}</time></summary
+          >{#each [...group].reverse() as banner (banner.id)}<DeferredInteractiveBody
+              message={banner}
+              {room}
+              {actions}
+              {vb}
+            />{/each}
+        </details>
       {:else if kind === "issue"}<details class="space-y-3">
-          <summary
-            class="cursor-pointer rounded-control leading-6 focus-visible:outline-2 focus-visible:outline-ring"
-            ><span aria-hidden="true" class="select-none">⚠</span>
-            <b
+          <summary class={SUMMARY}
+            ><b
               >{group.length > 1
                 ? vb.t("{n} issues dos agents", { n: group.length })
                 : vb.t("Issue de um agent")}</b
@@ -540,10 +596,8 @@
             </div>{/each}
         </details>
       {:else}<details class="space-y-2">
-          <summary
-            class="cursor-pointer rounded-control leading-6 focus-visible:outline-2 focus-visible:outline-ring"
-            ><span aria-hidden="true" class="select-none">✦</span>
-            {@render rich(
+          <summary class={SUMMARY}
+            >{@render rich(
               m.text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim(),
               "inline",
             )} · <time title={timestamp}>{day(m.ts)}</time></summary

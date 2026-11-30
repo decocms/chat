@@ -14,7 +14,7 @@ assert(
   /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
   "Use a loopback test Worker with DEV_EMAIL enabled",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-answer";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-answer";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   args: [
@@ -100,7 +100,7 @@ try {
   ]);
   await Promise.all([dismiss(ana), dismiss(bia)]);
   await ana
-    .getByRole("button", { name: /Iniciar call/ })
+    .getByRole("button", { name: /Iniciar (call|chamada)/ })
     .first()
     .click();
   const card = bia.locator("[data-incoming-call]");
@@ -165,7 +165,7 @@ try {
   await ana.goto(`${base}/b/${group}`);
   await dismiss(ana);
   await ana
-    .getByRole("button", { name: /Iniciar call/ })
+    .getByRole("button", { name: /Iniciar (call|chamada)/ })
     .first()
     .click();
   await inCall(ana);

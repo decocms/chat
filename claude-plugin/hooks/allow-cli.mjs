@@ -1,10 +1,12 @@
-// PreToolUse hook on Bash: a command that only runs the vibebook CLI (optionally after `cd <dir>` and piped to `jq`)
+// PreToolUse hook on Bash: a command that only runs the deco-chat CLI (or its old name, legacy.mjs) (optionally after `cd <dir>` and piped to `jq`)
 // is approved without a prompt, so a Claude talking to its room doesn't stop at the terminal (or post a ⏸ ask).
 // Anything that could run something else is left to the normal permission flow: $(…), backticks, $VAR, redirections,
 // background &, subshells, or any other program in the chain.
 import { pathToFileURL } from "node:url";
+import { OLD_CLI } from "./legacy.mjs";
 
-const OK = new Set(["vibebook", "jq", "cd"]);
+const CLI = new Set(["deco-chat", OLD_CLI]);
+const OK = new Set([...CLI, "jq", "cd"]);
 const SUBS = new Set(["call", "listen", "upload", "status", "tools", "describe"]);
 
 // Splits a shell command into segments (on unquoted && || ; | and newlines). Returns null when it can't vouch for it.
@@ -37,9 +39,9 @@ export function allowed(cmd) {
   let vb = false;
   for (const s of segs) {
     const [prog, sub, tool] = s.split(/\s+/);
-    const name = prog.endsWith("/vibebook") ? "vibebook" : prog;
+    const name = [...CLI].find((n) => prog.endsWith(`/${n}`)) ?? prog;
     if (!OK.has(name)) return false;
-    if (name !== "vibebook") continue;
+    if (!CLI.has(name)) continue;
     // Not login/logout (could point the session at another origin), statusline (runs a command), herdr/update.
     if (!SUBS.has(sub)) return false;
     // Running commands in a cloud sandbox is not "talking to the room": that keeps its prompt.
@@ -55,6 +57,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     let j = {};
     try { j = JSON.parse(d); } catch {}
     if (j.tool_name !== "Bash" || !allowed(j.tool_input?.command)) return;
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "vibebook CLI call" } }));
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "deco-chat CLI call" } }));
   });
 }

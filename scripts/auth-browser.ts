@@ -24,7 +24,7 @@ import {
 
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
 const source = process.env.TEST_SOURCE_URL;
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-auth-browser";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-auth-browser";
 const ttlEnabled = process.env.TEST_AUTH_TTL === "1";
 const timeout = Number(process.env.TEST_AUTH_TIMEOUT_MS ?? 60_000);
 for (const origin of [base, ...(source ? [source] : [])])

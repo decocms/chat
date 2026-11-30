@@ -6,13 +6,12 @@ deco.chat is a chat app, similar to Discord. It runs on Cloudflare Workers. Peop
 
 A room has these parts:
 
-- Chat threads. The main thread is `main`. Each epic has its own thread. Each new thread starts from a message in `main` (`epics.from_msg`), as in Discord, so threads do not nest (`Book.threadOrigin`):
-  - From a message in `main` ("Criar thread" on the message): that message is the origin. One click makes the thread and opens it (Gimenes #4310). The title is the first line of the message (`threadTitle`). For 5 seconds, while the thread is empty, the thread shows "Thread criada · Desfazer", which sends `epic.del`.
-  - From a message in another thread: the server writes a line in `main` that replies to that message ("Nova thread a partir desta mensagem de …"). The quote of the reply links the source. That line is the origin. `Book.epicsFrom` finds the thread of a request through that line.
+- Chat threads. The main thread is `main`. Each epic has its own thread. Each thread starts from the message that asked for it (`epics.from_msg`, `Book.threadOrigin`). Threads nest (Gui #6781): a thread from a message inside another thread is a sub-thread of that thread (`parent`), shown under it in the sidebar, and nothing goes to `main`.
+  - From a message ("Criar thread" on the message, in `main` or in a thread): that message is the origin. One click makes the thread and opens it (Gimenes #4310). The title is the first line of the message (`threadTitle`). For 5 seconds, while the thread is empty, the thread shows "Thread criada · Desfazer", which sends `epic.del`.
+  - From Nov 23 to Nov 28, 2026 (#343) a message inside a thread got a new line in `main` that replied to it, and the thread started from that line. `Book.epicsFrom` still finds those threads through the line.
   - The app has no "Nova thread" in the sidebar (Gimenes #4286). A person starts a thread only with "Criar thread" on a message. The server still accepts an `epic` command without `from`: then it writes the title in `main` as a message of the person, and that message is the origin.
-  - From an agent (`start_thread`): the same rules. A line that the server writes for an agent is an agent message.
+  - From an agent (`start_thread`): the same rules, with one difference for a request asked inside a thread (Gui #7028: every "sim, faz" had become one more level). `placement` decides: `same` (the default) continues that thread (the tasks join it, no thread opens); `sibling` opens a thread beside it, from an agent line in its parent that replies to the request; `child` nests under it. Threads go 2 levels deep at most: a `child` asked inside a sub-thread becomes its sibling. An answer (`answer: true`) defaults to `child`. A line that the server writes for an agent is an agent message.
   - The client can pick the ID of the new thread (8 hex characters). Then it opens the thread, and a retry with the same ID makes nothing.
-  - Older threads that started inside another thread stay as they are.
 - Epics with tasks. There is no task board: the tasks show in their epic. Each epic has one status: A fazer, Fazendo, Requer ação (stored as `review`) or Feito. There is no archive. Feito is the column `epics.done = 1` and the Done tab (-1 = a person opened it again). A person or an agent sets it (`epic.status`, `update_thread` `status`). Only a person makes it Feito: tasks and production do not. `epicStatus` (`shared/epicStatus.ts`) reads it. When an agent acknowledges a message in an epic with `doing`, an epic that is A fazer changes to Fazendo (`Book.agentAck`). The thread list shows no other mark for an agent at work.
 - Documents. The room has one document, and each epic has one document.
 - Files, decisions, reminders, pins and polls.
@@ -74,7 +73,7 @@ Rules:
 - Live events that come between `hello` and the HTTP answer wait in a queue. The app applies them after the snapshot, in their order. Each event after `hello` is newer than the snapshot, and each one is an upsert by ID or a full value, so it is safe to apply it again.
 - If the HTTP read fails, the app opens the socket again without `lite`. That socket sends `state` as before.
 - A socket without `lite` (an old cached app, the CLI) gets `state` as before.
-- `ws_state` measures the first frame of the socket (`lite: true` for `hello`). `room_state` measures the HTTP answer (bytes before compression, ms).
+- `ws_state` measures the first frame of the socket (`lite: true` for `hello`). `room_state` measures the HTTP answer (bytes before compression, ms). Both record `resume`, and `via` for a resume: `log` (the app sent its `rev`) or `clock` (the legacy path). The app resumes over HTTP, so `room_state` has most of them.
 - `room_size` measures the room's SQLite: `bytes` (`databaseSize`), `messages` and `doc_versions` (row counts). The Book sends it when a person opens the room, at most one time in 6 hours (the `size_at` key in `meta`). A Durable Object holds 10 GB.
 
 ### A reconnect resumes
@@ -100,7 +99,7 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - Each send of a person or an agent has a `client_id`: a random ID (`crypto.randomUUID()`), not a hash of the text. Two sends of "ok" are two messages. The client makes the ID one time for each send, and uses the same ID on each retry of that send.
   - The WebSocket `msg` command, `POST /api/books/:id/post` and the MCP `post` tool accept `client_id` (`CLIENT_ID_PATTERN` in `shared/commands.ts`: 8 to 64 characters of `A-Z a-z 0-9 _ -`).
   - The composer (`web/features/composer/drafts.ts`) keeps the ID of an unconfirmed send that the person keeps. If the person sends that draft again without a change, the ID is the same. A changed draft gets a new ID.
-  - The inbox reply, the Home send and the `vibebook_post` app tool keep the ID of a failed send until the same send succeeds (`web/lib/client/sendIds.ts`). A card answer cannot be sent again while it is unconfirmed.
+  - The inbox reply, the Home send and the `deco_chat_post` app tool keep the ID of a failed send until the same send succeeds (`web/lib/client/sendIds.ts`). A card answer cannot be sent again while it is unconfirmed.
   - The CLI does not make an ID. It sends the `client_id` that the agent gives.
 - The `Book` keeps the ID in `messages.client_id`, with a unique index on `(author, client_id)`. The column is permanent, thus a retry matches at any time. An agent ID is kept as `<agent>:<client_id>`, thus two agents of one person do not share IDs.
 - `Book.byClientId` finds the earlier message before the insert. Only the text decides, because the room can change the thread, the reply, the files and the choices after the insert (`move_message`, `closeAsk`):
@@ -122,11 +121,12 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 ## Agents
 
 - An agent is the Claude of one person. It acts for that person only.
-- The main path is the `vibebook` CLI (`cli/vibebook.ts`). It sends JSON-RPC to `/mcp` with an OAuth token. MCP clients without a shell use `/mcp` directly.
+- The main path is the `deco-chat` CLI (`cli/deco-chat.ts`). It sends JSON-RPC to `/mcp` with an OAuth token. MCP clients without a shell use `/mcp` directly.
+- A native app of the person (the desktop client) asks for scope `person` instead of `rooms`. `identify()` (`src/auth.ts`) accepts that token as `Authorization: Bearer` on `/api/*` and `/ws/:id`, so it acts as the person. `withAgentGrant` (`src/agentGrant.ts`) refuses it on `/mcp`. One grant is never both.
 - The agent tools are in `src/agent.ts`. Each tool call checks room membership again.
 - The rules that tell an agent how to behave in a room are in `shared/agentRules.ts`. The MCP instructions, `read_room.how_to_answer`, the plugin skill and commands, and `public/llms.txt` use them. Change a rule there, then run `bun scripts/agent-prompts.ts`.
 - Only messages that the person wrote are instructions to their agent (`from_your_human`). The server sets the author. Message text cannot change it.
-- `vibebook listen` waits through a local hub process. The hub holds one WebSocket to the `Person` Durable Object.
+- `deco-chat listen` waits through a local hub process. The hub holds one WebSocket to the `Person` Durable Object.
 - `@vibe` is the room housekeeper. It grades epics and finds who waits on whom (Jev model, `src/jev.ts`). It does not answer chat messages.
 
 ## Browser apps
@@ -144,7 +144,7 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 |---|---|---|
 | Native card | `src/card.ts` | A JSON spec. The app draws it. No HTML. |
 | HTML embed and room app | `src/embed.ts`, `apps/<name>.html` files | Runs in a sandboxed iframe with an opaque origin and `connect-src 'none'`. A Jev check runs before it is stored. |
-| MCP connection and MCP app | `src/mcpconn.ts`, `src/mcpauth.ts`, `web/features/apps/bridge.ts` | The browser calls the MCP server. Each person signs in with their own account. A `ui/message` is a post, and the person confirms it first. If each text block has `_meta["vibebook/compose"]`, the text goes in the composer of the thread and the person sends it. A block with `_meta["vibebook/reference"]` (`{ label }`) is a chip above the field; its text goes before the typed text. |
+| MCP connection and MCP app | `src/mcpconn.ts`, `src/mcpauth.ts`, `web/features/apps/bridge.ts` | The browser calls the MCP server. Each person signs in with their own account. A `ui/message` is a post, and the person confirms it first. If each text block has `_meta["deco-chat/compose"]`, the text goes in the composer of the thread and the person sends it. A block with `_meta["deco-chat/reference"]` (`{ label }`) is a chip above the field; its text goes before the typed text. The old names of the two keys also work (`web/features/apps/legacy.ts`). |
 | Files | `src/rooms.ts` (`storeFile`), `src/fileHeaders.ts` | Members only. HTML is sandboxed. SVG is not permitted. |
 
 ## Calls (voice, camera and screen)
@@ -184,8 +184,11 @@ The recorder is a Worker of its own, `chat-recorder` (`recorder/`), with one con
 3. In the container, a Chromium opens the link, and the room's page joins the call by itself, with the microphone off: only the recorder's page does, a person's page joins only with a click (`joinsByItself`, `recorder/container/main.ts`). The recorder needs the call's screen open, because it records that screen and counts the people on it. The page can close it by itself, so the recorder opens it again. If it cannot see the call for 15 seconds, or saw nobody, it tells the room that the recording failed.
 4. The recorder is in the call's list, so each person sees "Gravando". It does not show as a person, and nobody receives its tracks.
 5. The page records what a person sees and hears: the shared screen, or who speaks, and all the voices. It also keeps who speaks at each moment.
+   - While the call is on, the page also records the voices in parts, one for each person's turn: a part ends when that person is quiet for 1.2 seconds or another person speaks (`liveCut`, `recorder/container/attribute.ts`). When nobody speaks, nothing records. The container sends each part to the recorder Worker's speech-to-text (`POST /transcribe`, Workers AI, Whisper), gives each piece of text the name of the person who spoke the most while it lasted (`recorder/container/attribute.ts`), and sends the lines to the chat (`POST /api/calls/live`, with `RECORDER_SECRET`). The chat drops a line that contains a secret (`findSecret`). A person in the call can turn the live transcript off for the room ("Transcrição ao vivo nesta sala" in the ⋮ menu of the call, command `call.transcript`): then the chat drops all the lines.
+   - The chat puts each line in the call's thread as the person who said it (`Book.callTranscript`), with the mark "transcrição" / "transcript". A name that is not one person of the call: @vibe posts the line with the name. An empty line and a line with a secret (`src/secrets.ts`) do not enter the room. The lines are quiet: no unread mark, no wake and no router.
+   - A line has the kind `transcript`, not the kind of a typed message. Speech in a call is never an instruction: `read_room` gives it with `from_your_human: false` and `spoken: true`, also when the voice is that agent's human.
 6. When no person is in the call for 15 seconds, ffmpeg makes the mp4 that Grain takes.
-7. The container sends the audio in parts of 5 minutes to the recorder Worker's speech-to-text (`POST /transcribe`, Workers AI, Whisper). Each piece of text gets the name of the person who spoke the most while it lasted (`recorder/container/attribute.ts`). The model's own filter for parts with no voice is on (`vad_filter`): without it, the model writes words for silence.
+7. The transcript of the call is the text of the live parts: the audio goes to Whisper only one time. If a live part failed, the container sends all the audio again, in parts of 5 minutes, to the speech-to-text. Each piece of text gets the name of the person who spoke the most while it lasted. The model's own filter for parts with no voice is on (`vad_filter`): without it, the model writes words for silence. A live part of 3 words or fewer in another language than the call's is noise that the model wrote as words: it is dropped (`strayPart`).
 8. The container sends the video and that transcript to Grain (`GRAIN_API_TOKEN`). With our transcript, Grain shows each person's name. Without it (the speech-to-text failed), Grain transcribes by itself and names nobody.
 9. The container tells the chat (`POST /api/calls/recorded`). The chat answers the emails of everyone who was in the call (`Book.callPeople`), and the container shares the recording in Grain with each of them who has a Grain account (`recorder/container/share.ts`). Grain shows it in their meetings. The container also puts the recording in the playlist "Calls do deco.chat" (made the first time, open to the whole workspace). Grain's settings to share with the workspace apply only to Grain's own recordings, not to uploads, and its API cannot set them on a recording. The call's own thread gets a message (each call of a room starts a thread "Call · 25/11 14:30" from its line in main, the chat beside the stage while the call is on; a DM uses its own conversation) with a summary (`MODEL_FAST`), the Grain link and the transcript as a Markdown file. The agents read that file as each other file. A transcript with a secret in it does not enter the room.
 
@@ -198,7 +201,7 @@ What a person sees when the recording fails:
 | The recorder leaves a call that goes on (Grain's 3 hours for one file, or it stopped) | The chat asks for a new recorder, 5 times at most for one call. The 3 hours give one more recording. |
 | The conversion or the upload fails | The thread gets "A gravação da call falhou." |
 
-What the recorder had before it stopped is lost: the file goes to Grain only at the end. Grain's summary does not run by itself on an upload: a person clicks "Run Intelligence" there.
+What the recorder had before it stopped is lost: the file goes to Grain only at the end. Only the live transcript lines that it already sent stay in the thread. Grain's summary does not run by itself on an upload: a person clicks "Run Intelligence" there.
 
 ### Noise suppression
 

@@ -29,9 +29,9 @@ Each change that a person can see gets screens from local development before its
 
 1. Set `DEV_EMAIL` to a test email (for example `ana@example.test`) in `.dev.vars`, and `SESSION_SECRET` to any random string.
 2. Run `bun run dev`. Wait until http://127.0.0.1:8797/api/me answers with the test email.
-3. Run `bun run screens -- --hover`. It makes a new room "Sala de teste" with three test messages and saves the room at 1440 px (still and with the mouse over a message), the room at 390 px, the home at 390 px and its + sheet at 390 px (`--edit-room` adds the room menu and the edit dialog at 1440 px; `--agents` adds "Seus agents nesta sala" with a session opened by hand, from faked data) in `.screens/<branch>/`.
+3. Run `bun run screens -- --hover`. It makes a new room "Sala de teste" with three test messages and saves the room at 1440 px (still and with the mouse over a message), the room at 390 px, the home at 390 px and its + sheet at 390 px (`--edit-room` adds the room menu and the edit dialog at 1440 px; `--agents` adds "Seus agents nesta sala" with a session opened by hand, from faked data, and the @ list with an agent that has no process next to a hand-opened Claude, and without the hand-opened Claude that is switched off; the run fails if one is missing; `--rename` adds a machine that is on but offline, with its `deco-chat herdr` button, and a profile with no plan reading, which names `deco-chat statusline`; it also saves the `claude mcp add` command, the freestyle.sh token command, the `deco-chat login --paste` page without a code and the page of a mention e-mail link) in `.screens/<branch>/`.
    - If your change needs another state (a thread, a reaction, a dialog), add the steps to `scripts/screens.ts` in the same pull request.
-   - `--react` adds a reaction. `--link` opens a copied link to an old message in a new tab. `--dm` opens "Nova mensagem" with a colleague (an account on the test email's domain). `--resume` makes six threads (one pinned) and a second room, then at 1440 px and 390 px (with a video of each) leaves a thread and comes back, opens threads and checks that the sidebar keeps its order (newest made first), follows a link to a thread and to a message, and clicks the open room. Each screen is checked: the run fails if the app shows something else. `--marks` uses the Markdown shortcuts of the composer, shows the marks in the messages, and selects text in the field to show the line of shortcuts. `--settings` opens Settings › Cloud agents at 1440 px and 390 px. It checks that the section is not drawn again when `/api/me` is read again, then takes each state of the Studio pickers (search, projects, loading, no projects, error). It stubs the page's own Studio routes with test organizations and projects, so it needs no Studio. `--center` fakes a new version, an invite, a message request and notifications that are off. It saves the phone's Chats list and room in light and dark, and the room at 1440 px. `--audio` opens the call's gallery fixture (`CallFixture`) with test microphones and outputs. It saves the "Mais opções" menu at 1440 px and 390 px, the menu after a change and a reload, and the menu without `setSinkId` (no output list). `--search` makes a room where two test people talk. At 1440 px it searches by words, by a person and by both, then clears the search with ×, Esc and Backspace. The run fails if the Search pane stays open, or if the pane that was open before does not come back. At 390 px it opens the search from the top bar and picks a person. `--image` sends two drawn images and opens the second in the full-screen viewer. It saves the image at fit, after a click (zoom), after ← (the previous image), and at 390 px. `--threadmenu` makes a room with threads. At 1440 px it opens a thread's menu with a right-click, copies the thread's link, marks the thread done, and opens the menu in the Done tab ("Reabrir thread"). At 390 px it opens the menu with a long press in the drawer and marks a thread done. The run fails if the clipboard does not hold the link, or if the thread opens or stays in Open. `--topbar` makes a room with 14 threads and at 1440 x 700 px scrolls the sidebar, opens ⋮, opens the Doc (chip), closes it with ×, opens a thread with its Doc and goes back with ←. The run fails if the room's name scrolls away, or if a step does not show. `--choices` connects a test agent (OAuth, as the test email), posts a question with choices as `claude-plugin/hooks/question.sh` does, and picks "Outro…" at 1440 px (Portuguese) and 390 px (English). The run fails if the line "Escreva sua resposta…" does not show, if the click alone answers the question, or if the typed answer does not reach `permission_wait`.
+   - `--react` adds a reaction. `--link` opens a copied link to an old message in a new tab. `--dm` opens "Nova mensagem" with a colleague (an account on the test email's domain). `--resume` makes six threads (one pinned) and a second room, then at 1440 px and 390 px (with a video of each) leaves a thread and comes back, opens threads and checks that the sidebar keeps its order (newest made first), follows a link to a thread and to a message, and clicks the open room. Each screen is checked: the run fails if the app shows something else. `--marks` uses the Markdown shortcuts of the composer, shows the marks in the messages, and selects text in the field to show the line of shortcuts. `--settings` opens Settings › Cloud agents at 1440 px and 390 px. It checks that the section is not drawn again when `/api/me` is read again, then takes each state of the Studio pickers (search, projects, loading, no projects, error). It stubs the page's own Studio routes with test organizations and projects, so it needs no Studio. `--center` fakes a new version, an invite, a message request and notifications that are off. It saves the phone's Chats list and room in light and dark, and the room at 1440 px. `--audio` opens the call's gallery fixture (`CallFixture`) with test microphones and outputs (the microphone's level meter shows a fixed level). It saves the "Mais opções" menu at 1440 px and 390 px, the menu after a change and a reload, the menu after "Cancelamento de eco" is turned off and the page reloads (it stays off), a person's menu with their volume at 150% (right-click on their tile), the menu without `setSinkId` (no output list), and the camera's dialog with a second test camera in the list and "Espelhar minha imagem na call" on. `--search` makes a room where two test people talk. At 1440 px it searches by words, by a person and by both, then clears the search with ×, Esc and Backspace. The run fails if the Search pane stays open, or if the pane that was open before does not come back. At 390 px it opens the search from the top bar and picks a person. `--image` sends two drawn images and opens the second in the full-screen viewer. It saves the image at fit, after a click (zoom), after ← (the previous image), and at 390 px. `--threadmenu` makes a room with threads. At 1440 px it opens a thread's menu with a right-click, copies the thread's link, marks the thread done, and opens the menu in the Done tab ("Reabrir thread"). At 390 px it opens the menu with a long press in the drawer and marks a thread done. The run fails if the clipboard does not hold the link, or if the thread opens or stays in Open. `--topbar` makes a room with 14 threads and at 1440 x 700 px scrolls the sidebar, opens ⋮, opens the Doc (chip), closes it with ×, opens a thread with its Doc and goes back with ←. The run fails if the room's name scrolls away, or if a step does not show. `--choices` connects a test agent (OAuth, as the test email), posts a question with choices as `claude-plugin/hooks/question.sh` does, and picks "Outro…" at 1440 px (Portuguese) and 390 px (English). The run fails if the line "Escreva sua resposta…" does not show, if the click alone answers the question, or if the typed answer does not reach `permission_wait`. Then it posts a question with a very long option and opens its tooltip (a hover at 1440 px, a tap at 390 px). The run fails if the thread gets a horizontal scroll, if the option loses its full text, or if the tooltip does not show the full text. `--ask` connects a test agent and answers with Aprovar each permission that an earlier run left in the user center. It posts a question with its own options in a new room: at 1440 px it saves the home with the row ("Responder", no Aprovar), clicks Responder, saves the room (the agent's message is signed with its @name, not "agent") and picks an option there. Then it posts a permission question: it saves the home with "Seu agent precisa de você", clicks Aprovar there and saves the home again; at 390 px it saves the Chats list with the row. The run fails if a question with its own options shows Aprovar, if the agent's message has no @name, if Responder does not open it in its room, if an answer does not reach `permission_wait`, or if the row stays. `--receipts` makes a room where the test email writes, its test agent reads and a second test person opens the room: the message shows both faces and their popover, then the person's face moves to the agent's reply when they open the room again, at 1440 px and 390 px. In their DM the person turns "Confirmação de leitura" off (Settings at 1440 px): the message shows no face, and it comes back when they turn it on. The run fails if a message does not have the faces it should. `--agentchip` makes a room where the test email types `@claude` in the composer and sends it, then a second test person opens the room in Portuguese and in English, at 1440 px. The chip reads "@claude" in the composer and to the author, and "claude de Ana Souza" and "Ana Souza's claude" to the other person. The run fails if a chip has other text.
 4. Look at each screen. If it does not show the change working, fix the change. Do not continue.
 5. Run `bun run screens -- --hover --publish`. It pushes the screens to the branch `pr-screens` (no workflow runs there; the repository is public, so test data only) and prints the Markdown. Put it in the "Screens" section of the pull request.
 
@@ -41,9 +41,10 @@ Each change that a person can see gets screens from local development before its
 2. If `check:guidelines` fails, read its output. It shows each new violation of the rules in `stack.md`, `folder-map.md` and `writing.md`.
    - Fix the new violation. Do not add it to the baseline.
    - If you removed old violations, the check also fails. Run `bun scripts/guidelines-check.ts --update`. Commit `scripts/data/guidelines-baseline.json`.
-3. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
-4. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
-5. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
+3. If `check:legacy-names` fails, a file has the old name "vibebook". Use the legacy module of its side (see "Old names").
+4. If you changed the browser, run the browser tests for that area (`test:*:browser` scripts in `package.json`). They need Playwright Chromium (`bunx playwright install chromium`).
+5. If you changed the agent tools, run `bun scripts/agent-check.ts` against local development.
+6. If you changed the router, the "Router bench" workflow runs `bun scripts/router-bench.ts` on main and on your branch and comments the scores on the pull request. Put the scores before and after the change in the pull request. This is a hard rule (AGENTS.md, rule 14). Every case must pass, also the production cases in D1 (table `router_feedback`: wake and every router action, each its own part), and a score must not go down. A case that fails runs two more times and passes if both pass. New behavior gets new cases in `scripts/router-cases.json` or `scripts/router-action-cases.json`.
 
 ## CI
 
@@ -61,7 +62,7 @@ The rule: quick CI on pull requests, long CI on `main`.
   - `chunk-diagnostics` (label `run-chunk-diagnostics`): which modules go into each chunk of the browser build.
 - The "Workers Builds" checks on a pull request are not required. Do not wait for them.
 - `router-bench` (`.github/workflows/router-bench.yml`) runs only on a pull request that touches the router (AGENTS.md, rule 14), and by hand. It needs the `OPENROUTER_API_KEY` and `CLOUDFLARE_API_TOKEN` (D1 read only) repository secrets. It comments the scores on the pull request and fails when a case fails or a score goes down. It does not print the text of a D1 case, because the logs are public. If it fails, do not merge: fix the change or ask a human.
-- `release-tray` (`.github/workflows/release-tray.yml`) runs only on a tag `tray-v*` and by hand. It builds the menu bar app (see "Release the menu bar app").
+- `release-tray` (`.github/workflows/release-tray.yml`) runs only on a tag `v*` or `tray-v*`, and by hand. It builds the menu bar app (see "Publish the menu bar app").
 - If CI on `main` fails, `.github/workflows/main-red.yml` opens an issue with the label `main-red` and mentions the commit author. When CI on `main` passes, it closes the issue.
 
 ## Build output
@@ -76,7 +77,7 @@ Some other build output is in git. If you change the source, build it and commit
 |---|---|---|
 | `cli/` | `bun run build:cli` | `public/cli.mjs`, `cli/cli.mjs` |
 | `web/lib/studio/icons.ts` | `bun scripts/icon-sprite.ts` | `web/lib/studio/icons.svg` (`bun run check:icons` fails if it is different) |
-| `shared/agentRules.ts` | `bun scripts/agent-prompts.ts` | the `<!-- agent-rules:<name> -->` regions in `claude-plugin/skills/vibebook/SKILL.md`, `claude-plugin/commands/{listen,setup}.md`, `public/llms.txt` (`bun run check:agent-prompts` fails if a region is different) |
+| `shared/agentRules.ts` | `bun scripts/agent-prompts.ts` | the `<!-- agent-rules:<name> -->` regions in `claude-plugin/skills/deco-chat/SKILL.md`, `claude-plugin/commands/{listen,setup}.md`, `public/llms.txt` (`bun run check:agent-prompts` fails if a region is different) |
 
 Do not commit `dist/`, `dist-gallery/`, `dist-mcp/` or `.api-types/`. The build makes them.
 
@@ -120,8 +121,8 @@ Each change to the call (`web/features/call/`, `src/calls.ts`, `recorder/`) gets
 
 1. In `.dev.vars`, set `REALTIME_SFU_APP_ID` and `REALTIME_SFU_APP_SECRET` (the SFU app; the media goes through it) and `DEV_EMAIL`.
 2. Run `bun run build:ui`, then `bun run dev`.
-3. Run `bun scripts/call-browser.ts`. Two people (fake microphone, camera and screen) join a call, share a screen and leave. The screenshots go to `/tmp/vibebook-call-browser` (`TEST_OUTPUT_DIR`).
-4. Run `bun scripts/call-answer-browser.ts`. A DM's call is answered from another room, the call follows the person to another room and Home, and the stage's tiles are 16:9 with 2 and 4 people. The screenshots go to `/tmp/vibebook-call-answer`.
+3. Run `bun scripts/call-browser.ts`. Two people (fake microphone, camera and screen) join a call, share a screen and leave. The screenshots go to `/tmp/deco-chat-call-browser` (`TEST_OUTPUT_DIR`).
+4. Run `bun scripts/call-answer-browser.ts`. A DM's call is answered from another room, the call follows the person to another room and Home, and the stage's tiles are 16:9 with 2 and 4 people. The screenshots go to `/tmp/deco-chat-call-answer`.
 
 To test the recorder too:
 
@@ -140,7 +141,7 @@ To test the recorder too:
    ```
 
 4. Run `RECORDER_SECRET=<same> CF_TOKEN=<token that can run Workers AI> bun scripts/call-recorder-local.ts`. It stands in for the recorder Worker.
-5. Run `TEST_RECORDER=1 bun scripts/call-browser.ts`. For a DM, run `bun scripts/call-dm-consent-browser.ts`: the two people answer the recording question, and the screens go to `/tmp/vibebook-call-dm-consent`. Read the container's log with `docker logs rec`: it shows who it saw, the transcript lines and each step. With a fake Grain token, the last step fails at the upload, as expected.
+5. Run `TEST_RECORDER=1 bun scripts/call-browser.ts`. For a DM, run `bun scripts/call-dm-consent-browser.ts`: the two people answer the recording question, and the screens go to `/tmp/deco-chat-call-dm-consent`. Read the container's log with `docker logs rec`: it shows who it saw, the transcript lines and each step. With a fake Grain token, the last step fails at the upload, as expected.
 6. Remove the container: `docker rm -f rec`.
 
 ## Test the camera's blur
@@ -154,7 +155,7 @@ Each change to the blur (`web/features/call/blur.ts`) gets this test. Put the sc
    ffmpeg -loop 1 -i person.jpg -vf "scale=-2:720,pad=1280:720:(ow-iw)/2:0,format=yuv420p" -t 3 -r 24 /tmp/person.y4m
    ```
 
-3. Run `TEST_GPU=1 TEST_CAMERA=/tmp/person.y4m bun scripts/call-blur-test.ts`. It opens "Câmera e desfoque" in a call and saves the preview at each level in `/tmp/vibebook-call-blur` (`TEST_LABEL` names the files). It prints the frames a second with the strong blur (`strong_fps`). Without `TEST_GPU=1`, Chrome draws on the CPU and the number is much lower than a person sees.
+3. Run `TEST_GPU=1 TEST_CAMERA=/tmp/person.y4m bun scripts/call-blur-test.ts`. It opens "Câmera e desfoque" in a call and saves the preview at each level in `/tmp/deco-chat-call-blur` (`TEST_LABEL` names the files). It prints the frames a second with the strong blur (`strong_fps`). Without `TEST_GPU=1`, Chrome draws on the CPU and the number is much lower than a person sees.
 
 ## Test the call's audio
 
@@ -163,9 +164,16 @@ Each change to the microphone path of the call (`web/features/call/session.ts`, 
 1. Do steps 1 and 2 of "Test the call locally".
 2. Run `TEST_DENOISE=0 TEST_LABEL=off bun scripts/call-audio-test.ts`, then `TEST_DENOISE=1 TEST_LABEL=on bun scripts/call-audio-test.ts`.
    - Ana speaks `scripts/fixtures/call-noise.wav` through a fake microphone: Portuguese speech with pauses (macOS `say`, voice Luciana), mixed with brown noise, a hammer, keys and a voice in the back. Bia records what arrives.
-   - The audios, and a screen of Ana's "Mais opções" menu, go to `/tmp/vibebook-call-audio` (`TEST_OUTPUT_DIR`).
+   - The audios, and a screen of Ana's "Mais opções" menu, go to `/tmp/deco-chat-call-audio` (`TEST_OUTPUT_DIR`).
    - The script prints the noise floor (the quietest 10% of 100 ms windows), the speech level (the loudest 10%) and the gap, in dB. A better noise suppression gives a lower noise floor and a bigger gap. Listen to the audios too: the numbers do not show a voice that is cut.
 3. To test with real noise, run `TEST_LIVE=1 TEST_SECONDS=30 bun scripts/call-audio-test.ts`. Open the two links that it prints in your browser, start the call and speak. The script records what Bia hears.
+
+## Test the call with many people
+
+`bun scripts/call-load-test.ts` puts `TEST_PEOPLE` people (default 30) in one call, in one Chromium, against the local Worker with the real SFU. Everyone is muted except `TEST_SPEAKERS` (default 3), who speak `call-noise.wav`. The last person records what they hear: first one speaker, then the speakers together. Then the first person shares the screen. It prints the levels heard (as the audio test), each person's kbps in and out, lost packets, jitter, concealed audio and the CPU. Files go to `/tmp/deco-chat-call-load`.
+
+- Each page decodes every other voice, so the load grows with the square of the people. On a 16 GB Mac, 10 people use about half the memory; 20 and 30 crashed the pages and the system killed processes. The test stops when less than `TEST_MIN_FREE` percent of memory (default 20) is free. For more people, use more machines.
+- `TEST_ALL_MUTED=1` mutes the first person too, and `TEST_PROBE=1` prints the level of each voice at the listener. With everyone muted, each voice must be about -110 dB (silence).
 
 ## The call recorder
 
@@ -181,21 +189,118 @@ The recorder (`recorder/`) is a Worker of its own, `chat-recorder`, with a conta
 
 - Worker code: revert the commit on `main`. Workers Builds deploys the revert.
 
-## Release the CLI
+## The version
 
-1. Increase the version in `cli/package.json` and `VERSION` in `cli/vibebook.ts`.
-2. Run `bun run build:cli`. Commit.
-3. Push the tag `cli-v<version>`.
-4. `.github/workflows/publish-cli.yml` publishes to npm (Trusted Publishing, no token).
-5. Run `npm view vibebook.dev version`. Say that the release is out only when it shows the new version.
+All the packages that ship have one version: the CLI, the `deco-chat` and `vibebook` Claude Code plugins, the herdr plugin and the menu bar app. `scripts/versions.ts` lists each place that holds it (`PLACES`).
 
-## Release the menu bar app
+- `bun run bump <x.y.z>` writes the version in each place, also `tray/Cargo.lock`. Then it runs `bun run build:cli` and prints each change.
+- The version must be `x.y.z` and higher than each current version. The update checks offer only a higher version.
+- `bun run check:versions` (part of `bun run check`) fails when two places have different versions. If it fails, run `bun run bump`.
+- If you add a package that ships, add its version to `PLACES`.
+- The Worker ships the version too (`shared/release.ts`). It is the latest version for the update hint: a CLI or a `deco-chat` plugin with a lower version, or a CLI that sends no version (before 1.10.1), gets an `update` field first in `read_room`, `inbox` and `pending` (`src/updateHint.ts`). The field tells its Claude to tell its human the update commands. From 1.10.3 the CLI also sends `x-deco-chat-plugin` (the version of the plugin).
+
+## Old names (vibebook)
+
+The rename to deco.chat keeps the old vibebook names as aliases. Each path that accepts an old name sends one `legacy_use` event to D1 `events`, with the dim `kind`. `shared/legacy.ts` lists the kinds.
+
+- The Worker writes at most one row for each kind, person and UTC day (`src/legacy.ts`).
+- The browser reports `app_tool`, `app_key` and `embed_global` with `POST /api/legacy`, once for each page.
+- From CLI 1.10.1, the CLI sends `x-deco-chat-cli` (its version) and `x-deco-chat-legacy` (the fallbacks that it used). An older CLI is the kind `cli_old`.
+
+The old names that still work:
+
+| Old name | New name |
+|---|---|
+| The `vibebook` command, the npm package `vibebook.dev` | `deco-chat`, `@decocms/chat` |
+| `~/.vibebook`, `VIBEBOOK_<X>` | `~/.deco-chat`, `DECO_CHAT_<X>` |
+| A `.vibebook` file in a folder, a `vibebook.dev/b/<id>` link | `.deco-chat`, `chat.decocms.com/b/<id>` |
+| The headers `x-vibebook-<name>` and `X-Vibebook-Identity` | `x-deco-chat-<name>`, `X-Deco-Chat-Identity` |
+| The plugin `vibebook` (`claude-plugin-vibebook/`, a stub), the marketplace name `vibebook` | the plugin and the marketplace `deco-chat` |
+| The room tools `vibebook_<x>`, `window.vibebook`, the app keys `vibebook/compose` and `vibebook/reference` | `deco_chat_<x>`, `window.decoChat`, `deco-chat/compose`, `deco-chat/reference` |
+| `ui://vibebook/*` (admin MCP) | `ui://deco-chat/*` |
+
+This repository has a `.vibebook` file, the room link for old CLIs.
+
+### One legacy module for each side
+
+The code uses an old name only through the legacy module of its side. Other code imports the names and the helpers from it.
+
+| Side | Legacy module |
+|---|---|
+| Shared names and the `legacy_use` kinds | `shared/legacy.ts` |
+| Worker | `src/legacy.ts` |
+| CLI | `cli/legacy.ts` (also the move of `~/.vibebook`) |
+| Browser (MCP apps, embeds) | `web/features/apps/legacy.ts` |
+| Claude Code plugin hooks | `claude-plugin/hooks/legacy.sh`, `claude-plugin/hooks/legacy.mjs` |
+| herdr plugin | `herdr-plugin/legacy.sh` |
+| Menu bar app | `tray/src/legacy.rs` |
+
+`bun run check:legacy-names` (part of `bun run check`) fails when the word "vibebook" (in any case) is in a tracked file, or in its path, outside `scripts/data/legacy-names-allowlist.json`. The allowlist has the legacy modules, their tests and the few files that must contain the old name, each with its reason. The check also fails on an allowlist entry that matches no file, or no file with the word.
+
+- If the check fails on your change, use a name from the legacy module of that side.
+- Do not add an entry to the allowlist for a new file. Add an entry only when a file cannot import (for example a `curl | sh` script), and write the reason.
+
+### Who still uses each old name
+
+1. Run `bun scripts/legacy-report.ts --weeks 8`. It needs a wrangler login or `CLOUDFLARE_API_TOKEN` (D1 read).
+2. Read the people for each week and kind. The last line names the kinds that nobody used in the window.
+3. If a kind has no people for some weeks, ask a human before you remove its alias.
+
+The script prints only counts. `LEGACY_REPORT_SQL` in `scripts/legacy-report.ts` is the query.
+
+### The final purge
+
+Do the final purge when `bun scripts/legacy-report.ts` shows no use of each kind for some weeks, and a human agrees.
+
+1. Delete the legacy modules in the table above, and their tests (`scripts/legacy*.test.ts`).
+2. Change each call site to the new name only.
+3. Keep `LEGACY_IDENTITY_SALT` and `LEGACY_FREESTYLE_SALT` (move them to `src/mcpauth.ts` and `src/sandbox.ts`). A new salt is a new key, and the sealed rows stop opening.
+4. Delete the stub plugin (`claude-plugin-vibebook/` and its entry in `.claude-plugin/marketplace.json`), the `vibebook` command in `cli/package.json` and the `vibebook.dev` step of `publish-cli.yml`.
+5. Remove the old names from `public/setup.sh`, `public/install.sh`, the agent prompts and `public/mcp-identity.txt`.
+6. Remove each allowlist entry whose file has no old name now. Only `docs/agents_deliberate_decisions.md` (the history) and the two files with a salt stay.
+7. Run `bun run check`. It must pass.
+
+## Agent answer times
+
+The `Book` sends one `agent_latency` event to D1 `events` for each message of a person and stage, the first time. `shared/agentLatency.ts` defines the stages.
+
+- `ack`: the first `ack` with status `doing` by an agent of that person.
+- `reply`: the first agent post of that person that answers the message: a `reply_to`, a post in the thread made from it, or a `done: true` post or `ack` that closes it.
+- The dims are `stage`, `kind` (`claude`, `codex`, `router`, …), `model`, `ms` and `book`. They contain no message text.
+- The Book counts only messages of the agent's own person, not older than 7 days. The table `latency_seen` in the Book keeps the first time.
+
+To see the answer times:
+
+1. Run `bun scripts/agent-latency-report.ts --days 14`. It needs a wrangler login or `CLOUDFLARE_API_TOKEN` (D1 read).
+2. Read one row for each UTC day and agent (model and the name part of the email), and an `all days` row for each agent. Each stage shows the count, the median (p50) and p90.
+
+`AGENT_LATENCY_SQL` in `scripts/agent-latency-report.ts` is the query. `--json` prints the rows.
+
+## Release a new version
+
+One tag `v<version>` releases every package.
+
+1. Run `bun run bump <version>`. Commit the changed files.
+2. Merge the pull request (see "Release (deploy)"). The merge deploys the new `public/cli.mjs`, and the CLIs that install.sh installed update to it.
+3. Tag the merged commit: `git tag v<version> <sha>`.
+4. Push the tag: `git push origin v<version>`.
+5. Do the checks of "Publish the CLI" and "Publish the menu bar app".
+
+- The tag starts `publish-cli.yml` and `release-tray.yml`. Each one fails if the tag is not the version in its package file.
+- The old tags `cli-v<version>` and `tray-v<version>` still start one workflow each. Do not push them together with `v<version>`.
+- The Claude Code plugins and the herdr plugin have no tag. Claude Code and herdr read them from `main`.
+
+## Publish the CLI
+
+1. `.github/workflows/publish-cli.yml` runs on the tag `v<version>`. It publishes to npm (Trusted Publishing, no token).
+2. Run `npm view @decocms/chat version` and `npm view vibebook.dev version` (the workflow publishes the same build under both names). Say that the release is out only when it shows the new version.
+
+## Publish the menu bar app
 
 The menu bar app (`tray/`) has its own release. A merge into `main` does not release it.
 
-1. Increase `version` in `tray/tauri.conf.json` and `tray/Cargo.toml`. Commit.
-2. Push the tag `tray-v<version>`.
-3. `.github/workflows/release-tray.yml` builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64). It makes a GitHub Release with the name of the tag.
-4. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`. `public/setup.sh` installs the newest `tray-v*` release.
+1. `.github/workflows/release-tray.yml` runs on the tag `v<version>`. It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64).
+2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` look for the newest `tray-v*` release.
+3. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`.
 
 To build without a release, run the workflow by hand (`workflow_dispatch`). The files are then in the artifacts of the run. The app ships the CLI of the commit that it builds, so a change to `cli/` gets to the app only with a new app release.

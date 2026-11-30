@@ -1,20 +1,23 @@
-// vibebook's own numbers, yesterday vs the 7 days before, as markdown for the MCP tool `metrics` (METRICS_EMAILS only).
-// The daily posts are room reminders (reminders/*.md in vibebook-growth and vibebook-product) that tell a Claude to call it.
+// deco.chat's own numbers, yesterday vs the 7 days before, as markdown for the MCP tool `metrics` (METRICS_EMAILS only).
+// The daily posts are room reminders (reminders/*.md in the growth and product rooms) that tell a Claude to call it.
 // - growth: our own D1 events: visitors, pageviews, the funnel, active people, top pages/sources.
 // - product: Cloudflare's GraphQL analytics for the Worker `chat` (requests, errors, CPU/wall time, response bytes)
 //   and, in the zone CF_ZONE, only the requests to our own host (by kind, bandwidth by route, 5xx). The zone holds
 //   other sites too, so the zone-wide daily totals are not used. Needs CF_ANALYTICS_TOKEN (Account Analytics: Read,
 //   Zone Analytics: Read, Zone: Read); without it the report says so instead of showing numbers.
-// Test people (@test.vibebook.dev) are left out. Check: bun scripts/reports-check.ts (formatting only).
-import { AiSpend, type InfraMonitor, type InfraWindow } from "../shared/schemas";
+// Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
+import { AiSpend, type GrowthMetrics, type InfraMonitor, type InfraWindow } from "../shared/schemas";
+import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
+import { isOldHost } from "./legacy";
+import { notTestEmail } from "../shared/testPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
 
 const DAY = 86_400_000;
 const BRT = 3 * 3600_000; // São Paulo, no DST since 2019
-const NOT_TEST = `coalesce(user, '') NOT LIKE '%@test.vibebook.dev'`;
+const NOT_TEST = notTestEmail("coalesce(user, '')");
 const FUNNEL = [
   ["pageview", "visitaram o site"],
   ["login", "fizeram login (e-mail, Google, GitHub ou convite)"],
@@ -92,13 +95,117 @@ export async function growthReport(env: Env, now = Date.now()) {
     .join("\n");
 }
 
+const GROWTH_EVENTS = ["pageview", "login", "signup", "book_created", "agent_connected", "invite_sent", "message"] as const;
+
+/**
+ * The growth app's numbers (apps/growth.html, deco_chat_growth): per São Paulo day for 2 × window days, the window's
+ * funnel, totals, retention and sources. Counts only: no e-mail leaves this function. Test people are left out.
+ */
+export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now()): Promise<GrowthMetrics> {
+  const end = yesterday(now).end + DAY; // the end of today
+  const from = end - 2 * window * DAY, start = end - window * DAY;
+  const bucket = `CAST((ts - ${BRT}) / ${DAY} AS INTEGER)`;
+  const [events, people, active, agentMsgs, totals, rawRefs, utm, ret] = await Promise.all([
+    env.DB.prepare(
+      `SELECT ${bucket} AS d, name, count(*) AS n, count(DISTINCT coalesce(nullif(visitor, ''), user)) AS v FROM events
+       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d, name`,
+    )
+      .bind(...GROWTH_EVENTS, from, end)
+      .all<{ d: number; name: string; n: number; v: number }>(),
+    // The funnel counts people, not events: one person makes many rooms.
+    env.DB.prepare(
+      `SELECT name, count(DISTINCT user) AS n FROM events
+       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY name`,
+    )
+      .bind(start, end)
+      .all<{ name: string; n: number }>(),
+    env.DB.prepare(
+      `SELECT ${bucket} AS d, count(DISTINCT user) AS n FROM events
+       WHERE ts >= ? AND ts < ? AND user != '' AND name != 'login_code_sent' AND ${NOT_TEST} GROUP BY d`,
+    )
+      .bind(from, end)
+      .all<{ d: number; n: number }>(),
+    env.DB.prepare(
+      `SELECT ${bucket} AS d, count(*) AS n FROM events
+       WHERE name = 'message' AND json_extract(dims, '$.agent') = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d`,
+    )
+      .bind(from, end)
+      .all<{ d: number; n: number }>(),
+    env.DB.prepare(
+      `SELECT
+         (SELECT count(*) FROM users WHERE ${notTestEmail("email")}) AS people,
+         (SELECT count(*) FROM books WHERE dm IS NULL) AS rooms,
+         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")}) AS agent_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")}) AS app_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")}) AS cli_people`,
+    )
+      .bind(now - 7 * DAY)
+      .first<{ people: number; rooms: number; agent_people: number; app_people: number; cli_people: number }>(),
+    env.DB.prepare(
+      `SELECT json_extract(dims, '$.ref') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? GROUP BY k ORDER BY v DESC LIMIT 200`,
+    )
+      .bind(start, end)
+      .all<{ k: string | null; v: number }>(),
+    env.DB.prepare(
+      `SELECT json_extract(dims, '$.utm') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND json_extract(dims, '$.utm') IS NOT NULL GROUP BY k ORDER BY v DESC LIMIT 10`,
+    )
+      .bind(start, end)
+      .all<{ k: string | null; v: number }>(),
+    retention(env),
+  ]);
+  const first = Math.floor((from - BRT) / DAY);
+  const days = Array.from({ length: 2 * window }, (_, i) => {
+    const d = first + i;
+    const ev = (name: string) => events.results.find((e) => e.d === d && e.name === name);
+    return {
+      day: new Date(d * DAY).toISOString().slice(0, 10),
+      visitors: ev("pageview")?.v ?? 0,
+      pageviews: ev("pageview")?.n ?? 0,
+      logins: ev("login")?.v ?? 0,
+      signups: ev("signup")?.n ?? 0,
+      rooms: ev("book_created")?.n ?? 0,
+      agents_connected: ev("agent_connected")?.n ?? 0,
+      active: active.results.find((a) => a.d === d)?.n ?? 0,
+      messages: ev("message")?.n ?? 0,
+      agent_messages: agentMsgs.results.find((a) => a.d === d)?.n ?? 0,
+      invites: ev("invite_sent")?.n ?? 0,
+    };
+  });
+  const recent = days.slice(window);
+  // Visitors: the sum of each day's visitors (the visitor id changes every day, so a window has no distinct count).
+  const visitors = recent.reduce((n, x) => n + x.visitors, 0);
+  const refs = externalRefs(
+    rawRefs.results.filter((x): x is { k: string; v: number } => typeof x.k === "string" && x.k.length > 0),
+    publicHost(env),
+  );
+  return {
+    window,
+    days,
+    totals: {
+      people: totals?.people ?? 0,
+      rooms: totals?.rooms ?? 0,
+      agent_people_7d: totals?.agent_people ?? 0,
+      app_people_7d: totals?.app_people ?? 0,
+      cli_people_7d: totals?.cli_people ?? 0,
+    },
+    funnel: FUNNEL.map(([k]) => ({
+      step: k,
+      n: k === "pageview" ? visitors : (people.results.find((p) => p.name === k)?.n ?? 0),
+    })),
+    retention: { last_week: ret.lastWeek, this_week: ret.thisWeek, back: ret.back, rate: ret.rate, cohorts: ret.cohorts },
+    sources: refs.map((r) => ({ host: r.k, visitors: r.v })),
+    utm: utm.results.filter((x): x is { k: string; v: number } => typeof x.k === "string" && x.k.length > 0).map((x) => ({ source: x.k, visitors: x.v })),
+    generated_at: new Date(now).toISOString(),
+  };
+}
+
 /** Referrers folded to their host, our own pages left out (that's navigation, not a source). */
 export function externalRefs(rows: { k: string; v: number }[], own = "") {
   const by = new Map<string, number>();
   for (const r of rows) {
     let host = "";
     try { host = new URL(r.k).hostname.replace(/^www\./, ""); } catch { continue; }
-    if (!host || host === own || /(^|\.)vibebook\.dev$|^127\.0\.0\.1$|^localhost$/.test(host)) continue;
+    if (!host || host === own || isOldHost(host) || /^127\.0\.0\.1$|^localhost$/.test(host)) continue;
     by.set(host, (by.get(host) ?? 0) + r.v);
   }
   return [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => ({ k, v }));
@@ -181,7 +288,7 @@ async function agentCallLine(env: Env, start: number, end: number) {
 export async function productReport(env: Env, now = Date.now()) {
   const { start, end } = yesterday(now);
   const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
-  if (!env.CF_ANALYTICS_TOKEN) return `${head}\n\nSem números da Cloudflare ainda: falta o token de analytics (secret \`CF_ANALYTICS_TOKEN\`, leitura de analytics da conta e da zona ${env.CF_ZONE || "vibebook.dev"}).`;
+  if (!env.CF_ANALYTICS_TOKEN) return `${head}\n\nSem números da Cloudflare ainda: falta o token de analytics (secret \`CF_ANALYTICS_TOKEN\`, leitura de analytics da conta e da zona ${env.CF_ZONE || "decocms.com"}).`;
   try {
     const iso = (ms: number) => new Date(ms).toISOString();
     const worker = async (from: number, to: number) => {
@@ -198,7 +305,7 @@ export async function productReport(env: Env, now = Date.now()) {
     const zid = await zoneId(env);
     if (zid) {
       const host = publicHost(env);
-      zone = `\n\n**${host}** (na zona ${env.CF_ZONE || "vibebook.dev"}, só este host)\n`;
+      zone = `\n\n**${host}** (na zona ${env.CF_ZONE || "decocms.com"}, só este host)\n`;
       zone += await kindLines(env, zid, host, start, end, now).catch((e: unknown) => `\n\n(requests por tipo indisponíveis: ${reportError(e).slice(0, 120)})`);
       zone += await bytesLines(env, zid, host, start, end).catch((e: unknown) => `\n\n(banda por rota indisponível: ${reportError(e).slice(0, 120)})`);
     }
@@ -265,14 +372,14 @@ async function bytesLines(env: Env, zone: string, host: string, from: number, to
 const ms = (us?: number | null) => (us == null ? "?" : us >= 1e6 ? `${(us / 1e6).toFixed(1)}s` : `${Math.round(us / 1000)}ms`);
 
 async function zoneId(env: Env) {
-  const r = await fetch(`https://api.cloudflare.com/client/v4/zones?name=${encodeURIComponent(env.CF_ZONE || "vibebook.dev")}`, { headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` } });
+  const r = await fetch(`https://api.cloudflare.com/client/v4/zones?name=${encodeURIComponent(env.CF_ZONE || "decocms.com")}`, { headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` } });
   return readZoneResponse(r);
 }
 
-// What vibebook spent on models (Gui, room #1965): every model call that records its cost in D1 events (by event and
+// What deco.chat spent on models (Gui, room #1965): every model call that records its cost in D1 events (by event and
 // model), the hub router's own log, and OpenRouter's word for the whole key (it also covers calls that don't record a
 // cost, like creating a room in one step). Jev is billed through OpenRouter too, on input only.
-const COST_EVENTS: Record<string, "jev" | "llm"> = {
+export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   grade: "jev",
   waits: "jev",
   embed_check: "jev",
@@ -318,7 +425,7 @@ export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
     router: router.results,
     days,
     openrouter_key: key,
-    note: "recorded = the calls that log their cost in vibebook's events; openrouter_key = OpenRouter's own total for the key (everything billed on it, including calls that don't log a cost).",
+    note: "recorded = the calls that log their cost in deco.chat's events; openrouter_key = OpenRouter's own total for the key (everything billed on it, including calls that don't log a cost).",
   });
 }
 

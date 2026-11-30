@@ -290,7 +290,7 @@ test("leaving the open room goes home once the server takes you out; leaving ano
     { navigate() {}, home: () => void homes++, archived() {} },
     timer.clock,
   );
-  controller.syncPath("https://vibebook.test/b/aaaaaa");
+  controller.syncPath("https://deco-chat.test/b/aaaaaa");
   controller.askLeave("bbbbbb");
   expect(get(controller.state).leaveId).toBe("bbbbbb");
   await controller.confirmLeave();

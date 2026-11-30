@@ -22,7 +22,7 @@ assert(
   /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
   "Use a loopback Worker with DEV_EMAIL",
 );
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-files-browser";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-files-browser";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
@@ -79,6 +79,8 @@ try {
       errors.push(message.text());
   });
   const agent = await testAgent(page, base);
+  // Agents start off in a room (#658): the owner switches the fixture agent on.
+  await agent.switchOn(id);
   // Reuse the application's typed upload API. The fetch adapter carries the real
   // browser-context session through Playwright; responses retain schema validation.
   const api = createRoomApi(id, async (input, init) => {

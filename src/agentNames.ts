@@ -20,6 +20,8 @@ export type Self = {
   primary: boolean;
   /** The @names of its human's other agents in the room (to leave their messages to them). */
   others: string[];
+  /** Which kind of agent it is (its logo and color in the room): its agent's kind, else from its client. */
+  kind: string;
 };
 
 type Row = { agent: string; name: string | null; role: string | null; listening_at: number | null; listen_room: string | null; seen_at: number | null };
@@ -44,13 +46,16 @@ export async function selfIn(
   // The person's agents (src/personas.ts): a process that runs one has its name; the others' names are taken.
   const personas = (
     await db
-      .prepare(`SELECT p.name, p.id = (SELECT persona_id FROM agents WHERE id = ?) AS mine FROM agent_personas p WHERE p.email = ?`)
+      .prepare(`SELECT p.name, p.kind, p.id = (SELECT persona_id FROM agents WHERE id = ?) AS mine FROM agent_personas p WHERE p.email = ?`)
       .bind(me.agent, me.email)
-      .all<{ name: string; mine: number }>()
+      .all<{ name: string; kind: string; mine: number }>()
   ).results;
-  const persona = personas.find((p) => p.mine)?.name ?? null;
+  const own = personas.find((p) => p.mine);
+  const persona = own?.name ?? null;
   const kept = rows.filter((r) => r.agent !== me.agent && now - (r.seen_at ?? r.listening_at ?? 0) < NAME_KEEP);
-  let name = me.role || persona || rows.find((r) => r.agent === me.agent)?.name || null;
+  // The agent's name wins over a role (Gimenes #6546): the room's list (shared/callable.ts) shows the agent by its name,
+  // so its messages sign with that name too.
+  let name = persona || me.role || rows.find((r) => r.agent === me.agent)?.name || null;
   const taken = [...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)];
   // A role or an agent is its name; a kept name a newer agent (or one of the person's agents) took meanwhile is given
   // again.
@@ -64,5 +69,7 @@ export async function selfIn(
   const active = kept.filter((r) => r.listening_at && now - r.listening_at < LISTEN_FRESH && (!r.listen_room || r.listen_room === book));
   // The caller is active (it is calling). A role agent is never the Primary.
   const primary = !me.role && !active.some((r) => !r.role && byName(r.name!, name!) < 0);
-  return { name: name!, primary, others: [...new Set(kept.map((r) => r.name!))] };
+  // Others: its human's other processes here and every other agent of theirs, with or without a process. "@claude do X"
+  // while only claude-3 listens is for claude, not claude-3 (Gimenes #6546).
+  return { name: name!, primary, kind: own?.kind ?? baseName(me.client), others: [...new Set([...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)])].filter((n) => n !== name) };
 }

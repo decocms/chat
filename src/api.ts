@@ -1,5 +1,6 @@
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
-import { APP_FRESH, APP_SQL, DELIVERS, deliveryJoins, MACHINE_FRESH, PERSONA_ON, sandboxMachine } from "./delivery";
+import { callableRows } from "../shared/callable";
+import { APP_FRESH, APP_SQL, CLAUDE_SWITCH, DELIVERS, deliveryJoins, MACHINE_FRESH, PERSONA_ON, sandboxMachine } from "./delivery";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "./personas";
 
@@ -13,6 +14,7 @@ const kindsOf = (raw: unknown) => {
   }
 };
 import { requestBytes, RequestBytesError } from "./requestBytes";
+import type { LegacyClientKind } from "../shared/legacy";
 import { SttQuery, SttResult, CallJoinResult, CallTracksBody, CallAnswerBody, CallCloseBody, CallLeaveBody, CALL_LIMIT, type CallSfuResult, type CallDescription, type CallTracksBody as CallTracksBodyType, type SttQuery as SttQueryType } from "../shared/schemas";
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
@@ -56,6 +58,8 @@ import {
   type AgentsResult,
   type ProfileResult,
   ProfileSettingsBody,
+  ReadReceiptsBody,
+  ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
   type ProfileSettingsResult,
@@ -112,6 +116,7 @@ import {
   RoomOrderBody,
   RailBody,
   RailFolderBody,
+  LegacyBody,
   type RailItem,
   TINTS,
   TintBody,
@@ -132,6 +137,8 @@ import {
   type RouterStats,
   type AiSpend,
   type InfraMonitor,
+  type CostsReport,
+  type GrowthMetrics,
   InfraWindow,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
@@ -174,6 +181,8 @@ export interface ApiServices {
   sqlBatch(query: string, rows: Bind[][]): Promise<void>;
   /** First-party analytics for the signed-in person (runs after the response). */
   track(name: string, dims?: Record<string, string | number | boolean | undefined>): void;
+  /** The browser saw an old name (shared/legacy.ts): at most one event per kind, person and day. */
+  legacy(kind: LegacyClientKind): void;
   /** Tell the person's other tabs and devices to refetch /api/me (after the response). */
   pokeMe(): void;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
@@ -294,13 +303,19 @@ export interface ApiServices {
   routerStats(roomId?: string): Promise<RouterStats>;
   /** Turn your public profile page (/u/<handle>) on or off (src/profile.ts). */
   setProfilePublic(on: boolean): Promise<ProfileSettingsResult>;
+  /** Read receipts in your DMs (reciprocal); rooms always show them. */
+  setReadReceipts(on: boolean): Promise<ReadReceiptsResult>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(handle: string): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
-  /** vibebook's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
+  /** deco.chat's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
   reportRoom(roomId: string): boolean;
   aiSpend(): Promise<AiSpend>;
   /** The Worker and the site per day (src/reports.ts infraMonitor), same rooms and people as aiSpend. */
   infraMonitor(window: InfraWindow): Promise<InfraMonitor>;
+  /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
+  growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
+  /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
+  costs(window: InfraWindow): Promise<CostsReport>;
   consentContext(): Promise<{ context: ConsentContext; headers: [string, string][] } | (ConsentError & { status: 400 })>;
 }
 /** A failed connection call and its status; sign_in = sign in on that server first (401). */
@@ -455,6 +470,11 @@ export const api = roomPosts
     const svc = c.get("svc"), items = c.req.valid("json").items;
     if ((await svc.saveRail(items)) === "bad") return c.json({ error: "bad rail" } satisfies ErrorBody, 400);
     svc.track("rail_saved", { folders: items.filter((item) => "folder" in item).length });
+    return c.json(ok, 200);
+  })
+  // The browser saw an old name: a room tool, an app key or the embed global (shared/legacy.ts, LEGACY_CLIENT_KINDS).
+  .post("/api/legacy", body(LegacyBody), (c) => {
+    c.get("svc").legacy(c.req.valid("json").kind);
     return c.json(ok, 200);
   })
   // "Configurações da pasta": a folder's name and color (yours only).
@@ -640,8 +660,10 @@ export const roomApi = accountApi
     const svc = c.get("svc"), id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const on = !!c.req.valid("json").on;
-    await svc.sql(`UPDATE members SET claude_on = ? WHERE book_id = ? AND email = ?`, on ? 1 : 0, id, c.get("email"));
+    // An explicit switch for your main agents and computers here, not only a default (src/delivery.ts).
+    for (const q of CLAUDE_SWITCH) await svc.sql(q, id, c.get("email"), on ? 1 : 0);
     svc.pokeAgents(id);
+    if (on) svc.pokeListeners(id);
     svc.track(on ? "claude_on" : "claude_off", { book: id });
     return c.json({ ok: true as const, claude_on: on } satisfies ClaudeToggleResult, 200);
   })
@@ -655,10 +677,9 @@ export const roomApi = accountApi
     const sandboxes = await svc.sqlAll(`SELECT id FROM sandboxes WHERE book_id = ? AND email = ?`, id, email);
     const sbIds = sandboxes.map((r) => sandboxMachine(String((r as { id: string }).id)));
     if (all) {
-      // Every switch at once: the default for your computers (members.claude_on, which also opens or keeps their
-      // Claude), your sandboxes here, and every one-off agent of yours that has been in this room.
-      await svc.sql(`UPDATE members SET claude_on = ? WHERE book_id = ? AND email = ?`, v, id, email);
-      await svc.sql(`DELETE FROM machine_rooms WHERE book_id = ? AND machine_id IN (SELECT id FROM machines WHERE email = ?)`, id, email);
+      // Every switch at once: "Ligar Claude" (members.claude_on, which also opens or keeps their Claude, and each of
+      // your computers here), your sandboxes here, and every one-off agent of yours that has been in this room.
+      for (const q of CLAUDE_SWITCH) await svc.sql(q, id, email, v);
       // A session's own switch on a computer (agent_rooms) gives way to the new default.
       await svc.sql(`UPDATE agent_rooms SET delivery = NULL WHERE book_id = ? AND agent IN (SELECT id FROM agents WHERE email = ? AND machine_id IS NOT NULL)`, id, email);
       for (const m of sbIds) await svc.sql(`INSERT OR REPLACE INTO machine_rooms (machine_id, book_id, on_) VALUES (?, ?, ?)`, m, id, v);
@@ -858,7 +879,7 @@ export const roomApi = accountApi
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       const started = Date.now();
       const state = await svc.roomState(id, c.req.valid("query"));
-      svc.track("room_state", { book: id, bytes: JSON.stringify(state).length, ms: Date.now() - started, resume: state.resume ? (state.epicsSame ? "same" : state.epicsOrder ? "delta" : "epics") : c.req.valid("query").since ? "full" : undefined, epics: state.epicsOrder ? state.epics.length : undefined });
+      svc.track("room_state", { book: id, bytes: JSON.stringify(state).length, ms: Date.now() - started, resume: state.resume ? (state.epicsSame ? "same" : state.epicsOrder ? "delta" : "epics") : c.req.valid("query").since ? "full" : undefined, epics: state.epicsOrder ? state.epics.length : undefined, via: state.resume ? (c.req.valid("query").rev !== undefined ? "log" : "clock") : undefined }); // via, as ws_state: the app resumes here, so log|clock is measured here (Gimenes #6523); a rev newer than the room's, the only one the Book refuses, no app sends
       c.header("Cache-Control", "private, no-store");
       return c.json(state satisfies RoomStateEvent, 200);
     },
@@ -1001,9 +1022,9 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       me0,
       now - 14 * 86400_000,
     ),
-    // Your computers that ran `vibebook herdr` in the last 14 days, with their switch here.
+    // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here.
     svc.sqlAll(
-      `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds, coalesce(mr.on_, m.claude_on, 0) AS on_
+      `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds, coalesce(mr.on_, 0) AS on_
        FROM machines x JOIN members m ON m.email = x.email AND m.book_id = ?1
        LEFT JOIN machine_rooms mr ON mr.machine_id = x.id AND mr.book_id = ?1
        WHERE x.email = ?2 AND x.seen_at > ?3 ORDER BY x.created_at`,
@@ -1078,6 +1099,8 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       return [{ id: p.id, name: p.name, kind: p.kind, machine: p.machine_id, machine_name: p.machine_name || "computer", online: !!p.seen_at && now - p.seen_at < MACHINE_FRESH, on: p.on_ === 1, listening: p.listening === 1 }];
     }),
   };
+  // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
+  out.callable = callableRows(out, me0);
   return c.json(out, 200);
 });
 
@@ -1201,6 +1224,11 @@ export const meApi = connectionsApi
     svc.track("profile_public", { on });
     return c.json((await svc.setProfilePublic(on)) satisfies ProfileSettingsResult, 200);
   })
+  .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
+    const svc = c.get("svc"), on = c.req.valid("json").on;
+    svc.track(on ? "read_receipts_on" : "read_receipts_off", {});
+    return c.json((await svc.setReadReceipts(on)) satisfies ReadReceiptsResult, 200);
+  })
   .post("/api/me/handle", body(SetHandleBody), async (c) => {
     const r = await c.get("svc").setHandle(c.req.valid("json").handle);
     if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.error === "taken" ? 409 : 400);
@@ -1276,25 +1304,41 @@ export const uploadsApi = meApi
     for (const [k, v] of r.headers) c.header(k, v, { append: k.toLowerCase() === "set-cookie" });
     return c.json(r.context satisfies ConsentContext, 200);
   })
-  // The hub router's A/B (src/router.ts), for the room app apps/roteador-ab.html (vibebook_router_stats).
+  // The hub router's A/B (src/router.ts), for the room app apps/roteador-ab.html (deco_chat_router_stats).
   .get("/api/router/stats", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") || undefined;
     if (room && !(await svc.isMember(room))) return c.json(forbidden, 403);
     return c.json((await svc.routerStats(room)) satisfies RouterStats, 200);
   })
-  // vibebook's model spend, for the report rooms' app apps/gastos-ia.html (vibebook_ai_spend).
+  // deco.chat's model spend, for the report rooms' app apps/gastos-ia.html (deco_chat_ai_spend).
   .get("/api/metrics/ai-spend", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") ?? "";
     if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
     return c.json((await svc.aiSpend()) satisfies AiSpend, 200);
   })
-  // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (vibebook_infra).
+  // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (deco_chat_infra).
   .get("/api/metrics/infra", async (c) => {
     const svc = c.get("svc"), room = c.req.query("room") ?? "";
     if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
     const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 7));
     if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
     return c.json((await svc.infraMonitor(days.data)) satisfies InfraMonitor, 200);
+  })
+  // deco.chat's growth (counts only), for the report rooms' app apps/growth.html (deco_chat_growth).
+  .get("/api/metrics/growth", async (c) => {
+    const svc = c.get("svc"), room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
+    const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
+    if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
+    return c.json((await svc.growthMetrics(days.data)) satisfies GrowthMetrics, 200);
+  })
+  // What deco.chat costs, for the report rooms' app apps/gastos.html (deco_chat_costs).
+  .get("/api/metrics/costs", async (c) => {
+    const svc = c.get("svc"), room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
+    const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
+    if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
+    return c.json((await svc.costs(days.data)) satisfies CostsReport, 200);
   });
 
 export type AppType = typeof uploadsApi;

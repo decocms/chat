@@ -48,6 +48,8 @@ export const DecisionSchema = z.object({
   email: opt(str),
   /** Set when an agent logged it: the agent's model, or "agent". */
   via: opt(str),
+  /** The kind of the agent that logged it (claude, codex…): its mark. Absent = older: the mark comes from via. */
+  agent_kind: opt(str),
 });
 export type Decision = z.infer<typeof DecisionSchema>;
 /** Someone in the room's call: their SFU session and the names of the tracks they publish ("mic", "screen"). */
@@ -132,6 +134,13 @@ export const AttachmentSchema = z.object({
   embed: opt(bool),
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
+/** Only the files that changed (Book.filesSince): the app upserts `changed` by id and drops `removed` from the list it
+ *  has, so the full list (~100 KB in the product room) is not sent again. It never makes a short list complete. */
+export const FilesPatchSchema = z.object({
+  changed: z.array(AttachmentSchema),
+  removed: strings,
+});
+export type FilesPatch = z.infer<typeof FilesPatchSchema>;
 export const MessageSchema = z.object({
   id: num,
   thread: str,
@@ -142,6 +151,12 @@ export const MessageSchema = z.object({
   kind: maybe(str),
   tag: maybe(str),
   via: maybe(str),
+  // An agent's own @name in the room when it posted (claude-3), shown as "Gimenes's claude-3" (Gimenes #6546). Absent =
+  // an older message or not an agent's: the app shows via (the model) instead.
+  agent_name: opt(str),
+  // The kind of agent that posted it (claude, codex…: its agent's kind, src/agentNames.ts): its logo and color. Absent
+  // = an older message: the app picks them from via.
+  agent_kind: opt(str),
   reply_to: maybe(num),
   // The thread of the message it answers, only when that is another thread: a click on the quote opens it there
   // even when the quoted message isn't loaded (it may be weeks back, or in a thread the room open didn't send).
@@ -180,6 +195,9 @@ export const AckSchema = z.object({
   status: str,
   ts: num,
   note: maybe(str),
+  /** The agent's @name in the room and its kind when it acked (src/agentNames.ts); absent on older acks. */
+  name: maybe(str),
+  kind: maybe(str),
 });
 export type Ack = z.infer<typeof AckSchema>;
 export const ReminderSchema = z.object({
@@ -209,6 +227,11 @@ export const ReceiptSchema = z.object({
   delivered: num,
   agent: opt(str),
   ts: opt(num),
+  /** A person's read point (no agent): the face has no agent badge and reads "Ana", not "Claude de Ana". */
+  person: opt(bool),
+  /** An agent's @name in the room and its kind (src/agentNames.ts); absent on older receipts. */
+  name: maybe(str),
+  kind: maybe(str),
 });
 
 /** "O que precisa de mim aqui" asked by a person, answered by their own Claude (Gui #3011): only that person's
@@ -242,6 +265,8 @@ export const RoomSnapshotSchema = z.object({
   consent: opt(CallConsentSchema),
   /** This room's calls are recorded (CALL_RECORD_ROOMS): a call here without the recorder shows a warning. */
   callRecorded: opt(bool),
+  /** Somebody in the room turned the live transcript of its calls off (call.transcript). */
+  transcriptOff: opt(bool),
   names: opt(z.record(str, str)),
   /** email → @handle: what a mention picked from the list inserts (shared/mention.ts). */
   handles: opt(z.record(str, str)),
@@ -271,6 +296,8 @@ export const RoomSnapshotSchema = z.object({
   pins: opt(z.array(PinSchema)),
   polls: opt(z.record(str, PollSchema)),
   briefs: opt(z.array(BriefSchema)),
+  /** The threads with a message you have not seen there (Book.unreadThreads): the sidebar shows their names bolder. */
+  unread: opt(strings),
   /** When the Book built this state, and the hash of its epics: a reconnect sends them back (since/at/eh) to resume. */
   at: opt(num),
   eh: opt(str),
@@ -283,6 +310,9 @@ export const RoomSnapshotSchema = z.object({
   /** A resume for an app that asked ed=1 (Book.epicsDelta): epics holds only the threads that changed, and this is
    *  the order of all of them (one missing is gone). */
   epicsOrder: opt(strings),
+  /** A resume for an app that asked fp=1, when files or pins changed: in place of `files`, only what changed. The app
+   *  merges it into its list and keeps its filesAll. */
+  filesPatch: opt(FilesPatchSchema),
 });
 /** The room as the browser keeps it: the snapshot plus its id and who is typing. */
 export type Room = z.infer<typeof RoomSnapshotSchema> & {

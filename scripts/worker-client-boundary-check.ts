@@ -7,7 +7,7 @@ import { clientBoundary } from "../web/build/clientBoundary";
 
 // Real nested browser builds, using the production default worker plugin setup:
 // no worker.plugins override. A parent-only module fixture cannot prove these edges.
-const root = await mkdtemp(join(tmpdir(), "vibebook-worker-boundary-"));
+const root = await mkdtemp(join(tmpdir(), "deco-chat-worker-boundary-"));
 const entry = join(root, "client/main.ts");
 const backendSentinel = "SYNTHETIC_BACKEND_WORKER_MUST_NEVER_SHIP";
 try {

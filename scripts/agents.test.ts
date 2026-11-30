@@ -148,22 +148,22 @@ test("terminal destination and control validation preserves VM identity and loca
   const url =
     "wss://api.freestyle.sh/v5/vms/external-one/pty?slug=claude&exec=claude";
   expect(
-    terminalEndpoint(url, "https://vibebook.dev", "external-one").hostname,
+    terminalEndpoint(url, "https://chat.decocms.com", "external-one").hostname,
   ).toBe("api.freestyle.sh");
   expect(() =>
-    terminalEndpoint(url, "https://vibebook.dev", "other"),
+    terminalEndpoint(url, "https://chat.decocms.com", "other"),
   ).toThrow();
   expect(() =>
     terminalEndpoint(
       url.replace("api.freestyle.sh", "evil.test"),
-      "https://vibebook.dev",
+      "https://chat.decocms.com",
       "external-one",
     ),
   ).toThrow();
   expect(() =>
     terminalEndpoint(
       "ws://localhost:123/v5/vms/external-one/pty?slug=claude&exec=claude",
-      "https://vibebook.dev",
+      "https://chat.decocms.com",
       "external-one",
     ),
   ).toThrow();
@@ -274,7 +274,7 @@ test("room denial stays latched across old canonical snapshots and recovers only
       "room",
       fixture.api,
       account,
-      { origin: "https://vibebook.dev" },
+      { origin: "https://chat.decocms.com" },
     ),
     room = fixtureRoom();
   owner.sync(room, "main", [], false, false);
@@ -329,7 +329,7 @@ test("terminal hung factory has an owner deadline and disposes a late renderer",
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
     clock: time.owner,
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
   });
@@ -368,7 +368,7 @@ test("old terminal control ticket cannot write to a newer connection", async () 
     dispose() {},
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
     socket: () => socket,
@@ -402,7 +402,7 @@ test("denied room retry has a deadline and preserves its denial latch after netw
     "room",
     fixture.api,
     account,
-    { origin: "https://vibebook.dev", clock: time.owner },
+    { origin: "https://chat.decocms.com", clock: time.owner },
   );
   owner.sync(fixtureRoom(), "main", [], false, false);
   await flush();
@@ -433,7 +433,7 @@ test("inferred Agent API keeps credential in POST body and validates response me
           : input instanceof URL
             ? input.href
             : input.url,
-        "https://vibebook.dev",
+        "https://chat.decocms.com",
       ),
       init,
     );
@@ -486,7 +486,7 @@ test("old renderer cancellation cannot abort a new terminal mount", async () => 
     send() {},
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
     socket: () => socket,
@@ -518,7 +518,7 @@ test("account replacement synchronously fences old grant replies and clears meta
     pending = deferred<Awaited<ReturnType<AgentsApi["grants"]>>>();
   fixture.api.grants = () => pending.promise;
   const service = createAgentsService({
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       api: fixture.api,
     }),
     first = service.account("first@test")!;
@@ -579,7 +579,7 @@ test("known session loss from toggle clears shared room/account/wait/credential 
     last_used: null,
   });
   const service = createAgentsService({
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     api: fixture.api,
   });
   const account = service.account("me@test")!;
@@ -635,7 +635,7 @@ test("initial terminal focus is owned and respects intervening user intent", asy
     dispose() {},
   };
   const owner = createTerminalSession("me@test", "room", fixture.api, {
-    origin: "https://vibebook.dev",
+    origin: "https://chat.decocms.com",
     current: () => true,
     canOpen: () => true,
     socket: () => socket,
@@ -664,7 +664,7 @@ test("toggle membership refusal revokes only this room and preserves authorized 
     await import("../web/features/agents/service");
   const fixture = apiFixture(),
     service = createAgentsService({
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       api: fixture.api,
     }),
     account = service.account("me@test")!;
@@ -693,7 +693,7 @@ test("canonical membership removal clears retained room projections and stale sn
     account = createAgentAccountSession("me@test", { api: fixture.api }),
     credentials = createSandboxCredentials("me@test", fixture.api),
     owner = createRoomAgentSession("me@test", "room", fixture.api, account, {
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
     });
   const room = fixtureRoom();
   owner.sync(room, "main", [], false, false);
@@ -772,7 +772,7 @@ test("shared global denial also gates a newly created cached-room actor before e
     { UNAUTHENTICATED } = await import("../shared/schemas");
   const fixture = apiFixture(),
     service = createAgentsService({
-      origin: "https://vibebook.dev",
+      origin: "https://chat.decocms.com",
       api: fixture.api,
     });
   const account = service.account("me@test")!;
@@ -825,4 +825,292 @@ test("queue excludes server-marked approval replies even when the parent questio
     },
   ];
   expect(agentQueue(room, 200).map((item) => item.message.id)).toEqual([2]);
+});
+
+test("the @ list has every agent you call here: sandboxes, agents with or without a process, hand-opened Claudes (Gimenes #6546)", async () => {
+  const { callableAgents } = await import("../web/features/agents/model");
+  const data = {
+    sandboxes: [{ id: "b1", name: "nuvem", email: "me@x.com" }],
+    personas: [
+      { id: "p1", name: "claude", kind: "claude", on: true },
+      { id: "p2", name: "codex", kind: "codex", on: true },
+    ],
+    agents: [
+      { id: "s_1", name: "claude-3", email: "me@x.com", listening: true },
+      { id: "s_2", name: "codex", email: "me@x.com", listening: true },
+      // A hand session that stopped is no name to call.
+      { id: "s_3", name: "claude-9", email: "me@x.com" },
+      { name: "claude", email: "ana@x.com" },
+    ],
+  } as unknown as Parameters<typeof callableAgents>[0];
+  expect(callableAgents(data, "me@x.com")).toEqual([
+    { name: "nuvem", email: "me@x.com", sandbox: true, kind: "claude" },
+    { name: "claude", email: "me@x.com", sandbox: false, kind: "claude" },
+    { name: "codex", email: "me@x.com", sandbox: false, kind: "codex" },
+    { name: "claude-3", email: "me@x.com", sandbox: false, kind: "claude" },
+  ]);
+});
+
+test("the @ list offers exactly the names the agents list shows on: a hand session switched off is not offered (Gimenes #6809)", async () => {
+  const { callableAgents, callableOf } =
+    await import("../web/features/agents/model");
+  // The owner's room on 2026-11-28: two agents on, two Claudes opened by hand that listen with delivery off.
+  const data = {
+    sandboxes: [],
+    machines: [{ id: "m1", on: true }],
+    personas: [
+      { id: "p1", name: "bugmac", kind: "claude", machine: "m1", on: true },
+      { id: "p2", name: "bugmachine", kind: "claude", machine: "m1", on: true },
+      { id: "p3", name: "codex", kind: "codex", machine: "m1", on: false },
+    ],
+    agents: [
+      {
+        id: "s_1",
+        name: "bugmac",
+        email: "me@x.com",
+        persona: "p1",
+        listening: true,
+      },
+      {
+        id: "s_3",
+        name: "claude-3",
+        email: "me@x.com",
+        machine: "m1",
+        listening: true,
+        delivery: false,
+      },
+      {
+        id: "s_4",
+        name: "claude-4",
+        email: "me@x.com",
+        machine: "m1",
+        listening: true,
+        delivery: false,
+      },
+      {
+        id: "s_5",
+        name: "claude-5",
+        email: "me@x.com",
+        machine: "m1",
+        listening: true,
+      },
+    ],
+  } as unknown as Parameters<typeof callableAgents>[0];
+  const shownOn = callableOf(data, "me@x.com")
+    .filter((row) => row.on)
+    .map((row) => row.name);
+  const offered = callableAgents(data, "me@x.com").map((agent) => agent.name);
+  expect(offered).toEqual(shownOn);
+  // Each with the kind its row has: the @ list draws the same mark as the list.
+  expect(
+    callableAgents(data, "me@x.com").map((agent) => [agent.name, agent.kind]),
+  ).toEqual(
+    callableOf(data, "me@x.com")
+      .filter((row) => row.on)
+      .map((row) => [row.name, row.kind]),
+  );
+  expect(offered).toEqual(["bugmac", "bugmachine", "claude-5"]);
+  // The server's rows (`callable`) win over the old fields, with the same rule.
+  const served = {
+    ...data,
+    callable: callableOf(data, "me@x.com"),
+  } as Parameters<typeof callableAgents>[0];
+  expect(callableAgents(served, "me@x.com").map((a) => a.name)).toEqual(
+    offered,
+  );
+});
+
+test("callableRows: one row per @name, one rule for on and listening (Gimenes #6546)", async () => {
+  const { callableRows } = await import("../shared/callable");
+  const ctx = { tokens: 21, window: 100, at: 1, limits: null };
+  const data = {
+    sandboxes: [
+      { id: "b1", name: "nuvem", email: "me@x.com", state: "running" },
+      { id: "b2", name: "dela", email: "ana@x.com", state: "paused" },
+    ],
+    machines: [{ id: "sb_b1", on: false }],
+    personas: [
+      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
+      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
+      { id: "p3", name: "claude-2", kind: "claude", machine: "m1", on: true },
+    ],
+    agents: [
+      // claude-3: a process of the agent claude (two processes, still one row).
+      {
+        id: "a1",
+        name: "claude-3",
+        email: "me@x.com",
+        persona: "p1",
+        machine: "m1",
+        listening: true,
+        context: ctx,
+      },
+      {
+        id: "a2",
+        name: "claude-4",
+        email: "me@x.com",
+        persona: "p1",
+        machine: "m1",
+        listening: true,
+      },
+      // A process of codex, whose switch is off here: not listening.
+      {
+        id: "a3",
+        name: "codex-2",
+        email: "me@x.com",
+        persona: "p2",
+        machine: "m1",
+        listening: true,
+      },
+      // A session opened by hand, listening, delivery on.
+      {
+        id: "a4",
+        name: "claude-5",
+        email: "me@x.com",
+        persona: null,
+        machine: "m1",
+        listening: true,
+        client: "claude-code",
+      },
+      // A hand session that stopped: no name to call.
+      {
+        id: "a5",
+        name: "claude-6",
+        email: "me@x.com",
+        persona: null,
+        machine: "m1",
+        listening: false,
+      },
+      // The sandbox's process: listed on the sandbox, not again.
+      {
+        id: "a6",
+        name: "nuvem-proc",
+        email: "me@x.com",
+        persona: null,
+        machine: "sb_b1",
+        listening: true,
+      },
+      // Another person's agent: theirs to call, not yours.
+      { name: "claude", email: "ana@x.com", listening: true },
+    ],
+  } as unknown as Parameters<typeof callableRows>[0];
+  const rows = callableRows(data, "me@x.com");
+  expect(
+    rows.map((r) => [r.name, r.source, r.on, r.listening, r.process]),
+  ).toEqual([
+    ["nuvem", "sandbox", false, false, "a6"],
+    ["dela", "sandbox", false, false, null],
+    ["claude", "agent", true, true, "a1"],
+    ["codex", "agent", false, false, "a3"],
+    ["claude-2", "agent", true, false, null],
+    ["claude-5", "session", true, true, "a4"],
+  ]);
+  expect(rows.find((r) => r.name === "claude")?.context).toEqual(ctx);
+  expect(rows.filter((r) => r.listening).length).toBe(2);
+});
+
+test("liveAgents: one per name, switch on, so the footer and ✻ count what the list shows (Gimenes #6546)", async () => {
+  const { liveAgents, agentPresence } =
+    await import("../web/features/agents/model");
+  const data = {
+    claude_on: true,
+    sandboxes: [],
+    personas: [
+      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
+      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
+    ],
+    agents: [
+      {
+        id: "a1",
+        name: "claude-3",
+        email: "me@x.com",
+        persona: "p1",
+        listening: true,
+        seen_at: 0,
+      },
+      {
+        id: "a2",
+        name: "claude-4",
+        email: "me@x.com",
+        persona: "p1",
+        listening: true,
+        seen_at: 0,
+      },
+      {
+        id: "a3",
+        name: "codex-2",
+        email: "me@x.com",
+        persona: "p2",
+        listening: true,
+        seen_at: 0,
+      },
+    ],
+  } as unknown as Parameters<typeof liveAgents>[0];
+  expect(liveAgents(data, "me@x.com").map((a) => a.id)).toEqual(["a1"]);
+  // Only codex listens, and it is off here: not live.
+  const off = { ...data!, agents: data!.agents.slice(2) };
+  expect(agentPresence(off, "me@x.com", 0).live).toBe(false);
+});
+
+test("a sandbox's row takes its kind from the client its process runs (Gimenes #6546)", async () => {
+  const { callableRows } = await import("../shared/callable");
+  const data = {
+    sandboxes: [
+      { id: "b1", name: "nuvem", email: "me@x.com", state: "running" },
+      { id: "b2", name: "outra", email: "me@x.com", state: "running" },
+    ],
+    agents: [
+      {
+        id: "a1",
+        email: "me@x.com",
+        machine: "sb_b1",
+        listening: true,
+        client: "codex-cli",
+      },
+    ],
+  } as unknown as Parameters<typeof callableRows>[0];
+  expect(callableRows(data, "me@x.com").map((r) => [r.name, r.kind])).toEqual([
+    ["nuvem", "codex"],
+    ["outra", "claude"],
+  ]);
+});
+
+test("the header's on/off follows your rows, not the room's old switch (Gimenes #6546)", async () => {
+  const { agentPresence, agentStatus } =
+    await import("../web/features/agents/model");
+  const agent = {
+    id: "a1",
+    name: "claude",
+    email: "me@x.com",
+    persona: "p1",
+    listening: false,
+    seen_at: 0,
+  };
+  const data = (on: boolean, claude_on: boolean) =>
+    ({
+      claude_on,
+      sandboxes: [],
+      personas: [
+        { id: "p1", name: "claude", kind: "claude", machine: "m1", on },
+      ],
+      agents: [agent],
+    }) as unknown as Parameters<typeof agentPresence>[0];
+  // The room's switch is on but your only agent is off here: off, and its process seen a minute ago is not "working".
+  const off = agentPresence(data(false, true), "me@x.com", 60e3);
+  expect(off).toMatchObject({ on: false, around: false, switched: true });
+  expect(agentStatus(off, true, 0, 60e3)).toBe("off");
+  // Your agent is on while the old switch is off: on, and working (seen a minute ago).
+  const on = agentPresence(data(true, false), "me@x.com", 60e3);
+  expect(on).toMatchObject({ on: true, around: true, switched: false });
+  expect(agentStatus(on, true, 0, 60e3)).toBe("working");
+  // A process of it waits here: listening.
+  const listening = agentPresence(
+    {
+      ...data(true, false)!,
+      agents: [{ ...agent, listening: true }],
+    } as Parameters<typeof agentPresence>[0],
+    "me@x.com",
+    60e3,
+  );
+  expect(agentStatus(listening, true, 0, 60e3)).toBe("listening");
 });

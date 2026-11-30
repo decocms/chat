@@ -16,7 +16,13 @@ import {
   REFERENCE_ATTRIBUTES,
 } from "./allowlist";
 import { markdownTree } from "./markdownTree";
-import { fileTarget, linkTarget, mentionTarget, safeUrl } from "./links";
+import {
+  agentMentionTarget,
+  fileTarget,
+  linkTarget,
+  mentionTarget,
+  safeUrl,
+} from "./links";
 import type {
   RichContext,
   RichPolicy,
@@ -30,7 +36,7 @@ const sourceLink = /https?:\/\/[^\s<]+[^\s<.,;:!?)"'\]]/g;
 function visibleText(nodes: readonly RichNode[]): string {
   return nodes
     .map((n) =>
-      n.kind === "text" || n.kind === "mention"
+      n.kind === "text" || n.kind === "mention" || n.kind === "agent-mention"
         ? n.text
         : n.children.map((x) => visibleText([x])).join(""),
     )
@@ -40,16 +46,33 @@ function mentions(text: string, context: RichContext): RichNode[] {
   const out: RichNode[] = [];
   let at = 0;
   for (const match of text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)) {
-    const who = mentionTarget(match[2], context);
-    if (!who) continue;
     const start = match.index + match[1].length;
+    // The author's own agent (`@claude` in Gimenes's message is Gimenes's claude). An agent's name (`claude`) is never
+    // a person's, so it wins over a member whose first name is Claude; another known name (`reviewer`) comes after
+    // the people.
+    const named = agentMentionTarget(match[2], context.author);
+    const who = named?.generic ? null : mentionTarget(match[2], context);
+    const agent = who ? null : named;
+    if (!who && !agent) continue;
     if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+    if (agent && context.author) {
+      out.push({
+        kind: "agent-mention",
+        text: `@${agent.tag}`,
+        name: agent.name,
+        owner: context.author.email,
+        ownerName: context.author.name,
+        yours: context.author.email === context.room.me,
+      });
+      at = start + agent.tag.length + 1;
+      continue;
+    }
     // Shown as the person's @handle today (whoever typed @rafael before they became @valls sees @valls).
-    const current = who === "ai" ? null : context.room.handles?.[who];
+    const current = who === "ai" ? null : context.room.handles?.[who!];
     out.push({
       kind: "mention",
       text: `@${current || match[2]}`,
-      who,
+      who: who!,
       mine: who === context.room.me,
     });
     at = start + match[2].length + 1;

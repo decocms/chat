@@ -1,3 +1,4 @@
+import { callableRows } from "../../../shared/callable";
 import type { AgentGrantsResult, AgentsResult } from "../../../shared/schemas";
 import type { Room } from "../../../shared/room";
 import { messageById, permissionAsk } from "../chat/privacy";
@@ -11,6 +12,41 @@ export const SANDBOX_POLL = 5000,
   SETUP_TIMEOUT = 300_000;
 export const connectPrompt = (origin: string, roomId?: string) =>
   `Read ${origin}/llms.txt and set up deco.chat for this project.${roomId ? ` Room: ${origin}/b/${roomId}` : ""}`;
+/** Every @name you call in this room, one row per name (shared/callable.ts, Gimenes #6546). The server sends it; an
+ *  answer from an older server (or a test) gets the same rows from the same function. */
+export const callableOf = (
+  data: Pick<AgentsResult, "sandboxes" | "agents"> &
+    Partial<Pick<AgentsResult, "personas" | "machines" | "callable">>,
+  me: string,
+) => data.callable ?? callableRows(data, me);
+/** The composer's @ list: every row that is on, so `@claude` shows even when only its claude-3 process listens. A row
+ *  switched off here (the list shows it grey with its switch off) is no name you can call, so @ does not offer it. */
+export const callableAgents = (
+  data: Parameters<typeof callableOf>[0],
+  me: string,
+) =>
+  callableOf(data, me).flatMap((row) =>
+    row.on
+      ? [
+          {
+            name: row.name,
+            email: row.email,
+            sandbox: row.source === "sandbox",
+            kind: row.kind,
+          },
+        ]
+      : [],
+  );
+/** Your names that listen here now (switch on, a process waiting), as their processes: one per name, so an agent with
+ *  two Claudes open counts once. The footer, ✻ and banners read this. */
+export function liveAgents(data: AgentsResult | null, me: string) {
+  if (!data) return [];
+  return callableOf(data, me).flatMap((row) => {
+    if (row.email !== me || !row.listening) return [];
+    const process = data.agents.find((agent) => agent.id === row.process);
+    return process ? [process] : [];
+  });
+}
 export function grantGroups(result: AgentGrantsResult, now: number) {
   const groups = new Map<
     string,
@@ -72,33 +108,51 @@ export function agentQueue(room: Room, now: number) {
     })
     .filter((item) => item.phase !== null);
 }
+/** Where your agents stand here, from the room's list (shared/callable.ts) so the header agrees with it: `on` when
+ *  one of your rows is switched on, `live` when one listens, `around` when a process of a row that is on was seen in
+ *  the last 30 minutes (working, not waiting). `switched` is the room's own switch ("Ligar Claude"), for its toggle. */
 export function agentPresence(
   data: AgentsResult | null,
   account: string,
   now: number,
 ) {
   const mine = data?.agents.filter((agent) => agent.email === account) ?? [],
-    live = mine.some((agent) => agent.listening),
-    around =
-      live || mine.some((agent) => now - (agent.seen_at ?? 0) < 30 * 60e3);
-  return { mine, live, around, on: data?.claude_on ?? false };
+    rows = data
+      ? callableOf(data, account).filter((row) => row.email === account)
+      : [],
+    on = rows.some((row) => row.on),
+    live = liveAgents(data, account).length > 0;
+  /** The row a process is of: its agent, its sandbox, or itself (a session opened by hand). */
+  const rowOf = (agent: (typeof mine)[number]) =>
+    rows.find((row) =>
+      agent.persona
+        ? row.source === "agent" && row.id === agent.persona
+        : agent.machine?.startsWith("sb_")
+          ? row.source === "sandbox" && row.machine === agent.machine
+          : row.process === agent.id,
+    );
+  // A session opened by hand that is working is no row (the list has only the ones that listen): its own switch says.
+  const onProcess = (agent: (typeof mine)[number]) => {
+    const row = rowOf(agent);
+    return row
+      ? row.on
+      : !agent.persona &&
+          !agent.machine?.startsWith("sb_") &&
+          agent.delivery !== false;
+  };
+  const around =
+    live ||
+    mine.some(
+      (agent) => onProcess(agent) && now - (agent.seen_at ?? 0) < 30 * 60e3,
+    );
+  return {
+    mine,
+    live,
+    around,
+    on: on || around,
+    switched: data?.claude_on ?? false,
+  };
 }
-export const pendingAsk = (
-  waits: readonly Wait[],
-  roomId: string,
-  thread: string,
-) =>
-  waits.find(
-    (wait) =>
-      wait.book_id === roomId &&
-      /^a\d+$/.test(wait.ref) &&
-      wait.thread !== thread,
-  );
-export const askPreview = (text: string | null | undefined) =>
-  (text ?? "")
-    .replace(/^(⏸|❓)\s*Seu Claude\s*/, "")
-    .replace(/[*`]/g, "")
-    .slice(0, 160);
 export const preparing = (state: string, ready: boolean) =>
   !ready || (state !== "running" && /ing$/.test(state));
 /** A create/setup error can follow external VM effects. Only these established pre-handler/pre-create refusals are definite. */

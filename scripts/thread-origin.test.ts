@@ -167,11 +167,12 @@ test("a thread from a message in main starts from that message, with no new line
   expect(f.book.epics().find((e) => e.id === "aaaa0002")?.parent).toBeNull();
 });
 
-test("a thread from a message inside a thread starts from a new line in main that links it: no sub-thread", async () => {
+test("a thread from a message inside a thread starts from that message: it nests, and nothing goes to main (Gui #6781)", async () => {
   const f = fixture();
   await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0003" });
   await f.run({ t: "msg", thread: "aaaa0003", text: "e o reembolso?" });
   const source = f.messages().find((m) => m.thread === "aaaa0003")!;
+  const before = f.messages().length;
   expect(
     await f.run({
       t: "epic",
@@ -180,17 +181,11 @@ test("a thread from a message inside a thread starts from a new line in main tha
       id: "aaaa0004",
     }),
   ).toEqual({ ok: true });
-  const line = f.messages().at(-1)!;
-  expect(line).toMatchObject({
-    thread: "main",
-    author: email,
-    kind: null,
-    reply_to: source.id,
-  });
-  expect(line.text).toBe("Nova thread a partir desta mensagem de “Pagamentos”");
-  expect(f.epic("aaaa0004")?.from_msg).toBe(line.id);
-  expect(f.book.epics().find((e) => e.id === "aaaa0004")?.parent).toBeNull();
-  // The request's own thread is found through that line.
+  expect(f.messages()).toHaveLength(before);
+  expect(f.epic("aaaa0004")?.from_msg).toBe(source.id);
+  expect(f.book.epics().find((e) => e.id === "aaaa0004")?.parent).toBe(
+    "aaaa0003",
+  );
   expect(f.book.epicsFrom(source.id).map((e) => e.id)).toEqual(["aaaa0004"]);
 });
 
@@ -203,7 +198,36 @@ test("a thread from an unknown message is refused", async () => {
   expect(f.messages()).toHaveLength(0);
 });
 
-test("an agent's start_thread inside a thread: a line in main by the agent, and a sibling thread", async () => {
+test("an agent's start_thread inside a thread continues that thread by default (Gui #7028)", async () => {
+  const f = fixture();
+  await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0005" });
+  await f.run({ t: "msg", thread: "aaaa0005", text: "sim, faz" });
+  const source = f.messages().find((m) => m.thread === "aaaa0005")!;
+  const epics = f.book.epics().length;
+  const out = (await f.book.agentEpic(
+    "abcdef",
+    email,
+    "Pagamentos v2",
+    "",
+    ["Integrar Pix"],
+    "Claude Opus 5.5",
+    source.id,
+  )) as { ok: boolean; epic_id: string; placement: string };
+  expect(out).toMatchObject({
+    ok: true,
+    epic_id: "aaaa0005",
+    placement: "same",
+  });
+  expect(f.book.epics()).toHaveLength(epics);
+  expect(
+    f.book
+      .epics()
+      .find((e) => e.id === "aaaa0005")
+      ?.tasks.map((t) => t.title),
+  ).toContain("Integrar Pix");
+});
+
+test("placement child nests under the request (Gui #6781), at most 2 levels", async () => {
   const f = fixture();
   await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0005" });
   await f.run({
@@ -212,7 +236,8 @@ test("an agent's start_thread inside a thread: a line in main by the agent, and 
     text: "cria um épico pro reembolso",
   });
   const source = f.messages().find((m) => m.thread === "aaaa0005")!;
-  const out = (await f.book.agentEpic(
+  const before = f.messages().length;
+  const child = (await f.book.agentEpic(
     "abcdef",
     email,
     "Reembolso",
@@ -220,18 +245,99 @@ test("an agent's start_thread inside a thread: a line in main by the agent, and 
     ["Fazer"],
     "Claude Opus 5.5",
     source.id,
+    "",
+    "",
+    false,
+    false,
+    "child",
   )) as { ok: boolean; epic_id: string };
-  expect(out.ok).toBe(true);
-  const line = f.messages().at(-1)!;
+  expect(child.ok).toBe(true);
+  expect(f.messages()).toHaveLength(before);
+  expect(f.epic(child.epic_id)?.from_msg).toBe(source.id);
+  expect(f.book.epics().find((e) => e.id === child.epic_id)?.parent).toBe(
+    "aaaa0005",
+  );
+  // A child asked inside the child: a third level would open, so it becomes the child's sibling.
+  await f.run({ t: "msg", thread: child.epic_id, text: "e o estorno parcial" });
+  const deeper = f
+    .messages()
+    .filter((m) => m.thread === child.epic_id)
+    .at(-1)!;
+  const third = (await f.book.agentEpic(
+    "abcdef",
+    email,
+    "Estorno parcial",
+    "",
+    ["Fazer"],
+    "Claude Opus 5.5",
+    deeper.id,
+    "",
+    "",
+    false,
+    false,
+    "child",
+  )) as { ok: boolean; epic_id: string };
+  expect(f.book.epics().find((e) => e.id === third.epic_id)?.parent).toBe(
+    "aaaa0005",
+  );
+  const line = f
+    .messages()
+    .find((m) => m.id === f.epic(third.epic_id)?.from_msg)!;
+  expect(line).toMatchObject({
+    thread: "aaaa0005",
+    kind: "agent",
+    reply_to: deeper.id,
+  });
+});
+
+test("placement sibling opens a thread beside the asking one, from a line that replies to the request", async () => {
+  const f = fixture();
+  await f.run({ t: "epic", title: "Pagamentos", id: "aaaa0005" });
+  await f.run({
+    t: "msg",
+    thread: "aaaa0005",
+    text: "outra coisa: o app tá lento",
+  });
+  const source = f.messages().find((m) => m.thread === "aaaa0005")!;
+  const out = (await f.book.agentEpic(
+    "abcdef",
+    email,
+    "Performance",
+    "O app abre rápido.",
+    ["Medir"],
+    "Claude Opus 5.5",
+    source.id,
+    "",
+    "",
+    false,
+    false,
+    "sibling",
+  )) as { ok: boolean; epic_id: string };
+  const line = f
+    .messages()
+    .find((m) => m.id === f.epic(out.epic_id)?.from_msg)!;
   expect(line).toMatchObject({
     thread: "main",
-    author: email,
     kind: "agent",
-    via: "Claude Opus 5.5",
     reply_to: source.id,
   });
-  expect(f.epic(out.epic_id)?.from_msg).toBe(line.id);
-  expect(f.book.epics().find((e) => e.id === out.epic_id)?.parent).toBeNull();
+  expect(f.book.epics().find((e) => e.id === out.epic_id)?.parent).toBeFalsy();
+  // The request now has its thread: a retry returns it instead of a second one.
+  const again = (await f.book.agentEpic(
+    "abcdef",
+    email,
+    "Performance",
+    "",
+    [],
+    "Claude Opus 5.5",
+    source.id,
+    "",
+    "",
+    false,
+    false,
+    "sibling",
+  )) as { epic_id: string };
+  expect(again.epic_id).toBe(out.epic_id);
 });
 
 test("an agent's start_thread with no request: its line in main is the thread's origin", async () => {
@@ -398,7 +504,10 @@ test("one thread per message (Gimenes #5068): a second create is refused, and st
   expect(out.epic_id).toBe("aaaa0030");
   expect(out.note).toContain("aaaa0030");
   expect(
-    f.book.epics().find((e) => e.id === "aaaa0030")?.tasks.map((t) => t.title),
+    f.book
+      .epics()
+      .find((e) => e.id === "aaaa0030")
+      ?.tasks.map((t) => t.title),
   ).toContain("Apagar as duplicadas");
   expect(f.book.epics().filter((e) => e.from_msg === ask.id)).toHaveLength(1);
 });

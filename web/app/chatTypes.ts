@@ -12,6 +12,8 @@ export type ChatBridge = {
   t: (text: string, vars?: Record<string, string | number>) => string;
   name: (email: string) => string;
   knownNames?: Readonly<Record<string, string>>;
+  /** email → the @names of that person's agents that the room knows (roomAgentNames): their `@reviewer` is a chip. */
+  agentNames?: Readonly<Record<string, readonly string[]>>;
   pageUrl?: string;
   locale?: string;
   avatarVersion: (email: string) => number | null | undefined;

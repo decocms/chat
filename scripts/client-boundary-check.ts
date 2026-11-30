@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { build } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import { clientBoundary, projectRoot } from "../web/build/clientBoundary";
+import { OLD_HOME_DIR } from "../shared/legacy";
 
 // Real Vite graph builds: these exercise resolution, aliases, transitive imports and type erasure.
-const root = await mkdtemp(join(tmpdir(), "vibebook-client-boundary-"));
+const root = await mkdtemp(join(tmpdir(), "deco-chat-client-boundary-"));
 const entry = join(root, "client/main.ts");
 const backendSentinel = "BACKEND_VALUE_MUST_NEVER_SHIP";
 const privateSentinel = "FAKE_PRIVATE_CONFIG_MUST_NEVER_SHIP";
@@ -23,7 +24,7 @@ try {
     "node_modules/browser-helper/server",
     ".git",
     ".ssh",
-    ".vibebook",
+    OLD_HOME_DIR,
   ])
     await mkdir(join(root, path), { recursive: true });
   await writeFile(
@@ -87,7 +88,7 @@ try {
     ".dev.vars.local",
     ".git/config",
     ".ssh/config",
-    ".vibebook/config",
+    `${OLD_HOME_DIR}/config`,
   ]) {
     await writeFile(join(root, file), privateSentinel);
   }
@@ -237,7 +238,7 @@ try {
     ".dev.vars.local",
     ".git/config",
     ".ssh/config",
-    ".vibebook/config",
+    `${OLD_HOME_DIR}/config`,
   ]) {
     for (const query of ["?raw", "?url"]) {
       cases.push([

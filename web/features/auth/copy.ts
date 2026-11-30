@@ -33,6 +33,9 @@ const pt = {
   rooms: "Ver as salas em que você está, e só elas",
   read: "Ler as mensagens, o doc e as tarefas",
   post: "Postar nas salas em seu nome, marcado como “agent de você”",
+  person:
+    "Usar o deco.chat como você, sem marca de agent: postar, convidar e mudar salas como no navegador. Só aceite se você instalou esse app.",
+  personCant: "Você desconecta quando quiser nas configurações do deco.chat.",
   cant: "Ele não vê sua caixa de email, não convida ninguém sem você pedir e você desconecta quando quiser nas configurações do deco.chat.",
   publisher: "Publicado por {domain}.",
   unverified: "Esse app se registrou sozinho: o nome não é verificado.",
@@ -90,6 +93,9 @@ const en: Record<keyof typeof pt, string> = {
   rooms: "See the rooms you're in, and only those",
   read: "Read messages, the doc and tasks",
   post: "Post in rooms for you, labeled as “your agent”",
+  person:
+    "Use deco.chat as you, with no agent label: post, invite and change rooms as in the browser. Only accept if you installed this app.",
+  personCant: "You can disconnect it anytime in deco.chat settings.",
   cant: "It can't see your email inbox, won't invite anyone unless you ask, and you can disconnect it anytime in deco.chat settings.",
   publisher: "Published by {domain}.",
   unverified: "This app registered itself; its name is not verified.",

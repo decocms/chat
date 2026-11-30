@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { richText } from "../web/features/rich-text/project";
 import { createRichSession } from "../web/features/rich-text/session";
-import { safeUrl } from "../web/features/rich-text/links";
+import { agentMentionLabel, safeUrl } from "../web/features/rich-text/links";
+import { createApplicationCopy } from "../web/features/application/copy";
 import {
   createFileChipIndex,
   hasMissingFileReference,
@@ -36,7 +37,9 @@ const walk = (nodes: readonly RichNode[]): RichNode[] =>
 const text = (nodes: readonly RichNode[]): string =>
   nodes
     .map((node) =>
-      node.kind === "text" || node.kind === "mention"
+      node.kind === "text" ||
+      node.kind === "mention" ||
+      node.kind === "agent-mention"
         ? node.text
         : text(node.children),
     )
@@ -605,4 +608,96 @@ test("a Markdown table keeps one row per line (tr is an allowed tag)", () => {
     nodes.filter((node) => node.kind === "element" && node.tag === tag).length;
   expect(tags("tr")).toBe(4);
   expect(tags("td")).toBe(6);
+});
+test("a person's @claude is a chip of their own agent: @claude to them, '<name>'s claude' to everyone else", () => {
+  const t = createApplicationCopy("en"),
+    pt = createApplicationCopy("pt");
+  const agents = (nodes: readonly RichNode[]) =>
+    walk(nodes).filter((node) => node.kind === "agent-mention");
+  // Viewer jose reads other@'s message: their claude, signed with their name.
+  const theirs = richText("@claude, ask @reviewer. Not @claude.x.", "human", {
+    ...context,
+    author: { email: "other@test.com", name: "Gimenes", agents: ["reviewer"] },
+  });
+  expect(text(theirs)).toBe("@claude, ask @reviewer. Not @claude.x.");
+  expect(
+    agents(theirs).map((node) =>
+      node.kind === "agent-mention"
+        ? [node.text, node.name, node.owner, node.yours]
+        : [],
+    ),
+  ).toEqual([
+    ["@claude", "claude", "other@test.com", false],
+    ["@reviewer", "reviewer", "other@test.com", false],
+  ]);
+  const first = agents(theirs)[0]!;
+  if (first.kind !== "agent-mention") throw new Error("not an agent");
+  expect(agentMentionLabel(first, t)).toBe("Gimenes's claude");
+  expect(agentMentionLabel(first, pt)).toBe("claude de Gimenes");
+  // The author reads their own message: @claude, and a trailing dot stays text.
+  const mine = richText("thanks @claude-2.", "human", {
+    ...context,
+    author: { email: "jose@test.com", name: "José" },
+  });
+  const own = agents(mine)[0]!;
+  if (own.kind !== "agent-mention") throw new Error("not an agent");
+  expect([own.text, own.yours, agentMentionLabel(own, t)]).toEqual([
+    "@claude-2",
+    true,
+    "@claude-2",
+  ]);
+  expect(text(mine)).toBe("thanks @claude-2.");
+  // Without an author (an agent's or @vibe's message) and for people, nothing changes.
+  expect(agents(richText("@claude @José", "human", context))).toEqual([]);
+  const people = richText("@José @reviewer", "human", {
+    ...context,
+    author: { email: "other@test.com", name: "Gimenes" },
+  });
+  expect(
+    walk(people)
+      .filter((node) => node.kind === "mention")
+      .map((node) => (node.kind === "mention" ? node.who : "")),
+  ).toEqual(["jose@test.com"]);
+  expect(agents(people)).toEqual([]);
+});
+test("an agent's name wins over a member whose first name is the same; a known agent name does not", () => {
+  const room = {
+    ...context.room,
+    members: [...context.room.members, "claude@test.com", "rev@test.com"],
+    names: {
+      ...context.room.names,
+      "claude@test.com": "Claude Monet",
+      "rev@test.com": "Reviewer Silva",
+    },
+  };
+  const nodes = richText("@claude @reviewer", "human", {
+    ...context,
+    room,
+    author: { email: "other@test.com", name: "Gimenes", agents: ["reviewer"] },
+  });
+  expect(
+    walk(nodes)
+      .filter(
+        (node) => node.kind === "agent-mention" || node.kind === "mention",
+      )
+      .map((node) => node.kind),
+  ).toEqual(["agent-mention", "mention"]);
+});
+test("the session renders again when the author's agents change", () => {
+  const session = createRichSession();
+  const base = { ...context, author: { email: "other@test.com", name: "G" } };
+  expect(
+    walk(session.render("@reviewer", "human", base)).some(
+      (node) => node.kind === "agent-mention",
+    ),
+  ).toBe(false);
+  expect(
+    walk(
+      session.render("@reviewer", "human", {
+        ...base,
+        author: { ...base.author, agents: ["reviewer"] },
+      }),
+    ).some((node) => node.kind === "agent-mention"),
+  ).toBe(true);
+  session.dispose();
 });

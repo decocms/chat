@@ -241,7 +241,7 @@ export function appDevelopment(
   const policy = createDevelopmentRequestPolicy(root);
   const workerOrigin = loopbackWorker(worker).origin;
   return {
-    name: "vibebook-app-development",
+    name: "deco-chat-app-development",
     apply: "serve",
     configureServer(server) {
       server.watcher.add([resolve(root, "src"), resolve(root, "shared")]);

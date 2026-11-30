@@ -379,7 +379,11 @@ test("a light socket gets hello, not state; GET room answers the same state a so
     writable: true,
     value: class {
       0 = {};
-      1 = { readyState: 1, send: (frame: string) => sent.push(frame) };
+      1 = {
+        readyState: 1,
+        send: (frame: string) => sent.push(frame),
+        serializeAttachment: () => {},
+      };
     },
   });
   const open = async (query: string) => {
@@ -555,4 +559,115 @@ test("a resume with ed=1 sends only the changed threads and their order; without
   });
   expect(after.epics.map((e) => e.title)).toEqual(["e1 renamed"]);
   expect(after.epicsOrder).toEqual(["e1", "e2"]);
+});
+
+// Files patch: a file change sends only that file, never the whole list again (~96 KB, about 245 times a day).
+const upload = async (
+  book: InstanceType<typeof Book>,
+  id: string,
+  ts: number,
+) => {
+  const meta = {
+    id,
+    name: `${id}.txt`,
+    type: "text/plain",
+    size: 3,
+    author: email,
+    ts,
+  };
+  const res = await book.fetch(
+    new Request("https://book/file?book=abcdef", {
+      method: "POST",
+      body: JSON.stringify(meta),
+    }),
+  );
+  expect(res.ok).toBe(true);
+  return meta;
+};
+const methods = (frames: string[]) =>
+  frames.map(
+    (frame) => JSON.parse(frame) as { method?: string; params?: object },
+  );
+
+test("an upload sends only that file; a deleted message's files leave every list as a filesPatch of their ids", async () => {
+  const { book, frames } = fixture();
+  const kept = await upload(book, "kept", 1000);
+  frames.length = 0;
+  const gone = await upload(book, "gone", 2000);
+  expect(methods(frames).map((e) => e.method)).toEqual(["fileAdd"]);
+  const id = book.addMessage("main", email, "with a file", {
+    files: [gone],
+  }).id;
+  frames.length = 0;
+  expect(await book.changeMessage(id, { email, agent: false }, null)).toEqual({
+    ok: true,
+  });
+  const patch = methods(frames).find((e) => e.method === "filesPatch");
+  expect(patch?.params).toEqual({ changed: [], removed: ["gone"], filesN: 1 });
+  expect(
+    RoomEventSchemas.filesPatch.safeParse({
+      t: "filesPatch",
+      ...patch!.params,
+    }).success,
+  ).toBe(true);
+  // Nobody got the whole list.
+  expect(methods(frames).some((e) => e.method === "files")).toBe(false);
+  expect(book.files().map((f) => f.id)).toEqual([kept.id]);
+});
+
+test("a resume with fp=1 sends only the files changed after its rev; without fp, the short list as before", async () => {
+  const { book } = fixture();
+  for (let i = 0; i < 15; i++) await upload(book, `old${i}`, 1000 + i);
+  const gone = await upload(book, "gone", 3000);
+  const m = book.addMessage("main", email, "with a file", { files: [gone] });
+  const rev = book.currentRev();
+  const fresh = await upload(book, "fresh", 5000);
+  expect(await book.changeMessage(m.id, { email, agent: false }, null)).toEqual(
+    { ok: true },
+  );
+  const resume = (since: number, fp: boolean) =>
+    book.roomState("abcdef", email, {
+      t: "main",
+      since: m.id,
+      at: Date.now(),
+      rev: since,
+      ...(fp ? { fp: "1" } : {}),
+    });
+  const patched = JSON.parse(JSON.stringify(await resume(rev, true)));
+  expect(RoomEventSchemas.state.safeParse(patched).success).toBe(true);
+  expect(patched.resume).toBe(true);
+  expect(patched.files).toBeUndefined();
+  expect(patched.filesPatch).toEqual({ changed: [fresh], removed: ["gone"] });
+  expect(patched.filesN).toBe(16);
+  // An app without fp: the newest 12 again.
+  const old = await resume(rev, false);
+  expect(old.filesPatch).toBeUndefined();
+  expect(old.files?.length).toBe(12);
+  expect(old.files?.[0]?.id).toBe("fresh");
+  // No file changed after the rev: neither comes.
+  const same = await resume(book.currentRev(), true);
+  expect(same.files).toBeUndefined();
+  expect(same.filesPatch).toBeUndefined();
+});
+
+test("a resume sends the docs map again when another thread's doc changed, so the app drops its old copy (Gui #6769)", async () => {
+  const { book } = fixture();
+  book.set("doc:e1", "old");
+  const m = book.addMessage("main", email, "hi");
+  const rev = book.currentRev();
+  const resume = (since: number) =>
+    book.roomState("abcdef", email, {
+      t: "main",
+      since: m.id,
+      at: Date.now(),
+      rev: since,
+    });
+  // Nothing changed: the app keeps its docs.
+  expect((await resume(rev)).docs).toBeUndefined();
+  // Another thread's doc changed while the app was away: the map comes again (only the open thread's doc, here none),
+  // so the app's copy of e1 goes and is read again when e1 opens.
+  book.set("doc:e1", "new");
+  const after = await resume(rev);
+  expect(after.resume).toBe(true);
+  expect(after.docs).toEqual({});
 });

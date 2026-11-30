@@ -2,7 +2,13 @@ import { writable, get } from "svelte/store";
 
 // Book's WebSocket owns room state. Yjs owns document text only; it is not a
 // second source of truth for tasks, messages, members or epics.
-import type { Room, RoomEvent, Message, Ack } from "../../shared/room";
+import type {
+  Room,
+  RoomEvent,
+  Message,
+  Ack,
+  FilesPatch,
+} from "../../shared/room";
 export type * from "../../shared/room";
 
 /** The threads after a patch: the changed ones replace theirs, in the Book's order (an id not in it is gone).
@@ -17,6 +23,33 @@ function mergeEpics(
   if (order.some((id) => !have.has(id))) return null;
   return order.map((id) => have.get(id)!);
 }
+/** The files after a patch (filesPatch): the changed ones replace theirs by id, the removed ones go, newest first (the
+ *  Book's order). A short list stays short: only the files the patch names join it. */
+export function mergeFiles(
+  files: Room["files"],
+  patch: FilesPatch,
+): NonNullable<Room["files"]> {
+  const out = new Set([...patch.removed, ...patch.changed.map((f) => f.id)]);
+  return [
+    ...patch.changed,
+    ...(files ?? []).filter((f) => !out.has(f.id)),
+  ].sort((a, b) => b.ts - a.ts);
+}
+/** A message that makes its thread unread for `me` (the same rule as Book.unreadThreads): not your own words, not a
+ *  quiet line, not a reminder for someone else. An agent's line counts, your own Claude's too. */
+export function countsAsUnread(
+  message: Pick<Message, "author" | "kind" | "quiet" | "for_who">,
+  me: string,
+) {
+  if (message.author === me && !message.kind) return false;
+  return !message.quiet && (!message.for_who || message.for_who === me);
+}
+/** The room without `thread` among its unread ones: the thread is on screen. */
+export function readThread(room: Room, thread: string): Room {
+  return room.unread?.includes(thread)
+    ? { ...room, unread: room.unread.filter((id) => id !== thread) }
+    : room;
+}
 export function reduceRoom(
   current: Room | null,
   event: RoomEvent,
@@ -25,7 +58,14 @@ export function reduceRoom(
   if (event.t === "state" && event.resume && current?.id === id) {
     // A resumed reconnect (cache plan PR 2): its messages and acks are upserted into the ones the room has; the rest
     // replaces, as a full state does. epicsSame keeps the room's threads.
-    const { resume: _resume, epicsSame, epicsOrder, t: _t, ...rest } = event;
+    const {
+      resume: _resume,
+      epicsSame,
+      epicsOrder,
+      filesPatch,
+      t: _t,
+      ...rest
+    } = event;
     const messages = new Map(current.messages.map((m) => [m.id, m]));
     for (const m of event.messages) messages.set(m.id, m);
     const fresh = new Set((event.acks ?? []).map((a) => a.msg_id));
@@ -40,6 +80,10 @@ export function reduceRoom(
       // A resume from the log leaves out the lists with no change (Gimenes #6240): the room keeps its own. Files that
       // came are the short list again, so "all files" is no longer true.
       filesAll: "files" in rest ? rest.filesAll : current.filesAll,
+      // fp=1: only the files that changed came; the room keeps its list (short or all) with them merged in.
+      ...(filesPatch && !("files" in rest)
+        ? { files: mergeFiles(current.files, filesPatch) }
+        : {}),
       typing: {},
       messages: [...messages.values()].sort((a, b) => a.id - b.id),
       epics: epicsSame ? current.epics : (merged ?? current.epics),
@@ -50,19 +94,32 @@ export function reduceRoom(
       ],
     };
   }
-  if (event.t === "state") return { ...event, id, typing: {} };
+  if (event.t === "state") {
+    // A patch with no room to merge into (it should not happen: only a resume has one): its files are the short list.
+    const { filesPatch, ...state } = event;
+    return {
+      ...state,
+      ...(filesPatch && !state.files
+        ? { files: mergeFiles([], filesPatch) }
+        : {}),
+      id,
+      typing: {},
+    };
+  }
   if (!current || current.id !== id) return current;
   const s = current;
   const updateMessage = (msgId: number, patch: Partial<Message>) =>
     s.messages.map((m) => (m.id === msgId ? { ...m, ...patch } : m));
   switch (event.t) {
-    case "msg":
-      return {
-        ...s,
-        messages: s.messages.some((m) => m.id === event.m.id)
-          ? s.messages
-          : [...s.messages, event.m],
-      };
+    case "msg": {
+      if (s.messages.some((m) => m.id === event.m.id)) return s;
+      // A new line in a thread makes it unread (Book.unreadThreads); the session drops the thread you look at.
+      const unread =
+        countsAsUnread(event.m, s.me) && !s.unread?.includes(event.m.thread)
+          ? { unread: [...(s.unread ?? []), event.m.thread] }
+          : {};
+      return { ...s, messages: [...s.messages, event.m], ...unread };
+    }
     case "msgCard":
       return {
         ...s,
@@ -189,6 +246,13 @@ export function reduceRoom(
           (s.filesN ?? s.files?.length ?? 0) +
           ((s.files ?? []).some((f) => f.id === event.file.id) ? 0 : 1),
       };
+    case "filesPatch":
+      // Never sets filesAll: a short list gets the changed files and stays short.
+      return {
+        ...s,
+        files: mergeFiles(s.files, event),
+        filesN: event.filesN ?? s.filesN,
+      };
     case "openSide":
       return (s.files ?? []).some((file) => file.id === event.file.id)
         ? s
@@ -239,6 +303,7 @@ export function reduceRoom(
         callThread: event.thread,
         ring: event.ring,
         consent: event.consent,
+        transcriptOff: event.transcriptOff,
       };
     default:
       return s;

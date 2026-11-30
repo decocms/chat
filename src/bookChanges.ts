@@ -78,6 +78,8 @@ export function changedSince(rows: readonly { kind: string; ref: string }[]) {
   return {
     has: (kind: ChangeKind) => kinds.has(kind),
     doc: (key: string) => docs.has(key),
+    /** A thread's doc changed (any `doc:<epic id>`). */
+    epicDoc: () => [...docs].some((key) => key.startsWith("doc:")),
   };
 }
 export type ChangedSince = ReturnType<typeof changedSince>;

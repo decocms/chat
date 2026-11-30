@@ -9,7 +9,7 @@ const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
 assert(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base), "Use a loopback test Worker with DEV_EMAIL enabled");
 const camera = process.env.TEST_CAMERA;
 assert(camera, "Set TEST_CAMERA to a .y4m file with a person in it");
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-blur";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-blur";
 const label = process.env.TEST_LABEL ?? "blur";
 await mkdir(output, { recursive: true });
 

@@ -1,5 +1,5 @@
 // Connecting an agent: OAuth 2.1 (DCR + CIMD + PKCE, via workers-oauth-provider) in front of /mcp.
-// /authorize signs the person in with the normal vibebook session and asks for consent; the grant's
+// /authorize signs the person in with the normal deco.chat session and asks for consent; the grant's
 // props carry only their email. The app lists and revokes grants through /api/agents.
 import { reqLang } from "./lang";
 import { authPage, consentLoginUrl } from "./auth-page";
@@ -24,6 +24,9 @@ import { grantMetadata } from "./grantMetadata";
 export type { AgentProps } from "./agentGrant";
 
 export const SCOPE = "rooms";
+// A native client of the person (the desktop app): its token acts as the person on /api and /ws, never on /mcp
+// (withAgentGrant refuses it), so an agent token never posts as the person and this one never posts as an agent.
+export const PERSON_SCOPE = "person";
 
 // The resource URL is the request's own origin, so local dev (http://localhost:8787) works like prod.
 const providers = new Map<string, OAuthProvider<Env>>();
@@ -46,7 +49,7 @@ export function providerFor(
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
       clientIdMetadataDocumentEnabled: true,
-      scopesSupported: [SCOPE, "offline_access"],
+      scopesSupported: [SCOPE, PERSON_SCOPE, "offline_access"],
       requiredScopes: [SCOPE],
       resourceMetadata: {
         resource: `${origin}/mcp`,
@@ -103,9 +106,12 @@ connect.post("/authorize", async (c) => {
       const denied = await oauth.denyConsent(c.req.raw, handle);
       return new Response(null, { status: 302, headers: denied.headers });
     }
-    const approved = await oauth.approveConsent(c.req.raw, handle, {
-      scope: [SCOPE, "offline_access"],
-    });
+    const approved = await oauth.approveConsent(c.req.raw, handle);
+    // The page showed what the client asked for: a person token, or an agent's. Never both in one grant.
+    const scope = [
+      approved.request.scope.includes(PERSON_SCOPE) ? PERSON_SCOPE : SCOPE,
+      "offline_access",
+    ];
     const client = await oauth.lookupClient(approved.request.clientId);
     const clientName = (client?.clientName || approved.request.clientId).slice(
       0,
@@ -116,8 +122,11 @@ connect.post("/authorize", async (c) => {
       request: approved.request,
       userId: email,
       metadata: { client: clientName, at: Date.now(), gid },
-      scope: approved.request.scope,
-      props: { email, client: clientName, gid } satisfies AgentProps,
+      scope,
+      // person: true marks a person token; withAgentGrant refuses it on /mcp.
+      props: scope.includes(PERSON_SCOPE)
+        ? { email, client: clientName, gid, person: true }
+        : ({ email, client: clientName, gid } satisfies AgentProps),
     });
     c.executionCtx.waitUntil(
       track(c.env, "agent_connected", {

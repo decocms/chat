@@ -1,5 +1,6 @@
 import type { Room, Attachment } from "../../../shared/room";
 import type { Connection } from "../../../shared/schemas";
+import { OLD_APP_COMPOSE, OLD_APP_REFERENCE } from "./legacy";
 export type AppTarget = { connection: string; tool: string };
 /** OAuth returns identify a connection catalog, not an invented tool to run. */
 export type AppRouteTarget = { connection: string; tool?: string };
@@ -91,10 +92,10 @@ export function safeOpenLink(raw: string): string | null {
 }
 /** The `_meta` key on the text blocks of a `ui/message` that asks for a draft: the text goes in the composer of the
  *  thread, not in the room. The host context has the same key (`true`) when this host can do it. */
-export const APP_COMPOSE = "vibebook/compose";
+export const APP_COMPOSE = "deco-chat/compose";
 /** The `_meta` key that makes a draft block a reference: `{ label }`. The block shows as a chip with the label above
  *  the field, and its text goes before what the person types. A host without it puts the text in the field. */
-export const APP_REFERENCE = "vibebook/reference";
+export const APP_REFERENCE = "deco-chat/reference";
 type AppMessageBlock = {
   type: string;
   text?: string;
@@ -118,14 +119,20 @@ export function appDraft(content: readonly AppMessageBlock[]): AppDraft | null {
   const blocks = content.filter((block) => block.type === "text");
   if (
     !blocks.length ||
-    !blocks.every((block) => block._meta?.[APP_COMPOSE] === true)
+    !blocks.every(
+      (block) =>
+        block._meta?.[APP_COMPOSE] === true ||
+        block._meta?.[OLD_APP_COMPOSE] === true,
+    )
   )
     return null;
   let room = 4000;
   const quotes: AppDraft["quotes"] = [],
     lines: string[] = [];
   for (const block of blocks) {
-    const label = referenceLabel(block._meta?.[APP_REFERENCE]),
+    const label = referenceLabel(
+        block._meta?.[APP_REFERENCE] ?? block._meta?.[OLD_APP_REFERENCE],
+      ),
       text = (block.text ?? "").slice(0, room);
     room -= text.length;
     if (label && text.trim()) quotes.push({ label, text: text.trim() });

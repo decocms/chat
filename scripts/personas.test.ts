@@ -3,7 +3,7 @@
 // D1 is a bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
-import { DELIVERS, deliveryJoins } from "../src/delivery";
+import { DELIVERS, deliveryJoins, offAnswer, offIn } from "../src/delivery";
 import {
   createPersona,
   deletePersona,
@@ -123,9 +123,9 @@ test("a machine's first check-in makes its main agent, with the machine's switch
   expect(both.map((x) => x.name).sort()).toEqual(["claude", "codex"]);
 
   w.agent("s_1", "claude-code", MAC, p.id);
-  // Room A: the machine was off there (copied row). Room B: no row, claude_on NULL → on (as the machine was).
+  // Room A: the machine was off there. Room B: no row → off (no row = off, src/delivery.ts).
   expect(w.delivers("s_1", ROOM_A)).toBe(0);
-  expect(w.delivers("s_1", ROOM_B)).toBe(1);
+  expect(w.delivers("s_1", ROOM_B)).toBe(0);
   await setPersonaRoom(w.db, p.id, ROOM_A, true);
   expect(w.delivers("s_1", ROOM_A)).toBe(1);
 });
@@ -201,8 +201,8 @@ test("rename and remove: only your own; a removed agent's process falls back to 
   w.agent("s_3", "codex", MAC, r.id);
   expect(w.delivers("s_3", ROOM_B)).toBe(0);
   expect(await deletePersona(w.db, ME, r.id)).toEqual({ ok: true });
-  // No agent now: the machine's switch (no row, claude_on NULL → on).
-  expect(w.delivers("s_3", ROOM_B)).toBe(1);
+  // No agent now: the machine's switch (no row → off).
+  expect(w.delivers("s_3", ROOM_B)).toBe(0);
   expect(await deletePersona(w.db, ME, r.id)).toMatchObject({ status: 404 });
 });
 
@@ -242,6 +242,36 @@ test("a process of an agent takes its name in the room; another process does not
       )
     ).name,
   ).toBe("claude-2");
+  // The agent claude has no process here: its name is still another agent's, so "@claude …" is not for claude-2.
+  expect(
+    (
+      await selfIn(
+        w.db,
+        { agent: "s_5", email: ME, client: "claude-code" },
+        ROOM_A,
+      )
+    ).others,
+  ).toContain("claude");
+});
+
+test("an agent's process signs with the agent's name and kind, even with a role (Gimenes #6546)", async () => {
+  const w = world();
+  const r = await createPersona(w.db, ME, { machine: MAC, kind: "codex" });
+  if ("error" in r) throw new Error(r.error);
+  w.agent("s_6", "claude-code", MAC, r.id);
+  // The list shows the agent as "codex": its messages say "codex" with Codex's mark, not the role or the client.
+  expect(
+    await selfIn(
+      w.db,
+      { agent: "s_6", email: ME, client: "claude-code", role: "reviewer" },
+      ROOM_A,
+    ),
+  ).toMatchObject({ name: "codex", kind: "codex" });
+  // A session opened by hand: its kind is its client's.
+  w.agent("s_7", "codex-cli", null);
+  expect(
+    await selfIn(w.db, { agent: "s_7", email: ME, client: "codex-cli" }, ROOM_A),
+  ).toMatchObject({ kind: "codex" });
 });
 
 test("a runner's rooms: its agent's switch, else its kind's, else any agent of the machine", async () => {
@@ -265,8 +295,8 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
         }[]
       ).map((r) => [r.id, r.claude_on]),
     );
-  // Room A: claude off, codex no row. Room B: claude no row with claude_on NULL (main, so on), codex on.
-  expect(rooms(claude.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
+  // Room A: claude off, codex no row. Room B: claude no row (off), codex on.
+  expect(rooms(claude.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
   expect(rooms(codex.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
   expect(rooms("", "codex")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
   await setPersonaRoom(w.db, codex.id, ROOM_A, true);
@@ -276,8 +306,8 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
   expect(rooms("", "")[ROOM_A]).toBe(1);
   // The main runner of kind codex: the codex agent is not main (it has its own runner), so nothing here.
   expect(rooms("", "codex", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
-  // The main runner of kind claude: only the main claude agent.
-  expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
+  // The main runner of kind claude: only the main claude agent, which has no row on.
+  expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
 });
 
 test("a session opened by hand on a computer follows its own switch when it has one, else the machine's (Gimenes #6453)", () => {
@@ -297,4 +327,52 @@ test("a session opened by hand on a computer follows its own switch when it has 
     ["s_hand", ROOM_A],
   );
   expect(w.delivers("s_hand", ROOM_A)).toBe(0);
+});
+
+test("an agent switched off in a room is out of it: read_room, post and ack refuse its process there (room f94aedb83899)", async () => {
+  const w = world();
+  // claude-3: an agent the person added, on in room A only. Its process (a Claude whose repo links room B too) is off
+  // in B, where it has no switch row.
+  const r = await createPersona(w.db, ME, {
+    machine: MAC,
+    kind: "claude",
+    name: "claude-3",
+    book: ROOM_A,
+  });
+  if ("error" in r) throw new Error(r.error);
+  w.agent("s_c3", "claude-code", MAC, r.id);
+  expect(await offIn(w.db, "s_c3", ROOM_A)).toBeNull();
+  expect(await offIn(w.db, "s_c3", ROOM_B)).toEqual({ name: "claude-3" });
+  // Turned off in A by its human: off there too; back on, on again.
+  await setPersonaRoom(w.db, r.id, ROOM_A, false);
+  expect(await offIn(w.db, "s_c3", ROOM_A)).toEqual({ name: "claude-3" });
+  await setPersonaRoom(w.db, r.id, ROOM_A, true);
+  expect(await offIn(w.db, "s_c3", ROOM_A)).toBeNull();
+  // What it gets back when off: no message, and an error that says why.
+  const answer = offAnswer(ROOM_B, "claude-3");
+  expect(answer).toMatchObject({ ok: false, off: true, room_id: ROOM_B });
+  expect(answer).not.toHaveProperty("messages");
+  expect(answer.error).toBe(
+    "@claude-3 is off in this room — your human can switch it on in the room's agents list",
+  );
+});
+
+test("a session opened by hand, or an MCP-only Claude, switched off in a room is out of it too", async () => {
+  const w = world();
+  w.agent("s_hand", "claude-code", MAC);
+  w.agent("s_mcp", "claude-ai", null);
+  w.sqlite.run(
+    `INSERT INTO agent_rooms (agent, book_id, name, delivery) VALUES (?, ?, 'claude-4', 0), (?, ?, 'claude-5', NULL)`,
+    ["s_hand", ROOM_A, "s_mcp", ROOM_A],
+  );
+  expect(await offIn(w.db, "s_hand", ROOM_A)).toEqual({ name: "claude-4" });
+  // No switch row: an MCP-only Claude is off; its own switch turns it on.
+  expect(await offIn(w.db, "s_mcp", ROOM_A)).toEqual({ name: "claude-5" });
+  w.sqlite.run(
+    `UPDATE agent_rooms SET delivery = 1 WHERE agent = ? AND book_id = ?`,
+    ["s_mcp", ROOM_A],
+  );
+  expect(await offIn(w.db, "s_mcp", ROOM_A)).toBeNull();
+  // An agent the server does not know is not "off": the membership check answers it.
+  expect(await offIn(w.db, "s_nobody", ROOM_A)).toBeNull();
 });

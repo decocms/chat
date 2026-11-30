@@ -17,11 +17,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { rule } from "../src/router-rule";
+import { handlesOf } from "../shared/roles";
 import { jev, own } from "../src/router-jev";
 import { decide } from "../src/jev";
 import { existsSync as has, writeFileSync } from "node:fs";
 
-type Case = { d1?: boolean; note?: string; own: boolean; name: string; sender: string; text: string; topic?: string; recent?: string; memory?: string; expected: "wake" | "ignore" };
+// agents: the @names of the author's own agents in the room (src/agentNames.ts, roles, sandboxes), as src/router.ts
+// reads them for to_own_agent. A D1 case has none: its row does not keep them.
+type Case = { d1?: boolean; note?: string; agents?: string[]; own: boolean; name: string; sender: string; text: string; topic?: string; recent?: string; memory?: string; expected: "wake" | "ignore" };
 const args = process.argv.slice(2), min = Number(args[args.indexOf("--min") + 1]) || 0;
 /** A case passes on its first try, or on both of two more tries (2 of 3): Jev's noise does not fail a case, a real
  *  miss does. */
@@ -55,7 +58,10 @@ const wakeTally = { wake: { right: 0, n: 0 }, wake_d1: { right: 0, n: 0 } };
 let d1n = 0;
 for (const c of cases) {
   const me = c.own ? "me@x" : "me@x", author = c.own ? "me@x" : "other@x";
-  const fixed = rule({ author, agent: false, tag: null, for_who: null, mentions_you: /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text), reply_author: null, epic_owner: null }, me);
+  // As src/router.ts gate(): your own message that @names one of your agents wakes by the rule.
+  const ownNames = new Set(handlesOf((c.agents ?? []).map((a) => `@${a}`).join(" ")));
+  const to_own_agent = c.own && handlesOf(c.text).some((h) => ownNames.has(h));
+  const fixed = rule({ author, agent: false, tag: null, for_who: null, mentions_you: /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text), reply_author: null, epic_owner: null, to_own_agent }, me);
   const m = { topic: c.topic ?? "sala principal", recent: c.recent ?? "", from: c.sender, text: c.text };
   const memory = c.memory ?? "Room: a product team. People and their agents: Ana (Claude), Bruno (Codex).";
   let got = "", why = "";
@@ -70,7 +76,8 @@ for (const c of cases) {
   t.right += +ok;
   // A D1 case shows only the scores of its why (names and words in it come from a real room).
   const shown = c.d1 ? `d1 #${++d1n} · ${why.match(/\d\.\d\d/g)?.join(" ") ?? ""}` : `${c.text.slice(0, 70)} · ${why}`;
-  console.log(`${ok ? "ok " : "BAD"} ${got.padEnd(6)} (want ${c.expected}) ${c.own ? "own " : "other"}${runs > 1 ? " (3 runs)" : ""} | ${c.note ?? ""} | ${shown}`);
+  // Its note too: a person wrote it about a real message.
+  console.log(`${ok ? "ok " : "BAD"} ${got.padEnd(6)} (want ${c.expected}) ${c.own ? "own " : "other"}${runs > 1 ? " (3 runs)" : ""} | ${c.d1 ? "" : (c.note ?? "")} | ${shown}`);
 }
 let failed = false;
 // The scores, for --json: right/n per part; false yes per action.

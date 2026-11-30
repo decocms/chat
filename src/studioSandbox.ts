@@ -2,12 +2,13 @@ import * as z from "zod/mini";
 import { caughtMessage } from "./providerMetadata";
 import type { Env } from "./index";
 import { studioOrigin } from "./auth";
+import { LEGACY_SANDBOX_FILES, LEGACY_STUDIO_COMMAND, LEGACY_STUDIO_PACKAGE } from "./legacy";
 import { forget, signedInTo, startAuth, tokenFor } from "./mcpauth";
 // Studio agents: a project's or an organization's agent in deco Studio, plugged into a room. Unlike a freestyle
 // sandbox, nothing keeps listening there: a Studio agent is one run per message, in the sandbox of a Studio chat.
 // - The person connects Studio with the OAuth sign-in that MCP connections already use (src/mcpauth.ts): no key to
 //   paste. The grant (access and refresh token) is sealed in mcp_grants, for the resource `<studio>/mcp`.
-// - "Criar agent do Studio" starts a Studio chat with its sandbox and, inside it, installs the vibebook CLI with a
+// - "Criar agent do Studio" starts a Studio chat with its sandbox and, inside it, installs the deco-chat CLI with a
 //   login that reaches only this room (the same server-made grant a freestyle sandbox gets).
 // - A message of that person that names the agent (`@<name>`) is sent to the Studio chat. The run reads the room and
 //   answers in it through the CLI, as the person's agent.
@@ -111,24 +112,24 @@ export async function studioExec(env: StudioEnv, s: StudioAuth, threadId: string
 }
 
 /** Where the setup puts the CLI: the sandbox user can't write npm's global prefix. */
-export const STUDIO_CLI = "$HOME/.npm-global/bin/vibebook";
+export const STUDIO_CLI = `$HOME/.npm-global/bin/${LEGACY_STUDIO_COMMAND}`;
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 
-/** The command that prepares a Studio sandbox: the newest vibebook CLI (it changes often, so it is installed at each
+/** The command that prepares a Studio sandbox: the newest deco-chat CLI (it changes often, so it is installed at each
  *  setup and not kept in Studio's image) and the room login, redeemed from a 0600 file the CLI deletes. Detached, so
- *  the request returns at once; the app polls ~/.vibebook-setup-done like it does for a freestyle sandbox. */
+ *  the request returns at once; the app polls ~/.deco-chat-setup-done like it does for a freestyle sandbox. */
 export function studioSetupCommand(o: { roomId: string; login: string }) {
   const script = `#!/bin/bash
-exec > "$HOME/vibebook-setup.log" 2>&1
+exec > "$HOME/deco-chat-setup.log" 2>&1
 set -x
-rm -f "$HOME/.vibebook-setup-done"
+rm -f "$HOME/.deco-chat-setup-done" "$HOME/${LEGACY_SANDBOX_FILES.done}"
 mkdir -p "$HOME/.npm-global"
-npm install -g --prefix "$HOME/.npm-global" vibebook.dev || exit 1
-if [ -f /tmp/vibebook-login.json ]; then ${STUDIO_CLI} login --code-file /tmp/vibebook-login.json || { echo "vibebook login failed"; exit 1; }; fi
-printf 'room_id=%s\\n' '${o.roomId.replace(/[^\w-]/g, "")}' > "$HOME/.vibebook-room"
-touch "$HOME/.vibebook-setup-done"
+npm install -g --prefix "$HOME/.npm-global" ${LEGACY_STUDIO_PACKAGE} || exit 1
+if [ -f /tmp/deco-chat-login.json ]; then ${STUDIO_CLI} login --code-file /tmp/deco-chat-login.json || { echo "deco-chat login failed"; exit 1; }; fi
+printf 'room_id=%s\\n' '${o.roomId.replace(/[^\w-]/g, "")}' > "$HOME/.deco-chat-room"
+touch "$HOME/.deco-chat-setup-done"
 `;
-  return `umask 077; echo ${b64(o.login)} | base64 -d > /tmp/vibebook-login.json; echo ${b64(script)} | base64 -d > /tmp/vibebook-setup.sh; (setsid nohup bash /tmp/vibebook-setup.sh </dev/null >/dev/null 2>&1 &) ; sleep 1; echo started`;
+  return `umask 077; echo ${b64(o.login)} | base64 -d > /tmp/deco-chat-login.json; echo ${b64(script)} | base64 -d > /tmp/deco-chat-setup.sh; (setsid nohup bash /tmp/deco-chat-setup.sh </dev/null >/dev/null 2>&1 &) ; sleep 1; echo started`;
 }
 
 /** What the Studio run is told when its person names it in the room. The message is its person's own words, so it is
@@ -139,7 +140,7 @@ export function studioWakeText(o: { room: string; title: string; name: string; t
 
 ${o.text.slice(0, 8000)}
 
-Do what it asks, then answer in the room, not here. The vibebook CLI in this sandbox is already logged in to that room only:
+Do what it asks, then answer in the room, not here. The deco-chat CLI in this sandbox is already logged in to that room only:
 - Read the room first: ${STUDIO_CLI} call read_room '{"room_id":"${o.room}"}' --model "<your model>"
 - Say you started: ${STUDIO_CLI} call ack '{"room_id":"${o.room}","message_id":${o.msgId}}'
 - Answer: write {"room_id":"${o.room}","thread":"${o.thread}","reply_to":${o.msgId},"text":"...","done":true} to a file and run ${STUDIO_CLI} call post -d @<file>

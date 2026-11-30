@@ -14,7 +14,7 @@ import { chromium, type Page } from "playwright";
 
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
 assert(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base), "Use a loopback test Worker with DEV_EMAIL enabled");
-const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/vibebook-call-audio";
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-call-audio";
 const input = resolve(process.env.TEST_AUDIO ?? "scripts/fixtures/call-noise.wav");
 const seconds = Number(process.env.TEST_SECONDS ?? 20);
 const label = process.env.TEST_LABEL ?? "received";
@@ -80,12 +80,14 @@ try {
     await ana.waitForTimeout(1500);
     if (await ana.getByRole("dialog").count()) await ana.keyboard.press("Escape");
     // Ana starts the call (microphone on) and speaks the test audio.
-    await ana.getByRole("button", { name: /Iniciar call/ }).first().click();
+    await ana.getByRole("button", { name: /Iniciar (call|chamada)/ }).first().click();
   }
   await bia.waitForTimeout(1500);
   if (await bia.getByRole("dialog").count()) await bia.keyboard.press("Escape");
-  // Bia joins by herself, microphone off.
-  await bia.getByRole("button", { name: "Ativar o microfone" }).first().waitFor({ timeout: live ? 10 * 60_000 : 30_000 });
+  // Bia joins with a click (a person's page never joins by itself). What she sends is not measured.
+  await bia.locator("[data-call-start]").first().waitFor({ timeout: live ? 10 * 60_000 : 30_000 });
+  await bia.locator("[data-call-start]").first().click();
+  await bia.getByRole("button", { name: /Silenciar o microfone|Ativar o microfone/ }).first().waitFor({ timeout: 30_000 });
   await bia.waitForFunction(() => (window as unknown as { pcs: RTCPeerConnection[] }).pcs.at(-1)?.getReceivers().some((r) => r.track.kind === "audio" && r.track.readyState === "live"), null, { timeout: 30_000 });
   await bia.waitForTimeout(2000);
   const data = await bia.evaluate(async (ms) => {

@@ -76,7 +76,7 @@ Bun.serve({
           : "";
       // The setup starts detached; every later look finds it done.
       return json({
-        stdout: command.includes("vibebook-setup.sh") ? "started\n" : "done\n",
+        stdout: command.includes("deco-chat-setup.sh") ? "started\n" : "done\n",
         stderr: "",
         exitCode: 0,
         timedOut: false,

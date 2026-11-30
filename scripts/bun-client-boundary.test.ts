@@ -10,7 +10,7 @@ let entrypoint: string;
 const backendSentinel = "SYNTHETIC_BACKEND_MUST_NEVER_SHIP";
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "vibebook-bun-boundary-"));
+  root = await mkdtemp(join(tmpdir(), "deco-chat-bun-boundary-"));
   entrypoint = join(root, "client/main.ts");
   for (const directory of [
     "client",

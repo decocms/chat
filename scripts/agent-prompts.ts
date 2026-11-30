@@ -10,7 +10,7 @@ import { AGENT_RULES } from "../shared/agentRules.ts";
 
 const root = join(import.meta.dir, "..");
 export const PROMPT_FILES = [
-  "claude-plugin/skills/vibebook/SKILL.md",
+  "claude-plugin/skills/deco-chat/SKILL.md",
   "claude-plugin/commands/listen.md",
   "claude-plugin/commands/setup.md",
   "public/llms.txt",

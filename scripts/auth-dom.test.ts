@@ -8,7 +8,7 @@ import { writable } from "svelte/store";
 import type { AuthApi } from "../web/features/auth/api";
 import type { AuthPageMetadata } from "../shared/authPage";
 const environment = new Window({
-  url: "https://vibebook.test/login",
+  url: "https://deco-chat.test/login",
 });
 // One environment boundary: Svelte sees the same Happy DOM constructors as the mounted DOM nodes.
 for (const name of [
@@ -137,10 +137,10 @@ async function render(
           metadata: { page, lang, autoAccess: false, consentFailure },
           href:
             page === "file-access"
-              ? "https://vibebook.test/api/books/abcdef/files/aa"
+              ? "https://deco-chat.test/api/books/abcdef/files/aa"
               : page === "access"
-                ? "https://vibebook.test/b/abcdef"
-                : `https://vibebook.test/${page === "consent" ? "authorize?client_id=client" : "login"}`,
+                ? "https://deco-chat.test/b/abcdef"
+                : `https://deco-chat.test/${page === "consent" ? "authorize?client_id=client" : "login"}`,
           api: http,
           navigate: (url: string) => navigations.push(url),
         },
@@ -192,7 +192,7 @@ test("access escapes room data and never requests membership from a bare link", 
 });
 test("consent uses the real same-origin browser form and defaults to denial; external client data stays text", async () => {
   const { target } = await render("consent");
-  // No image from the client: the only one is vibebook's own logo.
+  // No image from the client: the only one is deco.chat's own logo.
   expect(
     [...target.querySelectorAll("img")].map((img) => img.getAttribute("src")),
   ).toEqual(["/favicon.svg"]);
@@ -267,7 +267,7 @@ test("changing a page URL disposes the old context before a late response can su
       finish = resolve;
     },
   );
-  const href = writable("https://vibebook.test/authorize?client_id=old");
+  const href = writable("https://deco-chat.test/authorize?client_id=old");
   const target = document.createElement("div");
   document.body.append(target);
   const navigations: string[] = [];
@@ -290,7 +290,7 @@ test("changing a page URL disposes the old context before a late response can su
     ),
   );
   await settle();
-  href.set("https://vibebook.test/authorize?client_id=new");
+  href.set("https://deco-chat.test/authorize?client_id=new");
   await settle();
   expect(target.textContent).toContain("New app");
   expect(
@@ -572,7 +572,7 @@ test("connection failure shows only typed localized copy and a safe continuation
               autoAccess: false,
               connectionFailure: "rate",
             },
-            href: "https://vibebook.test/api/mcp-oauth/callback?state=svelte.PRIVATE_STATE&code=PRIVATE_CODE&error_description=PRIVATE_PROVIDER_MESSAGE",
+            href: "https://deco-chat.test/api/mcp-oauth/callback?state=svelte.PRIVATE_STATE&code=PRIVATE_CODE&error_description=PRIVATE_PROVIDER_MESSAGE",
             api: api({
               login: async () => {
                 requests++;

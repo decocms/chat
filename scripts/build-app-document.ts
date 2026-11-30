@@ -3,7 +3,8 @@ import { join, dirname } from "node:path";
 import { projectRoot } from "../web/build/clientBoundary";
 import { buildBrowser } from "./browser-build";
 
-export const APP_DOCUMENT_NONCE_PLACEHOLDER = "__VIBEBOOK_APP_DOCUMENT_NONCE__";
+export const APP_DOCUMENT_NONCE_PLACEHOLDER =
+  "__DECO_CHAT_APP_DOCUMENT_NONCE__";
 
 /** Both browser and Worker import this inert string; only the browser build compiles executable source. */
 export function bootstrapModule(javascript: string): string {

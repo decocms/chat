@@ -15,25 +15,25 @@ test("classic bootstrap rejects missing/duplicate nonces and HTML script termina
   expect(() => bootstrapModule("(()=>{})()")).toThrow("exactly one");
   expect(() =>
     bootstrapModule(
-      "__VIBEBOOK_APP_DOCUMENT_NONCE____VIBEBOOK_APP_DOCUMENT_NONCE__",
+      "__DECO_CHAT_APP_DOCUMENT_NONCE____DECO_CHAT_APP_DOCUMENT_NONCE__",
     ),
   ).toThrow("exactly one");
   expect(() =>
-    bootstrapModule("__VIBEBOOK_APP_DOCUMENT_NONCE__ </ScRiPt>"),
+    bootstrapModule("__DECO_CHAT_APP_DOCUMENT_NONCE__ </ScRiPt>"),
   ).toThrow("closing script");
   expect(
-    bootstrapModule('const nonce="__VIBEBOOK_APP_DOCUMENT_NONCE__";'),
+    bootstrapModule('const nonce="__DECO_CHAT_APP_DOCUMENT_NONCE__";'),
   ).toContain("export const appDocumentBootstrap =");
 });
 
 test("build emits the classic bootstrap string and leaves an unchanged module alone", async () => {
-  const root = await mkdtemp(join(tmpdir(), "vibebook-app-document-build-"));
+  const root = await mkdtemp(join(tmpdir(), "deco-chat-app-document-build-"));
   try {
     await mkdir(join(root, "web/app-document"), { recursive: true });
     await mkdir(join(root, "shared/generated"), { recursive: true });
     await writeFile(
       join(root, "web/app-document/bootstrap.ts"),
-      'window.addEventListener("message",()=>{ console.info("__VIBEBOOK_APP_DOCUMENT_NONCE__") });',
+      'window.addEventListener("message",()=>{ console.info("__DECO_CHAT_APP_DOCUMENT_NONCE__") });',
     );
     await buildAppDocument({ root });
     const path = join(root, "shared/generated/appDocumentBootstrap.ts");
@@ -45,7 +45,7 @@ test("build emits the classic bootstrap string and leaves an unchanged module al
     const script: unknown = JSON.parse(json!);
     expect(typeof script).toBe("string");
     expect(script).not.toMatch(/\b(?:import|export)\s/);
-    expect(script).toContain("__VIBEBOOK_APP_DOCUMENT_NONCE__");
+    expect(script).toContain("__DECO_CHAT_APP_DOCUMENT_NONCE__");
     const identity = await stat(path, { bigint: true });
     await buildAppDocument({ root });
     const after = await stat(path, { bigint: true });
@@ -61,7 +61,7 @@ test("build emits the classic bootstrap string and leaves an unchanged module al
     );
     await writeFile(
       join(root, "web/app-document/bootstrap.ts"),
-      'import {secret} from "../../src/private"; console.info(secret, "__VIBEBOOK_APP_DOCUMENT_NONCE__");',
+      'import {secret} from "../../src/private"; console.info(secret, "__DECO_CHAT_APP_DOCUMENT_NONCE__");',
     );
     await expect(buildAppDocument({ root })).rejects.toThrow(
       "Browser build failed",

@@ -23,6 +23,21 @@ test("the room socket keeps the resume of the app (since, at, eh) on its way to 
   });
 });
 
+test("the change log position (rev) goes with the resume, 0 included, and never without since and at", () => {
+  expect(
+    new URL(bookSocketUrl("abcdef", query("since=12&at=34&eh=h1&rev=57"))).searchParams.get("rev"),
+  ).toBe("57");
+  expect(
+    new URL(bookSocketUrl("abcdef", query("since=12&at=34&rev=0"))).searchParams.get("rev"),
+  ).toBe("0");
+  expect(bookSocketUrl("abcdef", query("rev=57"))).toBe(
+    "https://book/ws?book=abcdef&t=main",
+  );
+  expect(
+    new URL(bookSocketUrl("abcdef", query("since=12&at=34&rev=5x7"))).searchParams.get("rev"),
+  ).toBe("57");
+});
+
 test("a first open has no resume, and a resume needs both since and at", () => {
   expect(bookSocketUrl("abcdef", query(""))).toBe(
     "https://book/ws?book=abcdef&t=main",
@@ -73,6 +88,15 @@ test("ed=1 (the app merges a resume's threads by id) reaches the Book; any other
     "https://book/ws?book=abcdef&t=main&since=5&at=9&eh=h1&ed=1",
   );
   expect(bookSocketUrl("abcdef", query("ed=yes"))).toBe(
+    "https://book/ws?book=abcdef&t=main",
+  );
+});
+
+test("fp=1 (the app merges a resume's files patch) reaches the Book; any other value is dropped", () => {
+  expect(bookSocketUrl("abcdef", query("ed=1&fp=1"))).toBe(
+    "https://book/ws?book=abcdef&t=main&ed=1&fp=1",
+  );
+  expect(bookSocketUrl("abcdef", query("fp=yes"))).toBe(
     "https://book/ws?book=abcdef&t=main",
   );
 });

@@ -1,7 +1,7 @@
 {
-  "name": "vibebook",
+  "name": "deco-chat",
   "owner": {
-    "name": "vibebook",
+    "name": "deco.chat",
     "email": "gui@deco.cx"
   },
   "metadata": {
@@ -9,12 +9,11 @@
   },
   "plugins": [
     {
-      "name": "vibebook",
+      "name": "deco-chat",
       "source": "./claude-plugin",
-      "description": "Two-way channel between Claude Code and your vibebook rooms: listens to the repo's room and reports progress there (commits, PRs ready for review, deploys). Uses the vibebook CLI (curl -fsSL https://chat.decocms.com/install.sh | sh; vibebook login once per machine).",
-      "version": "0.9.1",
+      "description": "Two-way channel between Claude Code and your deco.chat rooms: listens to the repo's room and reports progress there (commits, PRs ready for review, deploys). Uses the deco-chat CLI (npm i -g @decocms/chat, or curl -fsSL https://chat.decocms.com/install.sh | sh; deco-chat login once per machine). It was called vibebook until Nov 2026.",
       "author": {
-        "name": "vibebook",
+        "name": "deco.chat",
         "email": "gui@deco.cx"
       },
       "homepage": "https://chat.decocms.com",
@@ -27,6 +26,18 @@
         "chat",
         "tasks"
       ]
+    },
+    {
+      "name": "vibebook",
+      "source": "./claude-plugin-vibebook",
+      "description": "The old name of the deco-chat plugin. It installs the deco-chat plugin and keeps /vibebook:listen and /vibebook:setup working; it has no other hooks. Install deco-chat instead.",
+      "author": {
+        "name": "deco.chat",
+        "email": "gui@deco.cx"
+      },
+      "homepage": "https://chat.decocms.com",
+      "repository": "https://github.com/decocms/chat",
+      "license": "MIT"
     }
   ]
 }

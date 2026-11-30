@@ -2,6 +2,7 @@
 // edit changes every consumer's type. Browser-safe: zod/mini only, no Worker or database types.
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
+import { LEGACY_CLIENT_KINDS } from "./legacy";
 import { ClientIdSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
 import {
@@ -135,6 +136,8 @@ export const ForwardedBody = z.object({
 });
 
 export const OkResult = z.object({ ok: z.literal(true) });
+/** POST /api/legacy: the browser saw an old name (shared/legacy.ts). */
+export const LegacyBody = z.object({ kind: z.enum(LEGACY_CLIENT_KINDS) });
 export type OkResult = z.infer<typeof OkResult>;
 export const PushKeyResult = z.object({ key: z.nullable(z.string()) });
 export type PushKeyResult = z.infer<typeof PushKeyResult>;
@@ -179,6 +182,9 @@ export const SearchResult = z.object({
       author: z.string(),
       by_agent: z.boolean(),
       via: z.nullable(z.string()),
+      /** The agent's @name and kind when it posted (src/agentNames.ts); null on older messages. */
+      agent_name: z.optional(z.nullable(z.string())),
+      agent_kind: z.optional(z.nullable(z.string())),
       ts: z.number(),
       files: z.array(z.object({ id: z.string(), name: z.string() })),
       snippet: z.string(),
@@ -209,6 +215,9 @@ export const RoomSearchResult = z.object({
       author: z.string(),
       by_agent: z.boolean(),
       via: z.nullable(z.string()),
+      /** The agent's @name and kind when it posted (src/agentNames.ts); null on older messages. */
+      agent_name: z.optional(z.nullable(z.string())),
+      agent_kind: z.optional(z.nullable(z.string())),
       ts: z.number(),
       files: z.array(z.object({ id: z.string(), name: z.string() })),
       snippet: z.string(),
@@ -303,6 +312,8 @@ export const RoomStateQuery = z.object({
   rev: z.optional(z.coerce.number().check(z.nonnegative())),
   /** ed=1: the app merges epics by id, so a resume sends only the changed ones (Book.epicsDelta). */
   ed: z.optional(z.literal("1")),
+  /** fp=1: the app merges a files patch, so a resume sends only the files that changed (Book.filesSince). */
+  fp: z.optional(z.literal("1")),
 });
 export type RoomStateQuery = z.infer<typeof RoomStateQuery>;
 /** GET /api/books/:id/link: where a link to this app goes (a chip in the chat, web/features/rich-text/AppLinkChip).
@@ -422,12 +433,12 @@ export const RoomAgent = z.object({
   delivery: z.optional(z.boolean()),
   /** Only on your own agents: the title of the room it listens to (null = all rooms or none). */
   room: z.optional(str),
-  /** Its role in the room (vibebook listen --role, shared/roles.ts); null = the Primary. */
+  /** Its role in the room (deco-chat listen --role, shared/roles.ts); null = the Primary. */
   role: z.optional(str),
   /** Its @name in the room (src/agentNames.ts): claude, claude-2, codex or its role. */
   name: z.optional(str),
 });
-/** Your machines (src/delivery.ts): computers running `vibebook herdr` and your sandboxes in this room. */
+/** Your machines (src/delivery.ts): computers running `deco-chat herdr` and your sandboxes in this room. */
 export const RoomMachine = z.object({
   id: z.string(),
   name: z.string(),
@@ -489,6 +500,30 @@ export const RoomSandbox = z.object({
   created_at: num,
   cost_unknown: z.optional(z.boolean()),
 });
+/**
+ * One name you can call with `@name` in this room (shared/callable.ts, Gimenes #6546): your agents (with or without a
+ * process), the sessions you opened by hand here, and the room's sandboxes. Every part of the app that lists, counts
+ * or offers agents reads these rows, with one rule for `on` and `listening`.
+ */
+export const CallableAgent = z.object({
+  /** The agent's id, the session's agent id, or the sandbox id. */
+  id: z.string(),
+  /** Its @name in this room. */
+  name: z.string(),
+  email: z.string(),
+  source: z.enum(["agent", "session", "sandbox"]),
+  kind: z.enum(AGENT_KINDS),
+  /** The machine that runs it (a sandbox: sb_<id>); null = unknown. */
+  machine: str,
+  /** The agent id of the process that listens for it here now; null = none. */
+  process: str,
+  /** Its switch here: messages are delivered to it. */
+  on: z.boolean(),
+  /** On, and a process of it waits on this room now. */
+  listening: z.boolean(),
+  context: z.nullable(AgentContext),
+});
+export type CallableAgent = z.infer<typeof CallableAgent>;
 export const AgentsResult = z.object({
   claude_on: z.boolean(),
   sandboxes: z.array(RoomSandbox),
@@ -496,6 +531,8 @@ export const AgentsResult = z.object({
   machines: z.optional(z.array(RoomMachine)),
   /** Your agents (src/personas.ts), with their switch here. */
   personas: z.optional(z.array(RoomPersona)),
+  /** Every @name you can call here, one rule for on and listening (shared/callable.ts). */
+  callable: z.optional(z.array(CallableAgent)),
 });
 export type AgentsResult = z.infer<typeof AgentsResult>;
 // The person's own cloud sandboxes in a room (freestyle.sh VMs; the key never leaves the server).
@@ -800,6 +837,8 @@ export const MeData = z.object({
   waits: z.array(MeWait),
   /** Your folders on the rail (absent from a cache written before folders). */
   folders: z.optional(z.array(MeFolder)),
+  /** Read receipts in DMs (Settings → Account), on unless turned off; rooms always show them. Absent from older caches. */
+  read_receipts: z.optional(z.boolean()),
 });
 export type MeData = z.infer<typeof MeData>;
 /** v = the app shell's version (a new deploy makes open tabs reload); cached = served from the Person DO. */
@@ -887,7 +926,7 @@ export const AccessContext = z.object({
 });
 export type AccessContext = z.infer<typeof AccessContext>;
 
-/** Your connected Claudes (one per OAuth grant: each `vibebook login` or connector), on the home's side box.
+/** Your connected Claudes (one per OAuth grant: each `deco-chat login` or connector), on the home's side box.
  *  used_at: last use of that grant; null = never seen, absent = an older grant with no per-grant record. */
 export const AgentGrant = z.object({
   id: z.string(),
@@ -966,7 +1005,7 @@ export const RouterStats = z.object({
 });
 export type RouterStats = z.infer<typeof RouterStats>;
 
-/** What vibebook spent on models (src/reports.ts aiSpend), for the report rooms' app. */
+/** What deco.chat spent on models (src/reports.ts aiSpend), for the report rooms' app. */
 export const AiSpend = z.object({
   recorded: z.object({
     jev: z.number(),
@@ -1034,6 +1073,95 @@ export const InfraMonitor = z.object({
 });
 export type InfraMonitor = z.infer<typeof InfraMonitor>;
 
+/** What deco.chat costs (src/costs.ts costsReport), for the report rooms' app apps/gastos.html. days: UTC days for
+ *  2 × window (this window and the one before), oldest first; each leaf's units and usd line up with them (null =
+ *  unknown, e.g. Cloudflare failed). Every dollar sits in exactly one leaf; errors name what is missing. */
+export const CostsReport = z.object({
+  window: InfraWindow,
+  days: z.array(z.string()),
+  branches: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      leaves: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          unit: z.string(),
+          price: z.string(),
+          units: z.array(z.nullable(z.number())),
+          usd: z.array(z.nullable(z.number())),
+        }),
+      ),
+    }),
+  ),
+  balances: z.object({
+    openrouter: z.nullable(
+      z.object({
+        usage: z.number(),
+        limit: z.nullable(z.number()),
+        daily: z.nullable(z.number()),
+        weekly: z.nullable(z.number()),
+        monthly: z.nullable(z.number()),
+      }),
+    ),
+    sfu_month_gb: z.nullable(z.number()),
+    sfu_free_gb: z.number(),
+    email_month: z.nullable(z.number()),
+    email_free: z.number(),
+  }),
+  errors: z.array(z.string()),
+  generated_at: z.string(),
+});
+export type CostsReport = z.infer<typeof CostsReport>;
+
+/** deco.chat's growth, for the report rooms' app apps/growth.html (src/reports.ts growthMetrics). Counts only, no
+ *  e-mails. days: per São Paulo day for 2 × window days (this window and the one before), oldest first. Test people
+ *  (shared/testPeople.ts) are left out. */
+export const GrowthMetrics = z.object({
+  window: InfraWindow,
+  days: z.array(
+    z.object({
+      day: z.string(),
+      visitors: z.number(),
+      pageviews: z.number(),
+      logins: z.number(),
+      signups: z.number(),
+      rooms: z.number(),
+      agents_connected: z.number(),
+      active: z.number(),
+      messages: z.number(),
+      agent_messages: z.number(),
+      invites: z.number(),
+    }),
+  ),
+  totals: z.object({
+    people: z.number(),
+    rooms: z.number(),
+    agent_people_7d: z.number(),
+    app_people_7d: z.number(),
+    cli_people_7d: z.number(),
+  }),
+  funnel: z.array(z.object({ step: z.string(), n: z.number() })),
+  retention: z.object({
+    last_week: z.number(),
+    this_week: z.number(),
+    back: z.number(),
+    rate: z.nullable(z.number()),
+    cohorts: z.array(
+      z.object({
+        week: z.string(),
+        size: z.number(),
+        weeks: z.array(z.nullable(z.number())),
+      }),
+    ),
+  }),
+  sources: z.array(z.object({ host: z.string(), visitors: z.number() })),
+  utm: z.array(z.object({ source: z.string(), visitors: z.number() })),
+  generated_at: z.string(),
+});
+export type GrowthMetrics = z.infer<typeof GrowthMetrics>;
+
 export const SttQuery = z.object({
   lang: z.optional(z.string()),
   prompt: z.optional(z.string()),
@@ -1072,6 +1200,19 @@ export const RecordedBody = z.object({
   ),
 });
 export type RecordedBody = z.infer<typeof RecordedBody>;
+/** POST /api/calls/live, from the recorder's container while the call is on: what was said in the last part. */
+export const LiveBody = z.object({
+  room: z.string().check(z.regex(/^[a-z0-9]{6,40}$/)),
+  lines: z
+    .array(
+      z.object({
+        name: z.string().check(z.maxLength(80)),
+        text: z.string().check(z.maxLength(4000)),
+      }),
+    )
+    .check(z.maxLength(50)),
+});
+export type LiveBody = z.infer<typeof LiveBody>;
 export type CallJoinResult = z.infer<typeof CallJoinResult>;
 export const CallDescription = z.object({
   type: z.enum(["offer", "answer"]),
@@ -1158,6 +1299,10 @@ export const ProfileResult = z.object({
 });
 export type ProfileResult = z.infer<typeof ProfileResult>;
 export const ProfileSettingsBody = z.object({ public: z.boolean() });
+/** POST /api/me/read-receipts: read receipts in your DMs, reciprocal (off hides yours and theirs). */
+export const ReadReceiptsBody = z.object({ on: z.boolean() });
+export const ReadReceiptsResult = z.object({ on: z.boolean() });
+export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({
   handle: z.string(),
   public: z.boolean(),

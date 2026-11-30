@@ -71,11 +71,7 @@ export async function testAgent(page: Page, base: string) {
     .object({ access_token: z.string() })
     .parse(await tokenResponse.json());
   let id = 0;
-  return async (
-    name: string,
-    args: Record<string, unknown>,
-    expectation: "success" | "refusal" = "success",
-  ): Promise<unknown> => {
+  const raw = async (name: string, args: Record<string, unknown>) => {
     const response = await request.post(`${base}/mcp`, {
       headers: { authorization: `Bearer ${token.access_token}` },
       data: {
@@ -86,14 +82,24 @@ export async function testAgent(page: Page, base: string) {
       },
     });
     assert(response.ok(), `Local MCP ${name}: ${response.status()}`);
-    const body = z
+    return z
       .object({
         result: z.object({
           isError: z.optional(z.boolean()),
           structuredContent: z.optional(z.unknown()),
+          content: z.optional(
+            z.array(z.object({ text: z.optional(z.string()) })),
+          ),
         }),
       })
       .parse(await response.json());
+  };
+  const call = async (
+    name: string,
+    args: Record<string, unknown>,
+    expectation: "success" | "refusal" = "success",
+  ): Promise<unknown> => {
+    const body = await raw(name, args);
     if (expectation === "refusal")
       assert.equal(
         body.result.isError,
@@ -103,8 +109,75 @@ export async function testAgent(page: Page, base: string) {
     else
       assert(
         !body.result.isError,
-        `Local MCP ${name} rejected the fixture operation`,
+        `Local MCP ${name} rejected the fixture operation: ${body.result.content?.[0]?.text ?? ""}`,
       );
     return body.result.structuredContent;
   };
+  return Object.assign(call, {
+    /** Switch this agent on in `room`, as its person does in the room's agents list. */
+    switchOn: (room: string) =>
+      switchOn(
+        room,
+        async () =>
+          (await raw("open_doc", { room_id: room })).result.structuredContent,
+        {
+          get: async (path) => {
+            const r = await request.get(base + path);
+            assert(r.ok(), `GET ${path}: ${r.status()}`);
+            return r.json();
+          },
+          post: async (path, data) => {
+            const r = await request.post(base + path, {
+              headers: { origin: base },
+              data,
+            });
+            assert(r.ok(), `POST ${path}: ${r.status()}`);
+          },
+        },
+      ),
+  });
+}
+
+const Off = z.object({ off: z.literal(true) });
+const OwnSessions = z.object({
+  agents: z.array(
+    z.object({
+      id: z.optional(z.string()),
+      machine: z.optional(z.nullable(z.string())),
+      persona: z.optional(z.nullable(z.string())),
+      delivery: z.optional(z.boolean()),
+    }),
+  ),
+});
+
+/**
+ * Agents start off in every room (#658, src/delivery.ts): a fixture's MCP agent (no machine) is refused by every room
+ * tool until its person turns it on there. Like the person in the web app: the refused session shows in the room's
+ * agents list (GET /api/books/:id/agents), and its switch is POST /api/books/:id/delivery { agent, on: true }.
+ * "Ligar Claude" and switch_claude only cover agents and computers, not a session with no machine.
+ * `probe` calls a read-only room tool and returns its structured answer.
+ */
+export async function switchOn(
+  room: string,
+  probe: () => Promise<unknown>,
+  http: {
+    get(path: string): Promise<unknown>;
+    post(path: string, body: unknown): Promise<void>;
+  },
+) {
+  if (!Off.safeParse(await probe()).success) return;
+  // The refusal records the session in the room in the background (seenOff, src/agent.ts).
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const { agents } = OwnSessions.parse(
+      await http.get(`/api/books/${room}/agents`),
+    );
+    const off = agents.filter(
+      (a) => a.id && !a.machine && !a.persona && a.delivery === false,
+    );
+    for (const a of off)
+      await http.post(`/api/books/${room}/delivery`, { agent: a.id, on: true });
+    if (off.length && !Off.safeParse(await probe()).success) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`The fixture agent stayed off in room ${room}`);
 }

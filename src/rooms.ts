@@ -5,6 +5,7 @@ export { AUDIO_TYPES, FILE_TYPES, MAX_FILE_BYTES, MAX_AUDIO_BYTES, maxBytes } fr
 import type { UploadFileResponse } from "../shared/rpc";
 import { checkEmbed } from "./embed";
 import { poke } from "./person";
+import { DELIVERS, deliveryJoins } from "./delivery";
 // Room (deco.chat) operations shared by the app API and the agent MCP.
 import type { Lang } from "./lang";
 import { sendInviteEmail } from "./invite-mail";
@@ -146,9 +147,11 @@ export async function storeFile(env: Env, bookId: string, email: string, type: s
   const rem = type === "text/markdown" ? REMINDER_FILE.exec(rawName.trim()) : null;
   const agentMd = type === "text/markdown" ? /^agents\/([^\\/\u0000-\u001f]{1,60})\.md$/i.exec(rawName.trim()) : null; // a sandbox's CLAUDE.md (src/sandbox.ts)
   const appHtml = type === "text/html" ? /^apps\/([\w.-]{1,60})\.html$/i.exec(rawName.trim()) : null; // a room app (Conexões → Esta sala)
+  // A native app's spec or a card's `$file` data (docs/card-charts.md): JSON as text/plain, keeping its folder.
+  const json = type === "text/plain" ? /^(apps|data)\/([\w.-]{1,60})\.json$/i.exec(rawName.trim()) : null;
   // A room app can ask to post or move tasks as whoever opens it: it passes the same check as HTML posted in a message.
   if (appHtml) await checkEmbed(env, text, email);
-  const name = rem ? `reminders/${rem[1].trim()}.md` : agentMd ? `agents/${agentMd[1].trim()}.md` : appHtml ? `apps/${appHtml[1]}.html` : (rawName || `arquivo.${{ "text/html": "html", "text/markdown": "md", "text/plain": "txt", "text/csv": "csv" }[type] ?? type.split("/")[1]}`).replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 120);
+  const name = rem ? `reminders/${rem[1].trim()}.md` : agentMd ? `agents/${agentMd[1].trim()}.md` : appHtml ? `apps/${appHtml[1]}.html` : json ? `${json[1].toLowerCase()}/${json[2]}.json` : (rawName || `arquivo.${{ "text/html": "html", "text/markdown": "md", "text/plain": "txt", "text/csv": "csv" }[type] ?? type.split("/")[1]}`).replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 120);
   const meta = { id: crypto.randomUUID().replace(/-/g, "").slice(0, 16), name, type, size: body.byteLength, author: email, ts: Date.now() };
   if (authority && !(await isMember(env.DB, bookId, email))) throw new Error("forbidden");
   await env.FILES.put(`${bookId}/${meta.id}`, body, { httpMetadata: { contentType: type }, customMetadata: { name, author: email } });
@@ -201,14 +204,16 @@ export const waitsFor = async (db: D1Database, email: string, bookId?: string) =
 // Search across the person's rooms (⌘K and MCP search): the newest-opened 30 rooms, each asked in parallel
 // (Book.search), merged newest first. Worst case per call: 30 DO calls, no network or model call behind them.
 // ponytail: fan-out over rooms; a D1 index of messages if people get hundreds of rooms.
-export async function searchRooms(env: Env, email: string, q: string, room?: string) {
+/** `agent`: an agent's search, only in the rooms where it is on (src/delivery.ts). */
+export async function searchRooms(env: Env, email: string, q: string, room?: string, agent?: string) {
   const rooms = (
     await env.DB.prepare(
       `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2)
+       LEFT JOIN agents ag ON ag.id = ?3 ${deliveryJoins("b.id")}
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${DELIVERS} = 1)
        ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
     )
-      .bind(email, room ?? null)
+      .bind(email, room ?? null, agent ?? null)
       .all<{ id: string; title: string }>()
   ).results;
   const per = await Promise.all(

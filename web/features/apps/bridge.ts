@@ -11,6 +11,8 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { OpaqueAppTransport } from "./transport";
 import { APP_COMPOSE, appDraft, safeOpenLink, type AppDraft } from "./model";
+import { LEGACY_MCP_NAME, OLD_APP_COMPOSE, usesOldAppKeys } from "./legacy";
+import type { LegacyClientKind } from "../../../shared/legacy";
 import { toolError, type AppAsk } from "./tools";
 export type RoomAppBridgeOptions = {
   frame: HTMLIFrameElement;
@@ -29,6 +31,8 @@ export type RoomAppBridgeOptions = {
   embed?: boolean;
   t(text: string, vars?: Record<string, string | number>): string;
   revoked?(): void;
+  /** The app used an old name (shared/legacy.ts). */
+  legacy?(kind: LegacyClientKind): void;
 };
 /** The installed SDK owns negotiation, request schemas and protocol lifecycle. Host policy owns capabilities and scope. */
 export function createRoomAppBridge(options: RoomAppBridgeOptions) {
@@ -64,11 +68,11 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
   };
   const context = (): McpUiHostContext =>
     options.compose
-      ? { ...options.context(), [APP_COMPOSE]: true }
+      ? { ...options.context(), [APP_COMPOSE]: true, [OLD_APP_COMPOSE]: true }
       : options.context();
   const bridge = new AppBridge(
     null,
-    { name: "vibebook", version: "1" },
+    { name: LEGACY_MCP_NAME, version: "1" },
     {
       openLinks: {},
       serverTools: {},
@@ -106,6 +110,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     }
   };
   bridge.onmessage = async (params) => {
+    if (usesOldAppKeys(params.content)) options.legacy?.("app_key");
     const compose = options.compose,
       draft = compose ? appDraft(params.content) : null;
     if (compose && draft !== null) {
@@ -152,6 +157,11 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
       }
     }
     return {};
+  };
+  // The embed bridge (src/embed.ts) logs the first read of the old global (./legacy.ts).
+  bridge.onloggingmessage = ({ logger, data }) => {
+    if (logger === "deco-chat" && data === "legacy:embed_global")
+      options.legacy?.("embed_global");
   };
   bridge.onrequestdisplaymode = async () => ({
     mode: options.embed ? "inline" : "fullscreen",

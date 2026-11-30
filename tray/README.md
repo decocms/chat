@@ -4,26 +4,26 @@ The menu bar app (the "tray") keeps a computer connected to deco.chat with no te
 
 ## How it works
 
-The app is a Tauri 2 shell (`src/main.rs`). It only draws the menu. The logic is in the vibebook CLI (`cli/vibebook.ts`).
+The app is a Tauri 2 shell (`src/main.rs`). It only draws the menu. The logic is in the deco-chat CLI (`cli/deco-chat.ts`).
 
-1. The app starts the `vibebook` binary that is next to its executable: `vibebook watch --menu`. It sets `VIBEBOOK_HERDR_DIR` to that folder, where the app ships `hc` (herdr-core).
-2. `vibebook watch` uses an installed `hc` first (the one that the Herdr app uses), else the `hc` that the app ships. It gives that path to the runner in `VIBEBOOK_HC`. If no `hc` starts, it starts `herdr server` as before, when herdr is installed.
-3. `vibebook watch` runs the runner (`vibebook herdr --core`) as a child. Each room whose Claude is on gets a terminal in herdr-core, in the room's folder. When the Herdr app is open, that terminal goes in a space of the app, with the room's name. Else it is a terminal `vb-<room>` with no window, and it moves into a space when it is free and the app is open. A Claude that already runs in a terminal in that folder is adopted. A Claude from the old herdr mode is closed when it is free and opens again in herdr-core with the same conversation. To look at a Claude, run `hc attach vb-<room>`, or open the Herdr app. If the runner stops, it starts it again after 15 seconds. Only one runner runs on a computer: a second one stops at once.
+1. The app starts the CLI binary `deco-chat` that is next to its executable (the old name in an app from before 1.10.2, `tray/src/legacy.rs`): `watch --menu`. It sets `DECO_CHAT_HERDR_DIR` to that folder, where the app ships `hc` (herdr-core).
+2. `deco-chat watch` uses an installed `hc` first (the one that the Herdr app uses), else the `hc` that the app ships. It gives that path to the runner in `DECO_CHAT_HC`. If no `hc` starts, it starts `herdr server` as before, when herdr is installed.
+3. `deco-chat watch` runs the runner (`deco-chat herdr --core`) as a child. Each room whose Claude is on gets a terminal in herdr-core, in the room's folder. When the Herdr app is open, that terminal goes in a space of the app, with the room's name. Else it is a terminal `vb-<room>` with no window, and it moves into a space when it is free and the app is open. A Claude that already runs in a terminal in that folder is adopted. A Claude from the old herdr mode is closed when it is free and opens again in herdr-core with the same conversation. To look at a Claude, run `hc attach vb-<room>`, or open the Herdr app. If the runner stops, it starts it again after 15 seconds. Only one runner runs on a computer: a second one stops at once.
 4. With `--menu`, the CLI is also the core of the menu. It writes one JSON line for each menu and reads one JSON line for each click (see the comment at the top of `src/main.rs`).
 5. When the core stops ("Sair", or a crash), the app stops. herdr-core continues, with the Claudes in it.
 
-The words of the menu are in Portuguese or English. The CLI selects the language from `VIBEBOOK_LANG`, `LANG` or, on macOS, the system locale.
+The words of the menu are in Portuguese or English. The CLI selects the language from `DECO_CHAT_LANG`, `LANG` or, on macOS, the system locale.
 
-To test the core without the app, run `vibebook tray`. To use another core, set `VIBEBOOK_TRAY_CORE` (for example `bun cli/vibebook.ts tray`).
+To test the core without the app, run `deco-chat tray`. To use another core, set `DECO_CHAT_TRAY_CORE` (for example `bun cli/deco-chat.ts tray`).
 
 ## Updates
 
-Under the account line, the menu shows the version that runs ("deco.chat 0.1.4"). It cannot be clicked. The menu has one update line, for deco.chat itself: the app and the `vibebook` CLI that the room Claudes use (found in `PATH` and in the usual install folders, because an app that starts at login gets a short `PATH`). It works as in other macOS apps (Sparkle):
+Under the account line, the menu shows the version that runs ("deco.chat 0.1.4"). It cannot be clicked. The menu has one update line, for deco.chat itself: the app and the `deco-chat` CLI that the room Claudes use (found in `PATH` and in the usual install folders, because an app that starts at login gets a short `PATH`). It works as in other macOS apps (Sparkle):
 
 1. The line is "Procurar atualizações". Nothing is checked before a click.
-2. A click shows "Procurando atualizações…" and reads the newest `tray-v*` release (`api.github.com`), the newest `vibebook.dev` (`registry.npmjs.org`) and `vibebook --version`.
+2. A click shows "Procurando atualizações…" and reads the newest `tray-v*` release (`api.github.com`), the newest `@decocms/chat` (`registry.npmjs.org`) and `deco-chat --version` (or the same with the old name of the command).
 3. Then the line is "Atualizado" for 30 seconds (the version line above already names the version) (it cannot be clicked), then "Procurar atualizações" again. Or it is "Instalar atualização · <new version>", which stays until a click.
-4. "Instalar atualização" shows "Instalando atualização…". It updates the CLI first: `npm i -g vibebook.dev@latest` if npm installed it, else `vibebook update`. Then, if the app is old, it runs `setup.sh` again, with the usual install folders added to `PATH`, which replaces the app (Windows: it opens the release page). Its output goes to `~/.vibebook/app-update.log`. If `setup.sh` ends before it stops this app, the line is "O deco.chat não atualizou. Tentar de novo". The new app shows "Atualizado" for 30 seconds, and its version line shows the new version. After an update of only the CLI, the line is "Atualizado · CLI <version>" (from `~/.vibebook/app-updated.json`). If no new app starts in 5 minutes, the line checks again.
+4. "Instalar atualização" shows "Instalando atualização…". It updates the CLI first: `npm i -g @decocms/chat@latest` if npm installed it (an install of the old npm package is removed first), else `deco-chat update`. Then, if the app is old, it runs `setup.sh` again, with the usual install folders added to `PATH`, which replaces the app (Windows: it opens the release page). Its output goes to `~/.deco-chat/app-update.log`. If `setup.sh` ends before it stops this app, the line is "O deco.chat não atualizou. Tentar de novo". The new app shows "Atualizado" for 30 seconds, and its version line shows the new version. After an update of only the CLI, the line is "Atualizado · CLI <version>" (from `~/.deco-chat/app-updated.json`). If no new app starts in 5 minutes, the line checks again.
 5. macOS: if the app in `~/Applications` is newer than the app that runs (an install replaced the files, but the old app did not stop), the line is "Reabrir para concluir a atualização · deco.chat <version>". A click quits this app and opens the new one. `setup.sh` also stops an old app that does not quit in 10 seconds with `kill -9`. It finds the old app with `pgrep -a` and `pkill -a`: by default macOS skips the ancestors of the caller, and `setup.sh` always runs under the app (from its menu, or in a terminal of herdr). Without `-a` the old app kept running, and its menu offered the same update again and again.
 
 Nothing runs without a click.
@@ -34,12 +34,12 @@ The agent starts through the login shell (`$SHELL -ilc`), so it gets the person'
 
 ## Install
 
-`curl -fsSL https://chat.decocms.com/setup.sh | sh` installs the app from the newest `tray-v*` release. Set `VIBEBOOK_NO_TRAY=1` to skip it.
+`curl -fsSL https://chat.decocms.com/setup.sh | sh` installs the app from the newest `tray-v*` release. Set `DECO_CHAT_NO_TRAY=1` to skip it.
 
 | System | What `public/setup.sh` does |
 |---|---|
 | macOS | It downloads the `.app.tar.gz`, removes the quarantine flag and puts the app in `~/Applications/deco.chat.app`. It adds the LaunchAgent `~/Library/LaunchAgents/com.decochat.tray.plist` (`RunAtLoad` true, `KeepAlive` false, so "Sair" quits the app). It loads it with `launchctl bootstrap gui/$(id -u)`. If you run the script again, it removes the old agent (`launchctl bootout`) and the old app first. |
-| Linux | It puts the AppImage in `~/.local/bin/deco.chat.AppImage` and adds the systemd user service `deco-chat.service`, which starts at login. If the desktop has no tray (no `org.kde.StatusNotifierWatcher` on D-Bus), the service runs `vibebook watch` without a menu. |
+| Linux | It puts the AppImage in `~/.local/bin/deco.chat.AppImage` and adds the systemd user service `deco-chat.service`, which starts at login. If the desktop has no tray (no `org.kde.StatusNotifierWatcher` on D-Bus), the service runs `deco-chat watch` without a menu. |
 | Windows | The script does not run. Install the `.msi` from the release. |
 
 The app has no paid signature. On macOS it has an ad-hoc signature, because Apple Silicon does not run code without a signature. If you download the `.dmg` with a browser, macOS blocks the app the first time. Then go to System Settings > Privacy & Security and click "Open Anyway", or run `xattr -dr com.apple.quarantine /Applications/deco.chat.app`. The app has no automatic update. Run `setup.sh` again to update it.
@@ -56,9 +56,9 @@ Do not commit `tray/target/`, `tray/gen/` or `tray/binaries/`.
 
 ## Release
 
-1. Increase `version` in `tray/tauri.conf.json` and in `tray/Cargo.toml`. Commit.
-2. Push the tag `tray-v<version>`, for example `git tag tray-v0.1.0 && git push origin tray-v0.1.0`.
-3. `.github/workflows/release-tray.yml` builds the app on four runners and makes the GitHub Release with the files below and `SHA256SUMS.txt`.
+1. Run `bun run bump <version>` (all packages have one version, see "Release a new version" in `docs/workflow.md`). Commit.
+2. Push the tag `v<version>`, for example `git tag v1.10.0 && git push origin v1.10.0`.
+3. `.github/workflows/release-tray.yml` builds the app on four runners and makes the GitHub Release `tray-v<version>` with the files below and `SHA256SUMS.txt`.
 
 | File | System |
 |---|---|

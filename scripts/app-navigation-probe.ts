@@ -93,7 +93,7 @@ export async function auditAppNavigation(
     scope:
       "Actual room-App self-navigation with real Worker/Book/R2 and its production document-bound host; synthetic canonical message only",
     gaps: [
-      "Opening the initial room App is the trusted user capability grant; vibebook_read has no separate confirmation prompt",
+      "Opening the initial room App is the trusted user capability grant; deco_chat_read has no separate confirmation prompt",
       "HTML judgments use a controlled external-model ALLOW/DENY protocol fixture; actual model intelligence/quality remains unverified",
       "No app writes, real provider credentials or production room data are used; fixture Room/R2/message setup uses supported HTTP",
       "No remote MCP/provider, BFCache restoration, browser-process isolation or pre-load race acceptance",

@@ -177,6 +177,18 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
   expect(mentionPicks("@ro", 3, r)?.items.map((item) => item.handle)).toEqual([
     "room",
   ]);
+  // Each agent keeps its kind: the @ list draws its mark from it, as the agents list does.
+  expect(
+    mentionPicks("@", 1, r, {}, [
+      { email: r.me, name: "claude", kind: "claude" },
+      { email: r.me, name: "codex", kind: "codex" },
+    ])
+      ?.items.filter((item) => item.agent)
+      .map((item) => [item.handle, item.kind]),
+  ).toEqual([
+    ["claude", "claude"],
+    ["codex", "codex"],
+  ]);
   expect(emojiPicks(":thumbsup:").some((item) => item.emoji === "👍")).toBe(
     true,
   );

@@ -11,6 +11,7 @@
   } from "./model";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import AgentMark from "../../lib/components/AgentMark.svelte";
+  import { agentVia } from "../../lib/components/agent";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -122,7 +123,7 @@
         />{#if decision.via}<AgentMark
             size="3xs"
             tint
-            via={decision.via}
+            via={agentVia(decision)}
             class="absolute -right-1 -bottom-1 rounded-full text-[7px] shadow-[0_0_0_1.5px_var(--vb-background)]"
           />{/if}</span
       ><span class="break-words"

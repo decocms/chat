@@ -24,6 +24,8 @@ for (const name of [
   "Event",
   "InputEvent",
   "MouseEvent",
+  "PointerEvent",
+  "FocusEvent",
   "KeyboardEvent",
   "getComputedStyle",
 ]) {
@@ -111,8 +113,11 @@ function pending() {
   });
   return { promise, resolve };
 }
-function render(load: () => Promise<typeof InteractiveBody>) {
-  const state = writable({ room: room(), message: prompt }),
+function render(
+  load: () => Promise<typeof InteractiveBody>,
+  message: Message = prompt,
+) {
+  const state = writable({ room: room(message), message }),
     target = document.createElement("div"),
     drafts: string[] = [];
   const actions: ChatActions = {
@@ -231,4 +236,62 @@ test("Outro… is not shown as answered: no ✓, and it says to type and send th
   target.querySelector<HTMLButtonElement>('[role="radio"]')!.click();
   await settle();
   expect(target.querySelector("[data-choices-other]")).toBeNull();
+});
+/** A tooltip is open when its content is in the page and not closed (bits-ui may keep it while it fades out). */
+const open = () => {
+  const tip = document.querySelector('[data-slot="tooltip-content"]');
+  return !!tip && tip.getAttribute("data-state") !== "closed";
+};
+test("a very long choice stays one line with … and its tooltip and text hold it in full (a tap shows it on a phone)", async () => {
+  const label =
+    "Reescrever o fluxo inteiro de checkout com o novo provedor de pagamentos antes da Black Friday, mesmo atrasando";
+  const long = {
+    ...prompt,
+    choices: JSON.stringify({ options: [label, "Esperar"] }),
+  };
+  const { target, drafts } = render(async () => InteractiveBody, long);
+  await settle();
+  const option = [
+    ...target.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+  ].find((b) => b.textContent?.includes("Reescrever"));
+  if (!option) throw Error("Missing the long choice");
+  // It cannot grow past the thread: it shrinks inside the row and cuts its one line with "…".
+  for (const name of ["min-w-0", "max-w-full"])
+    expect(option.classList.contains(name)).toBe(true);
+  expect(option.classList.contains("whitespace-pre-wrap")).toBe(false);
+  const text = option.querySelector<HTMLElement>("[data-choice-label]")!;
+  expect(text.classList.contains("truncate")).toBe(true);
+  expect(text.classList.contains("min-w-0")).toBe(true);
+  // A screen reader reads the button's own text: the whole option, not the cut one.
+  expect(option.textContent?.trim()).toBe(label);
+  // happy-dom has no layout: say the label is cut, as a narrow thread does.
+  Object.defineProperty(text, "scrollWidth", { value: 900 });
+  Object.defineProperty(text, "clientWidth", { value: 240 });
+  option.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
+  );
+  option.click();
+  await settle();
+  expect(drafts).toEqual([label]);
+  const tip = document.querySelector('[data-slot="tooltip-content"]');
+  expect(open()).toBe(true);
+  expect(tip?.textContent).toContain(label);
+  expect(option.getAttribute("aria-describedby")).toBe(tip?.id ?? "");
+  // A tap elsewhere closes it.
+  document.body.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
+  );
+  await settle();
+  expect(open()).toBe(false);
+});
+test("a short choice that is not cut opens no tooltip on a tap", async () => {
+  const { target } = render(async () => InteractiveBody);
+  await settle();
+  const option = target.querySelector<HTMLButtonElement>('[role="radio"]')!;
+  option.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
+  );
+  option.click();
+  await settle();
+  expect(open()).toBe(false);
 });
