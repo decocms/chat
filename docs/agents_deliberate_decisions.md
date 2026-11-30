@@ -3483,3 +3483,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The block keeps its look; it gets space at the right for the button.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-30 · feat/mention-invite-org · @mention brings a colleague into a room
+
+- Agent: Claude Opus 5.5
+- Context: Bruna asked (approved by Valls) that an @mention of a person who is not in the room brings them in when they are in the company and the room is open to the company domain. Valls asked to hide non-members in a room that is not open, or (better) to invite them.
+- Decision:
+  - A room that is not open to the author's company domain invites the person (the People invite: it waits for their yes), with the same "Convidar" row in the @ list. The mention reaches them only after they accept.
+  - Only people with an account and the author's company domain are offered and accepted (the `/api/me` colleagues, filtered by `corporateDomain`). A free email provider has no colleagues. Never in a DM.
+  - The composer sends the picked emails with the message (`invite` on the `msg` command); the Book joins or invites them before it stores the message (`src/mentionInvite.ts`), so the mention, the wait and the email reach who joined.
+  - The org rows show only after a letter is typed (a bare @ lists only the room), and after the room's people.
+- Other options: Hide non-members in a room that is not open (a person must then go to People to invite). Add them as members of a closed room at once (a room could pull anyone of the company in without a yes).
+- Risk: low. A member can already invite anyone by email from People.
+- Undo: Revert the commit.
+- Status: open

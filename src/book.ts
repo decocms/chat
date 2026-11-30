@@ -1488,7 +1488,9 @@ export class Book extends DurableObject<Env> {
     const bookId = this.get("book_id");
     const now = Date.now();
     const due = this.sql.exec<{ email: string }>(`SELECT DISTINCT email FROM mail_q WHERE due <= ?`, now).toArray().map((r) => r.email);
-    if (!bookId || !due.length) return;
+    // An alarm that came before the queue was due (the room's other work woke it first) still leaves one for it:
+    // without it, a mention waited for whatever woke the room next.
+    if (!bookId || !due.length) return this.wakeForMail();
     const db = this.env.DB;
     for (const to of due) {
       const ids = this.sql.exec<{ msg_id: number }>(`SELECT msg_id FROM mail_q WHERE email = ? ORDER BY msg_id`, to).toArray().map((r) => r.msg_id);
@@ -1524,6 +1526,10 @@ export class Book extends DurableObject<Env> {
       drop();
       await this.mentionMail(bookId, to, user.name ?? to.split("@")[0], urgent, false, asLang(user.lang)).catch((e) => { console.error("mention mail failed", { to, error: String(e) }); this.ctx.waitUntil(track(this.env, "mention_mail_failed", { user: to, dims: { book: bookId, error: String(e).slice(0, 200) } })); });
     }
+    await this.wakeForMail();
+  }
+  /** The alarm for the next mention mail still waiting in the queue. */
+  private async wakeForMail() {
     const next = this.sql.exec<{ d: number | null }>(`SELECT min(due) AS d FROM mail_q`).one().d;
     if (next) await this.wakeAt(next);
   }
