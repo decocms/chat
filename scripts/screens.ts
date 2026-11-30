@@ -199,7 +199,9 @@ try {
     const fix = page.locator("[data-agent-cli-down]");
     await fix.waitFor();
     if (!(await fix.innerText()).includes("deco-chat herdr"))
-      throw new Error("rename: the offline machine does not show deco-chat herdr");
+      throw new Error(
+        "rename: the offline machine does not show deco-chat herdr",
+      );
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-offline-1440.png") });
     shots.push("rename-offline-1440.png");
@@ -213,13 +215,18 @@ try {
     });
     await page.getByText("deco-chat statusline").waitFor();
     await page.waitForTimeout(300);
-    await page.screenshot({ path: join(out, "rename-profile-1440.png"), fullPage: true });
+    await page.screenshot({
+      path: join(out, "rename-profile-1440.png"),
+      fullPage: true,
+    });
     shots.push("rename-profile-1440.png");
     // Rename wave 4: the setup alternatives (claude mcp add … deco-chat), the freestyle.sh token command, the
     // `deco-chat login --paste` page without a code and the page of a mention e-mail link.
     await page.goto(`${base}/settings#agents`, { waitUntil: "networkidle" });
     const mcpAdd = page.getByText("claude mcp add --transport http deco-chat");
-    await page.getByText(/Claude\.ai (or another client|ou outro cliente)/).click();
+    await page
+      .getByText(/Claude\.ai (or another client|ou outro cliente)/)
+      .click();
     await mcpAdd.waitFor();
     await mcpAdd.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
@@ -227,11 +234,23 @@ try {
     shots.push("rename-mcp-add-1440.png");
     await page.route("**/api/books/*/sandboxes", (route) =>
       route.request().method() === "GET"
-        ? route.fulfill({ json: { connected: false, claude: false, studio: false, studio_orgs: [], sandboxes: [] } })
+        ? route.fulfill({
+            json: {
+              connected: false,
+              claude: false,
+              studio: false,
+              studio_orgs: [],
+              sandboxes: [],
+            },
+          })
         : route.fallback(),
     );
-    await page.goto(`${base}/settings?room=${room}#cloud`, { waitUntil: "networkidle" });
-    const token = page.getByText("npx freestyle@latest tokens create deco-chat");
+    await page.goto(`${base}/settings?room=${room}#cloud`, {
+      waitUntil: "networkidle",
+    });
+    const token = page.getByText(
+      "npx freestyle@latest tokens create deco-chat",
+    );
     await token.waitFor();
     await token.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
@@ -241,11 +260,16 @@ try {
     await page.getByText("deco-chat login --paste").waitFor();
     await page.screenshot({ path: join(out, "rename-login-paste-1440.png") });
     shots.push("rename-login-paste-1440.png");
-    const secret = /^SESSION_SECRET=(.*)$/m.exec(await Bun.file(".dev.vars").text())?.[1]?.trim();
-    if (!secret) throw new Error("rename: SESSION_SECRET is missing in .dev.vars");
+    const secret = /^SESSION_SECRET=(.*)$/m
+      .exec(await Bun.file(".dev.vars").text())?.[1]
+      ?.trim();
+    if (!secret)
+      throw new Error("rename: SESSION_SECRET is missing in .dev.vars");
     const { unsubscribeUrl } = await import("../src/mentionmail");
     await page.goto(await unsubscribeUrl(secret, base, me));
-    await page.getByText(/menções no deco\.chat|mentions on deco\.chat/).waitFor();
+    await page
+      .getByText(/menções no deco\.chat|mentions on deco\.chat/)
+      .waitFor();
     await page.screenshot({ path: join(out, "rename-mail-off-1440.png") });
     shots.push("rename-mail-off-1440.png");
     // Back on, so the test email gets mention e-mails again.
@@ -296,7 +320,10 @@ try {
             agent("s_" + "1".repeat(32), "claude", "p_main"),
             agent("s_" + "2".repeat(32), "claude-3", null),
             // A hand session switched off here: the list shows it grey, the @ list does not offer it.
-            { ...agent("s_" + "4".repeat(32), "claude-4", null), delivery: false },
+            {
+              ...agent("s_" + "4".repeat(32), "claude-4", null),
+              delivery: false,
+            },
           ],
           machines: [
             {
@@ -416,7 +443,9 @@ try {
       throw new Error(`agents: the @ list misses an agent (${names})`);
     // claude-4 is switched off here: the @ list offers only the names the agents list shows on (Gimenes #6809).
     if (/claude-4/.test(names))
-      throw new Error(`agents: the @ list offers an agent that is off (${names})`);
+      throw new Error(
+        `agents: the @ list offers an agent that is off (${names})`,
+      );
     await solo.waitForTimeout(300);
     await solo.screenshot({ path: join(out, "agents-mention-1440.png") });
     shots.push("agents-mention-1440.png");
@@ -2807,21 +2836,47 @@ async function receiptsScreens(
   await say("Subi o layout novo da home, dá uma olhada?");
   const agent = await connectTestAgent(ana, "Claude Code");
   await agent.switchOn(room);
-  await agent("read_room", { room_id: room });
-  const as = async (email: string, width: number) => {
+  /** An agent is off in a room until its person switches it on (src/delivery.ts, the room's agents list): it looks at
+   *  its rooms (the room then knows it), its person turns their agents on here, then it reads the room. */
+  const reads = async (
+    tool: Awaited<ReturnType<typeof connectTestAgent>>,
+    room_id: string,
+    email = ana,
+  ) => {
+    await tool("wait_for_messages", { room_id, timeout_seconds: 1 });
+    const list = (await (
+      await fetch(`${base}/api/books/${room_id}/agents`, {
+        headers: { cookie: `dev_as=${encodeURIComponent(email)}` },
+      })
+    ).json()) as { agents?: { id?: string; delivery?: boolean }[] };
+    for (const a of list.agents ?? [])
+      if (a.id && !a.delivery)
+        await post(
+          `/api/books/${room_id}/delivery`,
+          { on: true, agent: a.id },
+          email,
+        );
+    const out = await tool("read_room", { room_id });
+    if (out.ok === false)
+      throw new Error(`receipts: read_room refused (${JSON.stringify(out)})`);
+  };
+  await reads(agent, room);
+  const as = async (email: string, width: number, lang: "pt" | "en" = "pt") => {
     const context = await browser.newContext({
       viewport: { width, height: width < 500 ? 844 : 900 },
-      locale: "pt-BR",
+      locale: lang === "en" ? "en-US" : "pt-BR",
+      deviceScaleFactor: 2, // the close-ups are read at 2×
       ...(width < 500 ? { isMobile: true, hasTouch: true } : {}),
     });
     await context.addCookies([
       { name: "dev_as", value: encodeURIComponent(email), url: base },
+      ...(lang === "en" ? [{ name: "vb_lang", value: "en", url: base }] : []),
     ]);
     return context;
   };
   /** Opening a room reads it (the person's read point), then the tab goes away. */
-  const visit = async (path: string) => {
-    const page = await (await as(bruno, 1440)).newPage();
+  const visit = async (path: string, email = bruno) => {
+    const page = await (await as(email, 1440)).newPage();
     await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
     await page.waitForTimeout(1500);
     await page.context().close();
@@ -2830,6 +2885,26 @@ async function receiptsScreens(
   const shot = async (page: Page, file: string) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  /** The open popover and the faces it came from, close up (2× for the review). */
+  const crop = async (page: Page, file: string) => {
+    const tip = await page.locator('[role="tooltip"]').boundingBox();
+    const stack = await page
+      .locator("[data-message-footer] button[aria-expanded=true]")
+      .boundingBox();
+    if (!tip || !stack) throw new Error(`receipts: no popover for ${file}`);
+    const x = Math.min(tip.x, stack.x) - 16,
+      y = Math.min(tip.y, stack.y) - 16;
+    await page.screenshot({
+      path: join(out, file),
+      clip: {
+        x,
+        y,
+        width: Math.max(tip.x + tip.width, stack.x + stack.width) + 16 - x,
+        height: Math.max(tip.y + tip.height, stack.y + stack.height) + 16 - y,
+      },
+    });
     shots.push(file);
   };
   const faces = (page: Page, message: string) =>
@@ -2864,6 +2939,33 @@ async function receiptsScreens(
     .hover();
   await desk.locator("[data-readers-seen-by]").waitFor();
   await shot(desk, "receipts-popover-1440.png");
+  await crop(desk, "receipts-popover-crop.png");
+  // In English, and the way a hand goes: from the faces up to the popover, slowly. It must stay open on the way.
+  const english = await (await as(ana, 1440, "en")).newPage();
+  await english.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await expectFaces(english, "layout novo", 2);
+  const trigger = english
+    .locator("[data-chat-message]", { hasText: "layout novo" })
+    .locator("[data-message-footer] button[aria-expanded]");
+  const from = (await trigger.boundingBox())!;
+  await english.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  const tipBox = (await english.locator('[role="tooltip"]').boundingBox())!;
+  await english.mouse.move(
+    tipBox.x + tipBox.width / 2,
+    tipBox.y + tipBox.height / 2,
+    { steps: 12 },
+  );
+  await english.waitForTimeout(400);
+  if (!(await english.locator('[role="tooltip"]').isVisible()))
+    throw new Error("receipts: the popover closed on the way to it");
+  if (
+    (await english.locator("[data-readers-seen-by]").textContent())?.trim() !==
+    "Seen by"
+  )
+    throw new Error("receipts: the English title is not Seen by");
+  await english.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await crop(english, "receipts-popover-en-crop.png");
+  await english.context().close();
   await desk.mouse.move(0, 0);
   await agent("post", {
     room_id: room,
@@ -2880,6 +2982,93 @@ async function receiptsScreens(
   await expectFaces(phone, "sem contraste", 1);
   await shot(phone, "receipts-390.png");
   await phone.context().close();
+
+  // A message many saw: six people and six agents of different clients. The stack keeps three faces and +9; the
+  // popover keeps about six rows and scrolls inside.
+  const crowd = [
+    "Carla Dias",
+    "Davi Rocha",
+    "Elisa Prado",
+    "Fábio Nunes",
+    "Gabi Melo",
+  ].map((n) => ({
+    name: n,
+    email: `${n
+      .split(" ")[0]
+      .normalize("NFD")
+      .replace(/[^a-z]/gi, "")
+      .toLowerCase()}-${Date.now().toString(36)}@example.test`,
+  }));
+  const { id: busy } = await post("/api/books", { title: "Lançamento" });
+  for (const p of crowd) {
+    await post("/api/me", { name: p.name }, p.email);
+    await post(`/api/books/${busy}/members`, { email: p.email });
+    await post(`/api/books/${busy}/invite`, { yes: true }, p.email);
+  }
+  await post(`/api/books/${busy}/members`, { email: bruno });
+  await post(`/api/books/${busy}/invite`, { yes: true }, bruno);
+  const busySay = (text: string, email = ana) =>
+    post(`/api/books/${busy}/post`, { text, thread: "main" }, email);
+  await busySay("Bom dia, time!");
+  await busySay("Bom dia!", crowd[0].email);
+  await busySay("Bom dia.", crowd[1].email);
+  await busySay(
+    "O lançamento é sexta às 10h. Cada um confirma sua parte aqui?",
+  );
+  const clients = [
+    "Codex",
+    "Gemini CLI",
+    "Claude Code",
+    "Cursor",
+    "Claude Code",
+  ];
+  await reads(agent, busy);
+  for (const [i, p] of crowd.entries())
+    await reads(await connectTestAgent(p.email, clients[i]), busy, p.email);
+  await Promise.all(
+    [bruno, ...crowd.map((p) => p.email)].map((e) => visit(`/b/${busy}`, e)),
+  );
+  await desk.goto(`${base}/b/${busy}`, { waitUntil: "networkidle" });
+  await expectFaces(desk, "confirma sua parte", 3);
+  const more = desk
+    .locator("[data-chat-message]", { hasText: "confirma sua parte" })
+    .locator("[data-avatar-stack-more]");
+  await more.waitFor();
+  if ((await more.textContent())?.trim() !== "+9")
+    throw new Error(
+      `receipts: the busy stack shows ${await more.textContent()}, not +9`,
+    );
+  await desk
+    .locator("[data-agent-banners]")
+    .getByRole("button", { name: "Fechar" })
+    .first()
+    .click()
+    .catch(() => {});
+  await desk.mouse.move(0, 0);
+  await desk
+    .locator("[data-chat-message]", { hasText: "confirma sua parte" })
+    .locator("[data-message-footer] button[aria-expanded]")
+    .hover();
+  await desk.locator("[data-readers-list]").waitFor();
+  const list = desk.locator("[data-readers-list]");
+  const rows = await list.locator("[data-reader-row]").count();
+  const { scroll, client } = await list.evaluate((el) => ({
+    scroll: el.scrollHeight,
+    client: el.clientHeight,
+  }));
+  if ((await list.locator("[data-readers-label]").count()) !== 2)
+    throw new Error(
+      "receipts: the busy popover has no People and Agents labels",
+    );
+  if (rows !== 12 || scroll <= client || client > 200)
+    throw new Error(
+      `receipts: the busy popover has ${rows} rows, ${client}px of ${scroll}px`,
+    );
+  await shot(desk, "receipts-many-1440.png");
+  await crop(desk, "receipts-many-crop.png");
+  await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await crop(desk, "receipts-many-scrolled-crop.png");
+  await desk.mouse.move(0, 0);
 
   // The DM: reciprocal, enforced by the server.
   const secret = (await Bun.file(".dev.vars").text()).match(
@@ -2908,5 +3097,16 @@ async function receiptsScreens(
   await post("/api/me/read-receipts", { on: true }, bruno);
   await expectFaces(desk, "link do layout", 1);
   await shot(desk, "receipts-dm-on-1440.png");
+  // Only people saw it: one group, no labels.
+  await desk
+    .locator("[data-chat-message]", { hasText: "link do layout" })
+    .last()
+    .locator("[data-message-footer] button[aria-expanded]")
+    .hover();
+  await desk.locator("[data-readers-list]").waitFor();
+  if (await desk.locator("[data-readers-label]").count())
+    throw new Error("receipts: a popover of only people shows group labels");
+  await crop(desk, "receipts-only-people-crop.png");
+  await desk.mouse.move(0, 0);
   await desk.context().close();
 }

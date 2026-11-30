@@ -7,12 +7,49 @@
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import { onDestroy } from "svelte";
   let { footer, vb }: { footer: MessageFooter; vb: ChatBridge } = $props();
   let opened = $state(false),
     hovered = $state(false),
     focused = $state(false),
     dismissed = $state(false);
   const shown = $derived(!dismissed && (opened || hovered || focused));
+  // Hover intent: leaving the stack closes the popover only after a short delay, which entering the popover (or the
+  // stack again) cancels, so the pointer can travel to it and scroll the list. The popover's bridge covers the gap.
+  const CLOSE_DELAY = 180;
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  const stay = () => {
+    clearTimeout(closing);
+    closing = undefined;
+  };
+  const leave = () => {
+    stay();
+    closing = setTimeout(() => {
+      closing = undefined;
+      hovered = false;
+    }, CLOSE_DELAY);
+  };
+  onDestroy(stay);
+  // The popover's two groups, people first; their labels show only when both are there.
+  const people = $derived(footer.readers.filter((r) => r.receipt.person));
+  const agentReaders = $derived(
+    footer.readers.filter((r) => !r.receipt.person),
+  );
+  const agentCount = $derived(agentReaders.length + footer.passed.length);
+  type AgentRow = {
+    name?: string | null;
+    who: string;
+    kind?: string | null;
+    email: string;
+  };
+  /** An agent's name as its parts, in the language's order ("claude-3 de Ana", "Ana's claude-3"): the app's
+   *  "{via} de {who}" with the agent cut out, so the person's part can be muted. */
+  const agentName = (row: AgentRow) => {
+    const [before = "", after = ""] = vb
+      .t("{via} de {who}", { via: "\u0000", who: vb.name(row.email) })
+      .split("\u0000");
+    return { before, agent: row.name || prettyModel(row.who), after };
+  };
   const ids = $props.id();
   const read = $derived(footer.readers.filter((r) => r.read).length);
   // Readers and the agents that looked and passed, one face each.
@@ -44,7 +81,7 @@
   const STACK = 3;
   const stack = $derived(faces.slice(0, STACK));
   const more = $derived(Math.max(0, faces.length - STACK));
-  const label = $derived(
+  const count = $derived(
     !footer.readers.length
       ? vb.t("Agents que olharam")
       : read === footer.readers.length
@@ -60,7 +97,8 @@
   /** A reader's name: a person's own ("Ana"), an agent's with its person ("claude-3 de Ana"). */
   const readerName = (reader: MessageFooter["readers"][number]) =>
     reader.receipt.person ? vb.name(reader.receipt.email) : who(reader.receipt);
-  // "Visto por Ana, Bia e Claude de Ana": who read it, people first (the model's order), in the app's language.
+  // "Visto por Ana, Bia e Claude de Ana": who read it, people first (the model's order), in the app's language. The
+  // stack's accessible name (a screen reader hears the names); the popover's title is only "Visto por", its rows name them.
   const seenBy = $derived.by(() => {
     const names = footer.readers.filter((r) => r.read).map(readerName);
     if (!names.length) return "";
@@ -74,7 +112,90 @@
     }
     return vb.t("Visto por {names}", { names: list });
   });
+  const label = $derived(
+    seenBy && read < footer.readers.length
+      ? `${seenBy} · ${count}`
+      : seenBy || count,
+  );
 </script>
+
+<!-- A row's face in the popover, 20px: a person's own avatar, or an agent's ✻ tile with its person in the corner, as
+     the messages draw them. -->
+{#snippet rowAvatar(email: string, agent?: AgentRow)}{#if !agent}<PersonAvatar
+      data-avatar="person"
+      size="xs"
+      class="size-5 shrink-0"
+      {email}
+      version={vb.avatarVersion(email)}
+    />{:else}<span class="relative size-5 shrink-0"
+      ><AgentMark
+        via={agent.kind || agent.who}
+        tint
+        size="xs"
+        class="size-5 text-[10px]"
+      /><PersonAvatar
+        data-avatar="person"
+        size="3xs"
+        {email}
+        version={vb.avatarVersion(email)}
+        class="absolute -right-1 -bottom-1 size-3 ring-[1.5px] ring-popover"
+      /></span
+    >{/if}{/snippet}
+
+<!-- A row's name: a person's own; an agent's, and whose agent it is, muted ("claude-3 de Ana", "Ana's claude-3"). -->
+{#snippet rowName(email: string, agent?: AgentRow)}<span
+    class="min-w-0 flex-1 break-words"
+    >{#if !agent}{vb.name(email)}{:else}{@const name =
+        agentName(agent)}{#if name.before.trim()}<span
+          data-reader-owner
+          class="text-muted-foreground">{name.before}</span
+        >{/if}{name.agent}{#if name.after.trim()}<span
+          data-reader-owner
+          class="text-muted-foreground">{name.after}</span
+        >{/if}{/if}</span
+  >{/snippet}
+
+<!-- A group's label: the same 8px to its first row in both groups (the group's gap); it stays at the top of the list
+     while its group scrolls under it. -->
+{#snippet groupLabel(text: string)}<p
+    data-readers-label
+    class="sticky top-0 z-10 -mx-3 m-0 bg-popover px-3 text-xs leading-4 text-muted-foreground"
+  >
+    {text}
+  </p>{/snippet}
+
+<!-- A reader's row: face, name, and whether they read it. -->
+{#snippet readerRow(reader: MessageFooter["readers"][number])}<div
+    data-reader-row={reader.receipt.person ? "person" : "agent"}
+    class="flex items-center gap-2"
+  >
+    {@render rowAvatar(
+      reader.receipt.email,
+      reader.receipt.person ? undefined : reader.receipt,
+    )}{@render rowName(
+      reader.receipt.email,
+      reader.receipt.person ? undefined : reader.receipt,
+    )}<span
+      >{vb.t(
+        reader.read
+          ? "leu"
+          : reader.receipt.person
+            ? "leu em parte"
+            : "recebeu",
+      )}</span
+    >
+  </div>{/snippet}
+
+<!-- Esc closes it also when only the pointer opened it (the stack has no focus then). -->
+<svelte:window
+  onkeydown={(event) => {
+    if (event.key === "Escape" && shown && !focused) {
+      stay();
+      dismissed = true;
+      opened = false;
+    }
+  }}
+/>
 
 {#snippet check()}<span
     aria-hidden="true"
@@ -127,12 +248,11 @@
       aria-label={label}
       class="relative"
       onpointerenter={() => {
+        stay();
         hovered = true;
         dismissed = false;
       }}
-      onpointerleave={() => {
-        hovered = false;
-      }}
+      onpointerleave={leave}
     >
       <Button
         variant="ghost"
@@ -176,17 +296,23 @@
               data-reader-read={face.read}
               data-reader-person={face.person || undefined}
               class="relative inline-flex"
-              ><PersonAvatar
-                data-avatar="person"
-                size="xs"
-                class="size-5 ring-2 ring-background"
-                email={face.email}
-                version={vb.avatarVersion(face.email)}
-              />{#if !face.person}<AgentMark
-                  size="3xs"
+              >{#if face.person}<PersonAvatar
+                  data-avatar="person"
+                  size="xs"
+                  class="size-5 ring-2 ring-background"
+                  email={face.email}
+                  version={vb.avatarVersion(face.email)}
+                />{:else}<!-- As in the messages: the agent's ✻ tile, its person in the corner (bottom-left here, where the next face never covers it). --><AgentMark
+                  size="xs"
                   tint
                   via={face.kind}
-                  class="absolute -bottom-0.5 -left-0.5 size-2.5 rounded-full text-[6px] ring-[1.5px] ring-background"
+                  class="size-5 text-[10px] ring-2 ring-background"
+                /><PersonAvatar
+                  data-avatar="person"
+                  size="3xs"
+                  class="absolute -bottom-0.5 -left-0.5 size-2.5 ring-[1.5px] ring-background"
+                  email={face.email}
+                  version={vb.avatarVersion(face.email)}
                 />{/if}</span
             >{/snippet}</AvatarStack
         >
@@ -194,47 +320,51 @@
       {#if shown}<div
           id={`${ids}-readers`}
           role="tooltip"
-          class="absolute bottom-full right-0 z-20 mb-2 w-72 max-w-[80vw] space-y-2 rounded-surface border border-border bg-popover p-3 text-popover-foreground shadow-md"
+          class="absolute bottom-full right-0 z-20 mb-2 flex w-72 max-w-[80vw] flex-col gap-2 rounded-surface border border-border bg-popover p-3 text-popover-foreground shadow-md before:absolute before:inset-x-0 before:top-full before:h-2 before:content-['']"
         >
-          {#if seenBy}<p data-readers-seen-by class="m-0 mb-1 font-medium">
-              {seenBy}
+          {#if seenBy}<p data-readers-seen-by class="m-0 font-medium">
+              {vb.t("Visto por")}
             </p>{/if}
-          {#each footer.readers as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}<div
-              class="flex items-center gap-2"
-            >
-              <PersonAvatar
-                data-avatar="person"
-                size="xs"
-                email={reader.receipt.email}
-                version={vb.avatarVersion(reader.receipt.email)}
-              /><span class="min-w-0 flex-1 break-words"
-                >{readerName(reader)}</span
-              ><span
-                >{vb.t(
-                  reader.read
-                    ? "leu"
-                    : reader.receipt.person
-                      ? "leu em parte"
-                      : "recebeu",
-                )}</span
+          <!-- About five and a half rows, then the whole list scrolls inside (the cut row shows there is more). Groups
+               are 12px apart; in each, the label and the rows are 8px apart. -->
+          <div
+            data-readers-list
+            class="-mx-3 flex max-h-44 flex-col gap-3 overflow-y-auto overscroll-contain px-3"
+          >
+            {#if people.length}<div
+                data-readers-group="people"
+                class="flex flex-col gap-2"
               >
-            </div>{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
-              data-ack-state="idle"
-              class="flex items-center gap-2"
-            >
-              <PersonAvatar
-                data-avatar="person"
-                size="xs"
-                email={status.ack.email}
-                version={vb.avatarVersion(status.ack.email)}
-              /><span class="min-w-0 flex-1 break-words">{who(status.ack)}</span
-              ><span
-                >{vb.t("parou")} ·
-                <time title={vb.dateTime?.(status.ack.ts)}
-                  >{vb.ago(status.ack.ts)}</time
-                ></span
+                {#if agentCount}{@render groupLabel(
+                    vb.t("Pessoas"),
+                  )}{/if}{#each people as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
+                    reader,
+                  )}{/each}
+              </div>{/if}{#if agentCount}<div
+                data-readers-group="agents"
+                class="flex flex-col gap-2"
               >
-            </div>{/each}
+                {#if people.length}{@render groupLabel(
+                    vb.t("Agents"),
+                  )}{/if}{#each agentReaders as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
+                    reader,
+                  )}{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
+                    data-ack-state="idle"
+                    data-reader-row="agent"
+                    class="flex items-center gap-2"
+                  >
+                    {@render rowAvatar(
+                      status.ack.email,
+                      status.ack,
+                    )}{@render rowName(status.ack.email, status.ack)}<span
+                      >{vb.t("parou")} ·
+                      <time title={vb.dateTime?.(status.ack.ts)}
+                        >{vb.ago(status.ack.ts)}</time
+                      ></span
+                    >
+                  </div>{/each}
+              </div>{/if}
+          </div>
         </div>{/if}
     </div>
   {/if}
