@@ -3520,8 +3520,19 @@ describe("chat", () => {
       );
     }
     expect(
-      tip.querySelector("[data-readers-list]")?.className.split(" "),
+      tip
+        .querySelector("[data-readers-list]")
+        ?.firstElementChild?.className.split(" "),
     ).toContain("gap-3");
+    // The list clips at the box's rounded edge, not inside its padding: the box hides overflow with its radius, the
+    // list has no side or bottom padding of its own, and the bottom room scrolls with the rows (Valls: the cut row sat
+    // above a band of padding).
+    const box = tip.querySelector("[data-readers-box]")!.className.split(" ");
+    expect(box).toContain("overflow-hidden");
+    expect(box).toContain("rounded-surface");
+    const list = tip.querySelector("[data-readers-list]")!;
+    expect(list.className).not.toMatch(/(^| )(p[xyb]?|-mx)-/);
+    expect(list.firstElementChild?.className.split(" ")).toContain("pb-3");
     // Row faces are 20px, people and agents alike.
     for (const row of tip.querySelectorAll("[data-reader-row]"))
       expect(
