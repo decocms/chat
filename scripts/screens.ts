@@ -3141,7 +3141,7 @@ async function receiptsScreens(
     page
       .locator("[data-chat-message]", { hasText: message })
       .last() // the DM stays between runs: its newest line
-      .locator("[data-reader-read]")
+      .locator("[data-reader-read]:visible")
       .count();
   const expectFaces = async (page: Page, message: string, n: number) => {
     // The room pushes receipts at most every ~2s.
@@ -3262,7 +3262,7 @@ async function receiptsScreens(
   await expectFaces(desk, "confirma sua parte", 3);
   const more = desk
     .locator("[data-chat-message]", { hasText: "confirma sua parte" })
-    .locator("[data-avatar-stack-more]");
+    .locator("[data-avatar-stack-more]:visible");
   await more.waitFor();
   if ((await more.textContent())?.trim() !== "+9")
     throw new Error(
@@ -3299,6 +3299,79 @@ async function receiptsScreens(
   await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
   await crop(desk, "receipts-many-scrolled-crop.png");
   await desk.mouse.move(0, 0);
+
+  // The same popover from every stack (Valls: one agent's face opened a popover with no title, 288px wide over the
+  // text): one agent that only received a message, and agents that finished or stopped (#674), no people. Then the
+  // phone: a tap on the faces.
+  const { id: solo } = await post("/api/books", { title: "Checkout" });
+  await post(`/api/books/${solo}/members`, { email: bruno });
+  await post(`/api/books/${solo}/invite`, { yes: true }, bruno);
+  await reads(agent, solo);
+  const brunos = await connectTestAgent(bruno, "Codex");
+  await reads(brunos, solo, bruno);
+  await post(`/api/books/${solo}/post`, {
+    text: "Alguém consegue revisar o checkout antes das 18h?",
+    thread: "main",
+  });
+  // Delivered, not read: the agent's listen reports the room, it does not read it.
+  await agent("wait_for_messages", { room_id: solo, timeout_seconds: 1 });
+  // Its own room: a second line of Ana's would be the same run, and the run's faces go to its last line.
+  const { id: duo } = await post("/api/books", { title: "Carrinho" });
+  await post(`/api/books/${duo}/members`, { email: bruno });
+  await post(`/api/books/${duo}/invite`, { yes: true }, bruno);
+  await reads(agent, duo);
+  await reads(brunos, duo, bruno);
+  const later = (await post(`/api/books/${duo}/post`, {
+    text: "E o carrinho, alguém pegou?",
+    thread: "main",
+  })) as unknown as { id: number };
+  await agent("ack", { room_id: duo, message_id: later.id, status: "done" });
+  await brunos("ack", { room_id: duo, message_id: later.id, status: "idle" });
+  await desk.goto(`${base}/b/${solo}`, { waitUntil: "networkidle" });
+  await desk
+    .locator("[data-agent-banners]")
+    .getByRole("button", { name: "Fechar" })
+    .first()
+    .click()
+    .catch(() => {});
+  const open = async (page: Page, message: string, tap = false) => {
+    const button = page
+      .locator("[data-chat-message]", { hasText: message })
+      .last()
+      .locator("[data-message-footer] button[aria-expanded]");
+    await button.waitFor();
+    if (tap) await button.tap();
+    else await button.hover();
+    await page.locator('[role="tooltip"] [data-readers-seen-by]').waitFor();
+    if (
+      (await page.locator("[data-readers-seen-by]").textContent())?.trim() !==
+      "Visto por"
+    )
+      throw new Error(`receipts: the popover on "${message}" has no title`);
+  };
+  await open(desk, "revisar o checkout");
+  if (
+    !(await desk.locator('[role="tooltip"]').textContent())?.includes("recebeu")
+  )
+    throw new Error("receipts: the one-agent popover does not say recebeu");
+  await shot(desk, "receipts-one-agent-1440.png");
+  await crop(desk, "receipts-one-agent-crop.png");
+  await desk.mouse.move(0, 0);
+  await desk.goto(`${base}/b/${duo}`, { waitUntil: "networkidle" });
+  await open(desk, "carrinho");
+  const ended = (await desk.locator('[role="tooltip"]').textContent()) ?? "";
+  if (!ended.includes("terminou") || !ended.includes("parou"))
+    throw new Error(`receipts: the done/stopped popover reads "${ended}"`);
+  await crop(desk, "receipts-done-stopped-crop.png");
+  await desk.mouse.move(0, 0);
+  const phoneSeen = await (await as(ana, 390)).newPage();
+  await phoneSeen.goto(`${base}/b/${busy}`, { waitUntil: "networkidle" });
+  await open(phoneSeen, "confirma sua parte", true);
+  await shot(phoneSeen, "receipts-many-390.png");
+  await phoneSeen.goto(`${base}/b/${solo}`, { waitUntil: "networkidle" });
+  await open(phoneSeen, "revisar o checkout", true);
+  await shot(phoneSeen, "receipts-one-agent-390.png");
+  await phoneSeen.context().close();
 
   // The DM: reciprocal, enforced by the server.
   const secret = (await Bun.file(".dev.vars").text()).match(

@@ -42,6 +42,27 @@
     }, CLOSE_DELAY);
   };
   onDestroy(stay);
+  // Where the popover opens: above the faces, 8px off; below them when the room above (the scrolling list's top, or
+  // the window's) is too short for it. Measured each time it opens, before it is seen.
+  let group = $state<HTMLElement>();
+  let popover = $state<HTMLElement>();
+  let below = $state(false);
+  const scrollTop = (el: HTMLElement) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const y = getComputedStyle(p).overflowY;
+      if (y === "auto" || y === "scroll") return p.getBoundingClientRect().top;
+    }
+    return 0;
+  };
+  $effect.pre(() => {
+    if (!shown) below = false;
+  });
+  $effect(() => {
+    if (!shown || !group || !popover) return;
+    const room =
+      group.getBoundingClientRect().top - Math.max(0, scrollTop(group));
+    below = room < popover.offsetHeight;
+  });
   // The popover's two groups, people first; their labels show only when both are there.
   const people = $derived(footer.readers.filter((r) => r.receipt.person));
   const agentReaders = $derived(
@@ -279,6 +300,7 @@
       role="group"
       aria-label={label}
       class="relative"
+      bind:this={group}
       onpointerenter={() => {
         stay();
         claim();
@@ -344,21 +366,26 @@
           id={`${ids}-readers`}
           data-readers-popover
           role="tooltip"
-          class="absolute bottom-full right-0 z-20 w-72 max-w-[80vw] pb-2"
+          data-placement={below ? "below" : "above"}
+          bind:this={popover}
+          class={[
+            // Anchored to the faces: its right edge on the stack's, as wide as its rows need (240–320px, never wider
+            // than the screen).
+            "absolute right-0 z-20 w-max max-w-[min(20rem,calc(100vw-2rem))] min-w-60",
+            below ? "top-full pt-2" : "bottom-full pb-2",
+          ]}
         >
-          <!-- The wrapper's pb-2 is the hover bridge over the gap to the faces. The box clips at its rounded edge: the
+          <!-- The wrapper's pb-2 (pt-2 below) is the 8px off the faces and the hover bridge over it. The box clips at its rounded edge: the
                list scrolls right to the box's bottom and sides, and its own bottom padding scrolls with it, so a cut
                row runs under the edge and the last row still has room under it. -->
           <div
             data-readers-box
             class="flex flex-col overflow-hidden rounded-surface border border-border bg-popover text-popover-foreground shadow-md"
           >
-            {#if seenBy}<p
-                data-readers-seen-by
-                class="m-0 px-3 pt-3 pb-2 font-medium"
-              >
-                {vb.t("Visto por")}
-              </p>{/if}
+            <!-- Always the title, also when nobody has read it yet (only "recebeu", or agents that stopped). -->
+            <p data-readers-seen-by class="m-0 px-3 pt-3 pb-2 font-medium">
+              {vb.t("Visto por")}
+            </p>
             <!-- About five and a half rows, then the whole list scrolls inside (the cut row shows there is more). Groups
                are 12px apart; in each, the label and the rows are 8px apart. -->
             <div
