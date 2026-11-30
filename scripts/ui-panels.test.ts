@@ -2660,7 +2660,7 @@ describe("chat", () => {
       stacks[1].querySelector("[data-avatar-stack-more]")?.textContent,
     ).toBe("+4");
   });
-  test("spacing comes from the layout: a group starts 16px down whatever sits under the message above, a run 6px", () => {
+  test("spacing comes from the layout: a group starts 24px down whatever sits under the message above, a run 6px", () => {
     // 1 and 2: one agent's run (2 has a reaction). 3: someone else, a new group right after a row. 4: a reply from
     // the same agent (its own group). 5: a new group after a message with nothing under it.
     const { target } = renderChat({
@@ -2676,9 +2676,9 @@ describe("chat", () => {
     const article = (id: number) =>
       target.querySelector<HTMLElement>(`#m${id}`)!.classList;
     expect(article(2).contains("pt-1.5")).toBe(true);
-    expect(article(2).contains("mt-3")).toBe(false);
+    expect(article(2).contains("mt-5")).toBe(false);
     for (const id of [1, 3, 4, 5]) {
-      expect(article(id).contains("mt-3")).toBe(true);
+      expect(article(id).contains("mt-5")).toBe(true);
       expect(article(id).contains("pt-1")).toBe(true);
     }
     // Nothing under a bare message holds space: no empty row and no spacer.
