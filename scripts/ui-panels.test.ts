@@ -3568,6 +3568,88 @@ describe("chat", () => {
       target.querySelectorAll("#m2 .max-md\\:hidden [data-reader-read]"),
     ).toHaveLength(2);
   }, 30_000);
+  test("one seen popover for every stack: the title also with one agent that only received it, anchored to the faces, 240–320px, flipping below without room above", async () => {
+    // The production case (Valls): one agent's face, delivered, not read; and one that stopped (#674).
+    const room: Room = {
+      ...fixture(),
+      messages: [{ ...message(1, "Oi"), author: "bia@test", kind: undefined }],
+    };
+    room.receipts = [
+      { email: "me@test", who: "claude", read: 0, delivered: 1 },
+    ];
+    const { target } = renderChat(room);
+    const group = target.querySelector<HTMLElement>(
+      '#m1 [data-message-footer] [role="group"]',
+    )!;
+    group.dispatchEvent(new window.PointerEvent("pointerenter"));
+    flushSync();
+    const tip = target.querySelector<HTMLElement>(
+      "#m1 [data-readers-popover]",
+    )!;
+    expect(
+      tip.querySelector("[data-readers-seen-by]")?.textContent?.trim(),
+    ).toBe("Visto por");
+    expect(tip.querySelectorAll('[data-reader-row="agent"]')).toHaveLength(1);
+    expect(tip.textContent).toContain("recebeu");
+    // Its right edge on the stack's, as wide as its rows (240–320px), never the old fixed 288px.
+    const cls = tip.className.split(" ");
+    for (const c of ["right-0", "w-max", "min-w-60"]) expect(cls).toContain(c);
+    expect(tip.className).toContain("max-w-[min(20rem,calc(100vw-2rem))]");
+    expect(cls).not.toContain("w-72");
+    // Room above: it opens above, 8px off (the bridge padding).
+    expect(tip.dataset.placement).toBe("above");
+    expect(cls).toEqual(expect.arrayContaining(["bottom-full", "pb-2"]));
+    group.dispatchEvent(new window.PointerEvent("pointerleave"));
+    await new Promise((r) => setTimeout(r, 300));
+    flushSync();
+    // No room above (the faces 40px under the top, the popover 120px tall): it opens below, 8px off.
+    const rect = window.HTMLElement.prototype.getBoundingClientRect;
+    const height = Object.getOwnPropertyDescriptor(
+      window.HTMLElement.prototype,
+      "offsetHeight",
+    );
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+      return {
+        top: 40,
+        bottom: 60,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: 20,
+        x: 0,
+        y: 40,
+        toJSON() {},
+      } as DOMRect;
+    };
+    Object.defineProperty(window.HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get: () => 120,
+    });
+    try {
+      group.dispatchEvent(new window.PointerEvent("pointerenter"));
+      flushSync();
+      await tick();
+      flushSync();
+      const flipped = target.querySelector<HTMLElement>(
+        "#m1 [data-readers-popover]",
+      )!;
+      expect(flipped.dataset.placement).toBe("below");
+      expect(flipped.className.split(" ")).toEqual(
+        expect.arrayContaining(["top-full", "pt-2"]),
+      );
+    } finally {
+      window.HTMLElement.prototype.getBoundingClientRect = rect;
+      if (height)
+        Object.defineProperty(
+          window.HTMLElement.prototype,
+          "offsetHeight",
+          height,
+        );
+      else
+        delete (window.HTMLElement.prototype as { offsetHeight?: number })
+          .offsetHeight;
+    }
+  }, 30_000);
   test("seen popover with only people (or only agents) has one group and no labels", async () => {
     const room: Room = {
       ...fixture(),
