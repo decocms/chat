@@ -20,6 +20,11 @@ export type ComposerAgent = Pick<
   /** Its kind (claude, codex…): the mark the @ list shows. */
   kind?: string;
 };
+/** Someone of your company email domain (/api/me people): `@` offers them with "Convidar" when not in the room. */
+export type ComposerColleague = Readonly<{
+  email: string;
+  name: string | null;
+}>;
 /** A room you can mention with `#` (your rooms from /api/me, not DMs). */
 export type ComposerRoom = Readonly<{
   id: string;
@@ -37,6 +42,8 @@ export type ComposerProps = {
   agents?: readonly ComposerAgent[];
   /** The rooms `#` suggests. */
   rooms?: readonly ComposerRoom[];
+  /** People of your company domain: `@` offers the ones not in the room after its members. */
+  colleagues?: readonly ComposerColleague[];
   hidden?: boolean;
   speechFactory?: SpeechFactory | null;
   mediaFactory?: FireCaptureFactory | null;

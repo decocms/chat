@@ -44,6 +44,8 @@ import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
 import { MAIL_DAY_MAX, MAIL_DELAY_MS, MAIL_GAP_MS, type MailFacts, COPY_PROMPT, mailBody, mentioned, plainCopy, ROOM_TAGS, tagsOf, unsubscribeUrl } from "./mentionmail";
 import { DECLINE_HOLD_MS, docRoomStub } from "./rooms";
+import { mentionInvites } from "./mentionInvite";
+import { sendInviteEmail } from "./invite-mail";
 import { findSecret, secretName } from "./secrets";
 import { cronWords, nextRun, parseCron } from "./cron";
 import { decide, type Question } from "./jev";
@@ -875,6 +877,53 @@ export class Book extends DurableObject<Env> {
   // msg: only a new message or rename (touch): a tab with this room open already has it and skips the /api/me refetch.
   pokeMembers(msg = false) {
     this.ctx.waitUntil(this.members().then((m) => poke(this.env, m, { t: "me", book: this.get("book_id") ?? undefined, ...(msg ? { msg: 1 as const } : {}) })).catch(() => {}));
+  }
+  /** Who is in the room changed (D1 members, invites): the members' apps refetch, removed people's sockets close,
+   *  and the open tabs get the new People. */
+  async membersChanged() {
+    this.pokeMembers();
+    const members = await this.members();
+    // Kick sockets of anyone no longer a member.
+    // The call's recorder has no row in the members and stays.
+    for (const ws of this.sockets(undefined, true)) if (!members.includes(this.ctx.getTags(ws)[0]) && !isRecorder(this.ctx.getTags(ws)[0])) ws.close(4003, "removed");
+    // The docs' live editors too (the room's doc and each epic's), or a removed person keeps typing in them.
+    const id = this.get("book_id");
+    if (id) await Promise.all([undefined, ...this.epics().map((e) => e.id)].map((ep) => docRoomStub(this.env, id, ep).kickAll().catch(() => {})));
+    const people = await this.people();
+    this.broadcast({ t: "members", members: people.members, invited: people.invited, pending: people.pending, declined: people.declined, requests: await this.requests(), names: await this.names(), handles: await this.handles(), avatars: await this.avatars() });
+    this.broadcast({ t: "online", online: this.online() });
+  }
+  /** src/mentionInvite.ts with this room's ports: a join is the D1 rows of src/rooms.ts joinRoom, an invite those of
+   *  inviteMember (its email too). Then the People change, once. */
+  private async mentionInvite(author: string, text: string, asked: readonly string[]) {
+    const roomId = this.get("book_id");
+    if (!roomId) return;
+    const db = this.env.DB;
+    const done = await mentionInvites(
+      {
+        db,
+        join: async (who) => {
+          await db.batch([
+            db.prepare(`INSERT OR IGNORE INTO members (book_id, email) VALUES (?, ?)`).bind(roomId, who),
+            db.prepare(`DELETE FROM invites WHERE book_id = ? AND email = ?`).bind(roomId, who),
+          ]);
+        },
+        invite: async (who) => {
+          await db
+            .prepare(`INSERT INTO invites (book_id, email, inviter, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (book_id, email) DO UPDATE SET inviter = excluded.inviter, created_at = excluded.created_at, declined_at = NULL`)
+            .bind(roomId, who, author, Date.now())
+            .run();
+          const lang = (await db.prepare(`SELECT lang FROM users WHERE email = ?`).bind(author).first<{ lang: string | null }>())?.lang;
+          await sendInviteEmail(this.env, this.ctx, { origin: publicOrigin(this.env), inviter: author, who, lang: asLang(lang), room: { id: roomId } });
+        },
+        track: (name) => this.ctx.waitUntil(track(this.env, name, { user: author, dims: { book: roomId } })),
+      },
+      { roomId, author, text, members: await this.members(), names: await this.names(), handles: await this.handles(), asked },
+    );
+    if (!done.joined.length && !done.invited.length) return;
+    // Their apps show the room (joined) or the invite in Pedidos at once.
+    this.ctx.waitUntil(poke(this.env, [...done.joined, ...done.invited], { t: "me" }));
+    await this.membersChanged();
   }
   async members(): Promise<string[]> {
     const id = this.get("book_id");
@@ -3355,17 +3404,7 @@ export class Book extends DurableObject<Env> {
       return new Response("ok");
     }
     if (url.pathname === "/members-changed") {
-      this.pokeMembers();
-      const members = await this.members();
-      // Kick sockets of anyone no longer a member.
-      // The call's recorder has no row in the members and stays.
-      for (const ws of this.sockets(undefined, true)) if (!members.includes(this.ctx.getTags(ws)[0]) && !isRecorder(this.ctx.getTags(ws)[0])) ws.close(4003, "removed");
-      // The docs' live editors too (the room's doc and each epic's), or a removed person keeps typing in them.
-      const id = this.get("book_id");
-      if (id) await Promise.all([undefined, ...this.epics().map((e) => e.id)].map((ep) => docRoomStub(this.env, id, ep).kickAll().catch(() => {})));
-      const people = await this.people();
-      this.broadcast({ t: "members", members: people.members, invited: people.invited, pending: people.pending, declined: people.declined, requests: await this.requests(), names: await this.names(), handles: await this.handles(), avatars: await this.avatars() });
-      this.broadcast({ t: "online", online: this.online() });
+      await this.membersChanged();
       return new Response("ok");
     }
     const email = req.headers.get("x-email");
@@ -3586,6 +3625,9 @@ export class Book extends DurableObject<Env> {
         const repeat = m.client_id ? this.byClientId(email, null, m.client_id, text) : files.length ? null : this.recentRepeat(email, null, { thread, text, replyTo });
         if (repeat instanceof Refused) return repeat;
         if (repeat) return this.sendTo([ws], { t: "msg", m: repeat });
+        // People of the author's company that the text @mentions and the composer offered with "Convidar": they join
+        // (a room open to the company) or are invited, before the message, so the mention reaches who joined.
+        if (m.invite?.length) await this.mentionInvite(email, text, m.invite);
         const sent = this.addMessage(thread, email, text, { files, replyTo, clientId: m.client_id });
         // The file open beside the chat when they wrote (Gui #2408): "isso aqui" means that page, so their Claude
         // gets it with the message (read_room viewing).

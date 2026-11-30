@@ -107,6 +107,7 @@ import {
   roomAvatarVersion,
   roomMention,
   mentionRooms,
+  mentionColleagues,
 } from "./model";
 import type {
   RoomScopeOptions,
@@ -1360,6 +1361,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 // Only the ones switched on: the same rows and the same switch as the agents list.
                 agents: data ? callableAgents(data, scope.account) : [],
                 rooms: mentionRooms(me()?.books ?? []),
+                colleagues: mentionColleagues(me()),
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, thread);
                 },

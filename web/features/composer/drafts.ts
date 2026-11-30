@@ -149,7 +149,8 @@ export interface ComposerEntry {
   uploading(id: number, controller: AbortController): void;
   uploaded(id: number, meta: Attachment): void;
   uploadError(id: number, error: string): void;
-  submit(): Promise<void>;
+  /** `invite`: people of your company the text @mentions who are not in the room (src/mentionInvite.ts). */
+  submit(o?: { invite?: readonly string[] }): Promise<void>;
   review(keep: boolean): void;
   editPoll(patch: Partial<Omit<PollDraft, "revision">>): void;
   createPoll(): Promise<void>;
@@ -617,7 +618,7 @@ export function createComposerDrafts(
           ),
         }));
       },
-      async submit() {
+      async submit(o?: { invite?: readonly string[] }) {
         if (!valid() || !request || operation) return;
         const draft = get(state),
           text = composedText(draft);
@@ -693,6 +694,7 @@ export function createComposerDrafts(
             files: fileIds,
             reply_to: reply?.id,
             client_id: op.snapshot.clientId,
+            ...(o?.invite?.length ? { invite: [...o.invite] } : {}),
           });
           if (!ownMessage(op)) return;
           if (!result.ok) {

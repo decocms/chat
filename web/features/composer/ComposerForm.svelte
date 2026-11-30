@@ -20,6 +20,7 @@
   import {
     FILE_ACCEPT,
     knownMention,
+    mentionInvitesIn,
     mentionPicks,
     emojiTyped,
     roomPicks,
@@ -32,6 +33,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
+  import Badge from "../../lib/studio/Badge.svelte";
   import Avatar from "../../lib/studio/Avatar.svelte";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
@@ -54,6 +56,7 @@
     navigate,
     agents = [],
     rooms = [],
+    colleagues = [],
     hidden = false,
     speechFactory,
     mediaFactory,
@@ -122,9 +125,18 @@
   });
   const mentions = $derived(
     !hidden && !mentionClosed
-      ? mentionPicks($draft.text, caret, room, vb.knownNames, agents)
+      ? mentionPicks(
+          $draft.text,
+          caret,
+          room,
+          vb.knownNames,
+          agents,
+          colleagues,
+        )
       : null,
   );
+  // The people picked with "Convidar" in this draft (@handle → email): the send brings the ones still named in.
+  let invitePicks = $state(new Map<string, string>());
   // Any link to this app in the draft asks the chat's resolver where it goes, so the field draws its chip (the plain
   // link shows until the answer comes). A link still being typed at the end of the text waits for what comes after
   // it; a paste or a drop asks at once.
@@ -242,6 +254,8 @@
     }
     const pick = mentions?.items[index];
     if (!mentions || !pick) return;
+    if (pick.invite)
+      invitePicks = new Map(invitePicks).set(pick.handle, pick.email);
     // Replace the typed "@par" (from its @ to the caret) with the handle.
     selectionEnd = caret;
     caret = mentions.start;
@@ -564,8 +578,13 @@
               />{/if}{#if item.email && !item.agent}<b class="font-medium"
                 >{item.label}</b
               ><small class="text-muted-foreground">@{item.handle}</small
-              >{:else}<b>@{item.handle}</b><small class="text-muted-foreground"
-                >{vb.t(item.label)}</small
+              >{#if item.invite}<Badge
+                  data-mention-invite
+                  variant="muted"
+                  size="sm"
+                  class="ml-auto">{vb.t("Convidar")}</Badge
+                >{/if}{:else}<b>@{item.handle}</b><small
+                class="text-muted-foreground">{vb.t(item.label)}</small
               >{/if}</button
           >{/each}{/if}
     </div>{/if}
@@ -612,11 +631,14 @@
         $draft.attachments.length
       )
         onsend?.();
-      void entry.submit();
+      const invite = mentionInvitesIn($draft.text, invitePicks, room);
+      if (invite.length) invitePicks = new Map();
+      void entry.submit({ invite });
     }}
     onkeydown={keydown}
     mention={(handle) =>
       knownMention(handle, room, vb.knownNames) ||
+      invitePicks.has(handle.toLowerCase()) ||
       AGENT_HANDLE.test(handle.toLowerCase()) ||
       agents.some((agent) => agent.email === room.me && agent.name === handle)}
     links={(text) =>
