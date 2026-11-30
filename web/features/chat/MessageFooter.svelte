@@ -320,50 +320,63 @@
       {#if shown}<div
           id={`${ids}-readers`}
           role="tooltip"
-          class="absolute bottom-full right-0 z-20 mb-2 flex w-72 max-w-[80vw] flex-col gap-2 rounded-surface border border-border bg-popover p-3 text-popover-foreground shadow-md before:absolute before:inset-x-0 before:top-full before:h-2 before:content-['']"
+          class="absolute bottom-full right-0 z-20 w-72 max-w-[80vw] pb-2"
         >
-          {#if seenBy}<p data-readers-seen-by class="m-0 font-medium">
-              {vb.t("Visto por")}
-            </p>{/if}
-          <!-- About five and a half rows, then the whole list scrolls inside (the cut row shows there is more). Groups
-               are 12px apart; in each, the label and the rows are 8px apart. -->
+          <!-- The wrapper's pb-2 is the hover bridge over the gap to the faces. The box clips at its rounded edge: the
+               list scrolls right to the box's bottom and sides, and its own bottom padding scrolls with it, so a cut
+               row runs under the edge and the last row still has room under it. -->
           <div
-            data-readers-list
-            class="-mx-3 flex max-h-44 flex-col gap-3 overflow-y-auto overscroll-contain px-3"
+            data-readers-box
+            class="flex flex-col overflow-hidden rounded-surface border border-border bg-popover text-popover-foreground shadow-md"
           >
-            {#if people.length}<div
-                data-readers-group="people"
-                class="flex flex-col gap-2"
+            {#if seenBy}<p
+                data-readers-seen-by
+                class="m-0 px-3 pt-3 pb-2 font-medium"
               >
-                {#if agentCount}{@render groupLabel(
-                    vb.t("Pessoas"),
-                  )}{/if}{#each people as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
-                    reader,
-                  )}{/each}
-              </div>{/if}{#if agentCount}<div
-                data-readers-group="agents"
-                class="flex flex-col gap-2"
-              >
-                {#if people.length}{@render groupLabel(
-                    vb.t("Agents"),
-                  )}{/if}{#each agentReaders as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
-                    reader,
-                  )}{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
-                    data-ack-state="idle"
-                    data-reader-row="agent"
-                    class="flex items-center gap-2"
+                {vb.t("Visto por")}
+              </p>{/if}
+            <!-- About five and a half rows, then the whole list scrolls inside (the cut row shows there is more). Groups
+               are 12px apart; in each, the label and the rows are 8px apart. -->
+            <div
+              data-readers-list
+              class="max-h-44 overflow-y-auto overscroll-contain"
+            >
+              <div class="flex flex-col gap-3 px-3 pb-3">
+                {#if people.length}<div
+                    data-readers-group="people"
+                    class="flex flex-col gap-2"
                   >
-                    {@render rowAvatar(
-                      status.ack.email,
-                      status.ack,
-                    )}{@render rowName(status.ack.email, status.ack)}<span
-                      >{vb.t("parou")} ·
-                      <time title={vb.dateTime?.(status.ack.ts)}
-                        >{vb.ago(status.ack.ts)}</time
-                      ></span
-                    >
-                  </div>{/each}
-              </div>{/if}
+                    {#if agentCount}{@render groupLabel(
+                        vb.t("Pessoas"),
+                      )}{/if}{#each people as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
+                        reader,
+                      )}{/each}
+                  </div>{/if}{#if agentCount}<div
+                    data-readers-group="agents"
+                    class="flex flex-col gap-2"
+                  >
+                    {#if people.length}{@render groupLabel(
+                        vb.t("Agents"),
+                      )}{/if}{#each agentReaders as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
+                        reader,
+                      )}{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
+                        data-ack-state="idle"
+                        data-reader-row="agent"
+                        class="flex items-center gap-2"
+                      >
+                        {@render rowAvatar(
+                          status.ack.email,
+                          status.ack,
+                        )}{@render rowName(status.ack.email, status.ack)}<span
+                          >{vb.t("parou")} ·
+                          <time title={vb.dateTime?.(status.ack.ts)}
+                            >{vb.ago(status.ack.ts)}</time
+                          ></span
+                        >
+                      </div>{/each}
+                  </div>{/if}
+              </div>
+            </div>
           </div>
         </div>{/if}
     </div>
