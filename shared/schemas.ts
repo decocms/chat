@@ -1073,6 +1073,48 @@ export const InfraMonitor = z.object({
 });
 export type InfraMonitor = z.infer<typeof InfraMonitor>;
 
+/** What deco.chat costs (src/costs.ts costsReport), for the report rooms' app apps/gastos.html. days: UTC days for
+ *  2 × window (this window and the one before), oldest first; each leaf's units and usd line up with them (null =
+ *  unknown, e.g. Cloudflare failed). Every dollar sits in exactly one leaf; errors name what is missing. */
+export const CostsReport = z.object({
+  window: InfraWindow,
+  days: z.array(z.string()),
+  branches: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      leaves: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          unit: z.string(),
+          price: z.string(),
+          units: z.array(z.nullable(z.number())),
+          usd: z.array(z.nullable(z.number())),
+        }),
+      ),
+    }),
+  ),
+  balances: z.object({
+    openrouter: z.nullable(
+      z.object({
+        usage: z.number(),
+        limit: z.nullable(z.number()),
+        daily: z.nullable(z.number()),
+        weekly: z.nullable(z.number()),
+        monthly: z.nullable(z.number()),
+      }),
+    ),
+    sfu_month_gb: z.nullable(z.number()),
+    sfu_free_gb: z.number(),
+    email_month: z.nullable(z.number()),
+    email_free: z.number(),
+  }),
+  errors: z.array(z.string()),
+  generated_at: z.string(),
+});
+export type CostsReport = z.infer<typeof CostsReport>;
+
 /** deco.chat's growth, for the report rooms' app apps/growth.html (src/reports.ts growthMetrics). Counts only, no
  *  e-mails. days: per São Paulo day for 2 × window days (this window and the one before), oldest first. Test people
  *  (shared/testPeople.ts) are left out. */

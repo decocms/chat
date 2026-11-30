@@ -6,6 +6,7 @@ import {
   AiSpend,
   InfraMonitor,
   GrowthMetrics,
+  CostsReport,
   type InfraWindow,
   RouterStats,
   ConnectionsResult,
@@ -125,8 +126,8 @@ export function createLegacyReport(fetcher?: FetchLike) {
   };
 }
 
-/** The report numbers a room app can read (deco_chat_ai_spend, deco_chat_router_stats, deco_chat_infra, deco_chat_growth). */
-export type AppMetric = "spend" | "router" | "infra" | "growth";
+/** The report numbers a room app can read (deco_chat_ai_spend, deco_chat_router_stats, deco_chat_infra, deco_chat_growth, deco_chat_costs). */
+export type AppMetric = "spend" | "router" | "infra" | "growth" | "costs";
 export function createAppMetrics(fetcher?: FetchLike) {
   const api = client("/", fetcher).api;
   return async (
@@ -136,35 +137,43 @@ export function createAppMetrics(fetcher?: FetchLike) {
     signal: AbortSignal,
     days: InfraWindow = 7,
   ) =>
-    kind === "growth"
+    kind === "costs"
       ? read(
-          await api.metrics.growth.$get(
+          await api.metrics.costs.$get(
             { query: { room: roomId, days: String(days) } },
             { init: { signal, cache: "no-store" } },
           ),
-          GrowthMetrics,
+          CostsReport,
         )
-      : kind === "infra"
+      : kind === "growth"
         ? read(
-            await api.metrics.infra.$get(
+            await api.metrics.growth.$get(
               { query: { room: roomId, days: String(days) } },
               { init: { signal, cache: "no-store" } },
             ),
-            InfraMonitor,
+            GrowthMetrics,
           )
-        : kind === "spend"
+        : kind === "infra"
           ? read(
-              await api.metrics["ai-spend"].$get(
-                { query: { room: roomId } },
+              await api.metrics.infra.$get(
+                { query: { room: roomId, days: String(days) } },
                 { init: { signal, cache: "no-store" } },
               ),
-              AiSpend,
+              InfraMonitor,
             )
-          : read(
-              await api.router.stats.$get(
-                { query: roomOnly ? { room: roomId } : {} },
-                { init: { signal, cache: "no-store" } },
-              ),
-              RouterStats,
-            );
+          : kind === "spend"
+            ? read(
+                await api.metrics["ai-spend"].$get(
+                  { query: { room: roomId } },
+                  { init: { signal, cache: "no-store" } },
+                ),
+                AiSpend,
+              )
+            : read(
+                await api.router.stats.$get(
+                  { query: roomOnly ? { room: roomId } : {} },
+                  { init: { signal, cache: "no-store" } },
+                ),
+                RouterStats,
+              );
 }

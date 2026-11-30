@@ -93,6 +93,16 @@ export const roomTools: Tool[] = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: "deco_chat_costs",
+    description:
+      "What deco.chat costs, in USD per UTC day for the last `days` days and the `days` before them, oldest first: branches (Cloudflare by resource at marginal list price, models at their real recorded cost, fixed) with leaves {name, unit, price, units[], usd[]} lined up with `days` (null = unknown), balances (OpenRouter key usage and limit; this month's call egress and emails against the included 1,000 GB and 3,000, only with days 30) and errors. days: 7, 14 or 30 (default 30). Only in deco.chat's report rooms.",
+    inputSchema: {
+      type: "object",
+      properties: { days: { type: "number", enum: [7, 14, 30] } },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: "deco_chat_growth",
     description:
       "deco.chat's growth, counts only (no e-mails): per São Paulo day for the last `days` days and the `days` before them, oldest first (visitors, pageviews, logins, signups, new rooms, agents connected, active people, messages, agent messages, invites); totals (people, rooms, people with an agent, the app or the CLI in the last 7 days); the window's funnel; weekly retention and signup cohorts; sources and utm_source. days: 7, 14 or 30 (default 30). Only in deco.chat's report rooms.",
@@ -222,14 +232,19 @@ export function createRoomAppTools(options: {
           : toolError("App is no longer active");
       }
       case "deco_chat_infra":
-      case "deco_chat_growth": {
-        const fallback = name === "deco_chat_growth" ? 30 : 7;
+      case "deco_chat_growth":
+      case "deco_chat_costs": {
+        const fallback = name === "deco_chat_infra" ? 7 : 30;
         const days =
           args.days === 7 || args.days === 14 || args.days === 30
             ? args.days
             : fallback;
         const value = await options.metric(
-          name === "deco_chat_growth" ? "growth" : "infra",
+          name === "deco_chat_growth"
+            ? "growth"
+            : name === "deco_chat_costs"
+              ? "costs"
+              : "infra",
           false,
           days,
         );

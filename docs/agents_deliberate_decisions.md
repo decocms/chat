@@ -3365,3 +3365,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a phone, a tap on a cut option shows the tooltip over the message until the next tap.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-30 · feat/costs-app · The costs app prices Cloudflare at marginal list price, per deco.chat resource
+
+- Agent: Claude Opus 5.5
+- Context: Gui asked for an app in the product room with everything deco.chat costs, exhaustive and MECE, like the Status tab of Herói do Bairro's admin (#7017), and picked "room app + a costs tool, no new server" (#7020).
+- Decision:
+  - `GET /api/metrics/costs?room=&days=` (`src/costs.ts`) and the room app tool `deco_chat_costs`, the same access check as the other report tools. The app is the room file `apps/gastos.html`.
+  - Three branches, each dollar in one leaf: Cloudflare by resource, models (the events that record their real cost, plus the hub router), fixed (the Workers Paid base). Sandboxes and Claude plans are paid by each person and stay out.
+  - The Cloudflare account holds many other products, so every dataset is filtered to deco.chat's own resource (Worker `chat`, its Durable Object namespaces, the D1, the bucket, the KV, the Whisper model, the SFU app, the email domain). TURN has no app dimension and is counted whole.
+  - Cloudflare is priced at its marginal list price, without the monthly allowances (an upper bound); the allowances that matter (call egress, emails) show as meters.
+  - The call recorder container is priced from the recorded minutes × its instance type (upper bound), not from container analytics, which have no name to filter on.
+  - Cloudflare keeps these datasets about 31 days, so the window before a 30-day window is mostly unknown (null), not zero.
+  - Cached 10 minutes per window (Cache API), errors 1 minute; at most 4 GraphQL calls and 2 D1 queries per miss.
+- Other options: A separate MCP server like Herói's (Gui chose the room app). Recording each call in a usage table (Cloudflare's analytics already have the numbers).
+- Risk: low. Members of the report rooms only; read-only.
+- Undo: Revert this commit and delete the room file.
+- Status: open

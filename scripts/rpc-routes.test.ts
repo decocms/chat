@@ -301,6 +301,35 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       worker_error: null,
       generated_at: "2026-11-24T00:00:00.000Z",
     }),
+    costs: async (window) => ({
+      window,
+      days: ["2026-11-29"],
+      branches: [
+        {
+          id: "fixed",
+          name: "Fixos",
+          leaves: [
+            {
+              id: "workers_paid",
+              name: "Workers Paid",
+              unit: "dias",
+              price: "US$ 5 / mês",
+              units: [1],
+              usd: [0.17],
+            },
+          ],
+        },
+      ],
+      balances: {
+        openrouter: null,
+        sfu_month_gb: null,
+        sfu_free_gb: 1000,
+        email_month: null,
+        email_free: 3000,
+      },
+      errors: [],
+      generated_at: "2026-11-29T00:00:00.000Z",
+    }),
     growthMetrics: async (window) => ({
       window,
       days: [],
@@ -1468,6 +1497,24 @@ test("infra monitor: only in the report rooms, for their members, 7/14/30 days",
   const outsider = fixture({ isMember: async () => false });
   expect(
     (await outsider.app.request("/api/metrics/infra?room=report")).status,
+  ).toBe(403);
+});
+
+test("costs: only in the report rooms, for their members, 30 days by default", async () => {
+  const { app } = fixture();
+  const r = await app.request("/api/metrics/costs?room=report&days=7");
+  expect(r.status).toBe(200);
+  expect((await r.json()).window).toBe(7);
+  expect(
+    (await (await app.request("/api/metrics/costs?room=report")).json()).window,
+  ).toBe(30);
+  expect(
+    (await app.request("/api/metrics/costs?room=report&days=90")).status,
+  ).toBe(400);
+  expect((await app.request("/api/metrics/costs?room=other")).status).toBe(403);
+  const outsider = fixture({ isMember: async () => false });
+  expect(
+    (await outsider.app.request("/api/metrics/costs?room=report")).status,
   ).toBe(403);
 });
 

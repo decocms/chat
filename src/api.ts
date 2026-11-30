@@ -137,6 +137,7 @@ import {
   type RouterStats,
   type AiSpend,
   type InfraMonitor,
+  type CostsReport,
   type GrowthMetrics,
   InfraWindow,
 } from "../shared/schemas";
@@ -313,6 +314,8 @@ export interface ApiServices {
   infraMonitor(window: InfraWindow): Promise<InfraMonitor>;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
   growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
+  /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
+  costs(window: InfraWindow): Promise<CostsReport>;
   consentContext(): Promise<{ context: ConsentContext; headers: [string, string][] } | (ConsentError & { status: 400 })>;
 }
 /** A failed connection call and its status; sign_in = sign in on that server first (401). */
@@ -1328,6 +1331,14 @@ export const uploadsApi = meApi
     const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
     if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
     return c.json((await svc.growthMetrics(days.data)) satisfies GrowthMetrics, 200);
+  })
+  // What deco.chat costs, for the report rooms' app apps/gastos.html (deco_chat_costs).
+  .get("/api/metrics/costs", async (c) => {
+    const svc = c.get("svc"), room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
+    const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
+    if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
+    return c.json((await svc.costs(days.data)) satisfies CostsReport, 200);
   });
 
 export type AppType = typeof uploadsApi;

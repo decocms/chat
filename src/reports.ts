@@ -379,7 +379,7 @@ async function zoneId(env: Env) {
 // What deco.chat spent on models (Gui, room #1965): every model call that records its cost in D1 events (by event and
 // model), the hub router's own log, and OpenRouter's word for the whole key (it also covers calls that don't record a
 // cost, like creating a room in one step). Jev is billed through OpenRouter too, on input only.
-const COST_EVENTS: Record<string, "jev" | "llm"> = {
+export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   grade: "jev",
   waits: "jev",
   embed_check: "jev",
