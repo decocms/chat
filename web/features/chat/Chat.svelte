@@ -183,7 +183,7 @@
 {#key room.id + ":" + thread}
   <section
     data-chat-timeline
-    class="pb-4 font-sans text-sm text-foreground"
+    class="pb-6 font-sans text-sm text-foreground"
     oncopy={copySelection}
   >
     <!-- Older messages: a quiet line, not a button that stands out (Gimenes #6064). It loads them when it comes into
@@ -245,7 +245,7 @@
           : previous}{#if newDay(before, message)}<div
             data-day-divider
             role="separator"
-            class="my-3 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+            class="my-3 [[data-chat-message]:has([data-faces-only])+&]:mt-6 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
           >
             {dayLabel(message.ts, Date.now(), vb.locale, (text) => vb.t(text))}
           </div>{/if}{#if message.tag === "call"}<CallLine
@@ -285,6 +285,8 @@
         data-agent-tile={agentProvider(workers[0].kind || workers[0].who)}
         class={[
           "mx-3 mt-4 flex items-center gap-3 rounded-surface px-4 py-3",
+          // After a message whose seen faces hang in the gap under it (Message.svelte): the group's 24px.
+          "[[data-chat-message]:has([data-faces-only])+&]:mt-6",
           AGENT_TILES[agentProvider(workers[0].kind || workers[0].who)],
         ]}
       >
