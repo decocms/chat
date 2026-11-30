@@ -3470,3 +3470,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The embed JSON is not a documented API: X can change or close it. Then the cards stop showing and the links stay as they are.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-30 · feat/code-copy · A copy button on each code block
+
+- Agent: Claude Opus 5.5
+- Context: Viktor (#7126) asked for a simple button that copies the code of a Markdown code block in the chat.
+- Decision:
+  - A new component `web/features/rich-text/CodeBlock.svelte` draws each `pre` of rich text (messages and documents) with an `IconButton` (`copy-01`, then `check` for 2 s) at its top right. No existing component draws a block with an action.
+  - The button copies the block's text without its last line break (`codeText`), through the chat's `copyChatText` (it keeps the iOS fallback).
+  - On a screen with a mouse it shows on hover and focus; on a touch screen (`hover: none`) it always shows, as the other hover actions of the app do.
+- Other options: A button that always shows (noise on each block on a computer). A "Copiar" text button under the block (more space for each block).
+- Risk: low. The block keeps its look; it gets space at the right for the button.
+- Undo: Revert the commit.
+- Status: open

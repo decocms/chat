@@ -6,6 +6,7 @@
   import { hasMissingFileReference } from "./fileIndex";
   import { agentMentionLabel } from "./links";
   import AppLinkChip from "./AppLinkChip.svelte";
+  import CodeBlock from "./CodeBlock.svelte";
   import type { Room } from "../../../shared/room";
   let {
     nodes,
@@ -76,7 +77,8 @@
       return "my-3 max-h-[80vh] max-w-full rounded-control object-contain";
     if (tag === "p") return "my-2 font-sans tracking-normal leading-6";
     if (tag === "pre")
-      return "my-3 max-w-full overflow-x-auto whitespace-pre rounded-control bg-muted p-3 font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-ring";
+      // The space at the right is for the copy button (CodeBlock.svelte), which sits on the first line.
+      return "max-w-full overflow-x-auto whitespace-pre rounded-control bg-muted p-3 pr-11 font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-ring";
     // Inline code has a background, as in Slack and Discord: a monospace font alone is hard to see. In a code block the
     // `pre` already has the background.
     if (tag === "code" || tag === "kbd" || tag === "samp")
@@ -285,14 +287,17 @@
         {...node.attrs}
         class={elementClass(node.tag, node.namespace, node.attrs)}
       />
+    {:else if node.namespace === HTML_NS && node.tag === "pre"}<CodeBlock
+        attrs={node.attrs}
+        language={node.language}
+        class={elementClass(node.tag, node.namespace, node.attrs)}
+        {t}>{@render content(node.children)}</CodeBlock
+      >
     {:else}<svelte:element
         this={node.tag}
         xmlns={node.namespace}
         {...node.attrs}
         data-code-language={node.language}
-        tabindex={node.namespace === HTML_NS && node.tag === "pre"
-          ? 0
-          : undefined}
         class={elementClass(node.tag, node.namespace, node.attrs)}
         >{#if node.task !== undefined}<span
             aria-hidden="true"

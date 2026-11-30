@@ -701,3 +701,16 @@ test("the session renders again when the author's agents change", () => {
   ).toBe(true);
   session.dispose();
 });
+
+test("a code block's copy button copies the code without the last line break (Viktor #7126)", async () => {
+  const { codeText } = await import("../web/features/rich-text/codeText");
+  expect(codeText("const a = 1;\nconst b = 2;\n")).toBe(
+    "const a = 1;\nconst b = 2;",
+  );
+  expect(codeText("one line")).toBe("one line");
+  expect(codeText("keeps\n\n")).toBe("keeps\n");
+  expect(codeText("windows\r\n")).toBe("windows");
+  const en = createApplicationCopy("en");
+  expect(en("Copiar código")).toBe("Copy code");
+  expect(en("Copiado")).toBe("Copied");
+});
