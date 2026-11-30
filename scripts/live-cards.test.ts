@@ -383,3 +383,163 @@ test("a stateful card validates, filters its table from state and refuses unsafe
   );
   expect(t?.type === "Text" && t.props.content).toBe("a!");
 });
+
+// ---- charts and $file (docs/card-charts.md); sample data only ----
+import {
+  chartAxisFormat,
+  chartDelta,
+  chartFormat,
+  chartTicks,
+  chartXLabel,
+} from "../shared/chartFormat";
+import {
+  barPath,
+  hbarLayout,
+  plotLayout,
+  sparkPath,
+} from "../web/features/chat-interactive/chartProjection";
+test("chart formats match the desktop app's (pt-BR)", () => {
+  expect(chartFormat(1234.5)).toBe("1.234,5");
+  expect(chartFormat(86892)).toBe("86.892");
+  expect(chartFormat(0.183)).toBe("0,18");
+  expect(chartFormat(-1234)).toBe("−1.234");
+  expect(chartFormat(1234.5, "compact")).toBe("1,2 mil");
+  expect(chartFormat(86892, "compact")).toBe("86,9 mil");
+  expect(chartFormat(123456, "compact")).toBe("123 mil");
+  expect(chartFormat(2_500_000, "compact")).toBe("2,5 mi");
+  expect(chartFormat(999, "compact")).toBe("999");
+  expect(chartFormat(0.183, "percent")).toBe("18%");
+  expect(chartFormat(0.009, "percent")).toBe("0,9%");
+  expect(chartFormat(1234.5, "currency")).toBe("R$ 1.234,50");
+  expect(chartFormat(3.7724, "currency", "USD")).toBe("US$ 3,77");
+  expect(chartDelta(0.1833)).toBe("+18%");
+  expect(chartDelta(-0.2655)).toBe("−27%");
+  expect(chartDelta(0.012)).toBe("+1,2%");
+  expect(chartAxisFormat(20000, "number", 40000)).toBe("20 mil");
+  expect(chartXLabel("2026-11-28")).toBe("28/11");
+  expect(chartXLabel("/login")).toBe("/login");
+  expect(chartTicks(0, 234, 4)).toEqual([0, 300, 100]);
+  expect(chartTicks(0, 0.4, 4)).toEqual([0, 0.4, 0.1]);
+  expect(chartTicks(0, 0, 4)).toEqual([0, 1, 0.25]);
+  expect(chartTicks(0, 9361, 4)).toEqual([0, 10000, 2500]);
+});
+const sales = {
+  $file: "data/vendas.json",
+  daily: [
+    { d: "2026-01-01", a: 10, b: 4 },
+    { d: "2026-01-02", a: 12, b: null },
+    { d: "2026-01-03", a: 9, b: 6 },
+  ],
+  kpi: { label: "Pedidos", value: 31, delta: 0.12, trend: [1, 3, 2] },
+};
+const salesCard = (extra: Record<string, unknown> = {}) =>
+  cardOf(
+    {
+      root: "c",
+      state: sales,
+      elements: {
+        c: { type: "Card", children: ["f", "l", "b"] },
+        f: { type: "Fields", children: ["k"] },
+        k: { type: "Stat", props: { $state: "/kpi" } },
+        l: {
+          type: "LineChart",
+          props: {
+            data: { $state: "/daily" },
+            x: "d",
+            series: [
+              { field: "a", label: "A" },
+              { field: "b", color: 5 },
+            ],
+            ...extra,
+          },
+        },
+        b: {
+          type: "BarChart",
+          props: {
+            data: { $state: "/daily" },
+            x: "d",
+            stack: true,
+            horizontal: true,
+            format: "currency",
+            currency: "USD",
+            series: [{ field: "a" }, { field: "b" }],
+          },
+        },
+      },
+    },
+    "abc123",
+  );
+test("series charts and Stat resolve their bindings and normalize", () => {
+  const card = salesCard(),
+    sc = { state: card.state };
+  const line = liveElement(card, "l", sc, "abc123");
+  if (line?.type !== "LineChart") throw Error("Expected a LineChart");
+  expect(line.props.labels).toEqual(["01/01", "02/01", "03/01"]);
+  expect(line.props.series.map((s) => [s.label, s.slot])).toEqual([
+    ["A", 0],
+    ["b", 4],
+  ]);
+  expect(line.props.series[1].values).toEqual([4, null, 6]);
+  expect(line.props.legend).toBe(true);
+  expect(line.props.height).toBe(200);
+  const stat = liveElement(card, "k", sc, "abc123");
+  if (stat?.type !== "Stat") throw Error("Expected a Stat");
+  expect([stat.props.value, stat.props.delta, stat.props.trend]).toEqual([
+    31,
+    0.12,
+    [1, 3, 2],
+  ]);
+  const bars = liveElement(card, "b", sc, "abc123");
+  if (bars?.type !== "BarChart") throw Error("Expected a BarChart");
+  expect([
+    bars.props.horizontal,
+    bars.props.stack,
+    bars.props.currency,
+  ]).toEqual([true, true, "USD"]);
+  // a bad binding hides only that element
+  expect(
+    liveElement(card, "l", { state: { daily: Array(400).fill({}) } }, "abc123"),
+  ).toBeNull();
+});
+test("chart limits and $file names are checked when posted", () => {
+  expect(() => salesCard({ series: [] })).toThrow("1-8 series");
+  expect(() => salesCard({ series: Array(9).fill({ field: "a" }) })).toThrow(
+    "1-8 series",
+  );
+  expect(() =>
+    cardOf(
+      {
+        root: "c",
+        state: { $file: "../secret.json" },
+        elements: { c: { type: "Card" } },
+      },
+      "abc123",
+    ),
+  ).toThrow("data/<name>.json");
+  expect(salesCard().state?.$file).toBe("data/vendas.json");
+});
+test("chart geometry: round ticks, bars with a round data end, a sparkline", () => {
+  const card = salesCard(),
+    sc = { state: card.state };
+  const line = liveElement(card, "l", sc, "abc123");
+  const bars = liveElement(card, "b", sc, "abc123");
+  if (line?.type !== "LineChart" || bars?.type !== "BarChart")
+    throw Error("Expected charts");
+  const plot = plotLayout(line.props, "line", 480);
+  expect(plot.ticks.map((t) => t.label)).toEqual([
+    "0",
+    "2,5",
+    "5",
+    "7,5",
+    "10",
+    "12,5",
+  ]);
+  expect(plot.lines[1].d.split("M").length - 1).toBe(2); // the gap splits the line
+  expect(plot.at(plot.plot.x + plot.plot.w)).toBe(2);
+  expect(plot.tip(1).rows[1].value).toBe("—");
+  const h = hbarLayout(bars.props, 400);
+  expect(h.rows).toHaveLength(3);
+  expect(h.rows[0].values[0].text).toBe("US$ 14,00");
+  expect(barPath(0, 0, 10, 20, "top")).toContain("A4,4");
+  expect(sparkPath([1, null, 3], 100, 20)?.last).toEqual([96, 4]);
+});

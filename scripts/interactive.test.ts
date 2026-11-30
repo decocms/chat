@@ -109,8 +109,8 @@ test("shared normalizer preserves exact legacy catalog wire JSON and aliases", (
   expect(JSON.stringify(normalized)).toBe(JSON.stringify(fixture.expected));
   expect(
     new Set(Object.values(normalized.elements).map((el) => el.type)).size,
-    // Select, TextInput, Toggle and List (card state) are covered in live-cards.test.ts.
-  ).toBe(CARD_TYPES.length - 4);
+    // Select, TextInput, Toggle, List (card state) and the 5 charts of docs/card-charts.md are covered in live-cards.test.ts.
+  ).toBe(CARD_TYPES.length - 9);
   expect(cardText(normalized)).toContain("historical alias");
   expect(cardOf(JSON.stringify(fixture.input), "abc123")).toEqual(normalized);
 });
