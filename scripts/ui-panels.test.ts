@@ -2569,6 +2569,25 @@ describe("chat", () => {
       owner.dispose();
     }
   }, 30_000);
+  test("the avatar column never makes a run's first message taller than its text", () => {
+    // A person's photo sits in an inline card whose line box added a descender (45px): the first message then ended
+    // 3px below its text, and its run's second message sat farther than the third (Valls). The column is capped at
+    // the 40px avatar, for people, agents and the follow-ups' time.
+    const { target } = renderChat({
+      ...fixture(),
+      messages: [
+        { ...message(1, "First"), author: "ana@test", kind: null },
+        { ...message(2, "Second"), author: "ana@test", kind: null },
+        message(3, "An agent"),
+      ],
+    });
+    const columns = target.querySelectorAll<HTMLElement>(
+      "[data-message-avatar]",
+    );
+    expect(columns.length).toBe(3);
+    for (const column of columns)
+      expect(column.classList).toContain("max-h-10");
+  });
   test("quick reactions sit in the hover toolbar with reply, yours pressed (plus any other you gave), and nothing opens under a message on hover", async () => {
     const sent: RoomCommand[] = [];
     const theirs = {
