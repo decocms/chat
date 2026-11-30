@@ -2621,12 +2621,21 @@ describe("chat", () => {
         ...["a", "b", "c", "d", "e"].map((who) => pass(4, `${who}@test`)),
       ],
     });
-    // Every message's text keeps the same gutter: 88px, 60px on a phone.
-    for (const id of [1, 2, 3, 4])
-      expect(
-        target.querySelector<HTMLElement>(`#m${id} [data-message-body]`)!
-          .className,
-      ).toContain("[&>[data-rich-content]]:pr-22");
+    // Only a message with its faces beside the text keeps a gutter, as wide as its stack and 12px: one face, 40px;
+    // three faces and "+2", 84px (on a phone, one face and "+4", 56px). The others' text has the full width.
+    const body = (id: number) =>
+      target.querySelector<HTMLElement>(`#m${id} [data-message-body]`)!
+        .className;
+    expect(body(1)).toContain(
+      "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-10",
+    );
+    expect(body(4)).toContain(
+      "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-21",
+    );
+    expect(body(4)).toContain(
+      "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-14",
+    );
+    for (const id of [2, 3]) expect(body(id)).not.toContain(":pr-");
     const row = (id: number) =>
       target.querySelector<HTMLElement>(`[data-reaction-row="${id}"]`)!;
     for (const id of [1, 4]) {
