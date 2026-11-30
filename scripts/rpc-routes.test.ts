@@ -155,6 +155,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     sqlAll: async () => [],
     search: async () => ({ rooms: 0, epics: [], messages: [] }),
     roomSearch: async () => ({ messages: [], more: false }),
+    tweet: async () => null,
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
     threadDone: async () => true,
     isEmail: (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value),
@@ -2515,4 +2516,32 @@ test("POST legacy: the browser reports an old name; only its kinds pass", async 
   expect((await post({ kind: "header" })).status).toBe(400);
   expect((await post({})).status).toBe(400);
   expect(seen).toEqual(["app_tool"]);
+});
+
+test("the card of a post on X: a bad id, no post, the limit and a post (Viktor #7119)", async () => {
+  const post = {
+    id: "11",
+    url: "https://x.com/example/status/11",
+    text: "oi",
+    ts: 1,
+    author: { name: "Example", handle: "example", avatar: "" },
+    media: [],
+  };
+  const asked: string[] = [];
+  const f = fixture({
+    tweet: async (id) => {
+      asked.push(id);
+      return id === "11" ? post : null;
+    },
+  });
+  const rpc = hc<typeof api>("http://localhost", { fetch: f.app.request });
+  const ok = await rpc.api.tweets[":id"].$get({ param: { id: "11" } });
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toEqual(post);
+  expect(ok.headers.get("cache-control")).toBe("private, max-age=3600");
+  expect((await f.app.request("/api/tweets/22")).status).toBe(404);
+  expect((await f.app.request("/api/tweets/abc")).status).toBe(400);
+  expect(asked).toEqual(["11", "22"]);
+  const limited = fixture({ tweet: async () => false });
+  expect((await limited.app.request("/api/tweets/11")).status).toBe(429);
 });

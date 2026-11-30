@@ -1066,6 +1066,7 @@ const EN: Readonly<Record<string, string>> = {
     "Write here to keep going: it reopens.",
   votação: "poll",
   "Abrir em tela cheia": "Open full screen",
+  "Abrir no X": "Open on X",
   Expandir: "Expand",
   Você: "You",
   "Sair da tela cheia": "Exit full screen",

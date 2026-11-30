@@ -1266,6 +1266,7 @@ try {
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
   if (flag("enter")) await enterScreens(browser, shots, room);
+  if (flag("tweet")) await tweetScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -2630,6 +2631,105 @@ async function enterScreens(
   await desk.screenshot({ path: join(out, "enter-sent-1440.png") });
   shots.push("enter-sent-1440.png");
   await desk.close();
+}
+
+async function tweetScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  // A public post on X with a video: the card under the message must show it and play it here (Viktor #7119).
+  const post = "https://x.com/SpaceX/status/2081103113054802105";
+  // The browser of Playwright has no H.264, so the video plays only in Google Chrome. Without it, the run checks the
+  // card and the video's frame, not the play.
+  const chrome = await chromium.launch({ channel: "chrome" }).catch(() => null);
+  if (!chrome) console.log("tweet: no Google Chrome, so the play is not checked");
+  const desk = await (chrome ?? browser).newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  // X refuses its videos to a Referer on http or with a path. In production the browser sends only the origin,
+  // https://chat.decocms.com/, which X accepts. This page is on http://127.0.0.1, and Playwright cannot change the
+  // headers of a video's requests, so here the page sends no Referer (X accepts that too).
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await desk.evaluate(() => {
+    const meta = document.createElement("meta");
+    meta.name = "referrer";
+    meta.content = "no-referrer";
+    document.head.prepend(meta);
+  });
+  const box = desk.locator("[data-composer] textarea:visible").first();
+  await box.click();
+  await desk.keyboard.type(`Olha esse vídeo ${post}`);
+  await desk.keyboard.press("Enter");
+  const card = desk.locator("[data-tweet-card]").last();
+  await card.waitFor({ timeout: 15000 });
+  const video = card.locator("[data-tweet-video=video]");
+  if (!(await video.count()))
+    throw new Error("tweet: the card has no video");
+  await card.scrollIntoViewIfNeeded();
+  await desk.waitForTimeout(1500);
+  await desk.screenshot({ path: join(out, "tweet-card-1440.png") });
+  shots.push("tweet-card-1440.png");
+  if (chrome) {
+    // The play button of the browser's controls, at the bottom left of the video.
+    const frame = await video.boundingBox();
+    if (!frame) throw new Error("tweet: the video has no box");
+    await desk.mouse.click(frame.x + 24, frame.y + frame.height - 48);
+    const played = await video
+      .evaluate(
+        (v: HTMLVideoElement) =>
+          new Promise<boolean>((done) => {
+            const check = () => !v.paused && v.currentTime > 1;
+            const timer = setInterval(() => {
+              if (check()) {
+                clearInterval(timer);
+                done(true);
+              }
+            }, 250);
+            setTimeout(() => {
+              clearInterval(timer);
+              done(check());
+            }, 15000);
+          }),
+      )
+      .catch(() => false);
+    if (!played)
+      throw new Error(
+        `tweet: the video did not play in the card (${await video.evaluate(
+          (v: HTMLVideoElement) =>
+            JSON.stringify({
+              paused: v.paused,
+              time: v.currentTime,
+              ready: v.readyState,
+              network: v.networkState,
+              error: v.error?.message ?? null,
+              code: v.error?.code ?? null,
+              src: v.currentSrc || v.getAttribute("src"),
+            }),
+        )})`,
+      );
+    await desk.screenshot({ path: join(out, "tweet-playing-1440.png") });
+    shots.push("tweet-playing-1440.png");
+  }
+  await desk.close();
+  const phone = await (chrome ?? browser).newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await phone.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const small = phone.locator("[data-tweet-card]").last();
+  await small.waitFor({ timeout: 15000 });
+  await small.scrollIntoViewIfNeeded();
+  await phone.waitForTimeout(1500);
+  const wide = await phone.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  if (wide) throw new Error("tweet: the card makes the phone scroll sideways");
+  await phone.screenshot({ path: join(out, "tweet-card-390.png") });
+  shots.push("tweet-card-390.png");
+  await phone.close();
+  await chrome?.close();
 }
 
 async function choicesScreens(

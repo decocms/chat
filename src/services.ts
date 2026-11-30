@@ -1,4 +1,5 @@
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
+import { readTweet } from "./tweets";
 // The services the typed routes (src/api.ts) get, built per request from the Worker's bindings for the signed-in
 // person. This is the one place that knows both Env and ApiServices; the routes and their browser-facing types don't.
 import type { ApiServices } from "./api";
@@ -239,6 +240,12 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success) return false;
       const { messages, more } = await bookStub(env, roomId).search(roomId, q, 30, email, { from, before });
       return { messages, more };
+    },
+    tweet: async (id) => {
+      if (!(await env.AGENT_LIMIT.limit({ key: `tweet:${email}` })).success) return false;
+      const out = await readTweet(id);
+      ctx.waitUntil(track(env, "tweet_preview", { user: email, dims: { ok: !!out, media: out?.media[0]?.kind ?? "none" } }));
+      return out;
     },
     inbox: () => inbox(env, email),
     threadDone: (roomId, epicId) => bookStub(env, roomId).inboxDone(roomId, epicId, email),

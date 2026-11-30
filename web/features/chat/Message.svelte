@@ -46,6 +46,8 @@
   import MessageFooter from "./MessageFooter.svelte";
   import MessageReactions from "./MessageReactions.svelte";
   import Attachments from "./Attachments.svelte";
+  import TweetCard from "../link-preview/TweetCard.svelte";
+  import { tweetIds } from "../link-preview/tweets";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
   import { startedThread } from "./threadUndo";
   import { swipeMessage } from "./swipe";
@@ -558,6 +560,10 @@
           {actions}
           {vb}
         />
+        {#if m.text && !editing}{#each tweetIds(m.text) as id (id)}<TweetCard
+              {id}
+              {vb}
+            />{/each}{/if}
         {#if m.card || m.choices || m.poll}<DeferredInteractiveBody
             message={m}
             {room}

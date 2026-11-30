@@ -100,6 +100,7 @@ import {
   type SearchResult,
   SearchQuery,
   type RoomSearchResult,
+  type TweetResult,
   RoomSearchQuery,
   type InboxResult,
   type ErrorBody,
@@ -196,6 +197,9 @@ export interface ApiServices {
   search(q: string): Promise<SearchResult | false>;
   /** Search one room by text, by author, or both (the same limit as `search`). The route checks membership. */
   roomSearch(roomId: string, q: string, from?: string, before?: number): Promise<RoomSearchResult | false>;
+  /** One post on X for the card under a message that links to it (src/tweets.ts). Null: X has no visible post with this
+   *  id. False: over the person's limit. */
+  tweet(id: string): Promise<TweetResult | null | false>;
   /** The cross-room Inbox: waits, held-back mentions, the person's open tasks and open threads. */
   inbox(): Promise<InboxResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
@@ -605,6 +609,16 @@ export const accountApi = api
     if (!out) return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
     if (!before) svc.track("room_search", { book: id, text: q.length >= 2, from: !!from, hits: out.messages.length });
     return c.json(out satisfies RoomSearchResult, 200);
+  })
+  // The card of a post on X under a message that links to it (web/features/link-preview).
+  .get("/api/tweets/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^\d{1,20}$/.test(id)) return c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    const out = await c.get("svc").tweet(id);
+    if (out === false) return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    c.header("cache-control", "private, max-age=3600");
+    return c.json(out satisfies TweetResult, 200);
   })
   .get("/api/inbox", async (c) => c.json((await c.get("svc").inbox()) satisfies InboxResult, 200))
   .get("/api/me/logins", async (c) => {
