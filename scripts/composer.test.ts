@@ -21,6 +21,8 @@ import {
   emojiPicks,
   insertAt,
   matchingMessage,
+  enterSends,
+  touchOnly,
   withChoice,
 } from "../web/features/composer/model";
 import {
@@ -1286,4 +1288,22 @@ test("an option click never erases what the person typed (Viktor #7074)", () => 
   h.entry.reply(q, "");
   expect(get(h.entry.state).text).toBe("a very long message I was typing");
   expect(get(h.entry.state).replyId).toBe(20);
+});
+
+test("Enter sends on a computer and is a new line on a touch-only screen (Gimenes #7079)", () => {
+  const enter = { key: "Enter", shiftKey: false, isComposing: false };
+  expect(enterSends(enter, false)).toBe(true);
+  expect(enterSends({ ...enter, shiftKey: true }, false)).toBe(false);
+  expect(enterSends({ ...enter, isComposing: true }, false)).toBe(false);
+  expect(enterSends(enter, true)).toBe(false);
+  expect(enterSends({ ...enter, key: "a" }, false)).toBe(false);
+  const media = (matches: string[]) => (query: string) =>
+    matches.includes(query);
+  // A phone: coarse, no fine pointer.
+  expect(touchOnly(media(["(pointer: coarse)"]))).toBe(true);
+  // A tablet with a trackpad, or a touch laptop: Enter still sends.
+  expect(touchOnly(media(["(pointer: coarse)", "(any-pointer: fine)"]))).toBe(
+    false,
+  );
+  expect(touchOnly(media(["(any-pointer: fine)"]))).toBe(false);
 });

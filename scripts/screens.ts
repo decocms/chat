@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--agentchip] [--rename] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--agentchip] [--enter] [--rename] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1264,6 +1264,7 @@ try {
   if (flag("ask")) await askScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
+  if (flag("enter")) await enterScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -2433,6 +2434,56 @@ async function connectTestAgent(email: string, clientName: string) {
         post: async (path, body) => void (await http(path, body)),
       }),
   });
+}
+
+/** --enter: on a phone, Enter in the composer is a new line and the send button sends (Gimenes #7079). At 390 px
+ *  (touch only) it types two lines with Enter between them: the run fails if Enter sent the text or did not make a
+ *  new line. At 1440 px Enter still sends. */
+async function enterScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await phone.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const field = phone.locator("[data-composer] textarea:visible").first();
+  await field.tap();
+  await phone.keyboard.type("Primeira linha");
+  await phone.keyboard.press("Enter");
+  await phone.keyboard.type("Segunda linha");
+  await phone.waitForTimeout(400);
+  const value = await field.inputValue();
+  if (value !== "Primeira linha\nSegunda linha")
+    throw new Error(
+      `enter: Enter on a phone sent the text or made no new line (${JSON.stringify(value)})`,
+    );
+  await phone.screenshot({ path: join(out, "enter-newline-390.png") });
+  shots.push("enter-newline-390.png");
+  await phone.locator('[data-composer] button[type="submit"]:visible').tap();
+  await phone.waitForTimeout(1200);
+  if ((await field.inputValue()) !== "")
+    throw new Error("enter: the send button did not send");
+  await phone.screenshot({ path: join(out, "enter-sent-390.png") });
+  shots.push("enter-sent-390.png");
+  await phone.close();
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const box = desk.locator("[data-composer] textarea:visible").first();
+  await box.click();
+  await desk.keyboard.type("Enter envia no computador");
+  await desk.keyboard.press("Enter");
+  await desk.waitForTimeout(1200);
+  if ((await box.inputValue()) !== "")
+    throw new Error("enter: Enter on a computer did not send");
+  await desk.screenshot({ path: join(out, "enter-sent-1440.png") });
+  shots.push("enter-sent-1440.png");
+  await desk.close();
 }
 
 async function choicesScreens(

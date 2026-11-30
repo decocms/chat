@@ -20,7 +20,13 @@
     markdownShortcut,
     shortcutHints,
   } from "./markdownShortcuts";
-  import { insertAt, mentionKey, mentionSegments } from "./model";
+  import {
+    enterSends,
+    insertAt,
+    mentionKey,
+    mentionSegments,
+    touchOnly,
+  } from "./model";
   import EmojiPicker from "./EmojiPicker.svelte";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
@@ -466,7 +472,12 @@
     if (onkeydown?.(event)) return;
     if (markdownShortcut(event)) return;
     if (mentionKeydown(event)) return;
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    if (
+      enterSends(
+        event,
+        touchOnly((query) => window.matchMedia(query).matches),
+      )
+    ) {
       event.preventDefault();
       void submit();
     }

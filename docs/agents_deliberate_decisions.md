@@ -3443,3 +3443,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. An empty box behaves as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-30 · viktor/mobile-enter-newline · Enter is a new line on a phone
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (#7079) asked that Enter in the composer makes a new line on a phone instead of sending; Viktor approved (#7080).
+- Decision:
+  - "Phone" is a touch-only screen: `(pointer: coarse)` and no `(any-pointer: fine)` (`touchOnly` in `web/features/composer/model.ts`). A tablet with a trackpad or a touch laptop keeps Enter to send.
+  - Only the composer changes. Enter in the message editor still saves the edit.
+- Other options: Use the screen width (a narrow desktop window would lose Enter to send). Use `(pointer: coarse)` only (an iPad with a keyboard and trackpad would lose it too).
+- Risk: low. On a phone the send button was already the way to send.
+- Undo: Revert the commit.
+- Status: open

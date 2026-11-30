@@ -215,6 +215,20 @@ export function withChoice(current: string, previous: string, next: string) {
   if (!next) return typed;
   return /\S/.test(typed) ? `${next}\n\n${typed}` : next;
 }
+/** A screen with touch only (a phone, a tablet with no mouse or trackpad). */
+export function touchOnly(media: (query: string) => boolean) {
+  return media("(pointer: coarse)") && !media("(any-pointer: fine)");
+}
+/** Enter sends on a computer (Shift+Enter is a new line). On a touch-only screen, Enter is a new line and the send
+ *  button sends (Gimenes #7079): the phone keyboard has no Shift+Enter. */
+export function enterSends(
+  event: Pick<KeyboardEvent, "key" | "shiftKey" | "isComposing">,
+  touch: boolean,
+) {
+  return (
+    event.key === "Enter" && !event.shiftKey && !event.isComposing && !touch
+  );
+}
 export function emojiPicks(query: string) {
   const needle = query.trim().toLowerCase().replace(/:/g, "");
   return [
