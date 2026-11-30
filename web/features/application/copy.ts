@@ -450,6 +450,8 @@ const EN: Readonly<Record<string, string>> = {
   "Remover {email} dos seus amigos? As salas em comum continuam.":
     "Remove {email} from your friends? Shared rooms stay.",
   "Enviando…": "Sending…",
+  "Ferramentas ainda não rodam no app web":
+    "Tools don't run in the web app yet",
   "Procurando a sala certa…": "Finding the right room…",
   "sala nova <b>“{title}”</b>": "new room <b>“{title}”</b>",
   "Mandar em {where}?": "Send to {where}?",

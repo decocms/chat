@@ -3396,4 +3396,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Let Jev classify each request as same/sibling/child (another model call per request; the agent already reads the thread). Forbid nesting again (#343, which Gui reverted in #6781).
 - Risk: medium. An agent that should have opened a thread keeps working in the asking one; the tool result says so and names the other placements.
 - Undo: Revert this commit.
+
+### 2026-11-29 · feat/card-state · A card can keep local state, like the desktop app's native apps
+
+- Agent: Claude Opus 5.5
+- Context: The owner asked that the web draws the same JSON UI spec that the desktop app (deco-chat-desktop, `src/native_app.rs`) draws natively: `state`, `$state`/`$item`/`$count` bindings, `${…}` templates, `visible`, List, Select, TextInput, Toggle, a Table of objects with `columns` and `where`, and the button actions `setState`, `callTool` and `reply`.
+- Decision:
+  - The state is per viewer, in memory, and is never posted. Each card starts again from its `state` when the card changes.
+  - An element with a binding or a template keeps its props as given in `dyn`. On each draw, the app resolves them and sends them through the same catalog check as at post time. If the check fails, the element is not drawn. So a URL or an image from state is checked like a posted one. Pointers never read or write `__proto__`, `constructor` or `prototype`. There is no `eval` and no HTML.
+  - A Table of objects becomes `headers` + `rows` of text when it is drawn, so `CardTable` does not change.
+  - `callTool` buttons are disabled, with a tooltip. The web has no safe way to call the agent tools (`inbox`, `read_room`, `search`) from a card. `reply` uses the existing reply of a card button. `onOpen` is ignored.
+  - A List can't be inside a List (50 × 50 × … elements from one small state).
+  - A Card with a subtitle and no title now shows the subtitle (before, it was dropped).
+  - The `post` tool description does not name the new fields yet. Agents learn them after a human reviews this.
+- Other options: Call the tools through the app's typed RPC (new server surface for cards). Draw the Table of objects in a new component. Keep the state in the room (shared between viewers).
+- Risk: low. Old cards have no `dyn`, `visible` or `state`, and their normalized JSON is the same (golden test in `scripts/interactive.test.ts`).
+- Undo: Revert the commit.
 - Status: open
