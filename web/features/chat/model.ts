@@ -181,6 +181,54 @@ export type MessageFooter = {
  *  sessions of one agent are one line, as they are one row of the room's list (shared/callable.ts). */
 export const agentOf = (row: { name?: string | null; who: string }) =>
   row.name || row.who;
+/** How many faces a footer's stack draws (MessageFooter): each reader, then each agent that passed and is not
+ *  already a reader. */
+export const footerFaceCount = (footer: MessageFooter) =>
+  footer.readers.length +
+  footer.passed.filter(
+    (p) =>
+      !footer.readers.some(
+        (r) =>
+          agentOf(r.receipt) === agentOf(p.ack) &&
+          r.receipt.email === p.ack.email,
+      ),
+  ).length;
+/** The right gutter a message keeps for its faces when they sit beside its text (Message.svelte): the stack's width
+ *  (the button's 4px each side, 20px for the first face, 14px for each next one or "+N", 13px for the ✓) and 12px
+ *  between it and the text, rounded up to the 4px scale. Desktop shows three faces and "+N"; a phone, one and "+N".
+ *  Classes, not a style: the style policy has no inline styles. */
+const GUTTER: Record<number, { md: string; phone: string }> = {
+  40: {
+    md: "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-10",
+    phone: "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-10",
+  },
+  56: {
+    md: "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-14",
+    phone: "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-14",
+  },
+  68: {
+    md: "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-17",
+    phone: "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-17",
+  },
+  84: {
+    md: "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-21",
+    phone: "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-21",
+  },
+  96: {
+    md: "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-24",
+    phone: "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-24",
+  },
+};
+const gutterWidth = (shown: number, check: boolean) =>
+  Math.ceil((8 + 20 + 14 * (shown - 1) + (check ? 13 : 0) + 12) / 4) * 4;
+export function facesGutter(footer: MessageFooter): string {
+  const n = footerFaceCount(footer);
+  if (!n) return "";
+  const check = footer.readers.length > 0;
+  const md = gutterWidth(Math.min(n, 3) + (n > 3 ? 1 : 0), check);
+  const phone = gutterWidth(1 + (n > 1 ? 1 : 0), check);
+  return `${GUTTER[md].md} ${GUTTER[phone].phone}`;
+}
 const workerOf = (ack: NonNullable<Room["acks"]>[number]): Worker => ({
   who: ack.who,
   email: ack.email,
