@@ -13,6 +13,7 @@ import type { Env } from "./index";
 import { findSecret, secretName } from "./secrets";
 import { track } from "./track";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
+import { DECLINE_HOLD_MS } from "./inviteHold";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -24,8 +25,7 @@ export const isMember = async (db: D1Database, bookId: string, email: string) =>
 export const befriend = (db: D1Database, a: string, b: string) =>
   db.prepare(`INSERT INTO friends (a, b, created_at) VALUES (?, ?, ?) ON CONFLICT (a, b) DO UPDATE SET declined_at = NULL`).bind(a, b, Date.now()).run();
 
-/** How long a turned-down invite keeps the room from asking again (and shows as "recusou" in People). */
-export const DECLINE_HOLD_MS = 7 * 86_400_000;
+export { DECLINE_HOLD_MS } from "./inviteHold";
 
 /** Puts `who` in the room: they said yes to an invite, or asked to join and were let in. */
 export async function joinRoom(env: Env, bookId: string, who: string) {

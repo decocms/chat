@@ -7016,6 +7016,101 @@ describe("composer ownership and interactions", () => {
     await dialogClosed();
     expect(input.value).toBe("before 🔥 after");
   }, 30_000);
+  test("@ lists the room's people first; as you type, people of your company not in the room follow with Convidar, and the send brings them in (Bruna)", async () => {
+    const room: Room = {
+      ...fixture(),
+      id: "abcdef123456",
+      me: "me@acme.com.br",
+      members: ["me@acme.com.br", "bruno@acme.com.br"],
+      names: { "bruno@acme.com.br": "Bruno Alves" },
+    };
+    const commands: RoomCommand[] = [];
+    const { target } = renderComposer(room, {
+      colleagues: [
+        { email: "bruno@acme.com.br", name: "Bruno Alves" },
+        { email: "bruna@acme.com.br", name: "Bruna Lima" },
+        { email: "carla@acme.com.br", name: "Carla Dias" },
+      ],
+      request: async (command) => {
+        commands.push(command);
+        return { ok: true };
+      },
+    });
+    const rows = () =>
+      [...target.querySelectorAll('[role="option"]')].map((row) => ({
+        text: [...row.querySelectorAll("b, small, [data-mention-invite]")]
+          .map((part) => part.textContent)
+          .join(" "),
+        invite: !!row.querySelector("[data-mention-invite]"),
+      }));
+    // "@" alone: only the room (its people, then @room); nobody from outside yet.
+    let input = edit(target, "@");
+    expect(rows().some((row) => row.invite)).toBe(false);
+    expect(rows().map((row) => row.text)).toEqual([
+      "Bruno Alves @bruno",
+      "@room todos na sala",
+    ]);
+    // Typing: the member first, then the colleague who is not here, with the badge.
+    input = edit(target, "@brun");
+    expect(rows()).toEqual([
+      { text: "Bruno Alves @bruno", invite: false },
+      { text: "Bruna Lima @bruna Convidar", invite: true },
+    ]);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    flushSync();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await tick();
+    flushSync();
+    expect(input.value).toBe("@bruna ");
+    // The picked name is drawn as a mention, like a member's.
+    expect(target.querySelector("[data-field-mention]")?.textContent).toBe(
+      "@bruna",
+    );
+    input = edit(target, "@bruna pode olhar?");
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    for (let i = 0; i < 4; i++) await tick();
+    flushSync();
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatchObject({
+      t: "msg",
+      text: "@bruna pode olhar?",
+      invite: ["bruna@acme.com.br"],
+    });
+  }, 30_000);
+  test("@ never offers people from outside the room in a DM", () => {
+    const room: Room = {
+      ...fixture(),
+      id: "dm0123456789abcdef0123",
+      me: "me@acme.com.br",
+      members: ["me@acme.com.br", "bruno@acme.com.br"],
+    };
+    const { target } = renderComposer(room, {
+      colleagues: [{ email: "bruna@acme.com.br", name: "Bruna Lima" }],
+    });
+    edit(target, "@brun");
+    expect(target.querySelector("[data-mention-invite]")).toBeNull();
+    expect(target.querySelector('[role="listbox"]')?.textContent).not.toContain(
+      "Bruna",
+    );
+  });
   test("the emoji picker is a popover anchored to its 🙂 on a desktop (focus in its search, Esc gives focus back) and a sheet on a phone (Valls)", async () => {
     const happy = (
       window as unknown as {

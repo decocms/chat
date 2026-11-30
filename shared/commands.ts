@@ -18,6 +18,11 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     viewing: z.optional(z.string()), // the file open beside the chat (#2408)
     // The same on each retry of this send: the room answers a retry with the first message (Book.byClientId).
     client_id: z.optional(ClientIdSchema),
+    // People of your company that the text @mentions, picked with "Convidar" in the composer: the room lets them in
+    // (open to the company) or invites them, before the message (src/mentionInvite.ts).
+    invite: z.optional(
+      z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
+    ),
   }),
   z.object({ t: z.literal("files.get") }),
   z.object({

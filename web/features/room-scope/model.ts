@@ -1,7 +1,8 @@
 import type { Room, Message } from "../../../shared/room";
 import type { MeResult } from "../../../shared/schemas";
 import { fold } from "../composer/model";
-import type { ComposerRoom } from "../composer/types";
+import type { ComposerColleague, ComposerRoom } from "../composer/types";
+import { corporateDomain } from "../../../shared/dm";
 import { newestVersion, personVersion } from "../home/model";
 export function roomMessages(room: Room): Message[] {
   return [
@@ -59,6 +60,20 @@ export function roomMention(room: Room, me: MeResult | null, handle: string) {
         .includes(key);
     }) ?? null
   );
+}
+/** The people `@` can bring into a room: your /api/me people with your company email domain (a free provider has
+ *  none), so no one outside your company is ever offered. */
+export function mentionColleagues(
+  me: Pick<MeResult, "email" | "people"> | null | undefined,
+): ComposerColleague[] {
+  const domain = me ? corporateDomain(me.email) : null;
+  if (!me || !domain) return [];
+  return me.people
+    .filter(
+      (person) =>
+        person.email !== me.email && corporateDomain(person.email) === domain,
+    )
+    .map((person) => ({ email: person.email, name: person.name }));
 }
 /** The rooms `#` suggests in the composer: your rooms (not DMs), the ones you opened last first. */
 export function mentionRooms(books: MeResult["books"]): ComposerRoom[] {

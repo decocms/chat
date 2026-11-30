@@ -5,7 +5,13 @@ import {
 } from "../../../shared/composition";
 import { EMOJI } from "../../../shared/emoji";
 import type { Attachment, Message, Room } from "../../../shared/room";
-import type { ComposerAgent, ComposerQuote, ComposerRoom } from "./types";
+import type {
+  ComposerAgent,
+  ComposerColleague,
+  ComposerQuote,
+  ComposerRoom,
+} from "./types";
+import { isDmId } from "../../../shared/dm";
 import type { FieldLink } from "./fieldTokens";
 import { appLink, type AppLink } from "../rich-text/appLinks";
 import type { LinkResolution } from "../../../shared/schemas";
@@ -65,6 +71,7 @@ export function mentionPicks(
   room: Room,
   names: Readonly<Record<string, string>> = {},
   agents: readonly ComposerAgent[] = [],
+  colleagues: readonly ComposerColleague[] = [],
 ) {
   const before = text.slice(0, caret),
     match = /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(before);
@@ -84,6 +91,7 @@ export function mentionPicks(
       label: room.names?.[email] || names[email] || email.split("@")[0],
       agent: false,
       kind: undefined as string | undefined,
+      invite: false,
     }));
   for (const agent of agents)
     if (
@@ -101,6 +109,7 @@ export function mentionPicks(
             : "seu agent no sandbox",
         agent: true,
         kind: agent.kind,
+        invite: false,
       });
   // @room calls everyone in the room (the server reads @sala/@todos the same way).
   people.push({
@@ -109,19 +118,65 @@ export function mentionPicks(
     label: "todos na sala",
     agent: false,
     kind: undefined,
+    invite: false,
   });
+  const matches = (person: { handle: string; label: string; email: string }) =>
+    !query ||
+    person.handle.startsWith(query) ||
+    fold(person.label).includes(query) ||
+    (!!person.email && fold(person.email).startsWith(query));
+  const here = people.filter(matches);
+  // As you type, people of your company who are not here yet come after the room's, marked "Convidar": the send
+  // lets them in (or invites them) and the mention reaches them (src/mentionInvite.ts). Never in a DM.
+  const outside =
+    query && !isDmId(room.id)
+      ? colleagues
+          .filter(
+            (person) =>
+              person.email !== room.me && !room.members.includes(person.email),
+          )
+          .map((person) => {
+            const label = person.name || person.email.split("@")[0];
+            return {
+              email: person.email,
+              handle: mentionHandle(person.email, {
+                members: [...room.members, person.email],
+                names: { ...tagPeople.names, [person.email]: label },
+                handles: room.handles,
+              }),
+              label,
+              agent: false,
+              kind: undefined,
+              invite: true,
+            };
+          })
+          .filter(matches)
+      : [];
   return {
     start: before.length - match[2].length - 1,
-    items: people
-      .filter(
-        (person) =>
-          !query ||
-          person.handle.startsWith(query) ||
-          fold(person.label).includes(query) ||
-          (!!person.email && fold(person.email).startsWith(query)),
-      )
-      .slice(0, 8),
+    items: [...here, ...outside].slice(0, 8),
   };
+}
+/** The emails to send with a message (`invite`): the people picked with "Convidar" whose @handle is still in the
+ *  text and who are still not in the room. */
+export function mentionInvitesIn(
+  text: string,
+  picked: ReadonlyMap<string, string>,
+  room: Room,
+) {
+  const tags = new Set(
+    [...text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)].map((m) => fold(m[2])),
+  );
+  return [
+    ...new Set(
+      [...picked]
+        .filter(
+          ([handle, email]) =>
+            tags.has(handle) && !room.members.includes(email),
+        )
+        .map(([, email]) => email),
+    ),
+  ];
 }
 /** Whether `@handle` reaches someone in this room: @vibe/@ai, @room/@sala/@todos, or a member by
  *  first name, email local part or its first token (the server's and the sent message's rule). */
