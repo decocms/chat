@@ -2588,7 +2588,7 @@ describe("chat", () => {
     for (const column of columns)
       expect(column.classList).toContain("max-h-10");
   });
-  test("seen faces live in the text's right gutter: faces only sit there on the last line (no row of height); chips or a status keep the row", () => {
+  test("seen faces hang under the message in the group gap (no row of height, no gutter); chips or a status keep the row", () => {
     const pass = (msg_id: number, email = "agent@test") => ({
       msg_id,
       email,
@@ -2621,30 +2621,20 @@ describe("chat", () => {
         ...["a", "b", "c", "d", "e"].map((who) => pass(4, `${who}@test`)),
       ],
     });
-    // Only a message with its faces beside the text keeps a gutter, as wide as its stack and 12px: one face, 40px;
-    // three faces and "+2", 84px (on a phone, one face and "+4", 56px). The others' text has the full width.
-    const body = (id: number) =>
-      target.querySelector<HTMLElement>(`#m${id} [data-message-body]`)!
-        .className;
-    expect(body(1)).toContain(
-      "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-10",
-    );
-    expect(body(4)).toContain(
-      "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-21",
-    );
-    expect(body(4)).toContain(
-      "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-14",
-    );
-    for (const id of [2, 3]) expect(body(id)).not.toContain(":pr-");
+    // No gutter: every message's text has the full width.
+    for (const id of [1, 2, 3, 4])
+      expect(
+        target.querySelector<HTMLElement>(`#m${id} [data-message-body]`)!
+          .className,
+      ).not.toContain(":pr-");
     const row = (id: number) =>
       target.querySelector<HTMLElement>(`[data-reaction-row="${id}"]`)!;
     for (const id of [1, 4]) {
       expect(row(id).hasAttribute("data-faces-only")).toBe(true);
-      // Right after the text, so the CSS puts it in the gutter, on the last line.
-      expect(
-        row(id).previousElementSibling?.hasAttribute("data-rich-content"),
-      ).toBe(true);
-      expect(row(id).className).toContain("[[data-rich-content]+&]:absolute");
+      // Under the message, right-aligned, in the 24px gap: no height of its own.
+      expect(row(id).classList).toContain("absolute");
+      expect(row(id).classList).toContain("top-full");
+      expect(row(id).classList).toContain("right-0");
     }
     for (const id of [2, 3]) {
       expect(row(id).hasAttribute("data-faces-only")).toBe(false);

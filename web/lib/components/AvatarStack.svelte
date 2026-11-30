@@ -21,22 +21,26 @@
     key: (item: T) => string;
     /** How many are left out: "+N" when above zero. */
     more?: number;
-    size?: "sm" | "md";
+    size?: "xs" | "sm" | "md";
     face: Snippet<[T]>;
     /** On top at the end, tucked into the last item (the read check). */
     after?: Snippet;
     class?: string;
   } = $props();
-  const overlap: Record<"sm" | "md", string> = {
+  const overlap: Record<"xs" | "sm" | "md", string> = {
+    xs: "-ml-1",
     sm: "-ml-1.5",
     md: "-ml-2",
   };
   // The check overlaps less and sits lower, so it never covers the "+N".
-  const tuck: Record<"sm" | "md", string> = {
+  // xs (the seen faces under a message, 16px in the 24px gap): level with the last face, never below the stack.
+  const tuck: Record<"xs" | "sm" | "md", string> = {
+    xs: "-ml-1",
     sm: "-mb-1.5 -ml-1",
     md: "-mb-2 -ml-1.5",
   };
-  const circle: Record<"sm" | "md", string> = {
+  const circle: Record<"xs" | "sm" | "md", string> = {
+    xs: "size-4 text-[0.5rem]",
     sm: "size-5 text-[0.5625rem]",
     md: "size-7 text-xs",
   };

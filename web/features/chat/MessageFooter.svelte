@@ -215,18 +215,18 @@
     >{#if face.person}<PersonAvatar
         data-avatar="person"
         size="xs"
-        class="size-5 ring-2 ring-background"
+        class="size-4 ring-[1.5px] ring-background"
         email={face.email}
         version={vb.avatarVersion(face.email)}
       />{:else}<!-- As in the messages: the agent's ✻ tile, its person in the corner (bottom-left here, where the next face never covers it). --><AgentMark
         size="xs"
         tint
         via={face.kind}
-        class="size-5 text-[10px] ring-2 ring-background"
+        class="size-4 text-[8px] ring-[1.5px] ring-background"
       /><PersonAvatar
         data-avatar="person"
         size="3xs"
-        class="absolute -bottom-0.5 -left-0.5 size-2.5 ring-[1.5px] ring-background"
+        class="absolute -bottom-0.5 -left-0.5 size-2 ring-1 ring-background"
         email={face.email}
         version={vb.avatarVersion(face.email)}
       />{/if}</span
@@ -235,7 +235,7 @@
 {#snippet check()}<span
     aria-hidden="true"
     data-readers-check
-    class="inline-flex h-3.5 min-w-3.5 shrink-0 items-center justify-center rounded-full bg-muted pr-[3px] pl-[4px] text-[8px] font-bold leading-none tracking-[-0.25em] text-muted-foreground ring-2 ring-background"
+    class="inline-flex h-3 min-w-3 shrink-0 items-center justify-center rounded-full bg-muted pr-[3px] pl-[4px] text-[7px] font-bold leading-none tracking-[-0.25em] text-muted-foreground ring-2 ring-background"
     >{read ? "✓✓" : "✓"}</span
   >{/snippet}
 
@@ -321,9 +321,9 @@
              top of the one to its left, then +X, then the ✓✓ on top, tucked into
              the last one's bottom-right. Each face's agent badge sits at its
              bottom-left, so the face to its right never covers it. -->
-        <!-- On a phone, one face and "+N": the faces live in the text's right gutter (Message), narrower there. -->
+        <!-- On a phone, one face and "+N": less to cover on a narrow screen. 16px faces (xs): they hang in the 24px gap under the message (Message). -->
         <AvatarStack
-          size="sm"
+          size="xs"
           class="max-md:hidden"
           items={stack}
           key={(face) => `${face.who}|${face.email}`}
@@ -331,7 +331,7 @@
           after={footer.readers.length ? check : undefined}
           face={oneFace}
         /><AvatarStack
-          size="sm"
+          size="xs"
           class="md:hidden"
           items={faces.slice(0, 1)}
           key={(face) => `${face.who}|${face.email}`}

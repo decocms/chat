@@ -20,7 +20,6 @@
     threadFrom,
     startsThread,
     continues,
-    facesGutter,
     issueParts,
     messageKind,
     messageAuthor,
@@ -214,7 +213,7 @@
     Object.values(m.reactions ?? {}).some((who) => who.length),
   );
   // Only the faces of who saw it (and the agents that passed) under the message: no chips, no "doing / done" line.
-  // They sit in the text's right gutter, on its last line, instead of taking a row of their own (Valls), see the body.
+  // They sit under the message, right-aligned, in the gap to the next message, instead of taking a row (Valls).
   const facesOnly = $derived(
     !origin &&
       !editing &&
@@ -353,6 +352,10 @@
       : continuous
         ? "group relative rounded-control pt-1.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
         : "group relative mt-5 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
+    // Right after a message whose seen faces hang in the gap under it: a notice or a follow-up leaves them the group's
+    // gap too (only a run's last message has faces, so a follow-up never does).
+    (compact || continuous) &&
+      "[[data-chat-message]:has([data-faces-only])+&]:mt-5",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -466,19 +469,14 @@
           >{vb.hhmm(m.ts)}</time
         >{/if}
     </div>
-    <!-- With faces only under the text (facesOnly), the row sits in a right gutter of the text, right-aligned, on its
-         last line, and takes no height: the next message is as far as after a message with nothing under it (Valls).
-         Only that message keeps a gutter, as wide as its stack and 12px (facesGutter): one per run, the last. Every
-         other message's text has the full width. With a file, card or embed after the text, the row stays a row. -->
+    <!-- With faces only under the message (facesOnly), the row hangs below the body, right-aligned, in the 24px gap to
+         the next message, and takes no height: the gap is the same with or without faces (Valls). The text has the
+         full width. The block above the row keeps no bottom margin (space-y), so the message ends at its content. -->
     <div
       data-message-body
       class={[
         "min-w-0 flex-1 space-y-1",
-        facesOnly &&
-          footer && [
-            "relative [&>[data-rich-content]:has(+[data-faces-only])]:mb-0",
-            facesGutter(footer),
-          ],
+        facesOnly && "relative [&>:has(+[data-faces-only])]:mb-0",
       ]}
     >
       {#if !continuous && !compact}<div
@@ -658,13 +656,8 @@
             "-mt-1 flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
-            // Faces only, right after the text: in its gutter, a 24px box on its last line box (the text's bottom, its
-            // last block has no bottom margin), 1px up so the faces center on the x-height; no height of its own.
-            facesOnly && [
-              "[[data-rich-content]+&]:absolute [[data-rich-content]+&]:right-0 [[data-rich-content]+&]:bottom-px [[data-rich-content]+&]:mt-0 [[data-rich-content]+&]:h-6",
-              // A code block's last line (20px) sits above its 12px padding.
-              "[[data-rich-content]:has(>pre:last-child)+&]:bottom-[11px]",
-            ],
+            // Faces only: under the message, in the gap (top-full, 24px high, the faces centered in it), right-aligned.
+            facesOnly && "absolute top-full right-0 mt-0 h-6",
           ]}
         >
           <!-- The chips and their 🙂 only once there is a reaction: a row with only acks or "seen" offers none (the

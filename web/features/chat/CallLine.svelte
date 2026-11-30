@@ -76,7 +76,7 @@
     id={`m${m.id}`}
     data-chat-message={m.id}
     data-call-ringing
-    class="mx-3 mt-3 flex items-center gap-3 rounded-xl bg-muted p-3 font-sans text-sm"
+    class="mx-3 mt-3 flex items-center gap-3 rounded-xl bg-muted p-3 font-sans text-sm [[data-chat-message]:has([data-faces-only])+&]:mt-6"
   >
     <PersonAvatar
       email={ring.from}
@@ -110,7 +110,7 @@
     id={`m${m.id}`}
     data-chat-message={m.id}
     data-call-line={line.state}
-    class="mt-3 flex items-center gap-3 px-3 py-1 font-sans text-sm text-muted-foreground"
+    class="mt-3 flex items-center gap-3 px-3 py-1 font-sans text-sm text-muted-foreground [[data-chat-message]:has([data-faces-only])+&]:mt-6"
   >
     <span
       class={[
