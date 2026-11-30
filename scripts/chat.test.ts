@@ -6,6 +6,8 @@ import type { Room, Message } from "../shared/room";
 import {
   canStartThread,
   continues,
+  facesGutter,
+  footerFaceCount,
   foldMessages,
   messageFooters,
   threadWorkers,
@@ -547,4 +549,45 @@ test("a person's message carries its author and their agents' names, for the chi
     mentionAuthor({ author: "g@x.com", kind: "agent" }, vb),
   ).toBeUndefined();
   expect(mentionAuthor({ author: "ai", kind: null }, vb)).toBeUndefined();
+});
+
+test("the faces gutter is the stack's width and 12px, only when there are faces", () => {
+  const status = (who: string, email = `${who}@test`) => ({
+    ack: { msg_id: 1, email, who, status: "idle" as const, ts: 1 },
+    kind: "idle" as const,
+    owners: [],
+  });
+  const reader = (who: string) => ({
+    receipt: { email: `${who}@test`, who, read: 1, delivered: 1, ts: 1 },
+    read: true,
+  });
+  expect(facesGutter({ statuses: [], readers: [], passed: [] })).toBe("");
+  // One agent that passed: 8 + 20 + 12 = 40.
+  expect(
+    facesGutter({ statuses: [], readers: [], passed: [status("a")] }),
+  ).toContain(":pr-10");
+  // One reader (with the ✓): 8 + 20 + 13 + 12 = 53 → 56.
+  expect(
+    facesGutter({ statuses: [], readers: [reader("a")], passed: [] }),
+  ).toContain("md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-14");
+  // A reader who also passed is one face.
+  expect(
+    footerFaceCount({
+      statuses: [],
+      readers: [reader("a")],
+      passed: [status("a")],
+    }),
+  ).toBe(1);
+  // Five readers: three faces, "+2" and the ✓ (96px); a phone, one face, "+4" and the ✓ (68px).
+  const five = {
+    statuses: [],
+    readers: ["a", "b", "c", "d", "e"].map(reader),
+    passed: [],
+  };
+  expect(facesGutter(five)).toContain(
+    "md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-24",
+  );
+  expect(facesGutter(five)).toContain(
+    "max-md:[&>[data-rich-content]:has(+[data-faces-only])]:pr-17",
+  );
 });

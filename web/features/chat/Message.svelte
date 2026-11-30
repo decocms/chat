@@ -20,6 +20,7 @@
     threadFrom,
     startsThread,
     continues,
+    facesGutter,
     issueParts,
     messageKind,
     messageAuthor,
@@ -465,19 +466,19 @@
           >{vb.hhmm(m.ts)}</time
         >{/if}
     </div>
-    <!-- The text keeps a right gutter on every message, so the column of text is the same everywhere and nothing
-         in it reaches the faces: 88px, three faces, "+N" and the ✓ (MessageFooter), and 60px on a phone, where the
-         footer shows one face and "+N". With faces only under the text (facesOnly), the row sits in that gutter,
-         right-aligned, on the text's last line, and takes no height: the next message is as far as after a message
-         with nothing under it (Valls). With a file, card or embed after the text, the row stays a row. -->
+    <!-- With faces only under the text (facesOnly), the row sits in a right gutter of the text, right-aligned, on its
+         last line, and takes no height: the next message is as far as after a message with nothing under it (Valls).
+         Only that message keeps a gutter, as wide as its stack and 12px (facesGutter): one per run, the last. Every
+         other message's text has the full width. With a file, card or embed after the text, the row stays a row. -->
     <div
       data-message-body
       class={[
         "min-w-0 flex-1 space-y-1",
-        !origin &&
-          "[&>[data-rich-content]]:pr-22 max-md:[&>[data-rich-content]]:pr-15",
         facesOnly &&
-          "relative [&>[data-rich-content]:has(+[data-faces-only])]:mb-0",
+          footer && [
+            "relative [&>[data-rich-content]:has(+[data-faces-only])]:mb-0",
+            facesGutter(footer),
+          ],
       ]}
     >
       {#if !continuous && !compact}<div
