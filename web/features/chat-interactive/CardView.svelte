@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import {
+    CARD_FILE_MAX,
+    cardFileName,
     getPtr,
     liveElement,
     setPtr,
@@ -19,6 +21,10 @@
   import CardBox from "../../lib/studio/Card.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import CardChart from "./CardChart.svelte";
+  import CardSeriesChart from "./CardSeriesChart.svelte";
+  import CardSparkline from "./CardSparkline.svelte";
+  import CardStat from "./CardStat.svelte";
+  import { createFileReadApi } from "../file-viewer/api";
   import CardTable from "./CardTable.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
@@ -53,7 +59,7 @@
     status = $state(idleState()),
     expanded = $state<string | null>(null),
     // The card's own state (inputs, setState buttons): per viewer, in memory, never posted.
-    local = $state.raw<unknown>(untrack(() => card.state ?? {}));
+    local = $state.raw<unknown>(untrack(() => inlineState(card)));
   const inline = $derived(inlineCardNodes(card));
   let previousCard = untrack(() => card);
   $effect(() => {
@@ -62,8 +68,97 @@
       untrack(() => {
         previousCard = current;
         expanded = null;
-        local = current.state ?? {};
+        local = inlineState(current);
+        loadedFile = undefined;
+        fileStatus = null;
       });
+  });
+  // state.$file (docs/card-charts.md): the newest room file of that name, merged over the inline state.
+  function inlineState(c: Card): unknown {
+    const { $file: _, ...rest } = c.state ?? {};
+    return rest;
+  }
+  const fileName = $derived(
+    cardFileName(card.state?.$file) ? card.state.$file : undefined,
+  );
+  let loadedFile: string | undefined;
+  let fileStatus = $state<
+    | { phase: "loading" }
+    | { phase: "error"; error: string }
+    | { phase: "ready"; at?: string }
+    | null
+  >(null);
+  const files = createFileReadApi();
+  $effect(() => {
+    const name = fileName,
+      list = room.files ?? [];
+    if (!name) return;
+    // ponytail: until the server keeps "data/" in names, it stores data/x.json as data_x.json.
+    const flat = name.replace("/", "_");
+    const file = list
+      .filter((f) => f.name === name || f.name === flat)
+      .sort((a, b) => b.ts - a.ts)[0];
+    untrack(() => {
+      if (!file) {
+        if (!loadedFile)
+          fileStatus = { phase: "error", error: vb.t("não está na sala") };
+        return;
+      }
+      if (file.id === loadedFile) return;
+      loadedFile = file.id;
+      void loadFile(file.id, file.size);
+    });
+  });
+  async function loadFile(id: string, size: number) {
+    const fail = (error: string) => {
+      if (loadedFile === id) fileStatus = { phase: "error", error };
+    };
+    if (size > CARD_FILE_MAX) return fail(vb.t("maior que 256 KB"));
+    fileStatus = { phase: "loading" };
+    try {
+      const { text, truncated } = await files.text(
+        { roomId: room.id, id },
+        new AbortController().signal,
+      );
+      if (truncated || text.length > CARD_FILE_MAX)
+        return fail(vb.t("maior que 256 KB"));
+      const data: unknown = JSON.parse(text);
+      if (!data || typeof data !== "object" || Array.isArray(data))
+        return fail(vb.t("não é um objeto JSON"));
+      if (!active || loadedFile !== id) return;
+      local = { ...(inlineState(card) as object), ...data };
+      const at = (data as { updated_at?: unknown }).updated_at;
+      fileStatus = {
+        phase: "ready",
+        at: typeof at === "string" ? at : undefined,
+      };
+    } catch (e) {
+      fail(
+        e instanceof SyntaxError ? vb.t("JSON inválido") : vb.t("erro ao ler"),
+      );
+    }
+  }
+  const fileLine = $derived.by(() => {
+    if (!fileName || !fileStatus) return "";
+    if (fileStatus.phase === "loading")
+      return vb.t("Carregando {file}…", { file: fileName });
+    if (fileStatus.phase === "error")
+      return vb.t("Não consegui ler {file}: {error}", {
+        file: fileName,
+        error: fileStatus.error,
+      });
+    const t = fileStatus.at ? Date.parse(fileStatus.at) : NaN;
+    if (Number.isNaN(t)) return fileName;
+    const s = Math.max(0, (Date.now() - t) / 1000);
+    const ago =
+      s < 60
+        ? vb.t("agora")
+        : s < 3600
+          ? vb.t("há {n} min", { n: Math.floor(s / 60) })
+          : s < 86400
+            ? vb.t("há {n} h", { n: Math.floor(s / 3600) })
+            : vb.t("há {n} dias", { n: Math.floor(s / 86400) });
+    return vb.t("Atualizado {ago} · {file}", { ago, file: fileName });
   });
   const session = untrack(() =>
     !readOnly && message
@@ -201,10 +296,12 @@
       {element.props.content}
     </p>
   {:else if element.type === "Fields"}<dl
-      class={[
-        "m-0 grid grid-cols-1 gap-x-6 gap-y-3",
-        element.children.length > 1 && "md:grid-cols-2",
-      ]}
+      class={element.children.some((c) => card.elements[c]?.type === "Stat")
+        ? "m-0 grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2"
+        : [
+            "m-0 grid grid-cols-1 gap-x-6 gap-y-3",
+            element.children.length > 1 && "md:grid-cols-2",
+          ]}
     >
       {#each element.children as id}{@render draw(id, item)}{/each}
     </dl>
@@ -241,6 +338,20 @@
       inline={inline.has(id)}
       open={expanded === id}
       onOpenChange={(open) => (expanded = open ? id : null)}
+    />
+  {:else if element.type === "LineChart" || element.type === "AreaChart" || element.type === "BarChart"}<CardSeriesChart
+      chart={element.props}
+      kind={element.type === "LineChart"
+        ? "line"
+        : element.type === "AreaChart"
+          ? "area"
+          : "bar"}
+      {vb}
+    />
+  {:else if element.type === "Stat"}<CardStat stat={element.props} />
+  {:else if element.type === "Sparkline"}<CardSparkline
+      values={element.props.values}
+      height={element.props.height}
     />
   {:else if element.type === "Divider"}<hr class="my-3 border-border" />
   {:else if element.type === "Image"}<img
@@ -378,6 +489,12 @@
   ]}
 >
   {@render draw(card.root)}
+  {#if fileLine}<p
+      data-card-file={fileStatus?.phase}
+      class="m-0 truncate text-[11px] text-muted-foreground"
+    >
+      {fileLine}
+    </p>{/if}
   {#if status.phase !== "idle"}<p
       role={status.phase === "error" ? "alert" : "status"}
       class="m-0 text-xs text-muted-foreground"

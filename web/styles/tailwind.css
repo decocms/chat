@@ -107,6 +107,15 @@
   --vb-chart-3: oklch(61% 0.2 6.81);
   --vb-chart-4: oklch(84% 0.17 84.5);
   --vb-chart-5: oklch(74% 0.17 159);
+  /* Card chart series (docs/card-charts.md): the validated 8-slot palette, light and dark steps. */
+  --vb-series-1: #257de0;
+  --vb-series-2: #f47230;
+  --vb-series-3: #00b894;
+  --vb-series-4: #f2a600;
+  --vb-series-5: #ee7fac;
+  --vb-series-6: #008a17;
+  --vb-series-7: #6a4ce2;
+  --vb-series-8: #ec4647;
   --vb-app-site-editor: oklch(64% 0.16 289);
   --vb-app-calendar: oklch(64% 0.16 325);
   --vb-app-experiments: oklch(64% 0.16 15);
@@ -305,6 +314,15 @@
   --vb-chart-3: oklch(61% 0.2 6.81);
   --vb-chart-4: oklch(84% 0.17 84.5);
   --vb-chart-5: oklch(74% 0.17 159);
+  /* Card chart series (docs/card-charts.md): the validated 8-slot palette, light and dark steps. */
+  --vb-series-1: #338ced;
+  --vb-series-2: #e76624;
+  --vb-series-3: #00a888;
+  --vb-series-4: #d28e05;
+  --vb-series-5: #e24d8b;
+  --vb-series-6: #0aac23;
+  --vb-series-7: #9887ef;
+  --vb-series-8: #eb6263;
   --vb-notice: oklch(72% 0.11 245);
   --vb-edge-drop:
     0 2px 2px 0 #0000001a, 0 4px 4px 0 #0000001a, 0 8px 8px 0 #0000001a;
@@ -379,6 +397,15 @@
     --vb-chart-3: oklch(61% 0.2 6.81);
     --vb-chart-4: oklch(84% 0.17 84.5);
     --vb-chart-5: oklch(74% 0.17 159);
+    /* Card chart series (docs/card-charts.md): the validated 8-slot palette, light and dark steps. */
+    --vb-series-1: #338ced;
+    --vb-series-2: #e76624;
+    --vb-series-3: #00a888;
+    --vb-series-4: #d28e05;
+    --vb-series-5: #e24d8b;
+    --vb-series-6: #0aac23;
+    --vb-series-7: #9887ef;
+    --vb-series-8: #eb6263;
     --vb-notice: oklch(72% 0.11 245);
     --vb-edge-drop:
       0 2px 2px 0 #0000001a, 0 4px 4px 0 #0000001a, 0 8px 8px 0 #0000001a;
@@ -529,6 +556,14 @@
   --color-chart-3: var(--vb-chart-3);
   --color-chart-4: var(--vb-chart-4);
   --color-chart-5: var(--vb-chart-5);
+  --color-series-1: var(--vb-series-1);
+  --color-series-2: var(--vb-series-2);
+  --color-series-3: var(--vb-series-3);
+  --color-series-4: var(--vb-series-4);
+  --color-series-5: var(--vb-series-5);
+  --color-series-6: var(--vb-series-6);
+  --color-series-7: var(--vb-series-7);
+  --color-series-8: var(--vb-series-8);
   --color-app-site-editor: var(--vb-app-site-editor);
   --color-app-calendar: var(--vb-app-calendar);
   --color-app-experiments: var(--vb-app-experiments);

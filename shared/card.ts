@@ -3,6 +3,7 @@
 // Anything outside the catalog or the limits is refused with an error the agent can fix and retry.
 
 import * as z from "zod/mini";
+import { CHART_FORMATS, chartXLabel, type ChartFormat } from "./chartFormat";
 const optionalText = z.optional(z.string());
 const children = z.array(z.string());
 const element = <T extends string, P extends z.ZodMiniType>(
@@ -55,6 +56,27 @@ const ChartPropsSchema = z.union([
       ),
     ),
 ]);
+// Charts of docs/card-charts.md, normalized: x labels as text, one slot (palette 0-7) and one value list per series.
+const chartFormat = z.enum(CHART_FORMATS as [ChartFormat, ...ChartFormat[]]);
+const maybeNumber = z.nullable(z.number());
+const SeriesChartProps = z.object({
+  title: optionalText,
+  labels: z.array(z.string()),
+  series: z.array(
+    z.object({
+      label: z.string(),
+      slot: z.number(),
+      values: z.array(maybeNumber),
+    }),
+  ),
+  stack: z.boolean(),
+  horizontal: z.boolean(),
+  format: chartFormat,
+  currency: optionalText,
+  yDomain: z.array(maybeNumber),
+  legend: z.boolean(),
+  height: z.number(),
+});
 /** Normalized wire DTO. cardOf performs the existing coercions, aliases and graph/catalog limits first. */
 export const CardElementSchema = z.discriminatedUnion("type", [
   element("Card", z.object({ title: optionalText, subtitle: optionalText })),
@@ -85,6 +107,31 @@ export const CardElementSchema = z.discriminatedUnion("type", [
     }),
   ),
   element("Chart", ChartPropsSchema),
+  element("LineChart", SeriesChartProps),
+  element("AreaChart", SeriesChartProps),
+  element("BarChart", SeriesChartProps),
+  element(
+    "Stat",
+    z.object({
+      label: z.string(),
+      value: maybeNumber,
+      format: chartFormat,
+      currency: optionalText,
+      delta: z.optional(z.number()),
+      deltaLabel: optionalText,
+      good: z.optional(z.literal("down")),
+      trend: z.array(maybeNumber),
+    }),
+  ),
+  element(
+    "Sparkline",
+    z.object({
+      values: z.array(maybeNumber),
+      format: chartFormat,
+      currency: optionalText,
+      height: z.number(),
+    }),
+  ),
   element("Divider", z.object({})),
   element("Image", z.object({ url: z.string(), alt: optionalText })),
   element("Actions", z.object({})),
@@ -304,6 +351,62 @@ const S = (max: number) => (v: unknown, name: string) => {
 };
 const short = S(200),
   long = S(2000);
+const finite = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+const formatOf = (p: Record<string, unknown>) => ({
+  format: (CHART_FORMATS as readonly unknown[]).includes(p.format)
+    ? (p.format as ChartFormat)
+    : "number",
+  currency:
+    typeof p.currency === "string" && /^[A-Z]{3}$/.test(p.currency)
+      ? p.currency
+      : undefined,
+});
+/** LineChart / AreaChart / BarChart: rows of `data`, the `x` field, 1-8 `series` (docs/card-charts.md). */
+const seriesChart =
+  (type: string, cap: number, bars: boolean) =>
+  (p: Record<string, unknown>) => {
+    const data = Array.isArray(p.data) ? p.data : [];
+    if (data.length > cap)
+      throw new Error(`${type} has more than ${cap} rows in data`);
+    const x = short(p.x, `${type}.x`) ?? "";
+    const specs = Array.isArray(p.series) ? p.series : [];
+    if (!specs.length || specs.length > 8)
+      throw new Error(`${type} needs 1-8 series: [{field, label?, color?}]`);
+    const series = specs.map((s, i) => {
+      const f =
+        short(own(s, "field") ? s.field : "", `${type}.series[${i}].field`) ??
+        "";
+      const color = own(s, "color") ? Number(s.color) : NaN;
+      return {
+        label:
+          short(own(s, "label") ? s.label : f, `${type}.series[${i}].label`) ??
+          "",
+        slot:
+          Number.isInteger(color) && color >= 1 && color <= 8
+            ? color - 1
+            : i % 8,
+        values: data.map((r) => finite(field(r, f))),
+      };
+    });
+    const dom = Array.isArray(p.yDomain) ? p.yDomain : [];
+    const height = finite(p.height);
+    return {
+      title: short(p.title, `${type}.title`),
+      labels: data.map((r) =>
+        chartXLabel(valueText(field(r, x)).slice(0, 200)),
+      ),
+      series,
+      stack: p.stack === true,
+      horizontal: bars && p.horizontal === true,
+      ...formatOf(p),
+      yDomain: [finite(dom[0]), finite(dom[1])],
+      legend: typeof p.legend === "boolean" ? p.legend : series.length > 1,
+      height: height === null ? 200 : Math.min(480, Math.max(120, height)),
+    };
+  };
+const numbers = (v: unknown, cap: number, f = "") =>
+  (Array.isArray(v) ? v.slice(0, cap) : []).map((x) => finite(field(x, f)));
 const httpUrl = (v: unknown, name: string) => {
   const s = short(v, name);
   if (!s || !/^https?:\/\/[^\s"'<>]+$/i.test(s))
@@ -344,7 +447,7 @@ const CATALOG: Record<
       return { content, style };
     },
   },
-  Fields: { props: () => ({}), kids: ["Field"] },
+  Fields: { props: () => ({}), kids: ["Field", "Stat"] },
   Field: {
     props: (p) => ({
       label: short(p.label, "Field.label") ?? "",
@@ -471,6 +574,30 @@ const CATALOG: Record<
       };
     },
   },
+  LineChart: { props: seriesChart("LineChart", 366, false) },
+  AreaChart: { props: seriesChart("AreaChart", 366, false) },
+  BarChart: { props: seriesChart("BarChart", 60, true) },
+  Stat: {
+    props: (p) => ({
+      label: short(p.label, "Stat.label") ?? "",
+      value: finite(p.value),
+      ...formatOf(p),
+      delta: finite(p.delta) ?? undefined,
+      deltaLabel: short(p.deltaLabel, "Stat.deltaLabel"),
+      good: p.good === "down" ? "down" : undefined,
+      trend: numbers(p.trend, 60),
+    }),
+  },
+  Sparkline: {
+    props: (p) => {
+      const height = finite(p.height);
+      return {
+        values: numbers(p.data, 366, short(p.field, "Sparkline.field") ?? ""),
+        ...formatOf(p),
+        height: height === null ? 32 : Math.min(80, Math.max(24, height)),
+      };
+    },
+  },
   Divider: { props: () => ({}) },
   // Only this room's own files: an outside image would be a tracking pixel on everyone who opens the room.
   Image: {
@@ -574,6 +701,11 @@ const CATALOG: Record<
   },
 };
 export const CARD_TYPES = Object.keys(CATALOG);
+/** `data/<name>.json`, `<name>` like a room app's name. */
+export const cardFileName = (v: unknown): v is string =>
+  typeof v === "string" && /^data\/[\w.-]{1,60}\.json$/.test(v);
+/** A `$file` state is a JSON object of at most this many characters. */
+export const CARD_FILE_MAX = 256 * 1024;
 
 // Button action: {setState: {ptr: value}} runs in the card; {reply: "text"} posts it as the person's reply
 // (as a Button without action); {callTool: {name, args?, into?, pick?}} is kept, but the web does not call tools.
@@ -605,7 +737,7 @@ const placeholder = (p: Record<string, unknown>) =>
         ? v
         : typeof v === "string"
           ? v
-          : k === "rows" || k === "items"
+          : k === "rows" || k === "items" || k === "data" || k === "trend"
             ? []
             : k === "action"
               ? undefined
@@ -654,6 +786,10 @@ export function cardOf(raw: unknown, room: string): Card {
   )
     throw new Error("card state must be an object");
   jsonSize(state, 20_000, "card state");
+  // state.$file: the initial state comes from this room file (docs/card-charts.md).
+  const file = (state as Record<string, unknown> | undefined)?.$file;
+  if (file !== undefined && !cardFileName(file))
+    throw new Error('card state.$file must be a room file "data/<name>.json"');
   const sc: CardScope = { state: state ?? {} };
   if (typeof root !== "string" || !elements || typeof elements !== "object")
     throw new Error(

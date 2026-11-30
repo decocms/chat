@@ -3413,3 +3413,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Old cards have no `dyn`, `visible` or `state`, and their normalized JSON is the same (golden test in `scripts/interactive.test.ts`).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-30 · feat/card-charts · Charts and `$file` state in cards, the same as the desktop app
+
+- Agent: Claude Opus 5.5
+- Context: The owner approved "`$file` + Chart v0 with a real dashboard". A card's state can come from a room file, and the catalog gets LineChart, AreaChart, BarChart, Stat and Sparkline. The contract is `docs/card-charts.md`, the same file as in deco-chat-desktop.
+- Decision:
+  - The state key stays `state`. `state.$file` names the file, because `$state` is already the binding operator.
+  - The charts are SVG in Svelte (`CardSeriesChart`, `CardStat`, `CardSparkline`), with the geometry in `chartProjection.ts`. No chart library.
+  - The palette is the validated 8-slot categorical palette of the dataviz method, as new theme tokens `--vb-series-1..8` with a light and a dark step. The old `Chart` keeps `--vb-chart-*`.
+  - Numbers use Brazilian Portuguese formats in both languages (`shared/chartFormat.ts`), so the web and the desktop print the same text. The status line of `$file` is translated.
+  - The tooltip is drawn inside the SVG, because the style rules forbid inline styles. Text widths are estimated.
+  - The server keeps `data/<name>.json` and `apps/<name>.json` as file names for `text/plain` uploads. Other names still replace `/` with `_`. The client also accepts `data_<name>.json`, the name that the server gave before this change.
+  - The `post` tool description does not name the new components yet. Agents learn them after a human reviews this.
+- Other options: A chart library (larger bundle, less control of the look). An HTML tooltip (needs inline position styles). The browser's number locale (the desktop would print other text).
+- Risk: low. Old cards do not change. A card with a bad chart binding hides only that element.
+- Undo: Revert the commit.
+- Status: open
