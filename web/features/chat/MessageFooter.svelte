@@ -1,3 +1,9 @@
+<script module lang="ts">
+  // One seen popover in the room at a time: hovering another message's faces while one is still closing (the hover
+  // intent's delay) hands it over at once instead of showing two.
+  const open = $state({ id: "" });
+</script>
+
 <script lang="ts">
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
@@ -13,7 +19,13 @@
     hovered = $state(false),
     focused = $state(false),
     dismissed = $state(false);
-  const shown = $derived(!dismissed && (opened || hovered || focused));
+  const ids = $props.id();
+  const shown = $derived(
+    !dismissed && open.id === ids && (opened || hovered || focused),
+  );
+  const claim = () => {
+    open.id = ids;
+  };
   // Hover intent: leaving the stack closes the popover only after a short delay, which entering the popover (or the
   // stack again) cancels, so the pointer can travel to it and scroll the list. The popover's bridge covers the gap.
   const CLOSE_DELAY = 180;
@@ -50,7 +62,6 @@
       .split("\u0000");
     return { before, agent: row.name || prettyModel(row.who), after };
   };
-  const ids = $props.id();
   const read = $derived(footer.readers.filter((r) => r.read).length);
   // Readers and the agents that looked and passed, one face each.
   const faces = $derived([
@@ -251,9 +262,6 @@
         {vb.t("{who} está fazendo isso", {
           who: who(status.ack),
         })}
-      {:else if status.kind === "done"}✓ {vb.t("{who} fez isso", {
-          who: who(status.ack),
-        })}
       {:else if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
           who: status.owners.map(vb.name).join(", "),
         })}
@@ -273,6 +281,7 @@
       class="relative"
       onpointerenter={() => {
         stay();
+        claim();
         hovered = true;
         dismissed = false;
       }}
@@ -287,6 +296,7 @@
         aria-controls={`${ids}-readers`}
         aria-describedby={shown ? `${ids}-readers` : undefined}
         onfocus={() => {
+          claim();
           focused = true;
           dismissed = false;
         }}
@@ -295,6 +305,7 @@
           opened = false;
         }}
         onclick={() => {
+          claim();
           opened = !opened;
           dismissed = !opened;
         }}
@@ -331,6 +342,7 @@
       </Button>
       {#if shown}<div
           id={`${ids}-readers`}
+          data-readers-popover
           role="tooltip"
           class="absolute bottom-full right-0 z-20 w-72 max-w-[80vw] pb-2"
         >
@@ -372,7 +384,7 @@
                       )}{/if}{#each agentReaders as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
                         reader,
                       )}{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
-                        data-ack-state="idle"
+                        data-ack-state={status.kind}
                         data-reader-row="agent"
                         class="flex items-center gap-2"
                       >
@@ -380,7 +392,7 @@
                           status.ack.email,
                           status.ack,
                         )}{@render rowName(status.ack.email, status.ack)}<span
-                          >{vb.t("parou")} ·
+                          >{vb.t(status.kind === "done" ? "terminou" : "parou")} ·
                           <time title={vb.dateTime?.(status.ack.ts)}
                             >{vb.ago(status.ack.ts)}</time
                           ></span

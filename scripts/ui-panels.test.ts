@@ -2596,7 +2596,7 @@ describe("chat", () => {
       status: "idle" as const,
       ts: Date.now(),
     });
-    // 1: faces only. 2: faces and a 👍. 3: faces and a "done". 4: a person's message, five faces (three, then "+2").
+    // 1: faces only. 2: faces and a 👍. 3: faces and a "doing". 4: a person's message, five faces (three, then "+2").
     const { target } = renderChat({
       ...fixture(),
       messages: [
@@ -2617,7 +2617,7 @@ describe("chat", () => {
         pass(1),
         pass(2),
         pass(3),
-        { ...pass(3, "c@test"), status: "done" as const },
+        { ...pass(3, "c@test"), status: "doing" as const },
         ...["a", "b", "c", "d", "e"].map((who) => pass(4, `${who}@test`)),
       ],
     });
@@ -2714,7 +2714,7 @@ describe("chat", () => {
       kind: null,
       reactions: { "🚀": ["me@test"], "👍": ["ana@test"] },
     };
-    // An agent marked 10 done: its row shows the ack, and still no 🙂 (no reaction yet).
+    // An agent is doing 10: its row shows the ack, and still no 🙂 (no reaction yet).
     const { target } = renderChat(
       {
         ...fixture(),
@@ -2724,7 +2724,7 @@ describe("chat", () => {
             msg_id: 10,
             email: "agent@test",
             who: "Codex",
-            status: "done",
+            status: "doing",
             ts: Date.now(),
           },
         ],
@@ -3679,6 +3679,55 @@ describe("chat", () => {
     flushSync();
     expect(tooltip() === null).toBe(true);
   }, 30_000);
+  test("seen popover: one at a time, the hover bar steps away under it, and a finished agent says so (Valls)", () => {
+    const ack = (msg_id: number, status: "idle" | "done") => ({
+      msg_id,
+      email: "viktor@test",
+      who: "claude-opus-5-5",
+      name: "claude-2",
+      status,
+      ts: Date.now() - 7 * 60_000,
+    });
+    const { target } = renderChat({
+      ...fixture(),
+      messages: [
+        { ...message(1, "Oi"), author: "bia@test", kind: undefined },
+        { ...message(2, "Feito"), author: "ana@test", kind: undefined },
+      ],
+      acks: [ack(1, "idle"), ack(2, "done")],
+    });
+    const group = (id: number) =>
+      target.querySelector<HTMLElement>(
+        `#m${id} [data-message-footer] [role="group"]`,
+      )!;
+    // No "✓ claude-2 did it" line under the message: a face, and "ended" on hover.
+    expect(
+      target.querySelector("#m2 [data-message-footer]")?.textContent,
+    ).not.toContain("fez isso");
+    group(1).dispatchEvent(new window.PointerEvent("pointerenter"));
+    flushSync();
+    expect(target.querySelectorAll("[data-readers-popover]")).toHaveLength(1);
+    expect(
+      target.querySelector('#m1 [data-readers-popover] [data-ack-state="idle"]')
+        ?.textContent,
+    ).toContain("parou");
+    // Over to the next message's faces while the first is still in its close delay: it hands over at once.
+    group(1).dispatchEvent(new window.PointerEvent("pointerleave"));
+    group(2).dispatchEvent(new window.PointerEvent("pointerenter"));
+    flushSync();
+    const popovers = target.querySelectorAll("[data-readers-popover]");
+    expect(popovers).toHaveLength(1);
+    expect(popovers[0].closest("article")?.id).toBe("m2");
+    expect(
+      popovers[0].querySelector('[data-ack-state="done"]')?.textContent,
+    ).toContain("terminou");
+    // The message's hover bar hides while the popover is over it, instead of peeking out from under it.
+    const bar = target.querySelector<HTMLElement>("#m2 [data-message-toolbar]");
+    if (bar)
+      expect(bar.className).toContain(
+        "group-has-[[data-readers-popover]]:opacity-0!",
+      );
+  });
   test("quiet rows retain folding, status ownership and canonical thread cards", async () => {
     const reminder = {
       ...message(1, "⏰ **daily** report\n\nDetails"),
@@ -3731,9 +3780,11 @@ describe("chat", () => {
     expect(target.querySelector("#m2 details")?.textContent).toContain(
       "rodou 2×",
     );
-    expect(
-      target.querySelector("#m2 [data-message-footer]")?.textContent,
-    ).toContain("fez isso");
+    // A finished agent is a face beside the receipts, not a "✓ Codex did it" line (Valls).
+    const footer = target.querySelector("#m2 [data-message-footer]")!;
+    expect(footer.textContent).not.toContain("fez isso");
+    expect(footer.querySelector('[data-ack-state="done"]')).toBeNull();
+    expect(footer.querySelector("[data-avatar-stack-item]")).not.toBeNull();
     expect(target.querySelector("#m3 [data-rich-content]")?.textContent).toBe(
       "@person rich",
     );

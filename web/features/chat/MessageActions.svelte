@@ -269,6 +269,12 @@
       floating &&
         (menuOpen || picking) &&
         "pointer-events-auto translate-y-0 scale-100 opacity-100",
+      // While the seen popover under the message is open, it is the one thing over the message: the bar steps away
+      // instead of peeking out from under it (Valls).
+      floating &&
+        !menuOpen &&
+        !picking &&
+        "group-has-[[data-readers-popover]]:pointer-events-none! group-has-[[data-readers-popover]]:opacity-0!",
     )}
   >
     <TooltipProvider>

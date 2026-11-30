@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--agentchip] [--enter] [--rename] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1264,6 +1264,7 @@ try {
   if (flag("ask")) await askScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
+  if (flag("footer")) await footerScreens(browser, shots);
   if (flag("enter")) await enterScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -2434,6 +2435,151 @@ async function connectTestAgent(email: string, clientName: string) {
         post: async (path, body) => void (await http(path, body)),
       }),
   });
+}
+
+/** --footer: what an agent leaves under a message (Valls). One message the agent finished: no "✓ claude did it" line
+ *  under it, its face beside the receipts, "ended" on hover. One a line long that it stopped on: hovering its face opens
+ *  the seen popover alone, without the message's hover bar peeking out from under it. At 1440 px, with close-ups.
+ *  The run fails if the "did it" line is there, or if the hover bar shows under the open popover. */
+async function footerScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(ana)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string; msg_id?: number };
+  };
+  const { id: room } = await post("/api/books", { title: "Rodapé do agent" });
+  const say = async (text: string) => {
+    await post(`/api/books/${room}/post`, { text, thread: "main" });
+  };
+  await say("Bom dia! Hoje fecho a home nova.");
+  await say("Combinado, depois olho o deploy.");
+  await say("Ajusta o contraste dos botões da home?");
+  const agent = await connectTestAgent(ana, "Claude Code");
+  await agent.switchOn(room!);
+  const ids = async () => {
+    const read = (await agent("read_room", { room_id: room })) as {
+      messages?: { id: number; text: string }[];
+    };
+    return read.messages ?? [];
+  };
+  const idOf = async (text: string) => {
+    const message = (await ids()).find((m) => m.text.includes(text));
+    if (!message) throw new Error(`footer: no message "${text}"`);
+    return message.id;
+  };
+  await agent("ack", {
+    room_id: room,
+    message_id: await idOf("contraste"),
+    status: "done",
+  });
+  // Its reply ends Ana's run, so the finished face stays on the message it is about.
+  await agent("post", {
+    room_id: room,
+    text: "Feito: os botões da home têm contraste AA agora.",
+  });
+  await say("Os testes de 24h continuam quebrados.");
+  await agent("ack", {
+    room_id: room,
+    message_id: await idOf("24h"),
+    status: "idle",
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "en-US",
+    deviceScaleFactor: 2,
+  });
+  await context.addCookies([
+    { name: "dev_as", value: encodeURIComponent(ana), url: base },
+    { name: "vb_lang", value: "en", url: base },
+  ]);
+  const page = await context.newPage();
+  await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const banner = page
+    .locator("[data-agent-banners]")
+    .getByRole("button", { name: /Fechar|Close/ })
+    .first();
+  if (await banner.isVisible()) await banner.click();
+  const message = (text: string) =>
+    page.locator("[data-chat-message]", { hasText: text }).last();
+  await message("24h").locator("[data-message-footer]").waitFor();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(400);
+  const close = async (file: string, boxes: Locator[]) => {
+    let x = Infinity,
+      y = Infinity,
+      right = 0,
+      bottom = 0;
+    for (const box of boxes) {
+      const b = await box.boundingBox();
+      if (!b) continue;
+      x = Math.min(x, b.x);
+      y = Math.min(y, b.y);
+      right = Math.max(right, b.x + b.width);
+      bottom = Math.max(bottom, b.y + b.height);
+    }
+    await page.screenshot({
+      path: join(out, file),
+      clip: {
+        x: x - 16,
+        y: y - 16,
+        width: right - x + 32,
+        height: bottom - y + 32,
+      },
+    });
+    shots.push(file);
+  };
+  await page.screenshot({ path: join(out, "footer-1440.png") });
+  shots.push("footer-1440.png");
+  await close("footer-done-crop.png", [message("Ajusta o contraste")]);
+  const done = await message("Ajusta o contraste")
+    .locator("[data-message-footer]")
+    .allTextContents();
+  const didIt = /did it|fez isso/.test(done.join(" "));
+  // Its face, and "ended" on hover.
+  const faces = (text: string) =>
+    message(text).locator("[data-message-footer] button[aria-expanded]");
+  if (await faces("Ajusta o contraste").count()) {
+    await faces("Ajusta o contraste").hover();
+    await page.locator('[role="tooltip"]').waitFor();
+    await page.waitForTimeout(400);
+    await close("footer-done-popover-crop.png", [
+      message("Ajusta o contraste"),
+      page.locator('[role="tooltip"]'),
+    ]);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+  }
+  await faces("24h").hover();
+  await page.locator('[role="tooltip"]').waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "footer-popover-1440.png") });
+  shots.push("footer-popover-1440.png");
+  await close("footer-popover-crop.png", [
+    message("24h"),
+    page.locator('[role="tooltip"]'),
+  ]);
+  const bar = message("24h").locator("[data-message-toolbar]");
+  const barShows =
+    (await bar.count()) > 0 &&
+    (await bar.evaluate((el) => getComputedStyle(el).opacity)) !== "0";
+  await context.close();
+  if (didIt) throw new Error('footer: the "did it" line is under the message');
+  if (barShows)
+    throw new Error("footer: the hover bar shows under the open popover");
 }
 
 /** --enter: on a phone, Enter in the composer is a new line and the send button sends (Gimenes #7079). At 390 px

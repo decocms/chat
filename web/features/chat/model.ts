@@ -174,7 +174,8 @@ export type Reader = { receipt: Receipt; read: boolean };
 export type MessageFooter = {
   statuses: MessageStatus[];
   readers: Reader[];
-  /** Agents that looked and did nothing: a face beside the read receipts, "stopped" only on hover. */
+  /** Agents that looked and stopped, or finished: a face beside the read receipts, "stopped" or "ended" only on
+   *  hover (kind "idle" or "done"). */
   passed: MessageStatus[];
 };
 /** Which agent an ack or a receipt is: its @name here (claude-3) when it said it, else its model (older rows). Two
@@ -278,9 +279,11 @@ export function messageFooters(
               ? "waiting"
               : "idle";
     seen.add(key);
-    // An agent that looked and did nothing (a router passing, or work that went quiet) is not a line under the
-    // message: it is a face beside the read receipts, and "stopped" shows on hover. No gaps between messages.
-    if (kind === "idle") at(ack.msg_id).passed.push({ ack, kind, owners });
+    // An agent that looked and did nothing (a router passing, or work that went quiet), or that finished (its reply
+    // says so), is not a line under the message: it is a face beside the read receipts, and "stopped" or "ended"
+    // shows on hover (Valls: no "✓ claude-2 did it" line). No gaps between messages.
+    if (kind === "idle" || kind === "done")
+      at(ack.msg_id).passed.push({ ack, kind, owners });
     else at(ack.msg_id).statuses.push({ ack, kind, owners });
   }
   const list = room.messages.filter(
@@ -321,7 +324,7 @@ export function messageFooters(
     at(message.id).readers.push({ receipt, read: receipt.read >= message.id });
   }
   // One "seen" per run of messages from the same person (Gui #5742): readers and the agents that passed move to the
-  // last message of the run, one face per person. Statuses (doing, done) stay on the message they are about.
+  // last message of the run, one face per person. Statuses (blocked, doing, waiting) stay on the message they are about.
   for (let i = 0; i < list.length - 1; i++) {
     const from = footers.get(list[i].id);
     if (!from || !continues(list[i], list[i + 1])) continue;

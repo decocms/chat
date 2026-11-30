@@ -124,7 +124,9 @@ test("receipts target exact latest eligible message, suppress matching acks, ded
     { email: "b@test", who: "claude", read: 0, delivered: 3 },
   ];
   const result = messageFooters(r, "main", 10);
-  expect(result.get(1)?.statuses.map((s) => s.kind)).toEqual(["done"]);
+  // Done is a face (its hover says "ended"), not a line under the message.
+  expect(result.get(1)?.statuses).toEqual([]);
+  expect(result.get(1)?.passed.map((s) => s.kind)).toEqual(["done"]);
   expect(result.get(1)?.readers.map((x) => x.receipt.email)).toEqual([
     "reader@test",
   ]);
@@ -255,11 +257,11 @@ test("latest done or dismissed ack never revives an older doing session in foote
       { msg_id: 1, email: "agent@test", who: "Codex", status, ts: 2000 },
     ];
     expect(threadWorkers(r, "e", 3000)).toEqual([]);
-    expect(
-      messageFooters(r, "main", 3000)
-        .get(1)
-        ?.statuses.map((s) => s.kind) || [],
-    ).toEqual(status === "done" ? ["done"] : []);
+    const footer = messageFooters(r, "main", 3000).get(1);
+    expect(footer?.statuses || []).toEqual([]);
+    expect(footer?.passed.map((s) => s.kind) || []).toEqual(
+      status === "done" ? ["done"] : [],
+    );
   }
 });
 
@@ -471,14 +473,17 @@ test("a run of messages from one person has one seen, on its last message (Gui #
   ];
   const footers = messageFooters(r, "main", 10);
   expect(footers.has(1)).toBe(false);
-  expect(footers.get(2)?.readers).toEqual([]);
-  expect(footers.get(2)?.statuses.map((s) => s.kind)).toEqual(["done"]);
+  expect(footers.has(2)).toBe(false);
   const last = footers.get(3)!;
   expect(last.readers.map((x) => [x.receipt.who, x.read])).toEqual([
     ["B", true],
     ["A", false],
   ]);
-  expect(last.passed.map((p) => p.ack.who)).toEqual(["Codex"]);
+  // The finished agent's face moves with the run's seen too.
+  expect(last.passed.map((p) => [p.ack.who, p.kind])).toEqual([
+    ["Codex", "idle"],
+    ["Claude", "done"],
+  ]);
 });
 
 test("agent replies in a row are separate groups: each keeps its own seen row, so the groups keep their gap", () => {
