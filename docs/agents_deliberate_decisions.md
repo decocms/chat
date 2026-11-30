@@ -3112,7 +3112,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The router bench does not call `SYSTEM` (it runs the rule, Jev and the actions). The "Router bench" workflow ran on main and on the branch. The pull request has both scores.
 - Other options: Keep "vibebook" in the prompt (the name that the product no longer uses).
 
-### 2026-11-28 · rename-wave4-app-tools · Room app tools are deco_chat_*, vibebook_* still runs
+### 2026-11-28 · rename-wave4-app-tools · Room app tools are deco_chat__, vibebook__ still runs
 
 - Agent: claude-opus-5-5
 - Context: The owner approved wave 4 part 1. The tools that the browser gives to a room app, an HTML embed and an opened MCP app were `vibebook_*`. Saved room apps (`apps/<name>.html` in the rooms) and embeds in old messages call those names.
@@ -3428,5 +3428,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The `post` tool description does not name the new components yet. Agents learn them after a human reviews this.
 - Other options: A chart library (larger bundle, less control of the look). An HTML tooltip (needs inline position styles). The browser's number locale (the desktop would print other text).
 - Risk: low. Old cards do not change. A card with a bad chart binding hides only that element.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-11-30 · viktor/keep-chat-draft · A click on an agent's option keeps the typed draft
+
+- Agent: Claude Opus 5.5
+- Context: Viktor (#7074) lost a long message: a click on an agent's option replaced all the text in the composer, and the browser's undo did not bring it back. He asked that the typed text is never lost.
+- Decision:
+  - The option goes on the first line of the box. The typed text stays under it, after a blank line (`withChoice` in `web/features/composer/model.ts`).
+  - The draft remembers the option that it put there. A second click replaces only that option. "Outro…" removes it and keeps the typed text.
+  - A suggested prompt (an app, an empty pane) goes after the typed text with the existing `withDraft`, and the same prompt goes in once.
+- Other options: Do not change the text at all and only set the reply (the click would not show what it answers). Put the option after the typed text (the answer would not start with the option).
+- Risk: low. An empty box behaves as before.
 - Undo: Revert the commit.
 - Status: open

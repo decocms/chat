@@ -21,6 +21,7 @@ import {
   emojiPicks,
   insertAt,
   matchingMessage,
+  withChoice,
 } from "../web/features/composer/model";
 import {
   linkEdit,
@@ -1260,4 +1261,29 @@ test("the field's shortcut hints write the keys as each computer does, and match
     };
     expect(shortcutFor(press, true)).not.toBeNull();
   }
+});
+
+test("an option click never erases what the person typed (Viktor #7074)", () => {
+  expect(withChoice("", "", "Sim")).toBe("Sim");
+  expect(withChoice("Sim", "Sim", "Não")).toBe("Não");
+  expect(withChoice("Sim", "Sim", "Sim · Talvez")).toBe("Sim · Talvez");
+  expect(withChoice("long text", "", "Sim")).toBe("Sim\n\nlong text");
+  expect(withChoice("Sim\n\nlong text", "Sim", "Não")).toBe("Não\n\nlong text");
+  expect(withChoice("Sim\n\nlong text", "Sim", "")).toBe("long text");
+  expect(withChoice("Simone said", "Não", "Sim")).toBe("Sim\n\nSimone said");
+  const h = harness(),
+    q = message(20, "pick one", { kind: "agent", author: "me@test" });
+  h.entry.sync({ ...room(), messages: [q] }, h.request, h.upload);
+  h.entry.edit("a very long message I was typing");
+  h.entry.reply(q, "Sim");
+  expect(get(h.entry.state).text).toBe(
+    "Sim\n\na very long message I was typing",
+  );
+  h.entry.reply(q, "Não");
+  expect(get(h.entry.state).text).toBe(
+    "Não\n\na very long message I was typing",
+  );
+  h.entry.reply(q, "");
+  expect(get(h.entry.state).text).toBe("a very long message I was typing");
+  expect(get(h.entry.state).replyId).toBe(20);
 });

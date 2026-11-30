@@ -204,6 +204,17 @@ export function insertAt(
     caret: start + value.length,
   };
 }
+/** The box after a click on an agent's option (Viktor #7074): the option replaces only the option that the box put
+ *  there before (`previous`, at the start), never the text that the person typed. Typed text stays after a blank
+ *  line. An empty `next` ("Outro…") removes the old option and keeps the typed text. */
+export function withChoice(current: string, previous: string, next: string) {
+  const typed =
+    previous && current.startsWith(previous)
+      ? current.slice(previous.length).replace(/^\n+/, "")
+      : current;
+  if (!next) return typed;
+  return /\S/.test(typed) ? `${next}\n\n${typed}` : next;
+}
 export function emojiPicks(query: string) {
   const needle = query.trim().toLowerCase().replace(/:/g, "");
   return [
