@@ -26,6 +26,7 @@ import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, growthMetrics, infraMonitor } from "./reports";
+import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
 import { createPersona, deletePersona, renamePersona, setPersonaRoom } from "./personas";
 import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
@@ -403,5 +404,6 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     aiSpend: () => aiSpend(env),
     infraMonitor: (window) => infraMonitor(env, window),
     growthMetrics: (window) => growthMetrics(env, window),
+    costs: (window) => costsReport(env, window),
   };
 }
