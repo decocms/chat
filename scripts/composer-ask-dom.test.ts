@@ -331,6 +331,22 @@ describe("the composer becomes the request", () => {
     expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
   });
 
+  test("a typed answer to a permission goes as a deny, so a text that starts with ok is never an approval", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
+    );
+    await settle();
+    press("3", document.body);
+    await settle();
+    const box = h.q<HTMLTextAreaElement>("[data-ask-other-box]")!;
+    box.value = "ok, mas num tema de preview";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    press("Enter", box);
+    await settle();
+    expect(h.texts()).toEqual([[10, "Negar: ok, mas num tema de preview"]]);
+  });
+
   test("Esc is conversar: the composer comes back with the request as a pill, and the pill brings it back", async () => {
     const h = renderComposer(
       roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),

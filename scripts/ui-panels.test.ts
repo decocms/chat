@@ -1588,8 +1588,8 @@ describe("chat", () => {
     active.push(view);
     return {
       target,
-      update(next: Room, vb = props.vb) {
-        view.update({ ...props, room: next, list: next.messages, vb });
+      update(next: Room, vb = props.vb, more: Partial<ChatProps> = {}) {
+        view.update({ ...props, room: next, list: next.messages, vb, ...more });
       },
     };
   }
@@ -2177,7 +2177,7 @@ describe("chat", () => {
     await tick();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(sent[0]).toMatchObject({ t: "msg", text: "Aprovar", reply_to: 51 });
-    update({ ...room, messages: [] });
+    update({ ...room, messages: [] }, undefined, { origin: null });
     resolve({ ok: false, error: "late permission failure" });
     await tick();
     flushSync();

@@ -3922,7 +3922,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 - Agent: claude-opus-5-5
 - Context: "Outra coisa…" sends the typed text as the answer. For a permission, `permission_wait` (src/agent.ts) reads any text that is not an approval as "deny", and `claude-plugin/hooks/permission.sh` gives Claude Code only the decision, not the text.
-- Decision: Keep the server and the plugin as they are (the spec says a client change). On a permission, the typed text is a deny, and Claude does not read the text. The box says so on a permission or a plan ("Numa permissão, conta como Negar"). The compact line in the thread shows the text.
+- Decision: Keep the server and the plugin as they are (the spec says a client change). On a permission or a plan, the composer sends the typed text as "Negar: <text>", so a text that starts with "ok" or "sim" is not read as an approval. Claude does not read the text. The box says so ("Numa permissão, conta como Negar"). The compact line in the thread shows the text.
 - Other options: send the text as the deny `message` of the PermissionRequest hook (a plugin change and a new plugin version).
 - Risk: low
 - Undo: not applicable (no change).

@@ -276,7 +276,7 @@
             footer={footers.get(message.id)}
             onpick={(id, shift) => clickForward(pickable, id, shift)}
           />{/if}{/each}
-    {:else if !workers.length}<p
+    {:else if !workers.length && !list.length}<p
         data-chat-empty
         class="m-0 p-6 text-center leading-6 text-muted-foreground"
       >

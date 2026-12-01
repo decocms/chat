@@ -27,6 +27,7 @@
     navigate,
     onchat,
     onsent,
+    onsend,
   }: {
     asks: readonly Message[];
     room: Room;
@@ -37,6 +38,8 @@
     onchat: () => void;
     /** The room took these answers: the composer drops their questions now, before the room's update. */
     onsent: (ids: number[]) => void;
+    /** The composer's own send hook (the room asks for notifications on the first send). */
+    onsend?: () => void;
   } = $props();
   const uid = $props.id();
   let root = $state<HTMLElement | null>(null),
@@ -163,8 +166,11 @@
     go(next ? next.id : "review");
   }
 
+  // One client id per question until the room takes its answer: a retry after an unclear failure is the same send.
+  const sendIds = new Map<number, string>();
   async function send(list: readonly { ask: Message; text: string }[]) {
     if (sending || !list.length) return;
+    onsend?.();
     sending = true;
     failed = "";
     const done: number[] = [];
@@ -176,7 +182,9 @@
         files: [],
         reply_to: ask.id,
         // One answer per question: the room returns the first one if this send repeats.
-        client_id: crypto.randomUUID(),
+        client_id:
+          sendIds.get(ask.id) ??
+          sendIds.set(ask.id, crypto.randomUUID()).get(ask.id)!,
       }).catch((error: unknown) => ({
         ok: false as const,
         error: error instanceof Error ? error.message : "failed",
@@ -240,14 +248,15 @@
   }
   function submitTyped() {
     const ask = current;
-    if (!ask || !choices) return;
-    answer(
-      answerText(
-        choices,
-        choices.multi ? (picked[ask.id] ?? []) : [],
-        typed[ask.id] ?? "",
-      ),
+    if (!ask || !choices || !view) return;
+    const text = answerText(
+      choices,
+      choices.multi ? (picked[ask.id] ?? []) : [],
+      typed[ask.id] ?? "",
     );
+    // A permission or a plan reads any text that starts like "ok" or "sim" as an approval (permission_wait): a typed
+    // answer there is a deny, as the box says, so it goes with "Negar" first.
+    answer(view.kind === "question" || !text.trim() ? text : `Negar: ${text}`);
   }
   function back() {
     editing = false;

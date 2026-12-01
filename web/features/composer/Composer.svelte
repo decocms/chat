@@ -45,6 +45,7 @@
         navigate={props.navigate}
         onchat={() => void chat()}
         onsent={(ids) => (sent = [...sent, ...ids])}
+        onsend={props.onsend}
       />{:else if asks.length && first}<div class="flex px-3 pt-2 md:px-2">
         <button
           type="button"
