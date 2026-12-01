@@ -165,6 +165,8 @@ export function authServices<E extends { Bindings: Env }>(c: Context<E>, deps: P
         console.error("logout-all revoke", String(e));
         return fail("revoke failed", 502);
       }
+      // The devices' push registrations too: a signed-out phone or browser must not keep getting this person's messages.
+      await c.env.DB.prepare(`DELETE FROM push_subs WHERE email = ?`).bind(email).run();
       await c.env.DB.prepare(`UPDATE users SET session_after = ? WHERE email = ?`).bind(Date.now(), email).run();
       afterSeen.delete(email);
       deleteCookie(c, COOKIE, { path: "/" });
