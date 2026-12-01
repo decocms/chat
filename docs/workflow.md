@@ -115,6 +115,18 @@ The Worker `chat` (chat.decocms.com, in the deco Cloudflare account) deploys wit
 - Each push to another branch runs the same build, then `npx wrangler preview`. That makes a Worker Preview at `https://<branch>-chat.deco-cx.workers.dev`. The Preview uses the `previews` block of `wrangler.jsonc`: its own D1 (`chat-preview`), KV and R2 (`chat-preview-files`), its own Durable Object storage and its own `SESSION_SECRET`. It never touches production data. Preview URLs are public.
 - To make a Preview from a computer: `npx wrangler preview --name <name>`. To delete it: `npx wrangler preview delete --name <name>`.
 
+## Push to the Android app (FCM)
+
+The Android app (package `cx.deco.android`) gets its push through Firebase Cloud Messaging, HTTP v1 (`src/fcm.ts`). Without the secret `FCM_SERVICE_ACCOUNT`, the Worker sends nothing to the app. The app can still register its device.
+
+To turn it on (ask a human first: it is a secret of the Worker):
+
+1. Make a Firebase project. Add an Android app with the package `cx.deco.android`.
+2. Make a service account with the role "Firebase Cloud Messaging API Admin". Make a JSON key for it.
+3. Run `bunx wrangler secret put FCM_SERVICE_ACCOUNT`. Paste the full JSON of the key.
+
+`GET /api/push/key` then answers `fcm: true`.
+
 ## Test the call locally
 
 Each change to the call (`web/features/call/`, `src/calls.ts`, `recorder/`) gets this test, and its screenshots go in the pull request.

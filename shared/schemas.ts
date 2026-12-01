@@ -86,7 +86,18 @@ export const PushSubscribeBody = z.object({
 });
 export const PushTestBody = z.object({
   endpoint: z.optional(z.string().check(z.maxLength(1000))),
+  /** The Android app: this device's FCM token. With `endpoint` or `fcm_token`, the push goes only to those devices. */
+  fcm_token: z.optional(z.string().check(z.maxLength(4096))),
 });
+/** The Android app's FCM registration token (src/fcm.ts). */
+const FcmToken = z
+  .string()
+  .check(z.minLength(1), z.maxLength(4096), z.regex(/^\S+$/));
+export const FcmSubscribeBody = z.object({
+  token: FcmToken,
+  platform: z.optional(z.literal("android")),
+});
+export const FcmUnsubscribeBody = z.object({ token: FcmToken });
 export const PushUnsubscribeBody = z.object({
   endpoint: z.optional(z.string()),
 });
@@ -140,7 +151,11 @@ export const OkResult = z.object({ ok: z.literal(true) });
 /** POST /api/legacy: the browser saw an old name (shared/legacy.ts). */
 export const LegacyBody = z.object({ kind: z.enum(LEGACY_CLIENT_KINDS) });
 export type OkResult = z.infer<typeof OkResult>;
-export const PushKeyResult = z.object({ key: z.nullable(z.string()) });
+/** `key`: the VAPID public key for web push (null = off). `fcm`: the server can send to the Android app (FCM). */
+export const PushKeyResult = z.object({
+  key: z.nullable(z.string()),
+  fcm: z.boolean(),
+});
 export type PushKeyResult = z.infer<typeof PushKeyResult>;
 export const PushTestResult = z.object({
   ok: z.literal(true),

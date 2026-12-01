@@ -62,7 +62,9 @@ async function encrypt(payload: Bytes, sub: Sub): Promise<Bytes> {
 }
 
 type Sub = { endpoint: string; p256dh: string; auth: string };
-export type Push = { title: string; body: string; url: string; tag: string };
+/** `book`, `thread` and `msg`: the message the push is about (room id, thread id, message id). The Android app
+ *  (src/fcm.ts) opens it; the web push payload carries them too and the service worker ignores them. */
+export type Push = { title: string; body: string; url: string; tag: string; book?: string; thread?: string; msg?: number };
 
 /** Send to every device these people subscribed (with `endpoint`, to that one only). Dead endpoints (404/410) are dropped. No keys = no-op. */
 export async function pushTo(env: Env, emails: string[], p: Push, endpoint?: string) {

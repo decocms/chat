@@ -4078,3 +4078,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. An app without `rev` gets a full state per reconnect (more bytes, same content).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-01 · android/h-fcm · Android push through FCM HTTP v1
+
+- Agent: Claude Opus 5.5
+- Context: The Android app needs push. Android has no Web Push in a native app, so the server must send through Firebase Cloud Messaging. The owner asked for FCM HTTP v1, off until `FCM_SERVICE_ACCOUNT` exists, and gave the payload contract. Some details were not given.
+- Decision:
+  - An FCM registration token is the address of a device, like a `push_subs` endpoint. It is not a credential to the tools of a person. Thus D1 `fcm_tokens` does not break rule 1 of `AGENTS.md` ("Do not add token storage"). The service account is a secret of the Worker, like the VAPID keys.
+  - `POST /api/push/fcm/subscribe` uses `INSERT OR REPLACE` on the token. If another person signs in on the same device, the token moves to that person.
+  - The test push (`POST /api/push/test`) takes an optional `fcm_token`. With `endpoint` and/or `fcm_token`, it goes only to those devices: an `endpoint` alone sends no FCM, an `fcm_token` alone sends no web push. With neither, it goes to all devices of the person.
+  - The data keys `book`, `thread` and `msg` are absent (not empty strings) when the push is not about a message (the test push). `thread` is `main` when the message has no other thread.
+  - A row is deleted on 404, on `UNREGISTERED` and on `SENDER_ID_MISMATCH` (a token of another Firebase project). On `INVALID_ARGUMENT`, the row is deleted only when the error is about `message.token`. Thus a bad message of ours does not delete all devices.
+  - The web push payload also carries `book`, `thread` and `msg` (one `Push` type). The service worker ignores them.
+  - `GET /api/push/key` answers `fcm` as a required boolean. The browser ignores it.
+  - `platform` accepts only `android` for now.
+- Other options: A separate FCM test route. Empty strings for the absent keys (the app could open `/b/`). Delete on each `INVALID_ARGUMENT`, as the request said (a bug in the message would delete every device).
+- Risk: low. Without the secret, nothing is sent. With it, Google sees the title and the start of each message sent to an Android device. `README.md` (Security model) says this.
+- Undo: Revert the commit. The empty table `fcm_tokens` can stay (schemas change only by addition).
+- Status: open

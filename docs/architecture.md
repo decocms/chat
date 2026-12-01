@@ -48,7 +48,10 @@ Rules:
 - The Durable Objects use WebSocket hibernation. An idle socket costs nothing.
 - The app does not poll. When a value changes, the server sends a "poke" to the `Person`. The open tabs then fetch again one time.
 - Send only the data that changed. A large snapshot to each tab is a known problem.
-- A DM, a mention or an ask from an agent in a room that you do not have open sends `{ t: "alert", book }` to your `Person` (`Book.notify`, with the web push). The open app plays the chime.
+- A DM, a mention or an ask from an agent in a room that you do not have open sends `{ t: "alert", book, thread, msg }` to your `Person` (`Book.notify`, with the push). The open app plays the chime. A native app can open the message with `thread` and `msg`.
+- `Book.notify` also sends a push to each device of the person. Each channel works only when its secret exists:
+  - Web push (`src/webpush.ts`, D1 `push_subs`): the VAPID keys `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
+  - The Android app (`src/fcm.ts`, D1 `fcm_tokens`): `FCM_SERVICE_ACCOUNT`. The app registers its FCM token with `POST /api/push/fcm/subscribe`. The message is data only (`title`, `body`, `url`, `tag`, `book`, `thread`, `msg`, all strings). The app shows the notification itself.
 - Every send to room sockets goes through `Book.sendTo`. It sends a JSON-RPC notification and counts bytes for each event type.
 - `Book.webSocketMessage` answers each JSON-RPC request with exactly one response. It does not answer a notification.
 - DM presence (the dots in the DM list) goes from `Person` to `Person`. The browser sends no request for it. The rules are in `src/presence.ts`.

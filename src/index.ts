@@ -52,6 +52,9 @@ export type Env = {
   ANDROID_APP_CERTS?: string;
   /** "1": assetlinks.json also lists the Android debug certificate. Only for local and preview, never production. */
   ANDROID_DEBUG_LINKS?: string;
+  /** FCM HTTP v1 (src/fcm.ts): the JSON of a Firebase service account (project_id, client_email, private_key) with the
+   *  role "Firebase Cloud Messaging API Admin". Missing: the Android app gets no push. */
+  FCM_SERVICE_ACCOUNT?: string;
   ASSETS: Fetcher;
   BOOK: DurableObjectNamespace<Book>;
   /** The app's push channel per person (src/person.ts). */
@@ -204,6 +207,10 @@ const SCHEMA = [
   // only source of truth for a person's agents in a room.
   ...ROOM_AGENTS_SCHEMA,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
+  // The Android app's FCM registration token per device (src/fcm.ts), like push_subs for web push. The device of the
+  // last person who registered it.
+  `CREATE TABLE IF NOT EXISTS fcm_tokens (token TEXT PRIMARY KEY, email TEXT, platform TEXT, created_at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS fcm_tokens_email ON fcm_tokens (email)`,
   // Calls (src/calls.ts): the bytes that browsers in calls received, per month ("2026-11").
   `CREATE TABLE IF NOT EXISTS call_usage (month TEXT PRIMARY KEY, bytes INTEGER)`,
   // Folders on a person's rail (src/railFolders.ts): yours only; members.rail_folder says which folder a room is in.
