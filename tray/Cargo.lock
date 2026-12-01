@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "deco-chat-tray"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "serde",
  "serde_json",
