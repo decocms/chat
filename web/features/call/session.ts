@@ -75,6 +75,9 @@ export type CallView = {
   notice: "" | "alone" | "idle";
   /** The people I silenced for me only (emails): this tab does not play their voice; nobody else is told. */
   silenced: string[];
+  /** How many other people are in the call (my other tabs and the recorder do not count). 0 while I am in: alone,
+   *  and the hold music plays (holdMusic.ts). */
+  others: number;
 };
 /** The microphones and outputs that this device has, and the ones the call uses now (SYSTEM_DEVICE: the system's).
  *  `output`: the browser can send the call's sound to an output that the page chooses (setSinkId). */
@@ -100,6 +103,7 @@ const IDLE: CallView = {
   limit: false,
   silenced: [],
   notice: "",
+  others: 0,
 };
 const USAGE_MS = 30_000;
 /** A track that the SFU did not give is asked for again after this long. */
@@ -790,6 +794,11 @@ export function createCallSession(
       const all = [...(next ?? [])];
       peers = all.filter((peer) => !isRecorder(peer.email));
       self = me || self;
+      const others = new Set(
+        peers.map((peer) => peer.email).filter((email) => email !== self),
+      ).size;
+      if (get(state).others !== others)
+        state.update((value) => ({ ...value, others }));
       if (get(state).phase !== "in") return;
       if (!all.some((peer) => peer.session === session)) teardown("dropped");
       else {
@@ -800,7 +809,12 @@ export function createCallSession(
     },
     join(muted = false) {
       if (get(state).phase !== "idle") return;
-      state.set({ ...IDLE, phase: "joining", muted });
+      state.set({
+        ...IDLE,
+        phase: "joining",
+        muted,
+        others: get(state).others,
+      });
       // Asked for inside the click, before any await: browsers want the gesture.
       // The microphone chosen on this device, if it is there; else the browser's own.
       const wanted = storedDevice("audioinput");

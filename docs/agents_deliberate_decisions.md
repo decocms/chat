@@ -3606,5 +3606,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `LEGACY_PLUGIN_DIR` (`shared/legacy.ts`) is now the literal `claude-plugin-legacy`, used by `scripts/versions.ts` and `scripts/guidelines-check.ts`.
 - Other options: Keep `.vibebook` beside `.deco-chat` for CLIs older than 1.7.0 (the request was to remove it). Name the folder `claude-plugin-vibebook-stub` (it still has the old name).
 - Risk: low. A CLI older than 1.7.0 run in this repo does not find the room by itself.
+||||||| parent of 8fcaece4 (feat(call): hold music from deco.records when you are alone in a call)
+
+### 2026-12-01 · feat/call-hold-music · hold music from deco.records when you are alone in a call
+
+- Agent: Claude Opus 5.5
+- Context: Like Slack's huddle music, a person alone in a call should hear music after a short wait, and it should stop when someone else joins. The songs come from deco.records (decocms.com/records), with an animation that fits the call and the records page.
+- Decision:
+  - The music plays in your own tab only. It is never sent into the call. It belongs to the app's call (`holdMusic.ts` on `callHub().live`), so it keeps playing while you read another room.
+  - The session counts the other people as `CallView.others`: distinct emails, not counting your own other tabs or the recorder. When you are in the call and `others` is 0 for 10 s, a song starts at volume 0.3 and fades in over 2 s. When someone joins, it fades out in 0.5 s. If you are alone again, the same song continues after the wait. When a song ends, a random different song plays. When you leave the call, everything resets.
+  - The card in the stage shows the records disc spinning, with the song's cover as its label, the title (a link to the song on deco.records), level bars, Próxima and "Desligar a música". The call's panel in the sidebar shows the song with a small spinning disc. "Off" is saved per device in localStorage. If the browser blocks the sound, the card shows a play button.
+  - The catalog comes from `GET /api/records` (`src/records.ts`). deco.records has no catalog API. Its songs are a list in the site's own script, so the Worker reads the page, takes its scripts (deco-vendor first) and parses `{slug,id,title,artist,style,duration,created,hue}`. If that shape changes, the Worker falls back to the site's play counts (`/api/records/plays`, slugs only, with titles made from the slugs). Cloudflare caches the site's answers for 6 hours, and each isolate keeps the list for an hour.
+  - The browser loads `www.decocms.com/music/<slug>.mp3` and `.jpg` directly. The site sends `Cross-Origin-Resource-Policy: same-site`, and chat.decocms.com is the same site, so production plays them. A local server or a workers.dev preview does not: there the card shows but no sound or cover loads. The screens route the cover around it.
+  - Three icons (music-note-01, skip-forward, play) come from Untitled UI 0.0.23. `--vb-vinyl` (the records disc grooves) and `@keyframes vb-eq` are new in the stylesheet.
+- Other options: Proxy the mp3 through the Worker, so that previews play too (this costs egress, and production does not need it). Add a catalog JSON to the decocms.com site (a different repo). Play the music into the call. Start the music at once instead of after a wait.
+- Risk: low. A change on the records site can stop the catalog. The card then never shows, and calls are unaffected.
 - Undo: Revert the commit.
 - Status: open

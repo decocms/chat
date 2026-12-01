@@ -101,6 +101,8 @@ import {
   SearchQuery,
   type RoomSearchResult,
   type TweetResult,
+  type RecordSong,
+  type RecordsResult,
   RoomSearchQuery,
   type InboxResult,
   type ErrorBody,
@@ -200,6 +202,9 @@ export interface ApiServices {
   /** One post on X for the card under a message that links to it (src/tweets.ts). Null: X has no visible post with this
    *  id. False: over the person's limit. */
   tweet(id: string): Promise<TweetResult | null | false>;
+  /** The songs of deco.records for the music of a call where the person is alone (src/records.ts). Empty: the site
+   *  did not answer. */
+  records(): Promise<RecordSong[]>;
   /** The cross-room Inbox: waits, held-back mentions, the person's open tasks and open threads. */
   inbox(): Promise<InboxResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
@@ -619,6 +624,12 @@ export const accountApi = api
     if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
     c.header("cache-control", "private, max-age=3600");
     return c.json(out satisfies TweetResult, 200);
+  })
+  // The songs that a person alone in a call hears (web/features/call/holdMusic.ts).
+  .get("/api/records", async (c) => {
+    const songs = await c.get("svc").records();
+    if (songs.length) c.header("cache-control", "private, max-age=3600");
+    return c.json({ songs } satisfies RecordsResult, 200);
   })
   .get("/api/inbox", async (c) => c.json((await c.get("svc").inbox()) satisfies InboxResult, 200))
   .get("/api/me/logins", async (c) => {

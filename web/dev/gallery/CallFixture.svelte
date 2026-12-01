@@ -5,6 +5,7 @@
   import CallControls from "../../features/call/CallControls.svelte";
   import CallSidebarRow from "../../features/call/CallSidebarRow.svelte";
   import CallPanel from "../../features/call/CallPanel.svelte";
+  import type { HoldMusic, HoldMusicView } from "../../features/call/holdMusic";
   import {
     denoiseOn,
     micCleanup,
@@ -133,7 +134,32 @@
     notice: "",
     // `silenced=i`: the i-th person is muted for me only.
     silenced: emails.filter((_, index) => index + 1 === number("silenced")),
+    others: emails.length - 1,
   });
+  // `music=playing|waiting|blocked|off`: the hold music of a person alone in the call, as it shows.
+  const musicMode = params.get("music") ?? "";
+  const musicView = writable<HoldMusicView>({
+    song:
+      musicMode === "playing" || musicMode === "blocked"
+        ? {
+            slug: "vai-com-deus-admin",
+            title: "Vai com Deus, Admin",
+            artist: "lnjaine",
+            duration: 268.76,
+            hue: 24,
+          }
+        : null,
+    playing: musicMode === "playing",
+    waiting: musicMode === "waiting",
+    off: musicMode === "off",
+  });
+  const music: HoldMusic = {
+    state: { subscribe: musicView.subscribe },
+    toggle: () => musicView.update((view) => ({ ...view, off: !view.off })),
+    skip() {},
+    play: () => musicView.update((view) => ({ ...view, playing: true })),
+    dispose() {},
+  };
   const patch = (next: Partial<CallView>) =>
     store.update((view) => ({ ...view, ...next }));
   // The machine's own devices (a screenshot stubs enumerateDevices), and the choice in device storage, as the real
@@ -273,6 +299,7 @@
           title="Call · 25/11 14:30"
           onopen={() => (stageOpen = true)}
           oncamera={() => (cameraOpen = true)}
+          {music}
           {t}
         />
       </div>
@@ -289,6 +316,7 @@
       onchat={() => (chatHidden = !chatHidden)}
       staged={stageOpen}
       bind:cameraOpen
+      {music}
       {t}
     />
     {#if phone}<div class="flex-1 p-4 text-sm text-muted-foreground">

@@ -37,6 +37,8 @@
     type MicCleanup,
   } from "./session";
   import { callColors, callGrid, FITTED_ONE } from "./layout";
+  import HoldMusicCard from "./HoldMusicCard.svelte";
+  import { holdMusic, type HoldMusic } from "./holdMusic";
   import { cn } from "../../lib/studio/utils";
   /** How long a recorded room's call can be without its recorder before the warning shows. */
   const RECORDER_GRACE_MS = 45_000;
@@ -56,6 +58,7 @@
     onclose,
     staged = true,
     cameraOpen = $bindable(false),
+    music: musicProp,
     t,
   }: {
     room: Room;
@@ -77,6 +80,8 @@
     staged?: boolean;
     /** The camera's dialog is open (the sidebar's call panel opens it too). */
     cameraOpen?: boolean;
+    /** The hold music (tests and the gallery give their own; the app's is holdMusic()). */
+    music?: HoldMusic;
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
   const view = $derived(call.state);
@@ -217,6 +222,8 @@
   let video = $state<HTMLVideoElement | null>(null);
   const valid = $derived(meetLink(link));
   const live = $derived($view.phase === "in");
+  // Alone in the call: deco.records plays on this tab until someone comes (holdMusic.ts).
+  const music = $derived(musicProp ?? holdMusic());
   function stream(node: HTMLVideoElement, value: MediaStream | null) {
     node.srcObject = value;
     return {
@@ -555,6 +562,11 @@
               )}{/each}
           </div>{/if}
       </div>
+      {#if live && $view.others === 0}<div
+          class="flex shrink-0 justify-center px-3 pt-2"
+        >
+          <HoldMusicCard {music} compact={!fill} {t} />
+        </div>{/if}
       {#if $view.limit}<div
           data-call-limit
           class="mx-3 mt-2 space-y-2 rounded-xl bg-card p-3 text-card-foreground"

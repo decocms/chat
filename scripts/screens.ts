@@ -544,8 +544,22 @@ try {
               machine("b", "Mac mini", true, { claude: "2.0.9" }),
             ],
             personas: [
-              persona("p_claude", "claude", "claude", "a", "MacBook de Ana", true),
-              persona("p_codex", "codex", "codex", "a", "MacBook de Ana", false),
+              persona(
+                "p_claude",
+                "claude",
+                "claude",
+                "a",
+                "MacBook de Ana",
+                true,
+              ),
+              persona(
+                "p_codex",
+                "codex",
+                "codex",
+                "a",
+                "MacBook de Ana",
+                false,
+              ),
               ...(added ? [added] : []),
             ],
           },
@@ -557,15 +571,10 @@ try {
           kind: string;
           machine: string;
         };
-        added = persona(
-          "p_new",
-          body.name,
-          body.kind,
-          "b",
-          "Mac mini",
-          false,
-        );
-        await route.fulfill({ json: { ok: true, id: "p_new", name: body.name } });
+        added = persona("p_new", body.name, body.kind, "b", "Mac mini", false);
+        await route.fulfill({
+          json: { ok: true, id: "p_new", name: body.name },
+        });
       });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       if (phone) {
@@ -600,14 +609,18 @@ try {
       );
       assert.equal(
         await wizard
-          .locator(`[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="codex"]`)
+          .locator(
+            `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="codex"]`,
+          )
           .isDisabled(),
         true,
         "agents-wizard: an agent that is not installed is disabled",
       );
       await shot("step1");
       await wizard
-        .locator(`[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`)
+        .locator(
+          `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
+        )
         .click();
       const name = wizard.locator("[data-agent-add-name]");
       await name.waitFor();
@@ -623,7 +636,9 @@ try {
       await shot("other");
       await wizard.locator("[data-agent-wizard-back]").click();
       await wizard
-        .locator(`[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`)
+        .locator(
+          `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
+        )
         .click();
       await wizard.locator("[data-agent-add-save]").click();
       await wizard.waitFor({ state: "detached" });
@@ -1145,7 +1160,10 @@ try {
       viewport: { width: 1440, height: 900 },
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /^(People|Pessoas)$/ }).first().click();
+    await page
+      .getByRole("button", { name: /^(People|Pessoas)$/ })
+      .first()
+      .click();
     const row = page.locator("[data-person-email]", { hasText: colega });
     await row.waitFor();
     await page.screenshot({ path: join(out, "people-email-1440.png") });
@@ -1483,6 +1501,7 @@ try {
   if (flag("enter")) await enterScreens(browser, shots, room);
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
+  if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -2859,7 +2878,8 @@ async function tweetScreens(
   // The browser of Playwright has no H.264, so the video plays only in Google Chrome. Without it, the run checks the
   // card and the video's frame, not the play.
   const chrome = await chromium.launch({ channel: "chrome" }).catch(() => null);
-  if (!chrome) console.log("tweet: no Google Chrome, so the play is not checked");
+  if (!chrome)
+    console.log("tweet: no Google Chrome, so the play is not checked");
   const desk = await (chrome ?? browser).newPage({
     viewport: { width: 1440, height: 900 },
   });
@@ -2880,8 +2900,7 @@ async function tweetScreens(
   const card = desk.locator("[data-tweet-card]").last();
   await card.waitFor({ timeout: 15000 });
   const video = card.locator("[data-tweet-video=video]");
-  if (!(await video.count()))
-    throw new Error("tweet: the card has no video");
+  if (!(await video.count())) throw new Error("tweet: the card has no video");
   await card.scrollIntoViewIfNeeded();
   await desk.waitForTimeout(1500);
   await desk.screenshot({ path: join(out, "tweet-card-1440.png") });
@@ -2948,6 +2967,76 @@ async function tweetScreens(
   await chrome?.close();
 }
 
+async function holdMusicScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // Alone in a call, deco.records plays (Viktor #7314). The real call needs the SFU, so this opens the call's
+  // gallery fixture alone (n=1) with each state of the hold music: waiting, playing, blocked by the browser, off.
+  await $`bun run build:gallery`.quiet();
+  const gallery = await serveBuiltGallery("dist-gallery");
+  try {
+    const shot = async (
+      mode: string,
+      width: number,
+      height: number,
+      phone: boolean,
+    ) => {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+      });
+      const page = await context.newPage();
+      // decocms.com serves its music with Cross-Origin-Resource-Policy: same-site, which chat.decocms.com is and
+      // this local server is not: the screenshot takes the cover without that header.
+      await page.route("https://www.decocms.com/music/**", async (route) => {
+        const res = await fetch(route.request().url());
+        await route.fulfill({
+          status: res.status,
+          contentType: res.headers.get("content-type") ?? undefined,
+          body: Buffer.from(await res.arrayBuffer()),
+        });
+      });
+      await page.goto(
+        `${gallery.base}${galleryPath}?probe=call&n=1&music=${mode}${phone ? "&phone=1" : ""}`,
+        { waitUntil: "networkidle" },
+      );
+      const card = page.locator(`[data-hold-music="${mode}"]`);
+      await card.waitFor();
+      if (mode === "playing") {
+        await page.locator("[data-hold-music-bars]").waitFor();
+        await page.locator("[data-hold-music-title]").waitFor();
+        await page.locator("[data-hold-music-skip]").waitFor();
+        if (!phone)
+          await page
+            .locator("[data-fixture-panel] [data-hold-music-panel]")
+            .waitFor();
+        // The cover loads from decocms.com.
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll("[data-hold-music] img")].every(
+            (img) => (img as HTMLImageElement).naturalWidth > 0,
+          ),
+        );
+      }
+      await page.waitForTimeout(600);
+      const name = `hold-music-${mode}-${width}.png`;
+      await page.screenshot({ path: join(out, name) });
+      shots.push(name);
+      // Off from the card: the card says so and offers to turn it on.
+      if (mode === "playing" && !phone) {
+        await page.locator("[data-hold-music-off]").click();
+        await page.locator('[data-hold-music="off"]').waitFor();
+      }
+      await context.close();
+    };
+    for (const mode of ["playing", "waiting", "blocked", "off"])
+      await shot(mode, 1440, 900, false);
+    await shot("playing", 390, 844, true);
+  } finally {
+    gallery.server.stop(true);
+  }
+}
+
 async function codeCopyScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -2970,9 +3059,7 @@ async function codeCopyScreens(
   await block.waitFor({ timeout: 10000 });
   await block.scrollIntoViewIfNeeded();
   const button = block.locator("[data-code-copy]");
-  if (
-    Number(await button.evaluate((b) => getComputedStyle(b).opacity)) !== 0
-  )
+  if (Number(await button.evaluate((b) => getComputedStyle(b).opacity)) !== 0)
     throw new Error("codecopy: the button shows before a hover");
   await block.hover();
   await desk.waitForTimeout(300);
