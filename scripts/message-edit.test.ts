@@ -303,7 +303,7 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
     { length: 4 },
     (_, i) => book.addMessage("main", email, `m${i}`).id,
   );
-  const at = Date.now();
+  const at = Date.now(), rev = book.currentRev();
   db.query(`UPDATE messages SET ts = ts - 1000`).run();
   const fresh = book.addMessage("e1", email, "new").id;
   expect(await run({ t: "msg.edit", id: ids[1]!, text: "m1 edited" })).toEqual({
@@ -315,7 +315,7 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
   const url = (q: string) => new URL(`https://x.test/ws/abcdef?t=main&${q}`);
   const window = book.roomWindow("main", email).messages;
   const resumed = book.resumeOf(
-    url(`since=${ids[3]}&at=${at}&eh=h1`),
+    url(`since=${ids[3]}&at=${at}&eh=h1&rev=${rev}`),
     "main",
     window,
     "h1",
@@ -334,18 +334,25 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
   expect(texts[ids[3]!]).toBe("m3");
   expect(
     book.resumeOf(
-      url(`since=${ids[3]}&at=${at}&eh=old`),
+      url(`since=${ids[3]}&at=${at}&eh=old&rev=${rev}`),
       "main",
       window,
       "h1",
       email,
     )?.epicsSame,
   ).toBe(false);
-  // No params, a state older than 6 h, or a time from the future: the whole state.
+  // No params, no rev (the old resume by clocks, gone), a rev newer than the room's, a state older than 6 h, or a
+  // time from the future: the whole state.
   expect(book.resumeOf(url(""), "main", window, "h1", email)).toBeNull();
   expect(
+    book.resumeOf(url(`since=${ids[3]}&at=${at}&eh=h1`), "main", window, "h1", email),
+  ).toBeNull();
+  expect(
+    book.resumeOf(url(`since=${ids[3]}&at=${at}&eh=h1&rev=${book.currentRev() + 1}`), "main", window, "h1", email),
+  ).toBeNull();
+  expect(
     book.resumeOf(
-      url(`since=${ids[3]}&at=${at - 7 * 3600_000}`),
+      url(`since=${ids[3]}&at=${at - 7 * 3600_000}&rev=${rev}`),
       "main",
       window,
       "h1",
@@ -354,7 +361,7 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
   ).toBeNull();
   expect(
     book.resumeOf(
-      url(`since=${ids[3]}&at=${Date.now() + 60_000}`),
+      url(`since=${ids[3]}&at=${Date.now() + 60_000}&rev=${rev}`),
       "main",
       window,
       "h1",
@@ -364,7 +371,7 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
   // More than 200 changed rows: the whole state.
   for (let i = 0; i < 201; i++) book.addMessage("main", email, `bulk ${i}`);
   expect(
-    book.resumeOf(url(`since=${ids[3]}&at=${at}`), "main", window, "h1", email),
+    book.resumeOf(url(`since=${ids[3]}&at=${at}&rev=${rev}`), "main", window, "h1", email),
   ).toBeNull();
 });
 
@@ -418,8 +425,9 @@ test("a light socket gets hello, not state; GET room answers the same state a so
     expect(answer).toEqual(state);
     // With the resume params, the same resumed state as the socket's.
     const at = Number(state!.at),
-      eh = String(state!.eh);
-    const [resumed] = await open(`&since=${first}&at=${at}&eh=${eh}`);
+      eh = String(state!.eh),
+      rev = Number(state!.rev);
+    const [resumed] = await open(`&since=${first}&at=${at}&eh=${eh}&rev=${rev}`);
     expect(resumed).toMatchObject({ resume: true, epicsSame: true });
     expect(
       JSON.parse(
@@ -429,6 +437,7 @@ test("a light socket gets hello, not state; GET room answers the same state a so
             since: first,
             at,
             eh,
+            rev,
           }),
         ),
       ),
@@ -514,6 +523,7 @@ test("a resume with ed=1 sends only the changed threads and their order; without
     since: first,
     at: Number(before.at),
     eh: String(before.eh),
+    rev: Number(before.rev),
   };
   const delta = JSON.parse(
     JSON.stringify(

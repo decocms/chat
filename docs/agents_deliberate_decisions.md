@@ -4065,3 +4065,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: list `ANDROID_DEBUG_CERT` again in `androidCerts` without the flag.
 - Status: open
+
+### 2026-12-01 · remove-clock-resume · Remove the clock resume; a resume without rev gets the whole room
+
+- Agent: Claude Opus 5.5
+- Context: Follow-up of `socket-resume-rev` (29/11). Gimenes asked to remove the legacy now that everyone is on the newest app. Production D1 `events` (read-only SELECT), `via=clock` per day, `room_state` + `ws_state`: 27/11 7+39, 28/11 4+104, 29/11 0+82 (all before the `rev` fix reached the socket at 14:41 UTC), 30/11 0+7, 01/12 0+0. The 7 on 30/11 were one person's one tab in one room, a socket without lite (an app loaded before the fix); the same person was on `lite` + `via=log` the next day. The last `via=clock` was 30/11 19:34 UTC. `via=log` on 01/12: 1814 `room_state`, 27 `ws_state`.
+- Decision:
+  - `Book.resumeOf` resumes only from the change log. No `rev`, or a `rev` the room cannot answer, returns null: the whole state, never an error.
+  - The app resumes a saved room only when it has a `rev`, so an IndexedDB room saved before `rev` opens whole instead of sending a resume that the Book would answer whole.
+  - The `via` dimension of `ws_state`/`room_state` goes (it would always be `log`); a resume that falls back shows as `resume=full`.
+- Other options: Wait until 03/12 for the planned three days under 5 (the only remaining source was a stale tab, and the fallback is a full state).
+- Risk: low. An app without `rev` gets a full state per reconnect (more bytes, same content).
+- Undo: Revert the commit.
+- Status: open

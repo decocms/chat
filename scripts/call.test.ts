@@ -384,13 +384,13 @@ test("a DM's call keeps the DM's own chat beside the stage: no thread; the call 
 test("the old call chat comes back on a reconnect that resumes, pages like any thread, and takes a post", async () => {
   const r = callRoom();
   await r.send({ t: "msg", thread: CALL_THREAD, text: "antes" });
-  const at = Date.now() - 1000;
+  const at = Date.now() - 1000, rev = r.book.currentRev();
   const since = r.book.roomWindow("main").countsAt;
   for (const text of ["um", "dois", "três"]) await r.send({ t: "msg", thread: CALL_THREAD, text });
   const posted = await r.book.humanPost("abcdef", "ana@x.test", "quatro", CALL_THREAD);
   expect(posted).toMatchObject({ ok: true, thread: CALL_THREAD });
   // A reconnect from before these messages: the resume carries them, and the threads are not sent again.
-  const resumed = r.book.resumeOf(new URL(`https://x.test/ws?since=${since}&at=${at}&eh=h1`), "main", r.book.roomWindow("main").messages, "h1");
+  const resumed = r.book.resumeOf(new URL(`https://x.test/ws?since=${since}&at=${at}&eh=h1&rev=${rev}`), "main", r.book.roomWindow("main").messages, "h1");
   expect(resumed?.messages.filter((m) => m.thread === CALL_THREAD).map((m) => m.text)).toEqual(["um", "dois", "três", "quatro"]);
   expect(resumed?.epicsSame).toBe(true);
   // Scroll-back pages the call chat by id, like any thread.

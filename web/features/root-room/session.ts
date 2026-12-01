@@ -34,7 +34,7 @@ export function createRootRoomSession(options: {
     roomId: string,
     thread: string,
     lastCloseCode: string,
-    resume?: { since: number; at: number; eh?: string; rev?: number },
+    resume?: { since: number; at: number; eh?: string; rev: number },
     /** lite=1: the socket sends hello, not state, and the room comes from `room` over HTTP. */
     lite?: boolean,
   ): string;
@@ -65,7 +65,7 @@ export function createRootRoomSession(options: {
   room?: (
     roomId: string,
     thread: string,
-    resume?: { since: number; at: number; eh?: string; rev?: number },
+    resume?: { since: number; at: number; eh?: string; rev: number },
   ) => Promise<RoomStateEvent | null>;
 }) {
   const blank = (generation: number): RootRoomSnapshot => ({
@@ -232,7 +232,7 @@ export function createRootRoomSession(options: {
         fallback = false,
         asked: {
           thread: string;
-          resume?: { since: number; at: number; eh?: string; rev?: number };
+          resume?: { since: number; at: number; eh?: string; rev: number };
         } = { thread: "main" },
         hello = 0,
         queue: RoomEvent[] | null = null;
@@ -258,13 +258,14 @@ export function createRootRoomSession(options: {
       const connection = (options.connection ?? createRoomConnection)({
         url: (code) => {
           const current = options.thread?.() ?? read().thread;
-          // The room this socket already has (a reconnect, or a cached room opened again) resumes from it.
+          // The room this socket already has (a reconnect, or a cached room opened again) resumes from it, by the
+          // change log (rev). A room kept without a rev (an old cache) opens whole: the Book resumes only from the log.
           const had = read().roomId === roomId ? read().room : null;
           const since = had?.messages.at(-1)?.id;
           asked = {
             thread: current.startsWith("pre:") ? "main" : current,
             resume:
-              had?.at && since
+              had?.at && since && had.rev !== undefined
                 ? { since, at: had.at, eh: had.eh, rev: had.rev }
                 : undefined,
           };

@@ -199,6 +199,7 @@ test("a light socket reads the room over HTTP on hello; events that come before 
     }) as StateEvent),
     at: 100,
     eh: "h1",
+    rev: 3,
   });
   await flush();
   const live = h.owner.read();
@@ -225,7 +226,7 @@ test("a light socket reads the room over HTTP on hello; events that come before 
   expect(asked.at(-1)).toEqual({
     roomId: "aaaaaa",
     thread: "main",
-    resume: { since: 8, at: 100, eh: "h1" },
+    resume: { since: 8, at: 100, eh: "h1", rev: 3 },
   });
   answers[1]!(snapshot(room()) as StateEvent);
   await flush();
