@@ -1054,8 +1054,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       `SELECT p.id, CASE WHEN EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id AND ra.name = p.name) THEN p.name
            ELSE coalesce((SELECT ra.name FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id
              ORDER BY ra.on_ DESC, coalesce(ra.lease_at, ra.bound_at, 0) DESC LIMIT 1), p.name) END AS name,
-         p.kind, p.machine_id, x.name AS machine_name, x.seen_at,
+         p.kind, p.machine_id, x.name AS machine_name, x.seen_at, coalesce(x.runner_acks, 0) AS acks,
          coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id), 0) AS on_,
+         (SELECT max(ra.switched_at) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id) AS switched_at,
+         (SELECT max(ra.runner_at) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id) AS runner_at,
+         (SELECT max(ra.started_at) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id) AS started_at,
          EXISTS (SELECT 1 FROM agents a WHERE (a.persona_id = p.id OR a.id IN (SELECT ra.agent_id FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id))
            AND a.listening_at > ?3 AND (a.listen_room = ?1 OR a.listen_room IS NULL)) AS listening
        FROM agent_personas p JOIN members m ON m.email = p.email AND m.book_id = ?1
@@ -1112,9 +1115,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       }),
     ],
     personas: personas.flatMap((row) => {
-      const p = row as { id: string; name: string; kind: string; machine_id: string; machine_name: string | null; seen_at: number | null; on_: number; listening: number };
+      const p = row as { id: string; name: string; kind: string; machine_id: string; machine_name: string | null; seen_at: number | null; on_: number; listening: number; acks: number; switched_at: number | null; runner_at: number | null; started_at: number | null };
       if (!isKind(p.kind)) return [];
-      return [{ id: p.id, name: p.name, kind: p.kind, machine: p.machine_id, machine_name: p.machine_name || "computer", online: !!p.seen_at && now - p.seen_at < MACHINE_FRESH, on: p.on_ === 1, listening: p.listening === 1 }];
+      // Its opening stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages.
+      const stages = { acks: p.acks === 1, switched_at: p.switched_at ?? null, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null, server_now: now };
+      return [{ id: p.id, name: p.name, kind: p.kind, machine: p.machine_id, machine_name: p.machine_name || "computer", online: !!p.seen_at && now - p.seen_at < MACHINE_FRESH, on: p.on_ === 1, listening: p.listening === 1, ...stages }];
     }),
   };
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.

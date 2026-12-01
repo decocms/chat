@@ -149,7 +149,7 @@ test("a computer that runs the CLI is only a possible target: its agent is on no
   // The runner opens nothing.
   const rooms = w.sqlite
     .query(MACHINE_ROOMS_SQL)
-    .all(0, ME, PC, p.id, "", 0) as { claude_on: number }[];
+    .all(0, ME, PC, p.id, "", 0, p.id) as { claude_on: number }[];
   expect(rooms.every((r) => !r.claude_on)).toBe(true);
   expect(await offIn(w.db, "s_run", QUIET)).toEqual({ name: "claude" });
 });
@@ -259,7 +259,7 @@ test("Ligar Claude and switch_claude switch the main agents' seats and the sessi
   expect(w.delivers("s_hand", QUIET)).toBe(1);
   // The runner opens its agent there now.
   expect(
-    w.sqlite.query(MACHINE_ROOMS_SQL).all(0, ME, MAC, p.id, "", 0),
+    w.sqlite.query(MACHINE_ROOMS_SQL).all(0, ME, MAC, p.id, "", 0, p.id),
   ).toMatchObject([{ id: QUIET, claude_on: 1 }]);
   await seatSwitch.mine(w.db, ME, QUIET, false);
   expect(w.delivers("s_run", QUIET)).toBe(0);

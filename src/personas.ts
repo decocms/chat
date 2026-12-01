@@ -92,15 +92,18 @@ export async function ensurePersonas(
 
 /** A runner's rooms (claude_rooms): the rooms where one of the machine's agents has a seat (room_agents). A room is
  *  on when the seat of one of them is on: the one the runner runs (?4 persona), else the ones of its kind (?5), else
- *  all of them (an older runner). listening: that agent's session (its seat's, or a process of it), or any of the
- *  person's agents, waited on the room since ?1. ?6 = 1: the main runner (it runs the main agent of its kind; the
- *  machine's other agents have their own runners). Binds (since, email, machine, persona or '', kind or '', main 0 or
- *  1). */
+ *  all of them (an older runner). listening: a process of the agent that the runner runs (?7: its persona_id, or the
+ *  session its seat holds) waited on the room since ?1, the same rule as the app's "ouvindo" for that agent
+ *  (GET /api/books/:id/agents, personas). ?7 = '' (an older runner that runs no known agent): any of the person's
+ *  agents. Before, a main runner got "listening" from any agent of the person, also one on another computer: its own
+ *  agent stayed "abrindo…" in the app and the runner never saw the room as deaf (room f94aedb83899, Dec 2026).
+ *  ?6 = 1: the main runner (it runs the main agent of its kind; the machine's other agents have their own runners).
+ *  Binds (since, email, machine, persona or '', kind or '', main 0 or 1, listening agent or ''). */
 export const MACHINE_ROOMS_SQL = `SELECT b.id, b.title,
     EXISTS (SELECT 1 FROM room_agents ra JOIN agent_personas p ON p.id = ra.persona_id
       WHERE ra.book_id = b.id AND p.machine_id = ?3 AND (?4 = '' OR p.id = ?4) AND (?5 = '' OR p.kind = ?5) AND (?6 = 0 OR p.main = 1) AND ra.on_ = 1) AS claude_on,
     EXISTS (SELECT 1 FROM agents a WHERE a.email = m.email AND a.listening_at > ?1 AND (a.listen_room = b.id OR a.listen_room IS NULL)
-      AND (?4 = '' OR a.persona_id = ?4 OR a.id IN (SELECT agent_id FROM room_agents WHERE book_id = b.id AND persona_id = ?4))) AS listening
+      AND (?7 = '' OR a.persona_id = ?7 OR a.id IN (SELECT agent_id FROM room_agents WHERE book_id = b.id AND persona_id = ?7))) AS listening
   FROM members m JOIN books b ON b.id = m.book_id
   WHERE m.email = ?2 AND m.archived_at IS NULL
     AND EXISTS (SELECT 1 FROM room_agents ra JOIN agent_personas p ON p.id = ra.persona_id WHERE p.machine_id = ?3 AND ra.book_id = b.id)

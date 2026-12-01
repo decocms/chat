@@ -14,6 +14,7 @@ import { createAgentRunners, type MachineAgent } from "./agentRunners";
 import { menuOf } from "./menu";
 import { cliUpdate as cliUpdateSteps, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
+import { seatRow, shouldReopenForSeat } from "./seatRestart";
 import {
   addDecoChatCommand, CODEX_NOT_OPEN, CODEX_PLUGIN_LINE, cliName, findCli, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
   OLD_CLI, OLD_CODEX_RULE, OLD_CODEX_RULES, OLD_DIR, OLD_LISTEN_COMMAND, OLD_MARKETPLACE, OLD_NPM_PACKAGE, OLD_ROOM_FILE, oldEnvNames, oldPlugins,
@@ -21,8 +22,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.5" */
-const VERSION = "1.10.5";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.6" */
+const VERSION = "1.10.6";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -607,7 +608,7 @@ function readData(): Record<string, unknown> {
 /** seat: the room seat of the agent this runner runs (DECO_CHAT_SEAT, src/roomAgents.ts); seat_before: the seat's
  *  session on the server when this runner opened its agent (takeSeat); adopted: a Claude the person opened by hand,
  *  whose session only its pid tells. */
-type HerdrRoom = { folder?: string; workspace?: string; session?: string; listening?: boolean; prompted_at?: number; deaf_since?: number; compacted_at?: number; plugin_v?: string; restarting_at?: number; seat?: string; seat_before?: string; adopted?: boolean };
+type HerdrRoom = { folder?: string; workspace?: string; session?: string; listening?: boolean; prompted_at?: number; deaf_since?: number; compacted_at?: number; plugin_v?: string; restarting_at?: number; seat?: string; seat_before?: string; adopted?: boolean; opened_seat?: string };
 /** A room in claude_rooms' answer. */
 type RoomRow = { room_id: string; title: string; on: boolean; listening?: boolean; seat?: { seat: string; session: string | null; name: string } };
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
@@ -721,6 +722,16 @@ function openSession(e: HerdrRoom, r: RoomRow | undefined): { session?: string; 
 const seatEnv = (e: HerdrRoom, room: string) => [`DECO_CHAT_ROOM=${room}`, ...(e.seat ? [`DECO_CHAT_SEAT=${e.seat}`] : [])];
 /** The agent's argv started through /usr/bin/env with seatEnv (Windows: no env, no seat). */
 const seatArgv = (e: HerdrRoom, room: string, argv: string[]) => (process.platform === "win32" || !e.seat ? argv : ["/usr/bin/env", ...seatEnv(e, room), ...argv]);
+/** The seats for which this runner opened, reopened or woke a process since its last claude_rooms call: sent there as
+ *  acks.started, so the app says "Iniciando o Claude…" (shared/agentStage.ts). */
+const startedSeats = new Set<string>();
+/** The runner opened or woke the room's agent: remember the seat it has (opened: a new process, with that seat's env)
+ *  and tell the server at the next call, which comes at once (claudeRooms skips its cache while this is not empty). */
+function ackStarted(e: HerdrRoom, opened: boolean) {
+  if (opened) e.opened_seat = e.seat;
+  const id = seatRow(e.seat);
+  if (id) startedSeats.add(id);
+}
 /** Take the room's seat from the server's room list (claude_rooms): the seat, and its session when it is newer than
  *  the one this runner opened (a /clear there). The seat's session from before the open is not newer: the new agent
  *  has not called yet. A Claude the person opened by hand keeps its own session. */
@@ -1019,23 +1030,34 @@ function machineId() {
 /** The agent id the CLI uses inside a Claude Code session (agentId), from that session's id. */
 const sessionAgent = (session: string) => `s_${createHash("sha256").update(`${RUN_AGENT === "codex" ? "codex" : "claude-code"}:${session}`).digest("hex").slice(0, 32)}`;
 let roomsCache: { gen: number; at: number; key: string; res: Awaited<ReturnType<typeof callTool>> } | null = null;
+/** Since when each room on has had no listener of this runner's agent (the server's `listening`), for the short poll. */
+const deafSince = new Map<string, number>();
+/** For this long after a room first shows deaf, the runner asks for its rooms every pass (15 s). */
+const DEAF_FAST = 3 * 60_000;
 async function claudeRooms(agent: string, tools: Tool[], kind: "herdr" | "herdr-app" | "app" = "herdr", managed: string[] = []) {
   const port = await ensureHub().catch(() => null);
   let gen = -1;
   if (port) try { gen = ((await (await fetch(`http://127.0.0.1:${port}/wait?book=agents&since=-1`)).json()) as { agents?: number }).agents ?? -1; } catch {}
   // A new Claude of ours (a new session id) is reported right away; otherwise the cache rules as before.
   const key = [...managed].sort().join(",");
-  if (roomsCache && gen >= 0 && roomsCache.gen === gen && roomsCache.key === key && Date.now() - roomsCache.at < 5 * 60_000) {
+  // A room on whose agent does not listen yet (just switched on, or opening): ask every 15 s, not every 5 min, so a
+  // switch whose notice this runner missed still opens it soon (DEAF_FAST after it first showed deaf).
+  const fast = [...deafSince.values()].some((t) => Date.now() - t < DEAF_FAST);
+  const maxAge = fast ? 15_000 : 5 * 60_000;
+  if (roomsCache && !startedSeats.size && gen >= 0 && roomsCache.gen === gen && roomsCache.key === key && Date.now() - roomsCache.at < maxAge) {
     log("debug", "rooms", "room list from cache (no switch changed)", { gen, age: `${Math.round((Date.now() - roomsCache.at) / 1000)}s` });
     return roomsCache.res;
   }
   const takes = !!tools.find((t) => t.name === "claude_rooms")?.inputSchema.properties?.machine;
   // The machine, the kind this runner opens, and which agent it runs: one (an agent's runner) or the main one.
   const args = takes
-    ? { machine: { id: machineId(), name: hostname().replace(/\.local$/, ""), kind, kinds: await localKinds(), agent: RUN_AGENT, ...(PERSONA ? {} : { main: true }) }, agents: managed.slice(0, 50), ...(PERSONA ? { persona: PERSONA } : {}) }
+    ? { machine: { id: machineId(), name: hostname().replace(/\.local$/, ""), kind, kinds: await localKinds(), agent: RUN_AGENT, ...(PERSONA ? {} : { main: true }) }, agents: managed.slice(0, 50), ...(PERSONA ? { persona: PERSONA } : {}), acks: { started: [...startedSeats].slice(0, 50) } }
     : {};
+  const sent = takes ? [...startedSeats].slice(0, 50) : [];
   const why = !port ? "no hub" : !roomsCache ? "first pass" : roomsCache.gen !== gen ? "a switch or listener changed" : roomsCache.key !== key ? "its Claudes changed" : "5 min passed";
   const res = await callTool("claude_rooms", args, agent, tools);
+  for (const id of sent) startedSeats.delete(id);
+  if (!takes) startedSeats.clear();
   roomsCache = { gen, at: Date.now(), key, res };
   superviseAgents(res);
   let rooms: { room_id: string; title: string; on: boolean; listening?: boolean }[] = [];
@@ -1049,6 +1071,10 @@ async function claudeRooms(agent: string, tools: Tool[], kind: "herdr" | "herdr-
   if (summary !== roomsSummary) {
     roomsSummary = summary;
     log("info", "rooms", summary, { on: on.map((r) => r.title.slice(0, 20)).join(", ") || undefined });
+  }
+  for (const r of rooms) {
+    if (r.on && r.listening === false) deafSince.set(r.room_id, deafSince.get(r.room_id) ?? Date.now());
+    else deafSince.delete(r.room_id);
   }
   const deaf = on.filter((r) => r.listening === false).map((r) => r.title.slice(0, 20)).join(", ");
   if (deaf !== roomsDeaf) {
@@ -1381,6 +1407,7 @@ async function herdrAppSync(agent: string, tools: Tool[]) {
     // Back on after an off: the same conversation (--resume), so closing it lost nothing.
     const o = openSession(e, row.get(room));
     const r = happ("do", "space.new", "--name", roomLabel(title), "--folder", e.folder, "--argv", JSON.stringify(seatArgv(e, room, [RUN_AGENT, ...agentArgs(o.session, o.fresh)])), "--task", listenTask(room));
+    ackStarted(e, true);
     e.space = r.space as string;
     e.prompted_at = Date.now();
     log("info", "claude", `${title}: opened a ${RUN_NAME}${o.session && !o.fresh ? " (resumed its conversation)" : ""}`, { room, folder: tilde(e.folder), space: e.space, seat: e.seat ? "yes" : undefined });
@@ -1650,6 +1677,25 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
           } catch {}
           continue;
         }
+        // Deaf, and its process does not have the seat of the agent this runner runs (opened before seats, or with an
+        // older one): it can never take that seat, so asking it to listen again does not help. Close it (its
+        // conversation kept); the pass after opens it with DECO_CHAT_SEAT (cli/seatRestart.ts, room f94aedb83899).
+        if (
+          sid &&
+          shouldReopenForSeat(
+            { on: true, deafSince: e.deaf_since, seat: e.seat, openedSeat: e.opened_seat, adopted: e.adopted, free: coreFree(t), promptedAt: e.prompted_at, restarting: another },
+            Date.now(),
+          )
+        ) {
+          e.session = sid;
+          e.restarting_at = Date.now();
+          writePrivate(HERDR_CORE, map);
+          try {
+            hc("send", t.address, "/exit");
+            log("info", "claude", `${title}: its ${RUN_NAME} has no seat for this room, closed it to reopen it with its seat (same conversation)`, { room, session: short(sid) });
+          } catch {}
+          continue;
+        }
         // Adopted while busy, or deaf: ask it to listen once it is free (never type into a working Claude).
         if (!e.listening && coreFree(t))
           try {
@@ -1657,6 +1703,7 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
             e.listening = true;
             e.prompted_at = Date.now();
             delete e.deaf_since;
+            ackStarted(e, false);
             log("info", "claude", `${title}: its ${RUN_NAME} is idle, asked it to listen to the room`, { room });
           } catch {}
         continue;
@@ -1724,6 +1771,7 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
           hc("send", there.address, listenWords());
           e.listening = true;
           e.prompted_at = Date.now();
+          ackStarted(e, false);
         } catch {}
       continue;
     }
@@ -1737,6 +1785,7 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
         const o = openSession(e, row.get(room));
         const r = happ("do", "space.new", "--name", roomLabel(title), "--folder", e.folder, "--argv", JSON.stringify(seatArgv(e, room, [RUN_AGENT, ...agentArgs(o.session, o.fresh)])), "--task", listenTask(room), "--focus", "false");
         e.space = String(r.space ?? "");
+        ackStarted(e, true);
         delete e.terminal; // adopted on the next pass, once its Claude runs in the room's folder
         e.listening = true;
         e.plugin_v = pv;
@@ -1751,6 +1800,7 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
       const o = openSession(e, row.get(room));
       const r = hc("run", "--bg", "--name", name, "--cwd", e.folder, "--label", `deco-chat.room=${room}`, "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(e, room, o));
       e.terminal = String(r.address ?? name);
+      ackStarted(e, true);
       e.listening = true; // its first prompt is the listen task
       e.plugin_v = pv;
       e.prompted_at = Date.now();

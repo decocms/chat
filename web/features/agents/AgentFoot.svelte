@@ -15,6 +15,7 @@
     agentStatus,
   } from "./model";
   import AgentPersonas from "./AgentPersonas.svelte";
+  import { agentStage } from "../../../shared/agentStage";
   import AgentAddWizard from "./AgentAddWizard.svelte";
   import {
     AGENT_TILES,
@@ -213,10 +214,13 @@
       ? L("Seus agents", "Your agents")
       : L("Seu agent", "Your agent"),
   );
-  /** Your agents that are on and not listening yet, where their computer is online: "abrindo". */
+  /** Your agents in their opening stages (shared/agentStage.ts): "abrindo". One that failed is not counted. */
   const openingCount = $derived(
-    (data?.personas ?? []).filter((p) => p.on && p.online && !p.listening)
-      .length,
+    (data?.personas ?? []).filter((p) =>
+      ["sending", "opening", "starting"].includes(
+        agentStage(p, $view.now).stage,
+      ),
+    ).length,
   );
   const rowSub = $derived.by(() => {
     if (foot === "listening" && (live.length > 1 || openingCount)) {

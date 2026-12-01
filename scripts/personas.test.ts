@@ -307,7 +307,7 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
       (
         w.sqlite
           .query(MACHINE_ROOMS_SQL)
-          .all(0, ME, MAC, persona, kind, main) as {
+          .all(0, ME, MAC, persona, kind, main, persona) as {
           id: string;
           claude_on: number;
         }[]
@@ -327,6 +327,79 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
   expect(rooms("", "codex", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
   // The main runner of kind claude: only the main claude agent, which has no row on.
   expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
+});
+
+test("a main runner's room listens only when the agent it runs listens there, as the app says (room f94aedb83899)", async () => {
+  const w = world();
+  // Two computers of one person, each with its main Claude, both on in room A.
+  const [mac] = await ensurePersonas(w.db, ME, MAC, "claude");
+  const [pc] = await ensurePersonas(w.db, ME, PC, "claude");
+  await setPersonaRoom(w.db, ME, mac.id, ROOM_A, true);
+  await setPersonaRoom(w.db, ME, pc.id, ROOM_A, true);
+  const now = Date.now();
+  // The Mac's Claude listens in A; the PC's Claude listens too, but under a name of its own (no agent: it was opened
+  // before seats and holds a seat with no persona).
+  w.agent("s_mac", "claude-code", MAC, mac.id);
+  w.agent("s_pc", "claude-code", PC);
+  w.sqlite.run(
+    `UPDATE agents SET listening_at = ?, listen_room = ? WHERE id IN ('s_mac', 's_pc')`,
+    [now, ROOM_A],
+  );
+  const listening = (machine: string, runs: string) =>
+    (
+      w.sqlite
+        .query(MACHINE_ROOMS_SQL)
+        .all(now - 60_000, ME, machine, "", "claude", 1, runs) as {
+        id: string;
+        listening: number;
+      }[]
+    ).find((r) => r.id === ROOM_A)?.listening;
+  // Before: the PC's main runner saw A as listening (the Mac's agent counted), so it never acted.
+  expect(listening(PC, "")).toBe(1);
+  // Now: only its own agent counts, so A is deaf for the PC until a process of its agent listens there.
+  expect(listening(PC, pc.id)).toBe(0);
+  expect(listening(MAC, mac.id)).toBe(1);
+  // The PC's Claude takes its agent's seat (its process is the agent's): A listens for the PC too.
+  w.sqlite.run(
+    `UPDATE room_agents SET agent_id = 's_pc' WHERE book_id = ? AND persona_id = ?`,
+    [ROOM_A, pc.id],
+  );
+  expect(listening(PC, pc.id)).toBe(1);
+});
+
+test("turning an agent on starts its opening stages again; off keeps them", async () => {
+  const w = world();
+  const [claude] = await ensurePersonas(w.db, ME, MAC, "claude");
+  await setPersonaRoom(w.db, ME, claude.id, ROOM_A, true);
+  const row = () =>
+    w.sqlite
+      .query(
+        `SELECT on_, switched_at, runner_at, started_at FROM room_agents WHERE book_id = ? AND persona_id = ?`,
+      )
+      .get(ROOM_A, claude.id) as {
+      on_: number;
+      switched_at: number | null;
+      runner_at: number | null;
+      started_at: number | null;
+    };
+  expect(row().switched_at).toBeNumber();
+  w.sqlite.run(
+    `UPDATE room_agents SET switched_at = 1, runner_at = 2, started_at = 3 WHERE persona_id = ?`,
+    [claude.id],
+  );
+  await setPersonaRoom(w.db, ME, claude.id, ROOM_A, false);
+  expect(row()).toEqual({
+    on_: 0,
+    switched_at: 1,
+    runner_at: 2,
+    started_at: 3,
+  });
+  await seatSwitch.machine(w.db, ME, MAC, ROOM_A, true);
+  const on = row();
+  expect(on.on_).toBe(1);
+  expect(on.switched_at).toBeGreaterThan(3);
+  expect(on.runner_at).toBeNull();
+  expect(on.started_at).toBeNull();
 });
 
 test("a session opened by hand on a computer follows its own seat when it has one, else the machine's (Gimenes #6453)", async () => {
