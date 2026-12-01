@@ -32,7 +32,7 @@ const REPEAT_SCAN_ROWS = 50;
 const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
 import { poke } from "./person";
-import { dmTitle, isDmId } from "./dm";
+import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
 import { asLang, type Lang } from "./lang";
@@ -2223,6 +2223,8 @@ export class Book extends DurableObject<Env> {
     )
       .bind(Date.now(), fields.title ?? null, fields.folder ?? null, fields.summary ?? null, fields.lastId ?? null, fields.human ?? null, fields.agent ?? null, id, fields.last?.by ?? null, fields.last?.text ?? null, fields.last?.agent ? 1 : 0)
       .run();
+    // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
+    if (fields.lastId) await unarchiveDm(this.env.DB, id);
     this.pokeMembers(true);
   }
   /** What each person has seen in this room (the app's unread dots): everyone with the room open, up to `upto`. */

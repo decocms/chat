@@ -21,7 +21,8 @@
    * Shift+F10 on a room in the rail, the phone's grid and list, or a DM row
    * opens it at the pointer (controller.openMenu). One menu for the whole
    * app; "Editar sala…" opens the dialog with the name, icon and color (Gimenes #6163).
-   * A DM gets the items that apply to it: mark as read and copy its link.
+   * A DM gets the items that apply to it: mark as read, copy its link and
+   * archive it (not "Você").
    */
   let {
     controller,
@@ -40,12 +41,11 @@
   );
   const folders = $derived($personal.me?.folders ?? []);
   const moving = $derived(!!$mutations.pending.rail);
+  const dm = $derived(room?.dm ? dmEntry($personal.me, room.id) : undefined);
+  // "Você" (you and your Claude) is always on top of the list: it has nothing to archive.
+  const self = $derived(!!dm?.self);
   const title = $derived(
-    room
-      ? room.dm
-        ? (dmEntry($personal.me, room.id)?.name ?? "")
-        : (room.title ?? "deco.chat")
-      : "",
+    room ? (room.dm ? (dm?.name ?? "") : (room.title ?? "deco.chat")) : "",
   );
   // The menu opens at the pointer: a zero-size box there is its anchor.
   const point = $derived(
@@ -213,13 +213,20 @@
             class={cn(itemClass, destructiveFocus)}
             onSelect={() => controller.askArchive(id)}
             ><Icon icon="archive" />{t("Arquivar")}</DropdownMenuItem
-          >{#if room.owner && room.owner !== $personal.me?.email}<DropdownMenuItem
-              variant="destructive"
-              class={cn(itemClass, destructiveFocus)}
-              data-room-menu-leave
-              onSelect={() => controller.askLeave(id)}
-              ><Icon icon="log-out-01" />{t("Sair da sala")}</DropdownMenuItem
-            >{/if}{/if}
+          >{:else if !self}<DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            class={cn(itemClass, destructiveFocus)}
+            data-room-menu-archive-dm
+            onSelect={() => controller.askArchive(id)}
+            ><Icon icon="archive" />{t("Arquivar conversa")}</DropdownMenuItem
+          >{/if}{#if !room.dm && room.owner && room.owner !== $personal.me?.email}<DropdownMenuItem
+            variant="destructive"
+            class={cn(itemClass, destructiveFocus)}
+            data-room-menu-leave
+            onSelect={() => controller.askLeave(id)}
+            ><Icon icon="log-out-01" />{t("Sair da sala")}</DropdownMenuItem
+          >{/if}
       </DropdownMenuContent>
     </DropdownMenu>
   {/if}{/key}

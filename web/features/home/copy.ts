@@ -125,6 +125,10 @@ const pt = {
   archiveHelp:
     "Sai da sua lista e do inbox do seu agent e vai pro Arquivo. Nada é apagado: quem mais está na sala continua vendo, e você restaura quando quiser.",
   archiveAction: "Arquivar",
+  archiveDmTitle: "Arquivar a conversa com {title}?",
+  archiveDmHelp:
+    "Sai da sua lista de conversas e vai pro Arquivo. Nada é apagado e a outra pessoa não é avisada. Uma mensagem nova traz a conversa de volta.",
+  archivedDms: "Arquivadas",
   leave: "Sair da sala",
   leaveTitle: "Sair da sala?",
   leaveHelp:
@@ -132,7 +136,7 @@ const pt = {
   leaveAction: "Sair",
   restore: "Restaurar",
   archived:
-    "Salas que você arquivou. Elas continuam existindo pra quem está nelas.",
+    "Salas e conversas que você arquivou. Elas continuam existindo pra quem está nelas.",
   noArchived: "Nada arquivado.",
   open: "Abrir",
   archivedAgo: "arquivada {ago}",
@@ -329,13 +333,18 @@ const en: Record<keyof typeof pt, string> = {
   archiveHelp:
     "Leaves your list and your agent inbox and goes to Archive. Nothing is deleted: others in the room still see it, and you can restore it anytime.",
   archiveAction: "Archive",
+  archiveDmTitle: "Archive your conversation with {title}?",
+  archiveDmHelp:
+    "Leaves your conversation list and goes to Archive. Nothing is deleted and the other person is not told. A new message brings it back.",
+  archivedDms: "Archived",
   leave: "Leave room",
   leaveTitle: "Leave this room?",
   leaveHelp:
     "You stop seeing the room and getting its notifications. To come back, someone has to invite you again.",
   leaveAction: "Leave",
   restore: "Restore",
-  archived: "Rooms you archived. They still exist for their other members.",
+  archived:
+    "Rooms and conversations you archived. They still exist for their other members.",
   noArchived: "Nothing archived.",
   open: "Open",
   archivedAgo: "archived {ago}",

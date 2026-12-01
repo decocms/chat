@@ -3682,3 +3682,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: revert the commit. `references` in `web/features/rich-text/project.ts` goes back to `mentions`.
 - Status: open
+
+### 2026-12-01 · feat/archive-dms · A DM archives like a room, per person
+
+- Agent: claude-opus-5-5
+- Context: Cecilia asked to archive dead DMs (deco.chat thread caad2200). She allowed the reuse of an existing archive pattern, and asked if a new message unarchives the DM.
+- Decision:
+  - A DM uses the room archive: `members.archived_at`, `POST /api/books/:id/archive` and the Archive page (`/archived`). No schema change.
+  - The room menu of a DM gets "Arquivar conversa", with its own confirm text. "Você" has no archive item.
+  - The DM list shows one "Arquivadas" row with the count (`archived_dms` in `/api/me`). The row opens the Archive, where DMs have their own "Conversas" section, named after the other person.
+  - Each new message in a DM clears `archived_at` for both members (`Book.touch`, `unarchiveDm`). This includes the author and messages of agents.
+  - No MCP or CLI tool: no tool archives a room today.
+- Other options: a collapsed section inside the DM list (it needs the archived DMs in `/api/me`, which every list reads); unarchive only for the receiver, or only on a message of a person.
+- Risk: low
+- Undo: revert the pull request. The data stays valid: `archived_at` is the same column that rooms use.
+- Status: open

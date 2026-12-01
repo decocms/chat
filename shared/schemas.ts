@@ -158,6 +158,8 @@ export const ArchivedRoom = z.object({
   updated_at: z.number(),
   archived_at: z.number(),
   members: z.nullable(z.string()),
+  /** A DM: its title is the other person (src/dm.ts, ARCHIVED_SQL). */
+  dm: z.optional(z.boolean()),
 });
 export const ArchivedResult = z.object({ books: z.array(ArchivedRoom) });
 export type ArchivedResult = z.infer<typeof ArchivedResult>;
@@ -877,6 +879,8 @@ export const MeData = z.object({
   folders: z.optional(z.array(MeFolder)),
   /** Read receipts in DMs (Settings → Account), on unless turned off; rooms always show them. Absent from older caches. */
   read_receipts: z.optional(z.boolean()),
+  /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
+  archived_dms: z.optional(z.number()),
 });
 export type MeData = z.infer<typeof MeData>;
 /** v = the app shell's version (a new deploy makes open tabs reload); cached = served from the Person DO. */

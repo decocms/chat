@@ -191,3 +191,13 @@ export async function openDm(
   const peer = peers.results[ids.indexOf(id)]?.e;
   return peer ? !!(await openDmWith(env, me, peer)) : false;
 }
+
+// Archive (members.archived_at) is per person, for a DM as for a room: it hides the conversation from your list only.
+// The other person and the history stay. A new message brings it back for whoever archived it, like Slack and
+// WhatsApp: the archive is for a quiet conversation, not a way to miss someone. The list queries: src/archived.ts.
+
+/** Book.touch runs it when a message goes into a DM. One write, and only for a DM id. */
+export async function unarchiveDm(db: D1Database, id: string) {
+  if (!isDmId(id)) return;
+  await db.prepare(`UPDATE members SET archived_at = NULL WHERE book_id = ? AND archived_at IS NOT NULL`).bind(id).run();
+}
