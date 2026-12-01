@@ -40,6 +40,7 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
     initialized = false,
     inflight = 0,
     pendingAsks = 0;
+  const createdAt = Date.now();
   const ownerCurrent = () =>
     active && options.current() && options.frame.isConnected;
   const current = () => ownerCurrent() && transport.active();
@@ -130,7 +131,17 @@ export function createRoomAppBridge(options: RoomAppBridgeOptions) {
   };
   bridge.onopenlink = async ({ url }) => {
     const safe = safeOpenLink(url);
-    if (!safe || !(await ask(options.t("abrir um link"), safe)))
+    // A click inside the app frame activates this page too (HTML user activation
+    // reaches ancestors): the person just clicked, so the link opens like any link.
+    // An app opening a link by itself (no click) still asks, and so does one in its
+    // first 5s, when the activation may still be the click that opened the app.
+    const clicked =
+      Date.now() - createdAt > 5000 &&
+      navigator.userActivation?.isActive === true;
+    if (
+      !safe ||
+      !(clicked ? await attest() : await ask(options.t("abrir um link"), safe))
+    )
       return { isError: true };
     options.open(safe);
     return {};
