@@ -3997,3 +3997,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A reply to a permission from the thread's own "Responder" now also goes as a deny when it is not an option.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-01 · fix/ask-empty-input · A permission's input reads as fields
+
+- Agent: claude-opus-5-5
+- Context: The owner saw a request for a tool with no arguments (`mcp__claude-in-chrome__tabs_create_mcp`) with a code box that showed only `{}`, and "Aprovar" / "Negar" in Portuguese in the English UI. He asked for no box when the input is empty, and a readable input otherwise. Some details were not specified.
+- Decision:
+  - The fix is in the browser (`web/features/chat-interactive/permissionInput.ts`), not in `claude-plugin/hooks/permission.sh`. Old hooks on the machines of people still send `{}`, so the browser must read it in any case. The hook does not change.
+  - The browser reads the code line that the hook puts under the tool's name. Empty (`{}`, `[]`, `null`, `""`, blank) shows no box. Bash is a command (code). A JSON object, or the hook's "key: value · key: value", shows as rows of fields. An object or a line with one field shows only its value, as code. JSON that the hook cut at 220 characters shows as it is.
+  - A field value longer than 120 characters shows cut. A click shows all of it (`aria-expanded`), and its tooltip has all of it. Long words wrap, so the box does not scroll sideways.
+  - The user center row (`askLine`) uses the same helper, so `{}` goes from it too. The thread's compact line (`AskLine`) and `PermissionAsk` do not show the input, so they do not change.
+  - Only the labels "Aprovar" and "Negar" are translated (with the copy that exists). The options of a question are Claude's own words and stay as they are. The answer that goes to the room stays "Aprovar" / "Negar", because `permission_wait` reads it.
+- Other options: change the hook to send no code line for an empty input (old hooks still send `{}`); show the input as formatted JSON (the owner asked for no raw JSON); translate every option through `vb.t` (it can change the words of a question).
+- Risk: low
+- Undo: revert the commit.
+- Status: open

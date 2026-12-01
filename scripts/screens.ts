@@ -3808,7 +3808,8 @@ async function choicesScreens(
  * "The composer becomes the request" (--composer-ask, PO variant E): a test agent posts permission and question asks as
  * the plugin's hooks do. At 1440 px (Portuguese) and 390 px (English) it saves the request in the composer, "Outra
  * coisa…" with typed text, Esc / Conversar (the composer with the pill), a typed answer sent as a deny, the slider of
- * three asks, Revisar, and the thread after the answers (compact lines). Then a delivered thread (all tasks done) asks
+ * three asks, Revisar, and the thread after the answers (compact lines). A permission with an empty input shows no
+ * box, and one with an object shows its fields (a long one opened). Then a delivered thread (all tasks done) asks
  * to mark it done: 1440 px marks it with Enter, 390 px taps "Ainda não" and reloads. A second test person opens a room
  * where asks still wait and the answered room, and sees none of it. The run fails if the request is in the thread
  * body, if an answer does not reach `permission_wait`, if a compact line is missing, if "Marcar feito" does not mark
@@ -3923,6 +3924,50 @@ async function composerAskScreens(
       );
     await page.locator('[data-ask-line="denied"]').waitFor();
     await shot(page, `composer-ask-denied-${width}`);
+    // A tool with no arguments (its input is `{}`) shows no input box; an object shows as key: value rows, and a long
+    // value does not scroll the request sideways. In English, Aprovar and Negar read Approve and Deny.
+    const inputs = await room();
+    const empty = await post(
+      inputs,
+      "⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__tabs_create_mcp**\n`{}`\n\nSó vale a resposta da sua conta logada aqui.",
+      ["Aprovar", "Negar"],
+    );
+    await page.goto(`${base}/b/${inputs}`, { waitUntil: "networkidle" });
+    await page.locator(`[data-composer-ask] [data-ask="${empty}"]`).waitFor();
+    if (await page.locator("[data-composer-ask] [data-ask-body]").count())
+      throw new Error("composer-ask: an empty input still shows a box");
+    const approve = (
+      await page.locator('[data-ask-option="0"]').innerText()
+    ).trim();
+    if (!approve.endsWith(en ? "Approve" : "Aprovar"))
+      throw new Error(`composer-ask: the approve option reads ${approve}`);
+    await shot(page, `composer-ask-empty-input-${width}`);
+    await page.locator('[data-ask-option="1"]').click();
+    await answered(inputs, empty, "Negar");
+    const fields = await post(
+      inputs,
+      `⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__form_input**\n\`${JSON.stringify(
+        {
+          tabId: 1834,
+          ref: "ref_12",
+          value: `${"https://loja.example.test/collections/black-friday?".padEnd(150, "x")}`,
+        },
+      )}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+      ["Aprovar", "Negar"],
+    );
+    await page.locator(`[data-composer-ask] [data-ask="${fields}"]`).waitFor();
+    await page.locator("[data-ask-input='fields']").waitFor();
+    if (
+      await page
+        .locator("[data-composer-ask] [data-ask-body]")
+        .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+    )
+      throw new Error("composer-ask: the input scrolls sideways");
+    await shot(page, `composer-ask-fields-${width}`);
+    await page.locator("[data-ask-field-toggle]").click();
+    await shot(page, `composer-ask-fields-open-${width}`);
+    await page.locator('[data-ask-option="1"]').click();
+    await answered(inputs, fields, "Negar");
     // Three asks: the slider, an answer moves on, Revisar, Enviar tudo, the compact lines.
     const two = await room();
     const ids = [

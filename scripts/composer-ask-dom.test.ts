@@ -22,6 +22,12 @@ import {
   threadLaunched,
   threadBody,
 } from "../web/features/composer/asks";
+import { createApplicationCopy } from "../web/features/application/copy";
+import {
+  permissionInput,
+  permissionParts,
+} from "../web/features/chat-interactive/permissionInput";
+import { askLine } from "../web/features/user-center/asks";
 
 const window = new HappyDOMWindow({
   url: "http://localhost/",
@@ -307,6 +313,126 @@ describe("the model", () => {
       reply(3, 1, "e põe no banner também"),
     ]);
     expect(threadBody(room, room.messages).map((m) => m.id)).toEqual([1, 3]);
+  });
+});
+
+describe("a permission's input", () => {
+  const permission = (tool: string, input: string) =>
+    `⏸ Seu Claude pede permissão: **${tool}**\n\`${input}\`\n\nSó vale a resposta da sua conta logada aqui.`;
+  test("the helper: empty is none, Bash is a command, an object is fields, one field is its value", () => {
+    for (const empty of ["{}", "[]", "null", '""', " ", "{ }"])
+      expect(permissionInput(empty, "mcp__x__tabs_create")).toEqual({
+        kind: "none",
+      });
+    expect(permissionInput("ls -la: x", "Bash")).toEqual({
+      kind: "code",
+      text: "ls -la: x",
+    });
+    expect(permissionInput('{"url":"https://a.test"}')).toEqual({
+      kind: "code",
+      text: "https://a.test",
+    });
+    expect(
+      permissionInput('{"tabId":3,"url":"https://a.test","tags":["a","b"]}'),
+    ).toEqual({
+      kind: "fields",
+      fields: [
+        { key: "tabId", value: "3" },
+        { key: "url", value: "https://a.test" },
+        { key: "tags", value: "a, b" },
+      ],
+    });
+    expect(permissionInput("action: navigate · url: https://a.test")).toEqual({
+      kind: "fields",
+      fields: [
+        { key: "action", value: "navigate" },
+        { key: "url", value: "https://a.test" },
+      ],
+    });
+    expect(permissionParts("Abre uma aba\n\n`{}`", "mcp__x")).toEqual({
+      about: "Abre uma aba",
+      input: { kind: "none" },
+    });
+    expect(
+      askLine({
+        text: permission("mcp__claude-in-chrome__tabs_create_mcp", "{}"),
+      } as Parameters<typeof askLine>[0]),
+    ).toBe("pede permissão: mcp__claude-in-chrome__tabs_create_mcp");
+  });
+
+  test("a tool with no arguments shows no input box", async () => {
+    const h = renderComposer(
+      roomWith([
+        ask(10, permission("mcp__claude-in-chrome__tabs_create_mcp", "{}"), [
+          "Aprovar",
+          "Negar",
+        ]),
+      ]),
+    );
+    await settle();
+    expect(h.q("[data-ask]")?.textContent).toContain(
+      "mcp__claude-in-chrome__tabs_create_mcp",
+    );
+    expect(h.q("[data-ask-body]")).toBeNull();
+    expect(h.q("[data-ask-input]")).toBeNull();
+    expect(h.q("[data-ask]")?.textContent).not.toContain("{}");
+  });
+
+  test("Bash shows its command as code, under what it does", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
+    );
+    await settle();
+    expect(h.q("[data-ask-body]")?.textContent).toContain("Publica o tema");
+    const code = h.q("[data-ask-input='code']");
+    expect(code?.tagName).toBe("PRE");
+    expect(code?.textContent).toBe("shopify theme push --live");
+  });
+
+  test("an object shows as key: value rows; a long value is cut, with all of it on click and in its tooltip", async () => {
+    const long = "x".repeat(300);
+    const h = renderComposer(
+      roomWith([
+        ask(
+          10,
+          permission("mcp__x__fill", JSON.stringify({ tabId: 3, value: long })),
+          ["Aprovar", "Negar"],
+        ),
+      ]),
+    );
+    await settle();
+    const list = h.q("[data-ask-input='fields']")!;
+    expect(
+      [...list.querySelectorAll("dt")].map((el) => el.textContent),
+    ).toEqual(["tabId", "value"]);
+    expect(list.textContent).not.toContain("{");
+    const toggle = h.q<HTMLButtonElement>("[data-ask-field-toggle]")!;
+    expect(toggle.title).toBe(long);
+    expect(toggle.textContent!.length).toBeLessThan(long.length);
+    toggle.click();
+    await settle();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.textContent).toBe(long);
+  });
+
+  test("in English, Aprovar and Negar read Approve and Deny; the answer the hook reads stays Aprovar", async () => {
+    const t = vb.t;
+    vb.t = createApplicationCopy("en");
+    try {
+      const h = renderComposer(
+        roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
+      );
+      await settle();
+      const options = [...h.target.querySelectorAll("[data-ask-option]")].map(
+        (el) => el.textContent?.trim(),
+      );
+      expect(options).toEqual(["1Approve", "2Deny", "3Something else…"]);
+      press("1", document.body);
+      await settle();
+      expect(h.texts()).toEqual([[10, "Aprovar"]]);
+    } finally {
+      vb.t = t;
+    }
   });
 });
 
