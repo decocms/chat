@@ -340,7 +340,7 @@ export function createChatViewport(options: {
         current() &&
         room &&
         live &&
-        visibleChatMessages(room, thread).length < CHAT_WINDOW &&
+        visibleMessages().length < CHAT_WINDOW &&
         !complete() &&
         !reads.has(thread) &&
         !filled.has(thread)

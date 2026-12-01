@@ -1931,7 +1931,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: One `ContextMenu` per row (like the pins); keep the dialog and add a menu beside it; send the person to the room and open its People panel for "Invite people".
 - Risk: low. The same mutations as the dialog, from a different surface.
 - Undo: Revert this commit.
-  ||||||| parent of 7a68e433 (feat(cli): Codex wakes from the room through codex queue; the plugin works in Codex; herdr installs the plugin (1.7.9))
 
 ### 2026-11-25 · viktor/codex-setup · Codex listens through codex queue
 
@@ -2270,7 +2269,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Not storing the ask as a message (a side table): the answer flow, closeAsk and the app's buttons all build on the message row, a bigger change for the same result. Reusing `for_who`: it means a reminder for one person, and other readers rely on that.
 - Risk: low. A read that forgets the filter shows the ask to others again (the client still hides it).
 - Undo: Revert this commit; the column stays and is ignored.
-  ||||||| parent of 538950aa (feat(agents): plug a deco Studio agent into a room)
 
 ### 2026-11-25 · feat/studio-sandbox-agents · Studio agents: how a room reaches deco Studio
 
@@ -3620,7 +3618,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `LEGACY_PLUGIN_DIR` (`shared/legacy.ts`) is now the literal `claude-plugin-legacy`, used by `scripts/versions.ts` and `scripts/guidelines-check.ts`.
 - Other options: Keep `.vibebook` beside `.deco-chat` for CLIs older than 1.7.0 (the request was to remove it). Name the folder `claude-plugin-vibebook-stub` (it still has the old name).
 - Risk: low. A CLI older than 1.7.0 run in this repo does not find the room by itself.
-  ||||||| parent of 8fcaece4 (feat(call): hold music from deco.records when you are alone in a call)
 
 ### 2026-12-01 · feat/call-hold-music · hold music from deco.records when you are alone in a call
 

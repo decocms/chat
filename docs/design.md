@@ -165,8 +165,9 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
 4. A request of your own Claude does not go in the top bar. It takes the composer's place (`ComposerAsk`).
    - A request is a question of your own Claude that waits on you in this thread: a permission or a plan (⏸), or a question (❓). `composerAsks` in `composer/asks.ts` finds them.
    - The request shows the question and numbered options. A click, 1–9, or Enter on the focused option (↑/↓ move) picks one.
+   - In a multi-select request, a click, 1–9 and Enter toggle an option. A button ("Enviar", or "Próxima" in a slider) sends the picked options.
    - The last option, "Outra coisa…", opens a text box. "voltar pro pedido" goes back and keeps the text. On a permission or a plan, the typed text is a deny.
-   - Esc or "Conversar" gives the composer back. The request stays as a pill above it.
+   - Esc or "Conversar" gives the composer back. The request stays as a pill above it. While the answers go out, Esc and "Conversar" do nothing.
    - Two or more requests are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
    - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
    - The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
