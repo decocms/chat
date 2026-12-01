@@ -520,6 +520,23 @@ export const RoomAgentRow = z.object({
   server_now: z.optional(z.number()),
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
+/** One of your runner agents that you removed here and that its runner has not reported killed yet (src/desiredState.ts
+ *  killFor): its row stays as "encerrando…" until the report, or until REMOVE_WAIT in the app; when even SIGKILL did not
+ *  end it, it stays with the runner's reason. */
+export const RoomAgentRemoving = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(AGENT_KINDS),
+  machine: str,
+  machine_name: str,
+  online: z.boolean(),
+  /** When it was removed, and the server's clock at the answer. */
+  removed_at: z.number(),
+  server_now: z.number(),
+  /** Why its runner could not kill it (a pid still ran after SIGKILL; runner 1.10.12+). None: it is closing. */
+  error: z.optional(z.nullable(z.string())),
+});
+export type RoomAgentRemoving = z.infer<typeof RoomAgentRemoving>;
 /** Add an agent in a room: a machine of yours, a kind it has, a name (none = the kind, then kind-2…). */
 export const RoomAgentCreateBody = z.object({
   machine: z.string(),
@@ -586,6 +603,8 @@ export const AgentsResult = z.object({
   machines: z.optional(z.array(RoomMachine)),
   /** Your agents in this room, with their switch and how they are. */
   mine: z.optional(z.array(RoomAgentRow)),
+  /** Your agents removed here whose runner has not reported them killed yet. */
+  removing: z.optional(z.array(RoomAgentRemoving)),
   /** Every @name you can call here, one rule for on and listening (shared/callable.ts). */
   callable: z.optional(z.array(CallableAgent)),
 });

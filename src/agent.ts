@@ -1,6 +1,6 @@
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
-import { applyRunnerReport, desiredFor, DESIRED_CLI, parseReport, reconciles } from "./desiredState";
+import { applyRunnerReport, desiredFor, DESIRED_CLI, killFor, parseReport, reconciles } from "./desiredState";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -252,7 +252,7 @@ export const TOOLS = [
   {
     name: "claude_rooms",
     description:
-      "The check-in of a machine's runner (deco-chat watch / deco-chat herdr --core). It answers `desired`: the exact list of agents that must run on this machine ({agent_id, room_id, title, name, kind, token, epoch, session}, src/desiredState.ts). The runner opens each one with DECO_CHAT_AGENT_ID=<token> in its env, closes the terminals of agents that are not in the list, and sends what runs in `report`. The same list comes over the hub's socket when it changes.",
+      "The check-in of a machine's runner (deco-chat watch / deco-chat herdr --core). It answers `desired`: the exact list of agents that must run on this machine ({agent_id, room_id, title, name, kind, token, epoch, session}, src/desiredState.ts). The runner opens each one with DECO_CHAT_AGENT_ID=<token> in its env, closes the terminals of agents that are not in the list, and sends what runs in `report`. Next to it, `kill`: the agents removed in the app ({agent_id, epoch}), whose process tree the runner kills (SIGTERM, then SIGKILL) and reports `killed`, or `kill_failed` with `error` when a pid survives SIGKILL. The same lists come over the hub's socket when they change.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2012,7 +2012,9 @@ async function call(
       // and `agents` are empty, so it opens nothing and stops its agents' runners. The app says "CLI too old".
       if (!reconciles(me.cli))
         return { desired: [], rooms: [], agents: [], update: `this runner is older than ${DESIRED_CLI}: run deco-chat update and restart it (deco-chat watch)` };
-      return { desired: await desiredFor(db, me.email, mid), rooms: [], agents: [] };
+      // kill: the removed agents whose process tree the runner kills at once (an older runner ignores it).
+      const [desired, kill] = await Promise.all([desiredFor(db, me.email, mid), killFor(db, me.email, mid)]);
+      return { desired, kill, rooms: [], agents: [] };
     }
     case "switch_claude": {
       const id = await room();

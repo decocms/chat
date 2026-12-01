@@ -5,9 +5,14 @@
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { AgentKind } from "../../../shared/agentKinds";
-  import type { AgentsResult, RoomAgentRow } from "../../../shared/schemas";
+  import type {
+    AgentsResult,
+    RoomAgentRemoving,
+    RoomAgentRow,
+  } from "../../../shared/schemas";
   import type { RoomAgentSession } from "./room";
   import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
@@ -198,6 +203,7 @@
     if (busy) return;
     busy = true;
     error = "";
+    notice = "";
     const status = await owner.removeAgent(p.id);
     if (!active) return;
     busy = false;
@@ -209,7 +215,82 @@
   ) => {
     if (owner.current()) void owner.delivery(target, on);
   };
-  onDestroy(() => (active = false));
+  /**
+   * The trash (product owner, Dec 2026): a runner's agent you removed stays as "encerrando…" until its runner reports
+   * that it killed the agent's processes (`data.removing`, src/desiredState.ts), then its row leaves. It leaves anyway
+   * after REMOVE_WAIT, or at once when its machine is offline, and the line under the list says so.
+   */
+  const REMOVE_WAIT = 30_000;
+  /** The row's leave motion (grid rows to 0, fade), as the Inbox's rows. */
+  const LEAVE_MS = 200;
+  type Closing = RoomAgentRemoving & { deadline: number };
+  let closing = $state<Record<string, Closing>>({}),
+    leaving = $state<Record<string, true>>({}),
+    notice = $state("");
+  /** Rows that left already: a later read that still lists one does not bring it back. */
+  const left = new Set<string>();
+  const removeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  function leave(id: string, why: "done" | "late" | "offline") {
+    const r = closing[id];
+    if (!r || leaving[id] || left.has(id)) return;
+    // Its kill failed (even SIGKILL left a pid): the row stays with the reason until its runner reports it killed.
+    if (r.error && why !== "done") return;
+    left.add(id);
+    clearTimeout(removeTimers.get(id));
+    leaving[id] = true;
+    if (why !== "done")
+      notice = text(why === "late" ? "removeLate" : "removeOffline", {
+        name: r.name,
+        machine: name(r.machine_name),
+      });
+    removeTimers.set(
+      id,
+      setTimeout(() => {
+        removeTimers.delete(id);
+        delete closing[id];
+        delete leaving[id];
+      }, LEAVE_MS),
+    );
+  }
+  $effect(() => {
+    const removing = data.removing ?? [];
+    untrack(() => {
+      for (const r of removing) {
+        // A kill that failed brings its row back, also after it left (late or offline): the error must show.
+        if (r.error && left.has(r.id)) {
+          left.delete(r.id);
+          clearTimeout(removeTimers.get(r.id));
+          delete leaving[r.id];
+        }
+        if (left.has(r.id)) continue;
+        if (!closing[r.id]) {
+          // Its age by the server's clock: a client clock behind the server's does not wait longer.
+          const deadline =
+            Date.now() + REMOVE_WAIT - Math.max(0, r.server_now - r.removed_at);
+          closing[r.id] = { ...r, deadline };
+          removeTimers.set(
+            r.id,
+            setTimeout(
+              () => leave(r.id, "late"),
+              Math.max(0, deadline - Date.now()),
+            ),
+          );
+        } else closing[r.id] = { ...closing[r.id], ...r };
+        if (r.error) clearTimeout(removeTimers.get(r.id));
+        if (!r.online) leave(r.id, "offline");
+      }
+      // Gone from the server's list: its runner reported it killed.
+      for (const id of Object.keys(closing))
+        if (!removing.some((r) => r.id === id)) leave(id, "done");
+    });
+  });
+  const closingRows = $derived(
+    Object.values(closing).filter((r) => !agents.some((p) => p.id === r.id)),
+  );
+  onDestroy(() => {
+    active = false;
+    for (const t of removeTimers.values()) clearTimeout(t);
+  });
   const ROW =
     "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg border-0 bg-transparent py-1.5 pl-1 text-left font-sans text-sm text-foreground";
 </script>
@@ -352,6 +433,74 @@
     </div>
   {/each}
 
+  {#each closingRows as r (r.id)}
+    <!-- Removed, its runner kills its processes: "encerrando…" until it reports so, then the row leaves. -->
+    <div
+      data-agent-row-wrap={r.id}
+      data-agent-closing={r.id}
+      data-leaving={leaving[r.id] || undefined}
+      data-agent-kill-failed={r.error ? r.id : undefined}
+      aria-busy={!r.error}
+      class={cn(
+        "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+        leaving[r.id]
+          ? "pointer-events-none grid-rows-[0fr] opacity-0"
+          : "grid-rows-[1fr] opacity-100",
+      )}
+    >
+      <div class="min-h-0 overflow-hidden">
+        <div
+          data-agent={r.id}
+          class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5"
+        >
+          <div class={cn(ROW, "text-muted-foreground")}>
+            {@render tile(r.kind, r.error ? "bad" : "warn", true)}<span
+              class="grid min-w-0 flex-1"
+              ><span class="truncate text-sm font-medium">@{r.name}</span><span
+                class="flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground"
+                >{#if !r.error}<Spinner size="2xs" />{/if}<span
+                  data-agent-closing-label
+                  class={STATUS_TONE[r.error ? "bad" : "warn"]}
+                  >{text(r.error ? "stopKill" : "rowClosing")}</span
+                ><span class="truncate"
+                  >· {KIND_NAME[r.kind]} · {name(r.machine_name)}</span
+                ></span
+              ></span
+            >
+          </div>
+          <IconButton
+            variant="ghost"
+            size="icon-sm"
+            label={`${text("agentRemove")} @${r.name}`}
+            data-agent-remove={r.id}
+            disabled><Icon icon="trash-01" /></IconButton
+          >
+          <Switch
+            checked={false}
+            disabled
+            aria-label={text("agentSwitch", { name: `@${r.name}` })}
+          />
+        </div>
+        {#if r.error}<div
+            data-agent-kill-error={r.id}
+            role="alert"
+            class="mx-1.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+          >
+            <Icon
+              icon="alert-circle"
+              class="size-3.5 shrink-0 text-destructive"
+            /><span class="min-w-0 flex-1 break-words"
+              >{text("stopKillDetail", {
+                agent: `@${r.name}`,
+                machine: name(r.machine_name),
+                reason: r.error,
+              })}</span
+            >
+          </div>{/if}
+      </div>
+    </div>
+  {/each}
+
   {#each sandboxes as b (b.id)}
     <div
       data-agent-machine={b.machine}
@@ -391,5 +540,12 @@
 
   {#if error}<p class="m-0 px-2 text-xs text-destructive" role="alert">
       {error}
+    </p>{/if}
+  {#if notice}<p
+      data-agent-remove-notice
+      class="m-0 px-2 text-xs text-muted-foreground"
+      role="status"
+    >
+      {notice}
     </p>{/if}
 </section>
