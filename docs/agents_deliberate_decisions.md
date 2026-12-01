@@ -3572,7 +3572,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The router stores the address in three new `router_log` columns (`to_ids`, `to_names`, `to_by`, JSON) with its decision. Listen and `read_room` use the stored address. When there is no row (the router is off for the person, or the rule skipped the message, for example an agent's post), they compute it again at each read.
   - Listen wakes an agent for a message only when the agent is in the address and the router, when it decided the message, said "wake". `gate()` uses the same check.
   - `read_room`: `to_agent` = the names in the address (also for an ambiguous message, so the agent sees that others got it), `not_for_you` = the agent is not in it, both only on the person's own messages (as before). A sandbox reads as before (no address).
-  - `you_are.primary` is always `true` and `take_seat` returns `primary: true`, for older CLIs. `selfIn` does not compute a Primary any more. The note under `you_are` now says the ack rule.
+  - (Replaced 2026-12-01, fix/no-primary-field: no `primary` field.) `you_are.primary` was always `true` and `take_seat` returned `primary: true`, for older CLIs. `selfIn` does not compute a Primary any more. The note under `you_are` now says the ack rule.
   - The bench gets a new part, `to` ("endereço" in the comparison), with 5 cases in `scripts/router-cases.json` (`seats`, `reply_agent`, `thread_owner`, `to`). These cases are also wake cases. On a base with no `address()`, the part is new.
 - Other options: Store the address also when the router is off (a router_log row with no decision changes the router's stats). Use rule 1 for other people's messages. Let rules 2 and 3 hold a message for an offline agent. Include role agents in rule 4. Give the thread owner in main too.
 - Risk: medium. Two agents of one person in a room now both wake for a message that names no agent, until PR 4 (claims) makes one of them win. The agent rules tell them to `ack doing` first and stand down when another agent acked. Each listen of a person with two or more agents in a room reads the seats and `router_log` once more.
@@ -3652,7 +3652,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The threads of an agent are the titles of the threads (not main, not the call chat) where it posted or acked in the last 7 days, newest first, at most 4 (`Book.agentWork`).
   - A message picked for two or more agents is shared like an ambiguous one: the first `ack doing` claims it.
   - "@x offline, na fila" is the field `queued` in `read_room` on that message (for the person's agents). The app shows no new line for it: the agents list already shows the agent offline.
-  - `you_are.primary` stays `true` for older CLIs. `LISTEN_FRESH` stays only as presence (listening), not as a name rule.
+  - (Replaced 2026-12-01, fix/no-primary-field: no `primary` field.) `you_are.primary` stayed `true` for older CLIs. `LISTEN_FRESH` stays only as presence (listening), not as a name rule.
 - Other options: Ask Jev in the same call as the decision (`own()`), which also needs the agent list for messages that are not ambiguous. Keep `machine_rooms` as the default for a session with no seat. Give a new main agent the seats of the rooms where its computer is on. Make a seat for each session when its computer is turned on. Show "na fila" under the message in the app.
 - Risk: medium. Every delivery check now reads `room_agents`. The one-time migration writes rows to the production `room_agents` table at the first deploy (only inserts). Free seats are named `claude`, `claude-2`…: the first session opened by hand on that computer takes the name. The router bench cases for "which agent" need the real Jev; they ran only in CI.
 - Undo: Revert the commit. The old tables still have their data from before this change; switches made after it are only in `room_agents`.
@@ -3721,6 +3721,104 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: The second process takes the live seat (the two processes evict each other in a loop). The second process gets its own seat (this breaks the rule).
 - Risk: medium. It deletes 5 rows in production. A process that held a deleted seat has no seat after the migration until the other process goes quiet.
 - Undo: Revert the commit and drop the index `room_agents_persona`. The deleted rows do not come back; the next call of each process makes its seat again.
+- Status: open
+
+### 2026-12-01 · fix/agent-opening · an agent's "listening" for its runner, and its opening stages
+
+- Agent: Claude Opus 5.5
+- Context: Room f94aedb83899. The room owner turned the agent `bugmachine` (on the computer BugMachine) on. Its row stayed "abrindo…". The Claude on BugMachine listened in the room, but under its own seat (`claude-4`, opened before seats, no `DECO_CHAT_SEAT`). The agent's seat stayed free. `claude_rooms` told BugMachine's main runner that the room listened, because any agent of the person counted (also `bugmac` on another computer). So the runner never acted. The product owner also asked for the opening stages in the app, with a runner ack.
+- Decision:
+  - `claude_rooms` (`MACHINE_ROOMS_SQL` `?7`) says "listening" only when a process of the agent that the runner runs listens (its `persona_id`, or the session that its seat holds), the same rule as the app. An older runner that runs no known agent keeps the old rule.
+  - The runner closes its own deaf Claude (`/exit`, conversation kept) when that Claude did not start with the agent's seat, and opens it again with `DECO_CHAT_SEAT` (`cli/seatRestart.ts`). It waits until the room is deaf for 1 minute and 2 minutes after its last open or prompt. A Claude that the person opened by hand, or a Claude that works, is not touched.
+  - The opening stages are three new `room_agents` columns: `switched_at` (each switch that turns a seat on writes it and clears the two others), `runner_at` and `started_at`. `machines.runner_acks` says that the runner reports them. The ack is the runner's `claude_rooms` call with `acks`: the server writes `runner_at` for each seat on of its agent that does not listen yet, and `started_at` for the seats in `acks.started`. Then it notifies the person, so the app reads the list again.
+  - The time limits are 45 s (sending), 60 s (opening), 120 s (starting), and 180 s for an older runner (it skips "opening"). A machine that is offline fails at once.
+  - The runner reads its rooms every 15 s, not from its 5-minute cache, for 3 minutes after a room first shows deaf.
+- Other options: A new MCP tool for the ack. Keep the stages only in the Durable Object of the room. Show one stage for each switch in the footer.
+- Risk: medium. After the update, a runner reopens each of its deaf Claudes that has no seat (once). The schema gets four new columns (by `ALTERS`, as before).
+- Undo: Revert the commit. The new columns stay and nothing reads them.
+- Status: open
+
+### 2026-12-01 · fix/no-primary-field · `read_room.you_are` has no `primary` field
+
+- Agent: Claude Opus 5.5
+- Context: Room f94aedb83899, msg 7390. After PR 3 (msg 7268) there is no Primary, but `read_room` and `take_seat` still sent `you_are.primary: true` "for older CLIs". No CLI reads it. An agent with an older plugin text (deco-chat 1.10.1–1.10.3, "only the Primary acts…") read the field and told the room owner it was the Primary.
+- Decision: `read_room` and `take_seat` do not send `primary`. A test fails if `src/agent.ts` sends `primary: true` again.
+- Other options: Keep it for compatibility (nothing reads it, and it misleads agents).
+- Risk: low. An old plugin text still names a Primary until the plugin is updated, but no agent is told it is one.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-01 · feat/agents-single-entity · The agent entity lives in `agents` beside connections
+
+- Agent: claude-opus-5-5
+- Context: The owner asked to refactor `agents` into the stable agent (one per `room_agents` row, 1:1, FK) instead of a new `sessions` table. Today `agents` rows (`s_…`) are MCP connections, and read cursors (`agent_reads`), context, `listening_at`, receipts and upload links are keyed by them.
+- Decision:
+  - An agent is an `agents` row with an `a_` id and the new columns (kind, folder, conn_id, claude_session_id, epoch, state, cli_version, nonce…). The `s_`/`c_` rows stay as connections; an agent's `conn_id` points at the one that runs it now.
+  - `room_agents.agent_id` points at the agent. The FK is enforced by the code and the unique index `room_agents_agent_one`, not by a DDL `REFERENCES`: SQLite adds a foreign key only with a table rebuild, which is the later PR that drops the old tables.
+  - An older CLI (or an MCP client) sends no folder. Its session takes a folder-less agent of its (room, machine, kind) only when that agent's session has not called for 12 minutes; else it gets a new agent. So it never evicts a Claude that works, but a /clear in an older CLI still makes a new name. The minimum version gate (PR C) retires these CLIs.
+  - Of two sessions that claim one agent at once, the first claim that lands wins; the other is superseded at once (no retry).
+  - Agents of a person's runner group (`agent_personas`, `persona_id`) keep that group in this PR: the runner still runs one group. Its rename (`PATCH /api/personas/:id`) is the explicit rename; it is refused when the new name is taken by another agent of the person in one of its rooms.
+- Other options: move connections to a new table (every cursor and receipt changes key); a DDL foreign key now (table rebuild in the same deploy as the data move); retry a lost claim (both sessions could end up "won").
+- Risk: medium. Every read of `room_agents.agent_id` changed meaning; the tests cover the router, delivery, the app's list and the runner's rooms.
+- Undo: revert the pull request. The data stays valid for the old code only for rows it did not touch: the old code reads `room_agents.agent_id` as a connection, so a revert also needs `UPDATE room_agents SET agent_id = (SELECT conn_id FROM agents WHERE id = room_agents.agent_id)` and `DROP INDEX room_agents_agent_one`.
+
+### 2026-12-01 · feat/agents-sessions-bind · A Claude opened by hand is never adopted by the runner
+
+- Agent: claude-opus-5-5
+- Context: The runner adopted a Claude that the person opened in the room's folder and found its session by pid. The owner asked to remove that guessing, and a hand-opened session is its own agent (owner decision 2). Adoption made "did not start listening" permanent.
+- Decision: The runner (core and Herdr app modes) adopts only its own terminals (its terminal name, or the app space it opened). It opens its own Claude with the agent's token. A room that an older runner adopted forgets that terminal and does not close it.
+- Other options: keep adopting and give the hand-opened Claude the agent's token (its env is fixed); keep the pid lookup.
+- Risk: low. A folder can have two Claudes: the person's (its own agent) and the runner's.
+- Undo: revert the CLI part of the pull request.
+
+### 2026-12-01 · feat/agents-sessions-bind · A removed agent keeps its row as `removed`
+
+- Agent: claude-opus-5-5
+- Context: `deletePersona` deleted the agent rows, so a Claude that still ran the agent bound a new agent or stayed with no row to turn it on again.
+- Decision: The agent rows get `state = 'removed'` with their room and last name (added columns `agents.book_id`, `agents.name`); only the `room_agents` rows are deleted. A session of that agent is refused ("@name was removed by your human in the app") and its listen ends.
+- Other options: delete the rows (the old behavior).
+- Risk: low. The rows are small and the cleanup PR can drop them.
+- Undo: revert the pull request; the extra rows are ignored by the old code.
+
+### 2026-12-01 · feat/agents-sessions-bind · Down needs three missed pings
+
+- Agent: claude-opus-5-5
+- Context: The owner said down is the hub socket closed, or its auto-response timestamp older than about 2-3 times the 45 s ping.
+- Decision: 135 s (3 pings). The closed case is written to D1 by the Person DO; the silent case is computed when the app reads the agents list.
+- Other options: 90 s (2 pings), which would flap on a short laptop sleep.
+- Risk: low.
+- Undo: change `DOWN_AFTER` in `src/agentPresence.ts`.
+
+### 2026-12-01 · feat/agents-min-cli · The minimum CLI starts at 1.10.4 and is raised by a worker var
+
+- Agent: claude-opus-5-5
+- Context: Owner decision 5: below a minimum CLI version, refuse only the room tools with "atualize: deco-chat update". The owner's own Mac runs CLI 1.10.4 and its app could not update the CLI by a click yet (#705, 1.10.7).
+- Decision: The floor is the worker var `MIN_CLI_VERSION`, else 1.10.4. Raise the var to 1.10.8 (the first CLI that sends the folder and agent headers) once the app updates the CLI by itself. A client with no `x-deco-chat-cli` (an MCP client, a CLI before 1.10.1) is not refused.
+- Other options: 1.10.8 in the code at once (every running Claude of 1.10.7 or older stops at the deploy, before anyone can update).
+- Risk: low. Until the var is raised, older CLIs still bind with the coarse folder-less rule.
+- Undo: set `MIN_CLI_VERSION` lower, or revert.
+
+
+### 2026-12-01 · feat/tray-owns-cli · One CLI on macOS: remove, do not reorder
+
+- Agent: claude-opus-5-5
+- Context: The owner decided that on macOS the app's binary is the `deco-chat` CLI and updates only with the app, and asked to choose between removing a bun or npm install that shadows the link and putting the link's folder first on `PATH`.
+- Decision: `setup.sh` (macOS with the app) removes each bun or npm install of `@decocms/chat` (or the old package) that the login shell or the script can find (`bun remove -g` / `npm rm -g`, by the manager that installed it), turns install.sh's commands into links to the app, and adds `~/.local/bin` to the login shell's profile only when it is missing. Another `deco-chat` that it does not know gets a warning, not a removal. The app links `~/.local/bin` again on each start, but removes nothing. `deco-chat update` from the app's binary runs the app update (setup.sh) in the foreground, instead of exiting with "use the menu": it is the same update as the menu's, and it does not stop the process that runs it. The newest release comes from the Worker (`/api/tray/latest`), which reads two github.com pages that are not the API (the own version's `SHA256SUMS.txt` and `/releases/latest`), with no token and no new secret.
+- Other options: put `~/.local/bin` first on `PATH` and keep the other installs (another installer can put its folder first again, and two CLIs stay); a GitHub token in the Worker (a new secret); the API from the Worker with no token (Cloudflare's shared addresses have the same 60/hour limit).
+- Risk: medium. A person who wanted their bun or npm CLI on a Mac with the app loses it; `DECO_CHAT_NO_TRAY=1` keeps the old way.
+- Undo: revert the pull request; `bun add -g @decocms/chat` brings the npm CLI back.
+
+### 2026-12-01 · fix/thread-origin · a thread never starts without a message
+
+- Agent: Claude Opus 5.5
+- Context: Room c99655054626, msg 7403 of room f94aedb83899. Dozens of threads ("Go-live: …") had `epics.from_msg` null, so nothing in the room pointed at them. Cause: `start_thread` with `backlog: true` and no `from_message_id` made no origin line; `createEpic` wrote the thread first and every caller set `from_msg` after, so nothing enforced it.
+- Decision:
+  - `createEpic` takes the origin and writes `from_msg` in the same INSERT: a given message, else a new line in main (the title and goal in bold). A backlog epic also gets its line.
+  - Two triggers (`epics_origin_insert`, `epics_origin_update`) refuse a null `from_msg` (SQLite can't add NOT NULL to an existing column).
+  - Once per room (`thread_origin_v1`): each thread whose `from_msg` is null or points at no message gets a line in main, with the thread's own time and its owner (else "ai") as author.
+- Other options: A NOT NULL column by rebuilding `epics` (a table copy in every room). Enforce only in code.
+- Risk: medium. The backfill writes rows in production rooms. The lines are written straight in SQL (no event, no wake), but main is ordered by id, so they show at the end of main with their old time.
+- Undo: Revert the commit and drop the two triggers. The backfilled lines stay.
 - Status: open
 
 ### 2026-12-01 · fix/inbox-one-per-thread · one Inbox row per thread

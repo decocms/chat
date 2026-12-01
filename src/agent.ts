@@ -1,6 +1,6 @@
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
-import { ensurePersonas, isKind, MACHINE_ROOMS_SQL, PERSONA_ID } from "./personas";
+import { ensurePersonas, isKind, MACHINE_ROOMS_SQL, PERSONA_ID, promoteMain } from "./personas";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -11,7 +11,8 @@ import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { selfIn } from "./agentNames";
-import { SEAT_HEADER, SESSION_HEADER, evictedIn, runnerSeats, seatOf, sessionOf, type Seat } from "./roomAgents";
+import { AGENT_HEADER, FOLDER_HEADER, SEAT_HEADER, SESSION_HEADER, folderOf, runnerSeats, seatOf, sessionOf, type Seat } from "./roomAgents";
+import { evictedIn, removedIn, removedWords } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
 import {
@@ -76,6 +77,7 @@ import { findSecret } from "./secrets";
 import { AGENT_RULES } from "../shared/agentRules";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
 import { agentIdClient, cliHeader, LEGACY_SANDBOX_FILES, legacyFromCli, recordLegacy } from "./legacy";
+import { cliTooOld, isRoomTool, minCli, tooOldWords } from "./minCli";
 import { UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
 import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
@@ -134,7 +136,7 @@ ${R["doc-history"]}
 Live page in the room:
 ${R["live-page"]}`;
 
-const TOOLS = [
+export const TOOLS = [
   {
     name: "inbox",
     description:
@@ -263,6 +265,11 @@ const TOOLS = [
           type: "array",
           items: { type: "string" },
           description: "agent ids (s_…) of the Claudes this runner opened",
+        },
+        acks: {
+          type: "object",
+          description:
+            "a runner that reports its progress (the app's opening stages): send it on every call, so the seats on that it gets are marked as received; started: the seat row ids (the part of DECO_CHAT_SEAT before ':') for which it opened, restarted or woke a process since its last call",
         },
       },
     },
@@ -1175,7 +1182,7 @@ const TOOLS = [
         backlog: {
           type: "boolean",
           description:
-            "true = an epic to keep for later, not work you're taking now (e.g. organizing a backlog): no owner unless you pass one, tasks unowned, no ack on the request, no message in the main thread, so the room doesn't show you working on it",
+            "true = an epic to keep for later, not work you're taking now (e.g. organizing a backlog): no owner unless you pass one, tasks unowned, no ack on the request, so the room doesn't show you working on it (it still starts from a line in main: no thread is without a message)",
         },
       },
       required: ["room_id", "title", "why"],
@@ -1430,9 +1437,18 @@ export async function receipt(env: Env, me: Me, bookId: string, self?: { name: s
     });
 }
 
-/** session: the raw Claude Code / Codex session id of this agent (x-deco-chat-session, src/roomAgents.ts sessionOf).
- *  seat: the room seat its runner gave it (x-deco-chat-seat, src/roomAgents.ts rebindSeat). */
-export type Me = AgentProps & { agent: string; role?: string | null; session?: string | null; seat?: Seat | null };
+/** session: the raw Claude Code / Codex session id of this connection (x-deco-chat-session, src/roomAgents.ts sessionOf).
+ *  seat: the agent its runner opened it for (x-deco-chat-agent, or the older x-deco-chat-seat). machine, folder, cli:
+ *  what its CLI says (src/agentEntity.ts bindAgent). */
+export type Me = AgentProps & {
+  agent: string;
+  role?: string | null;
+  session?: string | null;
+  seat?: Seat | null;
+  machine?: string | null;
+  folder?: string | null;
+  cli?: string | null;
+};
 // Tools a room-scoped (sandbox) grant can't call: they reach other rooms, the person's machine or their sandboxes.
 const ROOM_SCOPED_DENY = new Set([
   "claude_rooms",
@@ -1540,6 +1556,8 @@ async function call(
       if (only && !(await isMember(db, only, me.email)))
         throw new Error(`not a member of ${only}`);
       // Another session took this agent's seat here (src/roomAgents.ts): its listen ends instead of waiting.
+      const removed = only && !me.sandbox ? await removedIn(db, { agent: me.agent, email: me.email, nonce: me.seat?.nonce ?? null }, only) : null;
+      if (removed) return { evicted: true, removed: true, name: `@${removed}`, error: removedWords(removed) };
       const lost = only && !me.sandbox ? await evictedIn(db, me, only) : null;
       if (lost)
         return {
@@ -1909,14 +1927,14 @@ async function call(
       return { ok: r.meta.changes > 0 };
     }
     case "take_seat": {
-      // --take @name (src/roomAgents.ts takeSeat): this session takes the seat; the one that had it is evicted.
+      // --take @name (src/agentEntity.ts bindAgent): this session takes the agent; the one that ran it is evicted.
       const room = str(a.room_id);
       const want = str(a.name).replace(/^@/, "").trim().toLowerCase();
       if (me.sandbox) throw new Error("a sandbox has its own name");
       if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(want)) throw new Error("a name is lowercase letters, digits and -");
       if (!(await isMember(db, room, me.email))) throw new Error(`not a member of ${room}`);
       const self = await selfIn(db, me, room, Date.now(), { take: want });
-      return { you_are: { name: `@${self.name}`, primary: true }, took: self.name === want };
+      return { you_are: { name: `@${self.name}` }, took: self.name === want };
     }
     case "claude_rooms": {
       // A runner that sends its machine checks in (machines.seen_at) and gets, per room, the switch of the seats of
@@ -2000,15 +2018,15 @@ async function call(
             // machine with none, so an agent the person removed does not come back.
             if (!runKind || !personas.results.length)
               await ensurePersonas(db, me.email, mid, kind);
+            // The main runner runs the main agent of its kind: one is main whenever the machine has one of that kind.
+            else if (mainOnly) await promoteMain(db, me.email, mid, runKind);
           }
+          // The Claudes it reports run on this machine. Which agent each one runs is not guessed here: a Claude binds
+          // its agent with the token the runner gave it (src/agentEntity.ts bindAgent).
           if (ids.length && persona !== "gone")
             await db
-              .prepare(
-                `UPDATE agents SET machine_id = ?1, persona_id = coalesce(?2, (SELECT p.id FROM agent_personas p WHERE p.machine_id = ?1 AND p.email = ?3
-                   AND p.kind = coalesce(?4, CASE WHEN agents.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END) ORDER BY p.main DESC, p.created_at LIMIT 1))
-                 WHERE email = ?3 AND id IN (${ids.map((_, i) => `?${i + 5}`).join(",")})`,
-              )
-              .bind(mid, own?.id ?? null, me.email, runKind, ...ids)
+              .prepare(`UPDATE agents SET machine_id = ?1 WHERE email = ?2 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})`)
+              .bind(mid, me.email, ...ids)
               .run();
           // Back online (or new): the person's open Agents views refetch.
           if (
@@ -2023,29 +2041,58 @@ async function call(
       // (persona), else the ones of its kind, else all of them (an older runner). listening: that agent, or any of the
       // person's, waited on the room lately.
       if (machine) {
-        const r = await db
-          .prepare(MACHINE_ROOMS_SQL)
-          .bind(Date.now() - LISTEN_FRESH, me.email, machine, persona, persona ? "" : (runKind ?? ""), mainOnly)
-          .all<{ id: string; title: string; claude_on: number; listening: number }>();
         const agents = (
           await db
             .prepare(`SELECT id, name, kind, main FROM agent_personas WHERE machine_id = ? AND email = ? ORDER BY created_at`)
             .bind(machine, me.email)
             .all<{ id: string; name: string; kind: string; main: number }>()
         ).results;
-        // The seat of the agent this runner runs, in each room (src/roomAgents.ts): it opens that agent with
-        // DECO_CHAT_SEAT and resumes the seat's last session, so it needs no pid to find the session.
+        // The agent this runner runs: its seat in each room (src/roomAgents.ts), which it opens with DECO_CHAT_SEAT
+        // and the seat's last session, and the agent whose process "listening" is about (MACHINE_ROOMS_SQL ?7).
         const runs =
           persona && persona !== "gone"
             ? agents.find((x) => x.id === persona)
             : runKind
               ? agents.filter((x) => x.kind === runKind).sort((x, y) => y.main - x.main)[0]
               : undefined;
+        const r = await db
+          .prepare(MACHINE_ROOMS_SQL)
+          .bind(Date.now() - LISTEN_FRESH, me.email, machine, persona, persona ? "" : (runKind ?? ""), mainOnly, persona || runs?.id || "")
+          .all<{ id: string; title: string; claude_on: number; listening: number }>();
         const seats = runs
           ? await runnerSeats(db, me.email, machine, runs, r.results.map((b) => ({ id: b.id, on: !!b.claude_on }))).catch(
               (e) => (console.error("room_agents seats", String(e)), null),
             )
           : null;
+        // The runner's ack (a runner that sends `acks`, shared/agentStage.ts): it got each seat that is on and its
+        // agent does not listen in yet (runner_at, "Abrindo na <máquina>…"), and it opened or woke a process for the
+        // seats in acks.started ("Iniciando o Claude…"). Only the seats of the agent it runs; the app refetches.
+        const acks = recordValue(a.acks) ? a.acks : null;
+        if (acks && seats) {
+          const now = Date.now();
+          const started = new Set(
+            (Array.isArray(acks.started) ? acks.started : []).filter((x): x is string => typeof x === "string" && /^[0-9a-f-]{36}$/.test(x)).slice(0, 50),
+          );
+          const ids = (want: (b: { id: string; claude_on: number; listening: number }) => boolean) =>
+            r.results.filter(want).flatMap((b) => {
+              const id = seats.get(b.id)?.seat.split(":")[0];
+              return id ? [id] : [];
+            });
+          const got = ids((b) => !!b.claude_on && !b.listening);
+          const woke = ids(() => true).filter((id) => started.has(id));
+          const writes = [
+            db.prepare(`UPDATE machines SET runner_acks = 1 WHERE id = ? AND email = ? AND runner_acks IS NOT 1`).bind(machine, me.email),
+            ...got.map((id) =>
+              db
+                .prepare(`UPDATE room_agents SET runner_at = ?1 WHERE id = ?2 AND email = ?3 AND on_ = 1 AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`)
+                .bind(now, id, me.email),
+            ),
+            ...woke.map((id) => db.prepare(`UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE id = ?2 AND email = ?3 AND on_ = 1`).bind(now, id, me.email)),
+          ];
+          const done = await db.batch(writes).catch((e) => (console.error("room_agents acks", String(e)), []));
+          if (done.some((x, i) => i > 0 && (x as { meta?: { changes?: number } }).meta?.changes))
+            ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
+        }
         return {
           rooms: r.results.map((b) => ({
             room_id: b.id,
@@ -2478,8 +2525,8 @@ async function call(
           ? {
               you_are: {
                 name: `@${self.name}`,
-                // Always true (msg 7268, PR 3: there is no Primary): kept only for older CLIs that read it.
-                primary: true,
+                // No `primary` field (msg 7268, PR 3: there is no Primary). It was kept as `true` for older CLIs, but no CLI
+                // reads it and agents with an older plugin text took it as "I am the Primary" (msg 7390).
                 ...(self.evicted ? { evicted: true } : {}),
                 note: self.evicted
                   ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`
@@ -3380,10 +3427,18 @@ export async function handleAgentMcp(
     return new Response("a sandbox login reaches only its own room", {
       status: 403,
     });
-  if (request.headers.get("upgrade") === "websocket")
-    return env.PEOPLE.get(
-      env.PEOPLE.idFromName(props.email.toLowerCase()),
-    ).fetch(request);
+  if (request.headers.get("upgrade") === "websocket") {
+    // The hub says its machine (x-deco-chat-machine): the socket is tagged with it, so its close and its pings tell
+    // when the machine's agents are down (src/agentPresence.ts). Only a machine of this person.
+    const sent = cliHeader(request, "machine") ?? "";
+    const machine =
+      MACHINE_ID.test(sent) && (await env.DB.prepare(`SELECT 1 AS x FROM machines WHERE id = ? AND email = ?`).bind(sent, props.email).first()) ? sent : "";
+    const headers = new Headers(request.headers);
+    headers.set("x-person", props.email.toLowerCase());
+    if (machine) headers.set("x-hub-machine", machine);
+    else headers.delete("x-hub-machine");
+    return env.PEOPLE.get(env.PEOPLE.idFromName(props.email.toLowerCase())).fetch(new Request(request, { headers }));
+  }
   if (request.method !== "POST")
     return new Response("deco.chat MCP: POST JSON-RPC", {
       status: 405,
@@ -3492,7 +3547,16 @@ export async function handleAgentMcp(
   // room is keyed by it (src/roomAgents.ts).
   const session = await sessionOf(request.headers.get(SESSION_HEADER), agentId);
   // The seat its runner gave it (DECO_CHAT_SEAT, x-deco-chat-seat): a new session of that process takes the same row.
-  const me: Me = { ...props, agent: agentId, role, session, seat: seatOf(request.headers.get(SEAT_HEADER)) };
+  const me: Me = {
+    ...props,
+    agent: agentId,
+    role,
+    session,
+    seat: seatOf(request.headers.get(AGENT_HEADER) ?? request.headers.get(SEAT_HEADER)),
+    machine: !props.sandbox && MACHINE_ID.test(sent) ? sent : null,
+    folder: folderOf(request.headers.get(FOLDER_HEADER)),
+    cli: cliHeader(request, "cli")?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ?? null,
+  };
   // Old names that this CLI still uses (src/legacy.ts): at most one event per kind, person and day.
   for (const use of legacyFromCli(request.headers)) ctx.waitUntil(recordLegacy(env, use, { user: props.email }));
   // The CLI reads its Claude Code session's transcript and sends "tokens/window" (x-deco-chat-context): the room shows
@@ -3550,9 +3614,7 @@ export async function handleAgentMcp(
             agentId,
           )
       )
-        .run()
-        // Its seats' lease (src/roomAgents.ts): any call keeps them, not only a listen.
-        .then(() => env.DB.prepare(`UPDATE room_agents SET lease_at = ?1 WHERE agent_id = ?2 AND coalesce(lease_at, 0) < ?1 - 30000`).bind(Date.now(), agentId).run()),
+        .run(),
     );
   let result: unknown;
   switch (body.method) {
@@ -3589,6 +3651,9 @@ export async function handleAgentMcp(
           throw new Error(
             `unknown argument${bad.length > 1 ? "s" : ""} ${bad.join(", ")} for ${tool!.name}; it takes: ${known.join(", ")}`,
           );
+        // A CLI below the minimum (src/minCli.ts): its room tools are refused, so it updates instead of binding the old way.
+        const floor = minCli(env.MIN_CLI_VERSION);
+        if (me.cli && cliTooOld(me.cli, floor) && isRoomTool(name, tool?.inputSchema.properties)) throw new Error(tooOldWords(me.cli, floor));
         const answer = await call(name, args, env, ctx, me, origin).catch(
           (e: unknown) => {
             if (!(e instanceof OffRoom)) throw e;

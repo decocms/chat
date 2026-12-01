@@ -42,7 +42,6 @@ export function legacyHeaders(version: string, used: ReadonlySet<Fallback>): Rec
 /** The command name to show and type: `deco-chat`, or the old one on a machine that has only the old one. */
 export const cliName = (find: (cmd: string) => string | undefined) => (find("deco-chat") || !find(OLD_CLI) ? "deco-chat" : OLD_CLI);
 /** The CLI on this machine: deco-chat, else its old command. */
-export const findCli = (find: (cmd: string) => string | undefined) => find("deco-chat") ?? find(OLD_CLI);
 /** A session made on the old site keeps talking to it: the CLI asks for a new login on the new one. */
 export const movedOrigins = (origin: string): Record<string, string> => ({ [OLD_ORIGIN]: origin });
 /** The message for a session of the old site. */

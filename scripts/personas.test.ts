@@ -10,12 +10,14 @@ import {
   deletePersona,
   ensurePersonas,
   MACHINE_ROOMS_SQL,
+  promoteMain,
   renamePersona,
   setPersonaRoom,
 } from "../src/personas";
 import { ROOM_AGENTS_SCHEMA, seatsOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
 import { address } from "../src/router-rule";
+import { entityColumns, toEntities } from "./agentEntityFixture";
 
 // src/agentNames.ts reads LISTEN_FRESH from src/person.ts, which imports the Workers runtime.
 mock.module("cloudflare:workers", () => ({
@@ -77,6 +79,7 @@ function world() {
     ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
+  entityColumns(sqlite);
   sqlite.run(
     `INSERT INTO members (book_id, email, claude_on) VALUES (?, ?, 1), (?, ?, NULL)`,
     [ROOM_A, ME, ROOM_B, ME],
@@ -220,76 +223,51 @@ test("rename and remove: only your own; a removed agent's process falls back to 
   expect(await deletePersona(w.db, ME, r.id)).toMatchObject({ status: 404 });
 });
 
-test("a process of an agent takes its name in the room; another process does not take it", async () => {
+/** The token that a runner gives the Claude it opens in a room for an agent (src/roomAgents.ts runnerSeats). */
+const tokenOf = (w: ReturnType<typeof world>, persona: string, book: string) => {
+  const r = w.sqlite
+    .query(`SELECT e.id, e.nonce FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND ra.persona_id = ?`)
+    .get(book, persona) as { id: string; nonce: string };
+  return { id: r.id, nonce: r.nonce };
+};
+
+test("a runner's Claude binds its agent by its token; a Claude opened by hand gets an agent of its own, and nobody is renamed", async () => {
   const w = world();
   const [p] = await ensurePersonas(w.db, ME, MAC, "claude");
   await renamePersona(w.db, ME, p.id, "boss");
-  w.agent("s_4", "claude-code", MAC, p.id);
-  expect(
-    (
-      await selfIn(
-        w.db,
-        { agent: "s_4", email: ME, client: "claude-code" },
-        ROOM_A,
-      )
-    ).name,
-  ).toBe("boss");
-  // A Claude of the person opened by hand (no agent): `claude` is free, `boss` is taken.
+  await setPersonaRoom(w.db, ME, p.id, ROOM_A, true);
+  w.agent("s_4", "claude-code", MAC);
+  expect((await selfIn(w.db, { agent: "s_4", email: ME, client: "claude-code", seat: tokenOf(w, p.id, ROOM_A) }, ROOM_A)).name).toBe("boss");
+  // A Claude of the person opened by hand (no token): its own agent, `claude`; `boss` is another agent's.
   w.agent("s_5", "claude-code", null);
-  const own = await selfIn(
-    w.db,
-    { agent: "s_5", email: ME, client: "claude-code" },
-    ROOM_A,
-  );
+  const own = await selfIn(w.db, { agent: "s_5", email: ME, client: "claude-code" }, ROOM_A);
   expect(own.name).toBe("claude");
   expect(own.others).toContain("boss");
-  // An agent named claude: the hand-opened one moves to claude-2 at its next call.
-  const r = await createPersona(w.db, ME, { machine: MAC, kind: "claude" });
+  // A new agent named claude, on here: its seat gets the next free name; the hand-opened one keeps `claude`.
+  const r = await createPersona(w.db, ME, { machine: MAC, kind: "claude", book: ROOM_A });
   if ("error" in r) throw new Error(r.error);
   expect(r.name).toBe("claude");
-  expect(
-    (
-      await selfIn(
-        w.db,
-        { agent: "s_5", email: ME, client: "claude-code" },
-        ROOM_A,
-      )
-    ).name,
-  ).toBe("claude-2");
-  // The agent claude has no process here: its name is still another agent's, so "@claude …" is not for claude-2.
-  expect(
-    (
-      await selfIn(
-        w.db,
-        { agent: "s_5", email: ME, client: "claude-code" },
-        ROOM_A,
-      )
-    ).others,
-  ).toContain("claude");
+  const again = await selfIn(w.db, { agent: "s_5", email: ME, client: "claude-code" }, ROOM_A);
+  expect(again.name).toBe("claude");
+  expect(again.others.sort()).toEqual(["boss", "claude-2"]);
+  // A process that says it runs an agent (agents.persona_id) but has no token is not that agent (no guess).
+  w.agent("s_6", "claude-code", MAC, p.id);
+  expect((await selfIn(w.db, { agent: "s_6", email: ME, client: "claude-code" }, ROOM_A)).name).not.toBe("boss");
 });
 
 test("an agent's process signs with the agent's name and kind, even with a role (Gimenes #6546)", async () => {
   const w = world();
-  const r = await createPersona(w.db, ME, { machine: MAC, kind: "codex" });
+  const r = await createPersona(w.db, ME, { machine: MAC, kind: "codex", book: ROOM_A });
   if ("error" in r) throw new Error(r.error);
-  w.agent("s_6", "claude-code", MAC, r.id);
+  w.agent("s_6", "claude-code", MAC);
   // The list shows the agent as "codex": its messages say "codex" with Codex's mark, not the role or the client.
-  expect(
-    await selfIn(
-      w.db,
-      { agent: "s_6", email: ME, client: "claude-code", role: "reviewer" },
-      ROOM_A,
-    ),
-  ).toMatchObject({ name: "codex", kind: "codex" });
+  expect(await selfIn(w.db, { agent: "s_6", email: ME, client: "claude-code", role: "reviewer", seat: tokenOf(w, r.id, ROOM_A) }, ROOM_A)).toMatchObject({
+    name: "codex",
+    kind: "codex",
+  });
   // A session opened by hand: its kind is its client's.
   w.agent("s_7", "codex-cli", null);
-  expect(
-    await selfIn(
-      w.db,
-      { agent: "s_7", email: ME, client: "codex-cli" },
-      ROOM_A,
-    ),
-  ).toMatchObject({ kind: "codex" });
+  expect(await selfIn(w.db, { agent: "s_7", email: ME, client: "codex-cli" }, ROOM_A)).toMatchObject({ kind: "codex" });
 });
 
 test("a runner's rooms: its agent's switch, else its kind's, else any agent of the machine", async () => {
@@ -307,7 +285,7 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
       (
         w.sqlite
           .query(MACHINE_ROOMS_SQL)
-          .all(0, ME, MAC, persona, kind, main) as {
+          .all(0, ME, MAC, persona, kind, main, persona) as {
           id: string;
           claude_on: number;
         }[]
@@ -329,6 +307,94 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
   expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
 });
 
+test("main agent removed and another added: the new one becomes main, so the main runner keeps its rooms", async () => {
+  const w = world();
+  const [first] = await ensurePersonas(w.db, ME, MAC, "claude");
+  expect(await promoteMain(w.db, ME, MAC, "claude")).toBe(false); // one is main already
+  expect(await deletePersona(w.db, ME, first.id)).toEqual({ ok: true });
+  const added = await createPersona(w.db, ME, { machine: MAC, kind: "claude", book: ROOM_A });
+  if ("error" in added) throw new Error(added.error);
+  const mainRooms = () =>
+    Object.fromEntries((w.sqlite.query(MACHINE_ROOMS_SQL).all(0, ME, MAC, "", "claude", 1, "") as { id: string; claude_on: number }[]).map((r) => [r.id, r.claude_on]));
+  expect(mainRooms()).toEqual({ [ROOM_A]: 0 }); // before: the main runner ran no agent
+  expect(await promoteMain(w.db, ME, MAC, "claude")).toBe(true);
+  expect(mainRooms()).toEqual({ [ROOM_A]: 1 });
+  expect(await promoteMain(w.db, ME, MAC, "claude")).toBe(false);
+  // Another kind is not touched.
+  expect(await promoteMain(w.db, ME, MAC, "codex")).toBe(false);
+});
+
+test("a main runner's room listens only when the agent it runs listens there, as the app says (room f94aedb83899)", async () => {
+  const w = world();
+  // Two computers of one person, each with its main Claude, both on in room A.
+  const [mac] = await ensurePersonas(w.db, ME, MAC, "claude");
+  const [pc] = await ensurePersonas(w.db, ME, PC, "claude");
+  await setPersonaRoom(w.db, ME, mac.id, ROOM_A, true);
+  await setPersonaRoom(w.db, ME, pc.id, ROOM_A, true);
+  const now = Date.now();
+  // The Mac's Claude listens in A; the PC's Claude listens too, but under a name of its own (no agent: it was opened
+  // before seats and holds a seat with no persona).
+  w.agent("s_mac", "claude-code", MAC, mac.id);
+  w.agent("s_pc", "claude-code", PC);
+  w.sqlite.run(
+    `UPDATE agents SET listening_at = ?, listen_room = ? WHERE id IN ('s_mac', 's_pc')`,
+    [now, ROOM_A],
+  );
+  const listening = (machine: string, runs: string) =>
+    (
+      w.sqlite
+        .query(MACHINE_ROOMS_SQL)
+        .all(now - 60_000, ME, machine, "", "claude", 1, runs) as {
+        id: string;
+        listening: number;
+      }[]
+    ).find((r) => r.id === ROOM_A)?.listening;
+  await selfIn(w.db, { agent: "s_mac", email: ME, client: "claude-code", seat: tokenOf(w, mac.id, ROOM_A) }, ROOM_A);
+  // An older runner (runs no known agent): any agent of the person here whose own session listens.
+  expect(listening(PC, "")).toBe(1);
+  // Now: only its own agent counts, so A is deaf for the PC until a process of its agent listens there.
+  expect(listening(PC, pc.id)).toBe(0);
+  expect(listening(MAC, mac.id)).toBe(1);
+  // The PC's Claude binds its agent (the runner's token): A listens for the PC too.
+  await selfIn(w.db, { agent: "s_pc", email: ME, client: "claude-code", seat: tokenOf(w, pc.id, ROOM_A) }, ROOM_A);
+  expect(listening(PC, pc.id)).toBe(1);
+});
+
+test("turning an agent on starts its opening stages again; off keeps them", async () => {
+  const w = world();
+  const [claude] = await ensurePersonas(w.db, ME, MAC, "claude");
+  await setPersonaRoom(w.db, ME, claude.id, ROOM_A, true);
+  const row = () =>
+    w.sqlite
+      .query(
+        `SELECT on_, switched_at, runner_at, started_at FROM room_agents WHERE book_id = ? AND persona_id = ?`,
+      )
+      .get(ROOM_A, claude.id) as {
+      on_: number;
+      switched_at: number | null;
+      runner_at: number | null;
+      started_at: number | null;
+    };
+  expect(row().switched_at).toBeNumber();
+  w.sqlite.run(
+    `UPDATE room_agents SET switched_at = 1, runner_at = 2, started_at = 3 WHERE persona_id = ?`,
+    [claude.id],
+  );
+  await setPersonaRoom(w.db, ME, claude.id, ROOM_A, false);
+  expect(row()).toEqual({
+    on_: 0,
+    switched_at: 1,
+    runner_at: 2,
+    started_at: 3,
+  });
+  await seatSwitch.machine(w.db, ME, MAC, ROOM_A, true);
+  const on = row();
+  expect(on.on_).toBe(1);
+  expect(on.switched_at).toBeGreaterThan(3);
+  expect(on.runner_at).toBeNull();
+  expect(on.started_at).toBeNull();
+});
+
 test("a session opened by hand on a computer follows its own seat when it has one, else the machine's (Gimenes #6453)", async () => {
   const w = world();
   w.agent("s_hand", "claude-code", MAC);
@@ -343,8 +409,8 @@ test("a session opened by hand on a computer follows its own seat when it has on
     ),
   ).toMatchObject({ name: "claude" });
   expect(
-    w.sqlite.query(`SELECT name, agent_id, on_ FROM room_agents`).all(),
-  ).toEqual([{ name: "claude", agent_id: "s_hand", on_: 1 }]);
+    w.sqlite.query(`SELECT ra.name, e.conn_id, ra.on_ FROM room_agents ra JOIN agents e ON e.id = ra.agent_id`).all(),
+  ).toEqual([{ name: "claude", conn_id: "s_hand", on_: 1 }]);
   // Its own switch off: off, with the machine's other seats as they were.
   await seatSwitch.agent(w.db, ME, "s_hand", ROOM_A, false);
   expect(w.delivers("s_hand", ROOM_A)).toBe(0);
@@ -386,6 +452,7 @@ test("a session opened by hand, or an MCP-only Claude, switched off in a room is
     `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, on_) VALUES ('ra1', ?, ?, ?, 's_hand', 'claude-4', 'claude', 0), ('ra2', ?, ?, NULL, 's_mcp', 'claude-5', 'claude', 0)`,
     [ME, ROOM_A, MAC, ME, ROOM_A],
   );
+  toEntities(w.sqlite);
   expect(await offIn(w.db, "s_hand", ROOM_A)).toEqual({ name: "claude-4" });
   expect(await offIn(w.db, "s_mcp", ROOM_A)).toEqual({ name: "claude-5" });
   // Its own switch turns it on.
