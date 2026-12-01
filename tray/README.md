@@ -2,9 +2,15 @@
 
 The menu bar app (the "tray") keeps a computer connected to deco.chat with no terminal open. Its menu has four items: who is signed in, one line for updates of deco.chat itself (with its version), "Abrir o deco.chat" and "Sair". You turn the Claude of a room on or off in the web app. It runs on macOS, Windows and Linux.
 
+## macOS: the desktop client is the app
+
+On macOS (from 1.10.14) the app is not this Tauri shell: its executable is the deco.chat desktop client, a native Rust app (egui, no browser engine) from [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (public, MIT). It shows the rooms in a window, and it is also the menu bar app: its `src/tray.rs` runs the `deco-chat` next to its executable as `watch --menu`, exactly as `src/main.rs` here does, and draws the same menu. "Abrir o deco.chat" opens its window (an item under it, "Abrir no navegador", opens the web). Closing the window leaves it in the menu bar; at login (the LaunchAgent passes `--menu-bar`) it starts in the menu bar only. Everything else stays: the release `tray-v*` and its file names, `/api/tray/latest`, `~/Applications/deco.chat.app`, the LaunchAgent `com.decochat.tray`, the CLI at `Contents/MacOS/deco-chat` ("One CLI on macOS"), `hc` beside it and the update line. The bundle id is `com.decocms.chat.desktop` (it was `com.decocms.chat.tray`), and its version (`CFBundleShortVersionString`) is the release's version, which the app passes to the core as `DECO_CHAT_TRAY_VERSION`.
+
+`release-tray.yml` checks out chat-desktop and runs its `scripts/bundle.sh` with the CLI and `hc` from `scripts/tray-bins.ts` (see `docs/workflow.md`, "Publish the menu bar app"). Windows and Linux still use this Tauri shell.
+
 ## How it works
 
-The app is a Tauri 2 shell (`src/main.rs`). It only draws the menu. The logic is in the deco-chat CLI (`cli/deco-chat.ts`).
+The app is a Tauri 2 shell (`src/main.rs`) on Windows and Linux, and the desktop client on macOS (above). It only draws the menu. The logic is in the deco-chat CLI (`cli/deco-chat.ts`).
 
 1. The app starts the CLI binary `deco-chat` that is next to its executable (the old name in an app from before 1.10.2, `tray/src/legacy.rs`): `watch --menu`. It sets `DECO_CHAT_HERDR_DIR` to that folder, where the app ships `hc` (herdr-core).
 2. `deco-chat watch` uses an installed `hc` first (the one that the Herdr app uses), else the `hc` that the app ships. It gives that path to the runner in `DECO_CHAT_HC`. If no `hc` starts, it stops with an error.

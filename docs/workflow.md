@@ -320,7 +320,7 @@ One tag `v<version>` releases every package. The merge makes it.
 
 The menu bar app (`tray/`) has its own release, made from the tag `v<version>`. A merge into `main` releases it only when the merge raises the version.
 
-1. `.github/workflows/release-tray.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64).
+1. `.github/workflows/release-tray.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64). Windows and Linux build `tray/` (Tauri). macOS builds the desktop client of [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (its `main` by default; the input `desktop_ref` picks another ref) and assembles `deco.chat.app` with that repo's `scripts/bundle.sh`, with the CLI and `hc` of this commit in `Contents/MacOS`. The run's summary names the desktop commit. A change merged into chat-desktop's `main` ships with the next release here: there is no bump for it in this repo, so raise the version here to release it.
 2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` read the newest `tray-v*` release from the Worker (`GET /api/tray/latest`, `src/trayLatest.ts`), not from the GitHub API.
 3. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`.
 4. Run `curl -s https://chat.decocms.com/api/tray/latest`. It must show the new version (the edge keeps an answer for 5 minutes).

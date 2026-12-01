@@ -27,7 +27,8 @@ function machine(system: "Darwin" | "Linux", latest: "ok" | "fail") {
   const app = join(root, "build", "deco.chat.app", "Contents", "MacOS");
   mkdirSync(app, { recursive: true });
   script(join(app, "deco-chat"), 'echo 9.9.9');
-  script(join(app, "deco-chat-tray"), "exit 0");
+  // The app itself (chat-desktop's binary since Dec 2026; the Tauri shell deco-chat-tray before).
+  script(join(app, "deco-chat-desktop"), "exit 0");
   const tarball = join(root, "app.tar.gz");
   spawnSync("tar", ["-czf", tarball, "-C", join(root, "build"), "deco.chat.app"]);
   // A bun install of the CLI that a login shell finds.
@@ -86,6 +87,12 @@ test("macOS: the app's binary is the CLI, linked in ~/.local/bin; the bun instal
   expect(called).toContain(`${ORIGIN}/api/tray/latest`);
   expect(called).not.toContain("api.github.com");
   expect(called).toContain("launchctl bootstrap");
+  // At login the app starts in the menu bar only; the old app is stopped by its folder, whatever its executable's name.
+  const agent = readFileSync(join(home, "Library", "LaunchAgents", "com.decochat.tray.plist"), "utf8");
+  expect(agent).toContain("<string>--args</string><string>--menu-bar</string>");
+  expect(called).toContain(`pkill -a -f ${join(home, "Applications", "deco.chat.app", "Contents", "MacOS")}/`);
+  expect(existsSync(join(home, "Applications", "deco.chat.app", "Contents", "MacOS", "deco-chat-desktop"))).toBe(true);
+  expect(r.stdout).toContain("your rooms in a window");
 });
 
 test("macOS: no newest version: it stops with an error, before it touches the app", () => {
