@@ -1,6 +1,6 @@
 id = "deco-chat"
 name = "deco-chat"
-version = "1.10.4"
+version = "1.10.5"
 min_herdr_version = "0.9.0"
 description = "Your deco.chat rooms as herdr workspaces: one Claude Code per room, in the room's folder, listening. Switch it on or off from the room's ✻ button on chat.decocms.com."
 platforms = ["linux", "macos"]
