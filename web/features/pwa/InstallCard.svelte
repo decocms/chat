@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "../user-center/Notice.svelte";
   import { onDestroy } from "svelte";
   import type { PwaService } from "./service";
   import { pwaText } from "./copy";
@@ -33,51 +34,56 @@
   const text = (key: Parameters<typeof pwaText>[1]) => pwaText(lang, key);
 </script>
 
-{#if installOffer($view) && row}<div
-    data-install="row"
-    role="region"
-    aria-label={text("installRow")}
-    class="group flex min-w-0 flex-col rounded-lg px-2.5 py-2 font-sans text-foreground hover:bg-sidebar-accent"
-  >
-    <div class="flex min-h-8 min-w-0 items-center gap-2.5">
-      <img src="/icon-192.png" alt="" class="size-7 shrink-0 rounded-lg" /><span
-        class="grid min-w-0 flex-1"
-        ><span class="truncate text-sm font-medium">{text("installRow")}</span
-        ><span class="truncate text-xs text-muted-foreground"
-          >{text("installRowHint")}</span
-        ></span
-      ><IconButton
-        label={text("close")}
-        size="icon-xs"
-        class="hidden group-focus-within:inline-flex group-hover:inline-flex [@media(hover:none)]:inline-flex"
-        onclick={(event) => {
-          if (current(event)) owner.dismissInstall();
-        }}><Icon icon="x" /></IconButton
-      >{#if !$view.ios || $view.safari}<Button
-          size="xs"
-          disabled={$view.installBusy}
-          aria-busy={$view.installBusy || undefined}
+{#if row}<Notice show={!!installOffer($view)}
+    ><div
+      data-install="row"
+      role="region"
+      aria-label={text("installRow")}
+      class="group flex min-w-0 flex-col rounded-lg px-2.5 py-2 font-sans text-foreground hover:bg-sidebar-accent"
+    >
+      <div class="flex min-h-8 min-w-0 items-center gap-2.5">
+        <img
+          src="/icon-192.png"
+          alt=""
+          class="size-7 shrink-0 rounded-lg"
+        /><span class="grid min-w-0 flex-1"
+          ><span class="truncate text-sm font-medium">{text("installRow")}</span
+          ><span class="truncate text-xs text-muted-foreground"
+            >{text("installRowHint")}</span
+          ></span
+        ><IconButton
+          label={text("close")}
+          size="icon-xs"
+          class="hidden group-focus-within:inline-flex group-hover:inline-flex [@media(hover:none)]:inline-flex"
           onclick={(event) => {
-            if (current(event)) void owner.install();
-          }}
-          >{#if $view.installBusy}<Spinner size="xs" />{/if}{$view.canInstall
-            ? text("installNow")
-            : text("how")}</Button
-        >{/if}
-    </div>
-    {#if $view.steps || ($view.ios && !$view.safari)}<p
-        role="status"
-        class="m-0 pt-1 pl-9.5 text-xs leading-5 text-muted-foreground"
-      >
-        {$view.ios ? text("ios") : text("android")}
-      </p>{/if}
-    {#if $view.error === "install"}<p
-        role="alert"
-        class="m-0 pt-1 pl-9.5 text-xs text-destructive"
-      >
-        {text("failed")}
-      </p>{/if}
-  </div>{:else if installOffer($view) && compact}
+            if (current(event)) owner.dismissInstall();
+          }}><Icon icon="x" /></IconButton
+        >{#if !$view.ios || $view.safari}<Button
+            size="xs"
+            disabled={$view.installBusy}
+            aria-busy={$view.installBusy || undefined}
+            onclick={(event) => {
+              if (current(event)) void owner.install();
+            }}
+            >{#if $view.installBusy}<Spinner size="xs" />{/if}{$view.canInstall
+              ? text("installNow")
+              : text("how")}</Button
+          >{/if}
+      </div>
+      {#if $view.steps || ($view.ios && !$view.safari)}<p
+          role="status"
+          class="m-0 pt-1 pl-9.5 text-xs leading-5 text-muted-foreground"
+        >
+          {$view.ios ? text("ios") : text("android")}
+        </p>{/if}
+      {#if $view.error === "install"}<p
+          role="alert"
+          class="m-0 pt-1 pl-9.5 text-xs text-destructive"
+        >
+          {text("failed")}
+        </p>{/if}
+    </div></Notice
+  >{:else if installOffer($view) && compact}
   <section
     data-install
     data-compact

@@ -6,7 +6,6 @@
   import { answerOf, canAnswer } from "./model";
   import { createInteractiveSession, idleState } from "./session";
   import Button from "../../lib/studio/Button.svelte";
-  import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   let {
     choices,
     message,
@@ -21,19 +20,7 @@
     vb: ChatBridge;
   } = $props();
   let active = true,
-    status = $state(idleState()),
-    selection = $state<"Aprovar" | "Negar" | null>(null),
-    focusTarget = $state<HTMLElement | null>(null),
-    selectedIdentity = $state<string | undefined>();
-  const identity = $derived(
-    JSON.stringify([
-      message.thread,
-      message.author,
-      message.kind,
-      message.text,
-      message.choices,
-    ]),
-  );
+    status = $state(idleState());
   const session = untrack(() =>
     createInteractiveSession(
       room.id,
@@ -50,14 +37,6 @@
     const snapshot = room;
     untrack(() => session.sync(snapshot));
   });
-  $effect(() => {
-    if (
-      !actionable ||
-      status.phase === "unconfirmed" ||
-      (selectedIdentity !== undefined && selectedIdentity !== identity)
-    )
-      selection = null;
-  });
   onDestroy(() => {
     active = false;
     session.dispose();
@@ -70,13 +49,8 @@
       !event.currentTarget.isConnected
     )
       return;
-    focusTarget = event.currentTarget as HTMLElement;
-    selectedIdentity = identity;
-    selection = value;
-  }
-  function confirm() {
-    if (active && actionable && selection && selectedIdentity === identity)
-      void session.reply(selection, actions.request);
+    // One click, no confirmation (Gimenes #7427, #7430): Aprovar and Negar answer at once.
+    void session.reply(value, actions.request);
   }
 </script>
 
@@ -127,18 +101,3 @@
           : status.error}
     </p>{/if}
 </div>
-<ConfirmDialog
-  open={selection !== null && actionable && selectedIdentity === identity}
-  title={selection === "Aprovar"
-    ? vb.t("Aprovar este pedido?")
-    : vb.t("Negar este pedido?")}
-  confirmLabel={vb.t("Confirmar")}
-  cancelLabel={vb.t("Cancelar")}
-  busy={status.phase === "pending"}
-  error={status.phase === "error" ? status.error : ""}
-  onconfirm={confirm}
-  onOpenChange={(open) => {
-    if (!open) selection = null;
-  }}
-  returnFocus={() => focusTarget}
-/>

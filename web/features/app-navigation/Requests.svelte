@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "../user-center/Notice.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -47,6 +48,15 @@
     failed = $state<string | null>(null);
   const small = $derived(variant === "sidebar");
   const count = $derived(invites.length + requests.length);
+  // The last ones stay drawn while the section leaves (Notice).
+  let kept = $state<{
+    invites: readonly MeInvite[];
+    requests: readonly MeFriendRequest[];
+  }>({ invites: [], requests: [] });
+  $effect.pre(() => {
+    if (count) kept = { invites, requests };
+  });
+  const shown = $derived(count ? { invites, requests } : kept);
   async function run(key: string, task: (() => Promise<void>) | undefined) {
     if (busy || !task) return;
     busy = key;
@@ -148,7 +158,8 @@
       </p>{/if}
   </li>{/snippet}
 
-{#if count}<section data-requests={center ? "center" : ""}>
+<Notice show={!!count}
+  ><section data-requests={center ? "center" : ""}>
     {#if !center}<SectionHeader level={4} title={homeText(lang, "requests")}>
         {#snippet action()}<span
             class="px-1.5 text-xs leading-4 text-muted-foreground tabular-nums"
@@ -156,7 +167,7 @@
           >{/snippet}
       </SectionHeader>{/if}
     <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-      {#each invites as invite (invite.book_id)}{@render row(
+      {#each shown.invites as invite (invite.book_id)}{@render row(
           `room:${invite.book_id}`,
           {
             kind: "room",
@@ -171,7 +182,7 @@
           homeText(lang, "join"),
           onjoin && ((yes) => onjoin(invite.book_id, yes)),
         )}{/each}
-      {#each requests as request (request.email)}{@render row(
+      {#each shown.requests as request (request.email)}{@render row(
           `dm:${request.email}`,
           { kind: "person", email: request.email, version: request.avatar },
           request.name || request.email,
@@ -181,4 +192,5 @@
           onanswer && ((yes) => onanswer(request.email, yes)),
         )}{/each}
     </ul>
-  </section>{/if}
+  </section></Notice
+>

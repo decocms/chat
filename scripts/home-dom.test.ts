@@ -100,6 +100,7 @@ plugin({
 });
 const { mount, unmount, flushSync, tick } = await import("svelte");
 const { default: Home } = await import("../web/features/home/HomePanel.svelte");
+const { default: NoticeHarness } = await import("./notice-harness.svelte");
 const { default: Inbox } =
   await import("../web/features/application/Inbox.svelte");
 const { default: WaitList } =
@@ -2355,6 +2356,38 @@ test("a phone's list of conversations puts a new version first, as the desktop s
   await flush();
   expect(center()).toBeNull();
   expect(badge()).toBeNull();
+});
+
+// Gimenes #7427: a row of the user center comes and goes with the motion of a new agent, CSS only.
+test("a user center row opens from 0 when it comes and stays drawn while it closes, then leaves", async () => {
+  const show = writable(false);
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(NoticeHarness, { target, props: { show } }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  const notice = () => target.querySelector<HTMLElement>("[data-notice]");
+  expect(notice()).toBeNull();
+  show.set(true);
+  flushSync();
+  expect(notice()?.dataset.notice).toBe("open");
+  expect(notice()?.className).toContain("starting:grid-rows-[0fr]");
+  expect(notice()?.className).toContain("grid-rows-[1fr]");
+  expect(notice()?.querySelector("[data-notice-row]")).not.toBeNull();
+  show.set(false);
+  flushSync();
+  // Still there, closing: height to 0, fading, back to 96%.
+  expect(notice()?.dataset.notice).toBe("closed");
+  expect(notice()?.className).toContain("grid-rows-[0fr]");
+  expect(notice()?.className).toContain("opacity-0");
+  await new Promise((done) => setTimeout(done, 450));
+  flushSync();
+  expect(notice()).toBeNull();
 });
 
 test("a phone's invites and message requests are rows of its user center, once, with their count on your face (Gimenes, step 4)", async () => {

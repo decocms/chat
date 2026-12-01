@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "./Notice.svelte";
   import { onDestroy } from "svelte";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -70,7 +71,8 @@
   );
 </script>
 
-{#if installed === false && !hidden}<div
+<Notice show={installed === false && !hidden}
+  ><div
     data-app-offer
     role="region"
     aria-label={en ? "Install the app" : "Instale o app"}
@@ -115,4 +117,5 @@
             ? "Copy"
             : "Copiar"}</Button
       >{/if}
-  </div>{/if}
+  </div></Notice
+>

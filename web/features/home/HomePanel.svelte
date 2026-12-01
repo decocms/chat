@@ -543,7 +543,7 @@
       goes when it is done; inside a room only their count shows, on ← (RoomHeader). This list draws only on a phone. -->
     {#if centerCount}<div class="mb-2 px-2">
         <UserCenter phone
-          >{#if $account.updateAvailable}<UpdateRow {lang} />{/if}<InstallCard
+          ><UpdateRow show={!!$account.updateAvailable} {lang} /><InstallCard
             owner={pwa}
             {lang}
             row
