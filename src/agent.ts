@@ -1,6 +1,7 @@
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
 import { applyRunnerReport, desiredFor, DESIRED_CLI, killFor, parseReport, reconciles } from "./desiredState";
+import { settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -2041,6 +2042,9 @@ async function call(
       // and `agents` are empty, so it opens nothing and stops its agents' runners. The app says "CLI too old".
       if (!reconciles(me.cli))
         return { desired: [], rooms: [], agents: [], update: `this runner is older than ${DESIRED_CLI}: run deco-chat update and restart it (deco-chat watch)` };
+      // First the machine's switches whose agent does not listen past its time limit go off (src/switchSettle.ts).
+      if (await settleSwitches(db, { email: me.email, machine: mid }).catch((e) => (console.error("settle", String(e)), 0)))
+        ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
       // kill: the removed agents whose process tree the runner kills at once (an older runner ignores it).
       const [desired, kill] = await Promise.all([desiredFor(db, me.email, mid), killFor(db, me.email, mid)]);
       return { desired, kill, rooms: [], agents: [] };

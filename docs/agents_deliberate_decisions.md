@@ -3957,3 +3957,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A stale ack of a removed agent no longer shows; a message signed by an old agent name keeps its signature.
 - Undo: remove the `rosterRoom` call in `web/features/room-scope/controller.ts`.
 - Status: open
+
+### 2026-12-01 · fix/switch-means-listening · The server turns a switch off when its agent does not listen
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (thread 75b8cef8): "o switcher on e o agent não ouvindo é um estado impossível". The switch (`room_agents.on_`) changed only on a click, and "ouvindo" came from the agent's session, so the list showed on and "não está ouvindo" (in production about 1,300 rows were on and not listening, most of them sessions opened by hand that never ran). Later (msg 7481): "o switch on só funciona para managed".
+- Decision: on means "I want it to listen". While on, an agent listens, works (its live session called in the last 12 minutes, or its runner's hub says its Claude lives), or is in a stage with a time limit (sending, opening, starting, waiting for its session, reconnecting after its hub dropped: 7 minutes). Past the limit the server writes `on_ = 0` with `off_reason` and `off_at` (`src/switchSettle.ts`), when the app reads the room's agents, when a machine's desired list is built, and when the hub reports that a Claude exited. A runner's agent that is off leaves the desired list (its runner closes it); on again is a new launch. A session opened by hand can be turned on only while its session lives; when it fell, the row says "caiu: reabra no terminal" with no switch, only remove, and its session turns the switch on again when it binds or calls again (only a switch that the server turned off, never one its person turned off).
+- Other options: derive the switch only in the app (the server, the router and the runner still see on); flip `on_` without a time limit (a laptop that sleeps a minute loses all its agents); keep the runner's auto-reopen of a Claude that exited (the switch stays on while nothing listens).
+- Risk: medium. A Claude that works for more than 12 minutes with no deco.chat call and no hub (an older CLI, an MCP client) shows off until its next call; a runner's Claude that exits is not reopened until its person turns it on.
+- Undo: remove the `settleSwitches` calls (`src/api.ts`, `src/person.ts`, `src/agent.ts`) and `CAN_TURN_ON` in `src/seatSwitch.ts`.
+- Status: open

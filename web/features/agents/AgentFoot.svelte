@@ -212,7 +212,7 @@
   /** Your agents in their opening stages (shared/agentStage.ts): "abrindo". One that failed is not counted. */
   const openingCount = $derived(
     (data?.mine ?? []).filter((p) =>
-      ["sending", "opening", "starting"].includes(
+      ["sending", "opening", "starting", "waiting"].includes(
         agentStage(p, $view.now).stage,
       ),
     ).length,
