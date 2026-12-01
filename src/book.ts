@@ -2789,11 +2789,13 @@ export class Book extends DurableObject<Env> {
     }
     // A hook's question with buttons is the person's Claude waiting on them: an "a<id>" wait (orange in the app, not
     // the yellow of people waiting), gone once they answer in the room or it goes to the terminal (closeAsk).
-    // Auto-approved (silent): nothing waits on the person.
-    if (silent) return { ok: true, id: m.id, auto_approved: true };
-    if (choices && ASK_OPENER.test(text)) this.ctx.waitUntil(this.askWait(email, m.id, thread, text, m.choices));
-    // Anything else it says is for its human, like a mention (Gimenes #5427): a number on the room until they read it.
-    else this.ctx.waitUntil(this.ownAgentWait(email, m));
+    // Auto-approved (silent): nothing waits on the person, but the rest below (the doing ack's keep-alive, ✻ busy,
+    // stats) still runs: the Claude is working.
+    if (!silent) {
+      if (choices && ASK_OPENER.test(text)) this.ctx.waitUntil(this.askWait(email, m.id, thread, text, m.choices));
+      // Anything else it says is for its human, like a mention (Gimenes #5427): a number on the room until they read it.
+      else this.ctx.waitUntil(this.ownAgentWait(email, m));
+    }
     // The delivery puts the thread in review: it waits on a person, who marks it done (Gimenes #4249).
     if (thread !== "main" && done && this.delivered(thread)) this.epicsChanged();
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
@@ -2815,7 +2817,7 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(bumpStat(this.env.DB, email, "messages"));
     this.ctx.waitUntil(this.markBusy(!done));
     await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
-    return { ok: true, id: m.id };
+    return silent ? { ok: true, id: m.id, auto_approved: true as const } : { ok: true, id: m.id };
   }
 
   /** One agent_latency event (shared/agentLatency.ts) for each message of `email` in `ids` that reaches this stage for

@@ -5,15 +5,28 @@
 // number, listener or mail moves for them (PO, Nov 2026: paths and commands of one person's terminal were in
 // everyone's timeline). The client hides them too (web/features/chat/privacy.ts) for rooms cached before this.
 
-/** What the plugin's hooks post when a Claude stops at a question (permission.sh, question.sh). */
-export const ASK_OPENER = /^(⏸ Seu Claude (pede permissão|quer seguir)|❓ Seu Claude pergunta)/;
+/** How the plugin's hooks open a permission ask (permission.sh: Aprovar / Negar) and a ❓ question (question.sh).
+ *  The one list ASK_OPENER, isPermissionAsk and ASK_SQL are built from, so they cannot drift apart. */
+const PERMISSION_OPENERS = ["⏸ Seu Claude pede permissão", "⏸ Seu Claude quer seguir"];
+const ASK_OPENERS = [...PERMISSION_OPENERS, "❓ Seu Claude pergunta"];
 
-/** A permission ask (permission.sh: Aprovar / Negar), the one kind "Aprovar tudo" approves; not a ❓ question. */
-export const isPermissionAsk = (text: string) => /^⏸ Seu Claude (pede permissão|quer seguir)/.test(text);
+/** What the plugin's hooks post when a Claude stops at a question (permission.sh, question.sh). */
+export const ASK_OPENER = new RegExp(`^(${ASK_OPENERS.join("|")})`);
+
+/** A permission ask, the one kind "Aprovar tudo" approves; not a ❓ question. */
+export const isPermissionAsk = (text: string) => PERMISSION_OPENERS.some((o) => text.startsWith(o));
+
+/** How the `post` tool sends a hook's question when "Aprovar tudo" may apply (src/agent.ts, Gimenes thread 5295eb60):
+ *  a permission ask (`eligible`) of a person with it on goes out approved and silent (send(true)); with it off, or if
+ *  reading the setting or the silent post fails, it goes out as the usual ask (send(false)), which notifies. */
+export async function sendAsk<T extends { ok: boolean }>(eligible: boolean, autoOn: () => Promise<boolean>, send: (autoApproved: boolean) => Promise<T>): Promise<T> {
+  const auto = eligible && (await autoOn().catch(() => false));
+  const posted = auto ? await send(true).catch(() => null) : null;
+  return posted?.ok ? posted : send(false);
+}
 
 /** The SQL twin of isAsk, for rows of `messages` (alias-free column names). */
-const ASK_SQL = (t: string) =>
-  `${t}.kind = 'agent' AND ${t}.choices IS NOT NULL AND (${t}.text LIKE '⏸ Seu Claude pede permissão%' OR ${t}.text LIKE '⏸ Seu Claude quer seguir%' OR ${t}.text LIKE '❓ Seu Claude pergunta%')`;
+const ASK_SQL = (t: string) => `${t}.kind = 'agent' AND ${t}.choices IS NOT NULL AND (${ASK_OPENERS.map((o) => `${t}.text LIKE '${o}%'`).join(" OR ")})`;
 
 type AskRow = { kind: string | null; author: string; text: string | null; choices: string | object | null | undefined };
 

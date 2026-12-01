@@ -123,3 +123,50 @@ test("a ❓ question is never auto-approved", async () => {
   expect(f.notified).toEqual([email]);
   expect(f.waits()).toHaveLength(1);
 });
+
+// The `post` tool's decision (src/agent.ts → sendAsk): which agentPost it makes for the setting and failures.
+const { sendAsk } = await import("../src/privateAsk");
+const sender = (silentResult: () => Promise<{ ok: boolean; auto_approved?: true }>) => {
+  const calls: boolean[] = [];
+  const send = (auto: boolean) => {
+    calls.push(auto);
+    return auto ? silentResult() : Promise.resolve({ ok: true });
+  };
+  return { calls, send };
+};
+
+test("post tool: setting on sends the permission ask silent", async () => {
+  const s = sender(async () => ({ ok: true, auto_approved: true }));
+  expect(await sendAsk(true, async () => true, s.send)).toEqual({ ok: true, auto_approved: true });
+  expect(s.calls).toEqual([true]);
+});
+
+test("post tool: setting off, a ❓ question, or the setting unreadable: the usual ask", async () => {
+  for (const [eligible, autoOn] of [
+    [true, async () => false],
+    [false, async () => true],
+    [true, async () => Promise.reject(Error("D1 down"))],
+  ] as const) {
+    const s = sender(async () => ({ ok: true, auto_approved: true }));
+    expect(await sendAsk(eligible, autoOn, s.send)).toEqual({ ok: true });
+    expect(s.calls).toEqual([false]);
+  }
+});
+
+test("post tool: the silent post failing falls back to the usual ask, which notifies", async () => {
+  for (const fail of [async () => Promise.reject(Error("rpc")), async () => ({ ok: false })]) {
+    const s = sender(fail);
+    expect(await sendAsk(true, async () => true, s.send)).toEqual({ ok: true });
+    expect(s.calls).toEqual([true, false]);
+  }
+});
+
+test("auto-approved ask still keeps the doing ack alive", async () => {
+  const f = fixture();
+  await f.book.agentPost(room, email, "trabalhando", "main", [], "Claude");
+  const before = Date.now() - 60_000;
+  f.book.sql.exec(`INSERT INTO acks (msg_id, email, agent, status, ts) VALUES (?, ?, ?, 'doing', ?)`, 1, email, "agent-1", before);
+  await ask(f, PERMISSION, true);
+  const row = f.book.sql.exec(`SELECT ts FROM acks WHERE msg_id = 1`).toArray()[0] as { ts: number };
+  expect(row.ts).toBeGreaterThan(before);
+});
