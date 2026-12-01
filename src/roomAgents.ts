@@ -20,6 +20,8 @@
 // when the seat is free, stale (lease older than SEAT_LEASE) or already its own; `changes = 1` = it won. A new seat is
 // an INSERT … ON CONFLICT DO NOTHING. Two agents that want the same seat at the same time: one wins, the other gets the
 // next free name (claude-2). One session is one row per room ((book_id, session_id) and (book_id, agent_id) unique).
+// One agent (persona) is one row per room ((book_id, persona_id) unique, room_agents_persona): a second process of
+// the agent takes that seat when it is free or stale, else it gets the agent's name and no seat (claimSeat).
 //
 // The seat survives a new session: the runner gives each Claude it opens DECO_CHAT_SEAT=<row id>:<nonce> (sent as
 // x-deco-chat-seat). /clear keeps the process and its env, so the new session presents the seat and binds the same row
@@ -38,6 +40,10 @@ export const ROOM_AGENTS_SCHEMA = [
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_name ON room_agents (email, book_id, name)`,
   `CREATE INDEX IF NOT EXISTS room_agents_machine ON room_agents (machine_id)`,
 ];
+/** One seat per agent (persona) in a room (product owner: (person, agent, room) → exactly one machine and session).
+ *  Made by ROOM_AGENTS_ONE_PER_PERSONA, after it merges the rows that broke it, not in ROOM_AGENTS_SCHEMA: the index
+ *  cannot be made while the duplicates are there. */
+export const ROOM_AGENTS_PERSONA_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_persona ON room_agents (book_id, persona_id) WHERE persona_id IS NOT NULL`;
 /** Columns added after PR 1 (the table may exist without them). */
 export const ROOM_AGENTS_ALTERS = [`ALTER TABLE room_agents ADD COLUMN seat_nonce TEXT`, `ALTER TABLE room_agents ADD COLUMN prev_agent_id TEXT`];
 
@@ -108,6 +114,27 @@ export const ROOM_AGENTS_SWITCHES = {
    ON CONFLICT DO NOTHING`,
   ),
 };
+/** The one-time merge of an agent's seats in a room (schema_v k = ROOM_AGENTS_ONE_PER_PERSONA_KEY). Before it, a second
+ *  process of an agent that called in a room where the agent's seat was live got a new seat with the next free name
+ *  and the same persona_id (claimSeat's last INSERT): bugmac-2 next to bugmac. Per (room, agent) it keeps the seat with
+ *  the newest lease (then the one with the agent's name, then the newest bind), gives it the switch of the group (on
+ *  when one was on), points the router's stored addresses (router_log.to_ids) at it, deletes the other seats and then
+ *  makes the unique index. A process that held a deleted seat has no row: its next call gets the agent's name and no
+ *  seat (claimSeat). Each step finds nothing to do on clean data, so it can run again with no change. */
+export const ROOM_AGENTS_ONE_PER_PERSONA_KEY = "room_agents_one_per_persona";
+const KEEPER = (x: string) => `(SELECT k.id FROM room_agents k WHERE k.book_id = ${x}.book_id AND k.persona_id = ${x}.persona_id
+  ORDER BY coalesce(k.lease_at, 0) DESC, k.name = (SELECT p.name FROM agent_personas p WHERE p.id = k.persona_id) DESC, coalesce(k.bound_at, 0) DESC, k.id LIMIT 1)`;
+const DUP = (x: string) => `${x}.persona_id IS NOT NULL AND EXISTS (SELECT 1 FROM room_agents o WHERE o.book_id = ${x}.book_id AND o.persona_id = ${x}.persona_id AND o.id != ${x}.id)`;
+export const ROOM_AGENTS_ONE_PER_PERSONA = [
+  `UPDATE room_agents SET on_ = (SELECT max(o.on_) FROM room_agents o WHERE o.book_id = room_agents.book_id AND o.persona_id = room_agents.persona_id)
+   WHERE ${DUP("room_agents")} AND id = ${KEEPER("room_agents")}`,
+  `UPDATE router_log SET to_ids = replace(to_ids, '"' || d.id || '"', '"' || d.keep || '"')
+   FROM (SELECT ra.id, ra.book_id, ${KEEPER("ra")} AS keep FROM room_agents ra WHERE ${DUP("ra")}) d
+   WHERE router_log.book_id = d.book_id AND d.id != d.keep AND instr(router_log.to_ids, '"' || d.id || '"') > 0`,
+  `DELETE FROM room_agents WHERE ${DUP("room_agents")} AND id != ${KEEPER("room_agents")}`,
+  ROOM_AGENTS_PERSONA_INDEX,
+];
+
 /** How far back ROOM_AGENTS_SWITCHES looks: a computer (as the app lists them), a session with no computer. */
 export const ROOM_AGENTS_SWITCHES_SEEN = { machine: 14 * 86400_000, session: 30 * 86400_000 };
 
@@ -173,12 +200,28 @@ const changes = (r: unknown) => (r as { meta?: { changes?: number } } | undefine
  *  or a new one with the next free name (never one of `avoid`: the names of the person's other agents). */
 export async function claimSeat(db: D1Database, c: SeatClaim, now = Date.now(), avoid: string[] = []): Promise<{ name: string; won: boolean }> {
   const all = binds(c, now);
-  const done = await db.batch(CLAIM.map((q) => bind(db, q, all)));
+  // A process of an agent (persona) whose agent has a seat in the room: only that seat, never a second one
+  // (room_agents_persona). It takes it when it is its own, has no process or its lease is old (the session that held
+  // it is evicted, as with --take); while another process of the agent holds it live, it gets no seat (only --take or
+  // its runner's DECO_CHAT_SEAT move a live seat, #686).
+  const held = c.persona ? await personaSeat(db, c, all) : null;
+  if (held) return held;
+  const done = await db.batch(CLAIM.map((q) => bind(db, q, all))).catch((e) => {
+    if (c.persona) return null; // Another process of the agent made its seat meanwhile (room_agents_persona).
+    throw e;
+  });
+  if (!done) return (await personaSeat(db, c, all)) ?? { name: c.name, won: false };
   if (changes(done[2]) === 1) return { name: c.name, won: true };
   if (changes(await bind(db, RENAME, all).run().catch(() => null)) === 1) return { name: c.name, won: true };
   if (changes(await bind(db, INSERT, all).run()) === 1) return { name: c.name, won: true };
-  const kept = await bind(db, KEEP, all).first<{ name: string }>();
+  const kept = await bind(db, KEEP, all)
+    .first<{ name: string }>()
+    .catch(() => null);
   if (kept) return { name: kept.name, won: false };
+  if (c.persona) {
+    const now2 = await personaSeat(db, c, all);
+    if (now2) return now2;
+  }
   // A new seat with the next free name: claude-2 for claude, boss-2 for boss.
   const base = c.name.replace(/-\d+$/, "");
   for (let i = 0; i < 8; i++) {
@@ -186,8 +229,33 @@ export async function claimSeat(db: D1Database, c: SeatClaim, now = Date.now(), 
     const name = freeName(base, [...taken, ...avoid]);
     const next = binds({ ...c, name }, now);
     if (changes(await bind(db, INSERT, next).run()) === 1) return { name, won: false };
+    if (c.persona) {
+      const raced = await personaSeat(db, c, all);
+      if (raced) return raced;
+    }
   }
   throw new Error("room_agents: no free seat");
+}
+
+/** The agent's (c.persona) seat in the room, for claimSeat: null when it has none. Its own seat, or one it could take
+ *  (no process, old lease), is bound to this process and gets the name `c.name` when that is free; a seat that another
+ *  process of the agent holds live is left as it is (won: false, the agent's name, no seat for this process). */
+async function personaSeat(db: D1Database, c: SeatClaim, all: unknown[]): Promise<{ name: string; won: boolean } | null> {
+  const row = await db
+    .prepare(`SELECT id, name FROM room_agents WHERE book_id = ? AND email = ? AND persona_id = ?`)
+    .bind(c.book, c.email, c.persona)
+    .first<{ id: string; name: string }>();
+  if (!row) return null;
+  const done = await bindRow(db, [...all, row.id, null], `t.persona_id IS ?6 AND ${claimable("t.")}`);
+  if (changes(done[2]) !== 1) return { name: row.name, won: false };
+  if (c.name && c.name !== row.name) {
+    const r = await db
+      .prepare(`UPDATE room_agents SET name = ?1 WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM room_agents x WHERE x.email = ?3 AND x.book_id = ?4 AND x.name = ?1)`)
+      .bind(c.name, row.id, c.email, c.book)
+      .run();
+    if (changes(r) === 1) return { name: c.name, won: true };
+  }
+  return { name: row.name, won: row.name === c.name };
 }
 
 /** The raw session id that the CLI sends (x-deco-chat-session): Claude Code's CLAUDE_CODE_SESSION_ID or Codex's
