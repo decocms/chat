@@ -12,6 +12,8 @@
     markDoneDismissed,
     markDoneKey,
     offersMarkDone,
+    pendingAgentQuestion,
+    threadLaunched,
   } from "./asks";
   let props: ComposerProps = $props();
   const scope = $derived(`${props.room.me}:${props.room.id}:${props.thread}`);
@@ -28,6 +30,9 @@
   );
   // A delivered thread, still open, with no question waiting: the composer asks to mark it done (variant E, 6th case).
   // "Ainda não" stops it for this thread in this tab; "Marcar feito" drops it at once (the room's update confirms).
+  // It opens expanded only when an agent's delivery is the thread's last word (threadLaunched); otherwise it starts
+  // collapsed as the pill over the composer (Gimenes, thread 3fc92ba9). An agent's question still waiting hides it.
+  const launched = $derived(threadLaunched(props.room, props.thread));
   const doneKey = $derived(markDoneKey(props.room, props.thread));
   let dismissed = $state<string[]>([]),
     marked = $state<string[]>([]);
@@ -37,17 +42,24 @@
       !marked.includes(doneKey) &&
       !dismissed.includes(doneKey) &&
       !markDoneDismissed(doneKey) &&
-      offersMarkDone(props.room, props.thread)
+      !pendingAgentQuestion(props.room, props.thread) &&
+      (launched || offersMarkDone(props.room, props.thread))
       ? props.thread
       : undefined,
   );
   const holding = $derived(!!asks.length || !!markDone);
-  let chatIn = $state("");
-  const chatting = $derived(chatIn === scope);
+  let chatIn = $state(""),
+    opened = $state("");
+  /** The mark-done request without high confidence: collapsed to the pill until a click opens it. */
+  const folded = $derived(
+    !asks.length && !!markDone && !launched && opened !== scope,
+  );
+  const chatting = $derived(chatIn === scope || folded);
   /** The question that the composer answers now (its draft replies to it), if any. */
   let answering = $state<number | null>(null);
   $effect(() => {
     if (!holding && chatIn) chatIn = "";
+    if (!markDone && opened) opened = "";
     if (!chatting && answering !== null) answering = null;
   });
   const entry = $derived(
@@ -120,6 +132,7 @@
           onclick={() => {
             if (answering !== null) entry.clearReply();
             chatIn = "";
+            opened = scope;
           }}
           ><Icon icon={first ? "clock" : "check-circle"} size={12} /><span
             class="truncate"

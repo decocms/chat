@@ -18,6 +18,8 @@ import {
   askView,
   composerAsks,
   offersMarkDone,
+  pendingAgentQuestion,
+  threadLaunched,
   threadBody,
 } from "../web/features/composer/asks";
 
@@ -626,11 +628,42 @@ describe("the thread body", () => {
 
 describe("the composer asks to mark a delivered thread done", () => {
   // Each test has its own thread: "Ainda não" is kept for the tab's session.
+  /** An agent's delivery post (`done: true` → tag "done") in the thread. */
+  const launch = (
+    id: number,
+    thread: string,
+    author = "me@test",
+    agent_name = "claude",
+  ): Message => ({
+    id,
+    thread,
+    author,
+    ts: 500 + id,
+    text: "Lançado.",
+    kind: "agent",
+    tag: "done",
+    agent_name,
+  });
+  const post = (
+    id: number,
+    thread: string,
+    author: string,
+    agent?: string,
+  ): Message => ({
+    id,
+    thread,
+    author,
+    ts: 500 + id,
+    text: "Mais uma coisa",
+    kind: agent ? "agent" : null,
+    ...(agent ? { agent_name: agent } : {}),
+  });
+  // By default the thread's last post is an agent's delivery: the request opens expanded.
   const delivered = (
     thread: string,
     extra: { done?: boolean; open?: boolean; messages?: Message[] } = {},
   ): Room => ({
-    ...roomWith(extra.messages ?? []),
+    ...roomWith(extra.messages ?? [launch(1, thread)]),
     epics: [
       {
         id: thread,
@@ -738,7 +771,9 @@ describe("the composer asks to mark a delivered thread done", () => {
       ...ask(20, QUESTION, ["BLACK15", "LOJA15"]),
       thread: "t-wait",
     };
-    const room = delivered("t-wait", { messages: [question] });
+    const room = delivered("t-wait", {
+      messages: [launch(1, "t-wait"), question],
+    });
     const h = renderComposer(room, undefined, "t-wait");
     await settle();
     expect(h.q("[data-ask='20']")).not.toBeNull();
@@ -746,6 +781,142 @@ describe("the composer asks to mark a delivered thread done", () => {
     press("1", document.body);
     await settle();
     expect(h.texts()).toEqual([[20, "BLACK15"]]);
+    // The room takes the answer and the agent delivers again: the request opens.
+    h.update(
+      delivered("t-wait", {
+        messages: [
+          launch(1, "t-wait"),
+          question,
+          { ...reply(21, 20, "BLACK15"), thread: "t-wait" },
+          launch(22, "t-wait"),
+        ],
+      }),
+    );
+    await settle();
     expect(h.q("[data-ask-mark-done]")).not.toBeNull();
+    expect(askShown(h.target)).toBe(true);
+  });
+
+  test("expanded only while the delivery is the last post; a post by anyone else collapses it, the next delivery opens it again", () => {
+    const at = (messages: Message[]) =>
+      threadLaunched(delivered("t-l", { messages }), "t-l");
+    expect(at([launch(1, "t-l")])).toBe(true);
+    // The same agent posting again keeps it.
+    expect(at([launch(1, "t-l"), post(2, "t-l", "me@test", "claude")])).toBe(
+      true,
+    );
+    // Its own human, another person, another agent (even of the same account) undo it.
+    expect(at([launch(1, "t-l"), post(2, "t-l", "me@test")])).toBe(false);
+    expect(at([launch(1, "t-l"), post(2, "t-l", "you@test")])).toBe(false);
+    expect(at([launch(1, "t-l"), post(2, "t-l", "you@test", "codex")])).toBe(
+      false,
+    );
+    expect(at([launch(1, "t-l"), post(2, "t-l", "me@test", "claude-2")])).toBe(
+      false,
+    );
+    // The next delivery arms it again, whoever posts it.
+    expect(
+      at([
+        launch(1, "t-l"),
+        post(2, "t-l", "you@test"),
+        launch(3, "t-l", "you@test", "codex"),
+      ]),
+    ).toBe(true);
+    // Posts in other threads do not count; no delivery is no confidence.
+    expect(at([launch(1, "t-l"), post(2, "main", "you@test")])).toBe(true);
+    expect(at([post(1, "t-l", "you@test")])).toBe(false);
+    expect(threadLaunched(delivered("t-l", { done: true }), "t-l")).toBe(false);
+    expect(threadLaunched(delivered("t-l"), "main")).toBe(false);
+  });
+
+  test("without that confidence the request starts collapsed as the pill; the pill opens it", async () => {
+    const room = delivered("t-fold", {
+      messages: [launch(1, "t-fold"), post(2, "t-fold", "you@test")],
+    });
+    const h = renderComposer(room, undefined, "t-fold");
+    await settle();
+    expect(askShown(h.target)).toBe(false);
+    expect(composerHidden(h.target)).toBe(false);
+    expect(h.q("[data-ask-pill]")?.textContent).toContain("Isso foi entregue");
+    h.q("[data-ask-pill]")!.click();
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+    expect(h.q("[data-ask-mark-done]")).not.toBeNull();
+    // A new delivery in a collapsed thread opens it expanded.
+    const other = renderComposer(
+      delivered("t-fold2", {
+        messages: [launch(1, "t-fold2"), post(2, "t-fold2", "you@test")],
+      }),
+      undefined,
+      "t-fold2",
+    );
+    await settle();
+    expect(askShown(other.target)).toBe(false);
+    other.update(
+      delivered("t-fold2", {
+        messages: [
+          launch(1, "t-fold2"),
+          post(2, "t-fold2", "you@test"),
+          launch(3, "t-fold2"),
+        ],
+      }),
+    );
+    await settle();
+    expect(askShown(other.target)).toBe(true);
+    // And a later post collapses it back.
+    other.update(
+      delivered("t-fold2", {
+        messages: [
+          launch(1, "t-fold2"),
+          post(2, "t-fold2", "you@test"),
+          launch(3, "t-fold2"),
+          post(4, "t-fold2", "you@test"),
+        ],
+      }),
+    );
+    await settle();
+    expect(askShown(other.target)).toBe(false);
+    expect(other.q("[data-ask-pill]")).not.toBeNull();
+  });
+
+  test("an agent's question with options that waits hides it: the normal composer shows (thread 44d5661f)", async () => {
+    const question: Message = {
+      ...launch(2, "t-q", "you@test", "codex"),
+      tag: null,
+      text: "Qual cor do banner?",
+      choices: JSON.stringify({ options: ["Azul", "Verde"] }),
+    };
+    const room = delivered("t-q", { messages: [launch(1, "t-q"), question] });
+    expect(pendingAgentQuestion(room, "t-q")).toBe(true);
+    expect(threadLaunched(room, "t-q")).toBe(false);
+    const h = renderComposer(room, undefined, "t-q");
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(h.q("[data-ask-pill]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    // Answered by its human, then delivered: the request comes back expanded.
+    const answered = delivered("t-q", {
+      messages: [
+        launch(1, "t-q"),
+        question,
+        { ...post(3, "t-q", "you@test"), reply_to: 2 },
+        launch(4, "t-q", "you@test", "codex"),
+      ],
+    });
+    expect(pendingAgentQuestion(answered, "t-q")).toBe(false);
+    h.update(answered);
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+    // A closed question does not wait either.
+    const closed = delivered("t-q", {
+      messages: [
+        {
+          ...question,
+          choices: JSON.stringify({ options: ["Azul"], closed: true }),
+        },
+        launch(4, "t-q", "you@test", "codex"),
+      ],
+    });
+    expect(pendingAgentQuestion(closed, "t-q")).toBe(false);
   });
 });
