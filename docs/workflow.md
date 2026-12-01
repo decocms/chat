@@ -293,7 +293,8 @@ One tag `v<version>` releases every package. The merge makes it.
 4. Do the checks of "Publish the CLI" and "Publish the menu bar app".
 
 - If a run failed, fix the cause and run `release-on-main` again by hand ("Run workflow" on `main`): it starts only what is missing. You can also start one workflow on the tag: `gh workflow run publish-cli.yml --ref v<version>`.
-- A tag pushed by hand (`git tag v<version> <sha> && git push origin v<version>`) still starts both workflows. Then `release-on-main` does not start them again.
+- A tag pushed by hand (`git tag v<version> <sha> && git push origin v<version>`) still starts both workflows. `release-on-main` then skips a workflow whose result exists (the npm version, the tray release) or that runs on the tag now, and starts it again only when its result is still missing after its run.
+- If the tray release exists but lacks `SHA256SUMS.txt` (an upload failed), `release-on-main` fails. Delete the release `tray-v<version>` and run `release-on-main` again.
 - `publish-cli.yml` and `release-tray.yml` each fail if the tag is not the version in its package file.
 - The old tags `cli-v<version>` and `tray-v<version>` still start one workflow each. Do not push them together with `v<version>`.
 - The Claude Code plugins and the herdr plugin have no tag. Claude Code and herdr read them from `main`.

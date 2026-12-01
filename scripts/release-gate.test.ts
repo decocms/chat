@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
 import {
+  bundleFiles,
   cliInputs,
   nextPatch,
   releaseGate,
@@ -114,6 +115,27 @@ describe("release gate", () => {
     expect(gate(["shared/legacy.ts"]).ok).toBe(false);
     expect(gate(["shared/legacy.ts"]).message).toContain("  shared/legacy.ts");
     expect(gate(["shared/release.ts", "shared/agentRules.ts"]).ok).toBe(true);
+  });
+
+  test("a package from node_modules in the CLI bundle makes bun.lock a client file", () => {
+    expect(bundleFiles(["cli/deco-chat.ts", "shared/legacy.ts"])).toEqual([
+      "cli/deco-chat.ts",
+      "shared/legacy.ts",
+    ]);
+    expect(
+      bundleFiles([
+        "cli/deco-chat.ts",
+        "node_modules/zod/index.js",
+        "node_modules/zod/v4.js",
+      ]),
+    ).toEqual(["cli/deco-chat.ts", "bun.lock"]);
+  });
+
+  test("a version that is not x.y.z fails", () => {
+    for (const head of ["1.10.4-beta", "1.10", "x"])
+      expect(
+        releaseGate({ changed: ["cli/menu.ts"], base: "1.10.3", head }).ok,
+      ).toBe(false);
   });
 
   test("nextPatch", () => {

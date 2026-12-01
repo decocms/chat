@@ -60,7 +60,12 @@ jobs:
           else
             start publish-cli.yml
           fi
-          if gh release view "tray-$tag" --repo "$REPO" >/dev/null 2>&1; then
+          if assets=$(gh release view "tray-$tag" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null); then
+            # release-tray.yml uploads every file with SHA256SUMS.txt in one `gh release create`.
+            if ! grep -qx SHA256SUMS.txt <<<"$assets"; then
+              echo "::error::The release tray-$tag has no SHA256SUMS.txt (an upload failed). Delete it and run this workflow again."
+              exit 1
+            fi
             echo "The release tray-$tag exists."
           else
             start release-tray.yml

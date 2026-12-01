@@ -3594,6 +3594,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Claim also when the message names several agents. Add `owner_agent` to the epic. Key the claim and the ack on the agent id (a new session would lose its claim). Release the claim on `idle`.
 - Risk: low. Only messages with an ambiguous address to 2 or more live agents of one person change. The web app needs no change: it already shows one line per agent name.
 - Undo: Revert the commit. The `claims` table stays in each room's DO with no reader.
+- Status: open
 
 ### 2026-12-01 · ci/require-version-bump · release gate, CLI built on deploy, release on merge
 

@@ -1,6 +1,11 @@
 import { join, relative } from "node:path";
 import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
-import { compareVersions, readVersions, readVersionsWith } from "./versions";
+import {
+  compareVersions,
+  isVersion,
+  readVersions,
+  readVersionsWith,
+} from "./versions";
 
 // A pull request that changes code the clients run must raise the version. The Worker serves the CLI that the deploy
 // builds from each main commit (public/cli.mjs), and an installed CLI updates only to a higher version: new code with
@@ -35,8 +40,7 @@ export const shipsToClients = (
   cliInputs.includes(path) ||
   CLIENT_PATHS.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p));
 
-/** The repository files that the CLI bundle contains (the `bun build` of `build:cli`). A package from
- *  node_modules makes `bun.lock` one of them: its version is in the bundle. */
+/** The repository files that the CLI bundle contains (the `bun build` of `build:cli`). */
 export async function cliInputs(root: string): Promise<string[]> {
   const build = await Bun.build({
     entrypoints: [join(root, "cli/deco-chat.ts")],
@@ -46,16 +50,18 @@ export async function cliInputs(root: string): Promise<string[]> {
   });
   if (!build.success || !build.metafile)
     throw new Error(`the CLI build failed: ${build.logs.join("\n")}`);
-  const inputs = Object.keys(build.metafile.inputs).map((file) =>
-    relative(root, join(root, file)),
+  return bundleFiles(
+    Object.keys(build.metafile.inputs).map((file) =>
+      relative(root, join(root, file)),
+    ),
   );
-  return [
-    ...inputs.filter((file) => !file.startsWith("node_modules/")),
-    ...(inputs.some((file) => file.startsWith("node_modules/"))
-      ? ["bun.lock"]
-      : []),
-  ];
 }
+
+/** The build's inputs as repository files: a package from node_modules becomes `bun.lock`, where its version is. */
+export const bundleFiles = (inputs: string[]) => {
+  const own = inputs.filter((file) => !file.startsWith("node_modules/"));
+  return own.length < inputs.length ? [...own, "bun.lock"] : own;
+};
 
 /** x.y.z -> x.y.(z+1). */
 export const nextPatch = (version: string) => {
@@ -87,12 +93,18 @@ export function releaseGate({
       ok: true,
       message: `release gate: no change ships to clients (${changed.length} files changed).`,
     };
-  if (base && head && compareVersions(head, base) > 0)
+  if (
+    base &&
+    head &&
+    isVersion(base) &&
+    isVersion(head) &&
+    compareVersions(head, base) > 0
+  )
     return {
       ok: true,
       message: `release gate: ${shipped.length} changed files ship to clients, and the version goes up ${base} -> ${head}.`,
     };
-  const suggestion = base ? nextPatch(base) : "<x.y.z>";
+  const suggestion = base && isVersion(base) ? nextPatch(base) : "<x.y.z>";
   return {
     ok: false,
     message: [
