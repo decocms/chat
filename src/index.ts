@@ -35,7 +35,7 @@ import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
-import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_SCHEMA } from "./roomAgents";
+import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_REBUILD, ROOM_AGENTS_REBUILD_KEY, ROOM_AGENTS_SCHEMA } from "./roomAgents";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
 import { trayLatest, type TrayLatest } from "./trayLatest";
@@ -193,8 +193,7 @@ const SCHEMA = [
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
-  // The tables before room_agents (machine_rooms, agent_rooms, persona_rooms) are not made any more: nothing reads or
-  // writes them (Dec 2026), and the cleanup PR drops them.
+  // The tables before room_agents (machine_rooms, agent_rooms, persona_rooms) were dropped (ROOM_AGENTS_REBUILD).
   // Agents as people (src/personas.ts): a person's runner agent (name, machine, kind), a template for its rooms' agents.
   `CREATE TABLE IF NOT EXISTS agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS agent_personas_name ON agent_personas (email, name)`,
@@ -220,6 +219,8 @@ const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA
 const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
   // After the ALTERs that add agents.conn_id.
   { k: AGENTS_CONN_INDEX_KEY, run: (db) => [db.prepare(AGENTS_CONN_INDEX)] },
+  // Cleanup step 2 (owner approved the drop, Dec 1 2026): room_agents with its foreign key, and the old tables dropped.
+  { k: ROOM_AGENTS_REBUILD_KEY, run: (db) => ROOM_AGENTS_REBUILD.map((q) => db.prepare(q)) },
 ];
 const runOnce = async (db: D1Database) => {
   for (const o of ONCE) {
