@@ -2,6 +2,7 @@
 // edit changes every consumer's type. Browser-safe: zod/mini only, no Worker or database types.
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
+import { AGENT_STAGE_REASONS } from "./agentStage";
 import { LEGACY_CLIENT_KINDS } from "./legacy";
 import { ClientIdSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
@@ -506,6 +507,15 @@ export const RoomAgentRow = z.object({
   on: z.boolean(),
   /** Its own live session waits on this room now. */
   listening: z.boolean(),
+  /** Its own live session works (it called in the last 12 minutes, or its runner's hub says its Claude lives). */
+  working: z.optional(z.boolean()),
+  /** A session bound it after its switch was turned on (it ran in this turn on), and that session ended since. */
+  ran: z.optional(z.boolean()),
+  ended: z.optional(z.boolean()),
+  /** Since when its machine's hub is down, when it is (shared/agentStage.ts reconnecting). */
+  down_at: z.optional(z.nullable(z.number())),
+  /** Why the server turned its switch off (src/switchSettle.ts); absent when its person did, or it is on. */
+  off_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
   /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
   bound: z.optional(z.boolean()),
   /** The connection that runs it now (its context and process), when one does. */

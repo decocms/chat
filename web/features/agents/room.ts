@@ -2,7 +2,7 @@ import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { Room } from "../../../shared/room";
 import type { AgentsResult } from "../../../shared/schemas";
-import { agentStage } from "../../../shared/agentStage";
+import { agentStage, STAGE_PENDING } from "../../../shared/agentStage";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { FetchLike } from "../../app/transport";
 import type { Wait } from "../home/model";
@@ -159,13 +159,14 @@ export function createRoomAgentSession(
     );
   }
   let openingRead = 0;
-  /** Up to when after its switch an agent's opening stages are read again (they end in an error by then). */
+  /** Up to when after its switch an agent's stages are read again (they end in an error by then, and the server turns
+   *  the switch off at that read, src/switchSettle.ts). */
   const STAGE_READS = 5 * 60_000;
   const openingAgent = (data: AgentsResult | null | undefined, now: number) =>
     (data?.mine ?? []).some((p) => {
       const s = agentStage(p, now).stage;
       return (
-        (s === "sending" || s === "opening" || s === "starting") &&
+        STAGE_PENDING.includes(s) &&
         !!p.switched_at &&
         now - p.switched_at < STAGE_READS
       );
@@ -504,6 +505,7 @@ export function createRoomAgentSession(
                           runner_at: null,
                           started_at: null,
                           server_now: undefined,
+                          off_reason: undefined,
                         }
                       : { ...p, on }
                     : p,

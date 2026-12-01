@@ -34,8 +34,8 @@ test("the rebuild keeps every row, drops the old columns and tables, and adds th
   const db = before();
   batch(db);
   expect(rows(db)).toEqual([
-    { id: "r1", email: "me", book_id: "room", machine_id: "m_1", agent_id: "a_1", name: "claude", kind: "claude", role: null, persona_id: "p_1", on_: 1, switched_at: 10, runner_at: 11, started_at: 12 },
-    { id: "r2", email: "me", book_id: "room", machine_id: null, agent_id: "a_2", name: "claude-2", kind: "claude", role: null, persona_id: null, on_: 0, switched_at: null, runner_at: null, started_at: null },
+    { id: "r1", email: "me", book_id: "room", machine_id: "m_1", agent_id: "a_1", name: "claude", kind: "claude", role: null, persona_id: "p_1", on_: 1, switched_at: 10, runner_at: 11, started_at: 12, off_reason: null, off_at: null },
+    { id: "r2", email: "me", book_id: "room", machine_id: null, agent_id: "a_2", name: "claude-2", kind: "claude", role: null, persona_id: null, on_: 0, switched_at: null, runner_at: null, started_at: null, off_reason: null, off_at: null },
   ]);
   expect(tables(db)).toEqual(["agents", "room_agents"]);
   expect(db.query(`SELECT * FROM pragma_foreign_key_list('room_agents')`).get()).toMatchObject({ table: "agents", from: "agent_id", to: "id" });

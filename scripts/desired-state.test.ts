@@ -10,6 +10,9 @@ import { offIn } from "../src/delivery";
 import { AGENTS_MANAGED, KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
+import { settleSwitches } from "../src/switchSettle";
+import { applyLiveSessions, markMachineDown } from "../src/agentPresence";
+import { STAGE_WAIT } from "../shared/agentStage";
 import { entityColumns } from "./agentEntityFixture";
 
 mock.module("cloudflare:workers", () => ({ DurableObject: class {}, WorkerEntrypoint: class {}, env: {} }));
@@ -394,4 +397,130 @@ test("killed or kill_failed never touches an agent that was not removed", async 
   expect(w.sqlite.query(`SELECT state, end_reason FROM agents WHERE id = ?`).get(a.id)).toMatchObject({ end_reason: null });
   expect(kills("1.10.10")).toBe(false);
   expect(kills("1.10.11")).toBe(true);
+});
+
+// ---- on and not listening is not a state that stays (Gimenes, Dec 2026; src/switchSettle.ts) ----
+
+const offRow = (w: ReturnType<typeof world>, agent: string) =>
+  w.sqlite.query(`SELECT on_, off_reason FROM room_agents WHERE agent_id = ?`).get(agent) as { on_: number; off_reason: string | null };
+const online = (w: ReturnType<typeof world>, at = Date.now()) => w.sqlite.run(`UPDATE machines SET seen_at = ?, runner_v = '1.10.10'`, [at]);
+const settle = (w: ReturnType<typeof world>, at: number) => settleSwitches(w.db as never, { email: ME, book: ROOM }, at);
+
+test("an agent the runner does not open in time goes off with the reason, and leaves the desired list; on again is a new launch", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w);
+  expect(await settle(w, t + 1_000)).toBe(0);
+  expect(offRow(w, a.id)).toEqual({ on_: 1, off_reason: null });
+  expect(await settle(w, t + STAGE_WAIT.sending + 1_000)).toBe(1);
+  expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "runner" });
+  expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+  // Its person turns it on again: the reason is gone and the runner gets a new launch.
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  expect(offRow(w, a.id)).toEqual({ on_: 1, off_reason: null });
+  expect((await desiredFor(w.db as never, ME, MAC))[0]).toMatchObject({ agent_id: a.id, epoch: 1 });
+});
+
+test("listening or working holds the switch; a Claude that ran and exited turns it off ('ended'), and the runner does not reopen it", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  w.conn("s_1");
+  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM))?.name).toBe("claude");
+  w.sqlite.run(`UPDATE agents SET listening_at = ?, listen_room = ? WHERE id = 's_1'`, [t, ROOM]);
+  online(w, t + 10 * 60_000);
+  expect(await settle(w, t + 10 * 60_000)).toBe(0);
+  // It works on a message (no wait for an hour): its hub says its Claude lives, so it holds.
+  online(w, t + 3600_000);
+  expect(await settle(w, t + 3600_000)).toBe(0);
+  // Its Claude exits: the hub's list has no session for it.
+  await applyLiveSessions(w.db as never, ME, MAC, [], t + 3600_000);
+  expect(await settle(w, t + 3600_001)).toBe(1);
+  expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "ended" });
+  expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+});
+
+test("a machine whose hub dropped (a laptop that sleeps): reconnecting for a while, then off as 'offline'", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  w.conn("s_1");
+  await selfIn(w.db, call("s_1", { token: d.token }), ROOM);
+  await markMachineDown(w.db as never, ME, MAC, t);
+  expect(await settle(w, t + 60_000)).toBe(0);
+  expect(await settle(w, t + STAGE_WAIT.reconnecting + 1_000)).toBe(1);
+  expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "offline" });
+});
+
+test("a session opened by hand: on while it works, off when it goes quiet, back on when it calls again; off by its person stays off", async () => {
+  const w = world();
+  const t = Date.now();
+  const h = (await handAgent(w, "claude"))!;
+  w.conn("s_h");
+  expect((await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM))?.name).toBe("claude");
+  expect(await settle(w, t + 60_000)).toBe(0);
+  // No call for longer than SESSION_FRESH: it ended (quiet), and its switch is off.
+  expect(await settle(w, t + 13 * 60_000)).toBe(1);
+  expect(offRow(w, h.id)).toEqual({ on_: 0, off_reason: "ended" });
+  expect(w.sqlite.query(`SELECT state, end_reason FROM agents WHERE id = ?`).get(h.id)).toEqual({ state: "ended", end_reason: "quiet" });
+  // It calls again: live, and on again by itself.
+  await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM);
+  expect(offRow(w, h.id)).toEqual({ on_: 1, off_reason: null });
+  // Its person turns it off: a later call does not turn it on.
+  await seatSwitch.row(w.db as never, ME, h.id, ROOM, false);
+  w.sqlite.run(`UPDATE agents SET state = 'ended' WHERE id = ?`, [h.id]);
+  await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM);
+  expect(offRow(w, h.id)).toEqual({ on_: 0, off_reason: null });
+});
+
+test("a session opened by hand turned on with no session: it waits for one, then goes off ('session'); a new session in its folder turns it on", async () => {
+  const w = world();
+  const t = Date.now();
+  const h = (await handAgent(w, "claude"))!;
+  expect(await settle(w, t + 60_000)).toBe(0);
+  expect(await settle(w, t + STAGE_WAIT.waiting + 1_000)).toBe(1);
+  expect(offRow(w, h.id)).toEqual({ on_: 0, off_reason: "session" });
+  w.conn("s_new");
+  expect((await selfIn(w.db, call("s_new", { folder: FOLDER }), ROOM))?.name).toBe("claude");
+  expect(offRow(w, h.id)).toEqual({ on_: 1, off_reason: null });
+});
+
+test("settle by machine: only that machine's switches", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w);
+  const b = await add(w, { machine: PC, name: "pc-claude" });
+  expect(await settleSwitches(w.db as never, { email: ME, machine: PC }, t + STAGE_WAIT.sending + 1_000)).toBe(1);
+  expect(offRow(w, b.id).on_).toBe(0);
+  expect(offRow(w, a.id).on_).toBe(1);
+});
+
+test("only an agent that a runner opens, or a session opened by hand that lives, can be turned on (owner, msg 7481)", async () => {
+  const w = world();
+  const t = Date.now();
+  const h = (await handAgent(w, "claude"))!;
+  w.conn("s_h");
+  await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM);
+  // Its session lives: its person turns it off and on again.
+  expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, false)).toBe(true);
+  expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe(true);
+  // Its Claude exits: it falls, and the switch cannot turn it on (only its terminal, or remove).
+  await applyLiveSessions(w.db as never, ME, MAC, [], t);
+  expect(await settle(w, t + 1)).toBe(1);
+  expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe("down");
+  expect(offRow(w, h.id)).toEqual({ on_: 0, off_reason: "ended" });
+  // "Ligar Claude" does not turn it on either.
+  await seatSwitch.mine(w.db as never, ME, ROOM, true);
+  expect(offRow(w, h.id).on_).toBe(0);
+  // Reopened in its terminal (the same session calls again): on by itself.
+  await selfIn(w.db, call("s_h", { folder: FOLDER }), ROOM);
+  expect(offRow(w, h.id)).toEqual({ on_: 1, off_reason: null });
+  // Another person's agent id: not theirs.
+  expect(await seatSwitch.row(w.db as never, OTHER, h.id, ROOM, true)).toBe(false);
 });

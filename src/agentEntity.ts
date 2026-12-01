@@ -205,12 +205,28 @@ async function claim(db: AgentDb, a: AgentRow, c: Conn, now: number): Promise<bo
     .run();
   if (!r.meta.changes) return false;
   await releaseOthers(db, c.conn, a.id, a.book_id, now);
+  await rearm(db, a.id, now);
   return true;
 }
 
+/** A session runs an agent opened by hand again (it binds it, or it calls again after it ended): the switch that the
+ *  server turned off because nobody ran it (src/seatSwitch.ts settleSwitches, off_reason set) is on again, so a Claude
+ *  opened in that folder listens as before. A switch that its person turned off (off_reason NULL) stays off. An agent
+ *  that a runner opens is not turned on here: its person turns it on, and that is a new launch. */
+async function rearm(db: AgentDb, agent: string, now: number): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE room_agents SET on_ = 1, switched_at = ?1, runner_at = NULL, started_at = NULL, off_reason = NULL, off_at = NULL
+       WHERE agent_id = ?2 AND on_ = 0 AND off_reason IS NOT NULL AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(managed, 0) = 0)`,
+    )
+    .bind(now, agent)
+    .run();
+}
+
 /** The agent's live connection calls again: it is live, with its newest session id, version and machine. */
-async function refresh(db: AgentDb, a: AgentRow, c: Conn): Promise<void> {
+async function refresh(db: AgentDb, a: AgentRow, c: Conn, now = Date.now()): Promise<void> {
   if (a.state === "live" && (!c.session || a.claude_session_id === c.session) && (!c.machine || a.machine_id)) return;
+  if (a.state !== "live") await rearm(db, a.id, now);
   await db
     .prepare(
       `UPDATE agents SET state = 'live', ended_at = NULL, end_reason = NULL, claude_session_id = coalesce(?1, claude_session_id),
@@ -236,7 +252,7 @@ export const FREE_AFTER = 12 * 60_000;
  *  claim it at once, the one whose claim lands first wins (the epoch moved): the other is superseded. */
 async function bindTo(db: AgentDb, a: AgentRow, c: Conn, now: number, explicit = false): Promise<Bound> {
   if (a.conn_id === c.conn) {
-    await refresh(db, a, c);
+    await refresh(db, a, c, now);
     return { row: a };
   }
   const newer = a.state === "live" && !!a.conn_id && (a.prev_conn_id === c.conn || (c.created ?? 0) < (a.started_at ?? 0));
@@ -345,6 +361,16 @@ export async function evictedIn(db: AgentDb, me: { agent: string; email: string 
     .first<{ name: string }>();
   return r?.name ?? null;
 }
+
+/** How recent a call of an agent's session must be for it to count as listening or working (src/person.ts LISTEN_FRESH;
+ *  that file needs the Workers runtime, so the number is here too). */
+export const SESSION_FRESH = 12 * 60_000;
+
+/** The SQL condition "agent `e` has a live session that works": a runner's agent whose session is live (its machine's
+ *  hub keeps it live while its Claude process lives, src/agentPresence.ts), or any agent whose live session called
+ *  since `since` (each call refreshes seen_at, about once a minute). */
+export const agentWorking = (e: string, since: string) =>
+  `(${e}.state = 'live' AND ${e}.conn_id IS NOT NULL AND (coalesce(${e}.managed, 0) = 1 OR EXISTS (SELECT 1 FROM agents wc WHERE wc.id = ${e}.conn_id AND max(coalesce(wc.seen_at, 0), coalesce(wc.listening_at, 0)) > ${since})))`;
 
 /** The SQL condition "agent `e` runs now and its connection `ag` listens to room `book`" (the app's "ouvindo", the
  *  runner's `listening`): only the agent's own live session counts, never another process of its person. */
