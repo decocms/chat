@@ -47,7 +47,8 @@ import { isRoomMember, roomHasThread } from "../../../shared/call";
 export type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
->;
+> &
+  Partial<Pick<PwaService, "setOpen">>;
 export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   browser: ApplicationBrowser;
   pwa(): Pwa;
@@ -108,6 +109,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     owner: ReturnType<typeof createAppsAuthority>;
   } | null = null;
   const pwa = options.pwa();
+  // A click on a notification or its toast opens the message with the app's navigation (no page load).
+  pwa.setOpen?.((url) => navigate(url));
   let identityRevision = 0;
   const personal = createPersonalSession(options.homeApi ?? createHomeApi(), {
     clock: browser.clock,
@@ -380,7 +383,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         : null;
     },
     refreshRoom: refreshRoomAgents,
-    alert: () => pwa.alert(),
+    alert: (notice) => pwa.alert(notice),
     ring: ringNotice,
     url: () => browser.socketUrl("/ws-me"),
     visible: browser.visible,

@@ -113,7 +113,25 @@ test("the alert event is typed on the wire and in the app", () => {
     parsePersonEvent(
       JSON.stringify({ jsonrpc: "2.0", method: "alert", params: {} }),
     ),
-  ).toBe(null);
+  ).toBe(null); // The words of the toast: where, who and what, the message, and whether it sounds.
+  const words = {
+    t: "alert" as const,
+    book: "abc123",
+    title: "Produto · Lançamento",
+    body: "Ana: pode revisar?",
+    url: "/b/abc123?t=e1#m7",
+    msg: 7,
+    sound: 1 as const,
+  };
+  expect(parsePersonEvent(encodeCall(words))).toEqual(words);
+  const { t: _, ...rest } = words;
+  expect(decodePersonalNotice(encodeCall(words))).toEqual({
+    kind: "alert",
+    ...rest,
+  });
+  expect(parsePersonEvent(encodeCall({ ...words, sound: 2 } as never))).toBe(
+    null,
+  );
 });
 
 // A Person DO with fake sockets, storage, D1 and contacts' DOs.

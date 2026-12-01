@@ -38,6 +38,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import IncomingCall from "../call/IncomingCall.svelte";
+  import NotificationToast from "../notifications/NotificationToast.svelte";
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
   import { holdMusic } from "../call/holdMusic";
@@ -56,7 +57,8 @@
   const application = untrack(() => services.state),
     personal = untrack(() => services.personal.state),
     room = untrack(() => services.rootRoom.state),
-    appInstalled = untrack(() => services.navigation.appInstalled);
+    appInstalled = untrack(() => services.navigation.appInstalled),
+    notificationToast = untrack(() => services.pwa.toast);
   // The call I am in is the app's (callHub): off a room (Home, the archive, the settings), the DM list's foot shows
   // its panel; opening it goes back to the call's room, whose view opens the stage.
   const calls = callHub(),
@@ -563,7 +565,13 @@
   <IncomingCall
     current={$room.roomId ?? null}
     navigate={(path) => services.actions.navigate(path)}
-    chime={() => services.pwa.alert()}
+    chime={() => services.pwa.ring()}
+    t={services.t}
+  />
+  <NotificationToast
+    toast={$notificationToast}
+    open={(value) => services.pwa.openToast(value)}
+    dismiss={() => services.pwa.dismissToast()}
     t={services.t}
   />
   <DeviceLockScreen owner={services.device} lang={services.language} />

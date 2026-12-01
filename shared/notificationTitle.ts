@@ -1,25 +1,36 @@
-// The title of a notification (the app's own and the web push), like Discord's "person (#channel)" (Gimenes #4253).
-// Browser-safe, no backend imports.
+// The words of a notification (the app's own, its toast and the web push). Each one says where (the room and the
+// thread) and who wrote what, so a sound is never without its source (a team member, Dec 2026: "I can't tell where
+// the sound comes from"). Browser-safe, no backend imports.
 
 export type NotificationFrom = "person" | "agent" | "vibe";
 
-/** Who wrote, then the room: "Ana · Produto" for a person, "Agente · Produto" for an agent (its full name is too long
- *  for a notification), "@vibe · Produto". A DM has no room: only who wrote. */
-export function notificationTitle(o: {
+/** Who wrote, short: the person's name, "Agente" for an agent (its full name is too long for a notification), "@vibe". */
+export function notificationSender(o: {
   from: NotificationFrom;
   name: string;
-  room: string | null;
   en: boolean;
 }) {
-  const who =
-    o.from === "agent"
-      ? o.en
-        ? "Agent"
-        : "Agente"
-      : o.from === "vibe"
-        ? "@vibe"
-        : o.name;
-  return o.room ? `${who} · ${o.room}` : who;
+  return o.from === "agent"
+    ? o.en
+      ? "Agent"
+      : "Agente"
+    : o.from === "vibe"
+      ? "@vibe"
+      : o.name;
+}
+
+/** Title "<room> · <thread>" (a DM: who wrote, then the thread; the main thread adds nothing), body "<sender>: <snippet>". */
+export function notificationText(o: {
+  room: string | null;
+  thread: string | null;
+  sender: string;
+  text: string;
+}) {
+  const snippet = o.text.replace(/\s+/g, " ").trim().slice(0, 180) || "📎";
+  return {
+    title: [o.room ?? o.sender, o.thread].filter(Boolean).join(" · "),
+    body: o.sender ? `${o.sender}: ${snippet}` : snippet,
+  };
 }
 
 /** Who a message is from, for its notification. */
@@ -32,3 +43,7 @@ export const notificationFrom = (message: {
     : message.kind === "agent"
       ? "agent"
       : "person";
+
+/** Where a click on a notification goes: the message in its room and thread. */
+export const messagePath = (room: string, thread: string, id: number) =>
+  `/b/${room}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${id}`;
