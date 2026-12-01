@@ -53,7 +53,7 @@ export const LEGACY_TEST_EMAIL_DOMAIN = "test.vibebook.dev";
 // ---- the old names themselves ----
 // Every old name that code outside the legacy modules still needs is a constant here or in the legacy module of its
 // side (src/legacy.ts, cli/legacy.ts, web/features/apps/legacy.ts, claude-plugin/hooks/legacy.sh and legacy.mjs,
-// herdr-plugin/legacy.sh, tray/src/legacy.rs). `bun scripts/check-legacy-names.ts` fails on the old name anywhere else
+// herdr-plugin/legacy.sh). `bun scripts/check-legacy-names.ts` fails on the old name anywhere else
 // (scripts/data/legacy-names-allowlist.json). The final purge deletes these modules (docs/workflow.md, "Old names").
 
 /** The old product name, also the old command, plugin and marketplace name. */

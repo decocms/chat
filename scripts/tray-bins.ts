@@ -1,7 +1,8 @@
-// Puts the two programs that the menu bar app (tray/) ships into tray/binaries/, with the target triple in the name
-// that Tauri's bundle.externalBin needs: the deco-chat CLI, compiled with Bun for the target, and herdr-core (`hc`) from
-// its release, checked against the SHA-256 below. The release workflow (.github/workflows/release-tray.yml) and a
-// local build both run it: bun scripts/tray-bins.ts [<target triple>] (default: this computer's).
+// Puts the two programs that the deco.chat app ships beside its executable into tray-bins/, with the target triple in
+// the name: the deco-chat CLI, compiled with Bun for the target, and herdr-core (`hc`) from its release, checked against
+// the SHA-256 below. The app itself is decocms/chat-desktop; the release workflow (.github/workflows/release-tray.yml)
+// passes these to its scripts/bundle.sh (macOS) or scripts/package.sh (Windows, Linux). A local build runs it too:
+// bun scripts/tray-bins.ts [<target triple>] (default: this computer's).
 import {
   chmodSync,
   cpSync,
@@ -44,7 +45,7 @@ const TARGETS = {
 type Target = keyof typeof TARGETS;
 
 const root = join(import.meta.dir, "..");
-const out = join(root, "tray", "binaries");
+const out = join(root, "tray-bins");
 
 function run(cmd: string[]) {
   const r = Bun.spawnSync(cmd, {
@@ -77,7 +78,7 @@ const exe = triple.includes("windows") ? ".exe" : "";
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
-// 1. The CLI. In the bundle it is next to the app's executable, without the triple (tray/src/main.rs runs it).
+// 1. The CLI. In the bundle it is next to the app's executable, without the triple (chat-desktop's src/tray.rs runs it).
 run([
   "bun",
   "build",
@@ -90,8 +91,8 @@ run([
 
 // 2. herdr-core, from its release, checked before it is used. The archive has the `herdr-core` program (it answers as
 // `hc` by any name), LICENSE and THIRD-PARTY-NOTICES (a folder on Windows); the notices go to
-// tray/binaries/herdr-core-licenses/. On Windows, herdr-core.exe needs its conpty/ folder beside it
-// (tauri.windows.conf.json ships it).
+// tray-bins/herdr-core-licenses/. On Windows, herdr-core.exe needs its conpty/ folder beside it (package.sh's
+// APP_CONPTY puts it there).
 const url = `https://releases.herdr.dev/core/${HC_VERSION}/${pin.hc}`;
 const res = await fetch(url);
 if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
@@ -144,4 +145,4 @@ if (exe) {
   cpSync(conpty, join(out, "conpty"), { recursive: true });
 }
 rmSync(dir, { recursive: true, force: true });
-console.info(`tray/binaries: deco-chat and hc ${HC_VERSION} for ${triple}`);
+console.info(`tray-bins: deco-chat and hc ${HC_VERSION} for ${triple}`);

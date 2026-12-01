@@ -45,7 +45,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | `claude-plugin/` | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands. |
 | `claude-plugin-legacy/` | The stub that keeps the old plugin name `vibebook`: it installs the `deco-chat` plugin and points `/vibebook:listen` and `/vibebook:setup` to the new commands. |
 | `herdr-plugin/` | The herdr plugin. It opens one Claude Code for each room. |
-| `tray/` | The deco.chat menu bar app: a Tauri 2 shell (Rust) that draws the menu of `deco-chat watch --menu`. It ships the compiled CLI and herdr. See `tray/README.md`. |
+| `tray-bins/` | Not in git: the compiled CLI and herdr-core that `scripts/tray-bins.ts` puts there for the deco.chat app. The app itself is [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (Rust; it draws the menu of `deco-chat watch --menu`); `release-tray.yml` builds it. See `docs/app.md`. |
 | `.claude-plugin/` | The plugin marketplace file. |
 | `og/` | HTML that makes `public/og.png` and `public/email-logo.png`. The app icons are the capybara PNGs in `public/` (see the decision log, 2026-11-27). |
 

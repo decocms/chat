@@ -203,16 +203,16 @@ The recorder (`recorder/`) is a Worker of its own, `chat-recorder`, with a conta
 
 ## The version
 
-All the packages that ship have one version: the CLI, the `deco-chat` and `vibebook` Claude Code plugins, the herdr plugin and the menu bar app. `scripts/versions.ts` lists each place that holds it (`PLACES`).
+All the packages that ship have one version: the CLI, the `deco-chat` and `vibebook` Claude Code plugins, the herdr plugin and the deco.chat app (`release-tray.yml` reads `cli/package.json`). `scripts/versions.ts` lists each place that holds it (`PLACES`).
 
-- `bun run bump <x.y.z>` writes the version in each place, also `tray/Cargo.lock`, and prints each change. The places are source files: the deploy builds `public/cli.mjs` with the version of `cli/deco-chat.ts`.
+- `bun run bump <x.y.z>` writes the version in each place and prints each change. The places are source files: the deploy builds `public/cli.mjs` with the version of `cli/deco-chat.ts`.
 - The version must be `x.y.z` and higher than each current version. The update checks offer only a higher version.
 - `bun run check:versions` (part of `bun run check`) fails when two places have different versions. If it fails, run `bun run bump`.
 - If you add a package that ships, add its version to `PLACES` and its folder to `CLIENT_PATHS` (`scripts/release-gate.ts`).
 
 Every pull request that changes code the clients run must raise the version. An installed CLI, plugin or app updates only to a higher version: a change without a bump never reaches it (#685, #686 and #688 shipped so).
 
-- The release gate (`scripts/release-gate.ts`, in the `verify` job of each pull request) fails when the pull request changes a file that ships and the version is not higher than on `main`. The files that ship: `cli/`, `tray/`, `scripts/tray-bins.ts`, `claude-plugin/`, `claude-plugin-legacy/`, `herdr-plugin/`, and each other file that the CLI bundle contains (today `shared/legacy.ts` and `shared/agentKinds.ts`). `CLIENT_PATHS` is the list. There is no exception and no label to skip it.
+- The release gate (`scripts/release-gate.ts`, in the `verify` job of each pull request) fails when the pull request changes a file that ships and the version is not higher than on `main`. The files that ship: `cli/`, `scripts/tray-bins.ts`, `claude-plugin/`, `claude-plugin-legacy/`, `herdr-plugin/`, and each other file that the CLI bundle contains (today `shared/legacy.ts` and `shared/agentKinds.ts`). `CLIENT_PATHS` is the list. There is no exception and no label to skip it.
 - If it fails, run the command that it prints (`bun run bump <next patch>`), commit and push. Run `bun run check:release` to check a branch locally (against `origin/main`).
 - If another pull request raised the version first, rebase and bump again to the next version.
 - The release happens on the merge: `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` (npm) and `release-tray.yml` (the menu bar app) on that tag. Nobody pushes a tag.
@@ -244,15 +244,15 @@ This repository links its room with a `.deco-chat` file and the `chat.decocms.co
 
 The code uses an old name only through the legacy module of its side. Other code imports the names and the helpers from it.
 
-| Side                                    | Legacy module                                                     |
-| --------------------------------------- | ----------------------------------------------------------------- |
-| Shared names and the `legacy_use` kinds | `shared/legacy.ts`                                                |
-| Worker                                  | `src/legacy.ts`                                                   |
-| CLI                                     | `cli/legacy.ts` (also the move of `~/.vibebook`)                  |
-| Browser (MCP apps, embeds)              | `web/features/apps/legacy.ts`                                     |
-| Claude Code plugin hooks                | `claude-plugin/hooks/legacy.sh`, `claude-plugin/hooks/legacy.mjs` |
-| herdr plugin                            | `herdr-plugin/legacy.sh`                                          |
-| Menu bar app                            | `tray/src/legacy.rs`                                              |
+| Side                                    | Legacy module                                                         |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| Shared names and the `legacy_use` kinds | `shared/legacy.ts`                                                    |
+| Worker                                  | `src/legacy.ts`                                                       |
+| CLI                                     | `cli/legacy.ts` (also the move of `~/.vibebook`)                      |
+| Browser (MCP apps, embeds)              | `web/features/apps/legacy.ts`                                         |
+| Claude Code plugin hooks                | `claude-plugin/hooks/legacy.sh`, `claude-plugin/hooks/legacy.mjs`     |
+| herdr plugin                            | `herdr-plugin/legacy.sh`                                              |
+| deco.chat app                           | decocms/chat-desktop `src/tray.rs` (`vibebook`, `VIBEBOOK_TRAY_CORE`) |
 
 `bun run check:legacy-names` (part of `bun run check`) fails when the word "vibebook" (in any case) is in a tracked file, or in its path, outside `scripts/data/legacy-names-allowlist.json`. The allowlist has the legacy modules, their tests and the few files that must contain the old name, each with its reason. The check also fails on an allowlist entry that matches no file, or no file with the word.
 
@@ -318,19 +318,19 @@ One tag `v<version>` releases every package. The merge makes it.
 
 ## Publish the menu bar app
 
-The menu bar app (`tray/`) has its own release, made from the tag `v<version>`. A merge into `main` releases it only when the merge raises the version.
+The deco.chat app ([decocms/chat-desktop](https://github.com/decocms/chat-desktop), `docs/app.md`) has its own release, made from the tag `v<version>`. A merge into `main` releases it only when the merge raises the version.
 
-1. `.github/workflows/release-tray.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64). Windows and Linux build `tray/` (Tauri). macOS builds the desktop client of [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (its `main` by default; the input `desktop_ref` picks another ref) and assembles `deco.chat.app` with that repo's `scripts/bundle.sh`, with the CLI and `hc` of this commit in `Contents/MacOS`. The run's summary names the desktop commit. A change merged into chat-desktop's `main` ships with the next release here: there is no bump for it in this repo, so raise the version here to release it.
+1. `.github/workflows/release-tray.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the desktop client of [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (its `main` by default; the input `desktop_ref` picks another ref) for macOS (arm64, x64), Windows (x64) and Linux (x64), with the CLI and `hc` of this commit beside its executable: `deco.chat.app` and its `.dmg` with that repo's `scripts/bundle.sh`, the `.msi`, AppImage and `.deb` with its `scripts/package.sh`. The run's summary names the desktop commit. A change merged into chat-desktop's `main` ships with the next release here: there is no bump for it in this repo, so raise the version here to release it.
 2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` read the newest `tray-v*` release from the Worker (`GET /api/tray/latest`, `src/trayLatest.ts`), not from the GitHub API.
-3. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`.
+3. Look at the release. It must have the seven files in `docs/app.md` ("Release") and `SHA256SUMS.txt`.
 4. Run `curl -s https://chat.decocms.com/api/tray/latest`. It must show the new version (the edge keeps an answer for 5 minutes).
 
 To build without a release, run the workflow by hand (`workflow_dispatch`). The files are then in the artifacts of the run. The app ships the CLI of the commit that it builds, so a change to `cli/` gets to the app only with a new app release.
 
 ## How each install updates
 
-| Install                                            | The CLI                                              | How it updates                                                                                                   |
-| -------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| macOS with the app (`setup.sh`)                    | the app's binary, linked as `~/.local/bin/deco-chat` | only with the app: the menu, `deco-chat update` or `setup.sh` again (see "One CLI on macOS" in `tray/README.md`) |
-| Linux with the app                                 | the person's (`install.sh`, npm or bun)              | `deco-chat update`, bun or npm; the menu also does it                                                            |
-| No app (`DECO_CHAT_NO_TRAY=1`, Windows, a sandbox) | `install.sh`, npm or bun                             | `deco-chat update`, bun or npm                                                                                   |
+| Install                                            | The CLI                                              | How it updates                                                                                                |
+| -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| macOS with the app (`setup.sh`)                    | the app's binary, linked as `~/.local/bin/deco-chat` | only with the app: the menu, `deco-chat update` or `setup.sh` again (see "One CLI on macOS" in `docs/app.md`) |
+| Linux with the app                                 | the person's (`install.sh`, npm or bun)              | `deco-chat update`, bun or npm; the menu also does it                                                         |
+| No app (`DECO_CHAT_NO_TRAY=1`, Windows, a sandbox) | `install.sh`, npm or bun                             | `deco-chat update`, bun or npm                                                                                |

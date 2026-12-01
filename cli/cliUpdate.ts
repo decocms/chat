@@ -98,7 +98,7 @@ export function notUpdated(url: string): string {
  * The macOS app that owns this CLI (owner, Dec 2026: "the tray talks only to its own binary, and updates with it"): the
  * bundle of `execPath` when it is deco.chat.app in ~/Applications (setup.sh) or /Applications (the .dmg), else "". A
  * compiled binary's execPath is its real path, also when it runs through a link (~/.local/bin/deco-chat). A dev build
- * (tray/target/…) owns nothing, and on Linux and Windows the person's own CLI (npm, bun, install.sh) stays the CLI.
+ * (a chat-desktop checkout's target/…) owns nothing, and on Linux and Windows the person's own CLI (npm, bun, install.sh) stays the CLI.
  */
 export function ownerApp(platform: string, execPath: string, home: string): string {
   if (platform !== "darwin") return "";

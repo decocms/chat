@@ -12,7 +12,7 @@ import { RELEASE } from "../shared/release";
 
 export const TRAY_REPO = "decocms/chat";
 
-/** The files of a release that setup.sh downloads, by the name after `deco.chat-` (tray/README.md, "Release"). */
+/** The files of a release that setup.sh downloads, by the name after `deco.chat-` (docs/app.md, "Release"). */
 export const TRAY_ASSETS = [
   "macos-aarch64.app.tar.gz",
   "macos-x86_64.app.tar.gz",

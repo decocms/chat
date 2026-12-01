@@ -4155,3 +4155,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A release builds whatever chat-desktop's `main` is (the run summary names the SHA). The first release needs chat-desktop with `bundle.sh`'s `APP_*` options merged (decocms/chat-desktop#4), else the macOS jobs fail (no app is published). The `.dmg` link is Apple Silicon only (an Intel Mac gets the `.app` from `setup.sh`). Notifications ask for permission again (new bundle id). An app reopened by an update shows its window.
 - Undo: revert the macOS steps of `release-tray.yml` (the Tauri build runs for all four again) and the LaunchAgent's `--args --menu-bar`.
 - Status: open
+
+### 2026-12-01 · feat/desktop-app-all-os · The deco.chat app is decocms/chat-desktop on Windows and Linux too; tray/ is deleted
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) approved "Portar Windows/Linux logo depois e apagar o tray/ do chat" after the macOS app became the desktop client (the entry above). decocms/chat-desktop now builds and tests on Windows and Linux (its CI) and has `scripts/package.sh`.
+- Decision:
+  - `release-tray.yml` checks out chat-desktop on all four runners: macOS as before (`scripts/bundle.sh`), Windows and Linux with `scripts/package.sh` (`.msi` from WiX 5.0.2, AppImage from appimagetool 1.9.1 with its SHA-256 pinned, `.deb` from `dpkg-deb`). The release's file names, `SHA256SUMS.txt`, `/api/tray/latest` and `setup.sh`'s downloads do not change.
+  - The `.msi` keeps the Tauri app's MSI UpgradeCode (uuid v5 of `deco.chat.exe.app.x64`, tauri-bundler's default) and its per-machine scope, so it replaces a Tauri-era install. The `.deb` keeps the package name `deco-chat`.
+  - The version comes from `cli/package.json` (it was `tray/tauri.conf.json`); `scripts/versions.ts` loses the three `tray/` places. `scripts/tray-bins.ts` writes to `tray-bins/` (it was `tray/binaries/`). The release gate's `CLIENT_PATHS` loses `tray/`.
+  - Linux: the systemd service starts the AppImage with `--menu-bar` (the app has a window now; at login it starts in the menu bar only).
+  - `tray/README.md` becomes `docs/app.md` (install, updates, "One CLI on macOS", the newest release, build, release): the CLI side of the app stays documented here; the app's own reference is chat-desktop's `AGENTS.md`.
+- Other options: keep the Tauri shell on Windows and Linux (two app codebases, two menu implementations); cargo-packager or the Tauri bundler for the packages (cargo-packager's default MSI UpgradeCode differs from Tauri's, so it would install beside the old app; the Tauri bundler needs a Tauri project).
+- Risk: medium. The Windows and Linux packages were built only in chat-desktop's CI with stand-in binaries, and the Linux window was drawn once under Xvfb; nobody ran them on a real desktop yet. On Linux the app has no HTML room apps (no webview); on Windows and Linux no notifications, no attachment picker, no single instance (chat-desktop's `AGENTS.md`, "Known limits"). The first release needs decocms/chat-desktop#5 merged (else `package.sh` is missing and the Windows and Linux jobs fail; no release is made).
+- Undo: restore `tray/` from the previous commit and the previous `release-tray.yml`, `scripts/versions.ts`, `scripts/release-gate.ts` and `scripts/tray-bins.ts`.
+- Status: open
