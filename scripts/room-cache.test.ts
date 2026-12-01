@@ -185,10 +185,11 @@ test("after a reload, once the account is known, a room not in memory draws from
     ],
     at: 500,
     eh: "h9",
+    rev: 4,
   });
   const session = createRootRoomSession({
     url: (id, thread, code, resume) => {
-      const url = `${id}/${thread}?since=${resume?.since ?? ""}&at=${resume?.at ?? ""}&eh=${resume?.eh ?? ""}`;
+      const url = `${id}/${thread}?since=${resume?.since ?? ""}&at=${resume?.at ?? ""}&eh=${resume?.eh ?? ""}&rev=${resume?.rev ?? ""}`;
       urls.push(url);
       return url;
     },
@@ -232,7 +233,7 @@ test("after a reload, once the account is known, a room not in memory draws from
   expect(session.read().phase).toBe("cached");
   expect(session.read().room?.messages.map((m) => m.text)).toEqual(["saved"]);
   expect(started).toBe(1);
-  expect(urls.at(-1)).toBe("aaaaaa/main?since=9&at=500&eh=h9");
+  expect(urls.at(-1)).toBe("aaaaaa/main?since=9&at=500&eh=h9&rev=4");
   expect(callbacks).toBeDefined();
   session.dispose();
 });

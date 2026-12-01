@@ -467,33 +467,30 @@ export class Book extends DurableObject<Env> {
       : this.sql.exec(`SELECT * FROM messages WHERE ${VISIBLE_SQL()} ORDER BY id DESC LIMIT ?`, viewer, limit);
     return this.messageRows(rows.toArray()).reverse();
   }
-  /** A reconnect resumes (cache plan PR 2, Gimenes #4638): 51% of room opens were reconnects (code 1006) that got the
-   * whole state again (390 KB in the product room). A socket that already has the room sends `since` (its newest
-   * message id), `at` (its last state's time) and `eh` (the hash of the threads it got). Nothing is kept per client.
-   * The answer: the open thread's window, every message newer than since or edited or deleted since at, and the
-   * threads only when their hash differs. null = send the whole state (no params, too old, or too much changed).
-   * Not caught up: a reaction or a card changed on an older message during the gap (live events carry those after). */
   /** The room's newest change (src/bookChanges.ts). */
   currentRev() {
     return Number(this.sql.exec<{ rev: number }>(CURRENT_REV_SQL).one().rev);
   }
+  /** A reconnect resumes (cache plan PR 2, Gimenes #4638): 51% of room opens were reconnects (code 1006) that got the
+   * whole state again (390 KB in the product room). A socket that already has the room sends `since` (its newest
+   * message id), `at` (its last state's time), `eh` (the hash of the threads it got) and `rev` (its change log
+   * position). Nothing is kept per client. The answer: the open thread's window, every message newer than since or
+   * changed after rev, the lists the log says changed, and the threads only when their hash differs. null = send the
+   * whole state (no params, no valid rev, too old, or too much changed). */
   resumeOf(params: URL | URLSearchParams, open: string, window: Msg[], eh: string, viewer: string) {
     const q = params instanceof URL ? params.searchParams : params;
     const since = Number(q.get("since")), at = Number(q.get("at")), now = Date.now();
     if (!(Number.isSafeInteger(since) && since > 0 && at > now - RESUME_MAX_AGE_MS && at <= now)) return null;
-    // With the app's rev, the change log says which messages changed (reactions too, which no clock records). An app
-    // without one, or with a rev this room can't answer, resumes by the edited/deleted clocks as before.
+    // The change log says which messages changed (reactions too). An app without a rev, or with one this room can't
+    // answer, gets the whole room: the old resume by the edited/deleted clocks is gone (0 via=clock since 30/11/2026).
     const rev = validRev(q.get("rev"), this.currentRev());
-    const rows = (
-      rev === null
-        ? this.sql.exec(`SELECT * FROM messages WHERE (id > ? OR edited >= ? OR deleted >= ?) AND ${VISIBLE_SQL()} ORDER BY id LIMIT ?`, since, at, at, viewer, RESUME_MAX_ROWS + 1)
-        : this.sql.exec(`SELECT * FROM messages WHERE (id > ? OR id IN (${MESSAGES_SINCE_REV_SQL})) AND ${VISIBLE_SQL()} ORDER BY id LIMIT ?`, since, rev, viewer, RESUME_MAX_ROWS + 1)
-    ).toArray();
+    if (rev === null) return null;
+    const rows = this.sql.exec(`SELECT * FROM messages WHERE (id > ? OR id IN (${MESSAGES_SINCE_REV_SQL})) AND ${VISIBLE_SQL()} ORDER BY id LIMIT ?`, since, rev, viewer, RESUME_MAX_ROWS + 1).toArray();
     if (rows.length > RESUME_MAX_ROWS) return null;
     const messages = new Map(window.filter((m) => m.thread === open).map((m) => [m.id, m]));
     for (const m of this.messageRows(rows)) messages.set(m.id, m);
-    // With a rev, the log also says which other lists changed: the state leaves out the rest (Gimenes #6240).
-    const changed = rev === null ? null : changedSince(this.sql.exec<{ kind: string; ref: string }>(CHANGED_SINCE_REV_SQL, rev).toArray());
+    // The log also says which other lists changed: the state leaves out the rest (Gimenes #6240).
+    const changed = changedSince(this.sql.exec<{ kind: string; ref: string }>(CHANGED_SINCE_REV_SQL, rev).toArray());
     return { messages: [...messages.values()].sort((a, b) => a.id - b.id), epicsSame: q.get("eh") === eh, changed, rev };
   }
   /** What a room open sends: the newest 60 messages of the open thread and the newest 5 of every other one (enough for
@@ -3647,7 +3644,7 @@ export class Book extends DurableObject<Env> {
       // messages split (18/11, to decide what to cut next): the open thread's window, the other threads' 5 each, and cards.
       const open = url.searchParams.get("t") || "main", kb = (xs: unknown[]) => Math.round(JSON.stringify(xs).length / 1000);
       const msgs = `open ${kb(win.messages.filter((m) => m.thread === open))}k, other ${kb(win.messages.filter((m) => m.thread !== open))}k, cards ${kb(win.messages.map((m) => m.card).filter(Boolean))}k`;
-      this.ctx.waitUntil(track(this.env, "ws_state", { user: email, dims: { book: bookId, bytes: body.length, peek: peek || undefined, top: top.map(([k, n]) => `${k} ${Math.round(n / 1000)}k`).join(", "), msgs, rc: url.searchParams.get("rc") ?? undefined, resume: resume ? (resume.epicsSame ? "same" : resume.delta ? "delta" : "epics") : url.searchParams.has("since") ? "full" : undefined, epics: resume?.delta ? state.epics.length : undefined, via: resume ? (resume.changed ? "log" : "clock") : undefined } })); // via: clock = an app without a valid rev (the legacy path to delete, Gimenes #6240) // rc: close code of the socket this one replaces (a reconnect)
+      this.ctx.waitUntil(track(this.env, "ws_state", { user: email, dims: { book: bookId, bytes: body.length, peek: peek || undefined, top: top.map(([k, n]) => `${k} ${Math.round(n / 1000)}k`).join(", "), msgs, rc: url.searchParams.get("rc") ?? undefined, resume: resume ? (resume.epicsSame ? "same" : resume.delta ? "delta" : "epics") : url.searchParams.has("since") ? "full" : undefined, epics: resume?.delta ? state.epics.length : undefined } })); // rc: close code of the socket this one replaces (a reconnect)
     }
     this.broadcast({ t: "online", online: this.online() });
     return new Response(null, { status: 101, webSocket: client });
@@ -3684,7 +3681,7 @@ export class Book extends DurableObject<Env> {
       openEpic = q.get("t") || "";
     const files = fresh("file") || fresh("pin");
     // fp=1: the app merges a files patch, so a resume sends only the files that changed and the app keeps its filesAll.
-    const filesPatch = files && resume?.changed && resume.rev !== null && q.get("fp") === "1" ? this.filesSince(resume.rev, resume.changed.has("pin")) : null;
+    const filesPatch = files && resume && q.get("fp") === "1" ? this.filesSince(resume.rev, resume.changed.has("pin")) : null;
     const state: RoomStateEvent = {
         t: "state",
         me: email,
