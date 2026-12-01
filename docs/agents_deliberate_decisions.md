@@ -3947,3 +3947,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A person who opened Claude by hand in a repo with `.deco-chat` and had no agent there before now gets "não vinculada" and must add the agent in the app or run `listen --take @name`.
 - Undo: restore step 5 (`createRoomAgent`) in `bindAgent` (`src/agentEntity.ts`).
 - Status: open
+
+### 2026-12-01 · fix/ui-agent-roster · The app shows an agent's ack or "visto" only when the room's roster has that agent
+
+- Agent: claude-opus-5-5
+- Context: Gimenes saw `claude-4` "working" under a message in room f94aedb83899, but the room had no `claude-4`: he had removed it, and its "doing" ack stayed in the room. The owner's rule: every mention of an agent in the app goes through the one list of the room's agents; an agent that is not in it is an error, reported and not shown.
+- Decision: `GET /api/books/:id/agents` returns `roster`, every agent of every member in the room (their room rows and the sandboxes). `rosterRoom` (`shared/callable.ts`, next to `callableRows`, the module that lists the room's agents) drops the acks and receipts whose @name is not in it and reports each one once (`console.error`). The room scope (`web/features/room-scope/controller.ts`) reads the room through it, so the chat footers, the thread's "working" and the sidebar get the same room. Acks and receipts with no @name (the router, older rows) name no agent and stay. Before the roster loads, the room shows as it is.
+- Other options: a filter in each view (several copies of one rule); dismiss a removed agent's acks on the server (fixes only removals, not other names that no agent has).
+- Risk: low. A stale ack of a removed agent no longer shows; a message signed by an old agent name keeps its signature.
+- Undo: remove the `rosterRoom` call in `web/features/room-scope/controller.ts`.
+- Status: open

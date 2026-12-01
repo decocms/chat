@@ -1,5 +1,5 @@
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
-import { callableRows } from "../shared/callable";
+import { callableRows, rosterOf } from "../shared/callable";
 import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
 import { agentListens } from "./agentEntity";
 import { machineDown, type HubSocket } from "./agentPresence";
@@ -1015,7 +1015,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   const svc = c.get("svc"), id = c.req.param("id"), now = Date.now();
   // In parallel; your own members row is also the membership check.
   const me0 = c.get("email");
-  const [rows, machines, mine, sbx, own, removing] = await Promise.all([
+  const [rows, machines, mine, sbx, own, removing, roster] = await Promise.all([
     // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
     // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
     // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
@@ -1078,6 +1078,9 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       now - 60_000,
       now - KILL_RETRY,
     ),
+    // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
+    // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
+    svc.sqlAll(`SELECT ra.email, ra.name FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1`, id),
   ]);
   const hubs: HubSocket[] = own.length || removing.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
   const me=zm.object({claude_on:zm.optional(zm.unknown())}).safeParse(mine[0]);
@@ -1161,6 +1164,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   });
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
   out.callable = callableRows(out, me0);
+  out.roster = rosterOf(roster, out.sandboxes);
   return c.json(out, 200);
 });
 

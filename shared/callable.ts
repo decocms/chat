@@ -1,7 +1,7 @@
 // Every @name you can call in a room, one row per name (Gimenes #6546). The server sends these rows in
 // GET /api/books/:id/agents (`callable`), and the app's list, footer, count and @ list read only them, so they agree.
 import { baseName } from "./agentNames";
-import type { AgentsResult, CallableAgent } from "./schemas";
+import type { AgentsResult, CallableAgent, RosterAgent } from "./schemas";
 
 type Input = Pick<AgentsResult, "sandboxes" | "agents"> &
   Partial<Pick<AgentsResult, "mine" | "machines">>;
@@ -70,4 +70,74 @@ export function callableRows(data: Input, me: string): CallableAgent[] {
     });
   }
   return rows;
+}
+
+/** The room's roster (GET /api/books/:id/agents `roster`): every agent of every person in the room, from their room rows
+ *  (src/agentEntity.ts) and the room's sandboxes. Rows that are not an agent with a name are dropped. */
+export function rosterOf(
+  rows: readonly unknown[],
+  sandboxes: readonly { email: string; name: string | null }[],
+): RosterAgent[] {
+  const out: RosterAgent[] = [];
+  const add = (email: unknown, name: unknown) => {
+    if (
+      typeof email !== "string" ||
+      typeof name !== "string" ||
+      !email ||
+      !name
+    )
+      return;
+    if (!out.some((r) => r.email === email && r.name === name))
+      out.push({ email, name });
+  };
+  for (const row of rows) {
+    const r = row as { email?: unknown; name?: unknown };
+    add(r.email, r.name);
+  }
+  for (const s of sandboxes) add(s.email, s.name);
+  return out;
+}
+
+type Named = {
+  email: string;
+  name?: string | null;
+  status?: string;
+  person?: boolean;
+};
+
+/** Is this the agent of a room row? An ack or receipt that names an agent (its @name) must be in the roster. One with no
+ *  @name (an older row, the router, a person's own "dismissed") names no agent, and a person's receipt is a person. */
+export const inRoster = (roster: readonly RosterAgent[], row: Named) =>
+  !row.name ||
+  !!row.person ||
+  roster.some(
+    (r) => r.email === row.email && r.name === row.name?.replace(/^@/, ""),
+  );
+
+/** The room with only the acks and receipts of agents in its roster (Gimenes, Dec 2026): every place of the app that
+ *  shows an agent's work or "visto" (the line under a message, the thread's "working", the faces) reads the room
+ *  through this. An agent that is not in the roster (a removed `claude-4` whose "doing" ack stayed) is reported once
+ *  and not shown. No roster yet (the list did not load): the room as it is. */
+export function rosterRoom<
+  R extends { acks?: readonly Named[]; receipts?: readonly Named[] },
+>(
+  room: R,
+  roster: readonly RosterAgent[] | undefined,
+  report: (row: Named) => void = () => {},
+): R {
+  if (!roster) return room;
+  const keep = <T extends Named>(rows: readonly T[] | undefined) => {
+    if (!rows) return rows;
+    const out = rows.filter((row) => {
+      if (row.status === "dismissed" || inRoster(roster, row)) return true;
+      report(row);
+      return false;
+    });
+    return out.length === rows.length ? rows : out;
+  };
+  const acks = keep(room.acks),
+    receipts = keep(room.receipts);
+  return acks === room.acks && receipts === room.receipts
+    ? room
+    : { ...room, acks, receipts };
 }

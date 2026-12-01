@@ -16,6 +16,7 @@ import {
   roomAgentNames,
 } from "../web/features/chat/model";
 import { agentMark } from "../web/lib/components/agent";
+import { inRoster, rosterOf, rosterRoom } from "../shared/callable";
 const message = (id: number, text = "text", thread = "main"): Message => ({
   id,
   text,
@@ -547,4 +548,99 @@ test("a person's message carries its author and their agents' names, for the chi
     mentionAuthor({ author: "g@x.com", kind: "agent" }, vb),
   ).toBeUndefined();
   expect(mentionAuthor({ author: "ai", kind: null }, vb)).toBeUndefined();
+});
+test("an agent that is not in the room's roster shows nowhere: no 'working' line, no thread worker, no face; it is reported once (room f94aedb83899, claude-4)", () => {
+  const r: Room = {
+    ...room([message(1), message(2)]),
+    epics: [
+      {
+        id: "e1",
+        title: "e1",
+        from_msg: 2,
+        tasks: [],
+      } as unknown as Room["epics"][number],
+    ],
+  };
+  r.acks = [
+    // A removed agent's "doing" ack stayed in the room.
+    {
+      msg_id: 1,
+      email: "me@test",
+      who: "Claude",
+      name: "claude-4",
+      status: "doing",
+      ts: 5,
+    },
+    // An agent the room lists.
+    {
+      msg_id: 2,
+      email: "me@test",
+      who: "Claude",
+      name: "bugmac",
+      status: "doing",
+      ts: 6,
+    },
+  ];
+  r.receipts = [
+    {
+      email: "me@test",
+      who: "Claude",
+      name: "claude-4",
+      read: 2,
+      delivered: 2,
+    },
+    { email: "me@test", who: "Claude", name: "bugmac", read: 2, delivered: 2 },
+  ];
+  const roster = [{ email: "me@test", name: "bugmac" }];
+  const reported: string[] = [];
+  const shown = rosterRoom(r, roster, (row) =>
+    reported.push(`${row.name}:${row.status ?? "receipt"}`),
+  );
+  expect(reported).toEqual(["claude-4:doing", "claude-4:receipt"]);
+  const footers = messageFooters(shown, "main", 10);
+  expect(footers.get(1)?.statuses ?? []).toEqual([]);
+  expect(footers.get(2)?.statuses.map((s) => s.ack.name)).toEqual(["bugmac"]);
+  // bugmac's face gives way to its own status line; claude-4 has no face anywhere.
+  expect(
+    [...footers.values()].flatMap((f) => f.readers.map((x) => x.receipt.name)),
+  ).toEqual([]);
+  expect(
+    [...messageFooters(r, "main", 10).values()].flatMap((f) =>
+      f.readers.map((x) => x.receipt.name),
+    ),
+  ).toEqual(["claude-4"]);
+  expect(threadWorkers(shown, "main", 10).map((w) => w.name)).toEqual([]);
+  expect(threadWorkers(shown, "e1", 10).map((w) => w.name)).toEqual(["bugmac"]);
+  // Without the roster filter, the removed agent showed "working" under message 1.
+  expect(
+    messageFooters(r, "main", 10)
+      .get(1)
+      ?.statuses.map((s) => s.ack.name),
+  ).toEqual(["claude-4"]);
+  // No roster yet (the list did not load): the room as it is. Acks with no @name (the router, older rows) name no agent.
+  expect(rosterRoom(r, undefined)).toBe(r);
+  expect(inRoster(roster, { email: "me@test", who: "router" } as never)).toBe(
+    true,
+  );
+  expect(inRoster(roster, { email: "x@test", name: "bugmac" })).toBe(false);
+});
+test("the roster: every person's agents from their room rows and the sandboxes, with a name", () => {
+  expect(
+    rosterOf(
+      [
+        { email: "a@test", name: "claude" },
+        { email: "b@test", name: "claude" },
+        { email: "a@test", name: "claude" },
+        { email: "a@test", name: null },
+      ],
+      [
+        { email: "b@test", name: "vm" },
+        { email: "b@test", name: null },
+      ],
+    ),
+  ).toEqual([
+    { email: "a@test", name: "claude" },
+    { email: "b@test", name: "claude" },
+    { email: "b@test", name: "vm" },
+  ]);
 });
