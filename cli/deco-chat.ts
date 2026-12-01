@@ -1809,10 +1809,13 @@ async function hub() {
     const ws = new (WebSocket as any)(`${s.origin.replace(/^http/, "ws")}/mcp?wire=jsonrpc`, { headers: { authorization: `Bearer ${s.access_token}`, ...machineHeaders() } }) as WebSocket;
     sock = ws;
     let closed = false, heard = Date.now();
-    const again = () => { if (closed) return; closed = true; try { ws.close(); } catch {} retry(); };
+    let openedAt = 0;
+    // The backoff starts over only after a socket that lived a minute: one the server closes right after it opens
+    // reconnected every second and woke every listener each time (Dec 2026, 56k /mcp calls an hour from one machine).
+    const again = () => { if (closed) return; closed = true; if (openedAt && Date.now() - openedAt > 60_000) backoff = 1000; try { ws.close(); } catch {} retry(); };
     // A socket that never opens, or goes silent (the server answers each "ping" with "pong" without waking): drop it.
     setTimeout(() => { if (!closed && ws.readyState !== 1) again(); }, 30_000);
-    ws.onopen = () => { note({ kind: "open" }); try { ws.send(JSON.stringify({ t: "desired?" })); } catch {} sentLive = ""; setTimeout(sendLive, 0); backoff = 1000; heard = Date.now(); bump(); bumpAgents(); clearInterval(ping); ping = setInterval(() => { if (Date.now() - heard > 120_000) return again(); try { ws.send("ping"); } catch {} }, 45_000); }; // (re)connected: everyone checks once
+    ws.onopen = () => { note({ kind: "open" }); try { ws.send(JSON.stringify({ t: "desired?" })); } catch {} sentLive = ""; setTimeout(sendLive, 0); openedAt = Date.now(); heard = Date.now(); bump(); bumpAgents(); clearInterval(ping); ping = setInterval(() => { if (Date.now() - heard > 120_000) return again(); try { ws.send("ping"); } catch {} }, 45_000); }; // (re)connected: everyone checks once
     ws.onmessage = (e) => {
       heard = Date.now();
       try {
