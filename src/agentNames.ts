@@ -6,7 +6,7 @@
 //
 // The name belongs to the agent (src/agentEntity.ts, owner Dec 2026): it is given once, when the agent is made, and
 // only an explicit rename of a person changes it. A session binds an agent (its runner's token, else the agent of its
-// folder on its machine) and takes that agent's name; it never makes a name for an agent that exists.
+// folder on its machine) and takes that agent's name. It never makes an agent or a name: with none, it is not linked.
 //
 // No Primary (msg 7268, PR 3): each message of a person goes to the agents of its address (src/router-rule.ts address):
 // its @name, the agent it replies to, the thread's owner, else all the person's live agents.
@@ -46,9 +46,9 @@ export type SelfMe = {
 };
 
 /** This connection's agent in the room (src/agentEntity.ts bindAgent), its name and the names of the human's other
- *  agents there. `take`: take the person's agent with that name from whoever runs it (take_seat). Throws AgentRefused
+ *  agents there. Null when no agent of the room is its own: the session is not linked there (no @name, no delivery). `take`: take the person's agent with that name from whoever runs it (take_seat). Throws AgentRefused
  *  for an agent that runs on another machine. */
-export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Self> {
+export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Self | null> {
   // This connection: its machine (else the one its CLI sent, when it is the person's), its age and the switch that a
   // new agent of it gets here (src/delivery.ts seatOn).
   const conn = await db
@@ -78,6 +78,7 @@ export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Dat
     now,
     opts,
   );
+  if (!bound) return null;
   const a = bound.row;
   const others = (
     await db
