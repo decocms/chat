@@ -1,12 +1,13 @@
 // Rooms open to your company: a member can open a room to their company email domain (shared/dm.ts corporateDomain).
 // Then anyone signed in with that domain sees its title and people on the home ("Da sua empresa") and joins it with
 // one click, like an accepted invite. A DM never opens. Only D1 here, so the rules run in bun tests.
-import { corporateDomain, isDmId } from "../shared/dm";
+import { isDmId } from "../shared/dm";
+import { orgDomain } from "./orgDomains";
 import type { OrgRoom } from "../shared/schemas";
 
 /** The room is open to your domain, and is not a DM: asking to join it makes you a member at once. */
 export async function openToMe(db: D1Database, roomId: string, email: string) {
-  const domain = corporateDomain(email);
+  const domain = await orgDomain(db, email);
   if (!domain || isDmId(roomId)) return false;
   return !!(await db
     .prepare(`SELECT 1 FROM books WHERE id = ? AND org = ? AND dm IS NULL`)
@@ -20,7 +21,7 @@ export async function roomOrg(db: D1Database, roomId: string, email: string) {
     .prepare(`SELECT org FROM books WHERE id = ?`)
     .bind(roomId)
     .first<{ org: string | null }>();
-  return { domain: corporateDomain(email), org: row?.org ?? null };
+  return { domain: await orgDomain(db, email), org: row?.org ?? null };
 }
 
 /** Opens the room to your domain, or closes it. People who joined stay members. The caller checks membership.
@@ -33,7 +34,7 @@ export async function setRoomOrg(
   now = Date.now(),
 ): Promise<"dm" | "no_domain" | { org: string | null }> {
   if (isDmId(roomId)) return "dm";
-  const domain = corporateDomain(email);
+  const domain = await orgDomain(db, email);
   if (open && !domain) return "no_domain";
   await db
     .prepare(
@@ -54,7 +55,7 @@ export async function orgRooms(
   email: string,
   now = Date.now(),
 ): Promise<{ domain: string | null; rooms: OrgRoom[] }> {
-  const domain = corporateDomain(email);
+  const domain = await orgDomain(db, email);
   if (!domain) return { domain, rooms: [] };
   let seen = (
     await db

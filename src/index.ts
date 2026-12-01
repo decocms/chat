@@ -202,6 +202,8 @@ const SCHEMA = [
   // Calls (src/calls.ts): the bytes that browsers in calls received, per month ("2026-11").
   `CREATE TABLE IF NOT EXISTS call_usage (month TEXT PRIMARY KEY, bytes INTEGER)`,
   // Folders on a person's rail (src/railFolders.ts): yours only; members.rail_folder says which folder a room is in.
+  // Company domain aliases (src/orgDomains.ts ORG_DOMAINS_SCHEMA, same text: scripts read this file's SQL).
+  `CREATE TABLE IF NOT EXISTS org_domains (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL, token TEXT NOT NULL, added_by TEXT, added_at INTEGER, verified_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS rail_folders (email TEXT, id TEXT, name TEXT, tint TEXT, position INTEGER, created_at INTEGER, PRIMARY KEY (email, id))`,
 ];
 let schemaReady: Promise<unknown> | undefined;

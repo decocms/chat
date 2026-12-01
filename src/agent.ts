@@ -82,6 +82,7 @@ import { cliTooOld, isRoomTool, minCli, tooOldWords } from "./minCli";
 import { UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
 import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
+import { addOrgDomain, listOrgDomains, orgDomain, removeOrgDomain, verifyOrgDomain } from "./orgDomains";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -155,6 +156,18 @@ export const TOOLS = [
           type: "string",
           description: "only this room; omit for all",
         },
+      },
+    },
+  },
+  {
+    name: "company_domains",
+    description:
+      'Email domains of your human\'s company that count as the same company (e.g. decocms.com as an alias of deco.cx): rooms open to the company, colleagues and DMs without a request then cover both. action "list" (default) shows them; "add" (domain) starts one and returns the TXT record to put on that domain\'s DNS (only someone with an email on the main domain); "verify" (domain) checks the record and, once it\'s there, turns the alias on; "remove" (domain) turns it off (people who joined rooms stay members). Ask your human before add or remove.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "add", "verify", "remove"] },
+        domain: { type: "string", description: "the alias domain, e.g. decocms.com" },
       },
     },
   },
@@ -1455,6 +1468,7 @@ export type Me = AgentProps & {
 };
 // Tools a room-scoped (sandbox) grant can't call: they reach other rooms, the person's machine or their sandboxes.
 const ROOM_SCOPED_DENY = new Set([
+  "company_domains",
   "claude_rooms",
   "take_seat",
   "switch_claude",
@@ -1944,6 +1958,28 @@ async function call(
               note: "Nothing matched every word. Try fewer or different words.",
             }),
       };
+    }
+    case "company_domains": {
+      const action = str(a.action) || "list";
+      const domain = str(a.domain);
+      if (action !== "list" && !domain) throw new Error("domain is required");
+      if (action === "add" || action === "verify") {
+        const out = action === "add" ? await addOrgDomain(db, me.email, domain) : await verifyOrgDomain(db, me.email, domain);
+        if (typeof out === "string") throw new Error(out);
+        await track(env, action === "add" ? "org_alias_added" : "org_alias_verified", { user: me.email, dims: { alias: out.alias, canonical: out.canonical } });
+        return {
+          ...out,
+          note: out.verified
+            ? `${out.alias} now counts as ${out.canonical}.`
+            : `Add a TXT record on ${out.alias} with the value ${out.txt}, then call company_domains with action "verify".`,
+        };
+      }
+      if (action === "remove") {
+        if (!(await removeOrgDomain(db, me.email, domain))) throw new Error(`${domain} is not a domain of your company.`);
+        await track(env, "org_alias_removed", { user: me.email, dims: { alias: domain } });
+        return { ok: true };
+      }
+      return { company: await orgDomain(db, me.email), domains: await listOrgDomains(db, me.email) };
     }
     case "pending": {
       const id = a.room_id || me.room ? await room() : undefined;

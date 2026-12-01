@@ -2,6 +2,7 @@
 // a message request. Free providers (gmail.com…) never count. D1 is a bun:sqlite stand-in with the tables canDm reads.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
+import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
 import { corporateDomain } from "../shared/dm";
 import { canDm } from "../src/dm";
 import { contacts } from "../web/features/app-navigation/contacts";
@@ -30,6 +31,7 @@ function d1(sqlite: Database) {
 
 function world() {
   const sqlite = new Database(":memory:");
+  sqlite.run(ORG_DOMAINS_SCHEMA);
   sqlite.run(
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, avatar INTEGER)`,
   );

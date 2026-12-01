@@ -3,6 +3,7 @@
 // bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
+import { ORG_DOMAINS_SCHEMA } from "../src/orgDomains";
 import {
   mentionInvites,
   type MentionInvitePorts,
@@ -39,6 +40,7 @@ const DM = "dm0123456789abcdef0123";
 
 function world(org: string | null = "acme.com.br") {
   const sqlite = new Database(":memory:");
+  sqlite.run(ORG_DOMAINS_SCHEMA);
   sqlite.run(
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   );

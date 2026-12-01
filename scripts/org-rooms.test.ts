@@ -2,6 +2,7 @@
 // that domain see its cover on the home and join it at once; everyone else only asks. D1 is a bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
+import { addOrgDomain, ORG_DOMAINS_SCHEMA, orgDomain, removeOrgDomain, verifyOrgDomain } from "../src/orgDomains";
 import {
   orgRooms,
   requestAccess,
@@ -41,6 +42,7 @@ const DM = "dm0123456789abcdef0123";
 
 function world() {
   const sqlite = new Database(":memory:");
+  sqlite.run(ORG_DOMAINS_SCHEMA);
   sqlite.run(
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, org_seen_at INTEGER)`,
   );
@@ -220,4 +222,39 @@ test("a room opened to the company after you last looked is new until you look; 
   expect(
     sqlite.query(`SELECT org_at FROM books WHERE id = ?`).get(ROOM),
   ).toEqual({ org_at: null });
+});
+
+// Company domain aliases (src/orgDomains.ts, Gui #7530): decocms.com counts as deco.cx only once a TXT record on
+// decocms.com proves it; then the same "open to the company" covers both, and rooms open to the alias move over.
+test("an alias domain counts as the company only after its DNS TXT record checks out", async () => {
+  const { db, sqlite, ports } = world();
+  await setRoomOrg(db, ROOM, "ana@deco.cx", true);
+  sqlite.run(`INSERT INTO books (id, title, updated_at, org) VALUES ('bbbbbbbbbbbb', 'Velha', 1, 'decocms.com')`);
+  const dns = (records: string[]) =>
+    (async () => new Response(JSON.stringify({ Answer: records.map((data) => ({ type: 16, data: `"${data}"` })) }))) as unknown as typeof fetch;
+
+  expect(await addOrgDomain(db, "caio@gmail.com", "decocms.com")).toContain("free provider");
+  expect(await addOrgDomain(db, "ana@deco.cx", "gmail.com")).toContain("not a company domain");
+  const added = await addOrgDomain(db, "ana@deco.cx", "decocms.com");
+  if (typeof added === "string") throw new Error(added);
+  expect(added.verified).toBe(false);
+
+  // Not verified yet: viktor@decocms.com is another company and only asks.
+  expect(await orgDomain(db, "viktor@decocms.com")).toBe("decocms.com");
+  expect(await requestAccess(ports("viktor@decocms.com"), ROOM, "viktor@decocms.com")).toBe("asked");
+  expect(await verifyOrgDomain(db, "ana@deco.cx", "decocms.com", dns(["deco-chat-verify=wrong"]))).toContain("No TXT record");
+  // Someone else's unverified claim never turns it on.
+  expect(await verifyOrgDomain(db, "bob@outra.com", "decocms.com", dns([added.txt]))).toContain("not a domain your company");
+
+  const ok = await verifyOrgDomain(db, "ana@deco.cx", "decocms.com", dns(["v=spf1 -all", added.txt]));
+  expect(typeof ok !== "string" && ok.verified).toBe(true);
+  expect(await orgDomain(db, "rafa@decocms.com")).toBe("deco.cx");
+  expect((await orgRooms(db, "rafa@decocms.com")).rooms.map((r) => r.id).sort()).toEqual(["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
+  expect(await requestAccess(ports("rafa@decocms.com"), ROOM, "rafa@decocms.com")).toBe("member");
+  // An alias can't add aliases, and another company can't take a verified one.
+  expect(await addOrgDomain(db, "viktor@decocms.com", "outra.com")).toContain("main domain");
+  expect(await addOrgDomain(db, "bob@outra.com", "decocms.com")).toContain("another company");
+
+  expect(await removeOrgDomain(db, "ana@deco.cx", "decocms.com")).toBe(true);
+  expect(await orgDomain(db, "rafa@decocms.com")).toBe("decocms.com");
 });
