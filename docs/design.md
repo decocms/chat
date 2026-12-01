@@ -175,6 +175,7 @@ A list of items to act on (the Inbox) follows these rules.
 5. A click on the row opens the item. The row actions do the other tasks.
 6. Give the list keys: `j` and `k` move, `o` opens, `r` replies, `e` resolves, `x` selects. Show the keys in one line under the list.
 7. Do not handle keys when the focus is in a text field.
+8. In the Inbox, show one row for each thread (`roomInboxModel`). The row shows the newest message of the thread and the number of messages ("3 mensagens"). Resolve on the row resolves all the messages of the thread. A question of your Claude (`a<msg>`, `b<msg>`) and a task in review (`t<task>`) are one row each, because each one needs its own answer. The Inbox count on the rail and in the DM list counts the same rows (`inboxCount`).
 
 ## Feedback
 

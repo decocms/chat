@@ -16,6 +16,12 @@ export type RoomInboxMessage = {
   ts: number;
   wait?: Wait;
   mention?: InboxMention;
+  /** One row per thread: every ask, mention and reply of that thread (the row shows the newest). Your Claude's
+   *  questions (a/b) stay one row each: each one needs its own answer. */
+  waits: Wait[];
+  mentions: InboxMention[];
+  /** How many messages the row stands for (1 = just itself). */
+  count: number;
 };
 const messageId = (ref: string) => {
   const id = /^[mabr]\d+$/.test(ref) ? Number(ref.slice(1)) : NaN;
@@ -25,9 +31,13 @@ export function roomInboxModel(
   data: InboxResult,
   roomId: string,
   all: boolean,
+  /** Resolved in the app, not yet sent (the Undo window): `${book_id}/${ref}`, a held @mention `${book_id}/d${msg}`. */
+  hidden: readonly string[] = [],
 ) {
+  const gone = new Set(hidden);
   const mine = <T extends { book_id: string }>(rows: readonly T[]) =>
     rows.filter((row) => all || !roomId || row.book_id === roomId);
+  const shown = (wait: Wait) => !gone.has(`${wait.book_id}/${wait.ref}`);
   const waits = mine(data.waits),
     asks = waits.filter((wait) => !/^[te]/.test(wait.ref)),
     oks = waits.filter((wait) => wait.ref.startsWith("t"));
@@ -50,8 +60,8 @@ export function roomInboxModel(
       return id ? [`${wait.book_id}/${id}`] : [];
     }),
   );
-  const messages: RoomInboxMessage[] = [
-    ...asks.map((wait) => ({
+  const rows: RoomInboxMessage[] = [
+    ...asks.filter(shown).map((wait) => ({
       kind: wait.ref.startsWith("m")
         ? ("ask" as const)
         : wait.ref.startsWith("r")
@@ -68,9 +78,16 @@ export function roomInboxModel(
       text: wait.text,
       ts: wait.ts,
       wait,
+      waits: [wait],
+      mentions: [],
+      count: 1,
     })),
     ...mine(data.mentions)
-      .filter((mention) => !seen.has(`${mention.book_id}/${mention.msg_id}`))
+      .filter(
+        (mention) =>
+          !seen.has(`${mention.book_id}/${mention.msg_id}`) &&
+          !gone.has(`${mention.book_id}/d${mention.msg_id}`),
+      )
       .map((mention) => ({
         kind: "mention" as const,
         key: `m:${mention.book_id}:${mention.msg_id}`,
@@ -84,8 +101,41 @@ export function roomInboxModel(
         text: mention.text,
         ts: mention.ts,
         mention,
+        waits: [],
+        mentions: [mention],
+        count: 1,
       })),
   ].sort((left, right) => left.ts - right.ts);
+  // One row per thread (Cecilia, thread 1866b58b: three rows of one DM thread). The asks, mentions, replies and your
+  // own agent's posts of a thread are one conversation: the row is its newest message, with the count. Your Claude's
+  // questions (a/b) stay apart: each one is answered by itself.
+  const byThread = new Map<string, RoomInboxMessage>();
+  const messages: RoomInboxMessage[] = [];
+  for (const row of rows) {
+    if (row.kind === "claude") {
+      messages.push(row);
+      continue;
+    }
+    const key = `${row.book}/${row.thread}`,
+      older = byThread.get(key);
+    if (!older) {
+      const first = { ...row, key: `th:${row.book}:${row.thread}` };
+      byThread.set(key, first);
+      messages.push(first);
+      continue;
+    }
+    // Rows come oldest first: this one is the newest so far, the group keeps its key.
+    Object.assign(older, {
+      ...row,
+      key: older.key,
+      wait: row.wait,
+      mention: row.mention,
+      waits: [...row.waits, ...older.waits],
+      mentions: [...row.mentions, ...older.mentions],
+      count: older.count + 1,
+    });
+  }
+  messages.sort((left, right) => left.ts - right.ts);
   const waitingTasks = new Set(
     oks.map((wait) => `${wait.book_id}/${wait.ref.slice(1)}`),
   );
@@ -149,10 +199,9 @@ export function inboxAsks(
 ) {
   const gone = new Set(hidden);
   return messages.flatMap((message) =>
-    message.kind === "ask" &&
-    message.wait &&
-    !gone.has(`${message.wait.book_id}/${message.wait.ref}`)
-      ? [message.wait]
-      : [],
+    message.waits.filter(
+      (wait) =>
+        wait.ref.startsWith("m") && !gone.has(`${wait.book_id}/${wait.ref}`),
+    ),
   );
 }
