@@ -4111,3 +4111,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A person with more than 5 Android devices gets pushes only on the 5 that registered last. A very large mention (more than about 150 people) can still go over the limit with web push included.
 - Undo: change `FCM_DEVICES_PER_PUSH` and `FCM_CONCURRENCY` in `src/fcm.ts`, or revert the commit.
 - Status: open
+
+## 2026-12-01 · fix/agent-row-failure-reason
+
+- Agent: claude-opus-5-5
+- Context: the line under an agent in `AgentRows` was always cut to one line. A person saw "turned off: update deco.c…" and could not read what to do.
+- Decision:
+  - A line with the tone `bad` (a failure the person must fix) wraps. The row gets taller.
+  - The other lines stay on one line, as before. Each line has its full text in `title`.
+- Other options: a tooltip only (a phone has no hover); a box under the row with the reason (a second place for the same text).
+- Risk: low. A failed row takes two or three lines in a narrow pane.
+- Undo: put `truncate` back in the `sub` snippet of `web/features/agents/AgentRows.svelte`.
+- Status: open
