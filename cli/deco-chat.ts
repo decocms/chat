@@ -23,8 +23,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.11" */
-const VERSION = "1.10.11";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.12" */
+const VERSION = "1.10.12";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1121,18 +1121,28 @@ const killDeps = (roots: number[]): KillDeps => ({
 });
 const killWords = (r: KillResult) =>
   r.ok ? `${r.pids.length} process(es) ended${r.forced.length ? `, ${r.forced.length} only with SIGKILL (${r.forced.join(", ")})` : ""}` : r.reason;
+/** The pids of a terminal's program (hc get: its pid and its foreground's). */
+function terminalPids(address: string): number[] {
+  const info = hc("get", address) as { pid?: unknown; foreground?: { pid?: unknown } | null };
+  return [...new Set([info.pid, info.foreground?.pid].map(Number).filter((p) => Number.isInteger(p) && p > 1))];
+}
 /** Stop one of the runner's terminals now: hc kill and SIGTERM to its process tree, SIGKILL what is left after the grace,
- *  then confirm every pid is gone. */
-async function stopTerminal(t: CoreTerminal, why: string, label: string): Promise<KillResult> {
-  let root = 0;
+ *  then confirm every pid is gone. null: its pids could not be read (hc get failed), so the terminal was only ended and
+ *  nothing is verified (the next pass finds no terminal, and the sweep checks for what is left). */
+async function stopTerminal(t: CoreTerminal, why: string, label: string): Promise<KillResult | null> {
+  let roots: number[] = [];
   try {
-    root = Number(hc("get", t.address).pid) || 0;
+    roots = terminalPids(t.address);
   } catch {}
-  const r = await killTree(root > 1 ? [root] : [], killDeps(root > 1 ? [root] : []), {
+  const r = await killTree(roots, killDeps(roots), {
     spare: new Set([process.pid]),
     polite: () => hc("kill", t.address),
   });
   tended.delete(t.address);
+  if (!roots.length) {
+    log("warn", "kill", `${label}: ended terminal ${t.address}, but could not read its processes`, { terminal: t.address });
+    return null;
+  }
   if (r.ok) log(r.forced.length ? "warn" : "info", "kill", `${label}: killed terminal ${t.address} (${why}): ${killWords(r)}`, { terminal: t.address });
   else log("error", "kill", `${label}: terminal ${t.address} did not stop, even with SIGKILL: ${r.reason}`, { terminal: t.address, pids: r.survivors.join(",") });
   return r;
@@ -1391,7 +1401,8 @@ async function runnerPass(agent: string, tools: Tool[]) {
         continue;
       }
       const r = await stopTerminal(a.terminal, a.why, `agent ${short(a.agent_id, 10)}`);
-      killed.set(a.agent_id, { epoch: a.epoch, error: r.ok ? null : r.reason });
+      // Not verified (its pids could not be read): no report; the next pass sees it gone, or kills it again.
+      if (r) killed.set(a.agent_id, { epoch: a.epoch, error: r.ok ? null : r.reason });
     } else if (a.do === "gone") {
       // Already reported killed (the server's list is not newer yet): nothing to do.
       if (!reportedKilled.has(a.agent_id)) killed.set(a.agent_id, { epoch: a.epoch, error: null });

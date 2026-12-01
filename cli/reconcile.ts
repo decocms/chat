@@ -3,7 +3,8 @@
 // of herdr-core and says what to do. Nothing local decides what runs: no cached seat, no adopted terminal, no room
 // list. A terminal is the runner's when its name starts with `dc-` (this runner, labels deco-chat.agent and
 // deco-chat.epoch) or `vb-` (an older runner, no agent id). Every other terminal (a Claude the person opened by hand)
-// is never touched.
+// is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
+// closed with /exit as an agent switched off.
 
 /** One agent that must run on this machine, as the server sends it. */
 export type DesiredAgent = {
@@ -106,9 +107,11 @@ export function reconcile(machine: string, desired: DesiredAgent[], terminals: L
     } else closes.push({ do: "close", terminal: t, why: "it has no agent id and no agent is desired in its room" });
   }
   for (const d of want.values()) if (!served.has(d.agent_id)) opens.push({ do: "open", agent: d, why: "desired and not running" });
+  // Gone only when nothing of it can still run here: an older runner's terminal (no agent id) that is closing now may be
+  // its terminal, so the report waits until that one is gone too.
+  const legacyClosing = closes.some((a) => a.do === "close" && !a.terminal.agent_id);
   const gone: Action[] = [...killing.values()]
-    .filter((k) => !mine.some((t) => t.agent_id === k.agent_id))
+    .filter((k) => !legacyClosing && !mine.some((t) => t.agent_id === k.agent_id))
     .map((k) => ({ do: "gone", agent_id: k.agent_id, epoch: k.epoch }));
   return [...kills, ...gone, ...closes, ...reopens, ...opens, ...keeps];
 }
-

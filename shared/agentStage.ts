@@ -68,34 +68,3 @@ export function agentStage(
     ? { stage: "failed", reason: "runner" }
     : { stage: "sending" };
 }
-
-// The stop of an agent removed in a room (Gimenes, Dec 2026): its row stays in "Seus agents" until its machine's runner
-// confirms its process tree gone (src/desiredState.ts killFor; the runner: SIGTERM, then SIGKILL, cli/killTree.ts), then
-// it leaves (stopped). Past STOP_WAIT without that the row says the runner did not confirm; when even SIGKILL left a pid
-// running, it says so with the runner's reason.
-export type StopStage = "stopping" | "failed";
-export type StopReason = "offline" | "runner" | "kill";
-/** Removed → the runner reports it killed: its grace (5 s) and SIGKILL's (3 s), plus a pass or two (≤ 15 s each). */
-export const STOP_WAIT = 45_000;
-
-export type StopInput = {
-  online: boolean;
-  removed_at: number;
-  /** The runner's reason when even SIGKILL did not end it. */
-  error?: string | null;
-  server_now?: number;
-};
-
-/** Where the stop of a removed agent is at `now` (the app's clock). */
-export function stopStage(
-  p: StopInput,
-  now: number,
-): { stage: StopStage; reason?: StopReason } {
-  if (p.error) return { stage: "failed", reason: "kill" };
-  // Offline: it stops when its machine comes back (its runner gets the kill list then).
-  if (!p.online) return { stage: "stopping", reason: "offline" };
-  const age = Math.max(now - p.removed_at, (p.server_now ?? 0) - p.removed_at);
-  return age > STOP_WAIT
-    ? { stage: "failed", reason: "runner" }
-    : { stage: "stopping" };
-}

@@ -2,7 +2,7 @@ import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { Room } from "../../../shared/room";
 import type { AgentsResult } from "../../../shared/schemas";
-import { agentStage, stopStage } from "../../../shared/agentStage";
+import { agentStage } from "../../../shared/agentStage";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { FetchLike } from "../../app/transport";
 import type { Wait } from "../home/model";
@@ -162,12 +162,6 @@ export function createRoomAgentSession(
   /** Up to when after its switch an agent's opening stages are read again (they end in an error by then). */
   const STAGE_READS = 5 * 60_000;
   const openingAgent = (data: AgentsResult | null | undefined, now: number) =>
-    // A removed agent that is still stopping: read again until its runner confirms it gone (or says why not).
-    (data?.stopping ?? []).some(
-      (p) =>
-        stopStage(p, now).stage === "stopping" &&
-        now - p.removed_at < STAGE_READS,
-    ) ||
     (data?.mine ?? []).some((p) => {
       const s = agentStage(p, now).stage;
       return (
@@ -204,10 +198,12 @@ export function createRoomAgentSession(
     } else if (
       attached &&
       clock.now() - openingRead >= 10_000 &&
-      openingAgent(value.data, clock.now())
+      (openingAgent(value.data, clock.now()) ||
+        // Closing (not one whose kill failed: that one stays as it is until the runner's retry reports).
+        !!value.data?.removing?.some((r) => !r.error))
     ) {
-      // One of your agents in its opening stages (shared/agentStage.ts): read again every 10 s, so a stage the push
-      // did not bring still shows. Only for the first STAGE_READS ms after its switch.
+      // One of your agents in its opening stages (shared/agentStage.ts), or removed and not killed yet: read again every
+      // 10 s, so a stage the push did not bring still shows. Only for the first STAGE_READS ms after its switch.
       openingRead = clock.now();
       void refresh();
     }
@@ -551,42 +547,35 @@ export function createRoomAgentSession(
     async renameAgent(id: string, name: string): Promise<number | null> {
       return agentCall(() => api.renameAgent(roomId, id, name));
     },
-    /**
-     * Removed: it leaves your agents at once. One its machine's runner opens shows as stopping until the runner says its
-     * process is gone (shared/agentStage.ts stopStage); the server's read confirms it, or says why it did not stop.
-     */
+    /** Removed: its row leaves "your agents" at once. A runner's agent on a machine that is online stays as "encerrando…"
+     *  (`removing`) until its runner reports it killed (src/desiredState.ts); the server's read confirms either. */
     async removeAgent(id: string): Promise<number | null> {
+      const at = clock.now();
       state.update((value) => {
         if (!value.data) return value;
         const p = value.data.mine?.find((x) => x.id === id);
-        const stops =
-          !!p &&
-          p.managed &&
-          !p.cli_old &&
-          !value.data.stopping?.some((x) => x.id === id);
+        const removing = p?.managed
+          ? [
+              ...(value.data.removing ?? []).filter((x) => x.id !== id),
+              {
+                id,
+                name: p.name,
+                kind: p.kind,
+                machine: p.machine,
+                machine_name: p.machine_name,
+                online: p.online,
+                removed_at: at,
+                server_now: at,
+              },
+            ]
+          : value.data.removing;
         return {
           ...value,
           data: {
             ...value.data,
             callable: undefined,
             mine: value.data.mine?.filter((x) => x.id !== id),
-            ...(p && stops
-              ? {
-                  stopping: [
-                    ...(value.data.stopping ?? []),
-                    {
-                      id: p.id,
-                      name: p.name,
-                      kind: p.kind,
-                      machine: p.machine,
-                      machine_name: p.machine_name,
-                      online: p.online,
-                      removed_at: clock.now(),
-                      error: null,
-                    },
-                  ],
-                }
-              : {}),
+            removing,
           },
         };
       });

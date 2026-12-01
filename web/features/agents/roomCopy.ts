@@ -183,6 +183,11 @@ const pt = {
   rowListening: "ouvindo",
   rowOpening: "abrindo…",
   rowOff: "desligado",
+  rowClosing: "encerrando…",
+  removeLate:
+    "@{name} saiu da lista, mas {machine} não confirmou que encerrou o processo.",
+  removeOffline:
+    "@{name} removido. {machine} está offline: o processo é encerrado quando ele voltar.",
   rowSession: "sessão",
   rowCloud: "Na nuvem",
   rowFailed: "não abriu",
@@ -197,9 +202,6 @@ const pt = {
   stageListen: "o {agent} não começou a ouvir",
   stageBind: "o {agent} abriu, mas não assumiu este agent",
   stageCli: "atualize o deco.chat na {machine}",
-  stopStopping: "parando…",
-  stopOffline: "para quando {machine} voltar",
-  stopRunner: "o runner não confirmou que parou",
   stopKill: "não parou nem com kill -9",
   stopKillDetail: "O {agent} não parou em {machine}, nem com kill -9: {reason}",
   rowIdle: "não está ouvindo",
@@ -392,6 +394,11 @@ const en: Record<RoomAgentCopyKey, string> = {
   rowListening: "listening",
   rowOpening: "opening…",
   rowOff: "off",
+  rowClosing: "stopping…",
+  removeLate:
+    "@{name} left the list, but {machine} did not confirm that its process ended.",
+  removeOffline:
+    "@{name} removed. {machine} is offline: its process ends when it is back.",
   rowSession: "session",
   rowCloud: "In the cloud",
   rowFailed: "did not open",
@@ -406,9 +413,6 @@ const en: Record<RoomAgentCopyKey, string> = {
   stageListen: "{agent} did not start listening",
   stageBind: "{agent} opened but did not take this agent",
   stageCli: "update deco.chat on {machine}",
-  stopStopping: "stopping…",
-  stopOffline: "stops when {machine} is back",
-  stopRunner: "the runner did not confirm it stopped",
   stopKill: "did not stop, even with kill -9",
   stopKillDetail:
     "{agent} did not stop on {machine}, even with kill -9: {reason}",

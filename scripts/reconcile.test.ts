@@ -111,23 +111,30 @@ test("terminal names are unique per agent and launch, and fit herdr-core", () =>
   expect(terminalName(A, 1)).toMatch(/^dc-/);
 });
 
-test("removed (the kill list): its terminal is killed, not closed; one with no terminal here is reported gone", () => {
-  const t = term(A, 1);
-  const actions = reconcile(MAC, [], [t], [
-    { agent_id: A, epoch: 1 },
-    { agent_id: B, epoch: 2 },
+test("trash: a removed agent's terminal is killed (not closed); switched off still closes with /exit", () => {
+  const ta = term(A, 1),
+    tb = term(B, 1);
+  // A removed (in the kill list), B switched off (only gone from the desired list).
+  const actions = reconcile(MAC, [], [ta, tb], [{ agent_id: A, epoch: 1 }]);
+  expect(actions).toEqual([
+    { do: "kill", agent_id: A, epoch: 1, terminal: ta, why: expect.stringContaining("removed") },
+    { do: "close", terminal: tb, why: expect.stringContaining("not desired") },
   ]);
-  expect(actions.map((a) => a.do)).toEqual(["kill", "gone"]);
-  expect(actions[0]).toMatchObject({ do: "kill", agent_id: A, epoch: 1, terminal: t });
-  expect(actions[1]).toEqual({ do: "gone", agent_id: B, epoch: 2 });
+  // Any launch of the removed agent dies, also one of an older epoch.
+  const old = term(A, 0);
+  expect(reconcile(MAC, [], [old], [{ agent_id: A, epoch: 1 }]).map((a) => a.do)).toEqual(["kill"]);
+  // An agent that is desired again wins over a stale kill entry.
+  expect(kinds(reconcile(MAC, [want(A)], [ta], [{ agent_id: A, epoch: 1 }]))).toEqual(["keep:1"]);
+  // A hand-opened Claude is never killed.
+  const hand = term(A, 1, { name: "claude" });
+  expect(reconcile(MAC, [], [hand], [{ agent_id: A, epoch: 1 }])).toEqual([{ do: "gone", agent_id: A, epoch: 1 }]);
 });
 
-test("an agent in both the desired list and the kill list is desired: the list wins", () => {
-  const t = term(A, 1);
-  expect(reconcile(MAC, [want(A)], [t], [{ agent_id: A, epoch: 1 }]).map((a) => a.do)).toEqual(["keep"]);
+test("trash: a removed agent with no terminal here is reported gone at once", () => {
+  expect(reconcile(MAC, [], [], [{ agent_id: A, epoch: 3 }])).toEqual([{ do: "gone", agent_id: A, epoch: 3 }]);
 });
 
-test("a hand-opened Claude is never killed, even for an agent of the kill list", () => {
-  const mine = term(A, 1, { name: "my-claude" });
-  expect(reconcile(MAC, [], [mine], [{ agent_id: A, epoch: 1 }])).toEqual([{ do: "gone", agent_id: A, epoch: 1 }]);
+test("trash: not gone while an older runner's terminal (no agent id) still closes: it may be the removed agent's", () => {
+  const old = term(null, null, { name: "vb-roomaaaaaaaa" });
+  expect(reconcile(MAC, [], [old], [{ agent_id: A, epoch: 3 }]).map((a) => a.do)).toEqual(["close"]);
 });

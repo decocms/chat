@@ -103,6 +103,7 @@
     "scripts/application-shell-fixtures.ts",
     "scripts/application-shell-harness.svelte",
     "scripts/suggestion-preview-harness.svelte",
+    "scripts/agent-rows-harness.svelte",
     "scripts/room-shell-harness.svelte",
     "scripts/application-inbox.test.ts",
     "web/features/application/browser.ts",

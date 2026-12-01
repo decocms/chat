@@ -85,11 +85,11 @@
     ),
   );
   /** An agent of yours whose name a sandbox here has is no row, but it is still yours to list and rename. A removed
-   *  one that is still stopping (or did not stop) keeps the list open, so its row shows. */
+   *  one that is still closing (or did not stop) keeps the list open, so its row shows. */
   const hasAgents = $derived(
     own.length > 0 ||
       (data?.mine?.length ?? 0) > 0 ||
-      (data?.stopping?.length ?? 0) > 0,
+      (data?.removing?.length ?? 0) > 0,
   );
   const sandboxes = $derived(machines.filter((m) => m.kind === "sandbox"));
   const empty = $derived(!sandboxes.length && !hasAgents);

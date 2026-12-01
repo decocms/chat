@@ -1,7 +1,7 @@
 // The opening stages of an agent in a room (shared/agentStage.ts, owner Dec 2026): sent → the runner acked → its
 // Claude started → listening, each with a time limit and the reason when it fails.
 import { expect, test } from "bun:test";
-import { STAGE_WAIT, STOP_WAIT, agentStage, stopStage, type StageInput } from "../shared/agentStage";
+import { STAGE_WAIT, agentStage, type StageInput } from "../shared/agentStage";
 
 const T = 1_800_000_000_000;
 const base: StageInput = { on: true, online: true, listening: false, managed: true, switched_at: T };
@@ -40,14 +40,4 @@ test("stages from an earlier turn on do not count; off and listening win", () =>
 
 test("a client clock behind the server's still times out", () => {
   expect(agentStage({ ...base, server_now: T + STAGE_WAIT.sending + 1 }, T)).toEqual({ stage: "failed", reason: "runner" });
-});
-
-test("a removed agent: stopping until its runner confirms; offline waits; past STOP_WAIT or a kill error is failed", () => {
-  const removed = { online: true, removed_at: T };
-  expect(stopStage(removed, T + 1_000)).toEqual({ stage: "stopping" });
-  expect(stopStage({ ...removed, online: false }, T + STOP_WAIT * 10)).toEqual({ stage: "stopping", reason: "offline" });
-  expect(stopStage(removed, T + STOP_WAIT + 1)).toEqual({ stage: "failed", reason: "runner" });
-  // The server's clock ahead of the app's: the age is never less than it says.
-  expect(stopStage({ ...removed, server_now: T + STOP_WAIT + 1 }, T)).toEqual({ stage: "failed", reason: "runner" });
-  expect(stopStage({ ...removed, error: "pid 300 (claude) still running after SIGKILL" }, T + 1)).toEqual({ stage: "failed", reason: "kill" });
 });

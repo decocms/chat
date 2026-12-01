@@ -15,7 +15,8 @@
 // agent's terminal now (SIGTERM, SIGKILL after a grace, cli/killTree.ts), not with the gentle close of an agent switched
 // off (/exit, so its conversation is kept), and sweeps any process of it that outlived its terminal. When even SIGKILL
 // leaves a pid running it reports `kill_failed` with the reason: the app's row says so (agents.end_error), and the agent
-// stays in the kill list for KILL_RETRY so the runner tries again. A runner older than KILL_CLI does not read `kill` and
+// stays in the kill list for KILL_RETRY so the runner tries again (1.10.11 sent SIGKILL at once and had no
+// kill_failed; 1.10.12 escalates and reports it). A runner older than KILL_CLI does not read `kill` and
 // closes it the gentle way; the app then drops the row at once, as before.
 //
 // Each entry carries the agent's launch token (`<agent id>:<nonce>`, DECO_CHAT_AGENT_ID) and its launch epoch. A switch
@@ -234,10 +235,11 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
   return done.some((x, i) => i > 0 && !!x?.meta?.changes);
 }
 
+/** A runner of this version kills a removed agent and reports it `killed` (the app waits for it only then). */
+export const kills = (v: string | null | undefined) => !!v && !cliTooOld(v, KILL_CLI);
+
 /** A runner of this version reconciles the desired list (an older one gets no room to open). */
 export const reconciles = (v: string | null | undefined) => !!v && !cliTooOld(v, DESIRED_CLI);
-/** A runner of this version kills a removed agent's process tree and reports it (`killed` / `kill_failed`). */
-export const killsTrees = (v: string | null | undefined) => !!v && !cliTooOld(v, KILL_CLI);
 
 /** One time (schema_v k = AGENTS_MANAGED_KEY): the agents of the runner groups (room_agents.persona_id, Nov 2026) are
  *  the agents their machine's runner opens. Their machine and kind move to the agent row. */

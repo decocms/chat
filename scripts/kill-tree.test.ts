@@ -160,3 +160,14 @@ test("the sweep: a young process waits for the next sweep; herdr-core with a tok
   // A herdr-core that is not above any terminal yet is still spared by its name.
   expect(orphanRoots(SWEEP, herdr, [900]).map((o) => o.pid)).not.toContain(100);
 });
+
+test("the tree of a terminal: its program, its listen, its MCP servers and their children; two roots share one tree", () => {
+  // 500 is the terminal's agent; 510 its `deco-chat listen`, 520 an MCP server with a child 521; 600 is not of it.
+  const table = parseProcessTable(["  PID  PPID", "    1     0", "  500   400", "  510   500", "  520   500", "  521   520", "  600     1", "garbage"].join("\n"));
+  expect(table).toContainEqual({ pid: 521, ppid: 520 });
+  expect(processTree([500], table)).toEqual([500, 510, 520, 521]);
+  // A root that is not running, init and launchd are never in a tree.
+  expect(processTree([999, 1, 0], table)).toEqual([]);
+  // Two roots (the program and its foreground) share a tree once.
+  expect(processTree([500, 520], table)).toEqual([500, 520, 510, 521]);
+});

@@ -520,22 +520,23 @@ export const RoomAgentRow = z.object({
   server_now: z.optional(z.number()),
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
-/** One of your agents removed in this room whose machine's runner has not confirmed its process gone (src/desiredState.ts
- *  killFor): stopping, or why even SIGKILL did not end it (shared/agentStage.ts stopStage). */
-export const StoppingAgent = z.object({
+/** One of your runner agents that you removed here and that its runner has not reported killed yet (src/desiredState.ts
+ *  killFor): its row stays as "encerrando…" until the report, or until REMOVE_WAIT in the app; when even SIGKILL did not
+ *  end it, it stays with the runner's reason. */
+export const RoomAgentRemoving = z.object({
   id: z.string(),
   name: z.string(),
   kind: z.enum(AGENT_KINDS),
   machine: str,
   machine_name: str,
   online: z.boolean(),
-  /** When it was removed (the server's clock). */
+  /** When it was removed, and the server's clock at the answer. */
   removed_at: z.number(),
-  /** Why its runner could not kill it (a pid still ran after SIGKILL); null = it is stopping. */
-  error: z.nullable(z.string()),
-  server_now: z.optional(z.number()),
+  server_now: z.number(),
+  /** Why its runner could not kill it (a pid still ran after SIGKILL; runner 1.10.12+). None: it is closing. */
+  error: z.optional(z.nullable(z.string())),
 });
-export type StoppingAgent = z.infer<typeof StoppingAgent>;
+export type RoomAgentRemoving = z.infer<typeof RoomAgentRemoving>;
 /** Add an agent in a room: a machine of yours, a kind it has, a name (none = the kind, then kind-2…). */
 export const RoomAgentCreateBody = z.object({
   machine: z.string(),
@@ -602,8 +603,8 @@ export const AgentsResult = z.object({
   machines: z.optional(z.array(RoomMachine)),
   /** Your agents in this room, with their switch and how they are. */
   mine: z.optional(z.array(RoomAgentRow)),
-  /** Your agents removed here that are still stopping, or that did not stop. */
-  stopping: z.optional(z.array(StoppingAgent)),
+  /** Your agents removed here whose runner has not reported them killed yet. */
+  removing: z.optional(z.array(RoomAgentRemoving)),
   /** Every @name you can call here, one rule for on and listening (shared/callable.ts). */
   callable: z.optional(z.array(CallableAgent)),
 });
