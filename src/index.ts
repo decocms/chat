@@ -39,6 +39,8 @@ import { AGENTS_DEFAULT_OFF, AGENTS_DEFAULT_OFF_KEY, AGENTS_DEFAULT_OFF_SEEN } f
 import { ROOM_AGENTS_ALTERS, ROOM_AGENTS_BACKFILL, ROOM_AGENTS_BACKFILL_KEY, ROOM_AGENTS_ONE_PER_PERSONA, ROOM_AGENTS_ONE_PER_PERSONA_KEY, ROOM_AGENTS_SCHEMA, ROOM_AGENTS_SWITCHES, ROOM_AGENTS_SWITCHES_KEY, ROOM_AGENTS_SWITCHES_SEEN, AGENTS_ENTITY, AGENTS_ENTITY_KEY } from "./roomAgents";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { NAME_KEEP } from "../shared/agentNames";
+import { RELEASE } from "../shared/release";
+import { trayLatest, type TrayLatest } from "./trayLatest";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -465,6 +467,18 @@ const fileLink = (c: Context) =>
 
 // The public half of the identity seal (src/mcpauth.ts): an MCP server checks X-Deco-Chat-Identity against it.
 app.get("/.well-known/jwks.json", async (c) => c.json(await jwks(c.env), 200, { "cache-control": "public, max-age=3600" }));
+// The newest menu bar app (src/trayLatest.ts), for setup.sh and the app's update check. No session: setup.sh runs before
+// the login. Cached at the edge for 5 minutes; a miss (GitHub did not answer) is not cached and is a 503.
+app.get("/api/tray/latest", async (c) => {
+  const key = new Request(`${new URL(c.req.url).origin}/api/tray/latest?release=${RELEASE}`);
+  const hit = await caches.default.match(key);
+  if (hit) return hit;
+  const latest = await trayLatest(fetch);
+  if (!latest) return c.json({ error: "could not read the newest release of the app (github.com did not answer)" }, 503, { "cache-control": "no-store" });
+  const res = c.json(latest satisfies TrayLatest, 200, { "cache-control": "public, max-age=300" });
+  c.executionCtx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+});
 
 // A built file that exists never reaches the Worker (ASSETS serves it first). One that reaches it is from an older
 // deploy (a tab opened before it asks for an old chunk hash): say 404, not "unauthenticated", and never cache it.

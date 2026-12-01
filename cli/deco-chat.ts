@@ -13,7 +13,7 @@ import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { createAgentRunners, type MachineAgent } from "./agentRunners";
 import { menuOf } from "./menu";
-import { cliUpdate as cliUpdateSteps, notUpdated, PKG, userCli } from "./cliUpdate";
+import { cliUpdate as cliUpdateSteps, inApp, linkCli, notUpdated, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { seatRow, shouldReopenForSeat } from "./seatRestart";
 import {
@@ -23,8 +23,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.8" */
-const VERSION = "1.10.8";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.9" */
+const VERSION = "1.10.9";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -38,6 +38,15 @@ if (basename(HOME) === OLD_DIR) FALLBACKS.add("home");
 if (!process.env.DECO_CHAT_HOME) addDecoChatCommand(HOME, homedir());
 /** This CLI is install.sh's copy (in HOME, or in the old folder name that links to it), not npm's. */
 const OWN_INSTALL = [HOME, join(homedir(), OLD_DIR)].some((d) => import.meta.url.startsWith(`file://${d}/`));
+/** Compiled (bun build --compile, the app's binary): argv[1] is the bundled script (/$bunfs/… on macOS and Linux,
+ *  B:\~BUN\… on Windows), which the binary adds by itself. To start itself again: process.execPath with SELF first. */
+const COMPILED = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(process.argv[1] ?? "");
+const SELF: string[] = COMPILED ? [] : process.argv.slice(1, 2);
+/** The file of this CLI (to see it change under a running listen): the binary itself when compiled. */
+const SELF_FILE = COMPILED ? process.execPath : (process.argv[1] ?? "");
+/** macOS: the deco.chat app whose binary this is (also through ~/.local/bin/deco-chat). It owns the CLI: the CLI's
+ *  version is the app's, and both update together with the app (cli/cliUpdate.ts ownerApp). "" elsewhere. */
+const OWNER_APP = COMPILED ? ownerApp(process.platform, process.execPath, homedir()) : "";
 /** The command name to show and type: `deco-chat`, or the old one on a machine that has only that one. */
 const CLI_NAME = () => cliName(findAgent);
 const SESSION = join(HOME, "session.json");
@@ -1477,7 +1486,7 @@ function screenAsk(e: CoreRoom, address: string, room: string): boolean {
   const call = (tool: string, args: Record<string, unknown>) => {
     try {
       const env = { ...process.env, ...(e.session ? { CLAUDE_CODE_SESSION_ID: e.session } : {}), DECO_CHAT_ROOM: room };
-      return JSON.parse(execFileSync(process.execPath, [process.argv[1], "call", tool, JSON.stringify({ room_id: room, ...args })], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, timeout: 30_000 }));
+      return JSON.parse(execFileSync(process.execPath, [...SELF, "call", tool, JSON.stringify({ room_id: room, ...args })], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, timeout: 30_000 }));
     } catch {
       return {};
     }
@@ -1869,8 +1878,8 @@ function trayWords() {
   }
   if (!lang) lang = Intl.DateTimeFormat().resolvedOptions().locale;
   return /^pt/i.test(lang.trim())
-    ? { login: "Entrar no deco.chat…", quit: "Sair", open: "Abrir o deco.chat", offline: "Sem conexão", check: "Procurar atualizações", checking: "Procurando atualizações…", upToDate: "Atualizado", install: "Instalar atualização", updating: "Instalando atualização…", failed: "O deco.chat não atualizou. Tentar de novo", retry: "Tentar de novo", cliFailed: "A instalação do CLI falhou", cliStill: (v: string) => `CLI ainda em ${v} depois de instalar`, appFailed: "A instalação do app parou", relaunch: "Reabrir para concluir a atualização" }
-    : { login: "Sign in to deco.chat…", quit: "Quit", open: "Open deco.chat", offline: "Offline", check: "Check for updates", checking: "Checking for updates…", upToDate: "Up to date", install: "Install update", updating: "Installing update…", failed: "deco.chat did not update. Try again", retry: "Try again", cliFailed: "The CLI install failed", cliStill: (v: string) => `CLI still at ${v} after the install`, appFailed: "The app install stopped", relaunch: "Reopen to finish the update" };
+    ? { login: "Entrar no deco.chat…", quit: "Sair", open: "Abrir o deco.chat", offline: "Sem conexão", check: "Procurar atualizações", checking: "Procurando atualizações…", upToDate: "Atualizado", install: "Instalar atualização", updating: "Instalando atualização…", failed: "O deco.chat não atualizou. Tentar de novo", retry: "Tentar de novo", cliFailed: "A instalação do CLI falhou", cliStill: (v: string) => `CLI ainda em ${v} depois de instalar`, appFailed: "A instalação do app parou", relaunch: "Reabrir para concluir a atualização", unknown: "Não deu para ler a versão nova" }
+    : { login: "Sign in to deco.chat…", quit: "Quit", open: "Open deco.chat", offline: "Offline", check: "Check for updates", checking: "Checking for updates…", upToDate: "Up to date", install: "Install update", updating: "Installing update…", failed: "deco.chat did not update. Try again", retry: "Try again", cliFailed: "The CLI install failed", cliStill: (v: string) => `CLI still at ${v} after the install`, appFailed: "The app install stopped", relaunch: "Reopen to finish the update", unknown: "Could not read the newest version" };
 }
 
 /** True when version a is older than b (x.y.z; a missing part is 0). */
@@ -1886,13 +1895,13 @@ async function npmLatest(pkg: string): Promise<string> {
     return r.ok ? String(((await r.json()) as { version?: unknown }).version ?? "") : "";
   } catch { return ""; }
 }
-/** The newest tray-v* release of the menu bar app, as "x.y.z", or "". */
-async function trayLatest(): Promise<string> {
+/** The newest tray-v* release of the menu bar app, as "x.y.z", or "". The server reads it (src/trayLatest.ts, cached):
+ *  GitHub's API allows 60 requests an hour to an address with no token, and a Mac that ran out read no release. */
+async function trayLatest(origin: string): Promise<string> {
   try {
-    const r = await fetch("https://api.github.com/repos/decocms/chat/releases?per_page=50", { signal: AbortSignal.timeout(5000), headers: { accept: "application/vnd.github+json" } });
+    const r = await fetch(`${origin.replace(/\/$/, "")}/api/tray/latest`, { signal: AbortSignal.timeout(10_000) });
     if (!r.ok) return "";
-    const tag = ((await r.json()) as { tag_name?: string; draft?: boolean; prerelease?: boolean }[]).find((x) => !x.draft && !x.prerelease && /^tray-v\d/.test(x.tag_name ?? ""))?.tag_name;
-    return tag?.slice("tray-v".length) ?? "";
+    return String(((await r.json()) as { version?: unknown }).version ?? "").match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
   } catch { return ""; }
 }
 /** How to update the deco-chat CLI on PATH to `version` (cli/cliUpdate.ts). */
@@ -1903,7 +1912,9 @@ function cliUpdate(bin: string, version: string): string[][] | undefined {
 }
 /** What a person types to update an npm install, for the CLI's messages. */
 const npmUpdateLine = () =>
-  import.meta.url.includes(`/node_modules/${OLD_PKG}/`) ? `npm rm -g ${OLD_PKG} && npm i -g ${PKG}` : `npm i -g ${PKG}@latest`;
+  OWNER_APP ? "deco-chat update (atualiza o app deco.chat)"
+  : inApp(import.meta.url.replace(/^file:\/\//, ""), []) ? "atualize o app deco.chat"
+  : import.meta.url.includes(`/node_modules/${OLD_PKG}/`) ? `npm rm -g ${OLD_PKG} && npm i -g ${PKG}` : `npm i -g ${PKG}@latest`;
 /** Where CLIs install besides PATH: an app started at login (LaunchAgent, systemd) has a short PATH. */
 const agentDirs = () => {
   const h = homedir();
@@ -1934,8 +1945,7 @@ function runnerLog(name: string): number | "ignore" {
 const agentRunners = createAgentRunners({
   kind: RUN_AGENT,
   start: (a) => {
-    const self = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(process.argv[1] ?? "") ? [] : process.argv.slice(1, 2);
-    const args = [...self, "herdr", ...(flags.app ? ["--app"] : []), ...(flags.core ? ["--core"] : []), "--agent", a.kind, "--persona", a.id, "--as", a.name];
+    const args = [...SELF, "herdr", ...(flags.app ? ["--app"] : []), ...(flags.core ? ["--core"] : []), "--agent", a.kind, "--persona", a.id, "--as", a.name];
     const out = runnerLog(`runner-${a.id.slice(2, 10)}`);
     const child = spawn(process.execPath, args, { stdio: ["ignore", out, out === "ignore" ? "inherit" : out], env: process.env, windowsHide: true });
     if (typeof out === "number") try { closeSync(out); } catch {}
@@ -2061,7 +2071,7 @@ async function ensureHub(): Promise<number | null> {
   }
   let port = hubPort();
   if (port) return port;
-  spawn(process.execPath, [process.argv[1], "hub"], { detached: true, stdio: "ignore", env: process.env }).unref();
+  spawn(process.execPath, [...SELF, "hub"], { detached: true, stdio: "ignore", env: process.env }).unref();
   for (let i = 0; i < 50 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); port = hubPort(); }
   return port;
 }
@@ -2240,7 +2250,7 @@ async function main() {
           mkdirSync(HOME, { recursive: true });
           let log: number | "ignore" = "ignore";
           try { log = openSync(join(HOME, "codex-wake.log"), "a"); } catch {} // Codex's sandbox can't write ~/.deco-chat: run without a log
-          spawn(process.execPath, [process.argv[1], ...argv, "--codex-wake", tid], { detached: true, stdio: ["ignore", log, log], env: process.env, cwd: process.cwd() }).unref();
+          spawn(process.execPath, [...SELF, ...argv, "--codex-wake", tid], { detached: true, stdio: ["ignore", log, log], env: process.env, cwd: process.cwd() }).unref();
           process.stdout.write("deco.chat listen: ouvindo em segundo plano. Quando a sala tiver novidade, esta conversa do Codex recebe uma mensagem (codex queue) e você começa um turno. Não rode listen de novo depois de cada turno.\n");
           return;
         }
@@ -2254,7 +2264,7 @@ async function main() {
       // A listen started by an older CLI kept running for days after the update that would have stopped it (5 orphans
       // from 9-10/11, 14/11): when the CLI file changes under us, leave and say so; the Claude starts the new one.
       // The Codex waker starts the new CLI itself, since nobody reads what it prints.
-      const self = process.argv[1], born = (() => { try { return statSync(self).mtimeMs; } catch { return 0; } })();
+      const self = SELF_FILE, born = (() => { try { return statSync(self).mtimeMs; } catch { return 0; } })();
       let codexSeen = Date.now();
       setInterval(() => {
         if (!wake && process.ppid !== parent) process.exit(0);
@@ -2264,7 +2274,7 @@ async function main() {
         }
         let now = born; try { now = statSync(self).mtimeMs; } catch {}
         if (born && now !== born) {
-          if (wake) { spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: "ignore", env: process.env, cwd: process.cwd() }).unref(); process.exit(0); }
+          if (wake) { spawn(process.execPath, [...SELF, ...process.argv.slice(2)], { detached: true, stdio: "ignore", env: process.env, cwd: process.cwd() }).unref(); process.exit(0); }
           try { process.stdout.write("deco.chat listen: a CLI foi atualizada; rode listen de novo\n"); } catch {} process.exit(0);
         }
       }, 20_000).unref();
@@ -2288,7 +2298,7 @@ async function main() {
       // of transcripts must not keep this listen alive after it returns, nor slow it.
       const due = (f: string, ms: number) => { const m = readJson<{ at?: number; done?: number }>(f, {}); return !m.done && Date.now() - (m.at ?? 0) > ms; };
       if (due(UPDATE, 6 * 3600_000) || due(BACKFILL, 3600_000))
-        spawn(process.execPath, [process.argv[1], "maintain"], { detached: true, stdio: "ignore", env: process.env, cwd: process.cwd() }).unref();
+        spawn(process.execPath, [...SELF, "maintain"], { detached: true, stdio: "ignore", env: process.env, cwd: process.cwd() }).unref();
       { const u = readJson<{ at?: number; latest?: string; told?: number }>(UPDATE, {});
         if (u.latest && newer(u.latest, VERSION) && Date.now() - (u.told ?? 0) > 864e5) { process.stderr.write(`deco.chat CLI ${u.latest} saiu (você tem ${VERSION}): ${npmUpdateLine()}\n`); writePrivate(UPDATE, { ...u, told: Date.now() }); } }
       // One server check: prints what woke us and says so (true), else false.
@@ -2400,10 +2410,7 @@ async function main() {
         }
       }
       // The runner as a child: it ends with us (Sair in the menu, or a signal).
-      // Compiled (bun build --compile), argv[1] is the bundled script (/$bunfs/… on macOS and Linux, B:\~BUN\… on
-      // Windows), which the binary adds by itself.
-      const self = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(process.argv[1] ?? "") ? [] : process.argv.slice(1, 2);
-      const args = [...self, "herdr", ...(core ? ["--core"] : []), ...(flag("agent") ? ["--agent", String(flag("agent"))] : [])];
+      const args = [...SELF, "herdr", ...(core ? ["--core"] : []), ...(flag("agent") ? ["--agent", String(flag("agent"))] : [])];
       const start = () => {
         const out = runnerLog("runner");
         const child = spawn(process.execPath, args, { stdio: ["ignore", out, out === "ignore" ? "inherit" : out], env: process.env, windowsHide: true });
@@ -2447,17 +2454,25 @@ async function main() {
           draw();
         }, 30_000);
       };
+      // macOS (owner, Dec 2026): this app's binary is the deco-chat CLI. On each start ~/.local/bin/deco-chat (and the old
+      // name) link to it again, so the room Claudes and the plugin's hooks run this binary; setup.sh does the same and
+      // removes a bun or npm install that would come first on PATH. There is no separate CLI to update.
+      if (OWNER_APP) {
+        const changed = linkCli(join(OWNER_APP, "Contents", "MacOS", "deco-chat"), homedir());
+        if (changed.length) process.stderr.write(`deco.chat: linked ${changed.join(", ")} to this app's deco-chat\n`);
+      }
       // On "Procurar atualizações", and again after an update.
-      const scan = async () => {
-        // The person's CLI, never the app's own copy (cli/cliUpdate.ts userCli): with only that one, no CLI step.
-        deco.cli = userCli(
+      const scan = async (origin: string) => {
+        // The person's CLI, never the app's own copy (cli/cliUpdate.ts userCli): with only that one, no CLI step. On
+        // macOS the app owns the CLI: no CLI step at all.
+        deco.cli = OWNER_APP ? "" : userCli(
           ["deco-chat", OLD_CLI].flatMap((cmd) => (process.platform === "win32" ? [`${cmd}.exe`, `${cmd}.cmd`] : [cmd])),
           agentDirs(),
           (bin) => { try { return realpathSync(bin); } catch { return undefined; } },
           [process.env.DECO_CHAT_HERDR_DIR ?? "", process.env.APPDIR ?? ""],
         ) ?? "";
         await Promise.all([
-          appVersion ? trayLatest().then((v) => (deco.appLatest = v)) : Promise.resolve(),
+          appVersion ? trayLatest(origin).then((v) => (deco.appLatest = v)) : Promise.resolve(),
           deco.cli ? agentVersion(deco.cli).then((v) => (deco.cliVersion = v)) : Promise.resolve(),
           deco.cli ? npmLatest(PKG).then((v) => (deco.cliLatest = v)) : Promise.resolve(),
         ]);
@@ -2487,7 +2502,7 @@ async function main() {
           waiting ? { id: "relaunch", label: `${tr.relaunch} · deco.chat ${waiting}` }
           : deco.state === "updating" ? { id: "update", label: tr.updating, enabled: false }
           : deco.state === "checking" ? { id: "check", label: tr.checking, enabled: false }
-          : deco.state === "failed" ? { id: "update", label: deco.why ? `${deco.why}. ${tr.retry}` : tr.failed }
+          : deco.state === "failed" ? { id: deco.why === tr.unknown ? "check" : "update", label: deco.why ? `${deco.why}. ${tr.retry}` : tr.failed }
           : deco.state === "checked" && newest ? { id: "update", label: `${tr.install} · ${newest}` }
           : deco.state === "checked" ? { id: "check", label: [tr.upToDate, ...deco.installed.split(" · ").filter((part) => part && part !== version)].join(" · "), enabled: false }
           : { id: "check", label: tr.check };
@@ -2505,10 +2520,17 @@ async function main() {
           ],
         });
       };
-      const check = async () => {
+      const check = async (origin: string) => {
         deco.state = "checking";
         draw();
-        await scan();
+        await scan(origin);
+        // No newest version read (offline, or the server could not tell): say so, never "Atualizado".
+        if (appVersion && !deco.appLatest) {
+          deco.state = "failed";
+          deco.why = tr.unknown;
+          draw();
+          return;
+        }
         deco.state = "checked";
         deco.installed = "";
         draw();
@@ -2549,13 +2571,14 @@ async function main() {
             note(`exit ${code}`);
             if (code !== 0) return tr.cliFailed;
           }
-          await scan();
+          await scan(origin);
           note(`CLI now ${deco.cliVersion || "?"} (registry ${deco.cliLatest || "?"})`);
           return cliBehind() ? tr.cliStill(deco.cliVersion) : "";
         };
-        let why = cliBehind() ? await installCli("") : "";
+        const steps = updateSteps({ appOwnsCli: !!OWNER_APP, cliBehind: cliBehind(), appBehind: appBehind() });
+        let why = steps.includes("cli") ? await installCli("") : "";
         if (why && why !== tr.cliFailed) why = await installCli(" (again)");
-        if (!why && appBehind()) {
+        if (!why && steps.includes("app")) {
           if (process.platform === "win32") openBrowser(`https://github.com/decocms/chat/releases/tag/tray-v${deco.appLatest}`);
           else {
             // setup.sh replaces this app and starts the new one, which shows "Atualizado · <version>" (APP_UPDATED).
@@ -2563,7 +2586,7 @@ async function main() {
             writePrivate(APP_UPDATED, { to: deco.appLatest, at: Date.now() });
             // The app's PATH is short (/usr/bin:/bin): setup.sh must find deco-chat, claude and herdr (Gimenes #6057).
             // Its output goes to app-update.log, after the CLI's. If it ends before it replaces this app, it failed: say so.
-            const command = `curl -fsSL ${origin}/setup.sh | sh`;
+            const command = setupCommand(origin);
             note(`app ${appVersion} -> ${deco.appLatest}: ${command}`);
             const log = openSync(logFile, "a", 0o600);
             const setup = spawn("sh", ["-c", command], {
@@ -2579,11 +2602,11 @@ async function main() {
               draw();
             });
             setup.unref();
-            setTimeout(() => void check(), 5 * 60_000);
+            setTimeout(() => void check(origin), 5 * 60_000);
             return;
           }
         }
-        await scan();
+        await scan(origin);
         // Still behind after the install: say so (and offer it again), not the same Install line.
         deco.why = why;
         deco.state = why ? "failed" : "checked";
@@ -2627,7 +2650,7 @@ async function main() {
             process.exit(0);
           }
           if (click === "update" && deco.state !== "updating") void update(origin);
-          if (click === "check" && deco.state !== "checking") void check();
+          if (click === "check" && deco.state !== "checking") { deco.why = ""; void check(origin); }
         }
       });
       process.stdin.on("end", () => process.exit(0));
@@ -2812,13 +2835,21 @@ async function main() {
       return;
     }
     case "update": {
-      // Installed from npm or bun (@decocms/chat, or the old package): they update it; the app's copy updates with the
-      // app. Both exit 1: nothing was updated, and the menu must see it. Installed by install.sh: re-download
-      // ~/.deco-chat/cli.mjs.
-      if (!OWN_INSTALL) return die(notUpdated(import.meta.url));
       const s = readJson<Session | null>(SESSION, null);
       const from = (flag("origin") ?? s?.origin ?? DEFAULT_ORIGIN).replace(/\/$/, "");
       const origin = MOVED[from] ?? from;
+      // macOS, the app's binary (also as ~/.local/bin/deco-chat): the CLI is the app, so this updates the app, as the
+      // menu's "Instalar atualização" does: setup.sh again, here in the foreground, with its exit code. It replaces the
+      // app and starts the new one; this process (started from the link, not from the app's folder) is not stopped.
+      if (OWNER_APP) {
+        const child = spawn("sh", ["-c", setupCommand(origin)], { stdio: "inherit", env: { ...process.env, PATH: [...new Set(agentDirs())].join(":") } });
+        const code = await new Promise<number>((done) => { child.on("error", () => done(1)); child.on("exit", (c) => done(c ?? 1)); });
+        process.exit(code);
+      }
+      // Installed from npm or bun (@decocms/chat, or the old package): they update it; the app's copy on Linux and
+      // Windows updates with the app. Both exit 1: nothing was updated, and the menu must see it. Installed by
+      // install.sh: re-download ~/.deco-chat/cli.mjs.
+      if (!OWN_INSTALL) return die(notUpdated(import.meta.url));
       const r = await fetch(`${origin}/cli.mjs`);
       if (!r.ok) return die(`could not download: ${r.status}`);
       writeFileSync(join(HOME, "cli.mjs"), await r.text());

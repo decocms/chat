@@ -3798,3 +3798,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Until the var is raised, older CLIs still bind with the coarse folder-less rule.
 - Undo: set `MIN_CLI_VERSION` lower, or revert.
 
+
+### 2026-12-01 · feat/tray-owns-cli · One CLI on macOS: remove, do not reorder
+
+- Agent: claude-opus-5-5
+- Context: The owner decided that on macOS the app's binary is the `deco-chat` CLI and updates only with the app, and asked to choose between removing a bun or npm install that shadows the link and putting the link's folder first on `PATH`.
+- Decision: `setup.sh` (macOS with the app) removes each bun or npm install of `@decocms/chat` (or the old package) that the login shell or the script can find (`bun remove -g` / `npm rm -g`, by the manager that installed it), turns install.sh's commands into links to the app, and adds `~/.local/bin` to the login shell's profile only when it is missing. Another `deco-chat` that it does not know gets a warning, not a removal. The app links `~/.local/bin` again on each start, but removes nothing. `deco-chat update` from the app's binary runs the app update (setup.sh) in the foreground, instead of exiting with "use the menu": it is the same update as the menu's, and it does not stop the process that runs it. The newest release comes from the Worker (`/api/tray/latest`), which reads two github.com pages that are not the API (the own version's `SHA256SUMS.txt` and `/releases/latest`), with no token and no new secret.
+- Other options: put `~/.local/bin` first on `PATH` and keep the other installs (another installer can put its folder first again, and two CLIs stay); a GitHub token in the Worker (a new secret); the API from the Worker with no token (Cloudflare's shared addresses have the same 60/hour limit).
+- Risk: medium. A person who wanted their bun or npm CLI on a Mac with the app loses it; `DECO_CHAT_NO_TRAY=1` keeps the old way.
+- Undo: revert the pull request; `bun add -g @decocms/chat` brings the npm CLI back.

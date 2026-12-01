@@ -309,7 +309,16 @@ One tag `v<version>` releases every package. The merge makes it.
 The menu bar app (`tray/`) has its own release, made from the tag `v<version>`. A merge into `main` releases it only when the merge raises the version.
 
 1. `.github/workflows/release-tray.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64).
-2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` look for the newest `tray-v*` release.
+2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` read the newest `tray-v*` release from the Worker (`GET /api/tray/latest`, `src/trayLatest.ts`), not from the GitHub API.
 3. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`.
+4. Run `curl -s https://chat.decocms.com/api/tray/latest`. It must show the new version (the edge keeps an answer for 5 minutes).
 
 To build without a release, run the workflow by hand (`workflow_dispatch`). The files are then in the artifacts of the run. The app ships the CLI of the commit that it builds, so a change to `cli/` gets to the app only with a new app release.
+
+## How each install updates
+
+| Install | The CLI | How it updates |
+| --- | --- | --- |
+| macOS with the app (`setup.sh`) | the app's binary, linked as `~/.local/bin/deco-chat` | only with the app: the menu, `deco-chat update` or `setup.sh` again (see "One CLI on macOS" in `tray/README.md`) |
+| Linux with the app | the person's (`install.sh`, npm or bun) | `deco-chat update`, bun or npm; the menu also does it |
+| No app (`DECO_CHAT_NO_TRAY=1`, Windows, a sandbox) | `install.sh`, npm or bun | `deco-chat update`, bun or npm |
