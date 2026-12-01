@@ -40,7 +40,7 @@ import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_ALTERS, ROOM_AGEN
 import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
-import { trayLatest, type TrayLatest } from "./trayLatest";
+import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -282,7 +282,7 @@ app.use("*", async (c, next) => {
   }
 });
 
-app.use("/auth/*", async (c, next) => { c.set("auth", authServices(c, { roomAccess: async (id) => roomAccess(c.env.DB, id, await identify(c)), profile: async (who) => profileFor(c.env.DB, await identify(c), who) })); await next(); });
+app.use("/auth/*", async (c, next) => { c.set("auth", authServices(c, { roomAccess: async (id) => roomAccess(c.env.DB, id, await identify(c)), profile: async (who) => profileFor(c.env.DB, await identify(c), who), appLatest: () => cachedTrayLatest(new URL(c.req.url).origin) })); await next(); });
 app.route("/", authApi);
 app.route("/auth", auth);
 app.route("/", connect);
@@ -378,6 +378,8 @@ app.get("/u/:handle/avatar", async (c) => {
   const obj = await c.env.FILES.get(`avatars/${email}`);
   return obj ? new Response(obj.body, { headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "public, max-age=300" } }) : c.notFound();
 });
+// The download page of the deco.chat app (web/features/download): public, the newest release from /auth/app.
+app.get("/download", async (c) => pageview(c, await authPage(c.env, c.req.raw, "download"), (await identify(c)) ?? undefined));
 app.get("/u/:handle", async (c) => pageview(c, await authPage(c.env, c.req.raw, "profile"), (await identify(c)) ?? undefined));
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.
@@ -472,16 +474,11 @@ const fileLink = (c: Context) =>
 // The public half of the identity seal (src/mcpauth.ts): an MCP server checks X-Deco-Chat-Identity against it.
 app.get("/.well-known/jwks.json", async (c) => c.json(await jwks(c.env), 200, { "cache-control": "public, max-age=3600" }));
 // The newest menu bar app (src/trayLatest.ts), for setup.sh and the app's update check. No session: setup.sh runs before
-// the login. Cached at the edge for 5 minutes; a miss (GitHub did not answer) is not cached and is a 503.
+// the login. Cached at the edge for 5 minutes; a miss (GitHub did not answer) is a 503, cached for 30 seconds.
 app.get("/api/tray/latest", async (c) => {
-  const key = new Request(`${new URL(c.req.url).origin}/api/tray/latest?release=${RELEASE}`);
-  const hit = await caches.default.match(key);
-  if (hit) return hit;
-  const latest = await trayLatest(fetch);
+  const latest = await cachedTrayLatest(new URL(c.req.url).origin);
   if (!latest) return c.json({ error: "could not read the newest release of the app (github.com did not answer)" }, 503, { "cache-control": "no-store" });
-  const res = c.json(latest satisfies TrayLatest, 200, { "cache-control": "public, max-age=300" });
-  c.executionCtx.waitUntil(caches.default.put(key, res.clone()));
-  return res;
+  return c.json(latest satisfies TrayLatest, 200, { "cache-control": "public, max-age=300" });
 });
 
 // Android App Links: the native app opens /b/<room> links itself (src/androidLinks.ts). Public, no session.

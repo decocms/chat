@@ -132,6 +132,14 @@ test("the auth shell gets the page, the language and no private data", async () 
     expect(html).not.toContain("handle");
     expect(html).not.toContain("email");
   }
+  // The download page is public on purpose: search engines may index it.
+  const download = await authPageHtml(shell, {
+    page: "download",
+    lang: "pt",
+    autoAccess: false,
+  });
+  expect(download).toContain('name="vb-page" content="download"');
+  expect(download).not.toContain('name="robots"');
   const pt = await authPageHtml(shell, {
     page: "login",
     lang: "pt",

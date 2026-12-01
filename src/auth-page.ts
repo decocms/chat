@@ -4,11 +4,11 @@ import { AuthPageMetadata } from "../shared/authPage";
 const escape = (value: string) =>
   value.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
-/** The app shell (web/index.html) as an auth page: its language and metadata, and never indexed. */
+/** The app shell (web/index.html) as an auth page: its language and metadata. Only the download page is indexed. */
 export function authPageHtml(shell: string, metadata: AuthPageMetadata) {
   const data = AuthPageMetadata.parse(metadata);
   const meta = {
-    robots: "noindex",
+    ...(data.page === "download" ? {} : { robots: "noindex" }),
     "vb-page": data.page,
     "vb-auto-access": data.autoAccess ? "1" : "0",
     "vb-consent-failure":

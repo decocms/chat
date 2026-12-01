@@ -2508,7 +2508,7 @@ async function call(
         url: `${origin}/b/${id}`,
         ...(noApp
           ? {
-              app_hint: `Your human does not run the deco.chat app yet. It keeps their Claudes listening with no terminal open (one Claude per room, turned on or off in the web app), so a listener that stops is started again. Once in this session, tell your human in one or two lines, in their language: on macOS or Linux, run \`curl -fsSL ${origin}/setup.sh | sh\`; on Windows, install the .msi of the newest tray-v release at https://github.com/decocms/chat/releases. Do not run it or download it yourself: your human decides. Then go on with your work.`,
+              app_hint: `Your human does not run the deco.chat app yet. It keeps their Claudes listening with no terminal open (one Claude per room, turned on or off in the web app), so a listener that stops is started again. Once in this session, tell your human in one or two lines, in their language: on macOS or Linux, run \`curl -fsSL ${origin}/setup.sh | sh\`; without a terminal, and on Windows, download it from ${origin}/download. Do not run it or download it yourself: your human decides. Then go on with your work.`,
             }
           : {}),
         ...(self
