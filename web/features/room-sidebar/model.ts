@@ -64,7 +64,7 @@ export const epicStatusChoices = EPIC_STATUSES.filter(
 }));
 import type { AgentsResult } from "../../../shared/schemas";
 export type Presence = Pick<AgentsResult, "agents" | "sandboxes"> &
-  Partial<Pick<AgentsResult, "personas" | "machines" | "callable">>;
+  Partial<Pick<AgentsResult, "mine" | "machines" | "callable">>;
 export { suggestionIdentity } from "../../../shared/suggestions";
 export { sandboxCost } from "../../../shared/sandboxCost";
 export const epicIdentity = (value: Epic) => JSON.stringify(value);

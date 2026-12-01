@@ -24,6 +24,13 @@ export const PersonEventSchemas = {
     name: z.optional(z.string()),
     avatar: z.optional(z.nullable(z.number())),
   }),
+  /** A machine's desired agents (src/desiredState.ts), for its CLI hub only: the full list, each time. */
+  desired: z.object({
+    t: z.literal("desired"),
+    machine: z.string(),
+    agents: z.array(z.unknown()),
+    at: z.number(),
+  }),
   /** Who of your DM contacts has the app open (src/person.ts). `all: 1` is the full list a new socket gets first:
    *  it replaces what the app knew. Without it, only the people listed changed. */
   presence: z.object({
@@ -39,6 +46,7 @@ export const PersonEventSchema = z.discriminatedUnion("t", [
   PersonEventSchemas.alert,
   PersonEventSchemas.presence,
   PersonEventSchemas.ring,
+  PersonEventSchemas.desired,
 ]);
 export type PersonEvent = z.infer<typeof PersonEventSchema>;
 /** Accept raw WebSocket event.data only: a JSON-RPC notification, method = t (shared/jsonRpc.ts). Binary, non-JSON

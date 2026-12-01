@@ -4,7 +4,8 @@ import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } f
 import { agentListens } from "./agentEntity";
 import { machineDown, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
-import { isKind } from "./personas";
+import { isKind } from "../shared/agentKinds";
+import { reconciles } from "./desiredState";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
 const kindsOf = (raw: unknown) => {
@@ -85,9 +86,9 @@ import {
   type LinkResolution,
   ClaudeToggleBody,
   DeliveryBody,
-  PersonaCreateBody,
-  PersonaRenameBody,
-  PersonaResult,
+  RoomAgentCreateBody,
+  RoomAgentRenameBody,
+  RoomAgentResult,
   type DeliveryResult,
   ClaudeToggleResult,
   DecideRequestBody,
@@ -227,12 +228,11 @@ export interface ApiServices {
   removeMember(roomId: string, email: string): Promise<{ error: string; status: 400 | 403 } | null>;
   /** Tell the person's tabs to refetch this room's agents (after the response). */
   pokeAgents(roomId: string): void;
-  /** Your agents (src/personas.ts): add, rename, remove, and one agent's switch in one room. */
-  personas: {
-    create(input: { machine: string; kind: string; name?: string; book?: string }): Promise<{ id: string; name: string } | { error: string; status: 400 | 404 | 409 }>;
-    rename(id: string, name: string): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
-    remove(id: string): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
-    setRoom(id: string, book: string, on: boolean): Promise<boolean>;
+  /** Your agents in a room (src/agentAdmin.ts): add one for a machine, rename it, remove it. */
+  roomAgents: {
+    add(book: string, input: { machine: string; kind: string; name?: string }): Promise<{ id: string; name: string } | { error: string; status: 400 | 404 | 409 }>;
+    rename(book: string, id: string, name: string): Promise<{ ok: true; name: string } | { error: string; status: 400 | 404 | 409 }>;
+    remove(book: string, id: string): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
   };
   /** The delivery switches (src/seatSwitch.ts): each writes your seats' on_ in the room, nothing else. */
   seats: {
@@ -707,11 +707,9 @@ export const roomApi = accountApi
   .post("/api/books/:id/delivery", body(DeliveryBody), async (c) => {
     const svc = c.get("svc"), id = c.req.param("id"), email = c.get("email");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const { on, persona, machine, agent, all } = c.req.valid("json");
+    const { on, machine, agent, all } = c.req.valid("json");
     if (all) await svc.seats.mine(id, on, true);
-    else if (persona) {
-      if (!(await svc.personas.setRoom(persona, id, on))) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
-    } else if (machine) {
+    else if (machine) {
       const sandbox = (await svc.sqlAll(`SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ?`, id, email))
         .map((r) => r as { id: string; name: string | null })
         .find((r) => sandboxMachine(r.id) === machine);
@@ -722,42 +720,45 @@ export const roomApi = accountApi
       const done = await svc.seats.agent(id, agent, on);
       if (done === "sandbox") return c.json({ error: "this agent follows its sandbox's switch" } satisfies ErrorBody, 400);
       if (!done) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
-    } else return c.json({ error: "say which: persona, machine, agent or all" } satisfies ErrorBody, 400);
+    } else return c.json({ error: "say which: machine, agent or all" } satisfies ErrorBody, 400);
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
-    svc.track(on ? "delivery_on" : "delivery_off", { book: id, which: all ? "all" : persona ? "persona" : machine ? "machine" : "agent" });
+    svc.track(on ? "delivery_on" : "delivery_off", { book: id, which: all ? "all" : machine ? "machine" : "agent" });
     return c.json({ ok: true as const } satisfies DeliveryResult, 200);
   })
-  // Your agents (src/personas.ts, Gimenes #6283): add one (machine, kind, name), rename it, remove it. Its switch per
-  // room is the delivery switch above ({ persona }).
-  .post("/api/personas", body(PersonaCreateBody), async (c) => {
-    const svc = c.get("svc"), input = c.req.valid("json");
-    if (input.book && !(await svc.isMember(input.book))) return c.json(forbidden, 403);
-    const r = await svc.personas.create(input);
+  // Your agents in this room (src/agentAdmin.ts): add one for a machine (on: its runner opens it), rename it, remove it.
+  // Every agent of yours here, the runner's and the ones opened by hand, also while it runs or its machine is offline.
+  // Its switch is the delivery switch above ({ agent: its id }). Each change reaches the machine's runner through its
+  // desired list (the {t:"agents"} poke makes the Person DO push it, src/person.ts).
+  .post("/api/books/:id/room-agents", body(RoomAgentCreateBody), async (c) => {
+    const svc = c.get("svc"), id = c.req.param("id"), input = c.req.valid("json");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.roomAgents.add(id, input);
     if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.status);
-    if (input.book) {
-      svc.pokeAgents(input.book);
-      svc.pokeListeners(input.book);
-    }
-    svc.pokeMe();
-    svc.track("agent_add", { kind: input.kind, ...(input.book ? { book: input.book } : {}) });
-    return c.json({ ok: true as const, id: r.id, name: r.name } satisfies PersonaResult, 200);
+    svc.pokeAgents(id);
+    svc.pokeListeners(id);
+    svc.track("agent_add", { kind: input.kind, book: id });
+    return c.json({ ok: true as const, id: r.id, name: r.name } satisfies RoomAgentResult, 200);
   })
-  .patch("/api/personas/:aid", body(PersonaRenameBody), async (c) => {
-    const svc = c.get("svc");
-    const r = await svc.personas.rename(c.req.param("aid"), c.req.valid("json").name);
+  .patch("/api/books/:id/room-agents/:aid", body(RoomAgentRenameBody), async (c) => {
+    const svc = c.get("svc"), id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.roomAgents.rename(id, c.req.param("aid"), c.req.valid("json").name);
     if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.status);
-    svc.pokeMe();
-    svc.track("agent_rename");
-    return c.json({ ok: true as const } satisfies PersonaResult, 200);
+    svc.pokeAgents(id);
+    svc.track("agent_rename", { book: id });
+    return c.json({ ok: true as const, name: r.name } satisfies RoomAgentResult, 200);
   })
-  .delete("/api/personas/:aid", async (c) => {
-    const svc = c.get("svc");
-    const r = await svc.personas.remove(c.req.param("aid"));
+  .delete("/api/books/:id/room-agents/:aid", async (c) => {
+    const svc = c.get("svc"), id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.roomAgents.remove(id, c.req.param("aid"));
     if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.status);
-    svc.pokeMe();
-    svc.track("agent_remove");
-    return c.json({ ok: true as const } satisfies PersonaResult, 200);
+    svc.pokeAgents(id);
+    // Its listen wakes now and is told it was removed (src/agentEntity.ts removedIn): it ends.
+    svc.pokeListeners(id);
+    svc.track("agent_remove", { book: id });
+    return c.json({ ok: true as const } satisfies RoomAgentResult, 200);
   })
   // The room's call (src/calls.ts): the browser negotiates WebRTC with the SFU through these routes.
   .post("/api/books/:id/call/join", validator("query", (value) => ({ thread: (Array.isArray(value.thread) ? value.thread[0] : value.thread) ?? "main" })), async (c) => {
@@ -1014,13 +1015,13 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   const svc = c.get("svc"), id = c.req.param("id"), now = Date.now();
   // In parallel; your own members row is also the membership check.
   const me0 = c.get("email");
-  const [rows, machines, mine, sbx, personas] = await Promise.all([
+  const [rows, machines, mine, sbx, own] = await Promise.all([
     // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
     // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
     // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
     // anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100, 17 rows).
     svc.sqlAll(
-      `SELECT ag.id, ag.client, ag.machine_id, coalesce(ra_d.persona_id, ag.persona_id) AS persona_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ag.listening_at, ag.listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
+      `SELECT ag.id, ag.client, ag.machine_id, ra_d.agent_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ag.listening_at, ag.listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
        FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
        LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
        LEFT JOIN books lb ON lb.id = ag.listen_room
@@ -1050,24 +1051,22 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
     // Its switch: its seat (none = on, src/delivery.ts).
     svc.sqlAll(`SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`, id),
-    // Your agents (src/personas.ts), one row each, with its agent here (room_agents, one per runner group and room:
-    // room_agents_persona): its name here, its switch (none = off), its opening stages, and whether that agent's own
-    // live session listens to this room (src/agentEntity.ts agentListens). No other process of the person counts.
+    // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
+    // by hand, its name and switch here, its opening stages, whether a live session runs it (bound), and whether that
+    // agent's own live session listens to this room (agentListens). No other process of the person counts.
     svc.sqlAll(
-      `SELECT p.id, coalesce(ra.name, p.name) AS name,
-         p.kind, p.machine_id, x.name AS machine_name, x.seen_at, coalesce(x.runner_acks, 0) AS acks,
-         coalesce(ra.on_, 0) AS on_, ra.switched_at, ra.runner_at, ra.started_at,
-         (e.id IS NOT NULL AND ${agentListens("e", "?1", "?3")}) AS listening
-       FROM agent_personas p JOIN members m ON m.email = p.email AND m.book_id = ?1
-       LEFT JOIN room_agents ra ON ra.book_id = ?1 AND ra.persona_id = p.id LEFT JOIN agents e ON e.id = ra.agent_id
-       LEFT JOIN machines x ON x.id = p.machine_id
-       WHERE p.email = ?2 ORDER BY p.created_at`,
+      `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
+         x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
+         (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening
+       FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
+       LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
+       WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
       id,
       me0,
       now - svc.listenFresh,
     ),
   ]);
-  const hubs: HubSocket[] = personas.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
+  const hubs: HubSocket[] = own.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
   const me=zm.object({claude_on:zm.optional(zm.unknown())}).safeParse(mine[0]);
   if(!me.success)return c.json(forbidden,403);
   const scalar=me.data.claude_on;
@@ -1100,7 +1099,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         context: a.ctx_tokens != null && a.ctx_window && now - (a.ctx_at ?? 0) < 3600_000 ? { tokens: a.ctx_tokens, window: a.ctx_window, at: a.ctx_at, limits: limitsOf(a.ctx_limits) } : null,
         // Yours also say which room each one listens to: the herdr tab is named after it (Gui #3120), clearer than
         // the folder when one folder serves several rooms. Only yours: another person's room titles aren't yours to see.
-        ...(a.email === me0 ? { id: a.id, client: a.client, machine: a.machine_id, persona: a.persona_id ?? null, delivery: a.delivers !== 0, room: a.listen_title ?? null } : {}),
+        ...(a.email === me0 ? { id: a.id, client: a.client, machine: a.machine_id, agent: a.agent_id ?? null, delivery: a.delivers !== 0, room: a.listen_title ?? null } : {}),
       };
     }),
     machines: [
@@ -1113,15 +1112,30 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         return s.email === me0 ? [{ id: sandboxMachine(s.id), name: s.name || "sandbox", kind: "sandbox" as const, online: s.state === "running", seen_at: s.checked_at, on: s.on_ !== 0 }] : [];
       }),
     ],
-    personas: personas.flatMap((row) => {
-      const p = row as { id: string; name: string; kind: string; machine_id: string; machine_name: string | null; seen_at: number | null; on_: number; listening: number; acks: number; switched_at: number | null; runner_at: number | null; started_at: number | null };
+    mine: own.flatMap((row) => {
+      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; bound: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null };
       if (!isKind(p.kind)) return [];
-      // Its opening stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages.
-      const stages = { acks: p.acks === 1, switched_at: p.switched_at ?? null, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null, server_now: now };
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
       // already made its agent down in D1 (listening is then 0).
-      const down = machineDown(hubs, p.machine_id, now);
-      return [{ id: p.id, name: p.name, kind: p.kind, machine: p.machine_id, machine_name: p.machine_name || "computer", online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH, on: p.on_ === 1, listening: !down && p.listening === 1, ...stages }];
+      const down = !!p.machine_id && machineDown(hubs, p.machine_id, now);
+      const managed = p.managed === 1;
+      return [
+        {
+          id: p.id,
+          name: p.name,
+          kind: p.kind,
+          machine: p.machine_id,
+          machine_name: p.machine_name,
+          managed,
+          online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH,
+          on: p.on_ === 1,
+          listening: !down && p.listening === 1,
+          bound: p.bound === 1,
+          process: p.conn_id,
+          // Its opening stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages.
+          ...(managed ? { cli_old: !reconciles(p.runner_v), acks: true, switched_at: p.switched_at ?? null, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null, server_now: now } : {}),
+        },
+      ];
     }),
   };
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.

@@ -2,14 +2,15 @@
 // it. The tests: the one-time move of every seat to an agent (idempotent, nothing deleted), /clear and a new Claude in
 // the same folder come back to the same agent and name, a new session supersedes the live one by epoch, no session
 // renames an agent, a session on another machine is refused, names are made only when an agent is made (atomic,
-// unique per person and room), and the runner's token. D1 is a bun:sqlite stand-in; a batch is one transaction, as
+// unique per person and room), and the runner's launch token. D1 is a bun:sqlite stand-in; a batch is one transaction, as
 // in D1.
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { expect, mock, test } from "bun:test";
 import { AgentRefused, bindAgent, evictedIn, removedIn, type Conn } from "../src/agentEntity";
-import { ROOM_AGENTS_SCHEMA, runnerSeats, seatOf, sessionOf } from "../src/roomAgents";
-import { deletePersona, renamePersona } from "../src/personas";
+import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
+import { desiredFor } from "../src/desiredState";
+import { ROOM_AGENTS_SCHEMA, seatOf, sessionOf } from "../src/roomAgents";
 import { NAME_KEEP } from "../shared/agentNames";
 import { entityColumns } from "./agentEntityFixture";
 
@@ -66,32 +67,30 @@ function world() {
   const sqlite = new Database(":memory:");
   for (const q of [
     `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, role TEXT, machine_id TEXT, persona_id TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER, created_at INTEGER)`,
-    `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, PRIMARY KEY (book_id, email))`,
-    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
+    `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER, PRIMARY KEY (book_id, email))`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER, kinds TEXT)`,
     `CREATE TABLE machine_rooms (machine_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (machine_id, book_id))`,
     `CREATE TABLE agent_rooms (agent TEXT, book_id TEXT, delivery INTEGER, name TEXT, PRIMARY KEY (agent, book_id))`,
-    `CREATE TABLE agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
-    `CREATE UNIQUE INDEX agent_personas_name ON agent_personas (email, name)`,
-    `CREATE TABLE persona_rooms (persona_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (persona_id, book_id))`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, decision TEXT, to_ids TEXT, PRIMARY KEY (book_id, msg_id, email))`,
     ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
   entityColumns(sqlite);
   sqlite.run(`INSERT INTO members (book_id, email, claude_on) VALUES (?, ?, 1), (?, ?, NULL), (?, ?, 1)`, [ROOM, ME, ROOM_B, ME, ROOM, OTHER]);
-  sqlite.run(`INSERT INTO machines VALUES (?, ?, 'mac', 'herdr', 1, 1), (?, ?, 'pc', 'herdr', 1, 1)`, [MAC, ME, PC, ME]);
+  sqlite.run(`INSERT INTO machines VALUES (?, ?, 'mac', 'herdr', 1, 1, NULL), (?, ?, 'pc', 'herdr', 1, 1, NULL)`, [MAC, ME, PC, ME]);
+  sqlite.run(`INSERT INTO books VALUES (?, 'A'), (?, 'B')`, [ROOM, ROOM_B]);
   /** A connection (one Claude session), made now: what binds after it is newer (the clock moves on first). */
-  const agent = (id: string, client = "claude-code", machine: string | null = MAC, persona: string | null = null, seen = Date.now()) => {
+  const agent = (id: string, client = "claude-code", machine: string | null = MAC, seen = Date.now()) => {
     const at = Date.now();
-    sqlite.run(`INSERT INTO agents (id, email, client, machine_id, persona_id, seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [id, ME, client, machine, persona, seen, at]);
+    sqlite.run(`INSERT INTO agents (id, email, client, machine_id, seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`, [id, ME, client, machine, seen, at]);
     while (Date.now() <= at + 1);
   };
   const seats = (book = ROOM) =>
-    sqlite.query(`SELECT name, agent_id, session_id, persona_id, on_, epoch FROM room_agents WHERE book_id = ? ORDER BY name`).all(book) as {
+    sqlite.query(`SELECT name, agent_id, session_id, on_, epoch FROM room_agents WHERE book_id = ? ORDER BY name`).all(book) as {
       name: string;
       agent_id: string | null;
       session_id: string | null;
-      persona_id: string | null;
       on_: number;
       epoch: number;
     }[];
@@ -102,6 +101,14 @@ function world() {
       )
       .all(book) as { name: string; id: string; conn_id: string | null; claude_session_id: string | null; epoch: number; state: string; folder: string | null; machine_id: string | null }[];
   return { sqlite, db: d1(sqlite), agent, seats, agents };
+}
+
+/** An agent added in the app for `machine` (its runner opens it), and its launch token from the desired list. */
+async function runnerAgent(w: ReturnType<typeof world>, name: string, machine = MAC) {
+  const made = await addAgent(w.db as never, ME, { book: ROOM, machine, kind: "claude", name });
+  if ("error" in made) throw new Error(made.error);
+  const d = (await desiredFor(w.db as never, ME, machine)).find((x) => x.agent_id === made.id)!;
+  return { id: made.id, token: d.token, session: d.session };
 }
 
 /** A Claude session that calls: its connection, raw session id, folder, and the runner's token when it has one. */
@@ -166,59 +173,51 @@ test("an older CLI (no folder): a second Claude on the machine gets its own agen
   ]);
 });
 
-test("no rename under a live session: a role, a persona rename or a name taken later never moves a bound agent", async () => {
+test("no rename under a live session: a role or a name taken later never moves a bound agent", async () => {
   const w = world();
   w.agent("s_1");
   expect((await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM)).name).toBe("claude");
   // The same session now says it is a reviewer: still claude (a role names only a new agent).
   expect((await selfIn(w.db, call("s_1", { folder: FOLDER, role: "reviewer" }), ROOM)).name).toBe("claude");
-  // Its human makes an agent named claude: its seat here gets claude-2; the live one keeps claude.
-  w.sqlite.run(`INSERT INTO agent_personas VALUES ('p_c', ?, 'claude', ?, 'claude', 0, 1)`, [ME, MAC]);
-  const seats = await runnerSeats(w.db, ME, MAC, { id: "p_c", name: "claude", kind: "claude" }, [{ id: ROOM, on: true }]);
-  expect(seats.get(ROOM)!.name).toBe("claude-2");
+  // Its human adds an agent: it gets the next free name; the live one keeps claude.
+  const r = await runnerAgent(w, "claude-2");
   expect((await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM)).name).toBe("claude");
   // An explicit rename of that agent to a name its person already has in the room is refused.
-  expect(await renamePersona(w.db as never, ME, "p_c", "claude")).toMatchObject({ status: 409 });
+  expect(await renameAgent(w.db as never, ME, ROOM, r.id, "claude")).toMatchObject({ status: 409 });
   expect(w.agents().map((a) => a.name)).toEqual(["claude", "claude-2"]);
 });
 
-test("the runner's token: made once per room, and /clear in the runner's Claude keeps the agent (epoch + 1)", async () => {
+test("the runner's token: /clear in the runner's Claude keeps the agent (epoch + 1), and the desired list resumes its session", async () => {
   const w = world();
-  w.sqlite.run(`INSERT INTO agent_personas VALUES ('p_main', ?, 'claude', ?, 'claude', 1, 1)`, [ME, MAC]);
-  const tokenFor = async () => (await runnerSeats(w.db, ME, MAC, { id: "p_main", name: "claude", kind: "claude" }, [{ id: ROOM, on: true }])).get(ROOM)!;
-  const first = await tokenFor();
-  expect(first).toMatchObject({ name: "claude", session: null });
-  expect(seatOf(first.seat)).not.toBeNull();
-  expect(seatOf(first.agent)).not.toBeNull();
-  expect(await tokenFor()).toEqual(first);
+  const first = await runnerAgent(w, "claude");
+  expect(first.session).toBeNull();
   w.agent("s_r1");
-  expect((await selfIn(w.db, call("s_r1", { session: "sess-r1", seat: first.agent }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_r1", { session: "sess-r1", seat: first.token }), ROOM)).name).toBe("claude");
   // The runner reopens it with --resume of its last session.
-  expect((await tokenFor()).session).toBe("sess-r1");
-  // /clear: the process keeps its env; an older runner gives the old DECO_CHAT_SEAT (the room row): the same agent.
+  expect((await desiredFor(w.db as never, ME, MAC))[0].session).toBe("sess-r1");
+  // /clear: the process keeps its env (the same token): the same agent.
   w.agent("s_r2");
-  expect((await selfIn(w.db, call("s_r2", { session: "sess-r2", seat: first.seat }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_r2", { session: "sess-r2", seat: first.token }), ROOM)).name).toBe("claude");
   expect(w.agents()[0]).toMatchObject({ conn_id: "s_r2", epoch: 2 });
   expect(await evictedIn(w.db, { agent: "s_r1", email: ME }, ROOM)).toBe("claude");
-  // A wrong nonce is no token: the session gets an agent of its own (opened by hand).
+  // A wrong nonce is refused with the reason: never an agent of its own.
   w.agent("s_r3");
-  expect((await selfIn(w.db, call("s_r3", { seat: `${first.agent.split(":")[0]}:${"0".repeat(32)}`, folder: FOLDER }), ROOM)).name).toBe("claude-2");
+  await expect(selfIn(w.db, call("s_r3", { seat: `${first.id}:${"0".repeat(32)}`, folder: FOLDER }), ROOM)).rejects.toThrow(AgentRefused);
+  expect(w.agents().map((a) => a.name)).toEqual(["claude"]);
 });
 
 test("deleting an agent ends the Claude that runs it: it is told it was removed, and never binds a new agent", async () => {
   const w = world();
-  w.sqlite.run(`INSERT INTO agent_personas VALUES ('p_rev', ?, 'reviewer', ?, 'claude', 0, 1)`, [ME, MAC]);
-  const token = (await runnerSeats(w.db, ME, MAC, { id: "p_rev", name: "reviewer", kind: "claude" }, [{ id: ROOM, on: true }])).get(ROOM)!;
+  const token = await runnerAgent(w, "reviewer");
   w.agent("s_rv");
-  expect((await selfIn(w.db, call("s_rv", { seat: token.agent, folder: FOLDER }), ROOM)).name).toBe("reviewer");
-  expect(await deletePersona(w.db, ME, "p_rev")).toEqual({ ok: true });
+  expect((await selfIn(w.db, call("s_rv", { seat: token.token, folder: FOLDER }), ROOM)).name).toBe("reviewer");
+  expect(await removeAgent(w.db as never, ME, ROOM, token.id)).toEqual({ ok: true });
   expect(w.agents()).toEqual([]);
   // Its listen ends with the reason, and a call (or a /clear with the runner's token) is refused: no new @claude.
   expect(await removedIn(w.db, { agent: "s_rv", email: ME }, ROOM)).toBe("reviewer");
   await expect(selfIn(w.db, call("s_rv", { folder: FOLDER }), ROOM)).rejects.toThrow(/removed by your human/);
   w.agent("s_rv2");
-  await expect(selfIn(w.db, call("s_rv2", { seat: token.agent, folder: FOLDER }), ROOM)).rejects.toThrow(AgentRefused);
-  await expect(selfIn(w.db, call("s_rv2", { seat: token.seat, folder: FOLDER }), ROOM)).rejects.toThrow(AgentRefused);
+  await expect(selfIn(w.db, call("s_rv2", { seat: token.token, folder: FOLDER }), ROOM)).rejects.toThrow(AgentRefused);
   expect(w.agents()).toEqual([]);
   // In another room it never ran, nothing is refused.
   expect(await removedIn(w.db, { agent: "s_rv", email: ME }, ROOM_B)).toBeNull();
@@ -251,10 +250,9 @@ test("supersede by epoch: of two sessions that claim one agent at once, exactly 
 
 test("one machine per agent: a session on another machine is refused, with where the agent runs", async () => {
   const w = world();
-  w.sqlite.run(`INSERT INTO agent_personas VALUES ('p_main', ?, 'claude', ?, 'claude', 1, 1)`, [ME, MAC]);
-  const token = (await runnerSeats(w.db, ME, MAC, { id: "p_main", name: "claude", kind: "claude" }, [{ id: ROOM, on: true }])).get(ROOM)!;
+  const token = await runnerAgent(w, "claude");
   w.agent("s_pc", "claude-code", PC);
-  const refused = selfIn(w.db, call("s_pc", { seat: token.agent }), ROOM);
+  const refused = selfIn(w.db, call("s_pc", { seat: token.token }), ROOM);
   expect(refused).rejects.toBeInstanceOf(AgentRefused);
   expect(refused).rejects.toThrow("this agent runs on mac; move it in the UI");
   // --take from the other machine: refused too. Nothing moved.

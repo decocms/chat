@@ -125,9 +125,9 @@ function apiFixture() {
     removeToken: async () => ({ ok: true }),
     removeStudio: async () => ({ ok: true }),
     studioProjects: async () => ({ projects: [] }),
-    addPersona: async () => ({ ok: true as const }),
-    renamePersona: async () => ({ ok: true as const }),
-    removePersona: async () => ({ ok: true as const }),
+    addAgent: async () => ({ ok: true as const }),
+    renameAgent: async () => ({ ok: true as const }),
+    removeAgent: async () => ({ ok: true as const }),
   };
   return {
     api,
@@ -827,19 +827,33 @@ test("queue excludes server-marked approval replies even when the parent questio
   expect(agentQueue(room, 200).map((item) => item.message.id)).toEqual([2]);
 });
 
-test("the @ list has every agent you call here: sandboxes, agents with or without a process, hand-opened Claudes (Gimenes #6546)", async () => {
+test("the @ list has every agent you call here: sandboxes, the runner's agents and the ones a session opened by hand (Gimenes #6546)", async () => {
   const { callableAgents } = await import("../web/features/agents/model");
   const data = {
     sandboxes: [{ id: "b1", name: "nuvem", email: "me@x.com" }],
-    personas: [
-      { id: "p1", name: "claude", kind: "claude", on: true },
-      { id: "p2", name: "codex", kind: "codex", on: true },
+    mine: [
+      { id: "a1", name: "claude", kind: "claude", managed: true, on: true },
+      { id: "a2", name: "codex", kind: "codex", managed: true, on: true },
+      {
+        id: "a3",
+        name: "claude-3",
+        kind: "claude",
+        managed: false,
+        on: true,
+        listening: true,
+        process: "s_1",
+      },
+      // An agent switched off here: no name to call.
+      { id: "a4", name: "claude-9", kind: "claude", managed: false, on: false },
     ],
     agents: [
-      { id: "s_1", name: "claude-3", email: "me@x.com", listening: true },
-      { id: "s_2", name: "codex", email: "me@x.com", listening: true },
-      // A hand session that stopped is no name to call.
-      { id: "s_3", name: "claude-9", email: "me@x.com" },
+      {
+        id: "s_1",
+        name: "claude-3",
+        email: "me@x.com",
+        agent: "a3",
+        listening: true,
+      },
       { name: "claude", email: "ana@x.com" },
     ],
   } as unknown as Parameters<typeof callableAgents>[0];
@@ -851,46 +865,80 @@ test("the @ list has every agent you call here: sandboxes, agents with or withou
   ]);
 });
 
-test("the @ list offers exactly the names the agents list shows on: a hand session switched off is not offered (Gimenes #6809)", async () => {
+test("the @ list offers exactly the names the agents list shows on (Gimenes #6809)", async () => {
   const { callableAgents, callableOf } =
     await import("../web/features/agents/model");
-  // The owner's room on 2026-11-28: two agents on, two Claudes opened by hand that listen with delivery off.
+  // The owner's room on 2026-11-28: two agents on, one off, and Claudes opened by hand, two of them switched off.
   const data = {
     sandboxes: [],
     machines: [{ id: "m1", on: true }],
-    personas: [
-      { id: "p1", name: "bugmac", kind: "claude", machine: "m1", on: true },
-      { id: "p2", name: "bugmachine", kind: "claude", machine: "m1", on: true },
-      { id: "p3", name: "codex", kind: "codex", machine: "m1", on: false },
+    mine: [
+      {
+        id: "a1",
+        name: "bugmac",
+        kind: "claude",
+        machine: "m1",
+        managed: true,
+        on: true,
+        listening: true,
+        process: "s_1",
+      },
+      {
+        id: "a2",
+        name: "bugmachine",
+        kind: "claude",
+        machine: "m1",
+        managed: true,
+        on: true,
+      },
+      {
+        id: "a3",
+        name: "codex",
+        kind: "codex",
+        machine: "m1",
+        managed: true,
+        on: false,
+      },
+      {
+        id: "a4",
+        name: "claude-3",
+        kind: "claude",
+        machine: "m1",
+        managed: false,
+        on: false,
+      },
+      {
+        id: "a5",
+        name: "claude-4",
+        kind: "claude",
+        machine: "m1",
+        managed: false,
+        on: false,
+      },
+      {
+        id: "a6",
+        name: "claude-5",
+        kind: "claude",
+        machine: "m1",
+        managed: false,
+        on: true,
+        listening: true,
+        process: "s_5",
+      },
     ],
     agents: [
       {
         id: "s_1",
         name: "bugmac",
         email: "me@x.com",
-        persona: "p1",
+        agent: "a1",
         listening: true,
-      },
-      {
-        id: "s_3",
-        name: "claude-3",
-        email: "me@x.com",
-        machine: "m1",
-        listening: true,
-        delivery: false,
-      },
-      {
-        id: "s_4",
-        name: "claude-4",
-        email: "me@x.com",
-        machine: "m1",
-        listening: true,
-        delivery: false,
       },
       {
         id: "s_5",
         name: "claude-5",
         email: "me@x.com",
+        agent: "a6",
         machine: "m1",
         listening: true,
       },
@@ -929,64 +977,90 @@ test("callableRows: one row per @name, one rule for on and listening (Gimenes #6
       { id: "b2", name: "dela", email: "ana@x.com", state: "paused" },
     ],
     machines: [{ id: "sb_b1", on: false }],
-    personas: [
-      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
-      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
-      { id: "p3", name: "claude-2", kind: "claude", machine: "m1", on: true },
+    mine: [
+      {
+        id: "e1",
+        name: "claude",
+        kind: "claude",
+        machine: "m1",
+        managed: true,
+        on: true,
+        listening: true,
+        process: "a1",
+      },
+      // Off here: not listening, whatever its process does.
+      {
+        id: "e2",
+        name: "codex",
+        kind: "codex",
+        machine: "m1",
+        managed: true,
+        on: false,
+        listening: false,
+        process: "a3",
+      },
+      {
+        id: "e3",
+        name: "claude-2",
+        kind: "claude",
+        machine: "m1",
+        managed: true,
+        on: true,
+        listening: false,
+      },
+      // A session opened by hand, listening.
+      {
+        id: "e5",
+        name: "claude-5",
+        kind: "claude",
+        machine: "m1",
+        managed: false,
+        on: true,
+        listening: true,
+        process: "a4",
+      },
+      // A name a sandbox already has: one row per name.
+      {
+        id: "e6",
+        name: "nuvem",
+        kind: "claude",
+        machine: "m1",
+        managed: true,
+        on: true,
+      },
     ],
     agents: [
-      // claude-3: a process of the agent claude (two processes, still one row).
       {
         id: "a1",
-        name: "claude-3",
+        name: "claude",
         email: "me@x.com",
-        persona: "p1",
+        agent: "e1",
         machine: "m1",
         listening: true,
         context: ctx,
       },
       {
-        id: "a2",
-        name: "claude-4",
-        email: "me@x.com",
-        persona: "p1",
-        machine: "m1",
-        listening: true,
-      },
-      // A process of codex, whose switch is off here: not listening.
-      {
         id: "a3",
-        name: "codex-2",
+        name: "codex",
         email: "me@x.com",
-        persona: "p2",
+        agent: "e2",
         machine: "m1",
         listening: true,
       },
-      // A session opened by hand, listening, delivery on.
       {
         id: "a4",
         name: "claude-5",
         email: "me@x.com",
-        persona: null,
+        agent: "e5",
         machine: "m1",
         listening: true,
         client: "claude-code",
-      },
-      // A hand session that stopped: no name to call.
-      {
-        id: "a5",
-        name: "claude-6",
-        email: "me@x.com",
-        persona: null,
-        machine: "m1",
-        listening: false,
       },
       // The sandbox's process: listed on the sandbox, not again.
       {
         id: "a6",
         name: "nuvem-proc",
         email: "me@x.com",
-        persona: null,
         machine: "sb_b1",
         listening: true,
       },
@@ -1001,9 +1075,9 @@ test("callableRows: one row per @name, one rule for on and listening (Gimenes #6
     ["nuvem", "sandbox", false, false, "a6"],
     ["dela", "sandbox", false, false, null],
     ["claude", "agent", true, true, "a1"],
-    ["codex", "agent", false, false, "a3"],
+    ["codex", "agent", false, false, null],
     ["claude-2", "agent", true, false, null],
-    ["claude-5", "session", true, true, "a4"],
+    ["claude-5", "agent", true, true, "a4"],
   ]);
   expect(rows.find((r) => r.name === "claude")?.context).toEqual(ctx);
   expect(rows.filter((r) => r.listening).length).toBe(2);
@@ -1015,32 +1089,39 @@ test("liveAgents: one per name, switch on, so the footer and ✻ count what the 
   const data = {
     claude_on: true,
     sandboxes: [],
-    personas: [
-      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
-      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
+    mine: [
+      {
+        id: "e1",
+        name: "claude",
+        kind: "claude",
+        machine: "m1",
+        on: true,
+        listening: true,
+        process: "a1",
+      },
+      {
+        id: "e2",
+        name: "codex",
+        kind: "codex",
+        machine: "m1",
+        on: false,
+        listening: false,
+      },
     ],
     agents: [
       {
         id: "a1",
-        name: "claude-3",
+        name: "claude",
         email: "me@x.com",
-        persona: "p1",
-        listening: true,
-        seen_at: 0,
-      },
-      {
-        id: "a2",
-        name: "claude-4",
-        email: "me@x.com",
-        persona: "p1",
+        agent: "e1",
         listening: true,
         seen_at: 0,
       },
       {
         id: "a3",
-        name: "codex-2",
+        name: "codex",
         email: "me@x.com",
-        persona: "p2",
+        agent: "e2",
         listening: true,
         seen_at: 0,
       },
@@ -1048,7 +1129,11 @@ test("liveAgents: one per name, switch on, so the footer and ✻ count what the 
   } as unknown as Parameters<typeof liveAgents>[0];
   expect(liveAgents(data, "me@x.com").map((a) => a.id)).toEqual(["a1"]);
   // Only codex listens, and it is off here: not live.
-  const off = { ...data!, agents: data!.agents.slice(2) };
+  const off = {
+    ...data!,
+    mine: data!.mine!.slice(1),
+    agents: data!.agents.slice(1),
+  };
   expect(agentPresence(off, "me@x.com", 0).live).toBe(false);
 });
 
@@ -1082,18 +1167,26 @@ test("the header's on/off follows your rows, not the room's old switch (Gimenes 
     id: "a1",
     name: "claude",
     email: "me@x.com",
-    persona: "p1",
+    agent: "e1",
     listening: false,
     seen_at: 0,
   };
-  const data = (on: boolean, claude_on: boolean) =>
+  const data = (on: boolean, claude_on: boolean, listening = false) =>
     ({
       claude_on,
       sandboxes: [],
-      personas: [
-        { id: "p1", name: "claude", kind: "claude", machine: "m1", on },
+      mine: [
+        {
+          id: "e1",
+          name: "claude",
+          kind: "claude",
+          machine: "m1",
+          on,
+          listening,
+          process: listening ? "a1" : null,
+        },
       ],
-      agents: [agent],
+      agents: [{ ...agent, listening }],
     }) as unknown as Parameters<typeof agentPresence>[0];
   // The room's switch is on but your only agent is off here: off, and its process seen a minute ago is not "working".
   const off = agentPresence(data(false, true), "me@x.com", 60e3);
@@ -1104,13 +1197,6 @@ test("the header's on/off follows your rows, not the room's old switch (Gimenes 
   expect(on).toMatchObject({ on: true, around: true, switched: false });
   expect(agentStatus(on, true, 0, 60e3)).toBe("working");
   // A process of it waits here: listening.
-  const listening = agentPresence(
-    {
-      ...data(true, false)!,
-      agents: [{ ...agent, listening: true }],
-    } as Parameters<typeof agentPresence>[0],
-    "me@x.com",
-    60e3,
-  );
+  const listening = agentPresence(data(true, false, true), "me@x.com", 60e3);
   expect(agentStatus(listening, true, 0, 60e3)).toBe("listening");
 });

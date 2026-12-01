@@ -468,8 +468,8 @@ export const RoomAgent = z.object({
   id: z.optional(z.string()),
   client: z.optional(str),
   machine: z.optional(str),
-  /** Only on your own agents: the agent (src/personas.ts) it is a process of; null = a session opened by hand. */
-  persona: z.optional(str),
+  /** Only on your own: the agent (`a_…`) this connection runs in this room, when it runs one. */
+  agent: z.optional(str),
   delivery: z.optional(z.boolean()),
   /** Only on your own agents: the title of the room it listens to (null = all rooms or none). */
   room: z.optional(str),
@@ -491,44 +491,52 @@ export const RoomMachine = z.object({
   kinds: z.optional(z.record(z.string(), z.string())),
 });
 export type RoomMachine = z.infer<typeof RoomMachine>;
-/** One of your agents (src/personas.ts): its name (its @ in every room), its kind, its machine and its switch here. */
-export const RoomPersona = z.object({
+/** One of your agents in this room (src/agentEntity.ts): its name (its @ here), its kind, its machine, its switch here
+ *  and how it is. managed: its machine's runner opens it (added in the app for that machine); else a session opened by
+ *  hand (in a folder) runs it. */
+export const RoomAgentRow = z.object({
+  /** The agent's id (`a_…`). */
   id: z.string(),
   name: z.string(),
   kind: z.enum(AGENT_KINDS),
-  machine: z.string(),
-  machine_name: z.string(),
+  machine: str,
+  machine_name: str,
+  managed: z.boolean(),
   online: z.boolean(),
   on: z.boolean(),
-  /** A process of it waits on this room now. */
+  /** Its own live session waits on this room now. */
   listening: z.boolean(),
-  /** Its opening stages here (shared/agentStage.ts). acks: its machine's runner reports them (an older one does not:
-   *  the app then skips "Abrindo na <máquina>…"). The times are the server's (server_now is its clock at the answer). */
+  /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
+  bound: z.optional(z.boolean()),
+  /** The connection that runs it now (its context and process), when one does. */
+  process: z.optional(str),
+  /** Its machine's runner is older than the desired list (it opens nothing): "update deco-chat". */
+  cli_old: z.optional(z.boolean()),
+  /** Its opening stages here (shared/agentStage.ts). The times are the server's (server_now is its clock at the answer). */
   acks: z.optional(z.boolean()),
   switched_at: z.optional(z.nullable(z.number())),
   runner_at: z.optional(z.nullable(z.number())),
   started_at: z.optional(z.nullable(z.number())),
   server_now: z.optional(z.number()),
 });
-export type RoomPersona = z.infer<typeof RoomPersona>;
-/** Add an agent: a machine of yours, a kind it has, a name (none = the kind, then kind-2…); on in `book` when given. */
-export const PersonaCreateBody = z.object({
+export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
+/** Add an agent in a room: a machine of yours, a kind it has, a name (none = the kind, then kind-2…). */
+export const RoomAgentCreateBody = z.object({
   machine: z.string(),
   kind: z.string(),
   name: z.optional(z.string()),
-  book: z.optional(z.string()),
 });
-export const PersonaRenameBody = z.object({ name: z.string() });
-export const PersonaResult = z.object({
+export const RoomAgentRenameBody = z.object({ name: z.string() });
+export const RoomAgentResult = z.object({
   ok: z.literal(true),
   id: z.optional(z.string()),
   name: z.optional(z.string()),
 });
-export type PersonaResult = z.infer<typeof PersonaResult>;
-/** Delivery switches: one of your agents, one machine, one one-off agent, or everything of yours in the room. */
+export type RoomAgentResult = z.infer<typeof RoomAgentResult>;
+/** Delivery switches: one of your agents (its `a_` id, or the connection that runs it), one machine, or everything of
+ *  yours in the room. */
 export const DeliveryBody = z.object({
   on: z.boolean(),
-  persona: z.optional(z.string()),
   machine: z.optional(z.string()),
   agent: z.optional(z.string()),
   all: z.optional(z.boolean()),
@@ -549,16 +557,16 @@ export const RoomSandbox = z.object({
 });
 /**
  * One name you can call with `@name` in this room (shared/callable.ts, Gimenes #6546): your agents (with or without a
- * process), the sessions you opened by hand here, and the room's sandboxes. Every part of the app that lists, counts
+ * process: the runner's and the ones opened by hand) and the room's sandboxes. Every part of the app that lists, counts
  * or offers agents reads these rows, with one rule for `on` and `listening`.
  */
 export const CallableAgent = z.object({
-  /** The agent's id, the session's agent id, or the sandbox id. */
+  /** The agent's id (`a_…`), or the sandbox id. */
   id: z.string(),
   /** Its @name in this room. */
   name: z.string(),
   email: z.string(),
-  source: z.enum(["agent", "session", "sandbox"]),
+  source: z.enum(["agent", "sandbox"]),
   kind: z.enum(AGENT_KINDS),
   /** The machine that runs it (a sandbox: sb_<id>); null = unknown. */
   machine: str,
@@ -576,8 +584,8 @@ export const AgentsResult = z.object({
   sandboxes: z.array(RoomSandbox),
   agents: z.array(RoomAgent),
   machines: z.optional(z.array(RoomMachine)),
-  /** Your agents (src/personas.ts), with their switch here. */
-  personas: z.optional(z.array(RoomPersona)),
+  /** Your agents in this room, with their switch and how they are. */
+  mine: z.optional(z.array(RoomAgentRow)),
   /** Every @name you can call here, one rule for on and listening (shared/callable.ts). */
   callable: z.optional(z.array(CallableAgent)),
 });

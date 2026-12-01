@@ -1,28 +1,31 @@
-// The delivery switches (msg 7268, PR 5): every switch of the app ("Ligar Claude", an agent, a computer, a sandbox, a
-// session) and switch_claude write the seats' on_ (room_agents, src/roomAgents.ts) and nothing else. Apart from
-// src/roomAgents.ts so src/personas.ts (type-checked without the Workers types) can use it.
+// The delivery switches (msg 7268, PR 5): every switch of the app (an agent, a computer, a sandbox, "Ligar Claude") and
+// switch_claude write the agents' on_ (room_agents, src/roomAgents.ts) and nothing else. The machine's desired list
+// (src/desiredState.ts) reads them: an agent that a runner opens and that is on runs on its machine.
+//
+// A switch that turns an agent on (it was off) starts a new launch: its opening stages start again, and the agent gets
+// a new launch token and launch epoch, so its runner opens it fresh and a Claude of an older launch cannot bind it.
 
 import { baseName } from "../shared/agentNames";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
+import { NEW_NONCE_SQL } from "./desiredState";
 
-/** The part of D1 that the switches use (src/personas.ts and its tests run them without the Workers types). */
+/** The part of D1 that the switches use (their tests run them without the Workers types). */
 type Stmt = { bind(...values: unknown[]): Stmt; first<T = unknown>(): Promise<T | null>; all<T = unknown>(): Promise<{ results: T[] }>; run(): Promise<{ meta: { changes: number } }> };
 export type SeatDb = { prepare(sql: string): Stmt };
 
-/** A seat (an agent and its room row, src/agentEntity.ts) with no session yet for one of the person's runner groups
- *  (persona), a sandbox or a connection: its own name when it is free for the person in the room, else the first free
- *  one after it. Returns its room row id. A seat that exists for it (the same persona, the same sandbox, the same
- *  connection) is not made again: its id. */
+/** An agent (and its room row, src/agentEntity.ts) with no session yet, for a sandbox, a connection, or a machine's
+ *  runner (managed): its own name when it is free for the person in the room, else the first free one after it. Returns
+ *  its room row id. One that exists for it (the same connection; the same machine and kind) is not made again. */
 export async function ensureSeat(
   db: SeatDb,
-  s: { email: string; book: string; name: string; kind: string; machine: string | null; persona?: string | null; agent?: string | null; role?: string | null; on: boolean },
+  s: { email: string; book: string; name: string; kind: string; machine: string | null; agent?: string | null; role?: string | null; managed?: boolean; on: boolean },
 ): Promise<string | null> {
   const mine = () =>
-    s.persona
-      ? db.prepare(`SELECT id FROM room_agents WHERE book_id = ? AND persona_id = ?`).bind(s.book, s.persona)
-      : s.agent
-        ? db.prepare(`SELECT ra.id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND e.conn_id = ?`).bind(s.book, s.agent)
-        : db.prepare(`SELECT id FROM room_agents WHERE book_id = ? AND email = ? AND machine_id IS ? AND kind = ?`).bind(s.book, s.email, s.machine, s.kind);
+    s.agent
+      ? db.prepare(`SELECT ra.id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND e.conn_id = ?`).bind(s.book, s.agent)
+      : db
+          .prepare(`SELECT ra.id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND ra.email = ? AND ra.machine_id IS ? AND ra.kind = ? AND coalesce(e.managed, 0) = ?`)
+          .bind(s.book, s.email, s.machine, s.kind, s.managed ? 1 : 0);
   const had = await mine().first<{ id: string }>();
   if (had) return had.id;
   const made = await createRoomAgent(db as unknown as AgentDb, {
@@ -31,89 +34,79 @@ export async function ensureSeat(
     name: s.name,
     kind: s.kind,
     machine: s.machine,
-    persona: s.persona ?? null,
     role: s.role ?? null,
     on: s.on,
-    nonce: !!s.persona,
+    managed: !!s.managed,
     conn: s.agent ?? null,
     existing: async () => ((await mine().first<{ id: string }>()) ? ({} as never) : null),
   });
   return made?.room_agent_id ?? (await mine().first<{ id: string }>())?.id ?? null;
 }
 
-/** A switch turned on starts the seat's opening stages again (shared/agentStage.ts): when it went on, and no runner
- *  or process yet for that turn. Off keeps them. ?1 = on (0 or 1), ?2 = now. */
-const STAGES = `switched_at = CASE WHEN ?1 = 1 THEN ?2 ELSE switched_at END, runner_at = CASE WHEN ?1 = 1 THEN NULL ELSE runner_at END,
-  started_at = CASE WHEN ?1 = 1 THEN NULL ELSE started_at END`;
+/** Turn the room rows that `where` picks on or off (binds after ?2: `binds`). On: each one that was off starts its
+ *  opening stages again and gets a new launch (token and epoch). Returns how many rows matched. */
+async function flip(db: SeatDb, where: string, binds: unknown[], on: boolean, now = Date.now()): Promise<number> {
+  const turned = on
+    ? (await db.prepare(`SELECT agent_id FROM room_agents WHERE (${where}) AND on_ = 0`).bind(1, now, ...binds).all<{ agent_id: string }>()).results.map((r) => r.agent_id)
+    : [];
+  const r = await db
+    .prepare(
+      `UPDATE room_agents SET on_ = ?1, switched_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN ?2 ELSE switched_at END,
+         runner_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE runner_at END, started_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE started_at END
+       WHERE ${where}`,
+    )
+    .bind(on ? 1 : 0, now, ...binds)
+    .run();
+  if (turned.length) await relaunch(db, turned);
+  return r.meta.changes;
+}
 
-/** The delivery switches of the app and of switch_claude: each writes room_agents.on_ (and its opening stages) and
- *  nothing else. */
+/** A new launch of these agents (managed ones only): a new token and the next epoch. The runner reopens them. */
+export async function relaunch(db: SeatDb, agents: string[]): Promise<void> {
+  for (let i = 0; i < agents.length; i += 50) {
+    const part = agents.slice(i, i + 50);
+    await db
+      .prepare(`UPDATE agents SET launch_epoch = coalesce(launch_epoch, 0) + 1, nonce = ${NEW_NONCE_SQL} WHERE managed = 1 AND id IN (${part.map(() => "?").join(",")})`)
+      .bind(...part)
+      .run();
+  }
+}
+
+/** The delivery switches of the app and of switch_claude: each writes room_agents.on_ (and its opening stages). */
 export const seatSwitch = {
-  /** One of the person's agents (persona) in the room: its seat; on and none yet = a new one (the runner then opens it
-   *  there). false = not the person's agent. */
-  async persona(db: SeatDb, email: string, persona: string, book: string, on: boolean): Promise<boolean> {
-    const p = await db.prepare(`SELECT name, kind, machine_id FROM agent_personas WHERE id = ? AND email = ?`).bind(persona, email).first<{ name: string; kind: string; machine_id: string | null }>();
-    if (!p) return false;
-    const r = await db.prepare(`UPDATE room_agents SET on_ = ?1, ${STAGES} WHERE book_id = ?3 AND persona_id = ?4`).bind(on ? 1 : 0, Date.now(), book, persona).run();
-    if (!r.meta.changes && on) await ensureSeat(db, { email, book, name: p.name, kind: p.kind, machine: p.machine_id, persona, on });
-    return true;
+  /** One agent of the person in the room, by its id (`a_…`): false = not theirs. */
+  async row(db: SeatDb, email: string, agent: string, book: string, on: boolean): Promise<boolean> {
+    return (await flip(db, `agent_id = ?3 AND email = ?4 AND book_id = ?5 AND coalesce(kind, '') != 'sandbox'`, [agent, email, book], on)) > 0;
   },
-  /** A computer (or a sandbox, `sb_<id>`) of the person in the room: every seat on it. On also gives a seat to each of
-   *  the person's agents on that computer that has none here (as the app shows at once, web/features/agents/room.ts delivery).
-   *  A sandbox with no seat yet gets one (its name), so the switch is kept. */
+  /** A computer (or a sandbox, `sb_<id>`) of the person in the room: every agent on it. On with none: a new agent of
+   *  that computer (claude), which its runner opens. A sandbox with no row yet gets one (its name), so its switch is kept. */
   async machine(db: SeatDb, email: string, machine: string, book: string, on: boolean, sandboxName?: string): Promise<void> {
-    const r = await db.prepare(`UPDATE room_agents SET on_ = ?1, ${STAGES} WHERE book_id = ?3 AND email = ?4 AND machine_id = ?5`).bind(on ? 1 : 0, Date.now(), book, email, machine).run();
-    if (sandboxName !== undefined) {
-      if (!r.meta.changes) await ensureSeat(db, { email, book, name: sandboxName || "sandbox", kind: "sandbox", machine, on });
-      return;
-    }
-    if (!on) return;
-    const here = (await db.prepare(`SELECT id, name, kind FROM agent_personas WHERE email = ? AND machine_id = ?`).bind(email, machine).all<{ id: string; name: string; kind: string }>()).results;
-    for (const p of here) await ensureSeat(db, { email, book, name: p.name, kind: p.kind, machine, persona: p.id, on: true });
-    // A computer with no agent and no seat here: one free seat with no process keeps its switch on. The next session
-    // opened by hand there follows it (src/delivery.ts seatOn) and, with no folder agent of its own, takes it (src/agentEntity.ts bindAgent).
-    if (!r.meta.changes && !here.length) await ensureSeat(db, { email, book, name: "claude", kind: "claude", machine, on: true });
+    const n = await flip(db, `book_id = ?3 AND email = ?4 AND machine_id = ?5`, [book, email, machine], on);
+    if (n || !on) return;
+    if (sandboxName !== undefined) await ensureSeat(db, { email, book, name: sandboxName || "sandbox", kind: "sandbox", machine, on });
+    else await ensureSeat(db, { email, book, name: "claude", kind: "claude", machine, managed: true, on: true });
   },
-  /** One session (an agent id) of the person in the room: its seat, made when it has none (its first free name). A
-   *  process of one of the person's agents has that agent's seat, so this is that agent's switch too. A sandbox's
-   *  session follows its sandbox ("sandbox"). */
+  /** One session (a connection id) of the person in the room: the agent it runs there, made when it has none (its first
+   *  free name). A sandbox's session follows its sandbox ("sandbox"). */
   async agent(db: SeatDb, email: string, agent: string, book: string, on: boolean): Promise<boolean | "sandbox"> {
+    if (agent.startsWith("a_")) return seatSwitch.row(db, email, agent, book, on);
     const ag = await db.prepare(`SELECT client, machine_id, role FROM agents WHERE id = ? AND email = ?`).bind(agent, email).first<{ client: string | null; machine_id: string | null; role: string | null }>();
     if (!ag) return false;
     if (ag.machine_id?.startsWith("sb_")) return "sandbox";
-    const r = await db
-      .prepare(`UPDATE room_agents SET on_ = ?1, ${STAGES} WHERE book_id = ?3 AND email = ?4 AND agent_id IN (SELECT id FROM agents WHERE conn_id = ?5)`)
-      .bind(on ? 1 : 0, Date.now(), book, email, agent)
-      .run();
-    if (!r.meta.changes) await ensureSeat(db, { email, book, name: ag.role || baseName(ag.client), kind: baseName(ag.client), machine: ag.machine_id, agent, role: ag.role, on });
+    const n = await flip(db, `book_id = ?3 AND email = ?4 AND agent_id IN (SELECT id FROM agents WHERE conn_id = ?5)`, [book, email, agent], on);
+    if (!n) await ensureSeat(db, { email, book, name: ag.role || baseName(ag.client), kind: baseName(ag.client), machine: ag.machine_id, agent, role: ag.role, on });
     return true;
   },
-  /** "Ligar Claude" / "Desligar" (POST /api/books/:id/claude, switch_claude). On: the seats of the person's main
-   *  agents (made when missing) and of their sessions opened by hand in the room. Off: every seat of theirs there but a
-   *  sandbox's, so "a seat of yours here is on" (the app's claude_on) is false after it. `every`: all the person's seats
-   *  in the room (sandboxes and every agent too). */
+  /** "Ligar Claude" / "Desligar" (POST /api/books/:id/claude, switch_claude): every agent of the person in the room but
+   *  a sandbox (`every`: the sandboxes too). On with no agent here: a new agent (claude) on the person's computer whose
+   *  runner checked in last, which that runner opens. */
   async mine(db: SeatDb, email: string, book: string, on: boolean, every = false): Promise<void> {
-    await db
-      .prepare(
-        `UPDATE room_agents SET on_ = ?1, ${STAGES} WHERE book_id = ?3 AND email = ?4 AND (?5 = 1 OR (coalesce(kind, '') != 'sandbox'
-           AND (?1 = 0 OR persona_id IS NULL OR persona_id IN (SELECT id FROM agent_personas WHERE email = ?4 AND main = 1))))`,
-      )
-      .bind(on ? 1 : 0, Date.now(), book, email, every ? 1 : 0)
-      .run();
-    if (!on) return;
-    const mains = (await db.prepare(`SELECT id, name, kind, machine_id FROM agent_personas WHERE email = ? AND (main = 1 OR ? = 1)`).bind(email, every ? 1 : 0).all<{ id: string; name: string; kind: string; machine_id: string | null }>()).results;
-    for (const p of mains) await ensureSeat(db, { email, book, name: p.name, kind: p.kind, machine: p.machine_id, persona: p.id, on: true });
-    // A computer of the person (seen in the last 14 days, as the app lists them) with no seat here: its free seat, as
-    // its own switch would make (machine above), so the sessions opened by hand there are on too.
-    const bare = (
-      await db
-        .prepare(
-          `SELECT id FROM machines x WHERE x.email = ?1 AND x.seen_at > ?3
-             AND NOT EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = ?2 AND ra.email = ?1 AND ra.machine_id = x.id)`,
-        )
-        .bind(email, book, Date.now() - 14 * 86400_000)
-        .all<{ id: string }>()
-    ).results;
-    for (const m of bare) await ensureSeat(db, { email, book, name: "claude", kind: "claude", machine: m.id, on: true });
+    const n = await flip(db, `book_id = ?3 AND email = ?4 AND (?5 = 1 OR coalesce(kind, '') != 'sandbox')`, [book, email, every ? 1 : 0], on);
+    if (n || !on) return;
+    const m = await db
+      .prepare(`SELECT id FROM machines WHERE email = ? AND seen_at > ? AND coalesce(kind, '') != 'cli' ORDER BY seen_at DESC LIMIT 1`)
+      .bind(email, Date.now() - 14 * 86400_000)
+      .first<{ id: string }>();
+    if (m) await ensureSeat(db, { email, book, name: "claude", kind: "claude", machine: m.id, managed: true, on: true });
   },
 };

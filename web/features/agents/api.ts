@@ -11,7 +11,7 @@ import {
   CreateSandboxResult,
   ErrorBody,
   OkResult,
-  PersonaResult,
+  RoomAgentResult,
   RevokeAgentsResult,
   SandboxesResult,
   SandboxSetupResult,
@@ -95,7 +95,6 @@ export function createAgentsApi(fetcher?: FetchLike) {
       id: string,
       json: {
         on: boolean;
-        persona?: string;
         machine?: string;
         agent?: string;
         all?: boolean;
@@ -108,28 +107,40 @@ export function createAgentsApi(fetcher?: FetchLike) {
           { init: { signal, cache: "no-store" } },
         )
         .then((response) => read(response, DeliveryResult)),
-    /** Your agents (src/personas.ts): add one, rename it, remove it. */
-    addPersona: (
-      json: { machine: string; kind: string; name?: string; book?: string },
+    /** Your agents in a room (src/agentAdmin.ts): add one, rename it, remove it. */
+    addAgent: (
+      id: string,
+      json: { machine: string; kind: string; name?: string },
       signal?: AbortSignal,
     ) =>
-      api.personas
-        .$post({ json }, { init: { signal, cache: "no-store" } })
-        .then((response) => read(response, PersonaResult)),
-    renamePersona: (aid: string, name: string, signal?: AbortSignal) =>
-      api.personas[":aid"]
+      room["room-agents"]
+        .$post(
+          { param: roomParam(id), json },
+          { init: { signal, cache: "no-store" } },
+        )
+        .then((response) => read(response, RoomAgentResult)),
+    renameAgent: (
+      id: string,
+      aid: string,
+      name: string,
+      signal?: AbortSignal,
+    ) =>
+      room["room-agents"][":aid"]
         .$patch(
-          { param: { aid: encodeURIComponent(aid) }, json: { name } },
+          {
+            param: { ...roomParam(id), aid: encodeURIComponent(aid) },
+            json: { name },
+          },
           { init: { signal, cache: "no-store" } },
         )
-        .then((response) => read(response, PersonaResult)),
-    removePersona: (aid: string, signal?: AbortSignal) =>
-      api.personas[":aid"]
+        .then((response) => read(response, RoomAgentResult)),
+    removeAgent: (id: string, aid: string, signal?: AbortSignal) =>
+      room["room-agents"][":aid"]
         .$delete(
-          { param: { aid: encodeURIComponent(aid) } },
+          { param: { ...roomParam(id), aid: encodeURIComponent(aid) } },
           { init: { signal, cache: "no-store" } },
         )
-        .then((response) => read(response, PersonaResult)),
+        .then((response) => read(response, RoomAgentResult)),
     sandboxes: (id: string, signal?: AbortSignal) =>
       room.sandboxes
         .$get({ param: roomParam(id) }, { init: { signal, cache: "no-store" } })

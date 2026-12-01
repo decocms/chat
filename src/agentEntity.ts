@@ -53,6 +53,12 @@ export const AGENT_ENTITY_ALTERS = [
   // ran it is told it was removed (removedIn) and stops, instead of binding a new agent.
   `ALTER TABLE agents ADD COLUMN book_id TEXT`,
   `ALTER TABLE agents ADD COLUMN name TEXT`,
+  // An agent that a machine's runner opens (added in the app for a machine), never a session opened by hand: only these
+  // are in the machine's desired list (src/desiredState.ts).
+  `ALTER TABLE agents ADD COLUMN managed INTEGER`,
+  // The launch epoch: a switch that turns the agent on, and "retry", add one (and give it a new token), so the runner
+  // reopens a terminal that an older launch opened.
+  `ALTER TABLE agents ADD COLUMN launch_epoch INTEGER`,
 ];
 /** Made by the one-time move (src/roomAgents.ts AGENTS_ENTITY), after the ALTERs above have run. */
 export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;
@@ -66,7 +72,7 @@ export type AgentRow = {
   kind: string | null;
   machine_id: string | null;
   folder: string | null;
-  persona_id: string | null;
+  managed: number;
   role: string | null;
   conn_id: string | null;
   prev_conn_id: string | null;
@@ -80,7 +86,7 @@ export type AgentRow = {
   name: string;
   on_: number;
 };
-const ROW = `SELECT e.id, ra.email, coalesce(e.kind, ra.kind) AS kind, e.machine_id, e.folder, ra.persona_id, ra.role, e.conn_id, e.prev_conn_id,
+const ROW = `SELECT e.id, ra.email, coalesce(e.kind, ra.kind) AS kind, e.machine_id, e.folder, coalesce(e.managed, 0) AS managed, ra.role, e.conn_id, e.prev_conn_id,
   e.claude_session_id, coalesce(e.epoch, 0) AS epoch, e.state, e.started_at, e.nonce, ra.id AS room_agent_id, ra.book_id, ra.name, ra.on_
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id`;
 const rowWhere = (db: AgentDb, where: string, ...binds: unknown[]) =>
@@ -90,7 +96,7 @@ const rowWhere = (db: AgentDb, where: string, ...binds: unknown[]) =>
     .first<AgentRow>();
 
 /** A new agent and its room row, with the first free name after `s.name` among its person's names in the room. Atomic:
- *  the room row's unique indexes (person, room, name; one row per agent; one per persona and room) decide a race, and
+ *  the room row's unique indexes (person, room, name; one row per agent) decide a race, and
  *  the loser tries the next name. `existing`: an agent that already stands for this one (checked before each try). */
 export async function createRoomAgent(
   db: AgentDb,
@@ -101,15 +107,16 @@ export async function createRoomAgent(
     kind: string;
     machine: string | null;
     folder?: string | null;
-    persona?: string | null;
     role?: string | null;
     on: boolean;
-    /** Give it a token (DECO_CHAT_AGENT) for the runner. */
-    nonce?: boolean;
+    /** An agent that the machine's runner opens (src/desiredState.ts); it gets a launch token. */
+    managed?: boolean;
     /** The connection that runs it from the start. */
     conn?: string | null;
     session?: string | null;
     cli?: string | null;
+    /** Exactly this name: when it is taken, no agent (the caller said which name, src/agentAdmin.ts). */
+    exact?: boolean;
     existing?: () => Promise<AgentRow | null>;
   },
   now = Date.now(),
@@ -123,23 +130,24 @@ export async function createRoomAgent(
     const conn = s.conn ?? null;
     await db
       .prepare(
-        `INSERT INTO agents (id, email, client, created_at, kind, machine_id, folder, persona_id, role, conn_id, claude_session_id, epoch, state, started_at, nonce, cli_version)
-         VALUES (?1, ?2, ?3, ?4, ?3, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+        `INSERT INTO agents (id, email, client, created_at, kind, machine_id, folder, managed, role, conn_id, claude_session_id, epoch, state, started_at, nonce, cli_version, launch_epoch)
+         VALUES (?1, ?2, ?3, ?4, ?3, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0)`,
       )
-      .bind(id, s.email, s.kind, now, s.machine, s.folder ?? null, s.persona ?? null, s.role ?? null, conn, s.session ?? null, conn ? 1 : 0, conn ? "live" : "idle", conn ? now : null, s.nonce ? newNonce() : null, s.cli ?? null)
+      .bind(id, s.email, s.kind, now, s.machine, s.folder ?? null, s.managed ? 1 : 0, s.role ?? null, conn, s.session ?? null, conn ? 1 : 0, conn ? "live" : "idle", conn ? now : null, s.managed ? newNonce() : null, s.cli ?? null)
       .run();
     const r = await db
       .prepare(
-        `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, role, on_, switched_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       )
-      .bind(raId, s.email, s.book, s.machine, id, freeName(s.name, taken), s.kind, s.role ?? null, s.persona ?? null, s.on ? 1 : 0, s.on ? now : null)
+      .bind(raId, s.email, s.book, s.machine, id, s.exact ? s.name : freeName(s.name, taken), s.kind, s.role ?? null, s.on ? 1 : 0, s.on ? now : null)
       .run();
     if (r.meta.changes) {
       if (conn) await releaseOthers(db, conn, id, s.book, now);
       return rowWhere(db, `ra.id = ?`, raId);
     }
     await db.prepare(`DELETE FROM agents WHERE id = ?`).bind(id).run();
+    if (s.exact) return null;
   }
   return null;
 }
@@ -244,13 +252,15 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
       return bindTo(db, a, c, now, true);
     }
   }
-  // 1. The agent its runner opened it for.
+  // 1. The agent its runner opened it for, with the launch token that the server issued for this launch only. A token
+  //    of an older launch (the agent was switched on again, or retried) is refused: the runner closes that terminal.
   if (c.token) {
-    const a = await rowWhere(db, `(ra.id = ?1 OR e.id = ?1) AND e.nonce = ?2 AND ra.email = ?3 AND ra.book_id = ?4`, c.token.id, c.token.nonce, c.email, book);
-    if (a) {
+    const a = await rowWhere(db, `(ra.id = ?1 OR e.id = ?1) AND ra.email = ?2 AND ra.book_id = ?3`, c.token.id, c.email, book);
+    if (a && a.nonce === c.token.nonce) {
       await machineCheck(db, a, c);
       return bindTo(db, a, c, now);
     }
+    if (a) throw new AgentRefused(staleTokenWords(a.name));
   }
   // 1b. Its agent was removed by its human: it stops (no new agent, no new name).
   const gone = await removedIn(db, { agent: c.conn, email: c.email, nonce: c.token?.nonce ?? null }, book);
@@ -263,7 +273,7 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
   if (lost) return { row: lost, superseded: true };
   // 4. Opened by hand: the agent of its (room, machine, folder), else (an older CLI, an MCP client) of its (room, machine)
   //    with no folder. A free agent that a switch made on the machine (no folder, never run) is taken and gets the folder.
-  const standalone = `ra.email = ?1 AND ra.book_id = ?2 AND ra.persona_id IS NULL AND e.machine_id IS ?3 AND coalesce(e.kind, ra.kind) = ?4 AND coalesce(ra.kind, '') != 'sandbox'`;
+  const standalone = `ra.email = ?1 AND ra.book_id = ?2 AND coalesce(e.managed, 0) = 0 AND e.machine_id IS ?3 AND coalesce(e.kind, ra.kind) = ?4 AND coalesce(ra.kind, '') != 'sandbox'`;
   //    Without a folder the key is coarse (two Claudes of one machine in one room share it), so such a session takes only
   //    an agent whose session is not online (FREE_AFTER), never evicts a working one: else a new agent.
   const keyed = c.folder
@@ -310,10 +320,14 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
   return { row: made };
 }
 
+/** The words for a Claude opened with the token of an older launch of its agent. */
+export const staleTokenWords = (name: string) =>
+  `@${name} was launched again by deco.chat; this session has the token of an older launch and stops here. Do not act in this room.`;
+
 /** The words for a session whose agent its human removed in the app. */
 export const removedWords = (name: string) => `@${name} was removed by your human in the app; this session stops here. Do not act in this room.`;
 
-/** The name of this connection's agent in the room when its human removed it (src/personas.ts deletePersona), and the
+/** The name of this connection's agent in the room when its human removed it (src/agentAdmin.ts removeAgent), and the
  *  connection runs no other agent there. `nonce`: of the token its runner gave it (either form of it). */
 export async function removedIn(db: AgentDb, me: { agent: string; email: string; nonce?: string | null }, book: string): Promise<string | null> {
   const r = await db

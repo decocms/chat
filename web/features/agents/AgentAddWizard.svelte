@@ -26,7 +26,7 @@
    * 1. One card per computer with the agents installed on it; a click on one picks the agent and the computer. An
    *    offline computer, or one with no agent, is disabled and goes to the end. "Outras formas de conectar" opens the
    *    other ways (another computer, a session, the cloud) in the same dialog.
-   * 2. The name, filled with the next free one. Adicionar adds the agent (owner.addPersona), on in this room.
+   * 2. The name, filled with the next free one. Adicionar adds the agent (owner.addAgent), on in this room.
    */
   let {
     open = $bindable(false),
@@ -77,7 +77,7 @@
   );
   /** Every name of yours here, so the suggestion is free (the same rule as before: kind, kind-2, …). */
   const taken = $derived([
-    ...(data.personas ?? []).map((p) => p.name),
+    ...(data.mine ?? []).map((p) => p.name),
     ...callableOf(data, owner.account)
       .filter((row) => row.email === owner.account)
       .map((row) => row.name),
@@ -106,16 +106,16 @@
   }
   const errorText = (status: number) =>
     status === 409
-      ? text("personaNameTaken")
+      ? text("agentNameTaken")
       : status === 400
-        ? text("personaNameBad")
-        : text("personaFailed");
+        ? text("agentNameBad")
+        : text("agentFailed");
   async function add() {
     const wanted = name.trim().replace(/^@/, "");
     if (!machine || !wanted || busy) return;
     busy = true;
     error = "";
-    const status = await owner.addPersona({ machine, kind, name: wanted });
+    const status = await owner.addAgent({ machine, kind, name: wanted });
     if (!active) return;
     busy = false;
     if (status !== null) {
@@ -241,14 +241,14 @@
     >
       {#if step === "pick"}
         <div class="grid gap-1.5">
-          <DialogTitle>{text("personaAdd")}</DialogTitle>
+          <DialogTitle>{text("agentAdd")}</DialogTitle>
           <DialogDescription>{text("wizPickDesc")}</DialogDescription>
         </div>
         <div data-agent-wizard-machines class="grid gap-2.5">
           {#if !cards.length}<p
               class="m-0 rounded-xl bg-muted px-3 py-2.5 text-xs text-muted-foreground"
             >
-              {text("personaNoMachine")}
+              {text("agentNoMachine")}
             </p>{/if}
           {#each cards as c (c.machine.id)}
             {@const off = c.state !== "ready"}
@@ -288,7 +288,7 @@
                   ></span
                 >{#if c.state === "offline"}<span
                     class="shrink-0 rounded-full bg-muted px-2 py-px text-[0.6875rem] font-medium text-muted-foreground"
-                    >{text("personaOffline")}</span
+                    >{text("agentOffline")}</span
                   >{/if}
               </div>
               {#if c.state === "offline"}
@@ -324,7 +324,7 @@
                       class="min-w-0 flex-1 truncate">{KIND_NAME[a.kind]}</span
                     ><span class="shrink-0 text-xs text-muted-foreground"
                       >{a.version === null
-                        ? text("personaMissing")
+                        ? text("agentMissing")
                         : a.version
                           ? `v${a.version}`
                           : ""}</span
@@ -339,7 +339,7 @@
                 {#if c.oldApp}<p
                     class="m-0 px-2 pb-1 text-xs text-muted-foreground"
                   >
-                    {text("personaOldApp")}
+                    {text("agentOldApp")}
                   </p>{/if}
               {/if}
             </div>
@@ -355,7 +355,7 @@
             ><Icon icon="plus" class="size-4" /></span
           ><span class="grid min-w-0 flex-1"
             ><span class="truncate text-sm font-medium"
-              >{text("personaOther")}</span
+              >{text("agentOther")}</span
             ><span class="truncate text-xs text-muted-foreground"
               >{text("wizOtherSub")}</span
             ></span
@@ -366,12 +366,12 @@
         >
         <div class="flex justify-end">
           <Button variant="ghost" onclick={() => (open = false)}
-            >{text("personaCancel")}</Button
+            >{text("agentCancel")}</Button
           >
         </div>
       {:else if step === "name"}
         <form
-          data-agent-persona-add
+          data-agent-add
           class="grid gap-4"
           onsubmit={(event) => {
             event.preventDefault();
@@ -399,7 +399,7 @@
           </div>
           <label class="grid gap-1.5">
             <span class="px-0.5 text-xs font-medium text-muted-foreground"
-              >{text("personaName")}</span
+              >{text("agentName")}</span
             ><span class="relative block"
               ><span
                 aria-hidden="true"
@@ -416,7 +416,7 @@
               /></span
             >
             <span class="px-0.5 text-xs text-muted-foreground"
-              >{text("personaNameBad")}</span
+              >{text("agentNameBad")}</span
             >
           </label>
           {#if error}<p
@@ -437,13 +437,13 @@
               type="submit"
               disabled={busy || !name.trim()}
               data-agent-add-save
-              >{#if busy}<Spinner size="sm" />{/if}{text("personaSave")}</Button
+              >{#if busy}<Spinner size="sm" />{/if}{text("agentSave")}</Button
             >
           </div>
         </form>
       {:else}
         <div class="grid gap-1.5">
-          <DialogTitle>{text("personaOther")}</DialogTitle>
+          <DialogTitle>{text("agentOther")}</DialogTitle>
           <DialogDescription>{text("wizOtherDesc")}</DialogDescription>
         </div>
         <div data-agent-add class="grid gap-2.5">
