@@ -1125,4 +1125,54 @@ describe("the composer asks to mark a delivered thread done", () => {
     });
     expect(pendingAgentQuestion(closed, "t-q")).toBe(false);
   });
+
+  test("a public question with choices that waits keeps the normal composer; only its person's answer brings the request back", async () => {
+    // An agent's public message with choices (not a private ask of your Claude), as the owner's @bugmac posted.
+    const question: Message = {
+      ...ask(30, "Edito no Studio e publico?", [
+        "Sim, edita no Studio e publica",
+        "Não, eu faço no Studio",
+      ]),
+      thread: "t-public",
+    };
+    const room = delivered("t-public", {
+      messages: [launch(1, "t-public"), question],
+    });
+    expect(pendingAgentQuestion(room, "t-public")).toBe(true);
+    const h = renderComposer(room, undefined, "t-public");
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(h.q("[data-ask-pill]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    // Someone else's reply does not answer it (only its person does, as in ChoicesView).
+    const other: Message = {
+      ...reply(31, 30, "Sim, edita no Studio e publica"),
+      author: "you@test",
+      thread: "t-public",
+    };
+    h.update(
+      delivered("t-public", {
+        messages: [launch(1, "t-public"), question, other],
+      }),
+    );
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(h.q("[data-ask-pill]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    // Its answer arrives: nothing waits, so the request is back, collapsed as the pill (the answer is the last post).
+    const answer = {
+      ...reply(32, 30, "Não, eu faço no Studio"),
+      thread: "t-public",
+    };
+    h.update(
+      delivered("t-public", {
+        messages: [launch(1, "t-public"), question, other, answer],
+      }),
+    );
+    await settle();
+    expect(h.q("[data-ask-pill]")?.textContent).toContain("Isso foi entregue");
+    h.q("[data-ask-pill]")!.click();
+    await settle();
+    expect(h.q("[data-ask-mark-done]")).not.toBeNull();
+  });
 });
