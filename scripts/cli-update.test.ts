@@ -167,7 +167,7 @@ test("update from a copy it cannot update exits 1", () => {
 test("the macOS app in ~/Applications or /Applications owns the CLI; a dev build, Linux and Windows do not", () => {
   expect(ownerApp("darwin", `${APP}/deco-chat`, "/Users/ana")).toBe("/Users/ana/Applications/deco.chat.app");
   expect(ownerApp("darwin", "/Applications/deco.chat.app/Contents/MacOS/deco-chat", "/Users/ana/")).toBe("/Applications/deco.chat.app");
-  expect(ownerApp("darwin", "/Users/ana/chat/tray/target/debug/bundle/macos/deco.chat.app/Contents/MacOS/deco-chat", "/Users/ana")).toBe("");
+  expect(ownerApp("darwin", "/Users/ana/chat-desktop/target/deco.chat.app/Contents/MacOS/deco-chat", "/Users/ana")).toBe("");
   expect(ownerApp("darwin", "/Users/ana/.bun/bin/bun", "/Users/ana")).toBe("");
   expect(ownerApp("linux", `${APP}/deco-chat`, "/Users/ana")).toBe("");
 });

@@ -602,3 +602,61 @@ test("connection failure shows only typed localized copy and a safe continuation
     expect(requests).toBe(0);
   }
 });
+
+test("download page: both .dmg files on a Mac of unknown chip, the GitHub page when the release can't be read", async () => {
+  const { default: DownloadPage } =
+    await import("../web/features/download/DownloadPage.svelte");
+  const base =
+    "https://github.com/decocms/chat/releases/download/tray-v1.10.15";
+  const release = {
+    version: "1.10.15",
+    tag: "tray-v1.10.15",
+    assets: Object.fromEntries(
+      [
+        "macos-aarch64.dmg",
+        "macos-x86_64.dmg",
+        "windows-x86_64.msi",
+        "linux-x86_64.AppImage",
+        "linux-x86_64.deb",
+      ].map((f) => [f, `${base}/deco.chat-${f}`]),
+    ),
+  };
+  const show = async (r: typeof release | null) => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    mounted.push(
+      flushSync(() =>
+        mount(DownloadPage, {
+          target,
+          props: {
+            lang: "en",
+            origin: "https://chat.example",
+            load: async () => r,
+            detect: async () => ({ os: "mac", arch: null }) as const,
+          },
+        }),
+      ),
+    );
+    await settle();
+    await settle();
+    return target;
+  };
+  const ok = await show(release);
+  const main = [
+    ...ok.querySelectorAll<HTMLAnchorElement>("a[data-download]"),
+  ].map((a) => a.getAttribute("data-download"));
+  expect(main.slice(0, 2)).toEqual(["macos-aarch64.dmg", "macos-x86_64.dmg"]);
+  expect(
+    ok.querySelector<HTMLAnchorElement>('a[data-download="windows-x86_64.msi"]')
+      ?.href,
+  ).toBe(`${base}/deco.chat-windows-x86_64.msi`);
+  expect(ok.textContent).toContain("Open Anyway");
+  expect(ok.querySelector("[data-setup-command]")?.textContent).toBe(
+    "curl -fsSL https://chat.example/setup.sh | sh",
+  );
+  const failed = await show(null);
+  expect(failed.querySelector("[data-download]")).toBeNull();
+  expect(
+    failed.querySelector<HTMLAnchorElement>("[data-download-failed] a")?.href,
+  ).toBe("https://github.com/decocms/chat/releases/latest");
+});

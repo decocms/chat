@@ -22,7 +22,7 @@
 | Call | `@sapphi-red/web-noise-suppressor` 0.4.2 (MIT): RNNoise in an AudioWorklet, takes the noise around the person out of the microphone before it goes to the call. It loads when a person joins a call with the noise suppression on (300 KB of WebAssembly). |
 | Call | `@mediapipe/tasks-vision` 1.2.3 (Apache 2.0): finds the person in the camera's picture for the background blur. It loads only when a person turns the blur on. |
 | Terminal | xterm.js 5.5.0 and addon-fit 0.10.0 (licenses in `public/licenses/`) |
-| Menu bar app (`tray/`) | Rust, Tauri 2 (`tauri` 2.12, `serde`, `serde_json`; versions in `tray/Cargo.lock`). The release workflow runs the Tauri CLI with `bunx @tauri-apps/cli@2.12.6`. It is not a dependency in `package.json`. |
+| The deco.chat app | [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (Rust, eframe/egui; its own `Cargo.lock`), built by `release-tray.yml`. Packaging there: WiX 5.0.2 (`dotnet tool`) for the `.msi`, appimagetool 1.9.1 (SHA-256 pinned) for the AppImage, `dpkg-deb` for the `.deb`. None is a dependency in `package.json`. |
 
 ## Type safety and RPC
 
@@ -94,4 +94,4 @@
 | `web/lib/studio/icons.ts`: `microphone-off-01`, `monitor-01`, `video-recorder`, `video-recorder-off` | Untitled UI icons 0.0.23, MIT, copied as the other icons. |
 | `scripts/data/font-assets.json` | Source URL, size and SHA-256 of each font. The file names contain a digest prefix. Do not change a font without a new name. |
 | `scripts/fixtures/entities/whatwg-entities.json` | WHATWG HTML named character references, from https://html.spec.whatwg.org/entities.json (2026-11-14, 145897 bytes, SHA-256 `d741d877…62e6`). Test data only. Do not reformat it. A test checks its digest. |
-| herdr-core (`hc`) 0.1.22 in the menu bar app (`tray/binaries/`, not in git) | herdr-core, Apache 2.0, from https://releases.herdr.dev/core/0.1.22/. `scripts/tray-bins.ts` downloads it and checks the SHA-256 of each archive (from the release's `manifest.json`). Its LICENSE and THIRD-PARTY-NOTICES come from the same archive; the bundle has them in `licenses/herdr-core/`. |
+| herdr-core (`hc`) 0.1.22 in the deco.chat app (`tray-bins/`, not in git) | herdr-core, Apache 2.0, from https://releases.herdr.dev/core/0.1.22/. `scripts/tray-bins.ts` downloads it and checks the SHA-256 of each archive (from the release's `manifest.json`). Its LICENSE and THIRD-PARTY-NOTICES come from the same archive; the bundle has them in `licenses/herdr-core/`. |

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1347,6 +1347,125 @@ try {
     await desk.screenshot({ path: join(out, "picker-1440.png") });
     shots.push("picker-1440.png");
     await desk.keyboard.press("Escape");
+  }
+  if (flag("popin")) {
+    // Pop-in of new chat rows (Gimenes): a message of a colleague, your own message and a new reaction open like a
+    // new row of the user center (animate-row-arrive). The first draw and a reload do not; the chat stays at the bottom
+    // while a row opens, also with the pointer on the chat.
+    const json = (email?: string) => ({
+      "content-type": "application/json",
+      origin: base,
+      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+    });
+    const post = async (path: string, body: unknown, email?: string) => {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: json(email),
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`popin ${path}: ${response.status}`);
+      return (await response.json()) as { id?: string };
+    };
+    const bruno = "bruno@example.test";
+    const { id: popRoom } = await post("/api/books", {
+      title: "Pop-in de teste",
+    });
+    await post(`/api/books/${popRoom}/members`, { email: bruno });
+    await post("/api/me", { name: "Bruno Lima" }, bruno);
+    await post(`/api/books/${popRoom}/invite`, { yes: true }, bruno);
+    const say = (text: string, email?: string) =>
+      post(`/api/books/${popRoom}/post`, { text, thread: "main" }, email);
+    for (let i = 1; i <= 12; i++)
+      await say(
+        `Mensagem ${i} de teste, já na sala antes de abrir.`,
+        i % 2 ? bruno : undefined,
+      );
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      recordVideo: {
+        dir: join(out, "popin-video"),
+        size: { width: 1440, height: 900 },
+      },
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${popRoom}`, { waitUntil: "networkidle" });
+    await page
+      .locator("[data-chat-message]", { hasText: "Mensagem 12 de teste" })
+      .waitFor();
+    if (await page.locator("[data-chat-arrive]").count())
+      throw new Error("popin: a row of the first draw pops in");
+    const chat = page.locator("[data-room-chat]");
+    const atBottom = () =>
+      chat.evaluate(
+        (node) => node.scrollHeight - node.scrollTop - node.clientHeight < 2,
+      );
+    // The pointer on the chat: a growth under it did not follow the bottom before (surface.ts).
+    const box = (await chat.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(600);
+    // The row opens for 360 ms: watched on each frame, from before the message is sent.
+    const opens = (selector: string) =>
+      page.waitForFunction(
+        (selector) => document.querySelector(selector) !== null,
+        selector,
+        { polling: "raf" },
+      );
+    const opened = opens("[data-chat-arrive]");
+    await say("Chegou agora: uma mensagem nova do Bruno.", bruno);
+    await opened;
+    const arriving = page.locator("[data-chat-arrive]");
+    await page.waitForTimeout(80);
+    await page.screenshot({ path: join(out, "popin-mid-1440.png") });
+    shots.push("popin-mid-1440.png");
+    await arriving.waitFor({ state: "detached" });
+    await page.waitForTimeout(100);
+    if (!(await atBottom()))
+      throw new Error("popin: the chat is not at the bottom after a new row");
+    await page.screenshot({ path: join(out, "popin-after-1440.png") });
+    shots.push("popin-after-1440.png");
+    await send(page, "E esta é a minha resposta.");
+    await page.waitForTimeout(600);
+    if (!(await atBottom()))
+      throw new Error(
+        "popin: the chat is not at the bottom after your message",
+      );
+    // A new reaction on Bruno's message: its chip pops in.
+    const latest = page
+      .locator("[data-chat-message]", { hasText: "Chegou agora" })
+      .first();
+    const id = Number(await latest.getAttribute("data-chat-message"));
+    const chip = opens("[data-reaction-arrive]");
+    await commands(page, popRoom, [{ t: "react", id, emoji: "🎉" }]);
+    await chip;
+    await page.waitForTimeout(60);
+    await page.screenshot({ path: join(out, "popin-react-mid-1440.png") });
+    shots.push("popin-react-mid-1440.png");
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, "popin-react-1440.png") });
+    shots.push("popin-react-1440.png");
+    // A reload draws the room again: nothing pops in.
+    await page.reload({ waitUntil: "networkidle" });
+    await page
+      .locator("[data-chat-message]", { hasText: "minha resposta" })
+      .waitFor();
+    await page.waitForTimeout(300);
+    if (
+      await page.locator("[data-chat-arrive], [data-reaction-arrive]").count()
+    )
+      throw new Error(
+        `popin: a row pops in after a reload: ${await page
+          .locator("[data-chat-arrive], [data-reaction-arrive]")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.outerHTML.slice(0, 160)).join(" | "),
+          )}`,
+      );
+    await context.close();
+    const recorded = await page.video()?.path();
+    if (recorded) {
+      await cp(recorded, join(out, "popin-1440.webm"));
+      await rm(join(out, "popin-video"), { recursive: true, force: true });
+      videos.push("popin-1440.webm");
+    }
   }
   if (flag("marks")) {
     // Markdown shortcuts in the composer (Pedro): the keys write the marks, and a person's message renders them.

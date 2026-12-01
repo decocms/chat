@@ -65,6 +65,7 @@
     actions,
     footer,
     onpick,
+    freshChips,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -76,6 +77,8 @@
     footer?: Footer;
     /** Selection mode of "Encaminhar": a click (Shift for a range) or a tap on this message. */
     onpick?: (id: number, shift: boolean) => void;
+    /** The emoji of reactions that pop in (Chat.svelte, arrivals.ts). */
+    freshChips?: ReadonlySet<string>;
   } = $props();
   // Selection mode (forward, like WhatsApp): a column of checkboxes at the left, the message moves to the right, and a
   // click anywhere on the message picks it. Links, files and buttons in it do nothing meanwhile.
@@ -357,7 +360,7 @@
     // Right after a message whose seen faces hang in the gap under it: a notice or a follow-up leaves them the group's
     // gap too (only a run's last message has faces, so a follow-up never does).
     (compact || continuous) &&
-      "[[data-chat-message]:has([data-faces-only])+&]:mt-5",
+      "[[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-5",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -671,6 +674,7 @@
           {#if reactable && reacted}<MessageReactions
               message={m}
               me={room.me}
+              fresh={(emoji) => !!freshChips?.has(emoji)}
               {actions}
               {vb}
             />{/if}

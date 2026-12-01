@@ -38,7 +38,7 @@ describe("release gate", () => {
   test("a lower version fails and suggests the next patch of the base branch", () => {
     // A stale branch: main is at 1.11.0 after another pull request bumped it.
     const result = releaseGate({
-      changed: ["tray/src/main.rs"],
+      changed: ["scripts/tray-bins.ts"],
       base: "1.11.0",
       head: "1.10.4",
     });
@@ -78,7 +78,6 @@ describe("release gate", () => {
     for (const path of [
       "cli/deco-chat.ts",
       "cli/package.json",
-      "tray/Cargo.toml",
       "scripts/tray-bins.ts",
       "claude-plugin/hooks/notify.sh",
       `${LEGACY_PLUGIN_DIR}/commands/listen.md`,

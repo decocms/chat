@@ -10,9 +10,13 @@
    * (`installed` false; null = not known yet, no row). On macOS and Linux,
    * Copiar copies the one line that installs it (setup.sh). Then the button
    * reads Copiado and the row says where to paste it, short enough to show in
-   * full (Gimenes #5920). On Windows, Baixar opens the releases, where the .msi
-   * is. × hides it on this browser for 14 days. The row goes away by itself
+   * full (Gimenes #5920). On Windows, Baixar opens the download page
+   * (/download). × hides it on this browser for 14 days. The row goes away by itself
    * when the app's runner checks in (the next read of /api/me/app).
+   * macOS (Dec 2026): the app is the desktop client (decocms/chat-desktop) and
+   * the menu bar app in one, so the row says so in one line. Next to Copiar
+   * (macOS and Linux) a download icon opens /download, which picks the file
+   * for this computer, for people who won't open a terminal.
    */
   let {
     installed,
@@ -25,11 +29,14 @@
   } = $props();
   const KEY = "vb.appOffer.hidden",
     HIDE = 14 * 864e5;
-  const RELEASES = "https://github.com/decocms/chat/releases";
+  /** The download page (web/features/download): the right file for this computer, and the first-open steps. */
+  const DOWNLOAD = "/download";
   const en = $derived(lang === "en");
   const windows = /^win|windows/i.test(
     navigator.platform || navigator.userAgent,
   );
+  const mac =
+    !windows && /mac/i.test(navigator.platform || navigator.userAgent);
   const command = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
   function hiddenAt() {
     try {
@@ -65,9 +72,13 @@
         : "Cole no Terminal"
       : copied === "failed"
         ? command
-        : en
-          ? "Claude always on"
-          : "Seu Claude ligado",
+        : mac
+          ? en
+            ? "Your rooms in an app, your agents always on"
+            : "Suas salas num app, seus agents sempre ligados"
+          : en
+            ? "Claude always on"
+            : "Seu Claude ligado",
   );
 </script>
 
@@ -99,11 +110,13 @@
         onclick={(event) => {
           if (event.currentTarget.isConnected) hide();
         }}><Icon icon="x" /></IconButton
-      >{/if}{#if windows}<Button
-        size="xs"
-        href={RELEASES}
-        target="_blank"
-        rel="noopener noreferrer">{en ? "Download" : "Baixar"}</Button
+      >{/if}{#if !windows && copied !== "ok"}<IconButton
+        label={en ? "Download the app" : "Baixar o app"}
+        size="icon-xs"
+        href={DOWNLOAD}
+        target="_blank"><Icon icon="download-01" /></IconButton
+      >{/if}{#if windows}<Button size="xs" href={DOWNLOAD} target="_blank"
+        >{en ? "Download" : "Baixar"}</Button
       >{:else}<Button
         size="xs"
         onclick={(event) => {

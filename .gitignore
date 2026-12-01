@@ -18,7 +18,5 @@ dist-gallery
 # Local secrets: every copy of .dev.vars stays out of git, except the example.
 .dev.vars.*
 !.dev.vars.example
-# The menu bar app (tray/): Cargo and Tauri build output, and the programs that scripts/tray-bins.ts fetches
-tray/target/
-tray/gen/
-tray/binaries/
+# The programs that scripts/tray-bins.ts fetches for the deco.chat app (decocms/chat-desktop)
+tray-bins/

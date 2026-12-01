@@ -140,7 +140,6 @@ async function question(
     "Claude",
     q.id,
     "a1",
-    "",
     false,
     true,
   );
@@ -545,7 +544,6 @@ test("every thread starts from a message: backlog epics too, old ones are backfi
     "Claude",
     undefined,
     "a1",
-    "",
     true,
   );
   if (!made.ok || !("epic_id" in made)) throw Error("no epic");

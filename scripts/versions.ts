@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // One version for everything that ships: the CLI, the two Claude Code plugins,
-// the herdr plugin and the menu bar app. `bun run bump <x.y.z>` writes it in
+// the herdr plugin and the deco.chat app (release-tray.yml takes cli/package.json's). `bun run bump <x.y.z>` writes it in
 // every place below; `bun run check:versions` fails when two places differ.
 // Only source files: the built CLI (public/cli.mjs) takes VERSION from cli/deco-chat.ts when the deploy builds it.
 
@@ -49,21 +49,6 @@ export const PLACES: VersionPlace[] = [
     file: "herdr-plugin/herdr-plugin.toml",
     label: "version",
     pattern: /^(version = ")([^"]*)(")/m,
-  },
-  {
-    file: "tray/tauri.conf.json",
-    label: "version",
-    pattern: /^(\s*"version": ")([^"]*)(")/m,
-  },
-  {
-    file: "tray/Cargo.toml",
-    label: "[package] version",
-    pattern: /^(\[package\]\nname = "deco-chat-tray"\nversion = ")([^"]*)(")/m,
-  },
-  {
-    file: "tray/Cargo.lock",
-    label: "deco-chat-tray",
-    pattern: /^(name = "deco-chat-tray"\nversion = ")([^"]*)(")/m,
   },
 ];
 

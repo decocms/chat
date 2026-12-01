@@ -32,7 +32,7 @@ import {
 } from "./mcpconn";
 import { agentMessageFromWire } from "./bookMessages";
 import { signedInTo } from "./mcpauth";
-import { ASK_OPENER } from "./privateAsk";
+import { ASK_OPENER, isPermissionAsk, sendAsk } from "./privateAsk";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
@@ -543,7 +543,7 @@ export const TOOLS = [
         done: {
           type: "boolean",
           description:
-            "true when this message reports work that is finished and shipped; the room shows it as a delivery card",
+            "true when this message delivers work (a result, an opened PR, an answer); the room shows it as a delivery card. Add shipped: true only when it was also launched",
         },
         shipped: {
           type: "boolean",
@@ -1177,7 +1177,7 @@ export const TOOLS = [
   {
     name: "start_thread",
     description:
-      "Returns url (the thread's link from anywhere) and link (#e<id>, for messages in this room): use them, never build a thread link yourself. Turn a request into its own thread: creates an epic (the request as its first task, or the tasks you pass, plus a doc that starts with the goal) and shows it as a thread under the request's message in the main thread (from_message_id, or the request you just acked as doing; with neither, the thread starts from its own title and why in main, never from someone's unrelated message). A request asked inside another thread (from_message_id in that thread) continues that thread by default (placement same: your tasks join it, no new thread; the result's thread is that one); placement sibling opens a new thread beside it for a different subject; placement child nests one under it only for a part it can't finish without (at most 2 levels: deeper becomes a sibling). Then talk, report progress and say it's done inside that epic (post with thread = epic_id) and move its tasks with set_task_status; when every task is done the epic moves to review, and it is done when your human says so. A DM has no epics: asked for one in a DM, pick the room it belongs to (inbox lists your human's rooms; ask if it's unclear), start_thread there with its room_id, and answer in the DM with the link.",
+      "Returns url (the thread's link from anywhere) and link (#e<id>, for messages in this room): use them, never build a thread link yourself. Turn a request into its own thread: creates an epic (the request as its first task, or the tasks you pass, plus a doc that starts with the goal) and shows it as a thread under the request's message in the main thread (from_message_id, or the request you just acked as doing; with neither, the thread starts from its own title and why in main, never from someone's unrelated message). The thread's owner is the person who wrote that message (your human only when they or you wrote it), never chosen here: change it afterwards with update_thread owner. A request asked inside another thread (from_message_id in that thread) continues that thread by default (placement same: your tasks join it, no new thread; the result's thread is that one); placement sibling opens a new thread beside it for a different subject; placement child nests one under it only for a part it can't finish without (at most 2 levels: deeper becomes a sibling). Then talk, report progress and say it's done inside that epic (post with thread = epic_id) and move its tasks with set_task_status; when every task is done the epic moves to review, and it is done when your human says so. A DM has no epics: asked for one in a DM, pick the room it belongs to (inbox lists your human's rooms; ask if it's unclear), start_thread there with its room_id, and answer in the DM with the link.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1206,11 +1206,6 @@ export const TOOLS = [
           description:
             "the message this request came from; pass it whenever the thread comes from a message. Default: the request you acked as doing in the last few minutes, else none",
         },
-        owner: {
-          type: "string",
-          description:
-            "who owns the epic: a member's email (their avatar becomes its icon). Default: your human. Pick someone else when the request names them or it's clearly theirs.",
-        },
         answer: {
           type: "boolean",
           description:
@@ -1225,7 +1220,7 @@ export const TOOLS = [
         backlog: {
           type: "boolean",
           description:
-            "true = an epic to keep for later, not work you're taking now (e.g. organizing a backlog): no owner unless you pass one, tasks unowned, no ack on the request, so the room doesn't show you working on it (it still starts from a line in main: no thread is without a message)",
+            "true = an epic to keep for later, not work you're taking now (e.g. organizing a backlog): no owner, tasks unowned, no ack on the request, so the room doesn't show you working on it (it still starts from a line in main: no thread is without a message)",
         },
       },
       required: ["room_id", "title", "why"],
@@ -2518,7 +2513,7 @@ async function call(
         url: `${origin}/b/${id}`,
         ...(noApp
           ? {
-              app_hint: `Your human does not run the deco.chat app yet. It keeps their Claudes listening with no terminal open (one Claude per room, turned on or off in the web app), so a listener that stops is started again. Once in this session, tell your human in one or two lines, in their language: on macOS or Linux, run \`curl -fsSL ${origin}/setup.sh | sh\`; on Windows, install the .msi of the newest tray-v release at https://github.com/decocms/chat/releases. Do not run it or download it yourself: your human decides. Then go on with your work.`,
+              app_hint: `Your human does not run the deco.chat app yet. It keeps their Claudes listening with no terminal open (one Claude per room, turned on or off in the web app), so a listener that stops is started again. Once in this session, tell your human in one or two lines, in their language: on macOS or Linux, run \`curl -fsSL ${origin}/setup.sh | sh\`; without a terminal, and on Windows, download it from ${origin}/download. Do not run it or download it yourself: your human decides. Then go on with your work.`,
             }
           : {}),
         ...(self
@@ -2596,7 +2591,11 @@ async function call(
           .first<{ last_id: number }>()
       )?.last_id;
       const self = await selfOf(db, me, id);
-      const posted = await bookStub(env, id).agentPost(
+      // "Aprovar tudo" on (users.auto_approve): a permission ask from the plugin's hook is approved here, before any
+      // wait, push or chime goes out, and stored only as a quiet closed record; permission_wait then answers "allow".
+      // Any failure deciding it: the usual ask (Gimenes, thread 5295eb60).
+      const choices = choicesOf(a);
+      const send = async (auto: boolean) => await bookStub(env, id).agentPost(
         id,
         me.email,
         str(a.text),
@@ -2606,7 +2605,7 @@ async function call(
         a.done === true,
         fileIds.length > 0,
         Number(a.reply_to) || undefined,
-        choicesOf(a),
+        choices,
         a.card === undefined ? undefined : cardOf(a.card, id),
         me.agent,
         clientKey,
@@ -2614,8 +2613,21 @@ async function call(
         // model's (Gimenes #6546).
         self.name,
         self.kind,
+        auto,
         a.shipped === true,
       );
+      const posted = await sendAsk(
+        !!choices && isPermissionAsk(str(a.text).trim()),
+        () =>
+          db
+            .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
+            .bind(me.email)
+            .first<{ auto_approve: number | null }>()
+            .then((r) => r?.auto_approve === 1),
+        send,
+      );
+      if (posted.ok && "auto_approved" in posted && posted.auto_approved)
+        ctx.waitUntil(track(env, "permission_auto_approved", { user: me.email, dims: { book: id, at: "post" } }));
       if ("repeat" in posted) return posted;
       if (posted.ok && isLaunchCard(a.card))
         ctx.waitUntil(bumpStat(db, me.email, "deploys"));
@@ -3123,18 +3135,25 @@ async function call(
             ""),
         Number(a.from_message_id) || undefined,
         me.agent,
-        str(a.owner),
         a.backlog === true,
         a.answer === true,
         a.placement === "same" || a.placement === "sibling" || a.placement === "child"
           ? a.placement
           : undefined,
       );
+      // An owner is never chosen at creation (an old client may still send one): the thread is the request author's.
+      const ownerNote = str(a.owner)
+        ? {
+            owner_ignored:
+              "owner is not set at creation: a thread belongs to the person who wrote the message it starts from (your human for a thread from your own line). To change it, call update_thread with owner.",
+          }
+        : {};
       // The thread's link, so an agent never builds one (Gimenes #6309: a guessed ?t= showed "Private room"). url opens
       // it from anywhere; link (#e<id>) is the form to use inside this room's messages.
       return out.ok && "epic_id" in out && out.epic_id
         ? {
             ...out,
+            ...ownerNote,
             url: `${origin}/b/${id}?t=${encodeURIComponent(out.epic_id)}`,
             link: `#e${out.epic_id}`,
           }

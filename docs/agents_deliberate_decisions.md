@@ -4022,9 +4022,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The server applies it in `permission_wait` (`src/agent.ts`): the plugin hook posts the question as before, and its first wait returns `allow` at once. The question is closed as `closed: "auto"`, which the app shows as approved. It works with no app open and with every plugin version, because the hook is not changed.
   - The user center's button turns it on, then answers the question with "Aprovar".
   - It is turned off in Settings → Account (`AutoApproveSetting`). It is a new component with the same row and `Switch` as `ReadReceiptsSetting`, because that one is bound to the read-receipts text and route.
-  - The question still shows in the room for a moment (the hook posts it before it waits).
+  - The question still shows in the room for a moment (the hook posts it before it waits). Fixed by fix/approve-all-silent (below).
 - Other options: a client-side auto-answer in the app (does not work with the app closed); a check in the hook before it posts (needs a new plugin version, and old plugins would ask again).
 - Risk: high by design. With it on, every agent of the person runs any tool without a question until they turn it off.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-01 · fix/approve-all-silent · "Aprovar tudo" approves a permission when it is posted
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (thread 5295eb60): with "Aprovar tudo" on, each permission still made a push, a chime and a user center row, because the server approved it only in `permission_wait`, after the post.
+- Decision:
+  - The agent `post` (`src/agent.ts`) reads `users.auto_approve` for a permission ask (`⏸`, with choices; never a `❓` question). When it is on, `Book.agentPost` stores the ask already `closed: "auto"` and `quiet`, private to the person as before, and stops there: no wait (user center), no push, no chime, no unread, no router. The answer carries `auto_approved: true`.
+  - The record stays (shown as approved) so the person can see what ran.
+  - If that read or post fails, the post goes out as the usual ask, and `permission_wait` decides as before.
+  - `permission.sh` (1.10.14) allows at once on `auto_approved`. Older hooks still call `permission_wait`, which answers `allow` on the closed ask.
+- Other options: no record at all (the person could not see what was approved); keep the decision only in `permission_wait` (the bug).
+- Risk: low. It changes only asks of a person who turned the setting on.
 - Undo: revert the commit.
 - Status: open
 
@@ -4077,6 +4091,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Wait until 03/12 for the planned three days under 5 (the only remaining source was a stale tab, and the fallback is a full state).
 - Risk: low. An app without `rev` gets a full state per reconnect (more bytes, same content).
 - Undo: Revert the commit.
+
+### 2026-12-01 · fix/thread-owner-from-origin · Thread owner comes from its origin message
+
+- Agent: claude-opus-5-5
+- Context: Pedro's message 7616 became thread b2138cb4 with Gimenes as owner, because `Book.agentEpic` set the owner to the caller's human (or to the `owner` argument of `start_thread`). Gimenes asked to make this impossible in the storage layer. Some details were not specified.
+- Decision:
+  - The rule is in one SQL expression (`src/threadOwner.ts`, a new module because the insert, two triggers and the migration use it). The owner is the author of `epics.from_msg`. An agent's message is its human's (`author` is the human's email). An agent's line whose reply is a message in another thread (the line a sibling thread starts from, and the lines in `main` of #343) gives the author of that request, so a sibling thread of Pedro's request is Pedro's too. A message of `@vibe` (author `ai`) gives no person: then the person who made the thread is the owner.
+  - `createEpic` has no owner argument. It writes the owner in the same insert. A backlog thread (`backlog: true`) has no owner, as before. The triggers allow no owner: it is not a wrong person.
+  - `start_thread` has no `owner` input now. An old client that still sends `owner` is not refused: the thread is made, and the result has `owner_ignored`, which says to use `update_thread` `owner`.
+  - A trigger refuses an insert, or an update of `owner` or `from_msg`, that gives a thread another person than its origin's person. `Book.setEpicOwner` (`update_thread` `owner`, the thread bar) is the only other way to change an owner. It sets the new column `epics.owner_set = 1`, which the trigger lets go.
+  - The tasks that an agent's `start_thread` makes stay owned by the agent's human (it took the work). Only the thread's owner changes.
+  - Migration rule: no log of old owner changes exists. Thus, once per room, each thread whose owner is a person other than its origin's person, and with no `owner_set`, gets the origin's person. A thread with no owner, a thread from a message of `@vibe`, and a thread that already has the right owner do not change. The count goes in `meta` (`thread_owner_v1`) and the Worker log. In the test fixture (`scripts/thread-owner.test.ts`) it changes 2 of 6 rows.
+- Other options: keep a caller-chosen owner at creation with a check (the bug came from that choice); set the owner in an AFTER INSERT trigger (a hidden rewrite, harder to read than an insert that is refused); a one-hop rule for every agent reply (it would also give an agent's own report to the person it replied to, in the same thread).
+- Risk: medium. An owner that a person changed by hand before this change, on a thread from another person's message, goes back to the origin's person, because no log shows that change. Also an agent that passed `owner` to `start_thread` on purpose now gets the origin's person and must call `update_thread`.
+- Undo: revert the commit. The migrated owners stay; `owner_set` and the triggers are harmless without the code (drop the triggers `epics_owner_insert` and `epics_owner_update` to remove the guard).
 - Status: open
 
 ### 2026-12-01 · android/h-fcm · Android push through FCM HTTP v1
@@ -4110,4 +4139,64 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: lower `FCM_MAX_DEVICES` to 5 (a person with more phones loses the old rows); a total cap for each push (a large mention would lose people at random); keep a silent flag that nothing sets (dead code against the revert).
 - Risk: low. A person with more than 5 Android devices gets pushes only on the 5 that registered last. A very large mention (more than about 150 people) can still go over the limit with web push included.
 - Undo: change `FCM_DEVICES_PER_PUSH` and `FCM_CONCURRENCY` in `src/fcm.ts`, or revert the commit.
+
+### 2026-12-01 · feat/chat-pop-in · New chat rows pop in like the user center
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked for the pop-in of the user center (`Notice.svelte`, `animate-row-arrive`) on a new message, reaction or other row of the chat, and not on the first draw of a room, on history or on a row drawn again.
+- Decision:
+  - The chat uses the existing `animate-row-arrive` keyframes (height from 0 with `grid-template-rows`, fade, scale from 96%, 360 ms on `--vb-ease-out-quint`), as a new agent row does. No new keyframes and no Svelte transition.
+  - Each row of the timeline is now in a grid of one track (`data-chat-row`). The sibling rules for the gap under a message with hanging faces now name `data-chat-row`.
+  - A row arrives when it is newer than every row drawn before in the same room and thread (`web/features/chat/arrivals.ts`). A batch of more than 3 new rows at once (a catch-up after a reconnect or a snapshot) does not arrive. A folded row that takes one more message does not arrive again. The rows of the copy from IndexedDB, and the rows that the first live state adds to it, do not arrive (`ChatProps.live`); the same holds for reaction chips.
+  - A row is clipped (`overflow-hidden`) only while it opens. After `animationend` it is a plain row again.
+  - While a row opens (`data-chat-arrive`), the chat follows the bottom also when the pointer is on the chat. Before, a growth under the pointer did not follow the bottom (Gui #5740), so the new message stayed under the fold.
+  - A reaction chip whose emoji was not on the message when the chat first saw the message live uses the same animation (fade and scale; a chip has no height to open).
+  - With reduced motion, no row and no chip gets the class.
+- Other options: a transition with `starting:` styles as in `Notice.svelte` (the class must then be on the row from its mount and stay, and a history row would also start from the closed state); a wrapper only on new rows (the structure of a row would then change after its mount); no batch limit.
+- Risk: low. A visual change of the chat; the scroll stays at the bottom while a row opens.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-01 · feat/desktop-app-in-tray · On macOS the deco.chat app is the desktop client (decocms/chat-desktop)
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) approved making the native desktop client (decocms/chat-desktop, Rust, public, MIT) the deco.chat app on macOS. Its `src/tray.rs` already speaks this repo's tray protocol (JSON lines with `deco-chat watch --menu`) and finds a `deco-chat` next to its executable.
+- Decision:
+  - Only what is inside the macOS `.app` changes. `release-tray.yml`'s two macOS jobs check out chat-desktop (`main`, or the `desktop_ref` input), build it for the target, and assemble `deco.chat.app` with its `scripts/bundle.sh`: its binary is `CFBundleExecutable` (`deco-chat-desktop`), the CLI and `hc` from `scripts/tray-bins.ts` stay in `Contents/MacOS`, the herdr-core licenses in `Resources/licenses/herdr-core`, the version is the release's (`tray/tauri.conf.json`). The `.dmg` comes from `hdiutil`. File names, the ad-hoc signature, `SHA256SUMS.txt`, `setup.sh`'s install, `/api/tray/latest` and the update line do not change. Windows and Linux keep `tray/`.
+  - Bundle id `com.decocms.chat.desktop` (was `com.decocms.chat.tray`); no `LSUIElement` (the window has a Dock icon; in the menu bar only, the app switches its activation policy).
+  - `setup.sh`: the LaunchAgent runs `open deco.chat.app --args --menu-bar` (login starts it in the menu bar only); the old app is still stopped by its folder (`pkill -a -f "$APP/Contents/MacOS/"`), which matches the new executable name too. Nothing in `cli/` was keyed on `deco-chat-tray` or the bundle id.
+  - The web's "Instale o app" row on macOS says in one line what the app does and adds a download icon for the newest `.dmg` (`/releases/latest/download/deco.chat-macos-aarch64.dmg`) next to Copiar. Its rules for when it shows are unchanged.
+- Other options: a separate download for the desktop app beside the tray (two menu bar icons, two update paths); vendoring chat-desktop into this repo (one more Rust app to keep in sync); pinning a chat-desktop SHA here (reproducible, but every desktop fix needs a PR here).
+- Risk: medium. A release builds whatever chat-desktop's `main` is (the run summary names the SHA). The first release needs chat-desktop with `bundle.sh`'s `APP_*` options merged (decocms/chat-desktop#4), else the macOS jobs fail (no app is published). The `.dmg` link is Apple Silicon only (an Intel Mac gets the `.app` from `setup.sh`). Notifications ask for permission again (new bundle id). An app reopened by an update shows its window.
+- Undo: revert the macOS steps of `release-tray.yml` (the Tauri build runs for all four again) and the LaunchAgent's `--args --menu-bar`.
+- Status: open
+
+### 2026-12-01 · feat/desktop-app-all-os · The deco.chat app is decocms/chat-desktop on Windows and Linux too; tray/ is deleted
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) approved "Portar Windows/Linux logo depois e apagar o tray/ do chat" after the macOS app became the desktop client (the entry above). decocms/chat-desktop now builds and tests on Windows and Linux (its CI) and has `scripts/package.sh`.
+- Decision:
+  - `release-tray.yml` checks out chat-desktop on all four runners: macOS as before (`scripts/bundle.sh`), Windows and Linux with `scripts/package.sh` (`.msi` from WiX 5.0.2, AppImage from appimagetool 1.9.1 with its SHA-256 pinned, `.deb` from `dpkg-deb`). The release's file names, `SHA256SUMS.txt`, `/api/tray/latest` and `setup.sh`'s downloads do not change.
+  - The `.msi` keeps the Tauri app's MSI UpgradeCode (uuid v5 of `deco.chat.exe.app.x64`, tauri-bundler's default) and its per-machine scope, so it replaces a Tauri-era install. The `.deb` keeps the package name `deco-chat`.
+  - The version comes from `cli/package.json` (it was `tray/tauri.conf.json`); `scripts/versions.ts` loses the three `tray/` places. `scripts/tray-bins.ts` writes to `tray-bins/` (it was `tray/binaries/`). The release gate's `CLIENT_PATHS` loses `tray/`.
+  - Linux: the systemd service starts the AppImage with `--menu-bar` (the app has a window now; at login it starts in the menu bar only).
+  - `tray/README.md` becomes `docs/app.md` (install, updates, "One CLI on macOS", the newest release, build, release): the CLI side of the app stays documented here; the app's own reference is chat-desktop's `AGENTS.md`.
+- Other options: keep the Tauri shell on Windows and Linux (two app codebases, two menu implementations); cargo-packager or the Tauri bundler for the packages (cargo-packager's default MSI UpgradeCode differs from Tauri's, so it would install beside the old app; the Tauri bundler needs a Tauri project).
+- Risk: medium. The Windows and Linux packages were built only in chat-desktop's CI with stand-in binaries, and the Linux window was drawn once under Xvfb; nobody ran them on a real desktop yet. On Linux the app has no HTML room apps (no webview); on Windows and Linux no notifications, no attachment picker, no single instance (chat-desktop's `AGENTS.md`, "Known limits"). The first release needs decocms/chat-desktop#5 merged (else `package.sh` is missing and the Windows and Linux jobs fail; no release is made).
+- Undo: restore `tray/` from the previous commit and the previous `release-tray.yml`, `scripts/versions.ts`, `scripts/release-gate.ts` and `scripts/tray-bins.ts`.
+- Status: open
+
+### 2026-12-01 · feat/download-page · A download page for the deco.chat app (/download)
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) asked for a page that helps people download the desktop app ("ajudar os users a baixar o desktop"). People without a terminal had only a raw Apple Silicon `.dmg` link (macOS) or the GitHub releases (Windows).
+- Decision:
+  - `/download` is an auth page (the app shell with `vb-page` `download`, like `/u/:handle`): public, rendered by `web/features/download/DownloadPage.svelte` in `AuthFrame`. A new feature folder, because no page showed files for each system. It is the only auth page without `robots: noindex`, so search engines can find it.
+  - The release comes from a new typed public route, `GET /auth/app` (`authApi`), with the same edge cache as `/api/tray/latest` (`cachedTrayLatest`). The browser calls only typed RPC, and `/api/tray/latest` is not in `authApi`.
+  - The system and the chip come from the user agent and, in Chromium, from `navigator.userAgentData` (`architecture`). Safari and Firefox on a Mac do not tell the chip, so the page shows both `.dmg` files and says how to find the chip. A phone gets no main button and the full list.
+  - A failed read of the release (503) is cached for 30 seconds (it was not cached), so a GitHub outage does not cost two GitHub requests for each visit.
+  - The web's "Instale o app" row links to `/download` (macOS and Linux: the download icon; Windows: Baixar). The agents' `app_hint`, `README.md`, `docs/app.md` and `public/llms.txt` name the page.
+- Other options: put the release in the page's HTML on the server (the page waits for GitHub on a cache miss); a static page in `public/` (no Tailwind tokens, no theme, no languages); link the `.dmg` and `.msi` directly from the row (no Intel, no first-start steps).
+- Risk: low. The first-start steps describe macOS 15, Windows SmartScreen and a glibc 2.35 Linux; they can become wrong when the app gets a paid signature. The CLI's Windows update still opens the GitHub release page (a change in `cli/` needs a version bump).
+- Undo: revert the commit.
 - Status: open

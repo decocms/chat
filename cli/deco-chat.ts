@@ -23,8 +23,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.13" */
-const VERSION = "1.10.13";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.16" */
+const VERSION = "1.10.16";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1629,7 +1629,7 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  others; never touches a Claude you opened by hand. Logs to ~/.deco-chat/runner.log
                                  --verbose also logs each pass and what the hub hears; --json prints the log lines as NDJSON
   deco-chat watch [--menu]       everything this computer needs in one process: the hub and the runner (needs
-                                 herdr-core, hc); with --menu it is also the core of the deco.chat menu bar app (tray/)
+                                 herdr-core, hc); with --menu it is also the core of the deco.chat app's menu bar
   deco-chat tray                 only the menu bar app's core: JSON lines on stdin and stdout
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input
@@ -2083,7 +2083,7 @@ async function main() {
     }
     // falls through: --menu
     case "tray": {
-      // The core of the menu bar app (tray/, Gimenes #4428, #4521): the shell only draws. Out: one JSON line per menu,
+      // The core of the deco.chat app's menu bar (decocms/chat-desktop src/tray.rs, Gimenes #4428, #4521): the shell only draws. Out: one JSON line per menu,
       // {"menu":[{id,label,checked?,enabled?}|{"sep":true}],"icon":"on"|"off"}. In: one JSON line per click, {"click":id}.
       // Four things (Gimenes #5638): who is signed in, one line for updates of deco.chat itself (the app and the deco-chat
       // CLI, Gimenes #5602) with its version, "Abrir o deco.chat" (the room switches are in the web app) and "Sair".
@@ -2189,7 +2189,7 @@ async function main() {
         if (!appBehind() && !cliBehind()) restSoon();
       };
       // The update: the CLI first (npm, or its own `update`), then the app (setup.sh again: it replaces this app and
-      // starts the new one, tray/README.md). Windows: the app's release page.
+      // starts the new one, docs/app.md). Windows: the app's release page.
       const update = async (origin: string) => {
         clearTimeout(rest);
         // What this install brings, for "Atualizado · <version>" after it.
