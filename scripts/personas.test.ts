@@ -270,7 +270,11 @@ test("an agent's process signs with the agent's name and kind, even with a role 
   // A session opened by hand: its kind is its client's.
   w.agent("s_7", "codex-cli", null);
   expect(
-    await selfIn(w.db, { agent: "s_7", email: ME, client: "codex-cli" }, ROOM_A),
+    await selfIn(
+      w.db,
+      { agent: "s_7", email: ME, client: "codex-cli" },
+      ROOM_A,
+    ),
   ).toMatchObject({ kind: "codex" });
 });
 
@@ -375,4 +379,29 @@ test("a session opened by hand, or an MCP-only Claude, switched off in a room is
   expect(await offIn(w.db, "s_mcp", ROOM_A)).toBeNull();
   // An agent the server does not know is not "off": the membership check answers it.
   expect(await offIn(w.db, "s_nobody", ROOM_A)).toBeNull();
+});
+
+test("the room's own Claude is the Primary, not another Claude of the person with a lower name (Gui #7251)", async () => {
+  const w = world();
+  const now = Date.now();
+  const self = (agent: string) =>
+    selfIn(w.db, { agent, email: ME, client: "claude-code" }, ROOM_A, now);
+  // s_8 listens to every room and is off in A (no machine switch row): it got `claude` first.
+  w.agent("s_8", "claude-code", PC);
+  w.sqlite.run(`UPDATE agents SET listening_at = ? WHERE id = 's_8'`, [now]);
+  expect(await self("s_8")).toMatchObject({ name: "claude", primary: true });
+  // s_9 is the room's Claude: on in A (its machine's switch) and listening to A. It is claude-2 and still the Primary.
+  w.agent("s_9", "claude-code", MAC);
+  w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [MAC, ROOM_A]);
+  w.sqlite.run(
+    `UPDATE agents SET listening_at = ?, listen_room = ? WHERE id = 's_9'`,
+    [now, ROOM_A],
+  );
+  expect(await self("s_9")).toMatchObject({ name: "claude-2", primary: true });
+  expect(await self("s_8")).toMatchObject({ name: "claude", primary: false });
+  // Both on and listening to A: the name decides, as before.
+  w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [PC, ROOM_A]);
+  w.sqlite.run(`UPDATE agents SET listen_room = ? WHERE id = 's_8'`, [ROOM_A]);
+  expect((await self("s_8")).primary).toBe(true);
+  expect((await self("s_9")).primary).toBe(false);
 });

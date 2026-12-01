@@ -6,12 +6,15 @@
 //
 // An agent of the person (src/personas.ts) has its own name in every room: a process that runs it takes that name.
 //
-// One Primary per person and room: the active agent without a role with the lowest name (`claude` before `claude-2`,
-// `claude` before `codex`). Only the Primary gets what its human writes without an @; the others wake for their
+// One Primary per person and room: the active agent without a role that is on in the room (src/delivery.ts), then the
+// one listening to this room rather than to all rooms, then the lowest name (`claude` before `claude-2`, `claude`
+// before `codex`). Before, only the name counted: a Claude of the person listening to every room, or one switched off
+// here, kept `claude` and took the messages from the room's own Claude (`claude-2`) (Gui #7251). Only the Primary gets what its human writes without an @; the others wake for their
 // @name (shared/roles.ts wakes).
 
 import { LISTEN_FRESH } from "./person";
 import { NAME_KEEP, baseName, byName, freeName } from "../shared/agentNames";
+import { DELIVERS, deliveryJoins } from "./delivery";
 
 export type Self = {
   /** This agent's @name in the room. */
@@ -24,7 +27,7 @@ export type Self = {
   kind: string;
 };
 
-type Row = { agent: string; name: string | null; role: string | null; listening_at: number | null; listen_room: string | null; seen_at: number | null };
+type Row = { agent: string; name: string | null; role: string | null; listening_at: number | null; listen_room: string | null; seen_at: number | null; on_: number };
 
 /** This agent's name in the room (given on first use and kept), whether it is its human's Primary there, and the
  *  names of the human's other agents there. Two D1 reads; a write only the first time. */
@@ -37,10 +40,11 @@ export async function selfIn(
   const rows = (
     await db
       .prepare(
-        `SELECT a.id AS agent, ar.name, a.role, a.listening_at, a.listen_room, a.seen_at FROM agents a JOIN agent_rooms ar ON ar.agent = a.id AND ar.book_id = ?
-         WHERE a.email = ? AND ar.name IS NOT NULL`,
+        `SELECT ag.id AS agent, ar.name, ag.role, ag.listening_at, ag.listen_room, ag.seen_at, ${DELIVERS} AS on_
+         FROM agents ag LEFT JOIN agent_rooms ar ON ar.agent = ag.id AND ar.book_id = ?1 ${deliveryJoins("?1")}
+         WHERE ag.email = ?2 AND (ar.name IS NOT NULL OR ag.id = ?3)`,
       )
-      .bind(book, me.email)
+      .bind(book, me.email, me.agent)
       .all<Row>()
   ).results;
   // The person's agents (src/personas.ts): a process that runs one has its name; the others' names are taken.
@@ -67,8 +71,12 @@ export async function selfIn(
       .run();
   // Listening now, to this room or to all of theirs.
   const active = kept.filter((r) => r.listening_at && now - r.listening_at < LISTEN_FRESH && (!r.listen_room || r.listen_room === book));
-  // The caller is active (it is calling). A role agent is never the Primary.
-  const primary = !me.role && !active.some((r) => !r.role && byName(r.name!, name!) < 0);
+  // The caller is active (it is calling). A role agent is never the Primary. Order: on in the room, listening to this
+  // room, name.
+  const mine = rows.find((r) => r.agent === me.agent);
+  const rank = (r: Pick<Row, "on_" | "listen_room"> | undefined, n: string) => [r?.on_ ? 0 : 1, r?.listen_room === book ? 0 : 1, n] as const;
+  const before = (a: ReturnType<typeof rank>, b: ReturnType<typeof rank>) => a[0] - b[0] || a[1] - b[1] || byName(a[2], b[2]);
+  const primary = !me.role && !active.some((r) => !r.role && before(rank(r, r.name!), rank(mine, name!)) < 0);
   // Others: its human's other processes here and every other agent of theirs, with or without a process. "@claude do X"
   // while only claude-3 listens is for claude, not claude-3 (Gimenes #6546).
   return { name: name!, primary, kind: own?.kind ?? baseName(me.client), others: [...new Set([...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)])].filter((n) => n !== name) };
