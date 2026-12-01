@@ -12,7 +12,7 @@ import { reorderEpics } from "./epic-order";
 import { EPIC_STATUSES, TASK_STATUSES, AttachmentSchema, CallPeerSchema, RingSchema, CallConsentSchema, type CallConsent, type CallPeer, type Ring } from "../shared/room";
 import { isMarkDone } from "../shared/epicStatus";
 import { STALE_THREAD_MS, threadWaitText } from "../shared/threadWait";
-import { messagePath, notificationFrom, notificationSender, notificationText } from "../shared/notificationTitle";
+import { notificationFrom, notificationTitle } from "../shared/notificationTitle";
 import type { PostMessageResponse } from "../shared/rpc";
 import type { RoomEvent, Room, BookMeta, Attachment, FilesPatch, Message, Poll, Suggestion, EpicStatus } from "../shared/room";
 import { RoomEventSchemas, type RoomStateEvent } from "../shared/events";
@@ -808,14 +808,15 @@ export class Book extends DurableObject<Env> {
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
    *  the hook timed out or Claude Code ended it because the person answered there. Only that person's agent's own
    *  question, only while nobody answered it in the room; the app shows it closed. */
-  closeAsk(bookId: string, msgId: number, email: string) {
+  /** closed "auto": "Aprovar tudo" approved it (src/agent.ts permission_wait); the app shows it as approved. */
+  closeAsk(bookId: string, msgId: number, email: string, how: "terminal" | "auto" = "terminal") {
     this.bind(bookId);
     const m = this.sql.exec<{ choices: string | null }>(`SELECT choices FROM messages WHERE id = ? AND author = ? AND kind = 'agent' AND choices IS NOT NULL`, msgId, email).toArray()[0];
     if (!m?.choices || this.answerTo(bookId, msgId, email) !== null) return { ok: false };
     const c = storedChoices(m.choices, (kind) => console.warn("book stored projection", kind));
     if (!c) return { ok: false };
     if (c.closed) return { ok: true };
-    const choices = JSON.stringify({ ...c, closed: "terminal" });
+    const choices = JSON.stringify({ ...c, closed: how });
     this.sql.exec(`UPDATE messages SET choices = ? WHERE id = ?`, choices, msgId);
     this.broadcastAbout(msgId, { t: "closed", id: msgId, choices });
     this.ctx.waitUntil(this.askWait(email, msgId, "", null));
@@ -1192,8 +1193,7 @@ export class Book extends DurableObject<Env> {
     await Promise.all([
       poke(this.env, [to], { t: "ring", book: bookId, from: email, until: ring.until, name, avatar: who?.avatar ?? null }),
       this.wakeAt(ring.until),
-      // The ring notice above is the app's (its card and chime): no alert too, only the push.
-      this.notify([to], name, (en) => (en ? "📞 Calling you" : "📞 Ligando para você"), Number(this.get("call_line") ?? 0), "main", { sound: true, alert: false }),
+      this.notify([to], (en) => (en ? `${name} is calling you` : `${name} está ligando para você`), "📞", Number(this.get("call_line") ?? 0), "main"),
     ]);
   }
   /** The ring stops (answered, declined, hung up, or out of time): the person rung is told, in every tab. */
@@ -1246,35 +1246,30 @@ export class Book extends DurableObject<Env> {
   }
   private pushedAt = new Map<string, number>();
   /** A native notification (web push) to these people's devices, unless they have this room open; ≤1 per person per
-   *  room every 20s (the tag also folds them into one per room on the device). Mentions, asks for you, your Claude's ⏸/❓.
-   *  Their open apps (another room, Home) get the same words in an `alert` notice: a toast while they look at the app.
-   *  Title "<room> · <thread>" (a DM: who wrote), body "<sender>: <text>", a click opens the message (a team member,
-   *  Dec 2026: a sound must say where it comes from). `sound`: a person wants you, or your own Claude asks; an
-   *  agent's or @vibe's line is silent, and a silent one does not use up the person's 20s. `alert: false`: the app
-   *  already has its own notice (a ring). `sender` and `text` as functions are written in each recipient's language. */
-  async notify(emails: string[], sender: string | ((en: boolean) => string), text: string | ((en: boolean) => string), msgId: number, thread: string, o: { sound: boolean; alert?: boolean }) {
+   *  room every 20s (the tag also folds them into one per room on the device). Mentions, asks for you, your Claude's ⏸/❓. */
+  /** `title` as a function is written in each recipient's language (users.lang). */
+  async notify(emails: string[], title: string | ((en: boolean) => string), body: string, msgId: number, thread: string) {
     const bookId = this.get("book_id");
     if (!bookId) return;
     const here = new Set(this.online()), now = Date.now();
-    const at = o.sound ? this.pushedAt : this.silentAt;
-    const to = [...new Set(emails)].filter((e) => !here.has(e) && now - (at.get(e) ?? 0) > 20_000);
+    const to = [...new Set(emails)].filter((e) => !here.has(e) && now - (this.pushedAt.get(e) ?? 0) > 20_000);
     if (!to.length) return;
-    to.forEach((e) => at.set(e, now));
+    to.forEach((e) => this.pushedAt.set(e, now));
+    // Their open apps play the chime too (in another room, on Home), so a DM sounds the same wherever you are.
+    this.ctx.waitUntil(poke(this.env, to, { t: "alert", book: bookId }));
+    if (!this.env.VAPID_PUBLIC_KEY) return;
+    // A DM's push is titled by who wrote (its stored "A · B" title says nothing more).
     const room = this.isDm ? null : ((await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`).bind(bookId).first<{ title: string }>())?.title ?? "deco.chat");
-    const topic = thread === "main" ? null : (this.epics().find((e) => e.id === thread)?.title ?? null);
-    const url = messagePath(bookId, thread, msgId);
-    const langs = typeof sender === "string" && typeof text === "string" ? null : await this.langs(to);
+    const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
+    const langs = typeof title === "string" ? null : await this.langs(to);
     const groups = langs ? [false, true].map((en) => ({ en, to: to.filter((e) => (langs[e] === "en") === en) })).filter((g) => g.to.length) : [{ en: false, to }];
     let sent = 0;
     for (const g of groups) {
-      const words = notificationText({ room, thread: topic, sender: typeof sender === "string" ? sender : sender(g.en), text: typeof text === "string" ? text : text(g.en) });
-      if (o.alert !== false) this.ctx.waitUntil(poke(this.env, g.to, { t: "alert", book: bookId, ...words, url, msg: msgId, sound: o.sound ? 1 : 0 }));
-      if (this.env.VAPID_PUBLIC_KEY) sent += await pushTo(this.env, g.to, { ...words, url, tag: `vb-${bookId}`, ...(o.sound ? {} : { silent: true }) });
+      const t = typeof title === "string" ? title : title(g.en);
+      sent += await pushTo(this.env, g.to, { title: room ? `${t} · ${room}` : t, body, url, tag: `vb-${bookId}` });
     }
-    if (sent) await track(this.env, "push_sent", { dims: { book: bookId, n: sent, silent: o.sound ? 0 : 1 } });
+    if (sent) await track(this.env, "push_sent", { dims: { book: bookId, n: sent } });
   }
-  /** pushedAt for the silent ones (an agent's line), so they do not hold back a person's push. */
-  private silentAt = new Map<string, number>();
   /** users.lang of each of these people (missing = pt). */
   async langs(emails: string[]): Promise<Record<string, string | null>> {
     if (!emails.length) return {};
@@ -1506,8 +1501,8 @@ export class Book extends DurableObject<Env> {
     const who = human && this.isDm ? members.filter((e) => e !== m.author) : mentioned(m.text, members, await this.names(), m.author, human, await this.handles());
     if (!who.length) return;
     const nm = (await this.names())[m.author] || m.author.split("@")[0];
-    // An agent's or @vibe's mention shows without sound: only a person who wants you sounds.
-    this.ctx.waitUntil(this.notify(who, (en) => notificationSender({ from: notificationFrom(m), name: nm, en }), m.text, m.id, m.thread, { sound: human }));
+    // notify adds the room (not in a DM): "Ana · Produto", "Agente · Produto" (Gimenes #4253).
+    this.ctx.waitUntil(this.notify(who, (en) => notificationTitle({ from: notificationFrom(m), name: nm, room: null, en }), m.text.replace(/\s+/g, " "), m.id, m.thread));
     const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS; // local dev: see it in seconds
     for (const e of who) this.sql.exec(`INSERT OR IGNORE INTO mail_q (email, msg_id, due) VALUES (?, ?, ?)`, e, m.id, m.ts + delay);
     await this.wakeAt(m.ts + delay);
@@ -1884,7 +1879,7 @@ export class Book extends DurableObject<Env> {
   async saveWaits(id: number, emails: string[]) {
     const bookId = this.get("book_id");
     const m = this.sql
-      .exec<{ thread: string; author: string; text: string; ts: number; reactions: string | null; kind: string | null }>(`SELECT thread, author, text, ts, reactions, kind FROM messages WHERE id = ?`, id)
+      .exec<{ thread: string; author: string; text: string; ts: number; reactions: string | null }>(`SELECT thread, author, text, ts, reactions FROM messages WHERE id = ?`, id)
       .toArray()[0];
     if (!bookId || !m) return;
     const later = new Set(this.sql.exec<{ author: string }>(`SELECT DISTINCT author FROM messages WHERE thread = ? AND id > ? AND kind IS NULL`, m.thread, id).toArray().map((x) => x.author));
@@ -1893,8 +1888,7 @@ export class Book extends DurableObject<Env> {
     const topic = m.thread === "main" ? "" : (this.epics().find((e) => e.id === m.thread)?.title ?? "");
     if (asked.length) {
       const nm = (await this.waitNames()).nm(m.author);
-      // An agent's or @vibe's line that waits on you shows without sound.
-      this.ctx.waitUntil(this.notify(asked, (en) => notificationSender({ from: notificationFrom(m), name: nm, en }), m.text, id, m.thread, { sound: !m.kind && m.author !== "ai" }));
+      this.ctx.waitUntil(this.notify(asked, (en) => (en ? `${nm} is waiting for your answer` : `${nm} espera sua resposta`), m.text.replace(/\s+/g, " "), id, m.thread));
       const DB = this.env.DB;
       await DB.batch(asked.map((e) => DB.prepare(`INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(bookId, `m${id}`, e, m.thread, topic, m.author, m.text.slice(0, 280), m.ts)));
       this.pokeMembers();
@@ -2972,7 +2966,7 @@ export class Book extends DurableObject<Env> {
     // The wait and the push are that person's alone: in their language.
     const en = (await this.langs([email]))[email] === "en";
     text ||= en ? "a question in the terminal" : "uma pergunta no terminal";
-    this.ctx.waitUntil(this.notify([email], blocked(en), text, msgId, m?.thread ?? "main", { sound: true }));
+    this.ctx.waitUntil(this.notify([email], blocked(en), text, msgId, m?.thread ?? "main"));
     await this.env.DB.prepare(`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`)
       .bind(bookId, `b${msgId}`, email, m?.thread ?? "main", topic, `${blocked(en)}: ${text}`, Date.now())
       .run();
@@ -3005,7 +2999,7 @@ export class Book extends DurableObject<Env> {
       return;
     }
     const q = text.startsWith("❓");
-    this.ctx.waitUntil(this.notify([email], (en) => (q ? (en ? "❓ Your agent asks" : "❓ Seu agent pergunta") : en ? "⏸ Your agent asks for permission" : "⏸ Seu agent pede permissão"), text.replace(/^\S+ Seu Claude [^:]*:\s*/, ""), msgId, thread, { sound: true }));
+    this.ctx.waitUntil(this.notify([email], (en) => (q ? (en ? "❓ Your agent asks" : "❓ Seu agent pergunta") : en ? "⏸ Your agent asks for permission" : "⏸ Seu agent pede permissão"), text.replace(/^\S+ Seu Claude [^:]*:\s*/, "").replace(/\s+/g, " "), msgId, thread));
     const topic = thread !== "main" ? this.epics().find((e) => e.id === thread)?.title ?? "" : "";
     await this.env.DB.prepare(`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts, about) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?)`)
       .bind(bookId, `a${msgId}`, email, thread, topic, text.split("\n").slice(0, 2).join(" ").slice(0, 300), Date.now(), choices)

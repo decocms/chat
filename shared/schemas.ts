@@ -932,6 +932,8 @@ export const MeData = z.object({
   folders: z.optional(z.array(MeFolder)),
   /** Read receipts in DMs (Settings → Account), on unless turned off; rooms always show them. Absent from older caches. */
   read_receipts: z.optional(z.boolean()),
+  /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. Off unless turned on. */
+  auto_approve: z.optional(z.boolean()),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });
@@ -1396,6 +1398,9 @@ export type ProfileResult = z.infer<typeof ProfileResult>;
 export const ProfileSettingsBody = z.object({ public: z.boolean() });
 /** POST /api/me/read-receipts: read receipts in your DMs, reciprocal (off hides yours and theirs). */
 export const ReadReceiptsBody = z.object({ on: z.boolean() });
+export const AutoApproveBody = z.object({ on: z.boolean() });
+export const AutoApproveResult = z.object({ on: z.boolean() });
+export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({

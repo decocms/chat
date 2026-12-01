@@ -18,6 +18,7 @@ import AgentFoot from "../web/features/agents/AgentFoot.svelte";
 import SuggestionPreview from "../web/features/room-sidebar/SuggestionPreview.svelte";
 import RoomBarTitle from "../web/features/room-shell/RoomBarTitle.svelte";
 import ReadReceiptsSetting from "../web/features/account/ReadReceiptsSetting.svelte";
+import AutoApproveSetting from "../web/features/account/AutoApproveSetting.svelte";
 export { dismissDialogs } from "../web/lib/studio/dialogController";
 const fixtures = {
   tasks: Tasks,
@@ -35,6 +36,7 @@ const fixtures = {
   suggestionPreview: SuggestionPreview,
   roomBarTitle: RoomBarTitle,
   readReceipts: ReadReceiptsSetting,
+  autoApprove: AutoApproveSetting,
 };
 type FixtureName = keyof typeof fixtures;
 /** Preserve the existing checked test call-site relation and flush/update/cleanup

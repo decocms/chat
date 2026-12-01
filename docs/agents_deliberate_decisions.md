@@ -3995,24 +3995,36 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - On the mark-done request, "Outra coisa…" (3) and Esc give the normal composer, with the pill, as "Conversar" did.
 - Other options: keep a text box in the request (two places to type); make the composer send plain messages and not answer (the spec says that the text answers Claude).
 - Risk: low. A reply to a permission from the thread's own "Responder" now also goes as a deny when it is not an option.
+- Undo: revert the commit.
+- Status: open
 
-### 2026-12-01 · fix/notif-sound-source · Each sound shows where it comes from
+### 2026-12-01 · fix/ask-empty-input · A permission's input reads as fields
 
 - Agent: claude-opus-5-5
-- Context: A team member could not tell where the chimes came from. The spec (Gimenes): each sound has a visible source ("<room> · <thread>", "<sender>: <text>", a click opens the message), no sound for agents, @vibe or presence unless your own agent asks you, one sound per event across tabs, no sound for the thread on screen. Some details were not specified.
+- Context: The owner saw a request for a tool with no arguments (`mcp__claude-in-chrome__tabs_create_mcp`) with a code box that showed only `{}`, and "Aprovar" / "Negar" in Portuguese in the English UI. He asked for no box when the input is empty, and a readable input otherwise. Some details were not specified.
 - Decision:
-  - The words come from one function (`notificationText`) for the toast, the app's notification and the web push. The main thread adds nothing to the title. A DM has no room: the title is who wrote. This replaces the "Ana · Produto" title of Gimenes #4253.
-  - Your own agent's lines that are not a hook question (⏸/❓ with choices) show nothing at all, not even a silent notification. Before, they played the chime. They stay in the Inbox (`ownAgentWait`).
-  - Another agent's or @vibe's line for you (a mention, a reminder, a reply to you, a Jev wait) shows without sound. The web push gets `silent: true`, and a silent push does not use up the person's 20-second push limit.
-  - Without a visible source, no sound. When the window is not focused and this device has no notification permission, the app plays nothing. Before, Sound alone played the chime.
-  - An alert from another room: a focused tab shows a toast and plays the chime. A tab that is not focused does nothing when the web push is on, because the push is the notification. Without the push, one tab shows a browser notification. The service worker makes the push silent when a window of the app is focused, so the toast's chime is the only sound.
-  - The app's own browser notification is `silent: true`; the chime is its sound.
-  - One tab: a Web Lock for each event (`vb-notify:<room>:<msg>`, held 10 s). A focused tab asks at once and the others wait 300 ms, so the tab that you look at wins. When it sees the message already, it takes the lock and stays quiet.
-  - A ring sends no alert (its card and chime are already the app's notice).
-  - The browser app has no `track()` path. `push_sent` gets a `silent` dimension; the toast sends no event.
-  - The macOS desktop client (`decocms/chat-desktop`) has its own copy of these rules and is not changed here. The menu bar app in `tray/` makes no sound.
-- Other options: a BroadcastChannel leader for all tabs (more state than one lock for each event); keep the chime with no notification permission (against the spec); a silent notification for your own agent's posts (much noise).
-- Risk: medium. People who had only Sound on hear no chime from a tab that is not focused.
+  - The fix is in the browser (`web/features/chat-interactive/permissionInput.ts`), not in `claude-plugin/hooks/permission.sh`. Old hooks on the machines of people still send `{}`, so the browser must read it in any case. The hook does not change.
+  - The browser reads the code line that the hook puts under the tool's name. Empty (`{}`, `[]`, `null`, `""`, blank) shows no box. Bash is a command (code). A JSON object, or the hook's "key: value · key: value", shows as rows of fields. An object or a line with one field shows only its value, as code. JSON that the hook cut at 220 characters shows as it is.
+  - A field value longer than 120 characters shows cut. A click shows all of it (`aria-expanded`), and its tooltip has all of it. Long words wrap, so the box does not scroll sideways.
+  - The user center row (`askLine`) uses the same helper, so `{}` goes from it too. The thread's compact line (`AskLine`) and `PermissionAsk` do not show the input, so they do not change.
+  - Only the labels "Aprovar" and "Negar" are translated (with the copy that exists). The options of a question are Claude's own words and stay as they are. The answer that goes to the room stays "Aprovar" / "Negar", because `permission_wait` reads it.
+- Other options: change the hook to send no code line for an empty input (old hooks still send `{}`); show the input as formatted JSON (the owner asked for no raw JSON); translate every option through `vb.t` (it can change the words of a question).
+- Risk: low
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-01 · feat/approve-all · "Aprovar tudo" is one account setting, checked on the server
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked to replace "Detalhes" in the user center's permission row with "Aprovar tudo". It approves this request and, for the whole account, every later permission of any of the person's agents, until they turn it off in Settings. Where to apply it was not specified.
+- Decision:
+  - The flag is `users.auto_approve` (off by default), in `/api/me` as `auto_approve`, set by `POST /api/me/auto-approve`.
+  - The server applies it in `permission_wait` (`src/agent.ts`): the plugin hook posts the question as before, and its first wait returns `allow` at once. The question is closed as `closed: "auto"`, which the app shows as approved. It works with no app open and with every plugin version, because the hook is not changed.
+  - The user center's button turns it on, then answers the question with "Aprovar".
+  - It is turned off in Settings → Account (`AutoApproveSetting`). It is a new component with the same row and `Switch` as `ReadReceiptsSetting`, because that one is bound to the read-receipts text and route.
+  - The question still shows in the room for a moment (the hook posts it before it waits).
+- Other options: a client-side auto-answer in the app (does not work with the app closed); a check in the hook before it posts (needs a new plugin version, and old plugins would ask again).
+- Risk: high by design. With it on, every agent of the person runs any tool without a question until they turn it off.
 - Undo: revert the commit.
 - Status: open
 

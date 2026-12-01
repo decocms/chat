@@ -11,6 +11,7 @@
   import Switch from "../../lib/studio/Switch.svelte";
   import ProfileSettings from "../profile/ProfileSettings.svelte";
   import ReadReceiptsSetting from "./ReadReceiptsSetting.svelte";
+  import AutoApproveSetting from "./AutoApproveSetting.svelte";
   import ThemeIcon from "../app-navigation/ThemeIcon.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
@@ -440,6 +441,10 @@
               <div class={card}>
                 {#key $view.me.email}<ReadReceiptsSetting
                     on={$view.me.read_receipts !== false}
+                    lang={en ? "en" : "pt"}
+                  />{/key}
+                {#key $view.me.email}<AutoApproveSetting
+                    on={$view.me.auto_approve === true}
                     lang={en ? "en" : "pt"}
                   />{/key}
                 <div class={rowClass}>

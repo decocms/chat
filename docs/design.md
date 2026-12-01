@@ -40,7 +40,7 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
 - The new version (`UpdateRow`) is the only row with the brand color.
 - The order is: the new version, then the person's notices, then "Your agent", then the person.
 - A notice row goes away when the person does its action.
-- "Seu agent precisa de você" (`AskRow`) is the oldest question that one of the person's agents waits on, from any room, in two short lines: the title, then the room and the question cut to one line. A permission has "Aprovar", which answers it there, and "Detalhes", which opens its message in the thread (where "Negar" is). Any other question has only "Responder", which opens it. With more questions the title counts them ("3 agents precisam de você"). It is not a card over the chat (Gimenes #6617, #6719).
+- "Seu agent precisa de você" (`AskRow`) is the oldest question that one of the person's agents waits on, from any room, in two short lines: the title, then the room and the question cut to one line. A permission has "Aprovar", which answers it there, and "Aprovar tudo" ("Approve all"), which answers it and approves every later permission of all the person's agents until they turn it off in Settings → Account ("Aprovar tudo"). Any other question has only "Responder", which opens it. With more questions the title counts them ("3 agents precisam de você"). It is not a card over the chat (Gimenes #6617, #6719).
 - Do not put a notice about a room in the user center. For example, a request to join a room stays in the room.
 
 ### The user center on phones

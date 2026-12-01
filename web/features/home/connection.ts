@@ -5,19 +5,10 @@ export type PresenceUpdate = {
   /** The full list a new socket gets first: it replaces what the app knew. */
   all: boolean;
 };
-/** Something in another room is for you (src/book.ts notify): where, who and what, for the toast. */
-export type AlertNotice = {
-  book: string;
-  title?: string;
-  body?: string;
-  url?: string;
-  msg?: number;
-  sound?: 0 | 1;
-};
 export type PersonalNotice =
   | { kind: "account"; book?: string; message?: boolean }
   | { kind: "agents"; book: string }
-  | ({ kind: "alert" } & AlertNotice)
+  | { kind: "alert"; book: string }
   | {
       kind: "ring";
       book: string;
@@ -34,10 +25,7 @@ export function decodePersonalNotice(raw: unknown): PersonalNotice | null {
     : event?.t === "agents"
       ? { kind: "agents", book: event.book }
       : event?.t === "alert"
-        ? (() => {
-            const { t: _, ...alert } = event;
-            return { kind: "alert" as const, ...alert };
-          })()
+        ? { kind: "alert", book: event.book }
         : event?.t === "presence"
           ? { kind: "presence", people: event.people, all: event.all === 1 }
           : event?.t === "ring"
@@ -60,8 +48,8 @@ export function createPersonalConnection(options: {
   decode?: (raw: unknown) => PersonalNotice | null;
   onAccount: () => void;
   onAgents: (book: string) => void;
-  /** Something in another room is for you (src/book.ts notify): its toast and chime. */
-  onAlert?: (alert: AlertNotice) => void;
+  /** Something in another room is for you (src/book.ts notify): play the chime. */
+  onAlert?: (book: string) => void;
   /** A DM's call rings me, or stopped ringing (no `from`). */
   onRing?: (
     ring: Omit<Extract<PersonalNotice, { kind: "ring" }>, "kind">,
@@ -121,10 +109,8 @@ export function createPersonalConnection(options: {
         ))
           options.onAccount();
       } else if (notice.kind === "agents") options.onAgents(notice.book);
-      else if (notice.kind === "alert") {
-        const { kind: _, ...alert } = notice;
-        options.onAlert?.(alert);
-      } else if (notice.kind === "ring") {
+      else if (notice.kind === "alert") options.onAlert?.(notice.book);
+      else if (notice.kind === "ring") {
         const { kind: _kind, ...ring } = notice;
         options.onRing?.(ring);
       } else options.onPresence?.({ people: notice.people, all: notice.all });

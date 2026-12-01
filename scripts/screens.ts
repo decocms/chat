@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--notify] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2053,7 +2053,6 @@ try {
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
-  if (flag("notify")) await notifyScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -3809,7 +3808,8 @@ async function choicesScreens(
  * "The composer becomes the request" (--composer-ask, PO variant E): a test agent posts permission and question asks as
  * the plugin's hooks do. At 1440 px (Portuguese) and 390 px (English) it saves the request in the composer, "Outra
  * coisa…" with typed text, Esc / Conversar (the composer with the pill), a typed answer sent as a deny, the slider of
- * three asks, Revisar, and the thread after the answers (compact lines). Then a delivered thread (all tasks done) asks
+ * three asks, Revisar, and the thread after the answers (compact lines). A permission with an empty input shows no
+ * box, and one with an object shows its fields (a long one opened). Then a delivered thread (all tasks done) asks
  * to mark it done: 1440 px marks it with Enter, 390 px taps "Ainda não" and reloads. A second test person opens a room
  * where asks still wait and the answered room, and sees none of it. The run fails if the request is in the thread
  * body, if an answer does not reach `permission_wait`, if a compact line is missing, if "Marcar feito" does not mark
@@ -3924,6 +3924,50 @@ async function composerAskScreens(
       );
     await page.locator('[data-ask-line="denied"]').waitFor();
     await shot(page, `composer-ask-denied-${width}`);
+    // A tool with no arguments (its input is `{}`) shows no input box; an object shows as key: value rows, and a long
+    // value does not scroll the request sideways. In English, Aprovar and Negar read Approve and Deny.
+    const inputs = await room();
+    const empty = await post(
+      inputs,
+      "⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__tabs_create_mcp**\n`{}`\n\nSó vale a resposta da sua conta logada aqui.",
+      ["Aprovar", "Negar"],
+    );
+    await page.goto(`${base}/b/${inputs}`, { waitUntil: "networkidle" });
+    await page.locator(`[data-composer-ask] [data-ask="${empty}"]`).waitFor();
+    if (await page.locator("[data-composer-ask] [data-ask-body]").count())
+      throw new Error("composer-ask: an empty input still shows a box");
+    const approve = (
+      await page.locator('[data-ask-option="0"]').innerText()
+    ).trim();
+    if (!approve.endsWith(en ? "Approve" : "Aprovar"))
+      throw new Error(`composer-ask: the approve option reads ${approve}`);
+    await shot(page, `composer-ask-empty-input-${width}`);
+    await page.locator('[data-ask-option="1"]').click();
+    await answered(inputs, empty, "Negar");
+    const fields = await post(
+      inputs,
+      `⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__form_input**\n\`${JSON.stringify(
+        {
+          tabId: 1834,
+          ref: "ref_12",
+          value: `${"https://loja.example.test/collections/black-friday?".padEnd(150, "x")}`,
+        },
+      )}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+      ["Aprovar", "Negar"],
+    );
+    await page.locator(`[data-composer-ask] [data-ask="${fields}"]`).waitFor();
+    await page.locator("[data-ask-input='fields']").waitFor();
+    if (
+      await page
+        .locator("[data-composer-ask] [data-ask-body]")
+        .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+    )
+      throw new Error("composer-ask: the input scrolls sideways");
+    await shot(page, `composer-ask-fields-${width}`);
+    await page.locator("[data-ask-field-toggle]").click();
+    await shot(page, `composer-ask-fields-open-${width}`);
+    await page.locator('[data-ask-option="1"]').click();
+    await answered(inputs, fields, "Negar");
     // Three asks: the slider, an answer moves on, Revisar, Enviar tudo, the compact lines.
     const two = await room();
     const ids = [
@@ -4062,7 +4106,7 @@ async function composerAskScreens(
 
 /**
  * Your agent waiting on you, in the user center (--ask, Gimenes #6617, #6719): a question with its own options shows
- * only "Responder", which opens it in its room. A permission question shows Aprovar and Detalhes; Aprovar answers it
+ * only "Responder", which opens it in its room. A permission question shows Aprovar and Aprovar tudo; Aprovar answers it
  * there: permission_wait gets "Aprovar" and the row goes. The phone's Chats list shows the same row in its box.
  */
 async function askScreens(
@@ -4744,91 +4788,4 @@ async function dmUnreadScreens(
   if (!count) throw new Error("dmunread: the rail's DM has no red number");
   if (dot && !flag("before"))
     throw new Error("dmunread: the DM row still has the left dot");
-}
-
-/**
- * Where a sound comes from (--notify, a team member, Dec 2026): the test email looks at the main thread of the test
- * room at 1440 px. A colleague (dev_as) writes in another thread of that room, then in their DM. Each one shows the
- * toast in the corner, "<room> · <thread>" over "<sender>: <text>" (saved whole and as the corner), and a click on the
- * DM's toast opens the DM. Then the same thread toast at 390 px. The run fails if a toast does not show, has other
- * words, or the click goes elsewhere.
- */
-async function notifyScreens(
-  browser: Awaited<ReturnType<typeof chromium.launch>>,
-  shots: string[],
-  room: string,
-) {
-  const { email } = (await me.clone().json()) as { email: string };
-  const bia = `bia@${email.split("@")[1]}`;
-  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${bia}', 'Bia de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${bia}')`}`.quiet();
-  const secret = (await Bun.file(".dev.vars").text()).match(
-    /^SESSION_SECRET=["']?([^"'\n]+)/m,
-  )?.[1];
-  if (!secret) throw new Error("notify: SESSION_SECRET is not in .dev.vars");
-  const dm = await dmId({ SESSION_SECRET: secret } as never, email, bia);
-  const thread = (Date.now() >>> 0).toString(16).padStart(8, "0");
-  const other = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-  });
-  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
-  const writer = await other.newPage();
-  await writer.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-  await commands(writer, room, [
-    { t: "epic", title: "Lançamento", id: thread },
-  ]);
-  const toastOf = async (page: Page, file: string, title: string, body: string) => {
-    const toast = page.locator("[data-notification-toast]");
-    await toast.waitFor({ timeout: 10_000 });
-    const text = (await toast.locator("[data-notification-open]").innerText())
-      .replace(/\s+/g, " ")
-      .trim();
-    if (text !== `${title} ${body}`)
-      throw new Error(`notify: the toast says "${text}", not "${title}" / "${body}"`);
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: join(out, `${file}.png`) });
-    const box = (await toast.boundingBox())!;
-    const width = page.viewportSize()!.width;
-    await page.screenshot({
-      path: join(out, `${file}-corner.png`),
-      clip: { x: Math.max(0, width - 420), y: 0, width: Math.min(420, width), height: box.y + box.height + 16 },
-    });
-    shots.push(`${file}.png`, `${file}-corner.png`);
-    return toast;
-  };
-  for (const [width, phone] of [
-    [1440, false],
-    [390, true],
-  ] as const) {
-    const desk = await browser.newContext({
-      viewport: { width, height: phone ? 844 : 900 },
-      ...(phone ? { isMobile: true, hasTouch: true } : {}),
-    });
-    await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
-    const page = await desk.newPage();
-    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-    await page.bringToFront();
-    await page.waitForTimeout(600);
-    const line = `Pode revisar o texto do lançamento? (${width})`;
-    await writer.goto(`${base}/b/${room}?t=${thread}`, { waitUntil: "networkidle" });
-    await page.bringToFront();
-    await send(writer, line);
-    await toastOf(page, `notify-thread-${width}`, "Sala de teste · Lançamento", `Bia de Teste: ${line}`);
-    if (!phone) {
-      await page.locator("[data-notification-close]").click();
-      await writer.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
-      await page.bringToFront();
-      await send(writer, "Oi! Tem um minuto?");
-      const toast = await toastOf(page, "notify-dm-1440", "Bia de Teste", "Bia de Teste: Oi! Tem um minuto?");
-      await toast.locator("[data-notification-open]").click();
-      await page.waitForURL(
-        (url) => url.pathname === `/b/${dm}` && /^#m\d+$/.test(url.hash),
-        { timeout: 10_000 },
-      );
-      await page.waitForTimeout(600);
-      await page.screenshot({ path: join(out, "notify-dm-open-1440.png") });
-      shots.push("notify-dm-open-1440.png");
-    }
-    await desk.close();
-  }
-  await other.close();
 }

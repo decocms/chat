@@ -48,10 +48,7 @@ Rules:
 - The Durable Objects use WebSocket hibernation. An idle socket costs nothing.
 - The app does not poll. When a value changes, the server sends a "poke" to the `Person`. The open tabs then fetch again one time.
 - Send only the data that changed. A large snapshot to each tab is a known problem.
-- A DM, a mention or an ask from an agent in a room that you do not have open sends `{ t: "alert", book, title, body, url, msg, sound }` to your `Person` (`Book.notify`, with the web push of the same words). The title is "<room> · <thread>" and the body is "<sender>: <text>".
-  - A focused app shows a toast (`NotificationToast`) and plays the chime if `sound` is 1. A click on the toast opens the message. An app that is not focused does nothing: the web push is the notification. If this device has no web push, one tab shows a browser notification (when the person allowed them).
-  - `sound` is 1 for a person's line and for your own Claude's question. An agent's or @vibe's line is silent (the push too).
-- A sound always has its source on screen: a toast, or a browser notification. Without one, the app plays no sound (`notifications/policy.ts`). One tab handles each event (`notifications/once.ts`, a Web Lock for each event). A browser without Web Locks handles it in each tab.
+- A DM, a mention or an ask from an agent in a room that you do not have open sends `{ t: "alert", book }` to your `Person` (`Book.notify`, with the web push). The open app plays the chime.
 - Every send to room sockets goes through `Book.sendTo`. It sends a JSON-RPC notification and counts bytes for each event type.
 - `Book.webSocketMessage` answers each JSON-RPC request with exactly one response. It does not answer a notification.
 - DM presence (the dots in the DM list) goes from `Person` to `Person`. The browser sends no request for it. The rules are in `src/presence.ts`.

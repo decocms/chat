@@ -1,7 +1,9 @@
 import type { MeWait } from "../../../shared/schemas";
 import type { z } from "zod";
 import { sendRoomCommandOnce } from "../../app/roomReact";
+import { client } from "../../lib/client/api";
 import { choicesOf } from "../chat-interactive/eligibility";
+import { readablePermissionText } from "../chat-interactive/permissionInput";
 
 type Wait = z.infer<typeof MeWait>;
 
@@ -23,9 +25,10 @@ export const askOptions = (wait: Wait) => choicesOf(wait.about)?.options ?? [];
 export const askApprove = (wait: Wait) =>
   askOptions(wait).find((option) => /^(aprovar|approve)$/i.test(option.trim()));
 
-/** The question without the opener and the markdown: what the row shows under its title. */
+/** The question without the opener and the markdown (an empty input goes, an object reads as "key: value"): what the
+ *  row shows under its title. */
 export const askLine = (wait: Wait) =>
-  wait.text
+  readablePermissionText(wait.text)
     .replace(/^(⏸|❓)\s*Seu Claude\s*/, "")
     .replace(/\s*Só vale a resposta da sua conta logada aqui\.?\s*$/, "")
     .replace(/[*`]/g, "")
@@ -56,4 +59,25 @@ export function answerAsk(wait: Wait, value: string) {
     reply_to: id,
     client_id: crypto.randomUUID(),
   });
+}
+
+/**
+ * "Aprovar tudo" (Gimenes, Dec 2026): from now on the server approves every permission question of all your agents
+ * (src/agent.ts permission_wait), until you turn it off in Settings → Account; then this question is approved as
+ * "Aprovar" does. True when both worked.
+ */
+export async function approveAllAsk(
+  wait: Wait,
+  fetcher?: Parameters<typeof client>[1],
+) {
+  const approve = askApprove(wait);
+  if (!approve || !/^a\d+$/.test(wait.ref)) return false;
+  const on = await client("/", fetcher)
+    .api.me["auto-approve"].$post(
+      { json: { on: true } },
+      { init: { cache: "no-store" } },
+    )
+    .then((response) => response.ok)
+    .catch(() => false);
+  return on && (await answerAsk(wait, approve));
 }

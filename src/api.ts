@@ -64,6 +64,8 @@ import {
   type ProfileResult,
   ProfileSettingsBody,
   ReadReceiptsBody,
+  AutoApproveBody,
+  AutoApproveResult,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
@@ -332,6 +334,8 @@ export interface ApiServices {
   setProfilePublic(on: boolean): Promise<ProfileSettingsResult>;
   /** Read receipts in your DMs (reciprocal); rooms always show them. */
   setReadReceipts(on: boolean): Promise<ReadReceiptsResult>;
+  /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
+  setAutoApprove(on: boolean): Promise<AutoApproveResult>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(handle: string): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
   /** deco.chat's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
@@ -1307,6 +1311,13 @@ export const meApi = connectionsApi
     const svc = c.get("svc"), on = c.req.valid("json").public;
     svc.track("profile_public", { on });
     return c.json((await svc.setProfilePublic(on)) satisfies ProfileSettingsResult, 200);
+  })
+  // "Aprovar tudo" (Gimenes, Dec 2026): from the user center's permission row (on) or Settings → Account (on or off).
+  // The server then approves every permission question of your agents (src/agent.ts permission_wait).
+  .post("/api/me/auto-approve", body(AutoApproveBody), async (c) => {
+    const svc = c.get("svc"), on = c.req.valid("json").on;
+    svc.track(on ? "auto_approve_on" : "auto_approve_off", {});
+    return c.json((await svc.setAutoApprove(on)) satisfies AutoApproveResult, 200);
   })
   .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
     const svc = c.get("svc"), on = c.req.valid("json").on;
