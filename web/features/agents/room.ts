@@ -157,6 +157,7 @@ export function createRoomAgentSession(
       }, milliseconds),
     );
   }
+  let openingRead = 0;
   function tick() {
     cancelTimer("clock");
     if (!current() || !visible) return;
@@ -167,6 +168,22 @@ export function createRoomAgentSession(
       value.room?.book.title ?? "",
       value.pane && !!value.data?.claude_on,
     );
+    // Turned on and not listening yet: read again every 30s for up to 10 min, ≤20 reads (Dex #7249). The push that says it
+    // started listening can be missed (a socket that died quietly, a Claude that was listening in another room), and
+    // the room then said "Abrindo seu Claude…" for minutes after it was there.
+    const presence = agentPresence(value.data, account, clock.now());
+    if (
+      attached &&
+      value.askedAt &&
+      clock.now() - value.askedAt < 600_000 &&
+      clock.now() - Math.max(openingRead, value.askedAt) >= 30_000 &&
+      presence.on &&
+      !presence.live &&
+      !presence.around
+    ) {
+      openingRead = clock.now();
+      void refresh();
+    }
     timers.set("clock", clock.schedule(tick, 10_000));
   }
   function settleDismiss() {
