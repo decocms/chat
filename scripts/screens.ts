@@ -1434,6 +1434,9 @@ try {
       .locator("[data-chat-message]", { hasText: "Chegou agora" })
       .first();
     const id = Number(await latest.getAttribute("data-chat-message"));
+    // The pointer on that message: its 🙂 button shows and slides over while the chip's slot opens ("R2").
+    await latest.hover();
+    await page.waitForTimeout(300);
     const chip = opens("[data-reaction-arrive]");
     await commands(page, popRoom, [{ t: "react", id, emoji: "🎉" }]);
     await chip;
@@ -1443,6 +1446,37 @@ try {
     await page.waitForTimeout(600);
     await page.screenshot({ path: join(out, "popin-react-1440.png") });
     shots.push("popin-react-1440.png");
+    // Bruno +1 on the same emoji: the chip bumps and its number rolls up (2). Then you take yours back: it rolls down.
+    const brunoContext = await browser.newContext();
+    await brunoContext.addCookies([
+      { name: "dev_as", value: encodeURIComponent(bruno), url: base },
+    ]);
+    const brunoPage = await brunoContext.newPage();
+    await brunoPage.goto(`${base}/api/me`);
+    const bumped = opens('[data-reaction-count="up"]');
+    await commands(brunoPage, popRoom, [{ t: "react", id, emoji: "🎉" }]);
+    await bumped;
+    await page.waitForTimeout(90);
+    await page.screenshot({ path: join(out, "popin-bump-mid-1440.png") });
+    shots.push("popin-bump-mid-1440.png");
+    await page.waitForTimeout(500);
+    const count = () =>
+      page
+        .locator("[data-reaction-arrive] [data-reaction-number] > span")
+        .last()
+        .textContent();
+    if ((await count()) !== "2")
+      throw new Error(`popin: the count is ${await count()} after Bruno's +1`);
+    const down = opens('[data-reaction-count="down"]');
+    await commands(page, popRoom, [{ t: "react", id, emoji: "🎉" }]);
+    await down;
+    await page.waitForTimeout(90);
+    await page.screenshot({ path: join(out, "popin-unreact-mid-1440.png") });
+    shots.push("popin-unreact-mid-1440.png");
+    await page.waitForTimeout(500);
+    if ((await count()) !== "1")
+      throw new Error(`popin: the count is ${await count()} after your -1`);
+    await brunoContext.close();
     // A reload draws the room again: nothing pops in.
     await page.reload({ waitUntil: "networkidle" });
     await page
@@ -1466,6 +1500,110 @@ try {
       await rm(join(out, "popin-video"), { recursive: true, force: true });
       videos.push("popin-1440.webm");
     }
+    // A short chat sits at the foot, next to the composer (Gimenes, as in WhatsApp): the space is above it. A new
+    // message comes in at the bottom and the others move up. Desktop and phone, light and dark, with a video of each
+    // light run. A link to the first message still lands on it.
+    const { id: shortRoom } = await post("/api/books", {
+      title: "Conversa curta",
+    });
+    await post(`/api/books/${shortRoom}/members`, { email: bruno });
+    await post(`/api/books/${shortRoom}/invite`, { yes: true }, bruno);
+    const short = (text: string, email?: string) =>
+      post(`/api/books/${shortRoom}/post`, { text, thread: "main" }, email);
+    await short("Oi! Criei a sala pra gente combinar o lançamento.", bruno);
+    await short("Boa. O que falta?");
+    let line = 0;
+    for (const phone of [false, true])
+      for (const scheme of ["light", "dark"] as const) {
+        const size = phone
+          ? { width: 390, height: 844 }
+          : { width: 1440, height: 900 };
+        const tag = `${scheme}-${size.width}`;
+        const context = await browser.newContext({
+          viewport: size,
+          colorScheme: scheme,
+          ...(phone ? { isMobile: true, hasTouch: true } : {}),
+          ...(scheme === "light"
+            ? { recordVideo: { dir: join(out, "anchor-video"), size } }
+            : {}),
+        });
+        const view = await context.newPage();
+        await view.goto(`${base}/b/${shortRoom}`, { waitUntil: "networkidle" });
+        await view
+          .locator("[data-chat-message]", { hasText: "O que falta" })
+          .waitFor();
+        await view.waitForTimeout(400);
+        // The timeline's foot is the chat's foot, and the space is above the first message.
+        const gaps = () =>
+          view.locator("[data-room-chat]").evaluate((node) => {
+            const timeline = node.querySelector("[data-chat-timeline]")!;
+            const frame = node.getBoundingClientRect(),
+              box = timeline.getBoundingClientRect();
+            return {
+              above: box.top - frame.top,
+              below: frame.bottom - box.bottom,
+              scroll: node.scrollHeight - node.clientHeight,
+            };
+          });
+        const first = await gaps();
+        if (first.scroll > 1 || Math.abs(first.below) > 1 || first.above < 100)
+          throw new Error(
+            `anchor ${tag}: the short chat is not at the foot: ${JSON.stringify(first)}`,
+          );
+        await view.screenshot({ path: join(out, `anchor-${tag}.png`) });
+        shots.push(`anchor-${tag}.png`);
+        // A new message: it comes in at the bottom, the others move up.
+        const arrived = view.waitForFunction(
+          () => document.querySelector("[data-chat-arrive]") !== null,
+          undefined,
+          { polling: "raf" },
+        );
+        line++;
+        await short(
+          `Revisar o texto da página e testar o checkout (${line}).`,
+          bruno,
+        );
+        await arrived;
+        await view.waitForTimeout(120);
+        await view.screenshot({ path: join(out, `anchor-mid-${tag}.png`) });
+        shots.push(`anchor-mid-${tag}.png`);
+        await view.locator("[data-chat-arrive]").waitFor({ state: "detached" });
+        await view.waitForTimeout(150);
+        const after = await gaps();
+        if (
+          Math.abs(after.below) > 1 ||
+          (after.scroll <= 1 && after.above >= first.above)
+        )
+          throw new Error(
+            `anchor ${tag}: the new message did not come in at the foot: ${JSON.stringify(after)}`,
+          );
+        await view.screenshot({ path: join(out, `anchor-after-${tag}.png`) });
+        shots.push(`anchor-after-${tag}.png`);
+        if (!phone && scheme === "light") {
+          // A link to the first message: the message shows (the chat does not scroll, it is all in view).
+          const target = await view
+            .locator("[data-chat-message]", { hasText: "Criei a sala" })
+            .first()
+            .evaluate((node) => node.closest("[id^=m]")?.id ?? node.id);
+          await view.goto(`${base}/b/${shortRoom}#${target}`, {
+            waitUntil: "networkidle",
+          });
+          await view.waitForTimeout(1200);
+          if (!(await view.locator(`#${target}`).isVisible()))
+            throw new Error(
+              "anchor: the link to the first message does not show it",
+            );
+          await view.screenshot({ path: join(out, `anchor-link-${tag}.png`) });
+          shots.push(`anchor-link-${tag}.png`);
+        }
+        await context.close();
+        const recorded = await view.video()?.path();
+        if (recorded) {
+          await cp(recorded, join(out, `anchor-${tag}.webm`));
+          videos.push(`anchor-${tag}.webm`);
+        }
+      }
+    await rm(join(out, "anchor-video"), { recursive: true, force: true });
   }
   if (flag("marks")) {
     // Markdown shortcuts in the composer (Pedro): the keys write the marks, and a person's message renders them.

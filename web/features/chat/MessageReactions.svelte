@@ -12,18 +12,20 @@
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { OWN_REACTION } from "./reactions";
+  import type { ChipMotion } from "./arrivals";
   let {
     message,
     me,
-    fresh = () => false,
+    motion = () => undefined,
     actions,
     vb,
   }: {
     message: ChatMessage;
     me: string;
-    /** A chip that pops in: its emoji came after the message was drawn (arrivals.ts). */
-    fresh?: (emoji: string) => boolean;
+    /** A chip that pops in or whose count moves, after the message was drawn (arrivals.ts). */
+    motion?: (emoji: string) => ChipMotion | undefined;
     actions: ChatActions;
     vb: ChatBridge;
   } = $props();
@@ -60,6 +62,43 @@
   /** Shown while the mouse is on the message (or focus is in it), or while the emoji popover is open. */
   const HOVER_ONLY =
     "invisible opacity-0 transition-[opacity,visibility] duration-150 pointer-fine:group-hover:visible pointer-fine:group-hover:opacity-100 pointer-fine:group-has-focus-visible:visible pointer-fine:group-has-focus-visible:opacity-100 in-data-[picking]:visible in-data-[picking]:opacity-100 motion-reduce:transition-none";
+  // The motion of a chip (Gimenes, "R2"). CSS only: each class names a keyframe of web/styles/tailwind.css. A new chip
+  // pops from 0 to 115% and settles; its slot opens from 0 width, so the 🙂 button next to it slides over. A count
+  // that goes up bumps the chip (two names of one keyframe, so each bump starts again); one that goes down does not.
+  // Reduced motion: the new chip fades in for 140 ms, nothing bumps, a count swaps.
+  const chipClass = (move: ChipMotion | undefined) =>
+    !move
+      ? ""
+      : move.seq
+        ? move.up
+          ? move.seq % 2
+            ? "animate-reaction-bump motion-reduce:animate-none"
+            : "animate-reaction-bump-again motion-reduce:animate-none"
+          : ""
+        : move.pop
+          ? "animate-reaction-pop motion-reduce:animate-reaction-fade"
+          : "";
+  const emojiClass = (move: ChipMotion | undefined) =>
+    !move
+      ? ""
+      : move.seq
+        ? move.up
+          ? "animate-reaction-emoji-bump motion-reduce:animate-none"
+          : ""
+        : move.pop
+          ? "animate-reaction-wobble motion-reduce:animate-none"
+          : "";
+  // The number rolls: the new one comes in from below (up) or from above (down); the old one leaves the other way and
+  // is gone after its roll, so the chip keeps the width of the number it shows.
+  const countClass = (move: ChipMotion | undefined) =>
+    !move
+      ? ""
+      : move.from === undefined
+        ? "animate-count-in-late motion-reduce:animate-none"
+        : move.up
+          ? "animate-count-in-up motion-reduce:animate-none"
+          : "animate-count-in-down motion-reduce:animate-none";
+  const rolled = new SvelteSet<string>();
   function react(emoji: string) {
     void actions.request({ t: "react", id: message.id, emoji });
   }
@@ -72,41 +111,82 @@
   data-picking={open || undefined}
   class="flex flex-wrap items-center gap-1"
 >
-  {#each all as [emoji, list] (emoji)}<Tooltip>
-      <TooltipTrigger>
-        {#snippet child({ props })}<button
-            {...props}
-            type="button"
-            aria-label={`${emoji} ${who(list)}`}
-            aria-pressed={list.includes(me)}
-            data-reaction-arrive={fresh(emoji) || undefined}
-            class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-solid px-2 text-base leading-none transition-colors {list.includes(
-              me,
-            )
-              ? OWN_REACTION
-              : 'border-transparent bg-muted hover:border-border'} {fresh(emoji)
-              ? 'animate-row-arrive motion-reduce:animate-none'
-              : ''}"
-            onclick={() => react(emoji)}
-            >{emoji}
-            <b
-              class="text-xs tabular-nums {list.includes(me)
-                ? 'font-semibold text-brand-purple-text'
-                : 'font-medium text-muted-foreground'}">{list.length}</b
-            ></button
-          >{/snippet}
-      </TooltipTrigger>
-      <!-- Who reacted, on hover (and focus): the emoji big, then the names. -->
-      <TooltipContent
-        side="top"
-        sideOffset={6}
-        data-reaction-who={emoji}
-        class="flex max-w-64 items-center gap-2.5 py-2 text-left"
-        ><span aria-hidden="true" class="text-2xl leading-none">{emoji}</span
-        ><span class="min-w-0 font-normal leading-4">{reacted(list)}</span
-        ></TooltipContent
-      >
-    </Tooltip>{/each}
+  {#each all as [emoji, list] (emoji)}{@const move = motion(emoji)}{@const own =
+      list.includes(
+        me,
+      )}{@const roll = `${emoji}:${move?.seq}`}<!-- The chip's
+       slot: a grid of one column that opens from 0 width when the chip pops in, so the button next to it slides. -->
+    <span
+      data-reaction-slot
+      class={[
+        "inline-grid grid-cols-[minmax(0,1fr)]",
+        move?.pop && "animate-reaction-slot motion-reduce:animate-none",
+      ]}
+      ><span class="min-w-0"
+        ><Tooltip>
+          <TooltipTrigger>
+            {#snippet child({ props })}<button
+                {...props}
+                type="button"
+                aria-label={`${emoji} ${who(list)}`}
+                aria-pressed={own}
+                data-reaction-arrive={move?.pop || undefined}
+                data-reaction-count={move?.seq
+                  ? move.up
+                    ? "up"
+                    : "down"
+                  : undefined}
+                class={[
+                  "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-solid px-2 text-base leading-none transition-colors",
+                  own
+                    ? OWN_REACTION
+                    : "border-transparent bg-muted hover:border-border",
+                  chipClass(move),
+                ]}
+                onclick={() => react(emoji)}
+                >{#key move?.seq}<span
+                    data-reaction-emoji
+                    class={["inline-block", emojiClass(move)]}>{emoji}</span
+                  >{/key}<b
+                  data-reaction-number
+                  class={[
+                    "inline-grid overflow-hidden text-xs tabular-nums",
+                    own
+                      ? "font-semibold text-brand-purple-text"
+                      : "font-medium text-muted-foreground",
+                  ]}
+                  >{#key move?.seq}{#if move?.from !== undefined && !rolled.has(roll)}<span
+                        aria-hidden="true"
+                        data-reaction-old
+                        class={[
+                          "col-start-1 row-start-1 motion-reduce:hidden",
+                          move.up
+                            ? "animate-count-out-up"
+                            : "animate-count-out-down",
+                        ]}
+                        onanimationend={() => rolled.add(roll)}
+                        >{move.from}</span
+                      >{/if}<span
+                      class={["col-start-1 row-start-1", countClass(move)]}
+                      >{list.length}</span
+                    >{/key}</b
+                ></button
+              >{/snippet}
+          </TooltipTrigger>
+          <!-- Who reacted, on hover (and focus): the emoji big, then the names. -->
+          <TooltipContent
+            side="top"
+            sideOffset={6}
+            data-reaction-who={emoji}
+            class="flex max-w-64 items-center gap-2.5 py-2 text-left"
+            ><span aria-hidden="true" class="text-2xl leading-none"
+              >{emoji}</span
+            ><span class="min-w-0 font-normal leading-4">{reacted(list)}</span
+            ></TooltipContent
+          >
+        </Tooltip></span
+      ></span
+    >{/each}
   <!-- Every other emoji, in a popover next to this button (like Discord's and Slack's "add reaction"). Only on hover,
        also when the message has chips (Gimenes #5477); phones react from the long press. -->
   <EmojiPicker

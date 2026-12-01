@@ -55,6 +55,7 @@
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import { forwardSelection, startForward } from "../forward/selection";
   import { forwardable } from "../forward/model";
+  import type { ChipMotion } from "./arrivals";
   let {
     message: m,
     previous,
@@ -65,7 +66,7 @@
     actions,
     footer,
     onpick,
-    freshChips,
+    chipMotion,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -77,8 +78,8 @@
     footer?: Footer;
     /** Selection mode of "Encaminhar": a click (Shift for a range) or a tap on this message. */
     onpick?: (id: number, shift: boolean) => void;
-    /** The emoji of reactions that pop in (Chat.svelte, arrivals.ts). */
-    freshChips?: ReadonlySet<string>;
+    /** The reaction chips that pop in or whose count moves, by emoji (Chat.svelte, arrivals.ts). */
+    chipMotion?: ReadonlyMap<string, ChipMotion>;
   } = $props();
   // Selection mode (forward, like WhatsApp): a column of checkboxes at the left, the message moves to the right, and a
   // click anywhere on the message picks it. Links, files and buttons in it do nothing meanwhile.
@@ -674,7 +675,7 @@
           {#if reactable && reacted}<MessageReactions
               message={m}
               me={room.me}
-              fresh={(emoji) => !!freshChips?.has(emoji)}
+              motion={(emoji) => chipMotion?.get(emoji)}
               {actions}
               {vb}
             />{/if}

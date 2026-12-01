@@ -4217,3 +4217,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The first-start steps describe macOS 15, Windows SmartScreen and a glibc 2.35 Linux; they can become wrong when the app gets a paid signature. The CLI's Windows update still opens the GitHub release page (a change in `cli/` needs a version bump).
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-01 · feat/reaction-pop-bottom-anchor · Reaction chips pop; short chat at foot
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes picked "A + R2 + the proposal of section 3" in the chat-motion prototype: new rows keep `animate-row-arrive` (#754); a reaction chip pops (R2); a short chat sits at its foot, next to the composer.
+- Decision:
+  - The motion is CSS keyframes in `web/styles/tailwind.css` (`animate-reaction-pop`, `-wobble`, `-slot`, `-bump`, `-emoji-bump`, `animate-count-in/out-up/down`, `animate-reaction-fade`), with the prototype's timings: pop 340 ms from 0 to 115% to 100%, wobble 480 ms, bump 260 ms to 112% (emoji 300 ms to 125%), number roll 260 ms on `--vb-ease-out-quint` (140 ms late on a new chip). No Svelte transition and no Web Animations API.
+  - The 🙂 button slides with a "slot": each chip is in a grid of one column that opens from `0fr` to `1fr` (300 ms) when the chip pops, as a row opens with `grid-template-rows`. The prototype used a FLIP of the button in JavaScript.
+  - The chip bump restarts with two names of one keyframe (`reaction-bump`, `reaction-bump-again`), because a new animation name restarts an animation. The emoji and the number restart with a `{#key}` on the change counter: they are spans with no focus. The button keeps its focus and tooltip.
+  - `createChipArrivals` (`web/features/chat/arrivals.ts`) now gives the motion of each chip: a pop, or a count change (from, up or down, a counter). The same rules as #754: nothing on the first draw, the copy from IndexedDB, history or a room switch. A chip that leaves and comes back pops again. A decrease rolls the number down and does not bump.
+  - Reduced motion is CSS only (`motion-reduce:`): a new chip fades in for 140 ms (Gimenes asked for it; `docs/design.md` says duration 0), the slot opens at once, nothing bumps or wobbles, and the number swaps. Before, with reduced motion a new chip had no class at all.
+  - The old number is removed after its roll (`animationend`), so the chip keeps the width of the number it shows.
+  - The scroller (`data-room-chat`, `RoomLayoutFrame.svelte`) is a flex column and the timeline (`data-chat-timeline`) has `mt-auto shrink-0`. It is not `justify-content: flex-end` on the scroller (the start of a long chat is then unreachable). The scroll anchor of chat-viewport measures the scroll height, so a load of older messages keeps the reader's place also when the chat was short. A jump to a message still centers it with `scrollIntoView`.
+  - The empty line of a new room or thread ("Comece a conversa…") and the origin card of a thread also sit at the foot, next to the composer. The inbox excerpt (`TaskWorkspace.svelte`) is not a flex column, so it does not change.
+- Other options: a FLIP in JavaScript for the 🙂 button; remount the chip on each bump (the button loses its focus); keep no motion at all for reduced motion; anchor with `justify-content: flex-end`.
+- Risk: low. A visual change of the chat. A room with a very short chat now shows its space above the messages, not under them.
+- Undo: revert the commit.
+- Status: open

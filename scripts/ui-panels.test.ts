@@ -1728,7 +1728,7 @@ describe("chat", () => {
           ),
         ].map((chip) => [
           chip.textContent!.trim().slice(0, 2),
-          chip.classList.contains("animate-row-arrive"),
+          chip.classList.contains("animate-reaction-pop"),
         ]);
       expect(chips()).toEqual([["👍", false]]);
       h.update({
@@ -1788,13 +1788,169 @@ describe("chat", () => {
             m.id === 2 ? { ...m, reactions: { "🎉": ["me@test"] } } : m,
           ),
         });
-        expect(h.target.querySelector("[data-reaction-arrive]") === null).toBe(
-          true,
-        );
+        // A new chip still comes in, as a 140 ms fade (CSS: motion-reduce:), not as a pop.
+        const chip = h.target.querySelector<HTMLElement>(
+          "[data-reaction-arrive]",
+        )!;
+        expect(
+          chip.classList.contains("motion-reduce:animate-reaction-fade"),
+        ).toBe(true);
       } finally {
         window.matchMedia = original;
       }
     });
+    // Reactions "R2" (Gimenes): a new chip pops and its slot opens; a count that moves rolls, and up also bumps.
+    describe("reaction chips that move", () => {
+      const reacted = (reactions: Record<string, string[]>): Room => {
+        const room = people([1]);
+        room.messages[0] = { ...room.messages[0], reactions };
+        return room;
+      };
+      const chip = (target: HTMLElement, emoji: string) =>
+        [
+          ...target.querySelectorAll<HTMLElement>(
+            "[data-message-reactions] button[aria-pressed]",
+          ),
+        ].find((node) => node.textContent!.includes(emoji))!;
+      const state = (target: HTMLElement, emoji: string) => {
+        const node = chip(target, emoji);
+        return {
+          classes: [...node.classList].filter((name) =>
+            name.includes("animate-"),
+          ),
+          emoji: [
+            ...node.querySelector("[data-reaction-emoji]")!.classList,
+          ].filter((name) => name.includes("animate-")),
+          old: node.querySelector("[data-reaction-old]")?.textContent ?? null,
+          number: node
+            .querySelector("[data-reaction-number]")!
+            .textContent!.replace(
+              node.querySelector("[data-reaction-old]")?.textContent ?? "",
+              "",
+            ),
+          slot: node
+            .closest("[data-reaction-slot]")!
+            .classList.contains("animate-reaction-slot"),
+        };
+      };
+      test("the chips of the first draw and of the copy from IndexedDB do not move", () => {
+        const h = renderChat(reacted({ "👍": ["ana@test", "bia@test"] }), {
+          live: false,
+        });
+        h.update(
+          reacted({ "👍": ["ana@test", "bia@test", "you@test"] }),
+          undefined,
+          {
+            live: false,
+          },
+        );
+        expect(state(h.target, "👍")).toEqual({
+          classes: [],
+          emoji: [],
+          old: null,
+          number: "3",
+          slot: false,
+        });
+        // The first live state is a first draw too.
+        h.update(reacted({ "👍": ["ana@test", "bia@test", "you@test"] }));
+        expect(state(h.target, "👍").classes).toEqual([]);
+        expect(h.target.querySelector("[data-reaction-count]")).toBeNull();
+      });
+      test("a new chip pops, its emoji wobbles, its count rolls in and its slot opens", () => {
+        const h = renderChat(reacted({ "👍": ["ana@test"] }));
+        h.update(reacted({ "👍": ["ana@test"], "🎉": ["bia@test"] }));
+        expect(state(h.target, "🎉")).toEqual({
+          classes: [
+            "animate-reaction-pop",
+            "motion-reduce:animate-reaction-fade",
+          ],
+          emoji: ["animate-reaction-wobble", "motion-reduce:animate-none"],
+          old: null,
+          number: "1",
+          slot: true,
+        });
+        expect(
+          chip(h.target, "🎉")
+            .querySelector("[data-reaction-number] > span")!
+            .classList.contains("animate-count-in-late"),
+        ).toBe(true);
+        expect(state(h.target, "👍").classes).toEqual([]);
+      });
+      test("a count that goes up bumps the chip and rolls the number up; down rolls it down, no bump", () => {
+        const h = renderChat(reacted({ "👍": ["ana@test"] }));
+        h.update(reacted({ "👍": ["ana@test", "bia@test"] }));
+        let now = state(h.target, "👍");
+        expect(now.classes).toEqual([
+          "animate-reaction-bump",
+          "motion-reduce:animate-none",
+        ]);
+        expect(now.emoji).toEqual([
+          "animate-reaction-emoji-bump",
+          "motion-reduce:animate-none",
+        ]);
+        expect([now.old, now.number, now.slot]).toEqual(["1", "2", false]);
+        const old = chip(h.target, "👍").querySelector<HTMLElement>(
+          "[data-reaction-old]",
+        )!;
+        expect([...old.classList]).toContain("animate-count-out-up");
+        // Reduced motion: the old number is hidden, the new one does not roll (it swaps).
+        expect([...old.classList]).toContain("motion-reduce:hidden");
+        expect(chip(h.target, "👍").getAttribute("data-reaction-count")).toBe(
+          "up",
+        );
+        // The same rows again (a receipt, a typing line): nothing starts again.
+        h.update(reacted({ "👍": ["ana@test", "bia@test"] }));
+        expect(state(h.target, "👍").classes).toEqual([
+          "animate-reaction-bump",
+          "motion-reduce:animate-none",
+        ]);
+        // You +1: a second bump, under the other name of the keyframes, so it starts again.
+        h.update(reacted({ "👍": ["ana@test", "bia@test", "you@test"] }));
+        expect(state(h.target, "👍").classes).toEqual([
+          "animate-reaction-bump-again",
+          "motion-reduce:animate-none",
+        ]);
+        expect(state(h.target, "👍").old).toBe("2");
+        // Down: the number rolls down, the chip does not bump.
+        h.update(reacted({ "👍": ["ana@test", "bia@test"] }));
+        now = state(h.target, "👍");
+        expect(now.classes).toEqual([]);
+        expect(now.emoji).toEqual([]);
+        expect([now.old, now.number]).toEqual(["3", "2"]);
+        expect(chip(h.target, "👍").getAttribute("data-reaction-count")).toBe(
+          "down",
+        );
+        expect([
+          ...chip(h.target, "👍").querySelector("[data-reaction-old]")!
+            .classList,
+        ]).toContain("animate-count-out-down");
+        // After its roll the old number is gone, so the chip keeps the width of the number it shows.
+        chip(h.target, "👍")
+          .querySelector("[data-reaction-old]")!
+          .dispatchEvent(new window.Event("animationend"));
+        flushSync();
+        expect(state(h.target, "👍").old).toBeNull();
+        // A chip that left and comes back pops in again.
+        h.update(reacted({}));
+        h.update(reacted({ "👍": ["bia@test"] }));
+        expect(state(h.target, "👍").classes).toEqual([
+          "animate-reaction-pop",
+          "motion-reduce:animate-reaction-fade",
+        ]);
+      });
+    });
+  });
+  // The conversation sits at the foot of the chat (Gimenes, as in WhatsApp): with few messages the space is above it.
+  test("the timeline is anchored at the bottom of the chat", () => {
+    const h = renderChat({
+      ...fixture(),
+      messages: [{ ...message(1, "only one"), author: "ana@test", kind: null }],
+    });
+    const timeline = h.target.querySelector<HTMLElement>(
+      "[data-chat-timeline]",
+    )!;
+    expect(timeline.classList.contains("mt-auto")).toBe(true);
+    expect(timeline.classList.contains("shrink-0")).toBe(true);
   });
   describe("copy in the timeline", () => {
     const people = (): Room => ({
