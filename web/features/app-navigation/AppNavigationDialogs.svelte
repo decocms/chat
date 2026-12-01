@@ -9,7 +9,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
-  import { roomIcon, type RoomSummary } from "../home/model";
+  import { dmEntry, roomIcon, type RoomSummary } from "../home/model";
   import { roomIconPng } from "../rooms/images";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
   import SearchPalette from "./SearchPalette.svelte";
@@ -312,8 +312,12 @@
       {:else if intent.kind === "archive"}
         <TitledDialog
           open={!!archiveRoom}
-          title={text("archiveTitle", { title: archiveRoom?.title ?? "" })}
-          description={text("archiveHelp")}
+          title={archiveRoom?.dm
+            ? text("archiveDmTitle", {
+                title: dmEntry($personal.me, archiveRoom.id)?.name ?? "",
+              })
+            : text("archiveTitle", { title: archiveRoom?.title ?? "" })}
+          description={text(archiveRoom?.dm ? "archiveDmHelp" : "archiveHelp")}
           closeLabel={text("close")}
           onOpenChange={(open) => {
             if (!open && current(intent)) controller.closeSettings();

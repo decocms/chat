@@ -8,7 +8,7 @@
   import type { HomeBridge } from "./types";
   import { createArchivedSession } from "./session";
   import { homeText, homeIssue } from "./copy";
-  import { targetHref } from "./model";
+  import { targetHref, type ArchivedRoom } from "./model";
   import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
   let { personal, lang, ago, onnavigate, onhome }: HomeBridge = $props();
   const session = untrack(() => createArchivedSession(personal)),
@@ -17,6 +17,9 @@
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
   ) => homeText(lang, key, vars);
+  // Archived DMs (src/dm.ts) under their own heading, named after the other person.
+  const rooms = $derived($view.books.filter((room) => !room.dm)),
+    dms = $derived($view.books.filter((room) => room.dm));
   onDestroy(() => session.dispose());
   onMount(() => {
     let previous = personal.peek();
@@ -31,6 +34,44 @@
     };
   });
 </script>
+
+{#snippet card(room: ArchivedRoom)}<Card class="block space-y-3"
+    ><OrgAvatar
+      name={room.title ?? "deco.chat"}
+      class="h-24 w-full rounded-control grayscale-60"
+    />
+    <Heading
+      level={room.dm ? 3 : 2}
+      class="m-0 break-words text-lg font-semibold">{room.title}</Heading
+    >{#if room.summary}<p class="m-0 break-words text-muted-foreground">
+        {room.summary}
+      </p>{/if}
+    <p class="m-0 text-xs text-muted-foreground">
+      {text("archivedAgo", { ago: ago(room.archived_at) })}
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <a
+        href={targetHref({ roomId: room.id })}
+        class={buttonVariants({ variant: "ghost" })}
+        onclick={(event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+            return;
+          event.preventDefault();
+          if (event.currentTarget.isConnected) onnavigate({ roomId: room.id });
+        }}>{text("open")}</a
+      ><Button
+        variant="outline"
+        aria-busy={$view.pending === room.id || undefined}
+        disabled={!!$view.pending}
+        onclick={(event) => {
+          if (event.currentTarget.isConnected) void session.restore(room.id);
+        }}
+        >{#if $view.pending === room.id}<Spinner size="xs" />{/if}{text(
+          "restore",
+        )}</Button
+      >
+    </div></Card
+  >{/snippet}
 
 <svelte:head><title>{text("archive")} · deco.chat</title></svelte:head>
 <main
@@ -66,50 +107,16 @@
         {text($view.loaded ? "refreshing" : "loading")}
       </p>{/if}
     <div class="grid gap-4 md:grid-cols-2">
-      {#each $view.books as room (room.id)}<Card class="block space-y-3"
-          ><OrgAvatar
-            name={room.title ?? "deco.chat"}
-            class="h-24 w-full rounded-control grayscale-60"
-          />
-          <Heading level={2} class="m-0 break-words text-lg font-semibold"
-            >{room.title}</Heading
-          >{#if room.summary}<p class="m-0 break-words text-muted-foreground">
-              {room.summary}
-            </p>{/if}
-          <p class="m-0 text-xs text-muted-foreground">
-            {text("archivedAgo", { ago: ago(room.archived_at) })}
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <a
-              href={targetHref({ roomId: room.id })}
-              class={buttonVariants({ variant: "ghost" })}
-              onclick={(event) => {
-                if (
-                  event.ctrlKey ||
-                  event.metaKey ||
-                  event.shiftKey ||
-                  event.altKey
-                )
-                  return;
-                event.preventDefault();
-                if (event.currentTarget.isConnected)
-                  onnavigate({ roomId: room.id });
-              }}>{text("open")}</a
-            ><Button
-              variant="outline"
-              aria-busy={$view.pending === room.id || undefined}
-              disabled={!!$view.pending}
-              onclick={(event) => {
-                if (event.currentTarget.isConnected)
-                  void session.restore(room.id);
-              }}
-              >{#if $view.pending === room.id}<Spinner size="xs" />{/if}{text(
-                "restore",
-              )}</Button
-            >
-          </div></Card
-        >{/each}
+      {#each rooms as room (room.id)}{@render card(room)}{/each}
     </div>
+    {#if dms.length}<section data-archived-dms class="space-y-3">
+        <Heading level={2} class="m-0 text-lg font-semibold"
+          >{text("dmConversations")}</Heading
+        >
+        <div class="grid gap-4 md:grid-cols-2">
+          {#each dms as room (room.id)}{@render card(room)}{/each}
+        </div>
+      </section>{/if}
     {#if $view.loaded && !$view.books.length}<p>{text("noArchived")}</p>{/if}
     {#if $view.error}<p role="alert" class="break-words text-destructive">
         {homeIssue(lang, $view.error)}
