@@ -5,7 +5,7 @@ import { agentListens } from "./agentEntity";
 import { machineDown, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "../shared/agentKinds";
-import { kills, reconciles } from "./desiredState";
+import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
 const kindsOf = (raw: unknown) => {
@@ -1066,15 +1066,17 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       now - svc.listenFresh,
     ),
     // Your runner agents removed here in the last minute that their runner has not reported killed yet
-    // (src/desiredState.ts killFor): the app keeps their row as "encerrando…" until it does.
+    // (src/desiredState.ts killFor): the app keeps their row as "encerrando…" until it does. One whose kill failed (even
+    // SIGKILL left a pid) stays for KILL_RETRY with its runner's reason.
     svc.sqlAll(
-      `SELECT e.id, e.name, e.kind, e.machine_id, x.name AS machine_name, x.seen_at, x.runner_v, e.ended_at
+      `SELECT e.id, e.name, e.kind, e.machine_id, x.name AS machine_name, x.seen_at, x.runner_v, e.ended_at, e.end_reason, e.end_error
        FROM agents e LEFT JOIN machines x ON x.id = e.machine_id
-       WHERE e.email = ?2 AND e.book_id = ?1 AND e.managed = 1 AND e.state = 'removed' AND e.end_reason = 'removed' AND e.ended_at > ?3
+       WHERE e.email = ?2 AND e.book_id = ?1 AND ${killing("e.", 3)}
        ORDER BY e.name LIMIT 20`,
       id,
       me0,
       now - 60_000,
+      now - KILL_RETRY,
     ),
   ]);
   const hubs: HubSocket[] = own.length || removing.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
@@ -1151,10 +1153,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   };
   // Only a runner that kills and reports it (KILL_CLI): with an older one the row leaves at once, as before.
   out.removing = removing.flatMap((row) => {
-    const p = row as { id: string; name: string | null; kind: string | null; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; ended_at: number };
+    const p = row as { id: string; name: string | null; kind: string | null; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; ended_at: number; end_reason: string; end_error: string | null };
     if (!isKind(p.kind) || !kills(p.runner_v)) return [];
     const down = !!p.machine_id && machineDown(hubs, p.machine_id, now);
-    return [{ id: p.id, name: p.name ?? "", kind: p.kind, machine: p.machine_id, machine_name: p.machine_name, online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH, removed_at: p.ended_at, server_now: now }];
+    const error = p.end_reason === "kill_failed" ? p.end_error || "a process still runs after SIGKILL" : null;
+    return [{ id: p.id, name: p.name ?? "", kind: p.kind, machine: p.machine_id, machine_name: p.machine_name, online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH, removed_at: p.ended_at, server_now: now, error }];
   });
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
   out.callable = callableRows(out, me0);

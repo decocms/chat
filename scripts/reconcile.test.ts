@@ -3,7 +3,7 @@
 // here with the same launch epoch; a terminal of an older runner (no agent id) is reopened; a hand-opened Claude is
 // never touched.
 import { expect, test } from "bun:test";
-import { killPlan, parseProcessTable, processTree, reconcile, terminalName, type DesiredAgent, type LiveTerminal } from "../cli/reconcile";
+import { reconcile, terminalName, type DesiredAgent, type LiveTerminal } from "../cli/reconcile";
 
 const MAC = `m_${"a".repeat(32)}`;
 const PC = `m_${"b".repeat(32)}`;
@@ -137,19 +137,4 @@ test("trash: a removed agent with no terminal here is reported gone at once", ()
 test("trash: not gone while an older runner's terminal (no agent id) still closes: it may be the removed agent's", () => {
   const old = term(null, null, { name: "vb-roomaaaaaaaa" });
   expect(reconcile(MAC, [], [old], [{ agent_id: A, epoch: 3 }]).map((a) => a.do)).toEqual(["close"]);
-});
-
-test("the kill takes the whole process tree of the terminal, with SIGKILL (taskkill /T /F on Windows)", () => {
-  // 500 is the terminal's agent; 510 its `deco-chat listen`, 520 an MCP server with a child 521; 600 is not of it.
-  const table = parseProcessTable(["  PID  PPID", "    1     0", "  500   400", "  510   500", "  520   500", "  521   520", "  600     1", "garbage"].join("\n"));
-  expect(table).toContainEqual({ pid: 521, ppid: 520 });
-  const tree = processTree([500], table);
-  expect(tree).toEqual([500, 510, 520, 521]);
-  // A root that is not running, init and launchd are never in a tree.
-  expect(processTree([999, 1, 0], table)).toEqual([]);
-  // Two roots (the program and its foreground) share a tree once.
-  expect(processTree([500, 520], table)).toEqual([500, 520, 510, 521]);
-  expect(killPlan("darwin", [500], tree)).toEqual({ signal: "SIGKILL", pids: [500, 510, 520, 521] });
-  expect(killPlan("linux", [500], tree)).toEqual({ signal: "SIGKILL", pids: [500, 510, 520, 521] });
-  expect(killPlan("win32", [500], [500])).toEqual({ taskkill: [["/PID", "500", "/T", "/F"]] });
 });

@@ -233,6 +233,8 @@
   function leave(id: string, why: "done" | "late" | "offline") {
     const r = closing[id];
     if (!r || leaving[id] || left.has(id)) return;
+    // Its kill failed (even SIGKILL left a pid): the row stays with the reason until its runner reports it killed.
+    if (r.error && why !== "done") return;
     left.add(id);
     clearTimeout(removeTimers.get(id));
     leaving[id] = true;
@@ -254,6 +256,12 @@
     const removing = data.removing ?? [];
     untrack(() => {
       for (const r of removing) {
+        // A kill that failed brings its row back, also after it left (late or offline): the error must show.
+        if (r.error && left.has(r.id)) {
+          left.delete(r.id);
+          clearTimeout(removeTimers.get(r.id));
+          delete leaving[r.id];
+        }
         if (left.has(r.id)) continue;
         if (!closing[r.id]) {
           // Its age by the server's clock: a client clock behind the server's does not wait longer.
@@ -268,6 +276,7 @@
             ),
           );
         } else closing[r.id] = { ...closing[r.id], ...r };
+        if (r.error) clearTimeout(removeTimers.get(r.id));
         if (!r.online) leave(r.id, "offline");
       }
       // Gone from the server's list: its runner reported it killed.
@@ -430,7 +439,8 @@
       data-agent-row-wrap={r.id}
       data-agent-closing={r.id}
       data-leaving={leaving[r.id] || undefined}
-      aria-busy="true"
+      data-agent-kill-failed={r.error ? r.id : undefined}
+      aria-busy={!r.error}
       class={cn(
         "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
         leaving[r.id]
@@ -444,13 +454,14 @@
           class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5"
         >
           <div class={cn(ROW, "text-muted-foreground")}>
-            {@render tile(r.kind, "warn", true)}<span
+            {@render tile(r.kind, r.error ? "bad" : "warn", true)}<span
               class="grid min-w-0 flex-1"
               ><span class="truncate text-sm font-medium">@{r.name}</span><span
                 class="flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground"
-                ><Spinner size="2xs" /><span
+                >{#if !r.error}<Spinner size="2xs" />{/if}<span
                   data-agent-closing-label
-                  class={STATUS_TONE.warn}>{text("rowClosing")}</span
+                  class={STATUS_TONE[r.error ? "bad" : "warn"]}
+                  >{text(r.error ? "stopKill" : "rowClosing")}</span
                 ><span class="truncate"
                   >· {KIND_NAME[r.kind]} · {name(r.machine_name)}</span
                 ></span
@@ -470,6 +481,22 @@
             aria-label={text("agentSwitch", { name: `@${r.name}` })}
           />
         </div>
+        {#if r.error}<div
+            data-agent-kill-error={r.id}
+            role="alert"
+            class="mx-1.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+          >
+            <Icon
+              icon="alert-circle"
+              class="size-3.5 shrink-0 text-destructive"
+            /><span class="min-w-0 flex-1 break-words"
+              >{text("stopKillDetail", {
+                agent: `@${r.name}`,
+                machine: name(r.machine_name),
+                reason: r.error,
+              })}</span
+            >
+          </div>{/if}
       </div>
     </div>
   {/each}

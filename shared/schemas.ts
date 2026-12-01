@@ -521,7 +521,8 @@ export const RoomAgentRow = z.object({
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
 /** One of your runner agents that you removed here and that its runner has not reported killed yet (src/desiredState.ts
- *  killFor): its row stays as "encerrando…" until the report, or until REMOVE_WAIT in the app. */
+ *  killFor): its row stays as "encerrando…" until the report, or until REMOVE_WAIT in the app; when even SIGKILL did not
+ *  end it, it stays with the runner's reason. */
 export const RoomAgentRemoving = z.object({
   id: z.string(),
   name: z.string(),
@@ -532,6 +533,8 @@ export const RoomAgentRemoving = z.object({
   /** When it was removed, and the server's clock at the answer. */
   removed_at: z.number(),
   server_now: z.number(),
+  /** Why its runner could not kill it (a pid still ran after SIGKILL; runner 1.10.12+). None: it is closing. */
+  error: z.optional(z.nullable(z.string())),
 });
 export type RoomAgentRemoving = z.infer<typeof RoomAgentRemoving>;
 /** Add an agent in a room: a machine of yours, a kind it has, a name (none = the kind, then kind-2…). */
