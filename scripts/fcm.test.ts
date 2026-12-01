@@ -2,6 +2,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   deadToken,
+  FCM_CONCURRENCY,
+  FCM_DEVICES_PER_PUSH,
   fcmMessage,
   fcmOn,
   fcmTo,
@@ -167,7 +169,7 @@ test("only an answer about the token drops it", () => {
   expect(deadToken(400, "not json")).toBe(false);
 });
 
-function fakeDb(rows: { token: string; email: string }[]) {
+function fakeDb(rows: { token: string; email: string; created_at?: number }[]) {
   const deleted: string[] = [];
   const selects: unknown[][] = [];
   const DB = {
@@ -181,7 +183,8 @@ function fakeDb(rows: { token: string; email: string }[]) {
             results: rows
               .filter((r) => emails.includes(r.email))
               .filter((r) => only === undefined || r.token === only)
-              .map(({ token }) => ({ token })),
+              .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))
+              .map(({ token, email }) => ({ token, email })),
           };
         },
         run: async () => {
@@ -311,6 +314,46 @@ test("a 401 from FCM makes the next push get a new access token", async () => {
     expect(await fcmTo(env, ["p@example.com"], push)).toBe(1);
     expect(tokenCalls).toBe(2);
     expect(db.deleted).toEqual([]);
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
+test("fcmTo sends to the newest devices of each person, a few at a time", async () => {
+  let inFlight = 0;
+  let most = 0;
+  const sent: string[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => {
+    if (String(input) === GOOGLE_TOKEN_URL)
+      return Response.json({ access_token: "ya29.test", expires_in: 3600 });
+    inFlight++;
+    most = Math.max(most, inFlight);
+    await new Promise((r) => setTimeout(r, 1));
+    inFlight--;
+    sent.push(JSON.parse(String(init?.body)).message.token);
+    return Response.json({ name: "projects/deco-chat-test/messages/3" });
+  }) as typeof fetch);
+  try {
+    const people = Array.from({ length: 4 }, (_, i) => `p${i}@example.com`);
+    const db = fakeDb(
+      people.flatMap((email) =>
+        Array.from({ length: 20 }, (_, d) => ({
+          token: `${email}#${d}`,
+          email,
+          created_at: d,
+        })),
+      ),
+    );
+    const env = { DB: db.DB, FCM_SERVICE_ACCOUNT: json } as unknown as Env;
+    expect(await fcmTo(env, people, push)).toBe(4 * FCM_DEVICES_PER_PUSH);
+    expect(most).toBeLessThanOrEqual(FCM_CONCURRENCY);
+    for (const email of people)
+      expect(sent.filter((t) => t.startsWith(`${email}#`)).sort()).toEqual(
+        Array.from({ length: FCM_DEVICES_PER_PUSH }, (_, i) => `${email}#${19 - i}`).sort(),
+      );
   } finally {
     fetchSpy.mockRestore();
   }

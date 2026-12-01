@@ -4097,3 +4097,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Without the secret, nothing is sent. With it, Google sees the title and the start of each message sent to an Android device. `README.md` (Security model) says this.
 - Undo: Revert the commit. The empty table `fcm_tokens` can stay (schemas change only by addition).
 - Status: open
+
+### 2026-12-01 · android/h-fcm · FCM caps devices per person and concurrency
+
+- Agent: claude-opus-5-5
+- Context: `fcmTo` sent one request for each device of each person, all at the same time: a mention of 60 people with 20 devices each is 1200 subrequests from the `Book` Durable Object, more than its limit. The request also asked for FCM to respect the silent pushes of #739, but the owner reverted #739 on main (#745) before this branch was rebased.
+- Decision:
+  - Each push goes to the 5 newest devices (`created_at`) of each person (`FCM_DEVICES_PER_PUSH`). The rows stay (up to 20 per person); an older device gets a push again when it registers again.
+  - The FCM requests go 6 at a time (`FCM_CONCURRENCY`, the number of connections that a Worker keeps open).
+  - The cap is in TypeScript after one `ORDER BY created_at DESC` read, not a SQL window function, so the tests can use a fake D1.
+  - No silent flag in FCM: main has no silent push now. If #739 comes back, FCM must add `silent: "1"` in the data and normal priority for those pushes.
+- Other options: lower `FCM_MAX_DEVICES` to 5 (a person with more phones loses the old rows); a total cap for each push (a large mention would lose people at random); keep a silent flag that nothing sets (dead code against the revert).
+- Risk: low. A person with more than 5 Android devices gets pushes only on the 5 that registered last. A very large mention (more than about 150 people) can still go over the limit with web push included.
+- Undo: change `FCM_DEVICES_PER_PUSH` and `FCM_CONCURRENCY` in `src/fcm.ts`, or revert the commit.
+- Status: open

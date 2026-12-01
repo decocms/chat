@@ -109,13 +109,34 @@ export function deadToken(status: number, body: unknown): boolean {
   return fields.includes("message.token") || /registration token/i.test(e.data.error.message ?? "");
 }
 
-/** Send to every Android device of these people (with `token`, to that one only). Answers how many FCM accepted.
- *  No FCM_SERVICE_ACCOUNT = no-op (0). */
+/** The devices of one person that a push goes to: the newest ones. Each device is one request, and a Durable Object
+ *  has a subrequest limit, so a mention of many people must not send 20 requests for each of them. */
+export const FCM_DEVICES_PER_PUSH = 5;
+/** The FCM requests in flight at one time (a Worker keeps at most 6 connections open). */
+export const FCM_CONCURRENCY = 6;
+
+/** Run `fn` on each item, at most `limit` at one time. */
+async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** Send to the newest FCM_DEVICES_PER_PUSH Android devices of each of these people (with `token`, to that one only).
+ *  Answers how many FCM accepted. No FCM_SERVICE_ACCOUNT = no-op (0). */
 export async function fcmTo(env: Env, emails: string[], p: Push, token?: string): Promise<number> {
   const sa = serviceAccount(env);
   if (!sa || !emails.length) return 0;
   const only = token ? ` AND token = ?` : "";
-  const rows = (await env.DB.prepare(`SELECT token FROM fcm_tokens WHERE email IN (SELECT value FROM json_each(?))${only}`).bind(JSON.stringify(emails), ...(token ? [token] : [])).all<{ token: string }>()).results;
+  const all = (await env.DB.prepare(`SELECT token, email FROM fcm_tokens WHERE email IN (SELECT value FROM json_each(?))${only} ORDER BY created_at DESC`).bind(JSON.stringify(emails), ...(token ? [token] : [])).all<{ token: string; email: string }>()).results;
+  const per = new Map<string, number>();
+  const rows = all.filter((r) => {
+    const n = per.get(r.email) ?? 0;
+    per.set(r.email, n + 1);
+    return n < FCM_DEVICES_PER_PUSH;
+  });
   if (!rows.length) return 0;
   let bearer: string;
   try {
@@ -126,7 +147,7 @@ export async function fcmTo(env: Env, emails: string[], p: Push, token?: string)
   }
   const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`;
   let sent = 0;
-  await Promise.all(rows.map(async (r) => {
+  await eachLimited(rows, FCM_CONCURRENCY, async (r) => {
     try {
       const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` }, body: JSON.stringify(fcmMessage(r.token, p)) });
       if (res.ok) return void sent++;
@@ -134,6 +155,6 @@ export async function fcmTo(env: Env, emails: string[], p: Push, token?: string)
       if (deadToken(res.status, await res.json().catch(() => null))) await env.DB.prepare(`DELETE FROM fcm_tokens WHERE token = ?`).bind(r.token).run();
       else console.error("fcm", res.status);
     } catch (e) { console.error("fcm", String(e)); }
-  }));
+  });
   return sent;
 }
