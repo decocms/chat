@@ -1,0 +1,306 @@
+// The agent (owner, Dec 2026: "one entity = one agent, and sessions bind to it"). An agent is one row of `agents` with an
+// `a_` id, and exactly one row of `room_agents` points at it (room_agents.agent_id, unique): the agent lives in one room.
+// The room row holds what is the room's: the @name (unique per person and room) and the switch (on_). The agent row
+// holds what does not change (owner, kind, machine, and the folder of an agent opened by hand) and its current session:
+// the MCP connection that runs it now (conn_id, an `s_` row of `agents`), the raw Claude Code / Codex session id, the
+// epoch, the state (idle, live, down, ended) and the CLI version.
+//
+// The other rows of `agents` (ids `s_…`, `c_…`) are connections: one per Claude session or MCP client, as before. They
+// keep what is per process (read cursors, context, listening_at). A connection is bound to at most one agent per room.
+//
+// Rules (owner decisions, Dec 2026):
+// - The @name is given once, when the agent is made (the first free one of its kind or role for its person in the
+//   room), and changes only by an explicit rename of a person. Nothing renames an agent when a session binds it.
+// - A new session of an agent supersedes the live one: epoch + 1, and the old connection is told `evicted` at its next
+//   call. A connection that is older than the agent's live session never takes it back (only an explicit --take).
+// - One machine per agent: a session on another machine is refused ("this agent runs on <machine>; move it in the UI").
+// - A session opened by hand (no agent token from the runner) binds the agent of its (room, machine, folder). /clear
+//   or a new Claude in the same folder comes back to the same agent and name.
+
+import { freeName } from "../shared/agentNames";
+
+/** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
+type Stmt = {
+  bind(...values: unknown[]): Stmt;
+  first<T = unknown>(): Promise<T | null>;
+  all<T = unknown>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta: { changes: number } }>;
+};
+export type AgentDb = { prepare(sql: string): Stmt };
+
+/** An agent's id. */
+export const AGENT_ID = /^a_[a-f0-9]{32}$/;
+const hex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const newAgentId = () => `a_${hex(16)}`;
+/** The secret part of the token that the runner puts in the env of the agent it opens (DECO_CHAT_AGENT). */
+export const newNonce = () => hex(16);
+
+/** The columns that make an `agents` row an agent (added to the table, src/index.ts ALTERS). */
+export const AGENT_ENTITY_ALTERS = [
+  `ALTER TABLE agents ADD COLUMN kind TEXT`,
+  `ALTER TABLE agents ADD COLUMN folder TEXT`,
+  `ALTER TABLE agents ADD COLUMN claude_session_id TEXT`,
+  `ALTER TABLE agents ADD COLUMN conn_id TEXT`,
+  `ALTER TABLE agents ADD COLUMN prev_conn_id TEXT`,
+  `ALTER TABLE agents ADD COLUMN epoch INTEGER`,
+  `ALTER TABLE agents ADD COLUMN state TEXT`,
+  `ALTER TABLE agents ADD COLUMN cli_version TEXT`,
+  `ALTER TABLE agents ADD COLUMN started_at INTEGER`,
+  `ALTER TABLE agents ADD COLUMN ended_at INTEGER`,
+  `ALTER TABLE agents ADD COLUMN end_reason TEXT`,
+  `ALTER TABLE agents ADD COLUMN nonce TEXT`,
+];
+/** Made by the one-time move (src/roomAgents.ts AGENTS_ENTITY), after the ALTERs above have run. */
+export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;
+
+export type AgentState = "idle" | "live" | "down" | "ended";
+
+/** An agent with its room row. */
+export type AgentRow = {
+  id: string;
+  email: string;
+  kind: string | null;
+  machine_id: string | null;
+  folder: string | null;
+  persona_id: string | null;
+  role: string | null;
+  conn_id: string | null;
+  prev_conn_id: string | null;
+  claude_session_id: string | null;
+  epoch: number;
+  state: AgentState | null;
+  started_at: number | null;
+  nonce: string | null;
+  room_agent_id: string;
+  book_id: string;
+  name: string;
+  on_: number;
+};
+const ROW = `SELECT e.id, ra.email, coalesce(e.kind, ra.kind) AS kind, e.machine_id, e.folder, ra.persona_id, ra.role, e.conn_id, e.prev_conn_id,
+  e.claude_session_id, coalesce(e.epoch, 0) AS epoch, e.state, e.started_at, e.nonce, ra.id AS room_agent_id, ra.book_id, ra.name, ra.on_
+  FROM room_agents ra JOIN agents e ON e.id = ra.agent_id`;
+const rowWhere = (db: AgentDb, where: string, ...binds: unknown[]) =>
+  db
+    .prepare(`${ROW} WHERE ${where}`)
+    .bind(...binds)
+    .first<AgentRow>();
+
+/** A new agent and its room row, with the first free name after `s.name` among its person's names in the room. Atomic:
+ *  the room row's unique indexes (person, room, name; one row per agent; one per persona and room) decide a race, and
+ *  the loser tries the next name. `existing`: an agent that already stands for this one (checked before each try). */
+export async function createRoomAgent(
+  db: AgentDb,
+  s: {
+    email: string;
+    book: string;
+    name: string;
+    kind: string;
+    machine: string | null;
+    folder?: string | null;
+    persona?: string | null;
+    role?: string | null;
+    on: boolean;
+    /** Give it a token (DECO_CHAT_AGENT) for the runner. */
+    nonce?: boolean;
+    /** The connection that runs it from the start. */
+    conn?: string | null;
+    session?: string | null;
+    cli?: string | null;
+    existing?: () => Promise<AgentRow | null>;
+  },
+  now = Date.now(),
+): Promise<AgentRow | null> {
+  for (let i = 0; i < 8; i++) {
+    const had = await s.existing?.();
+    if (had) return had;
+    const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ?`).bind(s.email, s.book).all<{ name: string }>()).results.map((r) => r.name);
+    const id = newAgentId(),
+      raId = crypto.randomUUID();
+    const conn = s.conn ?? null;
+    await db
+      .prepare(
+        `INSERT INTO agents (id, email, client, created_at, kind, machine_id, folder, persona_id, role, conn_id, claude_session_id, epoch, state, started_at, nonce, cli_version)
+         VALUES (?1, ?2, ?3, ?4, ?3, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+      )
+      .bind(id, s.email, s.kind, now, s.machine, s.folder ?? null, s.persona ?? null, s.role ?? null, conn, s.session ?? null, conn ? 1 : 0, conn ? "live" : "idle", conn ? now : null, s.nonce ? newNonce() : null, s.cli ?? null)
+      .run();
+    const r = await db
+      .prepare(
+        `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, epoch, switched_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?) ON CONFLICT DO NOTHING`,
+      )
+      .bind(raId, s.email, s.book, s.machine, id, freeName(s.name, taken), s.kind, s.role ?? null, s.persona ?? null, s.on ? 1 : 0, s.on ? now : null)
+      .run();
+    if (r.meta.changes) {
+      if (conn) await releaseOthers(db, conn, id, s.book, now);
+      return rowWhere(db, `ra.id = ?`, raId);
+    }
+    await db.prepare(`DELETE FROM agents WHERE id = ?`).bind(id).run();
+  }
+  return null;
+}
+
+/** A connection binds at most one agent per room: when it binds `keep`, its other agents in the room go idle. */
+const releaseOthers = (db: AgentDb, conn: string, keep: string, book: string, now: number) =>
+  db
+    .prepare(
+      `UPDATE agents SET conn_id = NULL, state = 'idle', ended_at = ?1, end_reason = 'moved'
+       WHERE conn_id = ?2 AND id != ?3 AND id IN (SELECT agent_id FROM room_agents WHERE book_id = ?4)`,
+    )
+    .bind(now, conn, keep, book)
+    .run();
+
+/** The connection that calls: who it is and what it says about itself. */
+export type Conn = {
+  email: string;
+  /** Its `agents` row (s_…, c_…). */
+  conn: string;
+  /** The raw Claude Code / Codex session id (x-deco-chat-session), when the CLI sent one. */
+  session: string | null;
+  machine: string | null;
+  /** The folder it runs in, as a hash (x-deco-chat-folder), when the CLI sent one. */
+  folder: string | null;
+  kind: string;
+  role: string | null;
+  cli: string | null;
+  /** The agent its runner opened it for (DECO_CHAT_AGENT, or the old DECO_CHAT_SEAT): an agent id or its room row id. */
+  token: { id: string; nonce: string } | null;
+  /** When its connection row was made: an older connection never takes an agent from a newer live one. */
+  created: number | null;
+  /** The switch of a new agent made for it. */
+  on: boolean;
+};
+
+/** A session on another machine (owner decision 3). */
+export class AgentRefused extends Error {}
+export const otherMachineWords = (machine: string) => `this agent runs on ${machine}; move it in the UI`;
+
+/** Binds the connection to `a` as its new session: epoch + 1, the old connection is superseded. False when another
+ *  session bound it first (the epoch moved). */
+async function claim(db: AgentDb, a: AgentRow, c: Conn, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE agents SET prev_conn_id = CASE WHEN conn_id IS NULL THEN prev_conn_id ELSE conn_id END, conn_id = ?1, epoch = coalesce(epoch, 0) + 1,
+         claude_session_id = ?2, state = 'live', started_at = ?3, ended_at = NULL, end_reason = NULL, cli_version = coalesce(?4, cli_version),
+         machine_id = coalesce(machine_id, ?5)
+       WHERE id = ?6 AND coalesce(epoch, 0) = ?7`,
+    )
+    .bind(c.conn, c.session, now, c.cli, c.machine, a.id, a.epoch)
+    .run();
+  if (!r.meta.changes) return false;
+  await releaseOthers(db, c.conn, a.id, a.book_id, now);
+  return true;
+}
+
+/** The agent's live connection calls again: it is live, with its newest session id, version and machine. */
+async function refresh(db: AgentDb, a: AgentRow, c: Conn): Promise<void> {
+  if (a.state === "live" && (!c.session || a.claude_session_id === c.session) && (!c.machine || a.machine_id)) return;
+  await db
+    .prepare(
+      `UPDATE agents SET state = 'live', ended_at = NULL, end_reason = NULL, claude_session_id = coalesce(?1, claude_session_id),
+         cli_version = coalesce(?2, cli_version), machine_id = coalesce(machine_id, ?3) WHERE id = ?4 AND conn_id = ?5`,
+    )
+    .bind(c.session, c.cli, c.machine, a.id, c.conn)
+    .run();
+}
+
+async function machineCheck(db: AgentDb, a: AgentRow, c: Conn): Promise<void> {
+  if (!a.machine_id || a.machine_id === c.machine || a.machine_id.startsWith("sb_")) return;
+  const m = await db.prepare(`SELECT name FROM machines WHERE id = ?`).bind(a.machine_id).first<{ name: string | null }>();
+  throw new AgentRefused(otherMachineWords(m?.name || "another computer"));
+}
+
+export type Bound = { row: AgentRow; superseded?: true };
+
+/** Binds `a` to the connection unless a newer session holds it. `explicit` (--take): always. Of two sessions that
+ *  claim it at once, the one whose claim lands first wins (the epoch moved): the other is superseded. */
+async function bindTo(db: AgentDb, a: AgentRow, c: Conn, now: number, explicit = false): Promise<Bound> {
+  if (a.conn_id === c.conn) {
+    await refresh(db, a, c);
+    return { row: a };
+  }
+  const newer = a.state === "live" && !!a.conn_id && (a.prev_conn_id === c.conn || (c.created ?? 0) < (a.started_at ?? 0));
+  if (newer && !explicit) return { row: a, superseded: true };
+  const won = await claim(db, a, c, now);
+  const row = (await rowWhere(db, `e.id = ?`, a.id)) ?? a;
+  return won ? { row } : { row, superseded: true };
+}
+
+/** The agent of this connection in room `book` (see the top of this file). `take`: the person's agent with that name in
+ *  the room, from whoever runs it. Throws AgentRefused for an agent of another machine. */
+export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Bound> {
+  if (opts.take) {
+    const a = await rowWhere(db, `ra.email = ? AND ra.book_id = ? AND ra.name = ?`, c.email, book, opts.take);
+    if (a) {
+      await machineCheck(db, a, c);
+      return bindTo(db, a, c, now, true);
+    }
+  }
+  // 1. The agent its runner opened it for.
+  if (c.token) {
+    const a = await rowWhere(db, `(ra.id = ?1 OR e.id = ?1) AND e.nonce = ?2 AND ra.email = ?3 AND ra.book_id = ?4`, c.token.id, c.token.nonce, c.email, book);
+    if (a) {
+      await machineCheck(db, a, c);
+      return bindTo(db, a, c, now);
+    }
+  }
+  // 2. The agent it runs already.
+  const mine = await rowWhere(db, `ra.email = ? AND ra.book_id = ? AND e.conn_id = ?`, c.email, book, c.conn);
+  if (mine) return bindTo(db, mine, c, now);
+  // 3. It lost its agent to a newer session.
+  const lost = await rowWhere(db, `ra.email = ? AND ra.book_id = ? AND e.prev_conn_id = ? AND e.state = 'live'`, c.email, book, c.conn);
+  if (lost) return { row: lost, superseded: true };
+  // 4. Opened by hand: the agent of its (room, machine, folder), else (an older CLI, an MCP client) of its (room, machine)
+  //    with no folder. A free agent that a switch made on the machine (no folder, never run) is taken and gets the folder.
+  const standalone = `ra.email = ?1 AND ra.book_id = ?2 AND ra.persona_id IS NULL AND e.machine_id IS ?3 AND coalesce(e.kind, ra.kind) = ?4 AND coalesce(ra.kind, '') != 'sandbox'`;
+  const keyed = c.folder
+    ? await rowWhere(db, `${standalone} AND e.folder = ?5 ORDER BY e.started_at DESC`, c.email, book, c.machine, c.kind, c.folder)
+    : await rowWhere(db, `${standalone} AND e.folder IS NULL ORDER BY e.started_at DESC`, c.email, book, c.machine, c.kind);
+  if (keyed) return bindTo(db, keyed, c, now);
+  if (c.folder) {
+    const free = await rowWhere(db, `${standalone} AND e.folder IS NULL AND e.conn_id IS NULL AND e.claude_session_id IS NULL ORDER BY ra.name`, c.email, book, c.machine, c.kind);
+    if (free) {
+      await db.prepare(`UPDATE agents SET folder = ? WHERE id = ? AND folder IS NULL`).bind(c.folder, free.id).run();
+      return bindTo(db, { ...free, folder: c.folder }, c, now);
+    }
+  }
+  // 5. A new agent: the only place where a name is made.
+  const made = await createRoomAgent(
+    db,
+    {
+      email: c.email,
+      book,
+      name: c.role || c.kind,
+      kind: c.kind,
+      machine: c.machine,
+      folder: c.folder,
+      role: c.role,
+      on: c.on,
+      conn: c.conn,
+      session: c.session,
+      cli: c.cli,
+      existing: () => rowWhere(db, `ra.email = ? AND ra.book_id = ? AND e.conn_id = ?`, c.email, book, c.conn),
+    },
+    now,
+  );
+  if (!made) throw new Error("room_agents: no free name");
+  return { row: made };
+}
+
+/** The room where this connection lost its agent to a newer session and runs no other: its listen ends. */
+export async function evictedIn(db: AgentDb, me: { agent: string; email: string }, book: string): Promise<string | null> {
+  const r = await db
+    .prepare(
+      `SELECT ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.email = ?1 AND ra.book_id = ?2 AND e.prev_conn_id = ?3
+         AND e.state = 'live' AND e.conn_id IS NOT ?3
+         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3) LIMIT 1`,
+    )
+    .bind(me.email, book, me.agent)
+    .first<{ name: string }>();
+  return r?.name ?? null;
+}
+
+/** The SQL condition "agent `e` runs now and its connection `ag` listens to room `book`" (the app's "ouvindo", the
+ *  runner's `listening`): only the agent's own live session counts, never another process of its person. */
+export const agentListens = (e: string, book: string, since: string) =>
+  `EXISTS (SELECT 1 FROM agents lc WHERE lc.id = ${e}.conn_id AND ${e}.state = 'live' AND lc.listening_at > ${since} AND (lc.listen_room = ${book} OR lc.listen_room IS NULL))`;

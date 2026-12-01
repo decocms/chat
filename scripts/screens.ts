@@ -808,25 +808,25 @@ try {
     }
   }
   if (flag("agent-seats")) {
-    // An agent with two seats in the room (two processes of it: bugmac and bugmac-2, room_agents) is one row in "Seus
-    // agents": the server's list sent it twice and the footer did not render (#693). Real rows in local D1, no fakes.
+    // An agent with two processes listening in the room (bugmac runs in s_e1; s_e2 is another process of it) is one
+    // row in "Seus agents" (#693): one agent (agents, a_…) and its one room row. Real rows in local D1, no fakes.
     const me = (
       (await (await fetch(`${base}/api/me`)).json()) as { email: string }
     ).email;
     const now = Date.now(),
       mac = "m_" + "e".repeat(32),
-      persona = "p_" + "e".repeat(32);
-    const seats = [
-      ["s_" + "e1".repeat(16), "ra_seat_e1", "bugmac"],
-      ["s_" + "e2".repeat(16), "ra_seat_e2", "bugmac-2"],
-    ] as const;
+      persona = "p_" + "e".repeat(32),
+      entity = "a_" + "e".repeat(32);
+    const procs = ["s_" + "e1".repeat(16), "s_" + "e2".repeat(16)];
     await $`bunx wrangler d1 execute chat --local --command ${[
       `INSERT OR IGNORE INTO machines (id, email, name, kind, seen_at, created_at) VALUES ('${mac}', '${me}', 'Mac de teste', 'herdr-app', ${now}, ${now})`,
       `INSERT OR IGNORE INTO agent_personas (id, email, name, machine_id, kind, created_at) VALUES ('${persona}', '${me}', 'bugmac', '${mac}', 'claude', ${now})`,
-      ...seats.flatMap(([agent, seat, name]) => [
-        `INSERT OR REPLACE INTO agents (id, email, client, machine_id, persona_id, listening_at, listen_room, seen_at) VALUES ('${agent}', '${me}', 'claude-code', '${mac}', '${persona}', ${now}, '${room}', ${now})`,
-        `INSERT OR REPLACE INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, persona_id, on_, lease_at) VALUES ('${seat}', '${me}', '${room}', '${mac}', '${agent}', '${name}', 'claude', '${persona}', 1, ${now})`,
-      ]),
+      ...procs.map(
+        (agent) =>
+          `INSERT OR REPLACE INTO agents (id, email, client, machine_id, persona_id, listening_at, listen_room, seen_at) VALUES ('${agent}', '${me}', 'claude-code', '${mac}', '${persona}', ${now}, '${room}', ${now})`,
+      ),
+      `INSERT OR REPLACE INTO agents (id, email, client, created_at, kind, machine_id, persona_id, conn_id, epoch, state, started_at) VALUES ('${entity}', '${me}', 'claude', ${now}, 'claude', '${mac}', '${persona}', '${procs[0]}', 1, 'live', ${now})`,
+      `INSERT OR REPLACE INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, persona_id, on_) VALUES ('ra_seat_e1', '${me}', '${room}', '${mac}', '${entity}', 'bugmac', 'claude', '${persona}', 1)`,
     ].join("; ")}`.quiet();
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
@@ -856,7 +856,7 @@ try {
         .count();
       if (rows !== 1 || errors.some((e) => e.includes("each_key_duplicate")))
         throw new Error(
-          `agent-seats: an agent with two seats must be one row (${rows} rows, errors: ${errors.join("; ")})`,
+          `agent-seats: an agent with two processes must be one row (${rows} rows, errors: ${errors.join("; ")})`,
         );
       await page.waitForTimeout(450);
       await page.screenshot({

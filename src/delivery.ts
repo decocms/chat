@@ -16,9 +16,10 @@
 /** The kind of agent `ag` from its client, as the seats store it (shared/agentNames.ts baseName). */
 const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END`;
 
-/** The LEFT JOIN that seatOn reads: agent `ag`'s seat (`ra_d`) in the room with id expression `book` (e.g. `b.id`,
- *  `?1`). */
-export const seatJoin = (book: string) => `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ra_d.agent_id = ag.id`;
+/** The LEFT JOIN that seatOn reads: the seat (`ra_d`) in the room with id expression `book` (e.g. `b.id`, `?1`) of the
+ *  agent that connection `ag` runs there now (src/agentEntity.ts: the agent's conn_id). */
+export const seatJoin = (book: string) =>
+  `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)`;
 
 /** 1 = deliver, 0 = muted, for agent `ag` in room `book` (with seatJoin): see the top of this file. With no seat of
  *  its own, the newest seat that it follows decides (a seat with no agent first, on a machine: the sessions opened by
@@ -27,7 +28,7 @@ export const seatOn = (book: string) => `coalesce(ra_d.on_,
   CASE WHEN ag.persona_id IS NOT NULL THEN (SELECT max(x.on_) FROM room_agents x WHERE x.book_id = ${book} AND x.persona_id = ag.persona_id)
     ELSE (SELECT x.on_ FROM room_agents x WHERE x.book_id = ${book} AND x.email = ag.email
       AND (x.machine_id = ag.machine_id OR (ag.machine_id IS NULL AND x.machine_id IS NULL AND x.persona_id IS NULL AND x.kind = ${AG_KIND}))
-      ORDER BY x.persona_id IS NULL DESC, coalesce(x.lease_at, x.bound_at, 0) DESC LIMIT 1) END,
+      ORDER BY x.persona_id IS NULL DESC, coalesce((SELECT e.started_at FROM agents e WHERE e.id = x.agent_id), x.lease_at, x.bound_at, 0) DESC LIMIT 1) END,
   CASE WHEN ag.machine_id LIKE 'sb!_%' ESCAPE '!' THEN 1 ELSE 0 END)`;
 
 /** The switch before room_agents (persona_rooms, then a sandbox, then agent_rooms.delivery, then machine_rooms). Only

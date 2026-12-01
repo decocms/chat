@@ -25,6 +25,7 @@ import {
   ROOM_AGENTS_SWITCHES,
 } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
+import { entityColumns, toEntities } from "./agentEntityFixture";
 
 function d1(sqlite: Database) {
   const prep = (sql: string) => {
@@ -77,6 +78,7 @@ function world() {
     ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
+  entityColumns(sqlite);
   sqlite.run(`INSERT INTO machines VALUES (?, ?, 'mac', 'app', NULL, 1, 1)`, [
     MAC,
     ME,
@@ -201,9 +203,9 @@ test("a session opened by hand is off until its human switches it (or its machin
   expect(w.delivers("s_hand", QUIET)).toBe(1);
   expect(
     w.sqlite
-      .query(`SELECT name, agent_id, on_ FROM room_agents WHERE book_id = ?`)
+      .query(`SELECT ra.name, e.conn_id, ra.on_ FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ?`)
       .all(QUIET),
-  ).toEqual([{ name: "claude", agent_id: "s_hand", on_: 1 }]);
+  ).toEqual([{ name: "claude", conn_id: "s_hand", on_: 1 }]);
   // Its machine switched on in a room covers it there (it has no seat there yet). The old tables stay untouched.
   await seatSwitch.machine(w.db, ME, MAC, OLD, true);
   expect(w.delivers("s_hand", OLD)).toBe(1);
@@ -242,7 +244,7 @@ test("an MCP-only client (no machine) is refused until switched on, and its next
   // The newest seat's switch wins: turned off in s_web2, the next one is off.
   await seatSwitch.agent(w.db, ME, "s_web2", QUIET, false);
   w.sqlite.run(
-    `UPDATE room_agents SET lease_at = lease_at + 1000 WHERE agent_id = 's_web2'`,
+    `UPDATE agents SET started_at = started_at + 1000 WHERE conn_id = 's_web2'`,
   );
   w.agent("s_web3", "claude-ai", null);
   expect(w.delivers("s_web3", QUIET)).toBe(0);
