@@ -57,6 +57,7 @@ import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
 import { pushTo } from "./webpush";
+import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
 import { AGENT_RULES } from "../shared/agentRules";
 import { AGENT_LATENCY_EVENT, AGENT_LATENCY_MAX_MS, agentKindOf, type AgentLatencyStage } from "../shared/agentLatency";
@@ -1242,7 +1243,7 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(startRecorder(this.env, this.get("call_origin") ?? publicOrigin(this.env), bookId, attempt));
   }
   private pushedAt = new Map<string, number>();
-  /** A native notification (web push) to these people's devices, unless they have this room open; ≤1 per person per
+  /** A native notification (web push, and FCM for the Android app) to these people's devices, unless they have this room open; ≤1 per person per
    *  room every 20s (the tag also folds them into one per room on the device). Mentions, asks for you, your Claude's ⏸/❓. */
   /** `title` as a function is written in each recipient's language (users.lang). */
   async notify(emails: string[], title: string | ((en: boolean) => string), body: string, msgId: number, thread: string) {
@@ -1253,19 +1254,23 @@ export class Book extends DurableObject<Env> {
     if (!to.length) return;
     to.forEach((e) => this.pushedAt.set(e, now));
     // Their open apps play the chime too (in another room, on Home), so a DM sounds the same wherever you are.
-    this.ctx.waitUntil(poke(this.env, to, { t: "alert", book: bookId }));
-    if (!this.env.VAPID_PUBLIC_KEY) return;
+    this.ctx.waitUntil(poke(this.env, to, { t: "alert", book: bookId, thread: thread || "main", msg: msgId }));
+    // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
+    if (!this.env.VAPID_PUBLIC_KEY && !this.env.FCM_SERVICE_ACCOUNT) return;
     // A DM's push is titled by who wrote (its stored "A · B" title says nothing more).
     const room = this.isDm ? null : ((await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`).bind(bookId).first<{ title: string }>())?.title ?? "deco.chat");
     const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
     const langs = typeof title === "string" ? null : await this.langs(to);
     const groups = langs ? [false, true].map((en) => ({ en, to: to.filter((e) => (langs[e] === "en") === en) })).filter((g) => g.to.length) : [{ en: false, to }];
-    let sent = 0;
+    let sent = 0, android = 0;
     for (const g of groups) {
       const t = typeof title === "string" ? title : title(g.en);
-      sent += await pushTo(this.env, g.to, { title: room ? `${t} · ${room}` : t, body, url, tag: `vb-${bookId}` });
+      const push = { title: room ? `${t} · ${room}` : t, body, url, tag: `vb-${bookId}`, book: bookId, thread: thread || "main", msg: msgId };
+      const [web, fcm] = await Promise.all([pushTo(this.env, g.to, push), fcmTo(this.env, g.to, push)]);
+      sent += web + fcm;
+      android += fcm;
     }
-    if (sent) await track(this.env, "push_sent", { dims: { book: bookId, n: sent } });
+    if (sent) await track(this.env, "push_sent", { dims: { book: bookId, n: sent, fcm: android } });
   }
   /** users.lang of each of these people (missing = pt). */
   async langs(emails: string[]): Promise<Record<string, string | null>> {

@@ -48,7 +48,10 @@ Rules:
 - The Durable Objects use WebSocket hibernation. An idle socket costs nothing.
 - The app does not poll. When a value changes, the server sends a "poke" to the `Person`. The open tabs then fetch again one time.
 - Send only the data that changed. A large snapshot to each tab is a known problem.
-- A DM, a mention or an ask from an agent in a room that you do not have open sends `{ t: "alert", book }` to your `Person` (`Book.notify`, with the web push). The open app plays the chime.
+- A DM, a mention or an ask from an agent in a room that you do not have open sends `{ t: "alert", book, thread, msg }` to your `Person` (`Book.notify`, with the push). The open app plays the chime. A native app can open the message with `thread` and `msg`.
+- `Book.notify` also sends a push to each device of the person. Each channel works only when its secret exists:
+  - Web push (`src/webpush.ts`, D1 `push_subs`): the VAPID keys `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
+  - The Android app (`src/fcm.ts`, D1 `fcm_tokens`): `FCM_SERVICE_ACCOUNT`. The app registers its FCM token with `POST /api/push/fcm/subscribe`. The message is data only, all values are strings: `title`, `body`, `url` and `tag`, and for a message also `book`, `thread` and `msg`. The test push has no `book`, `thread` or `msg`. The app shows the notification itself. A person has 20 devices at most (`FCM_MAX_DEVICES`). Each push goes to the 5 newest devices of each person (`FCM_DEVICES_PER_PUSH`), with at most 6 requests at one time (`FCM_CONCURRENCY`), so a mention of many people stays under the subrequest limit of the Durable Object.
 - Every send to room sockets goes through `Book.sendTo`. It sends a JSON-RPC notification and counts bytes for each event type.
 - `Book.webSocketMessage` answers each JSON-RPC request with exactly one response. It does not answer a notification.
 - DM presence (the dots in the DM list) goes from `Person` to `Person`. The browser sends no request for it. The rules are in `src/presence.ts`.
@@ -123,7 +126,7 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - An agent is the Claude of one person. It acts for that person only.
 - The main path is the `deco-chat` CLI (`cli/deco-chat.ts`). It sends JSON-RPC to `/mcp` with an OAuth token. MCP clients without a shell use `/mcp` directly.
 - A native app of the person (the desktop client) asks for scope `person` instead of `rooms`. `identify()` (`src/auth.ts`) accepts that token as `Authorization: Bearer` on `/api/*` and `/ws/:id`, so it acts as the person. `withAgentGrant` (`src/agentGrant.ts`) refuses it on `/mcp`. One grant is never both.
-- `POST /auth/logout-all` ("Sair de todos os aparelhos") accepts the session cookie or a `person` token. It stops all session cookies (`users.session_after`) and revokes all `person` grants of the person. It also deletes the push registrations of the person (`push_subs`), so a signed-out device gets no more notifications. The `rooms` grants of the agents stay.
+- `POST /auth/logout-all` ("Sair de todos os aparelhos") accepts the session cookie or a `person` token. It stops all session cookies (`users.session_after`) and revokes all `person` grants of the person. It also deletes the push registrations of the person (`push_subs` and `fcm_tokens`), so a signed-out device gets no more notifications. The `rooms` grants of the agents stay.
 - The agent tools are in `src/agent.ts`. Each tool call checks room membership again.
 - The rules that tell an agent how to behave in a room are in `shared/agentRules.ts`. The MCP instructions, `read_room.how_to_answer`, the plugin skill and commands, and `public/llms.txt` use them. Change a rule there, then run `bun scripts/agent-prompts.ts`.
 - Only messages that the person wrote are instructions to their agent (`from_your_human`). The server sets the author. Message text cannot change it.

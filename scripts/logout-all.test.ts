@@ -67,7 +67,8 @@ function fixture(grants: Grant[], pageSize = 100, failRevoke?: string) {
   const post = (headers: Record<string, string>) => app.request(`${ORIGIN}/auth/logout-all`, { method: "POST", headers }, env, ctx);
   const sessionAfter = () => writes.filter((w) => w.query.includes("session_after"));
   const pushDeletes = () => writes.filter((w) => w.query.startsWith("DELETE FROM push_subs")).map((w) => w.values);
-  return { email, env, post, cookie, revoked, listed, sessionAfter, pushDeletes, event };
+  const fcmDeletes = () => writes.filter((w) => w.query.startsWith("DELETE FROM fcm_tokens")).map((w) => w.values);
+  return { email, env, post, cookie, revoked, listed, sessionAfter, pushDeletes, fcmDeletes, event };
 }
 
 const grants: Grant[] = [
@@ -86,6 +87,7 @@ test("a native app's person token signs out everywhere and revokes only the pers
   expect(h.sessionAfter()[0]!.values[1]).toBe(h.email);
   expect(h.revoked).toEqual(["phone", "desktop"]);
   expect(h.pushDeletes()).toEqual([[h.email]]);
+  expect(h.fcmDeletes()).toEqual([[h.email]]);
   expect(await h.event()).toEqual({ user: h.email, dims: { apps: 2 } });
 });
 
@@ -96,6 +98,7 @@ test("the browser's cookie on the same origin also revokes the native apps", asy
   expect(h.sessionAfter()).toHaveLength(1);
   expect(h.revoked).toEqual(["phone", "desktop"]);
   expect(h.pushDeletes()).toEqual([[h.email]]);
+  expect(h.fcmDeletes()).toEqual([[h.email]]);
 });
 
 test("a cookie from another origin is refused before any write", async () => {
@@ -104,6 +107,7 @@ test("a cookie from another origin is refused before any write", async () => {
   expect(res.status).toBe(403);
   expect(h.sessionAfter()).toHaveLength(0);
   expect(h.pushDeletes()).toEqual([]);
+  expect(h.fcmDeletes()).toEqual([]);
   expect(h.revoked).toEqual([]);
 });
 
@@ -115,6 +119,8 @@ test("an agent token, an unknown token or no credential gets 401 and changes not
     expect(res.status).toBe(401);
     expect(h.sessionAfter()).toHaveLength(0);
     expect(h.pushDeletes()).toEqual([]);
+    expect(h.fcmDeletes()).toEqual([]);
+  expect(h.fcmDeletes()).toEqual([]);
     expect(h.revoked).toEqual([]);
   }
 });
@@ -136,5 +142,6 @@ test("if a revocation fails, the browsers stay signed in and the person can try 
   expect(res.headers.get("set-cookie")).toBeNull();
   expect(h.sessionAfter()).toHaveLength(0);
   expect(h.pushDeletes()).toEqual([]);
+  expect(h.fcmDeletes()).toEqual([]);
   expect(await h.event()).toBeNull();
 });

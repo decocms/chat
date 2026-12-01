@@ -118,6 +118,8 @@ import {
   type PostMessageResult,
   PushSubscribeBody,
   PushTestBody,
+  FcmSubscribeBody,
+  FcmUnsubscribeBody,
   type PushKeyResult,
   type PushTestResult,
   PushUnsubscribeBody,
@@ -200,8 +202,10 @@ export interface ApiServices {
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
   waitCleared(bookId: string, ref: string): void;
   vapidKey: string | null;
-  /** Push to your devices; with `endpoint`, only to that one device. */
-  pushToMe(p: { title: string; body: string; url: string; tag: string }, endpoint?: string): Promise<number>;
+  /** FCM_SERVICE_ACCOUNT is set: the Android app can get pushes (src/fcm.ts). */
+  fcmOn: boolean;
+  /** Push to your devices (web push and the Android app). With `endpoint` and/or `fcmToken`, only to those devices. */
+  pushToMe(p: { title: string; body: string; url: string; tag: string }, to?: { endpoint?: string; fcmToken?: string }): Promise<number>;
   /** Rows of one query, as the database returns them (routes parse them with a schema before answering). */
   sqlAll(query: string, ...binds: Bind[]): Promise<unknown[]>;
   /** Search the person's rooms (rate-limited per person: false = over the limit). */
@@ -379,6 +383,8 @@ const body = <S extends z.ZodMiniType>(schema: S, error = "bad request") =>
     const r = schema.safeParse(value);
     return r.success ? (r.data as z.output<S>) : c.json({ error } satisfies ErrorBody, 400);
   });
+/** The Android devices one person can register (fcm_tokens rows). */
+export const FCM_MAX_DEVICES = 20;
 /** The test push when you turn notifications on, in your language, with your first name if we know it. */
 export function testPush(en: boolean, name: string | null) {
   const first = name?.trim().split(/\s+/)[0] ?? "";
@@ -438,7 +444,7 @@ const roomPosts = new Hono<ApiCtx>()
 
 export const api = roomPosts
   // Native notifications: this device's push subscription (the app's 🔔). One row per endpoint.
-  .get("/api/push/key", (c) => c.json({ key: c.get("svc").vapidKey } satisfies PushKeyResult, 200))
+  .get("/api/push/key", (c) => c.json({ key: c.get("svc").vapidKey, fcm: c.get("svc").fcmOn } satisfies PushKeyResult, 200))
   .post("/api/push/subscribe", body(PushSubscribeBody, "bad subscription"), async (c) => {
     const b = c.req.valid("json"), svc = c.get("svc");
     await svc.sql(`INSERT OR REPLACE INTO push_subs (endpoint, email, p256dh, auth, ua, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -450,13 +456,27 @@ export const api = roomPosts
     await c.get("svc").sql(`DELETE FROM push_subs WHERE endpoint = ? AND email = ?`, c.req.valid("json").endpoint ?? "", c.get("email"));
     return c.json(ok, 200);
   })
-  // The welcome push when you turn notifications on (settings → This device): to that device only.
+  // The Android app's device (src/fcm.ts): one row per FCM token. It registers before FCM_SERVICE_ACCOUNT exists too.
+  .post("/api/push/fcm/subscribe", body(FcmSubscribeBody, "bad token"), async (c) => {
+    const b = c.req.valid("json"), svc = c.get("svc"), platform = b.platform ?? "android";
+    await svc.sql(`INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at) VALUES (?, ?, ?, ?)`, b.token, c.get("email"), platform, Date.now());
+    // At most FCM_MAX_DEVICES per person (each push sends one request per row): the oldest go.
+    await svc.sql(`DELETE FROM fcm_tokens WHERE email = ?1 AND token NOT IN (SELECT token FROM fcm_tokens WHERE email = ?1 ORDER BY created_at DESC LIMIT ${FCM_MAX_DEVICES})`, c.get("email"));
+    svc.track("push_subscribed", { via: "fcm", platform });
+    return c.json(ok, 200);
+  })
+  .post("/api/push/fcm/unsubscribe", body(FcmUnsubscribeBody, "bad token"), async (c) => {
+    await c.get("svc").sql(`DELETE FROM fcm_tokens WHERE token = ? AND email = ?`, c.req.valid("json").token, c.get("email"));
+    return c.json(ok, 200);
+  })
+  // The welcome push when you turn notifications on (settings → This device, or the Android app): to that device only.
   .post("/api/push/test", body(PushTestBody), async (c) => {
-    const svc = c.get("svc"), { endpoint } = c.req.valid("json");
+    const svc = c.get("svc"), { endpoint, fcm_token } = c.req.valid("json");
     const [row] = await svc.sqlAll(`SELECT name FROM users WHERE email = ?`, c.get("email"));
     const name = zm.object({ name: zm.nullable(zm.string()) }).safeParse(row);
-    const sent = await svc.pushToMe({ ...testPush(svc.en, name.success ? name.data.name : null), url: "/", tag: "test" }, endpoint);
-    svc.track("push_test", { sent, device: endpoint ? 1 : 0 });
+    const to = endpoint || fcm_token ? { endpoint, fcmToken: fcm_token } : undefined;
+    const sent = await svc.pushToMe({ ...testPush(svc.en, name.success ? name.data.name : null), url: "/", tag: "test" }, to);
+    svc.track("push_test", { sent, device: to ? 1 : 0, ...(fcm_token ? { via: "fcm" } : {}) });
     return c.json({ ok: true as const, sent } satisfies PushTestResult, 200);
   })
   // ✓ on anything in the Inbox: "seen, nothing to do" (a wait, or a held @mention as d<message id>). A task in review

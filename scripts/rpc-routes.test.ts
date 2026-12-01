@@ -168,6 +168,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     pokeMe: () => {},
     waitCleared: () => {},
     vapidKey: "public-key",
+    fcmOn: false,
     pushToMe: async () => 1,
     sqlAll: async () => [],
     search: async () => ({ rooms: 0, epics: [], messages: [] }),
@@ -662,7 +663,7 @@ test("push settings expose the public key and validate subscription writes", asy
   const f = fixture();
   const key = await f.app.request("/api/push/key");
   expect(key.status).toBe(200);
-  expect(await key.json()).toEqual({ key: "public-key" });
+  expect(await key.json()).toEqual({ key: "public-key", fcm: false });
   for (const payload of [
     { endpoint: "http://bad", p256dh: "k", auth: "a" },
     { endpoint: "https://push", p256dh: "k" },
@@ -692,9 +693,13 @@ test("push settings expose the public key and validate subscription writes", asy
 });
 
 test("the welcome test push goes to this device only, with the first name in the person's language", async () => {
-  const pushes: { title: string; body: string; endpoint?: string }[] = [];
-  const pushToMe: ApiServices["pushToMe"] = async (p, endpoint) => {
-    pushes.push({ title: p.title, body: p.body, endpoint });
+  const pushes: {
+    title: string;
+    body: string;
+    to?: { endpoint?: string; fcmToken?: string };
+  }[] = [];
+  const pushToMe: ApiServices["pushToMe"] = async (p, to) => {
+    pushes.push({ title: p.title, body: p.body, to });
     return 1;
   };
   const pt = fixture({
@@ -711,17 +716,86 @@ test("the welcome test push goes to this device only, with the first name in the
     {
       title: "Notificações do deco.chat ativadas 👋",
       body: "Oi, Ana! A gente te avisa quando alguém falar com você.",
-      endpoint: "https://push/device",
+      to: { endpoint: "https://push/device", fcmToken: undefined },
     },
     {
       title: "deco.chat notifications are on 👋",
       body: "Hi! We'll let you know when someone talks to you.",
-      endpoint: undefined,
+      to: undefined,
     },
   ]);
   expect(testPush(true, "  Bia  Lima ").body).toBe(
     "Hi Bia! We'll let you know when someone talks to you.",
   );
+});
+
+test("the Android app registers its FCM token for the signed-in person, also before FCM is on", async () => {
+  const tracked: { name: string; dims?: Record<string, unknown> }[] = [];
+  const f = fixture({
+    fcmOn: true,
+    track: (name, dims) => void tracked.push({ name, dims }),
+  });
+  expect(await (await f.app.request("/api/push/key")).json()).toEqual({
+    key: "public-key",
+    fcm: true,
+  });
+  for (const payload of [
+    {},
+    { token: "" },
+    { token: "a b" },
+    { token: "x".repeat(4097) },
+  ]) {
+    expect((await f.json("/api/push/fcm/subscribe", payload)).status).toBe(400);
+    expect((await f.json("/api/push/fcm/unsubscribe", payload)).status).toBe(
+      400,
+    );
+  }
+  const ios = { token: "t", platform: "ios" };
+  expect((await f.json("/api/push/fcm/subscribe", ios)).status).toBe(400);
+  expect(f.writes).toHaveLength(0);
+  const off = fixture();
+  const token = "fcm-token:APA91b_x-y";
+  expect((await off.json("/api/push/fcm/subscribe", { token })).status).toBe(
+    200,
+  );
+  expect(
+    (
+      await f.json("/api/push/fcm/subscribe", {
+        token,
+        platform: "android",
+      })
+    ).status,
+  ).toBe(200);
+  expect((await f.json("/api/push/fcm/unsubscribe", { token })).status).toBe(
+    200,
+  );
+  expect(off.writes[0]!.query).toContain("INSERT OR REPLACE INTO fcm_tokens");
+  expect(off.writes[0]!.values.slice(0, 3)).toEqual([
+    token,
+    "test@example.com",
+    "android",
+  ]);
+  expect(off.writes[1]!.query).toContain("LIMIT 20");
+  expect(off.writes[1]!.values).toEqual(["test@example.com"]);
+  expect(f.writes[2]!.query).toContain("DELETE FROM fcm_tokens WHERE token");
+  expect(f.writes[2]!.values).toEqual([token, "test@example.com"]);
+  expect(tracked).toEqual([
+    { name: "push_subscribed", dims: { via: "fcm", platform: "android" } },
+  ]);
+});
+
+test("the test push goes only to the FCM device that asks", async () => {
+  const targets: ({ endpoint?: string; fcmToken?: string } | undefined)[] = [];
+  const f = fixture({
+    pushToMe: async (_p, to) => (targets.push(to), 1),
+  });
+  expect((await f.json("/api/push/test", { fcm_token: "device" })).status).toBe(
+    200,
+  );
+  expect(targets).toEqual([{ endpoint: undefined, fcmToken: "device" }]);
+  for (const fcm_token of ["", " "])
+    expect((await f.json("/api/push/test", { fcm_token })).status).toBe(400);
+  expect(targets).toHaveLength(1);
 });
 
 test("room and wait mutations validate inputs and scope writes to the signed-in person", async () => {

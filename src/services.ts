@@ -23,6 +23,7 @@ import { track } from "./track";
 import { recordLegacy } from "./legacy";
 import { callAnswer, callClose, callJoin, callsOn, callTracks, startRecorder } from "./calls";
 import { pushTo } from "./webpush";
+import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
 import { studioProjects, studioSignOut } from "./studioSandbox";
 import { connOps } from "./mcpconn";
@@ -223,7 +224,15 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     pokeMe: () => ctx.waitUntil(poke(env, [email], { t: "me" })),
     waitCleared: (bookId, ref) => ctx.waitUntil(bookStub(env, bookId).waitCleared(ref, email).catch((e) => console.error("wait cleared", String(e)))),
     vapidKey: env.VAPID_PUBLIC_KEY ?? null,
-    pushToMe: (p, endpoint) => pushTo(env, [email], p, endpoint),
+    fcmOn: fcmOn(env),
+    // With a target, only the devices named: an endpoint alone sends no FCM, an FCM token alone sends no web push.
+    pushToMe: async (p, to) => {
+      const [web, android] = await Promise.all([
+        !to || to.endpoint ? pushTo(env, [email], p, to?.endpoint) : 0,
+        !to || to.fcmToken ? fcmTo(env, [email], p, to?.fcmToken) : 0,
+      ]);
+      return web + android;
+    },
     sqlAll: async (query, ...binds) => (await env.DB.prepare(query).bind(...binds).all()).results,
     roomAgents: {
       add: (book, input) => addAgent(env.DB, email, { ...input, book }),

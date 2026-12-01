@@ -4048,10 +4048,10 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: `logoutAll` revoked the `person` grants but kept the rows in `push_subs`. A signed-out phone or browser still got the notifications of the person, with the text of the messages.
 - Decision:
   - After the grants are revoked, `logoutAll` deletes all `push_subs` rows of the email, before it sets `users.session_after`. If the grants fail, nothing is deleted (502, the person can press again).
-  - `fcm_tokens` is not on `main` yet. The FCM pull request (#710) adds the same delete for it.
+  - The FCM pull request (#710) adds the same delete for `fcm_tokens` (the Android app).
 - Other options: delete only the registrations of the native apps (a signed-out browser would still get notifications); keep them and filter at send time by `session_after` (each push then reads `users`).
 - Risk: low. Each device must enable notifications again after the person signs in again.
-- Undo: remove the `DELETE FROM push_subs` in `logoutAll`.
+- Undo: remove the `DELETE FROM push_subs` and the `DELETE FROM fcm_tokens` in `logoutAll`.
 - Status: open
 
 ### 2026-12-01 · android/i · Debug Android certificate only behind a flag
@@ -4077,4 +4077,37 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Wait until 03/12 for the planned three days under 5 (the only remaining source was a stale tab, and the fallback is a full state).
 - Risk: low. An app without `rev` gets a full state per reconnect (more bytes, same content).
 - Undo: Revert the commit.
+- Status: open
+
+### 2026-12-01 · android/h-fcm · Android push through FCM HTTP v1
+
+- Agent: Claude Opus 5.5
+- Context: The Android app needs push. Android has no Web Push in a native app, so the server must send through Firebase Cloud Messaging. The owner asked for FCM HTTP v1, off until `FCM_SERVICE_ACCOUNT` exists, and gave the payload contract. Some details were not given.
+- Decision:
+  - An FCM registration token is the address of a device, like a `push_subs` endpoint. It is not a credential to the tools of a person. Thus D1 `fcm_tokens` does not break rule 1 of `AGENTS.md` ("Do not add token storage"). The service account is a secret of the Worker, like the VAPID keys.
+  - `POST /api/push/fcm/subscribe` uses `INSERT OR REPLACE` on the token. If another person signs in on the same device, the token moves to that person.
+  - The test push (`POST /api/push/test`) takes an optional `fcm_token`. With `endpoint` and/or `fcm_token`, it goes only to those devices: an `endpoint` alone sends no FCM, an `fcm_token` alone sends no web push. With neither, it goes to all devices of the person.
+  - The data keys `book`, `thread` and `msg` are absent (not empty strings) when the push is not about a message (the test push). `thread` is `main` when the message has no other thread.
+  - A row is deleted on `UNREGISTERED` (FCM sends it with 404 or 400) and on `SENDER_ID_MISMATCH` (a token of another Firebase project). On `INVALID_ARGUMENT`, the row is deleted only when the error is about `message.token`. A 404 without `UNREGISTERED` (for example a wrong `project_id`) keeps the rows. Thus a bad message or a bad secret does not delete all devices.
+  - A person has 20 FCM devices at most (`FCM_MAX_DEVICES`). A new registration deletes the oldest rows after that. Each push sends one request per row, so the cap limits the fan-out. `push_subs` has no cap.
+  - The web push payload also carries `book`, `thread` and `msg` (one `Push` type). The service worker ignores them.
+  - `GET /api/push/key` answers `fcm` as a required boolean. The browser ignores it.
+  - `platform` accepts only `android` for now.
+- Other options: A separate FCM test route. Empty strings for the absent keys (the app could open `/b/`). Delete on each 404 and each `INVALID_ARGUMENT`, as the request said (a wrong `project_id` or a bug in the message would delete every device). A rate limit on the registration (the cap is enough: a person can only fill their own rows).
+- Risk: low. Without the secret, nothing is sent. With it, Google sees the title and the start of each message sent to an Android device. `README.md` (Security model) says this.
+- Undo: Revert the commit. The empty table `fcm_tokens` can stay (schemas change only by addition).
+- Status: open
+
+### 2026-12-01 · android/h-fcm · FCM caps devices per person and concurrency
+
+- Agent: claude-opus-5-5
+- Context: `fcmTo` sent one request for each device of each person, all at the same time: a mention of 60 people with 20 devices each is 1200 subrequests from the `Book` Durable Object, more than its limit. The request also asked for FCM to respect the silent pushes of #739, but the owner reverted #739 on main (#745) before this branch was rebased.
+- Decision:
+  - Each push goes to the 5 newest devices (`created_at`) of each person (`FCM_DEVICES_PER_PUSH`). The rows stay (up to 20 per person); an older device gets a push again when it registers again.
+  - The FCM requests go 6 at a time (`FCM_CONCURRENCY`, the number of connections that a Worker keeps open).
+  - The cap is in TypeScript after one `ORDER BY created_at DESC` read, not a SQL window function, so the tests can use a fake D1.
+  - No silent flag in FCM: main has no silent push now. If #739 comes back, FCM must add `silent: "1"` in the data and normal priority for those pushes.
+- Other options: lower `FCM_MAX_DEVICES` to 5 (a person with more phones loses the old rows); a total cap for each push (a large mention would lose people at random); keep a silent flag that nothing sets (dead code against the revert).
+- Risk: low. A person with more than 5 Android devices gets pushes only on the 5 that registered last. A very large mention (more than about 150 people) can still go over the limit with web push included.
+- Undo: change `FCM_DEVICES_PER_PUSH` and `FCM_CONCURRENCY` in `src/fcm.ts`, or revert the commit.
 - Status: open
