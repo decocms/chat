@@ -66,6 +66,7 @@ test("a pid that survives even SIGKILL is an error with its reason, after grace 
   expect(r.survivors).toEqual([300]);
   expect(r.forced).toEqual([300]);
   expect(r.reason).toBe("pid 300 (claude) still running after SIGKILL");
+  expect(s.sent).toEqual(["SIGTERM:200", "SIGTERM:300", "SIGTERM:400", "SIGTERM:401", "SIGKILL:300"]);
   expect(s.elapsed()).toBeGreaterThanOrEqual(KILL_GRACE + KILL_CONFIRM);
   expect(s.elapsed()).toBeLessThan(KILL_GRACE + KILL_CONFIRM + 1_000);
 });

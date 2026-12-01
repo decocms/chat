@@ -120,7 +120,7 @@ export function desiredFromRows(rows: Row[], machine: string): DesiredAgent[] {
 export type KillAgent = { agent_id: string; epoch: number };
 
 /** A removed agent whose process the runner has not confirmed gone: `removed` (src/agentAdmin.ts removeAgent) for
- *  KILL_WINDOW, `kill_failed` (the runner's report: even SIGKILL left a pid) for KILL_RETRY. The runner's `killed`
+ *  KILL_WINDOW, `kill_failed` (the runner's report: even SIGKILL left a pid) for KILL_RETRY from its first failure. The runner's `killed`
  *  report sets `'killed'` and it leaves. Binds: ?N = removed since, ?(N+1) = failed since. */
 export const killing = (alias: string, n: number) =>
   `${alias}managed = 1 AND ${alias}state = 'removed' AND ((${alias}end_reason = 'removed' AND ${alias}ended_at > ?${n}) OR (${alias}end_reason = 'kill_failed' AND ${alias}ended_at > ?${n + 1}))`;
@@ -207,8 +207,12 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       const error = a.error || "a process of it still runs after SIGKILL";
       writes.push(
         db
-          .prepare(`UPDATE agents SET end_reason = 'kill_failed', end_error = ?4 WHERE ${removed} AND NOT (end_reason = 'kill_failed' AND coalesce(end_error, '') = ?4)`)
-          .bind(a.agent_id, email, machine, error),
+          // The first failure restarts ended_at, so the runner retries for a full KILL_RETRY from it.
+          .prepare(
+            `UPDATE agents SET ended_at = CASE WHEN end_reason = 'removed' THEN ?5 ELSE ended_at END, end_reason = 'kill_failed', end_error = ?4
+             WHERE ${removed} AND NOT (end_reason = 'kill_failed' AND coalesce(end_error, '') = ?4)`,
+          )
+          .bind(a.agent_id, email, machine, error, now),
       );
       continue;
     }

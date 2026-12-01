@@ -1422,7 +1422,6 @@ async function runnerPass(agent: string, tools: Tool[]) {
       pending.agents.push({ agent_id, epoch: k.epoch, state: "kill_failed", error });
     } else if (swept.ran) {
       killFailed.delete(agent_id);
-      reportedKilled.add(agent_id);
       pending.agents.push({ agent_id, epoch: k.epoch, state: "killed" });
     }
   }
@@ -1430,21 +1429,28 @@ async function runnerPass(agent: string, tools: Tool[]) {
   const live = new Set(mine.map((t) => t.address));
   for (const [address, e] of tended) if (!live.has(address) && Date.now() - (e.opened_at ?? 0) > 60_000) tended.delete(address);
   writePrivate(HERDR_CORE, map);
-  await sendReport(port, agent, tools, pending);
+  // A removed agent counts as reported killed only once the server got it (else the next pass reports it again).
+  if (await sendReport(port, agent, tools, pending))
+    for (const a of pending.agents) if (a.state === "killed") reportedKilled.add(a.agent_id);
 }
 let lastReport: RunnerReport = { v: VERSION, agents: [] };
 /** Tell the server what runs: over the hub's socket, else in a check-in. Only when it changed (an `opening` always). */
-async function sendReport(port: number | null, agent: string, tools: Tool[], report: RunnerReport) {
+/** True when the server got it (or already had it). A report that did not arrive is sent again on the next pass. */
+async function sendReport(port: number | null, agent: string, tools: Tool[], report: RunnerReport): Promise<boolean> {
   lastReport = { v: report.v, agents: report.agents.map((a) => (a.state === "opening" ? { ...a, state: "running" as const } : a)) };
   const key = JSON.stringify(report.agents);
-  if (key === reportKey && !report.agents.some((a) => a.state === "opening")) return;
-  reportKey = key;
+  if (key === reportKey && !report.agents.some((a) => a.state === "opening")) return true;
   if (port)
     try {
       const r = await fetch(`http://127.0.0.1:${port}/report`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(report), signal: AbortSignal.timeout(5_000) });
-      if (r.ok) return;
+      if (r.ok) {
+        reportKey = key;
+        return true;
+      }
     } catch {}
-  await checkIn(agent, tools, report, []).catch(() => null);
+  const ok = (await checkIn(agent, tools, report, []).catch(() => null)) !== null;
+  if (ok) reportKey = key;
+  return ok;
 }
 /** The pause between passes: up to `ms`, but it ends as soon as the hub gets a new desired list from the server. */
 async function waitDesired(ms: number) {
