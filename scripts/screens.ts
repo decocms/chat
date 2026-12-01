@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1134,6 +1134,37 @@ try {
     await home.waitForTimeout(300);
     await home.screenshot({ path: join(out, "dm-390.png") });
     shots.push("dm-390.png");
+  }
+  if (flag("people")) {
+    // The email under each name (Gui #7256): a colleague with a name in the room's People, and in a DM with them the
+    // email under their name in the home's list. Local D1 only.
+    const email = ((await me.clone().json()) as { email: string }).email;
+    const colega = `colega@${email.split("@")[1]}`;
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colega}', 'Colega de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${colega}')`}`.quiet();
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /^(People|Pessoas)$/ }).first().click();
+    const row = page.locator("[data-person-email]", { hasText: colega });
+    await row.waitFor();
+    await page.screenshot({ path: join(out, "people-email-1440.png") });
+    shots.push("people-email-1440.png");
+    const secret = (await Bun.file(".dev.vars").text()).match(
+      /^SESSION_SECRET=["']?([^"'\n]+)/m,
+    )?.[1];
+    if (!secret) throw new Error("people: SESSION_SECRET is not in .dev.vars");
+    const dm = await dmId({ SESSION_SECRET: secret } as never, email, colega);
+    await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await send(page, "Oi! Mensagem de teste na DM.");
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page
+      .locator(`[data-dm="${dm}"]`, { hasText: colega })
+      .first()
+      .waitFor();
+    await page.screenshot({ path: join(out, "dm-email-1440.png") });
+    shots.push("dm-email-1440.png");
+    await page.close();
   }
   if (flag("threads")) {
     // The sidebar's tabs Mine, Open and Done (Viktor): one room with threads of each kind, one where none is yours and

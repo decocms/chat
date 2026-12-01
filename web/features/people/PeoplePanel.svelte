@@ -362,6 +362,9 @@
         >{:else}<span
           class={cn("min-w-0 flex-1 truncate", members && "text-[0.9375rem]")}
           title={email}>{label(email)}</span
+        >{/if}{#if label(email) !== email}<!-- The email is the identity: anyone can set any name and photo (Gui #7256). --><span
+          class="block truncate text-xs text-muted-foreground"
+          data-person-email>{email}</span
         >{/if}</span
     >
     {#if pending}
