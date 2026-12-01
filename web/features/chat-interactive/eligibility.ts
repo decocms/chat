@@ -1,5 +1,11 @@
 import type { Message, Room } from "../../../shared/room";
-export type Choices = { options: string[]; multi: boolean; closed: boolean };
+/** auto: closed by "Aprovar tudo" (the server approved it, src/agent.ts permission_wait). */
+export type Choices = {
+  options: string[];
+  multi: boolean;
+  closed: boolean;
+  auto?: boolean;
+};
 export function choicesOf(raw: Message["choices"]): Choices | null {
   if (!raw || raw.length > 16384) return null;
   try {
@@ -20,6 +26,7 @@ export function choicesOf(raw: Message["choices"]): Choices | null {
       options: value.options,
       multi: "multi" in value && value.multi === true,
       closed: "closed" in value && !!value.closed,
+      ...("closed" in value && value.closed === "auto" ? { auto: true } : {}),
     };
   } catch {
     return null;

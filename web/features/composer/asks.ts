@@ -157,8 +157,10 @@ export function askDone(room: Room, message: Message): AskDone | null {
       ts: answer.ts,
     };
   }
-  if (choicesOf(message.choices)?.closed)
-    return { state: "terminal", label: "", ts: message.ts };
+  const choices = choicesOf(message.choices);
+  // "Aprovar tudo" approved it on the server (src/agent.ts permission_wait).
+  if (choices?.auto) return { state: "approved", label: "", ts: message.ts };
+  if (choices?.closed) return { state: "terminal", label: "", ts: message.ts };
   return null;
 }
 

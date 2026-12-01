@@ -3462,6 +3462,28 @@ describe("chat", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(row.querySelector('[role="alert"]') === null).toBe(false);
   });
+  test("Aprovar tudo in Settings: shows its state and turns it off", async () => {
+    const target = window.document.createElement("div");
+    window.document.body.append(target);
+    const saved: boolean[] = [];
+    const view = mountView("autoApprove", target, {
+      on: true,
+      lang: "en",
+      save: async (on: boolean) => (saved.push(on), on),
+    });
+    active.push(view);
+    const row = target.querySelector<HTMLElement>(
+      "[data-auto-approve-setting]",
+    )!;
+    expect(row.textContent).toContain("Approve all");
+    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    toggle.click();
+    await tick();
+    flushSync();
+    expect(saved).toEqual([false]);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
   test("people and agents share one seen stack: no badge on a person, not yourself, names in the tooltip", async () => {
     const person = (id: number, author: string, text: string) => ({
       ...message(id, text),

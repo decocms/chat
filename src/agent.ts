@@ -2965,6 +2965,14 @@ async function call(
     }
     case "permission_wait": {
       const id = await room();
+      // "Aprovar tudo" on for this person (users.auto_approve, Settings → Account): approved here, with no app open,
+      // and the question is marked approved in the room. On the server, so it works with every plugin version.
+      const auto = await db.prepare(`SELECT auto_approve FROM users WHERE email = ?`).bind(me.email).first<{ auto_approve: number | null }>();
+      if (auto?.auto_approve === 1) {
+        await bookStub(env, id).closeAsk(id, Number(a.message_id), me.email, "auto");
+        ctx.waitUntil(track(env, "permission_auto_approved", { user: me.email, dims: { book: id } }));
+        return { decision: "allow", text: "Aprovar", auto: true };
+      }
       const deadline =
         Date.now() +
         Math.min(Math.max(Number(a.timeout_seconds) || 45, 1), 50) * 1000;

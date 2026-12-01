@@ -6,14 +6,21 @@
   import type { RoomTarget } from "../home/model";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { agentAsks, answerAsk, askApprove, askLine } from "./asks";
+  import {
+    agentAsks,
+    answerAsk,
+    approveAllAsk,
+    askApprove,
+    askLine,
+  } from "./asks";
 
   type Wait = z.infer<typeof MeWait>;
   /**
    * "Seu agent precisa de você", a notice of the user center (Gimenes #6602, #6617, #6719): the oldest question one
    * of your agents is waiting on, from any room, in two short lines (the room and the question, cut to one line).
-   * A permission (its options have "Aprovar") gets "Aprovar", which answers it right here, and "Detalhes", which
-   * opens its message in the thread, where "Negar" is. Any other question gets only "Responder", which opens it.
+   * A permission (its options have "Aprovar") gets "Aprovar", which answers it right here, and "Aprovar tudo"
+   * (Gimenes, Dec 2026), which also approves every later permission of all your agents until it is turned off in
+   * Settings → Account. Any other question gets only "Responder", which opens it.
    * With more questions the title counts them; the next one shows once this one is answered.
    */
   let {
@@ -62,12 +69,14 @@
       messageId: Number.isSafeInteger(id) ? id : undefined,
     });
   }
-  async function answer(value: string) {
+  async function answer(value: string, all = false) {
     const current = ask;
     if (!current || busy) return;
-    busy = value;
+    busy = all ? "all" : value;
     failed = "";
-    const ok = await answerAsk(current, value);
+    const ok = all
+      ? await approveAllAsk(current)
+      : await answerAsk(current, value);
     if (!active) return;
     busy = "";
     if (ok) onanswered();
@@ -102,20 +111,21 @@
             onclick={(event) => {
               if (event.currentTarget.isConnected) void answer(approve);
             }}>{en ? "Approve" : "Aprovar"}</Button
-          >{/if}<Button
-          size="xs"
-          variant="ghost"
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) open();
-          }}
-          >{approve
-            ? en
-              ? "Details"
-              : "Detalhes"
-            : en
-              ? "Answer"
-              : "Responder"}</Button
-        >
+          ><Button
+            size="xs"
+            variant="ghost"
+            disabled={!!busy}
+            data-agent-ask-all
+            onclick={(event) => {
+              if (event.currentTarget.isConnected) void answer(approve, true);
+            }}>{en ? "Approve all" : "Aprovar tudo"}</Button
+          >{:else}<Button
+            size="xs"
+            variant="ghost"
+            onclick={(event) => {
+              if (event.currentTarget.isConnected) open();
+            }}>{en ? "Answer" : "Responder"}</Button
+          >{/if}
       </div>
       {#if failed === ask.ref}<p
           role="alert"
