@@ -1931,7 +1931,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: One `ContextMenu` per row (like the pins); keep the dialog and add a menu beside it; send the person to the room and open its People panel for "Invite people".
 - Risk: low. The same mutations as the dialog, from a different surface.
 - Undo: Revert this commit.
-  ||||||| parent of 7a68e433 (feat(cli): Codex wakes from the room through codex queue; the plugin works in Codex; herdr installs the plugin (1.7.9))
 
 ### 2026-11-25 · viktor/codex-setup · Codex listens through codex queue
 
@@ -2270,7 +2269,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Not storing the ask as a message (a side table): the answer flow, closeAsk and the app's buttons all build on the message row, a bigger change for the same result. Reusing `for_who`: it means a reminder for one person, and other readers rely on that.
 - Risk: low. A read that forgets the filter shows the ask to others again (the client still hides it).
 - Undo: Revert this commit; the column stays and is ignored.
-  ||||||| parent of 538950aa (feat(agents): plug a deco Studio agent into a room)
 
 ### 2026-11-25 · feat/studio-sandbox-agents · Studio agents: how a room reaches deco Studio
 
@@ -3620,7 +3618,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `LEGACY_PLUGIN_DIR` (`shared/legacy.ts`) is now the literal `claude-plugin-legacy`, used by `scripts/versions.ts` and `scripts/guidelines-check.ts`.
 - Other options: Keep `.vibebook` beside `.deco-chat` for CLIs older than 1.7.0 (the request was to remove it). Name the folder `claude-plugin-vibebook-stub` (it still has the old name).
 - Risk: low. A CLI older than 1.7.0 run in this repo does not find the room by itself.
-||||||| parent of 8fcaece4 (feat(call): hold music from deco.records when you are alone in a call)
 
 ### 2026-12-01 · feat/call-hold-music · hold music from deco.records when you are alone in a call
 
@@ -3798,7 +3795,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Until the var is raised, older CLIs still bind with the coarse folder-less rule.
 - Undo: set `MIN_CLI_VERSION` lower, or revert.
 
-
 ### 2026-12-01 · feat/tray-owns-cli · One CLI on macOS: remove, do not reorder
 
 - Agent: claude-opus-5-5
@@ -3903,16 +3899,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-12-01 · feat/composer-ask · The details of the request in the composer
 
 - Agent: claude-opus-5-5
-- Context: The PO selected variant E ("the composer becomes the request") and gave its main behavior. Some details were not specified.
+- Context: The PO selected variant E ("the composer becomes the request") and gave its main behavior. Some details were not specified. In this entry, a "request" is a permission, a plan or a question of your own Claude that waits on you.
 - Decision:
-  - New components `ComposerAsk` (the request) and `AskLine` (the compact line in the thread). No existing component shows numbered options with keys, a slider and a review step. `PermissionAsk` and `ChoicesView` stay for the cases that they still show (choices of an agent for the room, a room cached before `private_to`).
-  - One question alone is sent on the pick, with no confirmation (#718). In a slider, each answer is kept on the client and the slider goes to the next question. Nothing is sent before "Enviar tudo". "Enviar tudo" sends only the answered questions, in thread order.
-  - In the "Outra coisa…" box, Esc goes back to the options (as "voltar pro pedido") and keeps the text. Esc in the options is "conversar".
-  - In a multi-select, 1–9 and Enter toggle an option, and a button ("Enviar", or "Próxima" in a slider) sends the picked options, joined with " · " (as `ChoicesView`).
-  - The compact line is "<answer> · <subject> · <time>". The subject is the tool or the question's header, else "Permissão", "Plano" or "Pergunta". Without it, many "Aprovado" lines in one thread do not say what each one approved.
-  - The thread body does not show your own answer to your Claude's question (also a question's answer, not only a permission's), because the compact line says it.
-  - After "Conversar", the composer stays the normal composer until no question waits. A question that arrives later, when none waited, takes the composer's place again (the draft is kept).
-  - Questions without the hooks' opener ("⏸ Seu Claude…", "❓ Seu Claude…") are not in the composer. They are not private, so other people see them in the thread.
+  - New components `ComposerAsk` (the request in the composer) and `AskLine` (the compact line in the thread). No existing component shows numbered options with keys, a slider and a review step. `PermissionAsk` and `ChoicesView` stay for their cases: the choices of an agent for the room, and a room cached before `private_to`.
+  - One request alone is sent on the pick, with no confirmation (#718).
+  - In a slider, the client keeps each answer and goes to the next request. Nothing is sent before "Enviar tudo". "Enviar tudo" sends only the answered requests, in thread order.
+  - In the "Outra coisa…" box, Esc goes back to the options (as "voltar pro pedido") and keeps the text. Esc in the options is "Conversar".
+  - While the answers go out, Esc and "Conversar" do nothing. If they did, the send could stop halfway.
+  - In a multi-select, 1–9 and Enter toggle an option. A button ("Enviar", or "Próxima" in a slider) sends the picked options, joined with " · " (as `ChoicesView`).
+  - The compact line is "<answer> · <subject> · <time>". The subject is the tool or the request's header. Else it is "Permissão", "Plano" or "Pergunta". Without a subject, many "Aprovado" lines in one thread do not say what each one approved.
+  - The thread body does not show your first answer to a request, because the compact line says it. A second reply to the same request stays in the body.
+  - The chat window counts only the rows that the body shows. A jump to a hidden answer goes to the compact line of its request.
+  - After "Conversar", the composer stays the normal composer until no request waits. A request that arrives later, when none waited, takes the composer's place again (the draft is kept).
+  - While you select messages to forward, the bar takes the composer's place and the request does not show. It comes back when the selection ends. A request is private, so you cannot forward it.
+  - Messages without the hooks' opener ("⏸ Seu Claude…", "❓ Seu Claude…") are not requests. They are not private, so other people see them in the thread.
 - Other options: send each slider answer at once (no review step, against the spec); keep the answer messages in the thread (each answer shows two times); show only "Aprovado · 15:36" (the line does not say what it approved).
 - Risk: low
 - Undo: revert the commit.
@@ -3921,11 +3921,11 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-12-01 · feat/composer-ask · A typed answer to a permission stays a deny
 
 - Agent: claude-opus-5-5
-- Context: "Outra coisa…" sends the typed text as the answer. For a permission, `permission_wait` (src/agent.ts) reads any text that is not an approval as "deny", and `claude-plugin/hooks/permission.sh` gives Claude Code only the decision, not the text.
-- Decision: Keep the server and the plugin as they are (the spec says a client change). On a permission or a plan, the composer sends the typed text as "Negar: <text>", so a text that starts with "ok" or "sim" is not read as an approval. Claude does not read the text. The box says so ("Numa permissão, conta como Negar"). The compact line in the thread shows the text.
+- Context: "Outra coisa…" sends the typed text as the answer. For a permission, `permission_wait` (src/agent.ts) reads any text that is not an approval as "deny". `claude-plugin/hooks/permission.sh` gives Claude Code only the decision, not the text.
+- Decision: Keep the server and the plugin as they are (the spec says a client change). On a permission or a plan, the composer sends the typed text as "Negar: <text>". Thus a text that starts with "ok" or "sim" is not read as an approval. Claude does not read the text. The box says so ("Numa permissão, conta como Negar"). The compact line shows "Negado: <text>". It marks as a deny each answer that `permission_wait` does not read as an approval.
 - Other options: send the text as the deny `message` of the PermissionRequest hook (a plugin change and a new plugin version).
-- Risk: low
-- Undo: not applicable (no change).
+- Risk: low. A person can expect Claude to read the typed text.
+- Undo: revert the "Negar: " prefix in `ComposerAsk.svelte` (`submitTyped`).
 - Status: open
 
 ### 2026-12-01 · feat/composer-ask · No new track event for the request

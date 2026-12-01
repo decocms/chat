@@ -175,7 +175,10 @@ function press(
   );
   flushSync();
 }
-function renderComposer(room: Room) {
+function renderComposer(
+  room: Room,
+  respond: () => Promise<CommandOutcome> = async () => ({ ok: true }),
+) {
   const sent: RoomCommand[] = [];
   const drafts = createComposerDrafts();
   cleanups.push(() => drafts.dispose());
@@ -190,7 +193,7 @@ function renderComposer(room: Room) {
     drafts,
     request: async (command: RoomCommand): Promise<CommandOutcome> => {
       sent.push(command);
-      return { ok: true };
+      return respond();
     },
     upload: async () => {
       throw new Error("no uploads here");
@@ -250,6 +253,39 @@ describe("the model", () => {
         "D",
       ),
     ).toBe("A · C · D");
+  });
+
+  test("any answer to a permission that the hook does not read as an approval is a deny; a typed reason shows", () => {
+    const room = roomWith([
+      ask(1, PERMISSION, ["Aprovar", "Negar"]),
+      reply(2, 1, "Negar: num tema de preview"),
+      ask(3, PERMISSION, ["Aprovar", "Negar"]),
+      reply(4, 3, "talvez depois"),
+      ask(5, PERMISSION, ["Aprovar", "Negar"]),
+      reply(6, 5, "ok"),
+      ask(7, PERMISSION, ["Aprovar", "Negar"]),
+      reply(8, 7, "Negar"),
+    ]);
+    const at = (id: number) => room.messages.find((m) => m.id === id)!;
+    expect(askDone(room, at(1))).toMatchObject({
+      state: "denied",
+      label: "num tema de preview",
+    });
+    expect(askDone(room, at(3))).toMatchObject({
+      state: "denied",
+      label: "talvez depois",
+    });
+    expect(askDone(room, at(5))?.state).toBe("approved");
+    expect(askDone(room, at(7))).toMatchObject({ state: "denied", label: "" });
+  });
+
+  test("only the answer that the compact line says leaves the body; a second reply to the question stays", () => {
+    const room = roomWith([
+      ask(1, QUESTION, ["BLACK15", "LOJA15"]),
+      reply(2, 1, "BLACK15"),
+      reply(3, 1, "e põe no banner também"),
+    ]);
+    expect(threadBody(room, room.messages).map((m) => m.id)).toEqual([1, 3]);
   });
 });
 
@@ -438,6 +474,38 @@ describe("the composer becomes the request", () => {
       [12, "Aprovar"],
     ]);
     expect(h.q("[data-composer-ask]")).toBeNull();
+  });
+
+  test("Esc while the answers go out does not leave the request halfway", async () => {
+    let release = () => {};
+    const h = renderComposer(
+      roomWith([
+        ask(10, QUESTION, ["BLACK15", "LOJA15"]),
+        ask(12, PERMISSION, ["Aprovar", "Negar"]),
+      ]),
+      () =>
+        new Promise<CommandOutcome>((resolve) => {
+          release = () => resolve({ ok: true });
+        }),
+    );
+    await settle();
+    press("1", document.body);
+    await settle();
+    press("1", document.body);
+    await settle();
+    h.q<HTMLButtonElement>("[data-ask-send-all]")!.click();
+    await settle();
+    press("Escape", document.body);
+    await settle();
+    expect(h.q("[data-composer-ask]")).not.toBeNull();
+    for (let i = 0; i < 2; i++) {
+      release();
+      await settle();
+    }
+    expect(h.texts()).toEqual([
+      [10, "BLACK15"],
+      [12, "Aprovar"],
+    ]);
   });
 
   test("a question answered elsewhere leaves the slider", async () => {

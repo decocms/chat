@@ -2,7 +2,7 @@ import type { Room, RoomEvent, Message } from "../../../shared/room";
 import { roomHasThread } from "../../../shared/call";
 import type { RoomCommand } from "../../../shared/commands";
 import { visibleChatMessages } from "../chat/privacy";
-import { heldByComposer } from "../composer/asks";
+import { askAnswer, heldByComposer, threadBody } from "../composer/asks";
 
 export const CHAT_WINDOW = 60,
   /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
@@ -72,7 +72,10 @@ export function createChatViewport(options: {
   const owns = (ticket: number) => current() && ticket === scope;
   const messages = () =>
     room?.messages.filter((message) => message.thread === thread) ?? [];
-  const visibleMessages = () => (room ? visibleChatMessages(room, thread) : []);
+  // What the thread body draws: your Claude's questions that the composer holds (and the answers their compact lines
+  // say) are left out, so the window counts only rows that show.
+  const visibleMessages = () =>
+    room ? threadBody(room, visibleChatMessages(room, thread)) : [];
   const endOf = (all: Message[]) => {
     if (windowEnd === null) return all.length;
     const index = all.findIndex((message) => message.id === windowEnd);
@@ -205,6 +208,11 @@ export function createChatViewport(options: {
       )
         return;
     }
+    // Your answer to your Claude's question is said by the question's compact line (AskLine): go there.
+    if (message?.reply_to && askAnswer(room, message)) {
+      go(message.reply_to, wanted);
+      return;
+    }
     // Your Claude's question that waits is in the composer, not in the thread (ComposerAsk): its thread is the place.
     if (message && heldByComposer(room, message)) {
       pending = null;
@@ -332,7 +340,7 @@ export function createChatViewport(options: {
         current() &&
         room &&
         live &&
-        visibleChatMessages(room, thread).length < CHAT_WINDOW &&
+        visibleMessages().length < CHAT_WINDOW &&
         !complete() &&
         !reads.has(thread) &&
         !filled.has(thread)
