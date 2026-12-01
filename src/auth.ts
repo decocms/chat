@@ -117,6 +117,20 @@ async function personTokenEmail<E extends { Bindings: Env }>(c: Context<E>): Pro
   return who && EMAIL_RE.test(who) ? who.toLowerCase() : null;
 }
 
+/** Revoke every native app of the person (grants with scope "person"), this one too; agent grants ("rooms") stay.
+ *  A revocation has an immediate effect: the app's next call gets 401. Answers how many it revoked. */
+async function revokePersonGrants(env: Pick<Env, "OAUTH_PROVIDER">, email: string): Promise<number> {
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await env.OAUTH_PROVIDER.listUserGrants(email, cursor ? { cursor } : undefined);
+    for (const g of page.items) if (g.scope.includes("person")) ids.push(g.id); // PERSON_SCOPE, src/connect.ts
+    cursor = page.cursor;
+  } while (cursor);
+  for (const id of ids) await env.OAUTH_PROVIDER.revokeGrant(id, email);
+  return ids.length;
+}
+
 /** Signed-in email; in local dev (DEV_EMAIL) the dev_as cookie picks the identity so two browsers can be two people. */
 export async function identify<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
   const email = (await sessionEmail(c)) ?? (await personTokenEmail(c));
@@ -138,13 +152,25 @@ export function authServices<E extends { Bindings: Env }>(c: Context<E>, deps: P
     safeNext,
     loginUrl: (_next, query) => loginUrl(query),
     logout: () => deleteCookie(c, COOKIE, { path: "/" }),
+    // The browser (cookie) or a native app (person Bearer token) of the person. The route refuses another origin first,
+    // so a cookie from another site never gets here; a native app sends no Origin.
     async logoutAll() {
-      const email = await sessionEmail(c);
+      const email = (await sessionEmail(c)) ?? (await personTokenEmail(c));
       if (!email) return fail("unauthenticated", 401);
+      // The apps first: if the OAuth store fails, the browsers stay signed in and the person can press again.
+      let apps: number;
+      try {
+        apps = await revokePersonGrants(c.env, email);
+      } catch (e) {
+        console.error("logout-all revoke", String(e));
+        return fail("revoke failed", 502);
+      }
+      // The devices' push registrations too: a signed-out phone or browser must not keep getting this person's messages.
+      await c.env.DB.prepare(`DELETE FROM push_subs WHERE email = ?`).bind(email).run();
       await c.env.DB.prepare(`UPDATE users SET session_after = ? WHERE email = ?`).bind(Date.now(), email).run();
       afterSeen.delete(email);
       deleteCookie(c, COOKIE, { path: "/" });
-      c.executionCtx.waitUntil(track(c.env, "logout_all", { user: email }));
+      c.executionCtx.waitUntil(track(c.env, "logout_all", { user: email, dims: { apps } }));
       return OK;
     },
   };
@@ -303,7 +329,7 @@ auth.get("/invite", async (c) => {
   return c.redirect(safeNext(next));
 });
 
-// Every browser signed in as you (phone, laptop, a stolen cookie) is signed out; your Claudes' logins are separate.
+// Every browser signed in as you (phone, laptop, a stolen cookie) and every native app is signed out; your Claudes' logins are separate.
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 

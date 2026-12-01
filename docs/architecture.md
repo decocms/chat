@@ -123,6 +123,7 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - An agent is the Claude of one person. It acts for that person only.
 - The main path is the `deco-chat` CLI (`cli/deco-chat.ts`). It sends JSON-RPC to `/mcp` with an OAuth token. MCP clients without a shell use `/mcp` directly.
 - A native app of the person (the desktop client) asks for scope `person` instead of `rooms`. `identify()` (`src/auth.ts`) accepts that token as `Authorization: Bearer` on `/api/*` and `/ws/:id`, so it acts as the person. `withAgentGrant` (`src/agentGrant.ts`) refuses it on `/mcp`. One grant is never both.
+- `POST /auth/logout-all` ("Sair de todos os aparelhos") accepts the session cookie or a `person` token. It stops all session cookies (`users.session_after`) and revokes all `person` grants of the person. It also deletes the push registrations of the person (`push_subs`), so a signed-out device gets no more notifications. The `rooms` grants of the agents stay.
 - The agent tools are in `src/agent.ts`. Each tool call checks room membership again.
 - The rules that tell an agent how to behave in a room are in `shared/agentRules.ts`. The MCP instructions, `read_room.how_to_answer`, the plugin skill and commands, and `public/llms.txt` use them. Change a rule there, then run `bun scripts/agent-prompts.ts`.
 - Only messages that the person wrote are instructions to their agent (`from_your_human`). The server sets the author. Message text cannot change it.

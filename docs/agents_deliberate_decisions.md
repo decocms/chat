@@ -4028,6 +4028,32 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-01 · android/h-logout-all · Sign out everywhere also revokes person grants
+
+- Agent: Claude Opus 5.5
+- Context: The native apps (iOS, Android) sign in with a `person` token. `POST /auth/logout-all` read only the cookie, so the apps got 401, and the apps stayed signed in after "Sair de todos os aparelhos" on the web. The entry "person-scope" (2026-11-29) said that this button does not revoke `person` grants.
+- Decision:
+  - `logoutAll` identifies the person by the cookie or by a `person` Bearer token. Then it revokes each grant with scope `person`, also the grant of the app that asks. Grants with scope `rooms` (agents) stay. Then it sets `users.session_after`.
+  - The grants go first. If the OAuth store fails, the answer is 502 and the browsers stay signed in, so the person can press the button again. A grant revoked before the failure stays revoked.
+  - The route keeps one origin check for all callers: a request with an `Origin` of another site gets 403, also with a Bearer token. A native app sends no `Origin`. A Bearer token is not ambient, so the check is not necessary for it, but it costs nothing.
+  - The `logout_all` event gets the dimension `apps`: the number of revoked `person` grants.
+- Other options: Revoke the `person` grants only when a native app asks (the web button would not sign out the phone). Skip the origin check for a Bearer caller (no client needs it now).
+- Risk: low. A person who signs out everywhere must sign in again in each native app. This is the purpose of the button.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-01 · android/h-logout-all · Sign out everywhere deletes the push registrations
+
+- Agent: claude-opus-5-5
+- Context: `logoutAll` revoked the `person` grants but kept the rows in `push_subs`. A signed-out phone or browser still got the notifications of the person, with the text of the messages.
+- Decision:
+  - After the grants are revoked, `logoutAll` deletes all `push_subs` rows of the email, before it sets `users.session_after`. If the grants fail, nothing is deleted (502, the person can press again).
+  - `fcm_tokens` is not on `main` yet. The FCM pull request (#710) adds the same delete for it.
+- Other options: delete only the registrations of the native apps (a signed-out browser would still get notifications); keep them and filter at send time by `session_after` (each push then reads `users`).
+- Risk: low. Each device must enable notifications again after the person signs in again.
+- Undo: remove the `DELETE FROM push_subs` in `logoutAll`.
+- Status: open
+
 ### 2026-12-01 · android/i · Debug Android certificate only behind a flag
 
 - Agent: claude-opus-5-5
