@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -450,6 +450,190 @@ try {
     await solo.screenshot({ path: join(out, "agents-mention-1440.png") });
     shots.push("agents-mention-1440.png");
     await solo.close();
+  }
+  if (flag("agents-wizard")) {
+    // "Seus agents" opens in place (an accordion), and "Adicionar agent" is a dialog in two steps (a bottom drawer on
+    // a phone): the computers with their agents (an offline one and one with no agent are disabled, at the end), the
+    // name, the other ways to connect, the new agent growing into the list, and its error after a minute without
+    // listening. The room's agents and the add answer are faked here (test data only).
+    const me = (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email;
+    for (const [width, height, tag] of [
+      [1440, 900, "1440"],
+      [390, 844, "390"],
+    ] as const) {
+      const phone = width < 900;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      await page.clock.install();
+      const now = Date.now();
+      const id = (c: string) => "m_" + c.repeat(32);
+      const machine = (
+        c: string,
+        name: string,
+        online: boolean,
+        kinds: Record<string, string>,
+      ) => ({
+        id: id(c),
+        name,
+        kind: "herdr-app",
+        online,
+        seen_at: online ? now : now - 2 * 86400_000,
+        on: true,
+        kinds,
+      });
+      const persona = (
+        pid: string,
+        name: string,
+        kind: string,
+        c: string,
+        machineName: string,
+        listening: boolean,
+      ) => ({
+        id: pid,
+        name,
+        kind,
+        machine: id(c),
+        machine_name: machineName,
+        online: true,
+        on: true,
+        listening,
+      });
+      const proc = (sid: string, name: string, persona: string | null) => ({
+        email: me,
+        who: "claude-opus-5-5",
+        repo: null,
+        seen_at: now,
+        listening: true,
+        all_rooms: false,
+        context: null,
+        id: sid,
+        client: "claude-code",
+        machine: id("b"),
+        persona,
+        delivery: true,
+        room: null,
+        role: null,
+        name,
+      });
+      let added: ReturnType<typeof persona> | null = null;
+      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            claude_on: true,
+            callable: undefined,
+            agents: [
+              proc("s_" + "1".repeat(32), "claude", "p_claude"),
+              proc("s_" + "3".repeat(32), "claude-2", null),
+            ],
+            machines: [
+              machine("d", "dev-box", false, { codex: "0.68.2" }),
+              machine("a", "MacBook de Ana", true, {
+                claude: "2.1.4",
+                codex: "0.71.0",
+              }),
+              machine("c", "Mac Studio", true, {}),
+              machine("b", "Mac mini", true, { claude: "2.0.9" }),
+            ],
+            personas: [
+              persona("p_claude", "claude", "claude", "a", "MacBook de Ana", true),
+              persona("p_codex", "codex", "codex", "a", "MacBook de Ana", false),
+              ...(added ? [added] : []),
+            ],
+          },
+        });
+      });
+      await page.route(/\/api\/personas$/, async (route) => {
+        const body = route.request().postDataJSON() as {
+          name: string;
+          kind: string;
+          machine: string;
+        };
+        added = persona(
+          "p_new",
+          body.name,
+          body.kind,
+          "b",
+          "Mac mini",
+          false,
+        );
+        await route.fulfill({ json: { ok: true, id: "p_new", name: body.name } });
+      });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      if (phone) {
+        await page.locator("[data-room-bar] [data-phone-more]").click();
+        await page.locator('[data-phone-more-item="agents"]').click();
+      }
+      const foot = page.locator(
+        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+      );
+      const shot = async (step: string) => {
+        await page.waitForTimeout(450);
+        await page.screenshot({ path: join(out, `agents-${step}-${tag}.png`) });
+        shots.push(`agents-${step}-${tag}.png`);
+      };
+      await foot.locator("[data-agent-summary]").waitFor();
+      await shot("collapsed");
+      await foot.locator("[data-agent-summary]").click();
+      await foot.locator('[data-agent-persona="p_codex"]').waitFor();
+      await shot("expanded");
+      await foot.locator("[data-agent-persona-new]").click();
+      const wizard = page.locator("[data-agent-wizard]");
+      await wizard.locator("[data-agent-wizard-machines]").waitFor();
+      const states = await wizard
+        .locator("[data-agent-wizard-machine-state]")
+        .evaluateAll((els) =>
+          els.map((el) => el.getAttribute("data-agent-wizard-machine-state")),
+        );
+      assert.deepEqual(
+        states,
+        ["ready", "ready", "offline", "empty"],
+        "agents-wizard: the computers you can use come first",
+      );
+      assert.equal(
+        await wizard
+          .locator(`[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="codex"]`)
+          .isDisabled(),
+        true,
+        "agents-wizard: an agent that is not installed is disabled",
+      );
+      await shot("step1");
+      await wizard
+        .locator(`[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`)
+        .click();
+      const name = wizard.locator("[data-agent-add-name]");
+      await name.waitFor();
+      assert.equal(
+        await name.inputValue(),
+        "claude-3",
+        "agents-wizard: the name is the next free one",
+      );
+      await shot("name");
+      await wizard.locator("[data-agent-wizard-back]").click();
+      await wizard.locator("[data-agent-more]").click();
+      await wizard.locator('[data-agent-setup="once"]').waitFor();
+      await shot("other");
+      await wizard.locator("[data-agent-wizard-back]").click();
+      await wizard
+        .locator(`[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`)
+        .click();
+      await wizard.locator("[data-agent-add-save]").click();
+      await wizard.waitFor({ state: "detached" });
+      await foot.locator('[data-agent-persona="p_new"]').waitFor();
+      await shot("added");
+      await page.clock.fastForward(61_000);
+      await foot.locator('[data-agent-row-error="p_new"]').waitFor();
+      await shot("error");
+      await context.close();
+    }
   }
   if (flag("edit-room")) {
     // One "Editar sala…" in the room menu, and its dialog with the icon, the color and the name (Gimenes #6163).

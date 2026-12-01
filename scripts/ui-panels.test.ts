@@ -9283,6 +9283,141 @@ test("denied agent metadata can recover through explicit read-only retry", async
   expect(owner.current()).toBe(true);
   expect(target.textContent).toContain("Recovered agent");
 }, 30_000);
+test("Adicionar agent: usable computers first, disabled ones at the end, back and forth, then add", async () => {
+  const machine = (
+    id: string,
+    name: string,
+    online: boolean,
+    kinds?: Record<string, string>,
+  ) => ({
+    id,
+    name,
+    kind: "herdr-app" as const,
+    online,
+    seen_at: 1,
+    on: true,
+    ...(kinds ? { kinds } : {}),
+  });
+  const calls: { machine: string; kind: string; name?: string }[] = [];
+  const added: string[] = [];
+  const owner = {
+    account: "me@test",
+    roomId: "room1",
+    current: () => true,
+    toggle: async () => {},
+    addPersona: async (input: {
+      machine: string;
+      kind: string;
+      name?: string;
+    }) => {
+      calls.push(input);
+      return null;
+    },
+  } as unknown as ComponentProps<
+    typeof import("../web/features/agents/AgentAddWizard.svelte").default
+  >["owner"];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mountView("agentWizard", target, {
+    open: true,
+    owner,
+    lang: "en",
+    origin: "https://chat.decocms.com",
+    data: {
+      sandboxes: [],
+      agents: [],
+      claude_on: true,
+      machines: [
+        machine("off", "dev-box", false, { codex: "0.68.2" }),
+        machine("empty", "Mac Studio", true, {}),
+        machine("mini", "Mac mini", true, { claude: "2.0.9" }),
+        machine("old", "Old Mac", true),
+      ],
+      personas: [
+        {
+          id: "p1",
+          name: "claude",
+          kind: "claude",
+          machine: "mini",
+          machine_name: "Mac mini",
+          online: true,
+          on: true,
+          listening: true,
+        },
+      ],
+    } as unknown as ComponentProps<
+      typeof import("../web/features/agents/AgentAddWizard.svelte").default
+    >["data"],
+    onadded: (name: string) => added.push(name),
+  });
+  active.push(view);
+  const settle = async () => {
+    flushSync();
+    await tick();
+  };
+  await settle();
+  const $ = <T extends Element>(selector: string) =>
+    document.body.querySelector<T>(selector);
+  const order = [
+    ...document.body.querySelectorAll("[data-agent-wizard-machine]"),
+  ].map((el) => [
+    el.getAttribute("data-agent-wizard-machine"),
+    el.getAttribute("data-agent-wizard-machine-state"),
+  ]);
+  expect(order).toEqual([
+    ["mini", "ready"],
+    ["old", "ready"],
+    ["off", "offline"],
+    ["empty", "empty"],
+  ]);
+  expect($('[data-agent-wizard-step="1"]')).not.toBeNull();
+  // Not installed: disabled. An older app (no kinds): Claude, with the note to update.
+  expect(
+    $<HTMLButtonElement>(
+      '[data-agent-wizard-machine="mini"] [data-agent-wizard-kind="codex"]',
+    )?.disabled,
+  ).toBe(true);
+  expect(
+    $<HTMLButtonElement>(
+      '[data-agent-wizard-machine="old"] [data-agent-wizard-kind="claude"]',
+    )?.disabled,
+  ).toBe(false);
+  expect($('[data-agent-wizard-machine="old"]')?.textContent).toContain(
+    "Update the deco.chat app",
+  );
+  expect(
+    $('[data-agent-wizard-machine="off"] [data-agent-wizard-kind]'),
+  ).toBeNull();
+  expect($('[data-agent-wizard-machine="empty"]')?.textContent).toContain(
+    "No agent found",
+  );
+  // The other ways, and back.
+  $<HTMLButtonElement>("[data-agent-more]")!.click();
+  await settle();
+  expect($('[data-agent-setup="once"]')).not.toBeNull();
+  $<HTMLButtonElement>("[data-agent-wizard-back]")!.click();
+  await settle();
+  // Pick, name, back, pick again.
+  $<HTMLButtonElement>(
+    '[data-agent-wizard-machine="mini"] [data-agent-wizard-kind="claude"]',
+  )!.click();
+  await settle();
+  expect($('[data-agent-wizard-step="2"]')).not.toBeNull();
+  expect($<HTMLInputElement>("[data-agent-add-name]")?.value).toBe("claude-2");
+  $<HTMLButtonElement>("[data-agent-wizard-back]")!.click();
+  await settle();
+  expect($("[data-agent-add-name]")).toBeNull();
+  $<HTMLButtonElement>(
+    '[data-agent-wizard-machine="mini"] [data-agent-wizard-kind="claude"]',
+  )!.click();
+  await settle();
+  $<HTMLFormElement>("[data-agent-persona-add]")!.requestSubmit();
+  for (let i = 0; i < 5 && !added.length; i++) await settle();
+  expect(calls).toEqual([
+    { machine: "mini", kind: "claude", name: "claude-2" },
+  ]);
+  expect(added).toEqual(["claude-2"]);
+}, 30_000);
 // Source-only MCP catalog ownership; real iframe/remote OAuth gates run separately.
 describe("Apps catalog", () => {
   async function appsFixture() {

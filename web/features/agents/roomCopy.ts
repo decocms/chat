@@ -160,6 +160,37 @@ const pt = {
   optCloudSub: "24h · cerca de US$0,13/h",
   optSession: "Numa sessão aberta",
   optSessionSub: "Cole num agent já aberto",
+  wizStep: "Passo {n} de 2",
+  wizPickDesc:
+    "Escolha o agent e o computador onde ele roda. Cada computador mostra os agents instalados nele.",
+  wizNameTitle: "Dê um nome",
+  wizNameDesc: "É o @ dele em todas as salas. Ele já começa ligado nesta sala.",
+  wizBack: "Voltar",
+  wizThisComputer: "este computador",
+  wizSeen: "visto {ago}",
+  wizOfflineBody: "Abra o app deco.chat nele para usar.",
+  wizEmpty: "Nenhum agent encontrado",
+  wizEmptyHint:
+    "Instale o Claude Code ou o Codex neste computador e ele aparece aqui.",
+  wizOtherSub: "Outro computador, uma sessão aberta ou a nuvem",
+  wizOtherDesc: "Ele ouve esta sala e responde quando alguém chama.",
+  wizComputerBody:
+    "Instale o app deco.chat em outra máquina. Ela aparece no passo 1 com os agents dela.",
+  wizSessionBody:
+    "Cole em qualquer Claude Code, dentro da pasta do projeto. Ele entra nesta sala e fica ouvindo até você fechar o terminal.",
+  wizCloudBody:
+    "Seu Claude rodando na nuvem, com uma máquina por sala. Roda no seu freestyle.sh; pausado, só o disco.",
+  rowListening: "ouvindo",
+  rowOpening: "abrindo…",
+  rowOff: "desligado",
+  rowSession: "sessão",
+  rowCloud: "Na nuvem",
+  rowFailed: "não abriu",
+  rowFailedOffline: "Não abriu. Abra o app deco.chat em {machine}.",
+  rowFailedOnline: "Não abriu em {machine}.",
+  rowRetry: "Tentar de novo",
+  footOpeningCount: "{n} abrindo",
+  footListeningCount: "{n} ouvindo",
   copyFailed: "Não deu para copiar",
 } as const;
 export type RoomAgentCopyKey = keyof typeof pt;
@@ -324,6 +355,37 @@ const en: Record<RoomAgentCopyKey, string> = {
   optCloudSub: "24/7 · about US$0.13/h",
   optSession: "In an open session",
   optSessionSub: "Paste into an agent already open",
+  wizStep: "Step {n} of 2",
+  wizPickDesc:
+    "Pick the agent and the computer it runs on. Each computer shows the agents installed on it.",
+  wizNameTitle: "Give it a name",
+  wizNameDesc: "It is its @ in every room. It starts on in this room.",
+  wizBack: "Back",
+  wizThisComputer: "this computer",
+  wizSeen: "seen {ago}",
+  wizOfflineBody: "Open the deco.chat app on it to use it.",
+  wizEmpty: "No agent found",
+  wizEmptyHint:
+    "Install Claude Code or Codex on this computer and it shows up here.",
+  wizOtherSub: "Another computer, an open session or the cloud",
+  wizOtherDesc: "It listens to this room and answers when someone calls it.",
+  wizComputerBody:
+    "Install the deco.chat app on another machine. It shows up in step 1 with its agents.",
+  wizSessionBody:
+    "Paste into any Claude Code, inside the project folder. It joins this room and listens until you close the terminal.",
+  wizCloudBody:
+    "Your Claude running in the cloud, one machine per room. It runs on your freestyle.sh; paused, only the disk.",
+  rowListening: "listening",
+  rowOpening: "opening…",
+  rowOff: "off",
+  rowSession: "session",
+  rowCloud: "In the cloud",
+  rowFailed: "did not open",
+  rowFailedOffline: "It did not open. Open the deco.chat app on {machine}.",
+  rowFailedOnline: "It did not open on {machine}.",
+  rowRetry: "Try again",
+  footOpeningCount: "{n} opening",
+  footListeningCount: "{n} listening",
   copyFailed: "Couldn't copy",
 };
 export const roomAgentText = (

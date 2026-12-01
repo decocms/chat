@@ -1,14 +1,11 @@
 <script lang="ts">
-  import { onDestroy, untrack, type Snippet } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import Switch from "../../lib/studio/Switch.svelte";
   import Button from "../../lib/studio/Button.svelte";
-  import Popover from "../../lib/studio/Popover.svelte";
-  import PopoverContent from "../../lib/studio/PopoverContent.svelte";
-  import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
+  import Collapsible from "../../lib/studio/Collapsible.svelte";
+  import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
+  import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { settingsHref } from "../account/settings";
-  import { prettyModel } from "../chat/model";
   import type { RoomAgentSession } from "./room";
   import {
     agentMark,
@@ -16,22 +13,20 @@
     callableOf,
     liveAgents,
     agentStatus,
-    connectPrompt,
   } from "./model";
-  import { runnerPath } from "./runner";
   import AgentPersonas from "./AgentPersonas.svelte";
+  import AgentAddWizard from "./AgentAddWizard.svelte";
   import {
     AGENT_TILES,
     agentMark as AGENT_MARK_OF,
     agentProvider,
   } from "../../lib/components/agent";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
-  import type { AgentsResult, RoomMachine } from "../../../shared/schemas";
+  import type { AgentsResult } from "../../../shared/schemas";
   /**
-   * Your Claude at the foot of the room's sidebar (desktop), in one row: is it answering here, and the switch that
-   * turns it on or off for this room (every machine of yours). The row opens the rest: your machines and the Claudes
-   * listening on them, how to bring a computer back, and the ways to add an agent. With none yet, the row says so
-   * and connects.
+   * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. The row opens in place (an
+   * accordion, no popover): your agents in this room, each with its switch, and "Adicionar agent", which opens the
+   * wizard (AgentAddWizard). With none yet, the row says so and connects.
    */
   let {
     owner,
@@ -40,6 +35,7 @@
     lang = "pt",
     queue = [],
     ago = (ts: number) => new Date(ts).toLocaleTimeString(),
+    phone = false,
   }: {
     owner: RoomAgentSession;
     onopen(): void;
@@ -47,6 +43,8 @@
     lang?: "pt" | "en";
     queue?: readonly { phase: string | null }[];
     ago?: (ts: number) => string;
+    /** The wizard is a bottom drawer on a phone. */
+    phone?: boolean;
   } = $props();
   type Agent = AgentsResult["agents"][number];
   const view = untrack(() => owner.state),
@@ -64,14 +62,7 @@
     agentStatus(presence, $view.hasAgent, $view.askedAt, $view.now),
   );
   const mark = $derived(agentMark(status, queue));
-  const path = $derived(runnerPath($runner.where));
   const machines = $derived(data?.machines ?? []);
-  const mine = $derived(
-    (data?.agents ?? []).filter((a) => a.email === owner.account),
-  );
-  /** The Claudes of a machine that are listening now (the ones that stopped are not listed). */
-  const liveOf = (m: RoomMachine) =>
-    mine.filter((a) => a.machine === m.id && a.listening);
   /** Your rows in the room's list (shared/callable.ts): the same names, kinds and switches as the @ list. */
   const rows = $derived(
     callableOf(data ?? { sandboxes: [], agents: [] }, owner.account).filter(
@@ -157,62 +148,57 @@
       }
     }
   });
-  /** A computer that reports an address for a name (192.168.…) reads as "Computer". */
-  const machineName = (m: RoomMachine) =>
-    /^\d{1,3}(\.\d{1,3}){3}$|^localhost$/i.test(m.name)
-      ? text("computer")
-      : m.name;
-  const machineLine = (m: RoomMachine, open: number) =>
-    !m.on
-      ? text("hereOff")
-      : !m.online
-        ? m.kind === "sandbox"
-          ? text("footPaused")
-          : `${text("footOffline")}${m.seen_at ? ` · ${ago(m.seen_at)}` : ""}`
-        : open
-          ? m.kind !== "sandbox" && $runner.available && path
-            ? path
-            : text("footOnline")
-          : text("noneOpen");
-  const who = (a: Agent) =>
-    `${(prettyModel(a.who) || "Agent").replace(/^Claude\s+/i, "")}${a.name ? ` @${a.name}` : ""}${a.room || a.repo ? ` · ${a.room || a.repo}` : ""}`;
-  const install = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
-  const cloud = $derived(settingsHref("cloud", owner.roomId));
-  const TILE =
-    "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-0 bg-muted px-1.5 py-3 text-center font-sans text-foreground no-underline transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.97] motion-reduce:active:scale-100";
-  let more = $state(false),
-    open = $state(false),
+  /** The agent just added in the wizard: it grows into the list, then says why if it does not listen in a minute. */
+  const OPEN_WAIT = 60_000;
+  let open = $state(false),
+    adding = $state(false),
+    fresh = $state<string | null>(null),
+    late = $state(false),
     copied = $state(""),
     timer: ReturnType<typeof setTimeout> | undefined,
+    wait: ReturnType<typeof setTimeout> | undefined,
     active = true;
-  async function copy(key: string, value: string) {
+  function watch(name: string) {
+    fresh = name;
+    late = false;
+    clearTimeout(wait);
+    wait = setTimeout(() => {
+      if (active) late = true;
+    }, OPEN_WAIT);
+  }
+  // Listening: no error to show, and the highlight is done.
+  const freshListening = $derived(
+    fresh !== null && rows.some((row) => row.name === fresh && row.listening),
+  );
+  $effect(() => {
+    if (!freshListening) return;
+    clearTimeout(wait);
+    late = false;
+  });
+  async function retry(persona: string) {
+    if (!owner.current()) return;
+    watch(fresh ?? "");
+    await owner.delivery({ persona }, false);
+    if (active && owner.current()) await owner.delivery({ persona }, true);
+  }
+  async function copyFix() {
     if (!active || !owner.current()) return;
     try {
-      await navigator.clipboard.writeText(value);
-      if (active) copied = key;
+      await navigator.clipboard.writeText("deco-chat herdr");
+      if (active) copied = "fix";
     } catch {
-      if (active) copied = `fail:${key}`;
+      if (active) copied = "fail:fix";
     }
     clearTimeout(timer);
     timer = setTimeout(() => (copied = ""), 1500);
   }
-  const label = (key: string, fallback: string) =>
-    copied === key
-      ? `✓ ${roomAgentText(lang, "copied")}`
-      : copied === `fail:${key}`
+  const fixLabel = $derived(
+    copied === "fix"
+      ? roomAgentText(lang, "copied")
+      : copied === "fail:fix"
         ? text("copyFailed")
-        : fallback;
-  const deliver = (
-    target: { machine: string } | { agent: string } | { all: true },
-    on: boolean,
-  ) => {
-    if (owner.current()) void owner.delivery(target, on);
-  };
-  /** Your agent's terminal, when this computer's herdr can show it (nothing to open otherwise). */
-  function goTo() {
-    if (owner.current() && $runner.available)
-      void owner.runner.focus(owner.roomId);
-  }
+        : text("copyCmd"),
+  );
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   /** The agent that answers here (the first row listening, else the first on), for its mark and color: its kind, as
    *  the @ list and its messages show it. */
@@ -223,13 +209,22 @@
   const mark2 = $derived(AGENT_MARK_OF(provider));
   /** The row reads like yours under it: "Agent" (or "Agents"), and how it is under that. */
   const rowTitle = $derived(
-    live.length > 1
+    rows.length > 1 || live.length > 1
       ? L("Seus agents", "Your agents")
       : L("Seu agent", "Your agent"),
   );
+  /** Your agents that are on and not listening yet, where their computer is online: "abrindo". */
+  const openingCount = $derived(
+    (data?.personas ?? []).filter((p) => p.on && p.online && !p.listening)
+      .length,
+  );
   const rowSub = $derived.by(() => {
-    if (foot === "listening" && live.length > 1)
-      return L(`${live.length} ouvindo`, `${live.length} listening`);
+    if (foot === "listening" && (live.length > 1 || openingCount)) {
+      const parts = [text("footListeningCount", { n: live.length })];
+      if (openingCount)
+        parts.push(text("footOpeningCount", { n: openingCount }));
+      return parts.join(" · ");
+    }
     if (foot === "listening") {
       const p = live[0] ? percent(live[0]) : null;
       return p === null
@@ -238,239 +233,111 @@
     }
     return summary;
   });
-  $effect(() => {
-    if (!open) more = false;
-  });
+  function startAdd() {
+    adding = true;
+  }
   onDestroy(() => {
     active = false;
     clearTimeout(timer);
+    clearTimeout(wait);
   });
 </script>
 
 {#if data}
-  <div
-    data-agent-foot={empty ? "setup" : "here"}
-    data-agent-status={foot}
-    class="flex min-w-0 items-center gap-1"
-  >
-    <Popover bind:open>
-      <PopoverTrigger>
-        {#snippet child({ props })}<button
-            {...props}
-            type="button"
-            data-agent-summary
-            class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent min-h-12 px-2.5 py-2 text-left font-sans text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring"
-            ><span
-              aria-hidden="true"
-              class={cn(
-                "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-sm",
-                empty
-                  ? "border-[1.5px] border-dashed border-muted-foreground text-muted-foreground"
-                  : AGENT_TILES[provider],
-              )}
+  <Collapsible bind:open>
+    <div
+      data-agent-foot={empty ? "setup" : "here"}
+      data-agent-status={foot}
+      data-agent-open={open}
+      class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5"
+    >
+      <div class="flex min-w-0 items-center gap-1">
+        <CollapsibleTrigger>
+          {#snippet child({ props })}<button
+              {...props}
+              type="button"
+              data-agent-summary
+              class="group flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring"
               ><span
-                class={foot === "working"
-                  ? "inline-block animate-[spin_3s_linear_infinite] motion-reduce:animate-none"
-                  : ""}>{mark2}</span
-              >{#if !empty}<span
-                  class={cn(
-                    "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-                    DOT[foot],
-                  )}
-                ></span>{/if}</span
-            ><span class="grid min-w-0 flex-1"
-              ><span class="truncate text-sm font-medium">{rowTitle}</span><span
+                aria-hidden="true"
                 class={cn(
-                  "truncate text-xs",
-                  foot === "down" ? "text-warning" : "text-muted-foreground",
-                )}>{rowSub}</span
-              ></span
-            >{#if !empty}<Icon
-                icon="chevron-selector-vertical"
-                class="size-4 shrink-0 text-muted-foreground"
-              />{/if}</button
-          >{/snippet}
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        class="grid w-72 max-w-[calc(100vw-16px)] gap-1 p-1.5 font-sans text-sm text-foreground"
+                  "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-sm",
+                  empty
+                    ? "border-[1.5px] border-dashed border-muted-foreground text-muted-foreground"
+                    : AGENT_TILES[provider],
+                )}
+                ><span
+                  class={foot === "working"
+                    ? "inline-block animate-[spin_3s_linear_infinite] motion-reduce:animate-none"
+                    : ""}>{mark2}</span
+                >{#if !empty}<span
+                    class={cn(
+                      "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
+                      DOT[foot],
+                    )}
+                  ></span>{/if}</span
+              ><span class="grid min-w-0 flex-1"
+                ><span class="truncate text-sm font-medium">{rowTitle}</span
+                ><span
+                  class={cn(
+                    "truncate text-xs",
+                    foot === "down" ? "text-warning" : "text-muted-foreground",
+                  )}>{rowSub}</span
+                ></span
+              >{#if !empty}<Icon
+                  icon="chevron-down"
+                  class="size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+                />{/if}</button
+            >{/snippet}
+        </CollapsibleTrigger>
+        {#if empty}<Button size="xs" data-agent-connect onclick={startAdd}
+            >{text("connectShort")}</Button
+          >{/if}
+      </div>
+      <CollapsibleContent
+        data-agent-panel
+        class="transition-opacity duration-200 data-[state=closed]:opacity-0 motion-reduce:transition-none"
       >
-        {#if hasPersonas}<AgentPersonas
+        <div
+          class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto pb-1"
+        >
+          <AgentPersonas
             {owner}
             {data}
             {lang}
-            onother={() => (more = true)}
-          />{/if}
-        {#if !empty}{#if !hasPersonas && machines.length > 1}<p
-              class="m-0 px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground"
-            >
-              {L("Ouvindo nesta sala", "Listening in this room")}
-            </p>{/if}
-          <!-- Your agents. With more than one, each is on or off in this room (any number can listen); with one, it opens its terminal. -->
-          {#each listed as m (m.id)}
-            {@const kids = liveOf(m)}
-            <!-- One agent: its row is the machine's row. Two or more (a Claude and a Codex on one computer): the machine's row, then one line for each agent. -->
-            {@const a = kids.length === 1 ? kids[0] : undefined}
-            {@const tile = a ? agentProvider(a.who ?? a.client) : null}
-            <div
-              data-agent-machine={m.id}
-              class="flex min-w-0 items-center gap-1 rounded-lg pr-2 hover:bg-accent"
-            >
-              <button
-                type="button"
-                title={text("footGoTerminal", { name: machineName(m) })}
-                class={cn(
-                  "flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left font-sans text-foreground",
-                  $runner.available && m.kind !== "sandbox"
-                    ? "cursor-pointer"
-                    : "cursor-default",
-                  !m.on && "text-muted-foreground",
-                )}
-                onclick={() => m.kind !== "sandbox" && goTo()}
-                ><span
-                  class={cn(
-                    "relative flex size-8 shrink-0 items-center justify-center rounded-lg text-sm",
-                    tile ? AGENT_TILES[tile] : "bg-muted text-foreground",
-                    !m.on && "opacity-50",
-                  )}
-                  >{#if tile}{AGENT_MARK_OF(tile)}{:else}<Icon
-                      icon={m.kind === "sandbox" ? "cloud-01" : "app-laptop"}
-                      class="size-4"
-                    />{/if}<span
-                    class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-popover {m.online
-                      ? 'bg-brand'
-                      : 'bg-muted-foreground'}"
-                  ></span></span
-                ><span class="grid min-w-0 flex-1"
-                  ><span class="truncate text-sm font-medium"
-                    >{a
-                      ? (prettyModel(a.who) || "Agent").replace(
-                          /^Claude\s+/i,
-                          "",
-                        )
-                      : machineName(m)}{a?.name ? ` · @${a.name}` : ""}</span
-                  ><span class="truncate text-xs text-muted-foreground"
-                    >{a
-                      ? [
-                          machineName(m),
-                          percent(a) === null ? "" : `${percent(a)}%`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : kids.length > 1
-                        ? L(
-                            `${kids.length} ouvindo`,
-                            `${kids.length} listening`,
-                          )
-                        : machineLine(m, 0)}</span
-                  ></span
-                ></button
-              ><Switch
-                checked={m.on}
-                onCheckedChange={(on) => deliver({ machine: m.id }, on)}
-                aria-label={text("footMachineSwitch", { name: machineName(m) })}
-              />
-            </div>
-            {#if kids.length > 1}{#each kids as k (k.id ?? k.who)}
-                {@const kt = agentProvider(k.who ?? k.client)}
-                <div
-                  data-agent-row={k.id}
-                  class={cn(
-                    "flex min-h-9 min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 pl-6",
-                    !m.on && "text-muted-foreground",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    class={cn(
-                      "flex size-6 shrink-0 items-center justify-center rounded-md text-xs",
-                      AGENT_TILES[kt],
-                      !m.on && "opacity-50",
-                    )}>{AGENT_MARK_OF(kt)}</span
-                  ><span class="grid min-w-0 flex-1"
-                    ><span class="truncate text-sm">{who(k)}</span></span
-                  >{#if percent(k) !== null}<span
-                      class="shrink-0 text-xs text-muted-foreground"
-                      >{percent(k)}%</span
-                    >{/if}
-                </div>
-              {/each}{/if}
-            {#if !m.online && m.on && m.kind !== "sandbox"}<button
-                type="button"
-                data-agent-cli-down
-                title={text("offlineFix")}
-                class="mx-2 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
-                onclick={() => void copy("fix", "deco-chat herdr")}
-                >deco-chat herdr<span class="font-sans text-muted-foreground"
-                  >{label("fix", text("copyCmd"))}</span
-                ></button
-              >{/if}
-          {/each}
-          {#if !more && !hasPersonas}<button
-              type="button"
-              data-agent-more
-              class="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 text-left font-sans text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-              onclick={() => (more = true)}
-              ><span class="flex size-8 shrink-0 items-center justify-center"
-                ><Icon icon="plus" class="size-4" /></span
-              >{text("addAnother")}</button
-            >{/if}{/if}
-        {#if empty || more}<!-- Three ways in, side by side: each tile is its action. -->
-          <section
-            data-agent-add
-            class={cn("grid grid-cols-3 gap-1.5 p-0.5", !empty && "pt-1")}
+            {ago}
+            runner={$runner.available}
+            {fresh}
+            {late}
+            onretry={(id) => void retry(id)}
+            oncopyfix={() => void copyFix()}
+            {fixLabel}
+          />
+          <button
+            type="button"
+            data-agent-persona-new
+            class="flex h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={startAdd}
+            ><span
+              class="flex size-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-dashed border-muted-foreground/60"
+              ><Icon icon="plus" class="size-4" /></span
+            >{text("personaAdd")}</button
           >
-            {#snippet tileBody(
-              icon: "app-laptop" | "cloud-01" | "copy-01",
-              name: string,
-              hint: string,
-            )}<Icon {icon} class="size-5" /><span
-                class="text-xs leading-4 font-medium">{name}</span
-              ><span class="text-[0.6875rem] leading-3 text-muted-foreground"
-                >{hint}</span
-              >{/snippet}
-            <button
-              type="button"
-              data-agent-setup="computer"
-              class={TILE}
-              onclick={() =>
-                data?.claude_on
-                  ? void copy("setup", install)
-                  : owner.current() && void owner.toggle()}
-              >{@render tileBody(
-                "app-laptop",
-                L("Computador", "Computer"),
-                data?.claude_on && $runner.where
-                  ? text("footOpening")
-                  : data?.claude_on
-                    ? label("setup", L("copiar setup", "copy setup"))
-                    : L("ligar aqui", "turn on"),
-              )}</button
-            ><a href={cloud} data-agent-setup="sandbox" class={TILE}
-              >{@render tileBody(
-                "cloud-01",
-                L("Nuvem", "Cloud"),
-                L("configurar", "set up"),
-              )}</a
-            ><button
-              type="button"
-              data-agent-setup="once"
-              class={TILE}
-              onclick={() =>
-                void copy("prompt", connectPrompt(origin, owner.roomId))}
-              >{@render tileBody(
-                "copy-01",
-                L("Sessão", "Session"),
-                label("prompt", L("copiar prompt", "copy prompt")),
-              )}</button
-            >
-          </section>{/if}
-      </PopoverContent>
-    </Popover>
-    {#if empty}<Button size="xs" onclick={() => (open = true)}
-        >{text("connectShort")}</Button
-      >{/if}
-  </div>
+        </div>
+      </CollapsibleContent>
+    </div>
+  </Collapsible>
+  <AgentAddWizard
+    bind:open={adding}
+    {owner}
+    {data}
+    {lang}
+    {phone}
+    {origin}
+    {ago}
+    onadded={(name) => {
+      open = true;
+      watch(name);
+    }}
+  />
 {/if}

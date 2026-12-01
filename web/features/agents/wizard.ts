@@ -1,0 +1,67 @@
+// "Adicionar agent" (AgentAddWizard): what each of your computers offers, as the cards of step 1. Pure, so the
+// tests read the same rules as the dialog (scripts/agents.test.ts).
+import type { AgentKind } from "../../../shared/agentKinds";
+import type { RoomMachine } from "../../../shared/schemas";
+
+/** The kinds the runner can open now. Antigravity and OpenCode come later: the wizard does not show them yet. */
+export const RUNS: readonly AgentKind[] = ["claude", "codex"];
+
+export const KIND_NAME: Record<AgentKind, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  agy: "Antigravity",
+  opencode: "OpenCode",
+};
+
+/** A computer that reports an address for a name (192.168.…) reads as "Computer". */
+export const machineLabel = (name: string, lang: "pt" | "en") =>
+  /^\d{1,3}(\.\d{1,3}){3}$|^localhost$/i.test(name)
+    ? lang === "en"
+      ? "Computer"
+      : "Computador"
+    : name;
+
+export type WizardAgent = {
+  kind: AgentKind;
+  /** Its version ("" when the app does not say), or null when it is not installed. */
+  version: string | null;
+  ok: boolean;
+};
+export type WizardCard = {
+  machine: RoomMachine;
+  /** "offline": the app is not running there. "empty": no agent the runner opens is installed. */
+  state: "ready" | "offline" | "empty";
+  agents: WizardAgent[];
+  /** An older app that does not send its installed agents: Claude is assumed, with a note to update. */
+  oldApp: boolean;
+};
+
+/**
+ * One card per computer (no cloud sandboxes), the ones you can use first, in their order. A computer that is offline,
+ * or that has no agent the runner opens, is disabled and goes to the end.
+ */
+export function wizardCards(machines: readonly RoomMachine[]): WizardCard[] {
+  const cards = machines
+    .filter((m) => m.kind !== "sandbox")
+    .map((machine): WizardCard => {
+      const oldApp = !machine.kinds;
+      const agents = RUNS.map((kind): WizardAgent => {
+        const version = oldApp
+          ? kind === "claude"
+            ? ""
+            : null
+          : (machine.kinds?.[kind] ?? null);
+        return { kind, version, ok: machine.online && version !== null };
+      });
+      const state = !machine.online
+        ? "offline"
+        : agents.some((a) => a.ok)
+          ? "ready"
+          : "empty";
+      return { machine, state, agents, oldApp };
+    });
+  return [
+    ...cards.filter((c) => c.state === "ready"),
+    ...cards.filter((c) => c.state !== "ready"),
+  ];
+}

@@ -3497,3 +3497,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A member can already invite anyone by email from People.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-11-30 · feat/agents-accordion-wizard · "Seus agents" accordion and the add-agent wizard
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved a mockup (v3): "Seus agents" opens in place as an accordion with a flat list of your agents and "Adicionar agent", which opens a dialog in two steps (the computer and agent, then the name), with "Outras formas de conectar" in the dialog. After an add, the new row grows into the list and shows an error when it does not listen in a minute. He did not say these details.
+- Decision:
+  - The accordion uses the studio `Collapsible` atoms (its height animation), with an opacity fade and a chevron that turns. Three keyframes go into the theme in `web/styles/tailwind.css`: `row-arrive` (the new row grows, fades and scales in), `row-flash` (the brand tint fades) and `step-in` (a step of the dialog). Each class has `motion-reduce:animate-none`.
+  - The wizard is a new organism (`AgentAddWizard.svelte`), the shared logo tile is `AgentLogo.svelte`, and the rules of step 1 are a pure function (`wizardCards` in `web/features/agents/wizard.ts`), so the DOM test reads the same rules. The add form left `AgentPersonas.svelte`, which is now only the flat list.
+  - On a phone the wizard is a bottom `Drawer` (design.md: every phone drawer is `Drawer` + `DrawerContent`), not the `Dialog` atom. The sidebar foot is hidden on phones (`max-md:hidden`), so on a phone "Seus agents" shows at the top of the Agents pane (⋮ › Agents).
+  - The list: your agents, then the sessions you opened by hand, then your cloud sandboxes. With no agent of yours (an older app), your computers keep their rows, with their switch and the `deco-chat herdr` fix.
+  - The error after 60 s uses the signals that exist: the agent's computer is offline ("Abra o app deco.chat em <machine>") or online and not listening ("Não abriu em <machine>"). "Tentar de novo" switches the agent off and on in this room, which asks the app to open it again, and waits 60 s more. Only the agent just added gets the timer; a reload forgets it.
+  - The suggested name skips every name of yours in the room (agents, sessions and sandboxes), not only your agents.
+  - Step 1 shows "online" or "visto <ago>" next to a computer, not "este computador": the app does not know which computer it runs on.
+  - There is no browser `track()`. The server already sends `agent_add` and `delivery_on`/`delivery_off`.
+- Other options: Keep the popover and only change its content. A `Dialog` on phones too. A timer for every agent that is "abrindo…", not only the new one.
+- Risk: low. The add and switch calls are the same as before.
+- Undo: Revert the commit.
+- Status: open
