@@ -394,20 +394,23 @@
     if (room) entry().focus();
   }
 
-  // Scroll: to the item's message (centered, marked), else to the end.
+  // Scroll: to the item's message (centered, marked), else to the end. It scrolls to a message once: a later room
+  // event (a new message, a read, a presence) only marks it again, so the person can scroll away (França #7445).
   let scroller = $state<HTMLElement | null>(null),
-    placed = false;
-  function mark(id: number | undefined, smooth = false) {
+    placed = false,
+    landed: number | undefined;
+  function mark(id: number | undefined, scroll: boolean, smooth = false) {
     if (!scroller) return false;
     for (const node of scroller.querySelectorAll("[data-inbox-target]"))
       node.removeAttribute("data-inbox-target");
     const node = id ? scroller.querySelector<HTMLElement>(`#m${id}`) : null;
     if (!node) return false;
     node.setAttribute("data-inbox-target", "");
-    node.scrollIntoView({
-      block: "center",
-      behavior: smooth ? "smooth" : "auto",
-    });
+    if (scroll)
+      node.scrollIntoView({
+        block: "center",
+        behavior: smooth ? "smooth" : "auto",
+      });
     return true;
   }
   $effect(() => {
@@ -416,8 +419,10 @@
     if (!scroller || !room) return;
     void tick().then(() => {
       if (!active || !scroller) return;
-      if (mark(target, placed)) placed = true;
-      else if (!placed) scroller.scrollTop = scroller.scrollHeight;
+      if (mark(target, landed !== target, placed)) {
+        placed = true;
+        landed = target;
+      } else if (!placed) scroller.scrollTop = scroller.scrollHeight;
     });
   });
 </script>
