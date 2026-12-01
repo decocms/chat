@@ -40,6 +40,7 @@
   import IncomingCall from "../call/IncomingCall.svelte";
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
+  import { holdMusic } from "../call/holdMusic";
   let {
     services,
     drafts,
@@ -60,6 +61,8 @@
   // its panel; opening it goes back to the call's room, whose view opens the stage.
   const calls = callHub(),
     liveCall = calls.live;
+  // The hold music follows the app's call from the start, like the call itself.
+  holdMusic();
   $effect(() => calls.setMe($personal.me?.email ?? ""));
   // The panel takes me to the call's room with the stage open (the room's view takes the ask: hub.openStage).
   function openLiveCall(camera: boolean) {

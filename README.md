@@ -91,6 +91,8 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 
 **Links to posts on X.** When a message links to a post on X (x.com or twitter.com), the server reads that post from X's public embed data, the same data that X's embedded posts read. It sends only the post's id: no cookie, no token and nothing about you. The app then shows a card with the post under the message. Your browser loads the author's picture, the photos and the video of the post from X's servers (pbs.twimg.com, video.twimg.com), so X sees your IP address when a card shows and when you play its video. The code is in `src/tweets.ts`.
 
+**Hold music in a call.** When you are alone in a call, your browser plays a song from deco.records. It loads the song and its cover from www.decocms.com, deco's own site, so that site sees your IP address. The music plays in your tab only and never goes into the call. To get the list of songs, the server reads the public records page. You can turn the music off from the card in the call. The code is in `src/records.ts` and `web/features/call/holdMusic.ts`.
+
 Send security reports to gui@deco.cx.
 
 ## Run it

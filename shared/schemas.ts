@@ -194,6 +194,19 @@ export const SearchResult = z.object({
   ),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
+/** A song of deco.records (decocms.com/records), for the music a person alone in a call hears
+ *  (GET /api/records, src/records.ts). The browser plays `https://www.decocms.com/music/<slug>.mp3` and shows
+ *  `<slug>.jpg`. `hue`: the song's color on deco.records (0-360). */
+export const RecordSong = z.object({
+  slug: z.string(),
+  title: z.string(),
+  artist: z.string(),
+  duration: z.number(),
+  hue: z.number(),
+});
+export type RecordSong = z.infer<typeof RecordSong>;
+export const RecordsResult = z.object({ songs: z.array(RecordSong) });
+export type RecordsResult = z.infer<typeof RecordsResult>;
 /** A post on X, read from X's public embed data (GET /api/tweets/:id, src/tweets.ts) for the card under a message
  *  that links to it. Media URLs are on X's media hosts (pbs.twimg.com, video.twimg.com) only. */
 export const TweetMedia = z.object({

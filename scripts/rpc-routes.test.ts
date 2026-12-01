@@ -156,6 +156,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     search: async () => ({ rooms: 0, epics: [], messages: [] }),
     roomSearch: async () => ({ messages: [], more: false }),
     tweet: async () => null,
+    records: async () => [],
     inbox: async () => ({ waits: [], mentions: [], tasks: [] }),
     threadDone: async () => true,
     isEmail: (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value),
@@ -2544,4 +2545,23 @@ test("the card of a post on X: a bad id, no post, the limit and a post (Viktor #
   expect(asked).toEqual(["11", "22"]);
   const limited = fixture({ tweet: async () => false });
   expect((await limited.app.request("/api/tweets/11")).status).toBe(429);
+});
+
+test("GET /api/records: deco.records' songs for the hold music; no cache while the site is down", async () => {
+  const song = {
+    slug: "vai-com-deus-admin",
+    title: "Vai com Deus, Admin",
+    artist: "lnjaine",
+    duration: 268.76,
+    hue: 24,
+  };
+  const f = fixture({ records: async () => [song] });
+  const rpc = hc<typeof api>("http://localhost", { fetch: f.app.request });
+  const ok = await rpc.api.records.$get();
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toEqual({ songs: [song] });
+  expect(ok.headers.get("cache-control")).toBe("private, max-age=3600");
+  const down = await fixture().app.request("/api/records");
+  expect(await down.json()).toEqual({ songs: [] });
+  expect(down.headers.get("cache-control")).toBeNull();
 });

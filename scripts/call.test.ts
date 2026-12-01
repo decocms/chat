@@ -945,3 +945,22 @@ test("live transcript: a short part in another language than the call's is noise
   expect(callLanguage(countWords({}, "en", [piece("That's all.")]))).toBe("");
   expect(strayPart("", "en", [piece("That's all.")])).toBe(false);
 });
+
+test("the call counts the others: not me in another tab, not the recorder (the hold music plays at 0)", async () => {
+  const { createCallSession } = await import("../web/features/call/session");
+  const api = {
+    join: async () => "s-me",
+    tracks: async () => ({ sessionDescription: { type: "answer" as const, sdp: "v=0" }, tracks: [] }),
+    answer: async () => {},
+    close: async () => {},
+    leave: async () => {},
+  };
+  const call = createCallSession("f94aedb83899", api, () => true, () => "main");
+  const me = { email: "me@x.test", session: "s-me", tracks: ["mic"] };
+  call.setPeers([me, { email: "me@x.test", session: "s-me-2", tracks: ["mic"] }, { email: recorderEmail("f94aedb83899"), session: "rec", tracks: [] }], "me@x.test");
+  expect(get(call.state).others).toBe(0);
+  call.setPeers([me, { email: "ana@x.test", session: "s-ana", tracks: ["mic"] }, { email: "ana@x.test", session: "s-ana-2", tracks: [] }], "me@x.test");
+  expect(get(call.state).others).toBe(1);
+  call.setPeers([me], "me@x.test");
+  expect(get(call.state).others).toBe(0);
+});

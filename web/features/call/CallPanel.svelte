@@ -3,6 +3,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { CallSession } from "./session";
+  import { holdMusic, type HoldMusic } from "./holdMusic";
   /** The call I am in, at the foot of the sidebar (like Discord's "Voice Connected"): it stays while I read the
    * room, the threads and the docs with the stage closed. A click on it opens the stage again; under it the
    * microphone, the camera, the screen; at its right the hang-up. The narrow rail: one green phone. */
@@ -12,6 +13,7 @@
     collapsed = false,
     onopen,
     oncamera,
+    music: musicProp,
     t,
   }: {
     call: CallSession;
@@ -22,10 +24,14 @@
     onopen(): void;
     /** Opens the camera's dialog (the camera starts from it). */
     oncamera(): void;
+    /** The hold music (the gallery gives its own; the app's is holdMusic()). */
+    music?: HoldMusic;
     t(text: string, vars?: Record<string, string | number>): string;
   } = $props();
   const view = $derived(call.state);
   const live = $derived($view.phase === "in");
+  // The hold music while I am alone (holdMusic.ts): its song under the call's place, with a small spinning disc.
+  const music = $derived((musicProp ?? holdMusic()).state);
   // The panel has the color of the box under it (you and your agent, UserCenter). A round control: solid. `on`: the camera or the screen goes out.
   const control = "size-8 rounded-full [&_svg]:size-4";
   const idle =
@@ -62,6 +68,14 @@
               >{live ? t("Na call") : t("Conectando…")}</span
             >
             <span class="truncate text-xs text-muted-foreground">{title}</span>
+            {#if $music.playing && $music.song}<span
+                data-hold-music-panel
+                class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+                ><span
+                  aria-hidden="true"
+                  class="size-3 shrink-0 animate-[spin_4s_linear_infinite] rounded-full bg-(image:--vb-vinyl) motion-reduce:animate-none"
+                ></span><span class="truncate">{$music.song.title}</span></span
+              >{/if}
           </span>
         </button>
         <IconButton

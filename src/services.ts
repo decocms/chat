@@ -1,5 +1,6 @@
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
 import { readTweet } from "./tweets";
+import { readRecords } from "./records";
 // The services the typed routes (src/api.ts) get, built per request from the Worker's bindings for the signed-in
 // person. This is the one place that knows both Env and ApiServices; the routes and their browser-facing types don't.
 import type { ApiServices } from "./api";
@@ -247,6 +248,7 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       ctx.waitUntil(track(env, "tweet_preview", { user: email, dims: { ok: !!out, media: out?.media[0]?.kind ?? "none" } }));
       return out;
     },
+    records: () => readRecords(),
     inbox: () => inbox(env, email),
     threadDone: (roomId, epicId) => bookStub(env, roomId).inboxDone(roomId, epicId, email),
     isEmail: (s) => EMAIL_RE.test(s),
