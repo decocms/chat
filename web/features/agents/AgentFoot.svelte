@@ -27,7 +27,7 @@
   /**
    * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. The row opens in place (an
    * accordion, no popover): your agents in this room, each with its switch, and "Adicionar agent", which opens the
-   * wizard (AgentAddWizard). With none yet, the row says so and connects.
+   * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion).
    */
   let {
     owner,
@@ -242,10 +242,53 @@
   });
 </script>
 
-{#if data}
+{#snippet face()}<span
+    aria-hidden="true"
+    class={cn(
+      "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-sm",
+      empty
+        ? "border-[1.5px] border-dashed border-muted-foreground text-muted-foreground"
+        : AGENT_TILES[provider],
+    )}
+    ><span
+      class={foot === "working"
+        ? "inline-block animate-[spin_3s_linear_infinite] motion-reduce:animate-none"
+        : ""}>{mark2}</span
+    >{#if !empty}<span
+        class={cn(
+          "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
+          DOT[foot],
+        )}
+      ></span>{/if}</span
+  ><span class="grid min-w-0 flex-1"
+    ><span class="truncate text-sm font-medium">{rowTitle}</span><span
+      class={cn(
+        "truncate text-xs",
+        foot === "down" ? "text-warning" : "text-muted-foreground",
+      )}>{rowSub}</span
+    ></span
+  >{/snippet}
+
+{#if data && empty}
+  <!-- No agent yet: no accordion, one way in ("Conectar", the wizard). -->
+  <div
+    data-agent-foot="setup"
+    data-agent-status={foot}
+    class="flex min-w-0 items-center gap-1"
+  >
+    <div
+      class="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 font-sans text-foreground"
+    >
+      {@render face()}
+    </div>
+    <Button size="xs" data-agent-connect onclick={startAdd}
+      >{text("connectShort")}</Button
+    >
+  </div>
+{:else if data}
   <Collapsible bind:open>
     <div
-      data-agent-foot={empty ? "setup" : "here"}
+      data-agent-foot="here"
       data-agent-status={foot}
       data-agent-open={open}
       class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5"
@@ -257,41 +300,12 @@
               type="button"
               data-agent-summary
               class="group flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring"
-              ><span
-                aria-hidden="true"
-                class={cn(
-                  "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-sm",
-                  empty
-                    ? "border-[1.5px] border-dashed border-muted-foreground text-muted-foreground"
-                    : AGENT_TILES[provider],
-                )}
-                ><span
-                  class={foot === "working"
-                    ? "inline-block animate-[spin_3s_linear_infinite] motion-reduce:animate-none"
-                    : ""}>{mark2}</span
-                >{#if !empty}<span
-                    class={cn(
-                      "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-                      DOT[foot],
-                    )}
-                  ></span>{/if}</span
-              ><span class="grid min-w-0 flex-1"
-                ><span class="truncate text-sm font-medium">{rowTitle}</span
-                ><span
-                  class={cn(
-                    "truncate text-xs",
-                    foot === "down" ? "text-warning" : "text-muted-foreground",
-                  )}>{rowSub}</span
-                ></span
-              >{#if !empty}<Icon
-                  icon="chevron-down"
-                  class="size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[state=open]:rotate-180 motion-reduce:transition-none"
-                />{/if}</button
+              >{@render face()}<Icon
+                icon="chevron-down"
+                class="size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+              /></button
             >{/snippet}
         </CollapsibleTrigger>
-        {#if empty}<Button size="xs" data-agent-connect onclick={startAdd}
-            >{text("connectShort")}</Button
-          >{/if}
       </div>
       <CollapsibleContent
         data-agent-panel
@@ -324,6 +338,8 @@
       </CollapsibleContent>
     </div>
   </Collapsible>
+{/if}
+{#if data}
   <AgentAddWizard
     bind:open={adding}
     {owner}
