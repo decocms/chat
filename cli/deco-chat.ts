@@ -487,13 +487,21 @@ function roleHeaders(agent: string): Record<string, string> {
   return /^[a-z0-9][a-z0-9_-]{0,30}$/.test(r) ? { "x-deco-chat-role": r } : {};
 }
 
+/** The raw id of the Claude Code session or Codex thread that runs this CLI (x-deco-chat-session), when there is one.
+ *  The server keeps it only when it hashes to the agent id (agentId), and keys the agent's seat in a room by it
+ *  (src/roomAgents.ts). */
+function sessionHeaders(): Record<string, string> {
+  const sid = process.env.CLAUDE_CODE_SESSION_ID?.match(/^[\w-]{8,80}$/)?.[0] ?? codexThread();
+  return sid ? { "x-deco-chat-session": sid } : {};
+}
+
 // ---- MCP over the CLI's session ----
 let rpcId = 0;
 async function rpc(method: string, params: unknown, agent: string): Promise<any> {
   const s = await session();
   const r = await fetch(`${s.origin}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...cliLegacyHeaders() },
+    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...sessionHeaders(), ...cliLegacyHeaders() },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
   });
   if (r.status === 401) return die("Session rejected. Ask your human to run, in their own terminal: deco-chat login");

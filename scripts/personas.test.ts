@@ -12,6 +12,7 @@ import {
   renamePersona,
   setPersonaRoom,
 } from "../src/personas";
+import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
 
 // src/agentNames.ts reads LISTEN_FRESH from src/person.ts, which imports the Workers runtime.
 mock.module("cloudflare:workers", () => ({
@@ -45,7 +46,9 @@ function d1(sqlite: Database) {
   return {
     prepare: prep,
     async batch(sts: { run(): Promise<unknown> }[]) {
-      for (const s of sts) await s.run();
+      const out = [];
+      for (const s of sts) out.push(await s.run());
+      return out;
     },
   } as unknown as D1Database;
 }
@@ -68,6 +71,7 @@ function world() {
     `CREATE TABLE agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
     `CREATE UNIQUE INDEX agent_personas_name ON agent_personas (email, name)`,
     `CREATE TABLE persona_rooms (persona_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (persona_id, book_id))`,
+    ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
   sqlite.run(

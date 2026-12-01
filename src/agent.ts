@@ -11,6 +11,7 @@ import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { selfIn } from "./agentNames";
+import { SESSION_HEADER, sessionOf } from "./roomAgents";
 import { baseName } from "../shared/agentNames";
 import {
   bumpStat,
@@ -1418,7 +1419,8 @@ export async function receipt(env: Env, me: Me, bookId: string, self?: { name: s
     });
 }
 
-export type Me = AgentProps & { agent: string; role?: string | null };
+/** session: the raw Claude Code / Codex session id of this agent (x-deco-chat-session, src/roomAgents.ts sessionOf). */
+export type Me = AgentProps & { agent: string; role?: string | null; session?: string | null };
 // Tools a room-scoped (sandbox) grant can't call: they reach other rooms, the person's machine or their sandboxes.
 const ROOM_SCOPED_DENY = new Set([
   "claude_rooms",
@@ -3444,7 +3446,10 @@ export async function handleAgentMcp(
     agentRole.set(agentId, role);
     ctx.waitUntil(env.DB.prepare(`UPDATE agents SET role = ? WHERE id = ? AND coalesce(role, '') != coalesce(?, '')`).bind(role, agentId, role).run().catch(() => {}));
   }
-  const me: Me = { ...props, agent: agentId, role };
+  // Its raw session id (x-deco-chat-session, a CLI after 1.10.3): only when it hashes to this agent's id. Its seat in a
+  // room is keyed by it (src/roomAgents.ts).
+  const session = await sessionOf(request.headers.get(SESSION_HEADER), agentId);
+  const me: Me = { ...props, agent: agentId, role, session };
   // Old names that this CLI still uses (src/legacy.ts): at most one event per kind, person and day.
   for (const use of legacyFromCli(request.headers)) ctx.waitUntil(recordLegacy(env, use, { user: props.email }));
   // The CLI reads its Claude Code session's transcript and sends "tokens/window" (x-deco-chat-context): the room shows

@@ -48,6 +48,8 @@ Status: proposal. It is not built yet. Discuss it in the epic in the project roo
   - The main runner stops the runner of an agent that is removed or renamed, and starts again a runner that ended, after 15 s.
   - A runner that names an agent that is gone gets every room off. A runner from this step on makes an agent only on a machine with none, so a removed agent does not come back.
 
+- **Started (room agents, msg 7268, PR 1, shadow mode):** `room_agents` has one row for each agent of a person in a room: its machine, session, agent id, @name, kind, role, agent (`persona_id`), switch (`on_`) and claim (`epoch`, `lease_at`, `bound_at`) (`src/roomAgents.ts`). The CLI sends the raw Claude Code or Codex session id (`x-deco-chat-session`). `selfIn` writes the row with an atomic claim, but it still gives the name and the Primary as before. Nothing reads the table yet.
+
 - **CLI, `deco-chat listen`:** send the agent ID and the PID of its Claude to the hub (`/wait?book=…&agent=…&pid=…`).
 - **CLI, `deco-chat hub`:** keep a table of agents (agent ID, Claude PID, room, `listening` or `working`). Check the PIDs every few seconds. Send the table to the server when it changes. Stay alive while a Claude in the table is alive.
 - **Server:** keep presence in the Durable Object of the person channel (memory and storage), keyed by machine. Write to D1 only the switch (`machine_rooms`) and the relation agent → machine. When the socket of a machine closes, its agents are offline.

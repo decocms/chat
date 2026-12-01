@@ -36,6 +36,8 @@ export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
 import { AGENTS_DEFAULT_OFF, AGENTS_DEFAULT_OFF_KEY, AGENTS_DEFAULT_OFF_SEEN } from "./delivery";
+import { ROOM_AGENTS_BACKFILL, ROOM_AGENTS_BACKFILL_KEY, ROOM_AGENTS_SCHEMA } from "./roomAgents";
+import { NAME_KEEP } from "../shared/agentNames";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -197,6 +199,9 @@ const SCHEMA = [
   `CREATE UNIQUE INDEX IF NOT EXISTS agent_personas_name ON agent_personas (email, name)`,
   `CREATE INDEX IF NOT EXISTS agent_personas_machine ON agent_personas (machine_id)`,
   `CREATE TABLE IF NOT EXISTS persona_rooms (persona_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (persona_id, book_id))`,
+  // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. Shadow
+  // mode for now: selfIn writes it, nothing reads it.
+  ...ROOM_AGENTS_SCHEMA,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
   // Calls (src/calls.ts): the bytes that browsers in calls received, per month ("2026-11").
   `CREATE TABLE IF NOT EXISTS call_usage (month TEXT PRIMARY KEY, bytes INTEGER)`,
@@ -212,6 +217,8 @@ const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA
 // (one D1 transaction). AGENTS_DEFAULT_OFF: no switch row = off (src/delivery.ts); it keeps the rooms that were on.
 const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
   { k: AGENTS_DEFAULT_OFF_KEY, run: (db) => AGENTS_DEFAULT_OFF.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - AGENTS_DEFAULT_OFF_SEEN) : db.prepare(q))) },
+  // After AGENTS_DEFAULT_OFF: the seats take the switches that it wrote.
+  { k: ROOM_AGENTS_BACKFILL_KEY, run: (db) => ROOM_AGENTS_BACKFILL.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - NAME_KEEP) : db.prepare(q))) },
 ];
 const runOnce = async (db: D1Database) => {
   for (const o of ONCE) {
