@@ -62,7 +62,7 @@ import { bumpStat, ensureHandle } from "./profile";
 import { AGENT_RULES } from "../shared/agentRules";
 import { AGENT_LATENCY_EVENT, AGENT_LATENCY_MAX_MS, agentKindOf, type AgentLatencyStage } from "../shared/agentLatency";
 import { hasInlineMark } from "../shared/inlineMarks";
-import { ASK_OPENER, BACKFILL_SQL, PUBLIC_SQL, VISIBLE_SQL, privateOwner, recipients } from "./privateAsk";
+import { ASK_OPENER, BACKFILL_SQL, isPermissionAsk, PUBLIC_SQL, VISIBLE_SQL, privateOwner, recipients } from "./privateAsk";
 import { forRole, handlesOf, parseRole, wakes, type Role } from "../shared/roles";
 import { address, type AddrMsg, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
@@ -1335,7 +1335,7 @@ export class Book extends DurableObject<Env> {
   }
 
   // ---- mutations (shared by humans over WS and by AI tools) ----
-  addMessage(thread: string, author: string, text: string, extra: { files?: FileMeta[]; poll?: string; kind?: "agent" | "transcript"; via?: string; tag?: "done" | "reminder" | "issue" | "notice" | "fire" | "call"; replyTo?: number; choices?: { options: string[]; multi: boolean }; forWho?: string; card?: Card; quiet?: boolean; clientId?: string; agentName?: string; agentKind?: string } = {}): Msg {
+  addMessage(thread: string, author: string, text: string, extra: { files?: FileMeta[]; poll?: string; kind?: "agent" | "transcript"; via?: string; tag?: "done" | "reminder" | "issue" | "notice" | "fire" | "call"; replyTo?: number; choices?: { options: string[]; multi: boolean; closed?: string }; forWho?: string; card?: Card; quiet?: boolean; clientId?: string; agentName?: string; agentKind?: string } = {}): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
     const replied = extra.replyTo ? this.sql.exec<{ thread: string; author: string; kind: string | null; text: string | null; choices: string | null }>(`SELECT thread, author, kind, text, choices FROM messages WHERE id = ?`, extra.replyTo).toArray()[0] : undefined;
     const replyTo = replied ? extra.replyTo! : null;
@@ -2734,9 +2734,12 @@ export class Book extends DurableObject<Env> {
   }
 
   // via: the agent's own model name ("Claude Opus 5.5"), shown as "Claude Opus 5.5 de Gui" in the app.
-  async agentPost(bookId: string, email: string, raw: string, thread = "main", fileIds: string[] = [], via = "", done = false, embed = false, replyTo?: number, choices?: { options: string[]; multi: boolean }, card?: Card, agent?: string, clientKey?: string, agentName?: string, agentKind?: string) {
+  async agentPost(bookId: string, email: string, raw: string, thread = "main", fileIds: string[] = [], via = "", done = false, embed = false, replyTo?: number, choices?: { options: string[]; multi: boolean }, card?: Card, agent?: string, clientKey?: string, agentName?: string, agentKind?: string, autoApproved = false) {
     this.bind(bookId);
     const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
+    // "Aprovar tudo" already approved this permission ask (src/agent.ts post): it is stored closed "auto" and quiet, a
+    // record only. No wait, no user center row, no push, no chime (Gimenes, thread 5295eb60).
+    const silent = autoApproved && !!choices && isPermissionAsk(text);
     // embed: the file is HTML the agent posted inline (checked by checkEmbed); the app draws it inside the message.
     const files = (fileIds.length ? this.files().filter((f) => fileIds.includes(f.id)) : []).map((f) => (embed ? { ...f, embed: true } : f));
     if (!text && !files.length && !card) return { ok: false, error: "empty message" };
@@ -2777,7 +2780,7 @@ export class Book extends DurableObject<Env> {
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
     if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
       return { ok: false, paused: true, error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.` };
-    const m = this.addMessage(thread, email, text, { kind: "agent", files, via: model, tag: done ? "done" : undefined, replyTo, choices, card, clientId: clientKey, agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined, agentKind: agentKind?.slice(0, 20) || undefined });
+    const m = this.addMessage(thread, email, text, { kind: "agent", files, via: model, tag: done ? "done" : undefined, replyTo, choices: silent && choices ? { ...choices, closed: "auto" } : choices, quiet: silent || undefined, card, clientId: clientKey, agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined, agentKind: agentKind?.slice(0, 20) || undefined });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
     if (thread !== "main" && text && (done || replyTo) && this.answerPending(thread)) {
@@ -2786,9 +2789,13 @@ export class Book extends DurableObject<Env> {
     }
     // A hook's question with buttons is the person's Claude waiting on them: an "a<id>" wait (orange in the app, not
     // the yellow of people waiting), gone once they answer in the room or it goes to the terminal (closeAsk).
-    if (choices && ASK_OPENER.test(text)) this.ctx.waitUntil(this.askWait(email, m.id, thread, text, m.choices));
-    // Anything else it says is for its human, like a mention (Gimenes #5427): a number on the room until they read it.
-    else this.ctx.waitUntil(this.ownAgentWait(email, m));
+    // Auto-approved (silent): nothing waits on the person, but the rest below (the doing ack's keep-alive, ✻ busy,
+    // stats) still runs: the Claude is working.
+    if (!silent) {
+      if (choices && ASK_OPENER.test(text)) this.ctx.waitUntil(this.askWait(email, m.id, thread, text, m.choices));
+      // Anything else it says is for its human, like a mention (Gimenes #5427): a number on the room until they read it.
+      else this.ctx.waitUntil(this.ownAgentWait(email, m));
+    }
     // The delivery puts the thread in review: it waits on a person, who marks it done (Gimenes #4249).
     if (thread !== "main" && done && this.delivered(thread)) this.epicsChanged();
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
@@ -2810,7 +2817,7 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(bumpStat(this.env.DB, email, "messages"));
     this.ctx.waitUntil(this.markBusy(!done));
     await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
-    return { ok: true, id: m.id };
+    return silent ? { ok: true, id: m.id, auto_approved: true as const } : { ok: true, id: m.id };
   }
 
   /** One agent_latency event (shared/agentLatency.ts) for each message of `email` in `ids` that reaches this stage for
