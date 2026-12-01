@@ -37,8 +37,13 @@ export type Action =
   | { do: "open"; agent: DesiredAgent; why: string }
   /** Its terminal is of an older launch, or has no agent id: close it; the next pass opens the agent again. */
   | { do: "reopen"; agent: DesiredAgent; terminal: LiveTerminal; why: string }
-  /** A terminal of the runner whose agent is not desired here: close it. */
+  /** A terminal of the runner whose agent is not desired here: close it (/exit, so its conversation is kept). */
   | { do: "close"; terminal: LiveTerminal; why: string }
+  /** A terminal of an agent its person removed (the server's kill list): kill its process tree now (SIGTERM, then
+   *  SIGKILL after a grace: cli/killTree.ts), not the gentle /exit. */
+  | { do: "kill"; agent_id: string; epoch: number; terminal: LiveTerminal; why: string }
+  /** An agent of the kill list with no live terminal here: it is gone, report it so. */
+  | { do: "gone"; agent_id: string; epoch: number }
   /** It runs as desired. */
   | { do: "keep"; agent: DesiredAgent; terminal: LiveTerminal };
 
@@ -48,13 +53,20 @@ export const ownTerminal = (t: Pick<LiveTerminal, "name">) => /^(dc|vb)-/.test(t
 /** The name of an agent's terminal: unique among live terminals (≤ 32 characters), per agent and launch. */
 export const terminalName = (agent: string, epoch: number) => `dc-${agent.replace(/^a_/, "").slice(0, 20)}-${epoch}`.slice(0, 32);
 
+/** A removed agent that the runner must kill (src/desiredState.ts killFor). */
+export type KillAgent = { agent_id: string; epoch: number };
+
 /** What to do so that this machine runs exactly `desired`. `machine`: this machine's id (an entry of another machine is
- *  ignored). Closes come first, then reopens, then opens; keeps last. */
-export function reconcile(machine: string, desired: DesiredAgent[], terminals: LiveTerminal[]): Action[] {
+ *  ignored). `kill`: the agents its person removed: their terminals are killed, not closed (an agent in both lists is
+ *  desired: the list wins). Kills come first, then closes, reopens and opens; keeps last. */
+export function reconcile(machine: string, desired: DesiredAgent[], terminals: LiveTerminal[], kill: KillAgent[] = []): Action[] {
   const want = new Map<string, DesiredAgent>();
   for (const d of desired) if (d.machine === machine && !want.has(d.agent_id)) want.set(d.agent_id, d);
   const mine = terminals.filter(ownTerminal);
-  const closes: Action[] = [],
+  const killing = new Map<string, KillAgent>();
+  for (const k of kill) if (!want.has(k.agent_id)) killing.set(k.agent_id, k);
+  const kills: Action[] = [],
+    closes: Action[] = [],
     reopens: Action[] = [],
     opens: Action[] = [],
     keeps: Action[] = [];
@@ -63,6 +75,11 @@ export function reconcile(machine: string, desired: DesiredAgent[], terminals: L
   for (const t of mine) {
     if (!t.agent_id) continue;
     const d = want.get(t.agent_id);
+    const k = killing.get(t.agent_id);
+    if (!d && k) {
+      kills.push({ do: "kill", agent_id: k.agent_id, epoch: k.epoch, terminal: t, why: "its agent was removed" });
+      continue;
+    }
     if (!d) {
       closes.push({ do: "close", terminal: t, why: "its agent is not desired on this machine (switched off, removed or moved)" });
       continue;
@@ -89,5 +106,9 @@ export function reconcile(machine: string, desired: DesiredAgent[], terminals: L
     } else closes.push({ do: "close", terminal: t, why: "it has no agent id and no agent is desired in its room" });
   }
   for (const d of want.values()) if (!served.has(d.agent_id)) opens.push({ do: "open", agent: d, why: "desired and not running" });
-  return [...closes, ...reopens, ...opens, ...keeps];
+  const gone: Action[] = [...killing.values()]
+    .filter((k) => !mine.some((t) => t.agent_id === k.agent_id))
+    .map((k) => ({ do: "gone", agent_id: k.agent_id, epoch: k.epoch }));
+  return [...kills, ...gone, ...closes, ...reopens, ...opens, ...keeps];
 }
+

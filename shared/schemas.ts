@@ -520,6 +520,22 @@ export const RoomAgentRow = z.object({
   server_now: z.optional(z.number()),
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;
+/** One of your agents removed in this room whose machine's runner has not confirmed its process gone (src/desiredState.ts
+ *  killFor): stopping, or why even SIGKILL did not end it (shared/agentStage.ts stopStage). */
+export const StoppingAgent = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(AGENT_KINDS),
+  machine: str,
+  machine_name: str,
+  online: z.boolean(),
+  /** When it was removed (the server's clock). */
+  removed_at: z.number(),
+  /** Why its runner could not kill it (a pid still ran after SIGKILL); null = it is stopping. */
+  error: z.nullable(z.string()),
+  server_now: z.optional(z.number()),
+});
+export type StoppingAgent = z.infer<typeof StoppingAgent>;
 /** Add an agent in a room: a machine of yours, a kind it has, a name (none = the kind, then kind-2…). */
 export const RoomAgentCreateBody = z.object({
   machine: z.string(),
@@ -586,6 +602,8 @@ export const AgentsResult = z.object({
   machines: z.optional(z.array(RoomMachine)),
   /** Your agents in this room, with their switch and how they are. */
   mine: z.optional(z.array(RoomAgentRow)),
+  /** Your agents removed here that are still stopping, or that did not stop. */
+  stopping: z.optional(z.array(StoppingAgent)),
   /** Every @name you can call here, one rule for on and listening (shared/callable.ts). */
   callable: z.optional(z.array(CallableAgent)),
 });

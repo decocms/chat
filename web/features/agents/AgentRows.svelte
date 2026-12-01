@@ -13,7 +13,12 @@
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import { KIND_NAME, machineLabel } from "./wizard";
-  import { agentStage, type AgentStage } from "../../../shared/agentStage";
+  import {
+    agentStage,
+    stopStage,
+    type AgentStage,
+  } from "../../../shared/agentStage";
+  import type { StoppingAgent } from "../../../shared/schemas";
   /**
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
    * person, with its kind's logo, its name (its @ in this room), how it is (ouvindo, abrindo…, desligado), its kind
@@ -158,6 +163,29 @@
           stage: s.stage,
         };
     }
+  };
+  /** Your agents removed here that its runner has not confirmed stopped (shared/agentStage.ts stopStage): the row says
+   *  stopping, and why when even kill -9 did not end it. A row leaves when its runner confirms it gone. */
+  const stopping = $derived(data.stopping ?? []);
+  const stopStatus = (
+    p: StoppingAgent,
+  ): { label: string; tone: Tone; stage: string } => {
+    const s = stopStage(p, now);
+    const vars = { machine: name(p.machine_name) };
+    if (s.stage === "failed")
+      return {
+        label: text(s.reason === "kill" ? "stopKill" : "stopRunner", vars),
+        tone: "bad",
+        stage: "stop-failed",
+      };
+    return {
+      label: text(
+        s.reason === "offline" ? "stopOffline" : "stopStopping",
+        vars,
+      ),
+      tone: "warn",
+      stage: "stopping",
+    };
   };
   /** Its kind and machine; a session opened by hand says so. */
   const line = (p: RoomAgentRow & { taken: boolean }) =>
@@ -349,6 +377,47 @@
             >{/if}
         {/if}
       </div>
+    </div>
+  {/each}
+
+  {#each stopping as p (p.id)}
+    {@const s = stopStatus(p)}
+    <div
+      data-agent-stopping={p.id}
+      data-agent-stage={s.stage}
+      class="grid grid-cols-[minmax(0,1fr)]"
+    >
+      <div
+        class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 text-muted-foreground"
+      >
+        <div class={ROW}>
+          {@render tile(p.kind, s.tone, true)}<span class="grid min-w-0 flex-1"
+            ><span class="truncate text-sm font-medium line-through"
+              >@{p.name}</span
+            >{@render sub(
+              s.label,
+              s.tone,
+              [KIND_NAME[p.kind], name(p.machine_name)].join(" · "),
+            )}</span
+          >
+        </div>
+      </div>
+      {#if p.error}<div
+          data-agent-stop-error={p.id}
+          role="alert"
+          class="mx-1.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+        >
+          <Icon
+            icon="alert-circle"
+            class="size-3.5 shrink-0 text-destructive"
+          /><span class="min-w-0 flex-1 break-words"
+            >{text("stopKillDetail", {
+              agent: `@${p.name}`,
+              machine: name(p.machine_name),
+              reason: p.error,
+            })}</span
+          >
+        </div>{/if}
     </div>
   {/each}
 

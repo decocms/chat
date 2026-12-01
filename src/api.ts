@@ -5,7 +5,7 @@ import { agentListens } from "./agentEntity";
 import { machineDown, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "../shared/agentKinds";
-import { reconciles } from "./desiredState";
+import { KILL_RETRY, KILL_WINDOW, killing, killsTrees, reconciles } from "./desiredState";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
 const kindsOf = (raw: unknown) => {
@@ -1015,7 +1015,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   const svc = c.get("svc"), id = c.req.param("id"), now = Date.now();
   // In parallel; your own members row is also the membership check.
   const me0 = c.get("email");
-  const [rows, machines, mine, sbx, own] = await Promise.all([
+  const [rows, machines, mine, sbx, own, stopping] = await Promise.all([
     // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
     // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
     // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
@@ -1065,8 +1065,19 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       me0,
       now - svc.listenFresh,
     ),
+    // Your agents removed here whose runner has not confirmed their process gone yet (src/desiredState.ts killFor):
+    // stopping, or why even SIGKILL did not end it. Only of a runner that reports it (KILL_CLI); else the row leaves.
+    svc.sqlAll(
+      `SELECT e.id, e.name, e.kind, e.machine_id, x.name AS machine_name, x.seen_at, x.runner_v, e.ended_at, e.end_reason, e.end_error
+       FROM agents e LEFT JOIN machines x ON x.id = e.machine_id
+       WHERE e.book_id = ?1 AND e.email = ?2 AND ${killing("e.", 3)} ORDER BY e.ended_at`,
+      id,
+      me0,
+      now - KILL_WINDOW,
+      now - KILL_RETRY,
+    ),
   ]);
-  const hubs: HubSocket[] = own.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
+  const hubs: HubSocket[] = own.length || stopping.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
   const me=zm.object({claude_on:zm.optional(zm.unknown())}).safeParse(mine[0]);
   if(!me.success)return c.json(forbidden,403);
   const scalar=me.data.claude_on;
@@ -1138,6 +1149,24 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       ];
     }),
   };
+  out.stopping = stopping.flatMap((row) => {
+    const p = row as { id: string; name: string | null; kind: string | null; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; ended_at: number | null; end_reason: string; end_error: string | null };
+    if (!p.kind || !isKind(p.kind) || !killsTrees(p.runner_v)) return [];
+    const down = !!p.machine_id && machineDown(hubs, p.machine_id, now);
+    return [
+      {
+        id: p.id,
+        name: p.name ?? "agent",
+        kind: p.kind,
+        machine: p.machine_id,
+        machine_name: p.machine_name,
+        online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH,
+        removed_at: p.ended_at ?? now,
+        error: p.end_reason === "kill_failed" ? p.end_error || "kill failed" : null,
+        server_now: now,
+      },
+    ];
+  });
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
   out.callable = callableRows(out, me0);
   return c.json(out, 200);

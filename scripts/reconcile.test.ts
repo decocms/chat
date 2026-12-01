@@ -110,3 +110,24 @@ test("terminal names are unique per agent and launch, and fit herdr-core", () =>
   expect(terminalName(A, 123456).length).toBeLessThanOrEqual(32);
   expect(terminalName(A, 1)).toMatch(/^dc-/);
 });
+
+test("removed (the kill list): its terminal is killed, not closed; one with no terminal here is reported gone", () => {
+  const t = term(A, 1);
+  const actions = reconcile(MAC, [], [t], [
+    { agent_id: A, epoch: 1 },
+    { agent_id: B, epoch: 2 },
+  ]);
+  expect(actions.map((a) => a.do)).toEqual(["kill", "gone"]);
+  expect(actions[0]).toMatchObject({ do: "kill", agent_id: A, epoch: 1, terminal: t });
+  expect(actions[1]).toEqual({ do: "gone", agent_id: B, epoch: 2 });
+});
+
+test("an agent in both the desired list and the kill list is desired: the list wins", () => {
+  const t = term(A, 1);
+  expect(reconcile(MAC, [want(A)], [t], [{ agent_id: A, epoch: 1 }]).map((a) => a.do)).toEqual(["keep"]);
+});
+
+test("a hand-opened Claude is never killed, even for an agent of the kill list", () => {
+  const mine = term(A, 1, { name: "my-claude" });
+  expect(reconcile(MAC, [], [mine], [{ agent_id: A, epoch: 1 }])).toEqual([{ do: "gone", agent_id: A, epoch: 1 }]);
+});

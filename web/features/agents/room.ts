@@ -2,7 +2,7 @@ import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { Room } from "../../../shared/room";
 import type { AgentsResult } from "../../../shared/schemas";
-import { agentStage } from "../../../shared/agentStage";
+import { agentStage, stopStage } from "../../../shared/agentStage";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { FetchLike } from "../../app/transport";
 import type { Wait } from "../home/model";
@@ -162,6 +162,12 @@ export function createRoomAgentSession(
   /** Up to when after its switch an agent's opening stages are read again (they end in an error by then). */
   const STAGE_READS = 5 * 60_000;
   const openingAgent = (data: AgentsResult | null | undefined, now: number) =>
+    // A removed agent that is still stopping: read again until its runner confirms it gone (or says why not).
+    (data?.stopping ?? []).some(
+      (p) =>
+        stopStage(p, now).stage === "stopping" &&
+        now - p.removed_at < STAGE_READS,
+    ) ||
     (data?.mine ?? []).some((p) => {
       const s = agentStage(p, now).stage;
       return (
@@ -545,20 +551,45 @@ export function createRoomAgentSession(
     async renameAgent(id: string, name: string): Promise<number | null> {
       return agentCall(() => api.renameAgent(roomId, id, name));
     },
-    /** Removed: its row leaves the list at once (the server's read confirms it). */
+    /**
+     * Removed: it leaves your agents at once. One its machine's runner opens shows as stopping until the runner says its
+     * process is gone (shared/agentStage.ts stopStage); the server's read confirms it, or says why it did not stop.
+     */
     async removeAgent(id: string): Promise<number | null> {
-      state.update((value) =>
-        value.data
-          ? {
-              ...value,
-              data: {
-                ...value.data,
-                callable: undefined,
-                mine: value.data.mine?.filter((p) => p.id !== id),
-              },
-            }
-          : value,
-      );
+      state.update((value) => {
+        if (!value.data) return value;
+        const p = value.data.mine?.find((x) => x.id === id);
+        const stops =
+          !!p &&
+          p.managed &&
+          !p.cli_old &&
+          !value.data.stopping?.some((x) => x.id === id);
+        return {
+          ...value,
+          data: {
+            ...value.data,
+            callable: undefined,
+            mine: value.data.mine?.filter((x) => x.id !== id),
+            ...(p && stops
+              ? {
+                  stopping: [
+                    ...(value.data.stopping ?? []),
+                    {
+                      id: p.id,
+                      name: p.name,
+                      kind: p.kind,
+                      machine: p.machine,
+                      machine_name: p.machine_name,
+                      online: p.online,
+                      removed_at: clock.now(),
+                      error: null,
+                    },
+                  ],
+                }
+              : {}),
+          },
+        };
+      });
       return agentCall(() => api.removeAgent(roomId, id));
     },
     reviewToggle() {
