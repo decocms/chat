@@ -394,6 +394,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     }),
     setProfilePublic: async (on) => ({ handle: "test", public: on }),
     setReadReceipts: async (on) => ({ on }),
+    setAutoApprove: async (on) => ({ on }),
     setHandle: async (handle) =>
       handle === "taken" ? { error: "taken" as const } : { handle },
     routerStats: async (room) => {

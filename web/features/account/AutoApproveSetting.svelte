@@ -1,0 +1,77 @@
+<script lang="ts">
+  import { client } from "../../lib/client/api";
+  import { AutoApproveResult } from "../../../shared/schemas";
+  import { untrack } from "svelte";
+  import Switch from "../../lib/studio/Switch.svelte";
+
+  /**
+   * Settings → Account: "Aprovar tudo" (Gimenes, Dec 2026), off by default. On, the server approves every
+   * permission question of all your agents (src/agent.ts permission_wait). The user center's "Aprovar tudo"
+   * turns it on; this is where it is turned off. Same row as ReadReceiptsSetting.
+   */
+  let {
+    on: initial,
+    lang,
+    save = async (wanted: boolean) => {
+      const r = await client("/").api.me["auto-approve"].$post({
+        json: { on: wanted },
+      });
+      const v = AutoApproveResult.safeParse(await r.json());
+      return r.ok && v.success ? v.data.on : null;
+    },
+  }: {
+    on: boolean;
+    lang: "pt" | "en";
+    /** Saves the choice; the saved value, or null when it failed (the switch goes back). */
+    save?: (on: boolean) => Promise<boolean | null>;
+  } = $props();
+  let on = $state(untrack(() => initial)),
+    busy = $state(false),
+    failed = $state(false);
+  const en = $derived(lang === "en");
+  async function set(wanted: boolean) {
+    const before = on;
+    on = wanted;
+    busy = true;
+    failed = false;
+    try {
+      const saved = await save(wanted);
+      if (saved === null) {
+        on = before;
+        failed = true;
+      } else on = saved;
+    } catch {
+      on = before;
+      failed = true;
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<!-- Not a <label>: a label around the switch button turns one click into two (on, then off again; #3638). -->
+<div
+  data-auto-approve-setting
+  class="flex min-h-14 items-center justify-between gap-4 px-4 py-3"
+>
+  <span class="flex min-w-0 flex-col gap-0.5">
+    <span id="settings-auto-approve">{en ? "Approve all" : "Aprovar tudo"}</span
+    >
+    <span class="text-xs leading-4 text-muted-foreground"
+      >{en
+        ? "Your agents' permission requests are approved on their own, with no question."
+        : "Os pedidos de permissão dos seus agents são aprovados sozinhos, sem perguntar."}</span
+    >
+    {#if failed}<span role="alert" class="text-xs text-destructive"
+        >{en
+          ? "Could not save. Try again."
+          : "Não deu para salvar. Tente de novo."}</span
+      >{/if}
+  </span>
+  <Switch
+    checked={on}
+    disabled={busy}
+    onCheckedChange={(v) => void set(v)}
+    aria-labelledby="settings-auto-approve"
+  />
+</div>

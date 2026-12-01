@@ -1,6 +1,7 @@
 import type { MeWait } from "../../../shared/schemas";
 import type { z } from "zod";
 import { sendRoomCommandOnce } from "../../app/roomReact";
+import { client } from "../../lib/client/api";
 import { choicesOf } from "../chat-interactive/eligibility";
 
 type Wait = z.infer<typeof MeWait>;
@@ -56,4 +57,25 @@ export function answerAsk(wait: Wait, value: string) {
     reply_to: id,
     client_id: crypto.randomUUID(),
   });
+}
+
+/**
+ * "Aprovar tudo" (Gimenes, Dec 2026): from now on the server approves every permission question of all your agents
+ * (src/agent.ts permission_wait), until you turn it off in Settings → Account; then this question is approved as
+ * "Aprovar" does. True when both worked.
+ */
+export async function approveAllAsk(
+  wait: Wait,
+  fetcher?: Parameters<typeof client>[1],
+) {
+  const approve = askApprove(wait);
+  if (!approve || !/^a\d+$/.test(wait.ref)) return false;
+  const on = await client("/", fetcher)
+    .api.me["auto-approve"].$post(
+      { json: { on: true } },
+      { init: { cache: "no-store" } },
+    )
+    .then((response) => response.ok)
+    .catch(() => false);
+  return on && (await answerAsk(wait, approve));
 }

@@ -5,7 +5,9 @@ import {
   askLine,
   askApprove,
   askOptions,
+  approveAllAsk,
 } from "../web/features/user-center/asks";
+import { choicesOf } from "../web/features/chat-interactive/eligibility";
 import { userCenterCount } from "../web/features/user-center/count";
 
 const wait = (
@@ -77,4 +79,30 @@ test("the phone's count has one row for the waiting agents, however many", () =>
       me: { ...base.me, waits: [wait("a1", 1), wait("a2", 2)] as never },
     }),
   ).toBe(before + 1);
+});
+
+test("Aprovar tudo turns it on for the account, then approves this question; a question with no Aprovar does nothing", async () => {
+  const calls: string[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${new URL(String(input), "http://x").pathname}`);
+    return new Response(JSON.stringify({ error: "nope" }), { status: 404 });
+  }) as typeof fetch;
+  const permission = wait("a7", 1, {
+    book_id: "room 1",
+    about: JSON.stringify({ options: ["Aprovar", "Negar"], multi: false }),
+  });
+  // The server refused: the question is not answered.
+  expect(await approveAllAsk(permission, fetcher)).toBe(false);
+  expect(calls).toEqual(["POST /api/me/auto-approve"]);
+  const question = wait("a8", 1, {
+    about: JSON.stringify({ options: ["BLACK15", "LOJA15"], multi: false }),
+  });
+  expect(await approveAllAsk(question, fetcher)).toBe(false);
+  expect(calls.length).toBe(1);
+});
+
+test("a question that Aprovar tudo approved on the server reads as auto; one closed in the terminal does not", () => {
+  const base = { options: ["Aprovar", "Negar"], multi: false };
+  expect(choicesOf(JSON.stringify({ ...base, closed: "auto" }))).toMatchObject({ closed: true, auto: true });
+  expect(choicesOf(JSON.stringify({ ...base, closed: "terminal" }))?.auto).toBeUndefined();
 });

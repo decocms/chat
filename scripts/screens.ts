@@ -4062,7 +4062,7 @@ async function composerAskScreens(
 
 /**
  * Your agent waiting on you, in the user center (--ask, Gimenes #6617, #6719): a question with its own options shows
- * only "Responder", which opens it in its room. A permission question shows Aprovar and Detalhes; Aprovar answers it
+ * only "Responder", which opens it in its room. A permission question shows Aprovar and Aprovar tudo; Aprovar answers it
  * there: permission_wait gets "Aprovar" and the row goes. The phone's Chats list shows the same row in its box.
  */
 async function askScreens(
