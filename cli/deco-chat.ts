@@ -23,8 +23,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.12" */
-const VERSION = "1.10.12";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.13" */
+const VERSION = "1.10.13";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1946,7 +1946,10 @@ async function main() {
       const take = flag("take")?.replace(/^@/, "").toLowerCase();
       if (take) {
         if (!room) die("--take needs a room: run it in the room's folder, or pass --room <id>");
-        const out = JSON.parse((await callTool("take_seat", { room_id: room, name: take }, agent, tools)).content[0]?.text ?? "{}") as { took?: boolean; you_are?: { name?: string } };
+        const res = await callTool("take_seat", { room_id: room, name: take }, agent, tools);
+        // No agent with that name in the room: nothing to link to (the server never makes one). Say how to make it.
+        if (res.isError) die(`deco.chat: ${(res.content[0]?.text ?? `no agent @${take} in this room`).replace(/[\p{Cc}`]/gu, " ").slice(0, 300)} / não há agent @${take} nesta sala: adicione ele na lista de agents da sala no app primeiro.`);
+        const out = JSON.parse(res.content[0]?.text ?? "{}") as { took?: boolean; you_are?: { name?: string } };
         process.stdout.write(out.took ? `deco.chat: você agora é @${take} nesta sala.\n` : `deco.chat: não deu para pegar @${take}; você é ${out.you_are?.name ?? "?"} nesta sala.\n`);
       }
       // The CLI's own update and the one-time token backfill run in a detached child (`deco-chat maintain`): a scan of GBs
@@ -1964,7 +1967,7 @@ async function main() {
       const check = async (timeout: number) => {
         lines = [];
         const res = await callTool("wait_for_messages", { timeout_seconds: timeout, ...(room ? { room_id: room } : {}) }, agent, tools);
-        const out = JSON.parse(res.content[0]?.text ?? "{}") as { new?: { room_id: string; title: string; new_messages: number; url?: string }[]; stalled?: { room_id: string; epic: string; task: string; status: string }[]; next?: string; off?: boolean; error?: string; evicted?: boolean; removed?: boolean; name?: string };
+        const out = JSON.parse(res.content[0]?.text ?? "{}") as { new?: { room_id: string; title: string; new_messages: number; url?: string }[]; stalled?: { room_id: string; epic: string; task: string; status: string }[]; next?: string; off?: boolean; error?: string; evicted?: boolean; removed?: boolean; unlinked?: boolean; name?: string };
         // This agent was removed from the room (or its launch token is of an older launch): say why, and do not listen again.
         if (out.removed) {
           if (!wake) process.stdout.write(`deco.chat listen: ${(out.error ?? "this agent was removed from this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen saiu; não rode de novo.\n`);
@@ -1975,6 +1978,12 @@ async function main() {
         if (out.evicted) {
           const n = (out.name ?? "").replace(/[^@a-z0-9-]/g, "");
           if (!wake) process.stdout.write(`deco.chat listen: outra sessão sua assumiu ${n} nesta sala. Este listen saiu; não rode de novo (para pegar de volta: ${CLI_NAME()} listen --take ${n}).\n`);
+          process.exit(0);
+        }
+        // No agent of this room is this session's (src/agentEntity.ts bindAgent): it is not linked here, has no @name and
+        // does not listen. Only an agent made in the app, or an explicit --take, links it: say how, and do not listen again.
+        if (out.unlinked) {
+          if (!wake) process.stdout.write(`deco.chat listen: esta sessão não está vinculada a um agent nesta sala (não vinculada): ela não tem @nome e não ouve aqui. Para vincular, adicione o agent na lista de agents da sala no app (o app do deco.chat abre ele), ou rode \`${CLI_NAME()} listen --take @nome\` aqui para rodar um agent que a sala já lista. / ${(out.error ?? "this session is not linked to an agent in this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 400)} Este listen saiu; não rode de novo até vincular.\n`);
           process.exit(0);
         }
         if (out.off && !toldOff && !wake) {
