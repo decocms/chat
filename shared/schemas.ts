@@ -596,6 +596,13 @@ export const CallableAgent = z.object({
   context: z.nullable(AgentContext),
 });
 export type CallableAgent = z.infer<typeof CallableAgent>;
+/** One agent of the room, of any person (src/api.ts roster): its @name for its person here. Only an agent in this list
+ *  shows in the app (an ack's "working" line, a "visto" face): shared/callable.ts rosterRoom. */
+export const RosterAgent = z.object({
+  email: z.string(),
+  name: z.string(),
+});
+export type RosterAgent = z.infer<typeof RosterAgent>;
 export const AgentsResult = z.object({
   claude_on: z.boolean(),
   sandboxes: z.array(RoomSandbox),
@@ -607,6 +614,8 @@ export const AgentsResult = z.object({
   removing: z.optional(z.array(RoomAgentRemoving)),
   /** Every @name you can call here, one rule for on and listening (shared/callable.ts). */
   callable: z.optional(z.array(CallableAgent)),
+  /** Every agent of the room, of every person (their room rows and sandboxes): the only agents the app shows. */
+  roster: z.optional(z.array(RosterAgent)),
 });
 export type AgentsResult = z.infer<typeof AgentsResult>;
 // The person's own cloud sandboxes in a room (freestyle.sh VMs; the key never leaves the server).
