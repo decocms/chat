@@ -57,24 +57,33 @@
       thread: props.thread,
     }),
   );
-  // The draft leaves the question: sent (the room took it, the request drops it now), or the reply cancelled (Esc, ×):
-  // either way the request comes back, with the next question if one waits.
+  // The draft leaves the question in two ways only: the room confirms the answer (the request drops it now), or you
+  // dismiss the reply (Esc, ×). Then the request comes back, with the next question if one waits. A send that fails or
+  // stays unconfirmed keeps the composer: the draft code puts the reply back when the box did not change during the
+  // send; when it did, the reply is put back here, so Esc and × still mean "back to the request".
   $effect(() => {
     const id = answering,
-      state = entry.state;
+      draftEntry = entry;
     if (id === null) return;
     let sending = false;
-    return state.subscribe((draft) => {
+    return draftEntry.state.subscribe((draft) => {
       if (draft.replyId === id) {
-        sending = false;
+        if (draft.phase !== "pending") sending = false;
         return;
       }
-      if (draft.phase === "pending" || draft.phase === "unconfirmed") {
+      if (draft.phase === "pending") {
         sending = true;
         return;
       }
-      // A failed send puts the reply back (the first case above): the composer keeps it for a retry.
-      if (sending && draft.phase === "idle") sent = [...sent, id];
+      if (sending) {
+        sending = false;
+        if (draft.phase === "idle") sent = [...sent, id];
+        else {
+          const ask = asks.find((item) => item.id === id);
+          if (ask) draftEntry.reply(ask);
+          return;
+        }
+      }
       answering = null;
       chatIn = "";
     });
