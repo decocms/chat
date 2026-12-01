@@ -1,5 +1,5 @@
 // Room agents (msg 7268; owner, Dec 2026: one entity = one agent). One row = one agent of a person in a room: its @name
-// there (unique per person and room), its kind, role and runner group (persona_id), its switch (on_) and its opening
+// there (unique per person and room), its kind and role, its switch (on_) and its opening
 // stages (switched_at, runner_at, started_at). agent_id points at the agent (`agents`, id `a_…`, one per row): where it
 // runs and its current session live there (src/agentEntity.ts).
 //
@@ -12,12 +12,12 @@
 // migrations that moved them (agents_default_off, room_agents_backfill, room_agents_switches,
 // room_agents_one_per_persona, agents_entity) ran in production and were removed (Dec 2026).
 //
-// The runner gives each Claude it opens the agent's token (DECO_CHAT_AGENT=<agent id>:<nonce>; an older runner gives
-// DECO_CHAT_SEAT=<row id>:<nonce>, still accepted). /clear keeps the process and its env, so the new session binds the
-// same agent (same name, epoch + 1). The runner asks the server for the agent's last session (claude_rooms,
-// runnerSeats) and reopens it with --resume.
+// The runner gives each Claude it opens the agent's launch token (DECO_CHAT_AGENT_ID=<agent id>:<nonce>; an older runner
+// gave DECO_CHAT_SEAT=<row id>:<nonce>, still accepted). /clear keeps the process and its env, so the new session binds
+// the same agent (same name, epoch + 1). The machine's desired list (src/desiredState.ts) carries the token and the
+// agent's last session, which the runner resumes with --resume.
 
-import { AGENT_ID, AGENTS_CONN_INDEX, createRoomAgent, newNonce } from "./agentEntity";
+import { AGENTS_CONN_INDEX } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 
@@ -93,50 +93,6 @@ export function seatOf(raw: string | null | undefined): Seat | null {
 }
 export const folderOf = (raw: string | null | undefined) => (raw && /^[a-f0-9]{32}$/.test(raw) ? raw : null);
 
-/** The agents of a runner's group (claude_rooms): for each room, the agent of that group there, made when the room is
- *  on and it has none (its name, else the first free one), with a token. The runner opens its process with
- *  DECO_CHAT_AGENT=<agent>:<nonce> (an older one: DECO_CHAT_SEAT=<row id>:<nonce>) and resumes `session`, the agent's
- *  last session. */
-export async function runnerSeats(
-  db: D1Database,
-  email: string,
-  machine: string,
-  persona: { id: string; name: string; kind: string },
-  rooms: { id: string; on: boolean }[],
-): Promise<Map<string, { seat: string; agent: string; session: string | null; name: string }>> {
-  const read = async () =>
-    (
-      await db
-        .prepare(
-          `SELECT ra.id, ra.book_id, e.id AS agent, e.nonce, e.claude_session_id AS session, ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id
-           WHERE ra.email = ? AND ra.persona_id = ? ORDER BY e.started_at DESC`,
-        )
-        .bind(email, persona.id)
-        .all<{ id: string; book_id: string; agent: string; nonce: string | null; session: string | null; name: string }>()
-    ).results;
-  let rows = await read();
-  const missing = rooms.filter((r) => r.on && !rows.some((x) => x.book_id === r.id)).slice(0, 50);
-  for (const r of missing)
-    await createRoomAgent(db, {
-      email,
-      book: r.id,
-      name: persona.name,
-      kind: persona.kind,
-      machine,
-      persona: persona.id,
-      on: true,
-      nonce: true,
-      existing: async () => db.prepare(`SELECT 1 AS x FROM room_agents WHERE book_id = ? AND persona_id = ?`).bind(r.id, persona.id).first() as never,
-    }).catch((e) => console.error("room_agents runner agent", String(e)));
-  const noNonce = (await read()).filter((r) => !r.nonce && AGENT_ID.test(r.agent));
-  if (noNonce.length) await db.batch(noNonce.map((r) => db.prepare(`UPDATE agents SET nonce = ? WHERE id = ? AND nonce IS NULL`).bind(newNonce(), r.agent)));
-  rows = await read();
-  const out = new Map<string, { seat: string; agent: string; session: string | null; name: string }>();
-  for (const r of rows)
-    if (r.nonce && !out.has(r.book_id)) out.set(r.book_id, { seat: `${r.id}:${r.nonce}`, agent: `${r.agent}:${r.nonce}`, session: r.session, name: r.name });
-  return out;
-}
-
 // ---- PR 3: delivery by address ----
 
 /** A seat is online when its session called within this time, as a listener counts as listening (src/person.ts
@@ -146,7 +102,7 @@ export const SEAT_ONLINE = 12 * 60_000;
 /** The person's seats in the room, for the address of a message (src/router-rule.ts address): its switch (on_),
  *  whether its session is online here (it called within SEAT_ONLINE and does not listen only to another room), and
  *  whether it comes back by itself when it is offline (resumes: an agent whose computer's runner checked in within
- *  MACHINE_FRESH reopens its session, src/agent.ts claude_rooms). A sandbox's row is not a seat here: it is a handle
+ *  MACHINE_FRESH reopens it, src/desiredState.ts). A sandbox's row is not a seat here: it is a handle
  *  (src/book.ts ownHandles). */
 export async function seatsOf(db: D1Database, email: string, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null })[]> {
   // agent: the connection that runs the seat's agent now (the router compares it with the caller). online: that
@@ -156,7 +112,7 @@ export async function seatsOf(db: D1Database, email: string, book: string, now =
       .prepare(
         `SELECT ra.id, ra.name, ra.role, ra.kind, e.conn_id AS agent, ra.on_,
            (ag.id IS NOT NULL AND e.state = 'live' AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online,
-           (ra.persona_id IS NOT NULL AND coalesce(mc.seen_at, 0) > ?4) AS resumes
+           (coalesce(e.managed, 0) = 1 AND coalesce(mc.seen_at, 0) > ?4) AS resumes
          FROM room_agents ra LEFT JOIN agents e ON e.id = ra.agent_id LEFT JOIN agents ag ON ag.id = e.conn_id LEFT JOIN machines mc ON mc.id = coalesce(e.machine_id, ra.machine_id)
          WHERE ra.email = ?1 AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
       )

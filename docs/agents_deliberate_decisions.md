@@ -3835,6 +3835,51 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-01 · feat/server-driven-launch · The server's desired list is the only thing that makes a runner open an agent
+
+- Agent: claude-opus-5-5
+- Context: The owner said the server is the authority, and an agent turned on in the app must never start another agent on a computer. Before, each runner kept its own room list, seats and caches, and persona runners (one per agent) asked `claude_rooms` with an argument that the server refused.
+- Decision: The server computes the list of agents that must run on each computer (`src/desiredState.ts`) from `agents` and `room_agents` only. One runner on each computer reconciles that list (`cli/reconcile.ts`, a pure function). Persona runners, the herdr plugin runner, `herdr server`, the terminal and app modes, and the adoption of hand-opened Claudes are removed.
+- Other options: fix the persona runners' `claude_rooms` argument and keep one runner for each agent (more processes and files on each computer, and the same split authority).
+- Risk: medium. A computer without herdr-core (`hc`) cannot run the runner any more; the deco.chat app ships `hc`.
+- Undo: revert the pull request and release a new CLI.
+
+### 2026-12-01 · feat/server-driven-launch · "Ligar Claude" and a computer's switch make a managed agent
+
+- Agent: claude-opus-5-5
+- Context: Only managed agents (`agents.managed = 1`) are in a computer's desired list. "Ligar Claude" and a computer's switch made a seat with no agent group, which the old main runner opened.
+- Decision: When they turn on and the person has no agent there, they make a managed `claude` agent of that computer (for "Ligar Claude": the computer whose runner checked in last). A session that a person opened by hand is never managed.
+- Other options: make every agent with a computer managed (then a hand-opened Claude would make the runner open a second one).
+- Risk: low.
+- Undo: change `src/seatSwitch.ts`.
+
+### 2026-12-01 · feat/server-driven-launch · Turning an agent on starts a new launch
+
+- Agent: claude-opus-5-5
+- Context: The runner must reopen a terminal that an older launch opened, and an older Claude must not bind the agent again.
+- Decision: Each switch from off to on, and "Tentar de novo" (off, then on), gives a managed agent a new token and `launch_epoch + 1`. The runner reopens a terminal whose epoch label is older. A rename keeps the token and the epoch, so the agent is not restarted.
+- Other options: a separate "restart" action (one more button, and a turned-on agent would keep a stale terminal).
+- Risk: low. A Claude of the older launch that runs `/clear` is refused with the reason.
+- Undo: remove the `relaunch` call in `src/seatSwitch.ts`.
+
+### 2026-12-01 · feat/server-driven-launch · An older runner gets an empty list, and MIN_CLI stays 1.10.8
+
+- Agent: claude-opus-5-5
+- Context: The owner said to raise MIN_CLI if older runners would misbehave. A runner older than 1.10.10 reads `rooms` and `agents` from `claude_rooms`, and its persona runners were refused already.
+- Decision: `claude_rooms` gives a runner older than 1.10.10 empty `rooms` and `agents` and an update hint, so it opens nothing; the app says "atualize o deco.chat" on that computer's agents. MIN_CLI stays 1.10.8: the Claudes that run now (CLI 1.10.8 or 1.10.9, which a CLI installed with install.sh loads again for each call) keep working, and `claude_rooms` is exempt from MIN_CLI.
+- Other options: raise MIN_CLI to 1.10.10 (every running Claude of 1.10.9 stops at the deploy, before anyone can update).
+- Risk: low. Until a computer updates, its runner opens nothing new; its open terminals stay.
+- Undo: revert the `reconciles` check in `src/agent.ts`.
+
+### 2026-12-01 · feat/server-driven-launch · Every agent of yours is a row, also when it does not listen
+
+- Agent: claude-opus-5-5
+- Context: The owner said rename and delete must always work for every agent in "Your agents". Before, a hand-opened session was a row only while it listened, and it had no rename or remove.
+- Decision: "Seus agents" lists each agent of the person in the room (`mine`), managed or not, with its switch, rename and remove. A hand-opened agent that does not listen says "não está ouvindo". The computer rows of an older app are removed.
+- Other options: keep hand-opened sessions only while they listen (a stopped one could not be removed or renamed).
+- Risk: low. A person with many old hand-opened agents sees a longer list, and can remove them.
+- Undo: filter `mine` in `src/api.ts`.
+
 ### 2026-12-01 · fix/composer-drop-workspace · file drop zone in the Home's workspace
 
 - Agent: Claude Opus 5.5

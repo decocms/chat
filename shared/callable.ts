@@ -4,17 +4,15 @@ import { baseName } from "./agentNames";
 import type { AgentsResult, CallableAgent } from "./schemas";
 
 type Input = Pick<AgentsResult, "sandboxes" | "agents"> &
-  Partial<Pick<AgentsResult, "personas" | "machines">>;
+  Partial<Pick<AgentsResult, "mine" | "machines">>;
 
 const sandboxMachine = (id: string) => `sb_${id}`;
 
 /**
- * - Your agents (personas): every one, with or without a process. `on` is its switch here; `listening` is on and one
- *   of its processes waits on this room.
- * - Your sessions opened by hand (a process with a name and no agent), only while they listen here: a session that
- *   stopped is no name you can call. `on` is its delivery switch.
+ * - Your agents in this room (`mine`): every one, the runner's and the ones a session opened by hand, with or without a
+ *   process. `on` is its switch here; `listening` is on and its own session waits on this room.
  * - The room's sandboxes: yours with their switch and process; another person's are on while their VM runs.
- * A name already taken by an earlier row is skipped (a sandbox's process is not listed again as a session).
+ * A name already taken by an earlier row is skipped.
  */
 export function callableRows(data: Input, me: string): CallableAgent[] {
   const rows: CallableAgent[] = [];
@@ -54,8 +52,10 @@ export function callableRows(data: Input, me: string): CallableAgent[] {
       context: process?.context ?? null,
     });
   }
-  for (const p of data.personas ?? []) {
-    const process = live((a) => a.persona === p.id);
+  for (const p of data.mine ?? []) {
+    const process = p.process
+      ? (mine.find((a) => a.id === p.process) ?? null)
+      : null;
     add({
       id: p.id,
       name: p.name,
@@ -63,27 +63,11 @@ export function callableRows(data: Input, me: string): CallableAgent[] {
       source: "agent",
       kind: p.kind,
       machine: p.machine,
-      process: process?.id ?? null,
+      process: p.listening ? (p.process ?? null) : null,
       on: p.on,
-      listening: p.on && !!process,
+      listening: p.on && p.listening,
       context: process?.context ?? null,
     });
   }
-  for (const a of mine)
-    if (a.name && a.listening && !a.persona && !a.machine?.startsWith("sb_")) {
-      const on = a.delivery !== false;
-      add({
-        id: a.id!,
-        name: a.name,
-        email: me,
-        source: "session",
-        kind: baseName(a.client),
-        machine: a.machine ?? null,
-        process: a.id!,
-        on,
-        listening: on,
-        context: a.context,
-      });
-    }
   return rows;
 }

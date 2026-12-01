@@ -1,0 +1,292 @@
+// The server side of the desired state (owner, Dec 2026): the desired list of each machine (src/desiredState.ts), the
+// launch token that binds an agent (src/agentEntity.ts), the runner's report (the opening stages), and rename and
+// delete of an agent in the app (src/agentAdmin.ts), while it runs and while its machine is offline. D1 is a bun:sqlite
+// stand-in; a batch is one transaction, as in D1.
+import { Database } from "bun:sqlite";
+import { expect, mock, test } from "bun:test";
+import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
+import { AgentRefused, removedIn } from "../src/agentEntity";
+import { offIn } from "../src/delivery";
+import { AGENTS_MANAGED, applyRunnerReport, desiredFor, desiredFromRows, parseReport, reconciles } from "../src/desiredState";
+import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
+import { seatSwitch } from "../src/seatSwitch";
+import { entityColumns } from "./agentEntityFixture";
+
+mock.module("cloudflare:workers", () => ({ DurableObject: class {}, WorkerEntrypoint: class {}, env: {} }));
+const { selfIn } = await import("../src/agentNames");
+
+function d1(sqlite: Database) {
+  const prep = (sql: string) => {
+    let args: unknown[] = [];
+    const st = {
+      bind(...values: unknown[]) {
+        args = values;
+        return st;
+      },
+      async first() {
+        return sqlite.query(sql).get(...(args as never[])) ?? null;
+      },
+      async all() {
+        return { results: sqlite.query(sql).all(...(args as never[])) };
+      },
+      async run() {
+        return st.runNow();
+      },
+      runNow() {
+        const r = sqlite.query(sql).run(...(args as never[]));
+        return { meta: { changes: r.changes } };
+      },
+    };
+    return st;
+  };
+  return {
+    prepare: prep,
+    async batch(sts: { runNow(): unknown }[]) {
+      return sqlite.transaction(() => sts.map((s) => s.runNow()))();
+    },
+  } as unknown as D1Database;
+}
+
+const ME = "me@test.local";
+const OTHER = "other@test.local";
+const MAC = `m_${"a".repeat(32)}`;
+const PC = `m_${"b".repeat(32)}`;
+const ROOM = "roomaaaaaaaa";
+const ROOM_B = "roombbbbbbbb";
+const FOLDER = "f".repeat(32);
+
+function world() {
+  const sqlite = new Database(":memory:");
+  for (const q of [
+    `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, role TEXT, machine_id TEXT, persona_id TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER, created_at INTEGER)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
+    `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER, PRIMARY KEY (book_id, email))`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT)`,
+    `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, decision TEXT, to_ids TEXT, PRIMARY KEY (book_id, msg_id, email))`,
+    ...ROOM_AGENTS_SCHEMA,
+  ])
+    sqlite.run(q);
+  entityColumns(sqlite);
+  sqlite.run(`INSERT INTO books VALUES (?, 'Room A'), (?, 'Room B')`, [ROOM, ROOM_B]);
+  sqlite.run(`INSERT INTO members (book_id, email, claude_on) VALUES (?, ?, 1), (?, ?, 1), (?, ?, 1)`, [ROOM, ME, ROOM_B, ME, ROOM, OTHER]);
+  sqlite.run(`INSERT INTO machines (id, email, name, kind, kinds, seen_at, created_at) VALUES (?, ?, 'mac', 'herdr', '{"claude":"2.1.0","codex":"0.50.0"}', 1, 1), (?, ?, 'pc', 'herdr', NULL, 1, 1)`, [MAC, ME, PC, ME]);
+  /** A connection (one Claude session) on `machine`. */
+  const conn = (id: string, machine: string | null = MAC) => {
+    const at = Date.now();
+    sqlite.run(`INSERT INTO agents (id, email, client, machine_id, seen_at, created_at) VALUES (?, ?, 'claude-code', ?, ?, ?)`, [id, ME, machine, at, at]);
+    while (Date.now() <= at + 1);
+  };
+  return { sqlite, db: d1(sqlite), conn };
+}
+const call = (agent: string, o: { token?: string; folder?: string } = {}) => ({
+  agent,
+  email: ME,
+  client: "claude-code",
+  session: null,
+  folder: o.folder ?? null,
+  role: null,
+  seat: seatOf(o.token ?? null),
+});
+const add = async (w: ReturnType<typeof world>, o: { machine?: string; kind?: string; name?: string; book?: string } = {}) => {
+  const r = await addAgent(w.db as never, ME, { book: o.book ?? ROOM, machine: o.machine ?? MAC, kind: o.kind ?? "claude", name: o.name });
+  if ("error" in r) throw new Error(r.error);
+  return r;
+};
+
+test("the desired list: the managed agents switched on for this machine, each with its token and epoch", async () => {
+  const w = world();
+  const a = await add(w);
+  const b = await add(w, { name: "reviewer", kind: "codex", book: ROOM_B });
+  const list = await desiredFor(w.db as never, ME, MAC);
+  expect(list.map((d) => [d.name, d.room_id, d.kind])).toEqual([
+    ["claude", ROOM, "claude"],
+    ["reviewer", ROOM_B, "codex"],
+  ]);
+  expect(list[0].token).toMatch(new RegExp(`^${a.id}:[a-f0-9]{32}$`));
+  expect(list[0].epoch).toBe(0);
+  // The same token at the next read (it is made once).
+  expect((await desiredFor(w.db as never, ME, MAC))[0].token).toBe(list[0].token);
+  expect(b.name).toBe("reviewer");
+});
+
+test("the desired list leaves out: another machine's agents, sessions opened by hand, agents switched off, removed agents, archived rooms", async () => {
+  const w = world();
+  await add(w);
+  // Another machine's agent: only in that machine's list.
+  await add(w, { machine: PC, name: "pc-claude" });
+  expect((await desiredFor(w.db as never, ME, PC)).map((d) => d.name)).toEqual(["pc-claude"]);
+  // A Claude opened by hand on MAC (standalone): it runs, but it is never in the list.
+  w.conn("s_hand");
+  expect((await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM)).name).toBe("claude-2");
+  // Off.
+  const off = await add(w, { name: "off-one" });
+  await seatSwitch.row(w.db as never, ME, off.id, ROOM, false);
+  // Removed.
+  const gone = await add(w, { name: "gone" });
+  expect(await removeAgent(w.db as never, ME, ROOM, gone.id)).toEqual({ ok: true });
+  expect((await desiredFor(w.db as never, ME, MAC)).map((d) => d.name)).toEqual(["claude"]);
+  // An archived room: none of its agents.
+  w.sqlite.run(`UPDATE members SET archived_at = 1 WHERE book_id = ? AND email = ?`, [ROOM, ME]);
+  expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+  // Another person's machine id with my email: nothing of theirs.
+  expect(await desiredFor(w.db as never, OTHER, MAC)).toEqual([]);
+});
+
+test("desiredFromRows is pure: another machine, an unknown kind or no token is left out", () => {
+  const row = { agent_id: `a_${"1".repeat(32)}`, room_id: ROOM, title: "T", name: "x", kind: "claude", machine: MAC, nonce: "f".repeat(32), epoch: 3, session: null, listening: 0 };
+  expect(desiredFromRows([row], MAC)).toHaveLength(1);
+  expect(desiredFromRows([{ ...row, machine: PC }], MAC)).toEqual([]);
+  expect(desiredFromRows([{ ...row, kind: "sandbox" }], MAC)).toEqual([]);
+  expect(desiredFromRows([{ ...row, nonce: null }], MAC)).toEqual([]);
+});
+
+test("switching an agent on starts a new launch: epoch + 1 and a new token; the older token can no longer bind it", async () => {
+  const w = world();
+  const a = await add(w);
+  const [first] = await desiredFor(w.db as never, ME, MAC);
+  w.conn("s_1");
+  expect((await selfIn(w.db, call("s_1", { token: first.token }), ROOM)).name).toBe("claude");
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  const [second] = await desiredFor(w.db as never, ME, MAC);
+  expect(second.epoch).toBe(first.epoch + 1);
+  expect(second.token).not.toBe(first.token);
+  // A Claude of the older launch (a /clear keeps its env) is refused with the reason.
+  w.conn("s_old");
+  const refused = selfIn(w.db, call("s_old", { token: first.token }), ROOM);
+  await expect(refused).rejects.toBeInstanceOf(AgentRefused);
+  // The new launch binds.
+  w.conn("s_2");
+  expect((await selfIn(w.db, call("s_2", { token: second.token }), ROOM)).name).toBe("claude");
+});
+
+test("the launch token binds before the switch is read: a runner's Claude is never told 'switched off' by another seat", async () => {
+  const w = world();
+  // An old seat on the machine, switched off (the persona-less @claude of the production case).
+  w.conn("s_hand");
+  await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM);
+  await seatSwitch.agent(w.db as never, ME, "s_hand", ROOM, false);
+  const a = await add(w, { name: "bugmachine" });
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  expect(d.agent_id).toBe(a.id);
+  w.conn("s_run");
+  // Before the bind, the connection follows the machine's newest seat (off): this is what told it "switched off".
+  // Unmanaged seats come first, so the fallback does not pick the runner's agent either way.
+  expect(await offIn(w.db as never, "s_run", ROOM)).not.toBeNull();
+  // The tools bind the token first (src/agent.ts bindToken): then the connection runs its own agent, which is on.
+  expect((await selfIn(w.db, call("s_run", { token: d.token }), ROOM)).name).toBe("bugmachine");
+  expect(await offIn(w.db as never, "s_run", ROOM)).toBeNull();
+});
+
+test("a wrong token is refused with a clear reason, never a new agent", async () => {
+  const w = world();
+  const a = await add(w);
+  w.conn("s_x");
+  await expect(selfIn(w.db, call("s_x", { token: `${a.id}:${"0".repeat(32)}` }), ROOM)).rejects.toThrow(AgentRefused);
+  expect(w.sqlite.query(`SELECT count(*) AS n FROM room_agents WHERE book_id = ?`).get(ROOM)).toEqual({ n: 1 });
+});
+
+test("delete while it runs: it leaves the desired list, its Claude is told it was removed, and it cannot bind again", async () => {
+  const w = world();
+  const a = await add(w, { name: "reviewer" });
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  w.conn("s_rv");
+  expect((await selfIn(w.db, call("s_rv", { token: d.token }), ROOM)).name).toBe("reviewer");
+  expect(await removeAgent(w.db as never, ME, ROOM, a.id)).toEqual({ ok: true });
+  expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+  expect(await removedIn(w.db as never, { agent: "s_rv", email: ME }, ROOM)).toBe("reviewer");
+  w.conn("s_rv2");
+  await expect(selfIn(w.db, call("s_rv2", { token: d.token }), ROOM)).rejects.toThrow(AgentRefused);
+  // Its name is free again in the room.
+  expect((await add(w, { name: "reviewer" })).name).toBe("reviewer");
+});
+
+test("delete while its machine is offline: it is gone from the list the machine gets when it reconnects", async () => {
+  const w = world();
+  const a = await add(w, { machine: PC });
+  expect(await removeAgent(w.db as never, ME, ROOM, a.id)).toEqual({ ok: true });
+  expect(await desiredFor(w.db as never, ME, PC)).toEqual([]);
+});
+
+test("delete a session opened by hand (standalone): its next call is refused with 'removed', and it ends its listen", async () => {
+  const w = world();
+  w.conn("s_hand");
+  const self = await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM);
+  const id = (w.sqlite.query(`SELECT agent_id FROM room_agents WHERE name = ?`).get(self.name) as { agent_id: string }).agent_id;
+  expect(await removeAgent(w.db as never, ME, ROOM, id)).toEqual({ ok: true });
+  expect(await removedIn(w.db as never, { agent: "s_hand", email: ME }, ROOM)).toBe(self.name);
+  await expect(selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM)).rejects.toThrow(/removed/);
+});
+
+test("rename while it runs: the running session reads its new name; no restart (same token and epoch)", async () => {
+  const w = world();
+  const a = await add(w);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  w.conn("s_1");
+  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM)).name).toBe("claude");
+  expect(await renameAgent(w.db as never, ME, ROOM, a.id, "@Reviewer")).toEqual({ ok: true, name: "reviewer" });
+  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM)).name).toBe("reviewer");
+  const [after] = await desiredFor(w.db as never, ME, MAC);
+  expect([after.name, after.token, after.epoch]).toEqual(["reviewer", d.token, d.epoch]);
+});
+
+test("rename while offline, and the name is unique per person and room", async () => {
+  const w = world();
+  const a = await add(w, { machine: PC });
+  await add(w, { name: "taken" });
+  expect(await renameAgent(w.db as never, ME, ROOM, a.id, "taken")).toMatchObject({ status: 409 });
+  expect(await renameAgent(w.db as never, ME, ROOM, a.id, "Bad Name!")).toMatchObject({ status: 400 });
+  expect(await renameAgent(w.db as never, ME, ROOM, a.id, "pc-agent")).toEqual({ ok: true, name: "pc-agent" });
+  expect((await desiredFor(w.db as never, ME, PC)).map((d) => d.name)).toEqual(["pc-agent"]);
+  // The same name in another room, or of another person, is fine.
+  const b = await add(w, { book: ROOM_B, name: "x" });
+  expect(await renameAgent(w.db as never, ME, ROOM_B, b.id, "taken")).toEqual({ ok: true, name: "taken" });
+  // Someone else's agent: not yours.
+  expect(await renameAgent(w.db as never, OTHER, ROOM, a.id, "mine")).toMatchObject({ status: 404 });
+  expect(await removeAgent(w.db as never, OTHER, ROOM, a.id)).toMatchObject({ status: 404 });
+});
+
+test("add: only a kind the machine has, only your machine", async () => {
+  const w = world();
+  expect(await addAgent(w.db as never, ME, { book: ROOM, machine: PC, kind: "codex" })).toMatchObject({ status: 400 });
+  expect(await addAgent(w.db as never, OTHER, { book: ROOM, machine: MAC, kind: "claude" })).toMatchObject({ status: 404 });
+  expect(await addAgent(w.db as never, ME, { book: ROOM, machine: MAC, kind: "vim" })).toMatchObject({ status: 400 });
+});
+
+test("the runner's report: acked and started for the current launch only; an older launch changes nothing", async () => {
+  const w = world();
+  const a = await add(w);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const stage = () => w.sqlite.query(`SELECT runner_at, started_at FROM room_agents WHERE agent_id = ?`).get(a.id) as { runner_at: number | null; started_at: number | null };
+  const old = parseReport({ v: "1.10.10", agents: [{ agent_id: a.id, epoch: d.epoch - 1, state: "opening" }] })!;
+  expect(await applyRunnerReport(w.db as never, ME, MAC, old)).toBe(false);
+  expect(stage()).toEqual({ runner_at: null, started_at: null });
+  const now = parseReport({ v: "1.10.10", agents: [{ agent_id: a.id, epoch: d.epoch, state: "opening", terminal: "t1" }] })!;
+  expect(await applyRunnerReport(w.db as never, ME, MAC, now, 5_000_000_000_000)).toBe(true);
+  expect(stage()).toEqual({ runner_at: 5_000_000_000_000, started_at: 5_000_000_000_000 });
+  expect(w.sqlite.query(`SELECT runner_v FROM machines WHERE id = ?`).get(MAC)).toEqual({ runner_v: "1.10.10" });
+  // Another machine cannot report this agent.
+  expect(await applyRunnerReport(w.db as never, ME, PC, now)).toBe(false);
+});
+
+test("parseReport drops anything odd; reconciles() says which runner takes the desired list", () => {
+  expect(parseReport(null)).toBeNull();
+  expect(parseReport({ v: "x", agents: [] })).toBeNull();
+  expect(parseReport({ v: "1.10.10", agents: [{ agent_id: "bad", state: "running" }, { agent_id: `a_${"1".repeat(32)}`, state: "weird" }] })).toEqual({ v: "1.10.10", agents: [] });
+  expect(reconciles("1.10.9")).toBe(false);
+  expect(reconciles("1.10.10")).toBe(true);
+  expect(reconciles(null)).toBe(false);
+});
+
+test("the one-time move: the agents of the old runner groups become managed, with their machine and kind", async () => {
+  const w = world();
+  w.conn("s_1");
+  await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM);
+  w.sqlite.run(`UPDATE room_agents SET persona_id = 'p_1', machine_id = ?, kind = 'claude'`, [MAC]);
+  w.sqlite.run(`UPDATE agents SET machine_id = NULL, kind = NULL WHERE id LIKE 'a_%'`);
+  for (const q of AGENTS_MANAGED) w.sqlite.run(q);
+  expect(w.sqlite.query(`SELECT managed, machine_id, kind, launch_epoch FROM agents WHERE id LIKE 'a_%'`).get()).toEqual({ managed: 1, machine_id: MAC, kind: "claude", launch_epoch: 0 });
+});

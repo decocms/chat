@@ -14,7 +14,7 @@
     liveAgents,
     agentStatus,
   } from "./model";
-  import AgentPersonas from "./AgentPersonas.svelte";
+  import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
   import AgentAddWizard from "./AgentAddWizard.svelte";
   import {
@@ -48,8 +48,7 @@
     phone?: boolean;
   } = $props();
   type Agent = AgentsResult["agents"][number];
-  const view = untrack(() => owner.state),
-    runner = untrack(() => owner.runner.state);
+  const view = untrack(() => owner.state);
   const text = (
     key: RoomAgentCopyKey,
     vars?: Record<string, string | number>,
@@ -70,43 +69,32 @@
       (row) => row.email === owner.account,
     ),
   );
-  /** Your agents (src/personas.ts), as their rows say, with their computer's state from `personas`. With them, the
-   *  list is theirs (each with its switch here); the machine rows stay only for cloud sandboxes. */
-  const personas = $derived(
+  /** Your agents here (src/agentEntity.ts: the runner's and the ones a session opened by hand), as their rows say,
+   *  with their computer's state from `mine`. */
+  const own = $derived(
     rows.flatMap((row) =>
       row.source === "agent"
         ? [
             {
               on: row.on,
-              online:
-                data?.personas?.find((p) => p.id === row.id)?.online ?? false,
+              online: data?.mine?.find((p) => p.id === row.id)?.online ?? false,
+              kind: "computer",
             },
           ]
         : [],
     ),
   );
   /** An agent of yours whose name a sandbox here has is no row, but it is still yours to list and rename. */
-  const hasPersonas = $derived(
-    personas.length > 0 || (data?.personas?.length ?? 0) > 0,
-  );
+  const hasAgents = $derived(own.length > 0 || (data?.mine?.length ?? 0) > 0);
   const sandboxes = $derived(machines.filter((m) => m.kind === "sandbox"));
-  const listed = $derived(hasPersonas ? sandboxes : machines);
-  const empty = $derived(!machines.length && !hasPersonas);
+  const empty = $derived(!sandboxes.length && !hasAgents);
   /** Your names that listen here (shared/callable.ts): one per agent, switch on, a process waiting. */
   const live = $derived(liveAgents(data, owner.account));
-  /** Sessions you opened by hand that are switched on here: with them on, the footer is not "off". */
-  const sessionsOn = $derived(
-    rows.filter((row) => row.source === "session" && row.on),
-  );
   type Foot =
     "none" | "off" | "working" | "listening" | "opening" | "down" | "paused";
   const foot = $derived.by((): Foot => {
     if (empty) return "none";
-    const on = [
-      ...personas.map((p) => ({ ...p, kind: "computer" })),
-      ...sessionsOn.map(() => ({ on: true, online: true, kind: "computer" })),
-      ...listed,
-    ].filter((m) => m.on);
+    const on = [...own, ...sandboxes].filter((m) => m.on);
     if (!on.length) return "off";
     if (live.length) return mark.state === "busy" ? "working" : "listening";
     if (on.some((m) => m.online)) return "opening";
@@ -176,16 +164,18 @@
     clearTimeout(wait);
     late = false;
   });
-  async function retry(persona: string) {
+  /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh. */
+  async function retry(agent: string) {
     if (!owner.current()) return;
     watch(fresh ?? "");
-    await owner.delivery({ persona }, false);
-    if (active && owner.current()) await owner.delivery({ persona }, true);
+    await owner.delivery({ agent }, false);
+    if (active && owner.current()) await owner.delivery({ agent }, true);
   }
+  /** An agent whose computer is offline: copy the command that starts its runner. */
   async function copyFix() {
     if (!active || !owner.current()) return;
     try {
-      await navigator.clipboard.writeText("deco-chat herdr");
+      await navigator.clipboard.writeText("deco-chat watch");
       if (active) copied = "fix";
     } catch {
       if (active) copied = "fail:fix";
@@ -216,7 +206,7 @@
   );
   /** Your agents in their opening stages (shared/agentStage.ts): "abrindo". One that failed is not counted. */
   const openingCount = $derived(
-    (data?.personas ?? []).filter((p) =>
+    (data?.mine ?? []).filter((p) =>
       ["sending", "opening", "starting"].includes(
         agentStage(p, $view.now).stage,
       ),
@@ -242,8 +232,8 @@
   }
   onDestroy(() => {
     active = false;
-    clearTimeout(timer);
     clearTimeout(wait);
+    clearTimeout(timer);
   });
 </script>
 
@@ -305,12 +295,10 @@
         <div
           class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto pb-1"
         >
-          <AgentPersonas
+          <AgentRows
             {owner}
             {data}
             {lang}
-            {ago}
-            runner={$runner.available}
             {fresh}
             {late}
             onretry={(id) => void retry(id)}
@@ -319,13 +307,13 @@
           />
           <button
             type="button"
-            data-agent-persona-new
+            data-agent-new
             class="flex h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             onclick={startAdd}
             ><span
               class="flex size-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-dashed border-muted-foreground/60"
               ><Icon icon="plus" class="size-4" /></span
-            >{text("personaAdd")}</button
+            >{text("agentAdd")}</button
           >
         </div>
       </CollapsibleContent>

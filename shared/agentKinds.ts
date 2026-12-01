@@ -23,3 +23,7 @@ export function machineKinds(raw: unknown): MachineKinds | null {
   }
   return out;
 }
+
+/** One of the kinds above. */
+export const isKind = (k: unknown): k is AgentKind =>
+  typeof k === "string" && (AGENT_KINDS as readonly string[]).includes(k);

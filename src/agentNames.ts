@@ -79,10 +79,6 @@ export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Dat
     opts,
   );
   const a = bound.row;
-  // A runner's agent: its connection follows that runner group's switch in the rooms where it has no agent yet
-  // (src/delivery.ts seatOn).
-  if (a.persona_id && !bound.superseded)
-    await db.prepare(`UPDATE agents SET persona_id = ?1 WHERE id = ?2 AND email = ?3 AND persona_id IS NOT ?1`).bind(a.persona_id, me.agent, me.email).run();
   const others = (
     await db
       .prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND id != ? AND coalesce(kind, '') != 'sandbox'`)

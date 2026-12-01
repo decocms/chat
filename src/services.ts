@@ -31,7 +31,7 @@ import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, growthMetrics, infraMonitor } from "./reports";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
-import { createPersona, deletePersona, renamePersona, setPersonaRoom } from "./personas";
+import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
 import { seatSwitch } from "./seatSwitch";
 import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
@@ -221,14 +221,10 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     vapidKey: env.VAPID_PUBLIC_KEY ?? null,
     pushToMe: (p, endpoint) => pushTo(env, [email], p, endpoint),
     sqlAll: async (query, ...binds) => (await env.DB.prepare(query).bind(...binds).all()).results,
-    personas: {
-      create: async (input) => {
-        const r = await createPersona(env.DB, email, input);
-        return "error" in r ? r : { id: r.id, name: r.name };
-      },
-      rename: (id, name) => renamePersona(env.DB, email, id, name),
-      remove: (id) => deletePersona(env.DB, email, id),
-      setRoom: (id, book, on) => setPersonaRoom(env.DB, email, id, book, on),
+    roomAgents: {
+      add: (book, input) => addAgent(env.DB, email, { ...input, book }),
+      rename: (book, id, name) => renameAgent(env.DB, email, book, id, name),
+      remove: (book, id) => removeAgent(env.DB, email, book, id),
     },
     seats: {
       mine: (book, on, every) => seatSwitch.mine(env.DB, email, book, on, every),
