@@ -3696,4 +3696,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a collapsed section inside the DM list (it needs the archived DMs in `/api/me`, which every list reads); unarchive only for the receiver, or only on a message of a person.
 - Risk: low
 - Undo: revert the pull request. The data stays valid: `archived_at` is the same column that rooms use.
+
+### 2026-12-01 · fix/agents-foot · one row per agent with two seats
+
+- Agent: Claude Opus 5.5
+- Context: After #693, `GET /api/books/:id/agents` joined `room_agents` on the agent (persona). An agent with two seats in a room (two processes of it, for example `bugmac` and `bugmac-2`) came back twice in `personas`. The footer's keyed list threw `each_key_duplicate`, and "Seus agents" did not show in that room. The fix must give one name and one switch for the agent.
+- Decision:
+  - The agent's name in the room is its own name when one of its seats has that name. Else it is the name of its seat that is on, with the newest lease.
+  - The agent is on when one of its seats is on. It listens when the process of one of its seats (or a process of the agent) listens to the room.
+  - `shared/callable.ts` also skips a second row with the same source and id, so a duplicate from the server cannot break the list again.
+- Other options: Show one row per seat (the list is keyed by the agent's id, and the switch is per agent). Pick the oldest seat's name.
+- Risk: low. A person with two seats of one agent sees one row. The second process's @name (`bugmac-2`) is not in the list.
+- Undo: Revert the commit.
 - Status: open
