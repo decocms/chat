@@ -4027,3 +4027,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: high by design. With it on, every agent of the person runs any tool without a question until they turn it off.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-01 · android/i · Debug Android certificate only behind a flag
+
+- Agent: claude-opus-5-5
+- Context: assetlinks.json always listed the debug signing certificate. Anybody can sign an APK with the debug key, so a sideloaded app could claim every link of the host, `/auth/invite` and `/auth/studio/callback?code=…` too.
+- Decision:
+  - The debug certificate is listed only when `ANDROID_DEBUG_LINKS` is "1" or "true". The release certificates (`ANDROID_APP_CERTS`) are always listed.
+  - With no certificate, the file is an empty list (`[]`), not a statement with no fingerprints. Until the release certificate is in `ANDROID_APP_CERTS`, production links open the app only through the "Open with" chooser.
+- Other options: a list of hosts that may show the debug certificate (it puts deploy knowledge in code); remove the debug certificate completely (local App Links tests then need a code change).
+- Risk: low
+- Undo: list `ANDROID_DEBUG_CERT` again in `androidCerts` without the flag.
+- Status: open
