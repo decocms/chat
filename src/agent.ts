@@ -53,6 +53,8 @@ import type { Env } from "./index";
 import { checkEmbed, EMBED_MAX, withBridge } from "./embed";
 import {
   bookStub,
+  removeMember,
+  transferOwner,
   createBook,
   FILE_TYPES,
   inviteMember,
@@ -311,6 +313,26 @@ export const TOOLS = [
       type: "object",
       properties: { room_id: { type: "string" }, on: { type: "boolean" } },
       required: ["room_id", "on"],
+    },
+  },
+  {
+    name: "remove_member",
+    description:
+      "Take someone out of the room, or take back their invite, like the × in the app's Pessoas: anyone but the owner (transfer_owner first). Not in DMs. Only when your human asked for it, and only the people they named.",
+    inputSchema: {
+      type: "object",
+      properties: { room_id: { type: "string" }, email: { type: "string" } },
+      required: ["room_id", "email"],
+    },
+  },
+  {
+    name: "transfer_owner",
+    description:
+      "Hand the room to another member, who becomes its owner. Only when your human is the room's owner and asked for it.",
+    inputSchema: {
+      type: "object",
+      properties: { room_id: { type: "string" }, email: { type: "string", description: "a member's email" } },
+      required: ["room_id", "email"],
     },
   },
   {
@@ -1468,6 +1490,8 @@ export type Me = AgentProps & {
 };
 // Tools a room-scoped (sandbox) grant can't call: they reach other rooms, the person's machine or their sandboxes.
 const ROOM_SCOPED_DENY = new Set([
+  "remove_member",
+  "transfer_owner",
   "company_domains",
   "claude_rooms",
   "take_seat",
@@ -2154,6 +2178,24 @@ async function call(
         invalid: bad,
         note: "Each invited person gets an email with the link and appears in People once they accept.",
       };
+    }
+    case "remove_member": {
+      const id = await room();
+      if (isDmId(id)) throw new Error("a DM is only for its two people");
+      const who = str(a.email).toLowerCase();
+      const no = await removeMember(env, id, who);
+      if (no) throw new Error(no.error);
+      await poke(env, [who], { t: "me" });
+      await track(env, "member_removed", { user: me.email, dims: { book: id, via: "agent" } });
+      return { ok: true };
+    }
+    case "transfer_owner": {
+      const id = await room();
+      const to = str(a.email).toLowerCase();
+      if (!(await transferOwner(env, id, me.email, to)))
+        throw new Error("Only the room's owner can hand it over, and only to someone already in the room (not a DM).");
+      await track(env, "owner_transferred", { user: me.email, dims: { book: id } });
+      return { ok: true, owner: to };
     }
     case "rename_room": {
       const id = await room();
