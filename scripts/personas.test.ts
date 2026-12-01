@@ -10,6 +10,7 @@ import {
   deletePersona,
   ensurePersonas,
   MACHINE_ROOMS_SQL,
+  promoteMain,
   renamePersona,
   setPersonaRoom,
 } from "../src/personas";
@@ -304,6 +305,23 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
   expect(rooms("", "codex", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
   // The main runner of kind claude: only the main claude agent, which has no row on.
   expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
+});
+
+test("main agent removed and another added: the new one becomes main, so the main runner keeps its rooms", async () => {
+  const w = world();
+  const [first] = await ensurePersonas(w.db, ME, MAC, "claude");
+  expect(await promoteMain(w.db, ME, MAC, "claude")).toBe(false); // one is main already
+  expect(await deletePersona(w.db, ME, first.id)).toEqual({ ok: true });
+  const added = await createPersona(w.db, ME, { machine: MAC, kind: "claude", book: ROOM_A });
+  if ("error" in added) throw new Error(added.error);
+  const mainRooms = () =>
+    Object.fromEntries((w.sqlite.query(MACHINE_ROOMS_SQL).all(0, ME, MAC, "", "claude", 1, "") as { id: string; claude_on: number }[]).map((r) => [r.id, r.claude_on]));
+  expect(mainRooms()).toEqual({ [ROOM_A]: 0 }); // before: the main runner ran no agent
+  expect(await promoteMain(w.db, ME, MAC, "claude")).toBe(true);
+  expect(mainRooms()).toEqual({ [ROOM_A]: 1 });
+  expect(await promoteMain(w.db, ME, MAC, "claude")).toBe(false);
+  // Another kind is not touched.
+  expect(await promoteMain(w.db, ME, MAC, "codex")).toBe(false);
 });
 
 test("a main runner's room listens only when the agent it runs listens there, as the app says (room f94aedb83899)", async () => {

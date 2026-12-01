@@ -1,6 +1,6 @@
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
-import { ensurePersonas, isKind, MACHINE_ROOMS_SQL, PERSONA_ID } from "./personas";
+import { ensurePersonas, isKind, MACHINE_ROOMS_SQL, PERSONA_ID, promoteMain } from "./personas";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -12,7 +12,7 @@ import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { selfIn } from "./agentNames";
 import { AGENT_HEADER, FOLDER_HEADER, SEAT_HEADER, SESSION_HEADER, folderOf, runnerSeats, seatOf, sessionOf, type Seat } from "./roomAgents";
-import { evictedIn } from "./agentEntity";
+import { evictedIn, removedIn, removedWords } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
 import {
@@ -1555,6 +1555,8 @@ async function call(
       if (only && !(await isMember(db, only, me.email)))
         throw new Error(`not a member of ${only}`);
       // Another session took this agent's seat here (src/roomAgents.ts): its listen ends instead of waiting.
+      const removed = only && !me.sandbox ? await removedIn(db, { agent: me.agent, email: me.email, nonce: me.seat?.nonce ?? null }, only) : null;
+      if (removed) return { evicted: true, removed: true, name: `@${removed}`, error: removedWords(removed) };
       const lost = only && !me.sandbox ? await evictedIn(db, me, only) : null;
       if (lost)
         return {
@@ -2015,15 +2017,15 @@ async function call(
             // machine with none, so an agent the person removed does not come back.
             if (!runKind || !personas.results.length)
               await ensurePersonas(db, me.email, mid, kind);
+            // The main runner runs the main agent of its kind: one is main whenever the machine has one of that kind.
+            else if (mainOnly) await promoteMain(db, me.email, mid, runKind);
           }
+          // The Claudes it reports run on this machine. Which agent each one runs is not guessed here: a Claude binds
+          // its agent with the token the runner gave it (src/agentEntity.ts bindAgent).
           if (ids.length && persona !== "gone")
             await db
-              .prepare(
-                `UPDATE agents SET machine_id = ?1, persona_id = coalesce(?2, (SELECT p.id FROM agent_personas p WHERE p.machine_id = ?1 AND p.email = ?3
-                   AND p.kind = coalesce(?4, CASE WHEN agents.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END) ORDER BY p.main DESC, p.created_at LIMIT 1))
-                 WHERE email = ?3 AND id IN (${ids.map((_, i) => `?${i + 5}`).join(",")})`,
-              )
-              .bind(mid, own?.id ?? null, me.email, runKind, ...ids)
+              .prepare(`UPDATE agents SET machine_id = ?1 WHERE email = ?2 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})`)
+              .bind(mid, me.email, ...ids)
               .run();
           // Back online (or new): the person's open Agents views refetch.
           if (
@@ -3424,10 +3426,18 @@ export async function handleAgentMcp(
     return new Response("a sandbox login reaches only its own room", {
       status: 403,
     });
-  if (request.headers.get("upgrade") === "websocket")
-    return env.PEOPLE.get(
-      env.PEOPLE.idFromName(props.email.toLowerCase()),
-    ).fetch(request);
+  if (request.headers.get("upgrade") === "websocket") {
+    // The hub says its machine (x-deco-chat-machine): the socket is tagged with it, so its close and its pings tell
+    // when the machine's agents are down (src/agentPresence.ts). Only a machine of this person.
+    const sent = cliHeader(request, "machine") ?? "";
+    const machine =
+      MACHINE_ID.test(sent) && (await env.DB.prepare(`SELECT 1 AS x FROM machines WHERE id = ? AND email = ?`).bind(sent, props.email).first()) ? sent : "";
+    const headers = new Headers(request.headers);
+    headers.set("x-person", props.email.toLowerCase());
+    if (machine) headers.set("x-hub-machine", machine);
+    else headers.delete("x-hub-machine");
+    return env.PEOPLE.get(env.PEOPLE.idFromName(props.email.toLowerCase())).fetch(new Request(request, { headers }));
+  }
   if (request.method !== "POST")
     return new Response("deco.chat MCP: POST JSON-RPC", {
       status: 405,
