@@ -171,6 +171,7 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
    - Two or more requests are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
    - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
    - The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
+   - When no request waits and the thread you look at is delivered (every task done) and still open (`offersMarkDone`), the composer asks "Isso foi entregue. Marcar a thread como feita?": 1 or Enter "Marcar feito" (`epic.status` done, as the status pill), 2 "Ainda não" (it does not ask again in this thread for the tab's session), Esc "Conversar" with a pill. Nothing is posted in the thread, so other people see no change until the thread is done.
 5. The close button of a view stays in the view.
 
 ## Lists

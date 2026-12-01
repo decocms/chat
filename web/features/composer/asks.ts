@@ -153,3 +153,46 @@ export const threadBody = <M extends Message>(room: Room, list: readonly M[]) =>
   list.filter(
     (message) => !heldByComposer(room, message) && !askAnswer(room, message),
   );
+
+/** A thread whose tasks are all done waits on a person to mark it done (Gimenes #4249). When no question of your
+ *  Claude waits here, the composer asks it (the 6th case of variant E, "marcar feito"). Only a member can mark it. */
+export function offersMarkDone(room: Room, thread: string): boolean {
+  if (thread === "main" || !room.members.includes(room.me)) return false;
+  const epic = room.epics.find((item) => item.id === thread);
+  return (
+    !!epic &&
+    !epic.done &&
+    epic.tasks.length > 0 &&
+    epic.tasks.every((task) => task.status === "done")
+  );
+}
+
+// "Ainda não" on the mark-done request: it does not ask again in this thread for this tab's session.
+const DISMISSED = "deco-chat:mark-done-dismissed";
+const dismissedHere = new Set<string>();
+const stored = (): string[] => {
+  try {
+    const list: unknown = JSON.parse(sessionStorage.getItem(DISMISSED) ?? "[]");
+    return Array.isArray(list)
+      ? list.filter((item) => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+};
+/** The key of a thread for "Ainda não": your account, the room and the thread. */
+export const markDoneKey = (room: Room, thread: string) =>
+  `${room.me}:${room.id}:${thread}`;
+export const markDoneDismissed = (key: string) =>
+  dismissedHere.has(key) || stored().includes(key);
+export function dismissMarkDone(key: string) {
+  dismissedHere.add(key);
+  try {
+    sessionStorage.setItem(
+      DISMISSED,
+      JSON.stringify([...new Set([...stored(), key])].slice(-200)),
+    );
+  } catch {
+    // No storage (a private window): the tab's memory keeps it.
+  }
+}

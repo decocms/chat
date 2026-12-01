@@ -11,7 +11,8 @@ export function epicStatus(epic: Pick<Epic, "status" | "done">): EpicStatus {
     : "todo";
 }
 
-/** What a person sends to mark a thread done (Gimenes #4249): the composer offers it once the tasks are all done. */
+/** What a person sends to mark a thread done (Gimenes #4249). The composer now asks "Marcar feito" instead (epic.status);
+ *  the server still takes this exact phrase from anyone who types it. */
 export const MARK_DONE = {
   pt: "Marcar como concluída",
   en: "Mark as done",

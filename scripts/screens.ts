@@ -3808,10 +3808,11 @@ async function choicesScreens(
  * "The composer becomes the request" (--composer-ask, PO variant E): a test agent posts permission and question asks as
  * the plugin's hooks do. At 1440 px (Portuguese) and 390 px (English) it saves the request in the composer, "Outra
  * coisa…" with typed text, Esc / Conversar (the composer with the pill), a typed answer sent as a deny, the slider of
- * three asks, Revisar, and the thread after the answers (compact lines). A second test person opens a room where asks
- * still wait and the answered room, and sees none of it. The run fails
- * if the request is in the thread body, if an answer does not reach `permission_wait`, if a compact line is missing, or
- * if the other person sees an ask or a line.
+ * three asks, Revisar, and the thread after the answers (compact lines). Then a delivered thread (all tasks done) asks
+ * to mark it done: 1440 px marks it with Enter, 390 px taps "Ainda não" and reloads. A second test person opens a room
+ * where asks still wait and the answered room, and sees none of it. The run fails if the request is in the thread
+ * body, if an answer does not reach `permission_wait`, if a compact line is missing, if "Marcar feito" does not mark
+ * the thread, if "Ainda não" comes back, or if the other person sees an ask or a line.
  */
 async function composerAskScreens(
   browser: import("playwright").Browser,
@@ -3947,6 +3948,64 @@ async function composerAskScreens(
     await answered(two, ids[2]!, "Aprovar");
     await page.locator("[data-ask-line]").nth(2).waitFor();
     await shot(page, `composer-ask-sent-${width}`);
+    // A delivered thread (every task done), still open: the composer asks to mark it done. 1440 px marks it with
+    // Enter; 390 px taps "Ainda não", and the request stays away after a reload.
+    const three = await room();
+    const { epic_id } = (await tool("start_thread", {
+      room_id: three,
+      title: en ? "Black Friday coupon" : "Cupom de Black Friday",
+      why: en
+        ? "The coupon and its banner for Black Friday."
+        : "O cupom e o banner da Black Friday.",
+      tasks: en
+        ? ["Create the coupon", "Show the banner"]
+        : ["Criar o cupom", "Mostrar o banner"],
+    })) as { epic_id: string };
+    const read = async () =>
+      (
+        (await tool("read_room", { room_id: three, all: true })) as {
+          epics: { id: string; done?: boolean; tasks: { id: string }[] }[];
+        }
+      ).epics.find((epic) => epic.id === epic_id);
+    for (const task of (await read())?.tasks ?? [])
+      await tool("set_task_status", {
+        room_id: three,
+        task_id: task.id,
+        status: "done",
+      });
+    await page.goto(`${base}/b/${three}?t=${epic_id}`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator(`[data-ask-mark-done="${epic_id}"]`).waitFor();
+    await shot(page, `composer-ask-mark-done-${width}`);
+    if (touch) await page.locator("[data-ask-chat]").click();
+    else await page.keyboard.press("Escape");
+    await page.locator("[data-ask-pill]").waitFor();
+    await shot(page, `composer-ask-mark-done-chat-${width}`);
+    await page.locator("[data-ask-pill]").click();
+    await page.locator('[data-ask-option="0"]').waitFor();
+    if (touch) {
+      await page.locator('[data-ask-option="1"]').click();
+      await page.locator("[data-ask-mark-done]").waitFor({ state: "detached" });
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator("[data-composer]").first().waitFor();
+      await page.waitForTimeout(500);
+      if (await page.locator("[data-ask-mark-done]").count())
+        throw new Error("composer-ask: Ainda não did not stay dismissed");
+      if ((await read())?.done)
+        throw new Error("composer-ask: Ainda não marked the thread done");
+      await shot(page, `composer-ask-not-yet-${width}`);
+    } else {
+      await page.locator('[data-ask-option="0"]').focus();
+      await page.keyboard.press("Enter");
+      await page.locator("[data-ask-mark-done]").waitFor({ state: "detached" });
+      for (let i = 0; i < 20 && !(await read())?.done; i++)
+        await page.waitForTimeout(250);
+      if (!(await read())?.done)
+        throw new Error("composer-ask: Marcar feito did not mark the thread");
+      await page.locator('[data-epic-status="done"]').first().waitFor();
+      await shot(page, `composer-ask-marked-${width}`);
+    }
     return two;
   };
   const desk = await browser.newContext({

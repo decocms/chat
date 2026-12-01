@@ -3966,4 +3966,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: derive the switch only in the app (the server, the router and the runner still see on); flip `on_` without a time limit (a laptop that sleeps a minute loses all its agents); keep the runner's auto-reopen of a Claude that exited (the switch stays on while nothing listens).
 - Risk: medium. A Claude that works for more than 12 minutes with no deco.chat call and no hub (an older CLI, an MCP client) shows off until its next call; a runner's Claude that exits is not reopened until its person turns it on.
 - Undo: remove the `settleSwitches` calls (`src/api.ts`, `src/person.ts`, `src/agent.ts`) and `CAN_TURN_ON` in `src/seatSwitch.ts`.
+
+### 2026-12-01 · feat/composer-mark-done · The mark-done request in the composer
+
+- Agent: claude-opus-5-5
+- Context: The owner expected the 6th case of variant E ("marcar feito") as buttons in the composer. A delivered thread showed only the ghost placeholder "Marcar como concluída (Tab)". Some details were not specified.
+- Decision:
+  - "Marcar feito" sends `epic.status` with `done`, the command of the status pill's "Marcar feito" (`EpicActions`, `Book.setEpicStatus`). It does not send the "Marcar como concluída" message: that puts a message in the thread that other people see, and the spec says that they see nothing new. The server still takes the exact phrase from a person who types it.
+  - The request reuses `ComposerAsk` (a `markDone` mode: the same option buttons, keys, Esc and pill). It is not a tab of the slider: it waits until no question of your Claude waits in the thread, then it shows. This is the simpler option, and a question of your Claude often comes before the thread is done.
+  - "Ainda não" is kept per account, room and thread in `sessionStorage` (and in memory when storage is blocked). A new tab asks again.
+  - It shows to each member who looks at a delivered open thread, as the ghost placeholder did. It is local to that person: nothing is posted.
+  - The ghost placeholder and the Tab shortcut that wrote the phrase are removed. With the request, Tab had no use.
+- Other options: send the "Marcar como concluída" message (the old Tab path, visible to others); add mark-done as the last tab of the slider; keep "Ainda não" in `localStorage` (it never asks again in that thread).
+- Risk: low
+- Undo: revert the commit.
 - Status: open
