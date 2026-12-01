@@ -36,6 +36,23 @@ export const ROOM_AGENTS_INDEXES = [
 ];
 export const ROOM_AGENTS_SCHEMA = [`CREATE TABLE IF NOT EXISTS room_agents ${ROOM_AGENTS_TABLE}`, ...ROOM_AGENTS_INDEXES];
 
+/** Cleanup step 2 (owner, Dec 1 2026: "ok, vamos drop"), once (schema_v k = ROOM_AGENTS_REBUILD_KEY): room_agents in
+ *  its final shape (SQLite adds a foreign key only by rebuilding the table): copy every row, drop the old table, rename,
+ *  make the indexes. Then drop the tables from before room_agents. A plain INSERT: a row with no agent, or an agent that
+ *  does not exist, fails the whole batch (one D1 transaction) and nothing changes. Run again (two isolates at once), it
+ *  copies the new table into a new one: the same rows. */
+export const ROOM_AGENTS_REBUILD_KEY = "room_agents_rebuild";
+export const ROOM_AGENTS_REBUILD = [
+  `CREATE TABLE IF NOT EXISTS room_agents_v2 ${ROOM_AGENTS_TABLE}`,
+  `INSERT INTO room_agents_v2 (${ROOM_AGENTS_COLUMNS}) SELECT ${ROOM_AGENTS_COLUMNS} FROM room_agents`,
+  `DROP TABLE room_agents`,
+  `ALTER TABLE room_agents_v2 RENAME TO room_agents`,
+  ...ROOM_AGENTS_INDEXES,
+  `DROP TABLE IF EXISTS agent_rooms`,
+  `DROP TABLE IF EXISTS machine_rooms`,
+  `DROP TABLE IF EXISTS persona_rooms`,
+];
+
 /** Made once, after the ALTERs that add agents.conn_id (src/index.ts ONCE). */
 export const AGENTS_CONN_INDEX_KEY = "agents_conn_index";
 export { AGENTS_CONN_INDEX };
