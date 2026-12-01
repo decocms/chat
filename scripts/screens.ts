@@ -610,12 +610,27 @@ try {
             ],
             mine: [
               {
-                ...own("a_claude", "claude", "claude", "a", "MacBook de Ana", true),
+                ...own(
+                  "a_claude",
+                  "claude",
+                  "claude",
+                  "a",
+                  "MacBook de Ana",
+                  true,
+                ),
                 process: "s_" + "1".repeat(32),
               },
               own("a_codex", "codex", "codex", "a", "MacBook de Ana", false),
               {
-                ...own("a_hand", "claude-2", "claude", "b", "Mac mini", true, false),
+                ...own(
+                  "a_hand",
+                  "claude-2",
+                  "claude",
+                  "b",
+                  "Mac mini",
+                  true,
+                  false,
+                ),
                 process: "s_" + "3".repeat(32),
               },
               ...(added ? [added] : []),
@@ -902,7 +917,12 @@ try {
       const ids = { reviewer: "a_reviewer", keeper: "a_keeper", far: "a_far" };
       let phase: "running" | "closing" | "killed" | "offline" = "running";
       let removedAt = 0;
-      const row = (aid: string, name: string, machine = mac, online = true) => ({
+      const row = (
+        aid: string,
+        name: string,
+        machine = mac,
+        online = true,
+      ) => ({
         id: aid,
         name,
         kind: "claude",
@@ -931,9 +951,31 @@ try {
         ];
         const removing =
           phase === "closing"
-            ? [{ id: ids.reviewer, name: "reviewer", kind: "claude", machine: mac, machine_name: "Mac de teste", online: true, removed_at: removedAt, server_now: now }]
+            ? [
+                {
+                  id: ids.reviewer,
+                  name: "reviewer",
+                  kind: "claude",
+                  machine: mac,
+                  machine_name: "Mac de teste",
+                  online: true,
+                  removed_at: removedAt,
+                  server_now: now,
+                },
+              ]
             : phase === "offline"
-              ? [{ id: ids.far, name: "far", kind: "claude", machine: box, machine_name: "dev-box", online: false, removed_at: removedAt, server_now: now }]
+              ? [
+                  {
+                    id: ids.far,
+                    name: "far",
+                    kind: "claude",
+                    machine: box,
+                    machine_name: "dev-box",
+                    online: false,
+                    removed_at: removedAt,
+                    server_now: now,
+                  },
+                ]
               : [];
         await route.fulfill({
           response,
@@ -961,8 +1003,24 @@ try {
                 name: p.name,
               })),
             machines: [
-              { id: mac, name: "Mac de teste", kind: "herdr-app", online: true, seen_at: now, on: true, kinds: { claude: "2.1.4" } },
-              { id: box, name: "dev-box", kind: "herdr", online: false, seen_at: now - 86400_000, on: true, kinds: { claude: "2.1.4" } },
+              {
+                id: mac,
+                name: "Mac de teste",
+                kind: "herdr-app",
+                online: true,
+                seen_at: now,
+                on: true,
+                kinds: { claude: "2.1.4" },
+              },
+              {
+                id: box,
+                name: "dev-box",
+                kind: "herdr",
+                online: false,
+                seen_at: now - 86400_000,
+                on: true,
+                kinds: { claude: "2.1.4" },
+              },
             ],
             mine,
             removing,
@@ -997,7 +1055,9 @@ try {
       assert.ok(await closing.locator("[role=switch]").isDisabled());
       await page.mouse.move(0, 0);
       await page.waitForTimeout(450);
-      await page.screenshot({ path: join(out, `agent-remove-closing-${tag}.png`) });
+      await page.screenshot({
+        path: join(out, `agent-remove-closing-${tag}.png`),
+      });
       shots.push(`agent-remove-closing-${tag}.png`);
       // 2. The runner reported it killed: the next read no longer lists it, and the row leaves.
       phase = "killed";
@@ -1005,7 +1065,9 @@ try {
       await closing.waitFor({ state: "detached", timeout: 15_000 });
       assert.equal(await foot.locator("[data-agent-remove-notice]").count(), 0);
       await page.waitForTimeout(300);
-      await page.screenshot({ path: join(out, `agent-remove-killed-${tag}.png`) });
+      await page.screenshot({
+        path: join(out, `agent-remove-killed-${tag}.png`),
+      });
       shots.push(`agent-remove-killed-${tag}.png`);
       // 3. A computer that is offline: no spinner that never ends; the row leaves and the list says why.
       phase = "offline";
@@ -1019,7 +1081,9 @@ try {
         .waitFor({ state: "detached" });
       await page.mouse.move(0, 0);
       await page.waitForTimeout(300);
-      await page.screenshot({ path: join(out, `agent-remove-offline-${tag}.png`) });
+      await page.screenshot({
+        path: join(out, `agent-remove-offline-${tag}.png`),
+      });
       shots.push(`agent-remove-offline-${tag}.png`);
       await context.close();
     }
@@ -1066,9 +1130,7 @@ try {
       await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
       await foot.locator("[data-agent-summary]").click();
       await foot.locator(`[data-agent="${entity}"]`).first().waitFor();
-      const rows = await foot
-        .locator(`[data-agent="${entity}"]`)
-        .count();
+      const rows = await foot.locator(`[data-agent="${entity}"]`).count();
       if (rows !== 1 || errors.some((e) => e.includes("each_key_duplicate")))
         throw new Error(
           `agent-seats: an agent with two processes must be one row (${rows} rows, errors: ${errors.join("; ")})`,
@@ -2985,7 +3047,8 @@ async function topbarScreens(
   await phoneContext.close();
 }
 
-/** --choices: the person's Claude asks with choices (exactly what claude-plugin/hooks/question.sh posts), and the person
+/** --choices: an agent asks the room with choices (not with the opener of claude-plugin/hooks/question.sh: those
+ * questions are in the composer, see --composer-ask), and the person
  * picks "Outro…". Nothing is sent yet, so the screen must say to type and send the answer (a person read the filled ✓
  * as answered, and their Claude waited forever). The test agent connects with OAuth as the dev email (like
  * scripts/agent-check.ts). The run fails if the line does not show, if the click alone answers, or if the typed answer
@@ -3687,8 +3750,9 @@ async function choicesScreens(
 /**
  * "The composer becomes the request" (--composer-ask, PO variant E): a test agent posts permission and question asks as
  * the plugin's hooks do. At 1440 px (Portuguese) and 390 px (English) it saves the request in the composer, "Outra
- * coisa…" with typed text, Esc / Conversar (the composer with the pill), the slider of three asks, Revisar, and the
- * thread after the answers (compact lines). A second test person opens the same room and sees none of it. The run fails
+ * coisa…" with typed text, Esc / Conversar (the composer with the pill), a typed answer sent as a deny, the slider of
+ * three asks, Revisar, and the thread after the answers (compact lines). A second test person opens a room where asks
+ * still wait and the answered room, and sees none of it. The run fails
  * if the request is in the thread body, if an answer does not reach `permission_wait`, if a compact line is missing, or
  * if the other person sees an ask or a line.
  */
@@ -3779,6 +3843,30 @@ async function composerAskScreens(
     if (await page.locator("[data-composer-ask]").count())
       throw new Error("composer-ask: the request stayed after its answer");
     await shot(page, `composer-ask-approved-${width}`);
+    // "Outra coisa…" sent: a typed answer to a permission is a deny ("Negar: <text>"), never an approval.
+    const deny = await room();
+    const denied = await post(deny, PERMISSION, ["Aprovar", "Negar"]);
+    await page.goto(`${base}/b/${deny}`, { waitUntil: "networkidle" });
+    await page.locator(`[data-composer-ask] [data-ask="${denied}"]`).waitFor();
+    await page.locator('[data-ask-option="2"]').click();
+    await page
+      .locator("[data-ask-other-box]")
+      .fill("ok, mas num tema de preview");
+    await page.locator("[data-ask-other-send]").click();
+    const verdict = await tool("permission_wait", {
+      room_id: deny,
+      message_id: denied,
+      timeout_seconds: 8,
+    });
+    if (
+      verdict.decision !== "deny" ||
+      verdict.text !== "Negar: ok, mas num tema de preview"
+    )
+      throw new Error(
+        `composer-ask: the typed answer gave ${JSON.stringify(verdict)}, not a deny`,
+      );
+    await page.locator('[data-ask-line="denied"]').waitFor();
+    await shot(page, `composer-ask-denied-${width}`);
     // Three asks: the slider, an answer moves on, Revisar, Enviar tudo, the compact lines.
     const two = await room();
     const ids = [
@@ -3811,28 +3899,37 @@ async function composerAskScreens(
   await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
   const shared = await flow(await desk.newPage(), 1440, false, false);
   await desk.close();
-  // Bruno, in the same room: none of the asks, none of the lines (they are private to the test email).
+  // A room where the asks still wait, for the other person's check before any answer.
+  const waiting = await room();
+  await post(waiting, QUESTION, ["BLACK15", "LOJA15"]);
+  await post(waiting, PERMISSION, ["Aprovar", "Negar"]);
+  // Bruno, in the same rooms: none of the asks, none of the lines (they are private to the test email).
   const other = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
   });
   await other.addCookies([{ name: "dev_as", value: bruno, url: base }]);
   const seen = await other.newPage();
-  await seen.goto(`${base}/b/${shared}`, { waitUntil: "networkidle" });
-  await seen.locator("[data-composer]").first().waitFor();
-  if (
-    (await seen
-      .locator("[data-ask-line], [data-composer-ask], [data-ask-pill]")
-      .count()) ||
-    (await seen
-      .locator("[data-chat-timeline]")
-      .getByText(/Seu Claude (pede|pergunta|quer)|shopify theme push/)
-      .count())
-  ) {
-    await seen.screenshot({ path: join(out, "composer-ask-leak.png") });
-    throw new Error("composer-ask: another person sees an ask");
+  for (const [room_id, file] of [
+    [waiting, "composer-ask-other-person-waiting-1440"],
+    [shared, "composer-ask-other-person-1440"],
+  ] as const) {
+    await seen.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    await seen.locator("[data-composer]").first().waitFor();
+    if (
+      (await seen
+        .locator("[data-ask-line], [data-composer-ask], [data-ask-pill]")
+        .count()) ||
+      (await seen
+        .locator("[data-chat-timeline]")
+        .getByText(/Seu Claude (pede|pergunta|quer)|shopify theme push/)
+        .count())
+    ) {
+      await seen.screenshot({ path: join(out, `${file}-leak.png`) });
+      throw new Error(`composer-ask: another person sees an ask (${file})`);
+    }
+    await shot(seen, file);
   }
-  await shot(seen, "composer-ask-other-person-1440");
   await other.close();
   const phone = await browser.newContext({
     viewport: { width: 390, height: 844 },

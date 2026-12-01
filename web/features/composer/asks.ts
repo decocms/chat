@@ -47,12 +47,14 @@ export const heldByComposer = (room: Room, message: Message) =>
   canAnswer(room, message) &&
   !choicesOf(message.choices)?.closed;
 
-/** Your answer to your Claude's question: the compact line of the question says it, so the body leaves it out. */
+/** Your answer to your Claude's question: the compact line of the question says it, so the body leaves it out. Only
+ *  the answer that the line says (the first one, `answerOf`): a second reply to the same question stays in the body. */
 export function askAnswer(room: Room, message: Message) {
   if (message.kind || message.author !== room.me || !message.reply_to)
     return false;
   const parent = messageById(room, message.reply_to);
-  return parent ? ownAsk(room, parent) : !!message.answers_ask;
+  if (!parent) return !!message.answers_ask;
+  return ownAsk(room, parent) && answerOf(room, parent)?.id === message.id;
 }
 
 /** What the request shows: its kind (the component names it), an optional short header (a tool, a question's header) and the body (Markdown). */
@@ -111,9 +113,12 @@ export function answerText(
   return labels[0] ?? typed;
 }
 
+/** What `permission_wait` (src/agent.ts) reads as an approval; any other answer to a permission or a plan is a deny. */
+const APPROVAL = /^\s*(aprovar|aprovo|sim|yes|allow|approve|ok)\b/i;
+
 export type AskDone = {
   state: "approved" | "denied" | "answered" | "terminal";
-  /** The answer's own text, for "answered" (the component names the other states). */
+  /** The answer's own text, for "answered", or the reason typed with a deny (the component names the other states). */
   label: string;
   ts: number;
 };
@@ -125,13 +130,15 @@ export function askDone(room: Room, message: Message): AskDone | null {
   if (answer) {
     const permission = askView(message).kind !== "question",
       text = answer.text.replace(/\s+/g, " ").trim();
-    if (permission && /^\s*aprov/i.test(text))
+    const short = (value: string) =>
+      value.length > 80 ? `${value.slice(0, 79)}…` : value;
+    if (!permission)
+      return { state: "answered", label: short(text), ts: answer.ts };
+    if (APPROVAL.test(text))
       return { state: "approved", label: "", ts: answer.ts };
-    if (permission && /^\s*negar\s*$/i.test(text))
-      return { state: "denied", label: "", ts: answer.ts };
     return {
-      state: "answered",
-      label: text.length > 80 ? `${text.slice(0, 79)}…` : text,
+      state: "denied",
+      label: short(text.replace(/^\s*negar\b:?\s*/i, "")),
       ts: answer.ts,
     };
   }

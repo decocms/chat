@@ -5,7 +5,7 @@
   import Message from "./Message.svelte";
   import CallLine from "./CallLine.svelte";
   import AskLine from "./AskLine.svelte";
-  import { askDone, threadBody } from "../composer/asks";
+  import { askDone, composerAsks, threadBody } from "../composer/asks";
   import type { ChatProps } from "../../app/chatTypes";
   import {
     foldMessages,
@@ -276,7 +276,7 @@
             footer={footers.get(message.id)}
             onpick={(id, shift) => clickForward(pickable, id, shift)}
           />{/if}{/each}
-    {:else if !workers.length && !list.length}<p
+    {:else if !workers.length && !list.length && !composerAsks(room, thread).length}<p
         data-chat-empty
         class="m-0 p-6 text-center leading-6 text-muted-foreground"
       >

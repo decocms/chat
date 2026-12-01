@@ -302,7 +302,8 @@
     const key = event.key;
     if (key === "Escape") {
       event.preventDefault();
-      onchat();
+      // While answers go out the request stays: leaving it would stop a multi-answer send halfway.
+      if (!sending) onchat();
       return;
     }
     if (slider && (key === "ArrowLeft" || key === "ArrowRight")) {
@@ -428,7 +429,11 @@
         <div class="flex flex-wrap items-center justify-end gap-2">
           {#if !answeredAll}<small class="mr-auto text-muted-foreground"
               >{vb.t("Só as respondidas vão agora.")}</small
-            >{/if}<Button variant="ghost" size="sm" onclick={onchat}
+            >{/if}<Button
+            variant="ghost"
+            size="sm"
+            disabled={sending}
+            onclick={onchat}
             ><Icon icon="message-circle-01" size={14} />{vb.t(
               "Conversar",
             )}</Button
@@ -574,7 +579,12 @@
               >{/each}
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="ghost" size="sm" data-ask-chat onclick={onchat}
+            <Button
+              variant="ghost"
+              size="sm"
+              data-ask-chat
+              disabled={sending}
+              onclick={onchat}
               ><Icon icon="message-circle-01" size={14} />{vb.t(
                 "Conversar",
               )}</Button
