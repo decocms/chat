@@ -450,8 +450,8 @@
           >
           <p id="{uid}-title" class="m-0 min-w-0 flex-1 leading-6">
             <span class="font-medium">{titleOf(view.kind)}</span
-            >{#if view.header}<span class="text-muted-foreground">
-                · {view.header}</span
+            >{#if view.header}<span class="text-muted-foreground"
+                >{` · ${view.header}`}</span
               >{/if}
           </p>
         </div>
@@ -473,8 +473,7 @@
             <label for="{uid}-other" class="text-xs text-muted-foreground"
               >{vb.t(
                 "Escreva o que o Claude deve fazer",
-              )}{#if view.kind !== "question"}
-                · {vb.t(
+              )}{#if view.kind !== "question"}{" · "}{vb.t(
                   "Numa permissão, conta como Negar (o hook só repassa a decisão).",
                 )}{/if}</label
             >

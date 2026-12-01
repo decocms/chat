@@ -3824,9 +3824,14 @@ async function composerAskScreens(
     (await seen
       .locator("[data-ask-line], [data-composer-ask], [data-ask-pill]")
       .count()) ||
-    (await seen.getByText("Seu Claude", { exact: false }).count())
-  )
+    (await seen
+      .locator("[data-chat-timeline]")
+      .getByText(/Seu Claude (pede|pergunta|quer)|shopify theme push/)
+      .count())
+  ) {
+    await seen.screenshot({ path: join(out, "composer-ask-leak.png") });
     throw new Error("composer-ask: another person sees an ask");
+  }
   await shot(seen, "composer-ask-other-person-1440");
   await other.close();
   const phone = await browser.newContext({
