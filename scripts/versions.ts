@@ -5,14 +5,13 @@ import { join } from "node:path";
 // One version for everything that ships: the CLI, the two Claude Code plugins,
 // the herdr plugin and the menu bar app. `bun run bump <x.y.z>` writes it in
 // every place below; `bun run check:versions` fails when two places differ.
+// Only source files: the built CLI (public/cli.mjs) takes VERSION from cli/deco-chat.ts when the deploy builds it.
 
 /** A place that holds the version: the regex has three groups, and group 2 is the version. */
 export type VersionPlace = {
   file: string;
   label: string;
   pattern: RegExp;
-  /** Made by `bun run build:cli`, not written by hand. */
-  built?: boolean;
 };
 
 export const PLACES: VersionPlace[] = [
@@ -30,18 +29,6 @@ export const PLACES: VersionPlace[] = [
     file: "cli/deco-chat.ts",
     label: "the comment for old CLIs",
     pattern: /^(\/\*! .*const VERSION = ")([^"]*)(")/m,
-  },
-  {
-    file: "public/cli.mjs",
-    label: "VERSION",
-    pattern: /^(var VERSION = ")([^"]*)(")/m,
-    built: true,
-  },
-  {
-    file: "public/cli.mjs",
-    label: "the comment for old CLIs",
-    pattern: /^(\/\*! .*const VERSION = ")([^"]*)(")/m,
-    built: true,
   },
   {
     file: "shared/release.ts",
@@ -94,15 +81,20 @@ export function compareVersions(a: string, b: string) {
 
 export type Found = VersionPlace & { version: string | null };
 
-/** The version in each place, or null when the place is not in its file. */
-export function readVersions(root: string): Found[] {
+/** The version in each place, or null when the place is not in its file. `read` gives a file's text (or throws). */
+export function readVersionsWith(read: (file: string) => string): Found[] {
   return PLACES.map((place) => {
     let text = "";
     try {
-      text = readFileSync(join(root, place.file), "utf8");
+      text = read(place.file);
     } catch {}
     return { ...place, version: place.pattern.exec(text)?.[2] ?? null };
   });
+}
+
+/** The version in each place of the folder `root`. */
+export function readVersions(root: string): Found[] {
+  return readVersionsWith((file) => readFileSync(join(root, file), "utf8"));
 }
 
 /** The error text when the places do not all hold one version, else null. */
@@ -119,11 +111,10 @@ export function versionProblem(found: Found[]): string | null {
   ].join("\n");
 }
 
-/** Writes the version in each place that is not built. Returns the changed files. */
+/** Writes the version in each place. Returns the changed files. */
 export function writeVersion(root: string, version: string): string[] {
   const changed = new Set<string>();
   for (const place of PLACES) {
-    if (place.built) continue;
     const path = join(root, place.file);
     const text = readFileSync(path, "utf8");
     if (!place.pattern.test(text))
@@ -149,12 +140,6 @@ async function bump(root: string, version: string) {
         `${version} is not higher than ${f.version} in ${f.file}. The update checks offer only a higher version.`,
       );
   writeVersion(root, version);
-  const build = Bun.spawnSync(["bun", "run", "build:cli"], {
-    cwd: root,
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (build.exitCode !== 0) throw new Error("bun run build:cli failed");
   const problem = versionProblem(readVersions(root));
   if (problem) throw new Error(problem);
   for (const f of before)
@@ -162,7 +147,9 @@ async function bump(root: string, version: string) {
       `  ${f.file} (${f.label}): ${f.version ?? "(not found)"} -> ${version}`,
     );
   console.info(
-    "Commit, merge, then push the release tags (docs/workflow.md, Release).",
+    "Commit and merge. The merge into main tags v" +
+      version +
+      " and publishes it (docs/workflow.md, The version).",
   );
 }
 

@@ -1,10 +1,11 @@
 # Builds the deco.chat menu bar app (tray/) for macOS (arm64, x64), Windows (x64) and Linux (x64), and attaches it to a
 # GitHub Release tray-v<version>. Run it with a tag v<version> (one tag releases every package) or the old
-# tray-v<version> (the version in tray/tauri.conf.json), or by hand (workflow_dispatch): by hand it only builds, and
-# the files are in the run's artifacts. The release is always tray-v<version>: the installed apps (trayLatest in
+# tray-v<version> (the version in tray/tauri.conf.json), or by hand (workflow_dispatch): by hand on a branch it only
+# builds, and the files are in the run's artifacts; on a tag it also makes the release. The release is always tray-v<version>: the installed apps (trayLatest in
 # cli/deco-chat.ts) and public/setup.sh look for that name.
 # No paid signing: macOS gets an ad-hoc signature (Apple Silicon does not run unsigned code); Windows is not signed.
 # No updater: Tauri's updater needs a signing key secret. public/setup.sh installs the newest release instead.
+# release-on-main.yml starts it with workflow_dispatch on the tag v<version>: that run makes the release too.
 # herdr comes from its own GitHub release; scripts/tray-bins.ts pins the version and checks the SHA-256 of each file.
 name: Release tray
 on:

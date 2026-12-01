@@ -29,8 +29,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request checks out its merge commit: the first parent is the base branch, for the release gate.
+          fetch-depth: 2
       - uses: ./.github/actions/setup
+      # A pull request that changes what ships to clients (cli/, the plugins, tray/) must raise the version
+      # (scripts/release-gate.ts). Not on main: the merge already passed it, and release-on-main.yml publishes it.
+      - name: Release gate (a change that ships to clients raises the version)
+        if: ${{ github.event_name == 'pull_request' }}
+        run: bun scripts/release-gate.ts --base HEAD^1
       - name: Every repository gate
+        if: ${{ !cancelled() }}
         run: bun scripts/check-ci.ts
 
   # The real Worker, Book, D1, R2 and Application cohort (the long one).

@@ -161,6 +161,8 @@
     "scripts/guidelines-check.ts",
     "scripts/guidelines-check.test.ts",
     "scripts/versions.ts",
-    "scripts/versions.test.ts"
+    "scripts/versions.test.ts",
+    "scripts/release-gate.ts",
+    "scripts/release-gate.test.ts"
   ]
 }

@@ -3594,6 +3594,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Claim also when the message names several agents. Add `owner_agent` to the epic. Key the claim and the ack on the agent id (a new session would lose its claim). Release the claim on `idle`.
 - Risk: low. Only messages with an ambiguous address to 2 or more live agents of one person change. The web app needs no change: it already shows one line per agent name.
 - Undo: Revert the commit. The `claims` table stays in each room's DO with no reader.
+
+### 2026-12-01 · ci/require-version-bump · release gate, CLI built on deploy, release on merge
+
+- Agent: Claude Opus 5.5
+- Context: #685, #686 and #688 changed the CLI and the plugin without a bump, so installed copies never updated. The owner chose a gate with no bot, asked to stop committing the CLI bundle, and asked that a merge releases the version.
+- Decision:
+  - The gate is a step of the `verify` job (a required check), so branch protection does not change. It diffs the pull request's merge commit against its first parent (`fetch-depth: 2`).
+  - The paths that ship are `CLIENT_PATHS` in `scripts/release-gate.ts` plus the files that the CLI bundle really contains (the build's metafile), not all of `shared/`. No exception and no skip label: these folders have almost no docs, and a bump is one command.
+  - `release-on-main.yml` starts `publish-cli.yml` and `release-tray.yml` with `workflow_dispatch` on the new tag, not `workflow_call`: npm Trusted Publishing checks the workflow file of the run, and a call from another file would not match `publish-cli.yml`.
+  - It releases on the push to `main`, not after CI on `main` passed: the Worker already serves the new CLI at that push, and a flaky browser test must not hold the npm version back.
+- Other options: a `no-release` label; a list of `shared/` files by hand; a bot or a PAT that pushes the tag; `workflow_call`; release after `CI` on `main` (`workflow_run`).
+- Risk: medium. A pull request that only fixes a README in `tray/` or `herdr-plugin/` must bump. A bump releases npm and the menu bar app on merge, with no human step.
+- Undo: Revert the commit. Tags already made stay.
 - Status: open
 
 ### 2026-12-01 · chore/rename-vibebook-files · no file or folder in the repo has the old name

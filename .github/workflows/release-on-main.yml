@@ -1,0 +1,64 @@
+# Releases the version of each main commit that has no tag yet: it makes the tag v<version> on that commit, then starts
+# publish-cli.yml (npm) and release-tray.yml (the menu bar app) on the tag. The release gate (scripts/release-gate.ts)
+# makes each pull request that changes what ships raise the version, so a merge with a new version releases it.
+# No bot and no secret: GITHUB_TOKEN makes the tag, but a tag that GITHUB_TOKEN pushes starts no workflow, so this
+# starts the two with workflow_dispatch on the tag (GitHub allows that with `actions: write`). Each run is then the
+# workflow's own file on the tag ref: npm Trusted Publishing trusts publish-cli.yml, and the tag checks in both pass.
+# Idempotent: it does nothing when the tag, the npm version and the tray release already exist, and it starts only
+# what is missing (for example after a failed run). A tag pushed by hand still starts both workflows by itself.
+name: Release on main
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write # the tag
+  actions: write # workflow_dispatch of publish-cli.yml and release-tray.yml
+concurrency:
+  group: release-on-main
+  cancel-in-progress: false
+jobs:
+  release:
+    if: ${{ github.repository == 'decocms/chat' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag v<version> and start what is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # scripts/versions.ts keeps every package at one version (check:versions); cli/package.json is its first place.
+          v=$(node -p "require('./cli/package.json').version")
+          tag="v$v"
+          if sha=$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha 2>/dev/null); then
+            echo "$tag exists (on $sha)."
+            # Someone pushed it by hand: that push started both workflows. Start one only when it has no run for the tag.
+            fresh=false
+          else
+            gh api "repos/$REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+            echo "Tagged $tag on $GITHUB_SHA."
+            fresh=true
+          fi
+          # Start a workflow on the tag, unless it already ran there (or runs now) or its result already exists.
+          start() {
+            if [ "$fresh" = false ] && [ -n "$(gh run list --repo "$REPO" --workflow "$1" --branch "$tag" --json status --jq '.[] | select(.status != "completed") | .status')" ]; then
+              echo "$1 already runs on $tag."
+              return
+            fi
+            gh workflow run "$1" --repo "$REPO" --ref "$tag"
+            echo "Started $1 on $tag."
+          }
+          if npm view "@decocms/chat@$v" version >/dev/null 2>&1 && npm view "vibebook.dev@$v" version >/dev/null 2>&1; then
+            echo "@decocms/chat@$v and vibebook.dev@$v are on npm."
+          else
+            start publish-cli.yml
+          fi
+          if gh release view "tray-$tag" --repo "$REPO" >/dev/null 2>&1; then
+            echo "The release tray-$tag exists."
+          else
+            start release-tray.yml
+          fi

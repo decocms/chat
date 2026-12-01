@@ -49,13 +49,10 @@ describe("versions", () => {
     expect(problem).toContain("bun run bump");
   });
 
-  test("writeVersion writes each place that is not built", () => {
+  test("writeVersion writes each place", () => {
     const root = copy();
     writeVersion(root, "99.0.0");
-    for (const f of readVersions(root))
-      expect(f.version).toBe(
-        f.built ? readVersions(repo)[0]!.version : "99.0.0",
-      );
+    for (const f of readVersions(root)) expect(f.version).toBe("99.0.0");
     // Cargo.lock: only the app's own entry changes, not a dependency with the same version.
     const lock = readFileSync(join(root, "tray/Cargo.lock"), "utf8");
     expect(lock.match(/version = "99\.0\.0"/g)?.length).toBe(1);
