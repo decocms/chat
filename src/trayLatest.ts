@@ -67,12 +67,18 @@ export async function trayLatest(fetcher: typeof fetch, release: string = RELEAS
 export async function cachedTrayLatest(origin: string, release: string = RELEASE): Promise<TrayLatest | null> {
   const key = new Request(`${origin}/api/tray/latest?release=${release}`);
   const miss = new Request(`${key.url}&miss=1`);
-  const hit = await caches.default.match(key);
-  const cached = hit ? AppRelease.safeParse(await hit.json().catch(() => null)) : null;
-  if (cached?.success) return cached.data;
+  const cached = await peekTrayLatest(origin, release);
+  if (cached) return cached;
   if (await caches.default.match(miss)) return null;
   const latest = await trayLatest(fetch, release);
   if (latest) await caches.default.put(key, Response.json(latest, { headers: { "cache-control": "public, max-age=300" } }));
   else await caches.default.put(miss, new Response("miss", { headers: { "cache-control": "public, max-age=30" } }));
   return latest;
+}
+
+/** Only what the edge cache has (no GitHub request): the download page's server-side head (src/downloadMeta.ts). */
+export async function peekTrayLatest(origin: string, release: string = RELEASE): Promise<TrayLatest | null> {
+  const hit = await caches.default.match(new Request(`${origin}/api/tray/latest?release=${release}`));
+  const cached = hit ? AppRelease.safeParse(await hit.json().catch(() => null)) : null;
+  return cached?.success ? cached.data : null;
 }

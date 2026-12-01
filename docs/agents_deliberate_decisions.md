@@ -4169,6 +4169,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a separate download for the desktop app beside the tray (two menu bar icons, two update paths); vendoring chat-desktop into this repo (one more Rust app to keep in sync); pinning a chat-desktop SHA here (reproducible, but every desktop fix needs a PR here).
 - Risk: medium. A release builds whatever chat-desktop's `main` is (the run summary names the SHA). The first release needs chat-desktop with `bundle.sh`'s `APP_*` options merged (decocms/chat-desktop#4), else the macOS jobs fail (no app is published). The `.dmg` link is Apple Silicon only (an Intel Mac gets the `.app` from `setup.sh`). Notifications ask for permission again (new bundle id). An app reopened by an update shows its window.
 - Undo: revert the macOS steps of `release-tray.yml` (the Tauri build runs for all four again) and the LaunchAgent's `--args --menu-bar`.
+
 ### 2026-12-01 · feat/ws-me-http-dataflow · The ws-me data flow: one socket per person, content over JSON-RPC
 
 - Agent: claude-opus-5-5
@@ -4235,6 +4236,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The empty line of a new room or thread ("Comece a conversa…") and the origin card of a thread also sit at the foot, next to the composer. The inbox excerpt (`TaskWorkspace.svelte`) is not a flex column, so it does not change.
 - Other options: a FLIP in JavaScript for the 🙂 button; remount the chip on each bump (the button loses its focus); keep no motion at all for reduced motion; anchor with `justify-content: flex-end`.
 - Risk: low. A visual change of the chat. A room with a very short chat now shows its space above the messages, not under them.
+
+### 2026-12-01 · feat/download-seo · A server-written head for /download
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) asked for better SEO on `/download`, with a good og image. The page had the shell's head: title "deco.chat", no description and no og tags.
+- Decision:
+  - `src/downloadMeta.ts` replaces the shell's `<title>` on `/download` (the `/b/*` pattern with `roomMeta`): title, description, canonical, `og:*`, `twitter:*` and a `SoftwareApplication` JSON-LD, in Portuguese or English (`reqLang`). The words are in the server file, not imported from `web/features/download/copy.ts`: no file in `src/` imports from `web/`.
+  - `softwareVersion` comes only from the edge cache of the release (`peekTrayLatest`). The head never waits for GitHub; on a cache miss the JSON-LD has no version.
+  - A static og image for each language (`public/og-download.png`, `public/og-download-en.png`, about 40 KB each after pngquant), made from `og/download.html` like `og/og.html`. The repository does not make og images on a request.
+  - No `sitemap.xml` or `robots.txt`: the repository has neither. The `theme-color` stays the shell's.
+- Other options: an og image made on each request (a new dependency and CPU for each preview); one image for both languages; read the release from GitHub for the version (a request can wait up to 8 seconds).
+- Risk: low. The canonical URL is the request's origin, as for `roomMeta`.
 - Undo: revert the commit.
 - Status: open
 
