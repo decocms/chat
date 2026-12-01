@@ -264,7 +264,7 @@
     ><span class="truncate text-sm font-medium">{rowTitle}</span><span
       class={cn(
         "truncate text-xs",
-        foot === "down" ? "text-warning" : "text-muted-foreground",
+        foot === "down" ? "text-foreground" : "text-muted-foreground",
       )}>{rowSub}</span
     ></span
   >{/snippet}

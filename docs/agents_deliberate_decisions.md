@@ -3967,3 +3967,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A Claude that works for more than 12 minutes with no deco.chat call and no hub (an older CLI, an MCP client) shows off until its next call; a runner's Claude that exits is not reopened until its person turns it on.
 - Undo: remove the `settleSwitches` calls (`src/api.ts`, `src/person.ts`, `src/agent.ts`) and `CAN_TURN_ON` in `src/seatSwitch.ts`.
 - Status: open
+
+### 2026-12-01 · fix/main-red-agents · Small warning text in agents uses the foreground color
+
+- Agent: claude-opus-5-5
+- Context: `main` was red (issue #716). After #717, the light theme shows small `text-warning` text in the agents foot ("down") and rows ("taken", the warn status). `#c56e00` on the background is 3.7:1, under the 4.5:1 that axe asks for small text. The `warning` token is the Studio token (`scripts/data/studio-tokens.json`), which the palette check compares.
+- Decision: that small text uses `text-foreground`. The orange dot (`bg-warning`) still marks the state. The token does not change.
+- Other options: a darker `--vb-warning` in the light theme (breaks the Studio palette parity); `text-muted-foreground` (the warning reads like the other rows).
+- Risk: low. The warning line is darker, not orange; the dot keeps the color.
+- Undo: put `text-warning` back in `web/features/agents/AgentFoot.svelte` and `web/features/agents/AgentRows.svelte`.
+- Status: open

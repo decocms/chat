@@ -56,11 +56,10 @@ export async function browserFixtures(context: BrowserContext, base: string) {
   return ["Google CSS isolated", "local runner: no active rooms/directory"];
 }
 
-/** On desktop, the Agents pane opens only from an agent's row: false when the room has no agent yet. */
+/** On desktop, the Agents pane opens only from the collapsed rail's ✻ (AgentTrigger). The open sidebar's foot is a
+ *  list that unfolds in place (#717), and ⋮ has no Agents item: false there. */
 export async function desktopAgentsPane(page: Page) {
-  return !(await page
-    .locator('[data-agent-footer] [data-agent-foot="setup"]')
-    .isVisible());
+  return await page.locator("[data-agent-footer] > button").isVisible();
 }
 
 /** Actual document controls. Never click an already-selected phone tab: that closes its history-owned sheet. */
