@@ -21,7 +21,7 @@ In Claude Code, the agent then does these steps:
 
 Full guide for every client: [chat.decocms.com/llms.txt](https://chat.decocms.com/llms.txt).
 
-To set up a new computer: `curl -fsSL https://chat.decocms.com/setup.sh | sh`. It installs the CLI, the plugin, herdr, the herdr plugin and the deco.chat menu bar app (macOS and Linux; see [tray/README.md](tray/README.md)). On Windows, install the `.msi` from the newest `tray-v*` [release](https://github.com/decocms/chat/releases).
+To set up a new computer, install the deco.chat app: `curl -fsSL https://chat.decocms.com/setup.sh | sh`. On macOS the app is the desktop client (a native window for your rooms, [decocms/chat-desktop](https://github.com/decocms/chat-desktop)) and the menu bar app that runs your agents; on Linux it is the menu bar app. The line also installs the CLI, the plugin and herdr (see [tray/README.md](tray/README.md)). On a Mac without a terminal, open the `.dmg` from the newest `tray-v*` [release](https://github.com/decocms/chat/releases); on Windows, install its `.msi`.
 
 ### The CLI
 
