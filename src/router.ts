@@ -7,10 +7,10 @@ import { z } from "zod";
 import type { Env } from "./index";
 import { bookStub } from "./rooms";
 import { RouterStats } from "../shared/schemas";
-import { address, rule, type Address } from "./router-rule";
+import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
 import { handlesOf } from "../shared/roles";
-import { jev, own } from "./router-jev";
+import { jev, own, whichOf } from "./router-jev";
 
 /**
  * The hub's router (Nov 2026; an A/B of three arms in room f94aedb83899 #1959-#1961, then on for everyone with hybrid on
@@ -97,16 +97,13 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
   const input = await stub.routerInput(bookId, since, me.email);
   if (!input.messages.length) return true;
   let wake = false, routed = 0;
-  // Your agents' @names here (src/agentNames.ts, roles, sandboxes): read only when one of your messages has an @.
+  // Your agents' @names here (their seats, src/roomAgents.ts, and sandboxes): read only when one of your messages has an @.
   let own: Set<string> | undefined;
   const ownNames = async () =>
     (own ??= new Set(
       (
         await db
-          .prepare(
-            `SELECT ar.name FROM agent_rooms ar JOIN agents a ON a.id = ar.agent WHERE a.email = ?1 AND ar.book_id = ?2 AND ar.name IS NOT NULL
-             UNION SELECT name FROM sandboxes WHERE email = ?1 AND book_id = ?2`,
-          )
+          .prepare(`SELECT name FROM room_agents WHERE email = ?1 AND book_id = ?2 UNION SELECT name FROM sandboxes WHERE email = ?1 AND book_id = ?2`)
           .bind(me.email, bookId)
           .all<{ name: string }>()
       ).results.map((r) => r.name),
@@ -132,9 +129,20 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
     // Delivery off (src/delivery.ts): only the fixed rules decide now; the model sees the rest once it's back on.
     if (!fixed && rulesOnly) continue;
     if (!fixed && ++routed > MAX_ROUTED) return true;
-    const out: Out = fixed ? { ...fixed, ms: 0, cost: 0 } : await route(env, input.name, input.memory, m, me.email);
     // No addr: a room whose code is older than this Worker's (a deploy in progress); the old rule (wake all) holds.
-    const to: Address | null = m.addr ? address(m.addr, await seatsNow()) : null;
+    let to: Address | null = m.addr ? address(m.addr, await seatsNow()) : null;
+    // Ambiguous with two or more of your agents to choose from (msg 7268, PR 5): Jev picks the agent, beside the
+    // decision (same time, one more call only then). Not sure, or Jev down = all of them, as before.
+    const options = to && !rulesOnly && fixed?.decision !== "ignore" ? choices(to, await seatsNow()) : null;
+    const [decided, pick] = await Promise.all([
+      fixed ? { ...fixed, ms: 0, cost: 0 } : route(env, input.name, input.memory, m, me.email),
+      options ? which(env, bookId, input, m, me.email, options) : null,
+    ]);
+    let out: Out = decided;
+    if (to && pick) {
+      to = picked(to, await seatsNow(), pick.to);
+      out = { ...out, why: `${out.why} · ${pick.why}`, cost: out.cost + pick.cost };
+    }
     // One decision per message and person, even with two listeners deciding at once: only the row's writer acts on it.
     // Its address goes with it, so every agent of the person and read_room see the same one.
     const ins = await db
@@ -155,6 +163,18 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
     if (m.author === me.email || m.mentions_you) await stub.agentAck(bookId, me.agent, me.email, label, m.id, out.decision === "answer" ? "done" : "idle");
   }
   return wake;
+}
+
+/** The router's pick of the agent (src/router-jev.ts whichOf), with each agent's kind, role and recent threads (the
+ *  room's DO, Book.agentWork). Never throws: a failure is "any". */
+async function which(env: Env, bookId: string, input: In, m: Msg, email: string, options: { name: string; kind?: string | null; role: string | null }[]) {
+  try {
+    const work = await bookStub(env, bookId).agentWork(bookId, email);
+    return await whichOf(env, input.name, input.memory, m, options.map((s) => ({ name: s.name, kind: s.kind ?? null, role: s.role, threads: work[s.name] ?? [] })));
+  } catch (e) {
+    console.error("router which", caughtMessage(e).slice(0, 200));
+    return { to: "any" as const, why: "qual agent: erro", cost: 0 };
+  }
 }
 
 /** A stored address's seat ids (router_log.to_ids, JSON), or null when the row has none (decided before PR 3). */

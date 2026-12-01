@@ -31,8 +31,9 @@ export function rule(m: RuleMsg, email: string): { arm: "rule"; decision: "ignor
 // nothing says which one (then every live agent of the person gets it, and the first `ack doing` takes it). ----
 
 /** One of the person's agents in the room (src/roomAgents.ts room_agents): `on` = its switch there, `online` = its
- *  session called recently (src/person.ts LISTEN_FRESH). */
-export type AddrSeat = { id: string; name: string; on: boolean; online: boolean; role: string | null };
+ *  session called recently (src/roomAgents.ts SEAT_ONLINE), `resumes` = offline but it comes back by itself (an agent
+ *  whose computer is online: its runner reopens the session). */
+export type AddrSeat = { id: string; name: string; on: boolean; online: boolean; role: string | null; kind?: string | null; resumes?: boolean };
 export type AddrMsg = {
   /** Who wrote it, for the person: they did (or a reminder of theirs), one of their agents did, or someone else did. */
   from: "human" | "own_agent" | "other";
@@ -48,26 +49,48 @@ export type AddrMsg = {
   handles?: string[];
 };
 /** by: the signal that decided. "at" = @name, "reply" = it answers that agent, "owner" = that agent owns the thread,
- *  "any" = nothing said which (all live agents), "none" = for none of the person's agents. */
-export type Address = { ids: string[]; names: string[]; by: "at" | "reply" | "owner" | "any" | "none" };
+ *  "router" = the router (Jev) picked the agent of an ambiguous message (msg 7268, PR 5, src/router.ts gate), "any" =
+ *  nothing said which (all live agents), "none" = for none of the person's agents. */
+export type Address = { ids: string[]; names: string[]; by: "at" | "reply" | "owner" | "router" | "any" | "none" };
+
+const pick = (list: AddrSeat[], by: Address["by"]): Address => ({ ids: list.map((s) => s.id), names: list.map((s) => s.name), by });
+const live = (s: AddrSeat) => s.on && s.online;
+/** A routed message (reply, thread owner, router) waits for an agent that is offline only when it comes back by
+ *  itself (its computer is online, msg 7268 2.4); else it goes to the live agents. */
+const routable = (s: AddrSeat) => s.on && (s.online || !!s.resumes);
 
 /** The person's agents that get this message, in this order: 1. @name (only the person's own messages and their
  *  agents' messages: another person's @claude is their Claude); 2. it replies to one of the agents; 3. the agent that
  *  owns the thread; 4. else all live agents. A message of one of the person's agents gets only 1 (an agent's post is
- *  not work for the others unless it names one: no loop between two Claudes). 2 and 3 need a live seat (on and
- *  online); 1 needs a seat that is on (an offline one gets it when it comes back). 4 skips role agents: a role gets
- *  only what is for its role (shared/roles.ts forRole). */
+ *  not work for the others unless it names one: no loop between two Claudes). 1 needs a seat that is on (an offline
+ *  one gets it when it comes back: it waits in its queue); 2 and 3 a seat that is on and online, or offline with its
+ *  computer online (it resumes). 4 skips role agents: a role gets only what is for its role (shared/roles.ts forRole).
+ *  When 4 has two or more agents to choose from, the router may pick one (whichOf, src/router.ts gate). */
 export function address(m: AddrMsg, seats: AddrSeat[]): Address {
-  const pick = (list: AddrSeat[], by: Address["by"]): Address => ({ ids: list.map((s) => s.id), names: list.map((s) => s.name), by });
-  const live = (s: AddrSeat) => s.on && s.online;
   if (m.from !== "other") {
     const named = seats.filter((s) => m.at.includes(s.name));
     if (named.length || m.at.some((h) => m.handles?.includes(h))) return pick(named.filter((s) => s.on && s.name !== m.agent_name), "at");
     if (m.from === "own_agent") return pick([], "none");
   }
-  const reply = seats.find((s) => s.name === m.reply_agent && live(s));
+  const reply = seats.find((s) => s.name === m.reply_agent && routable(s));
   if (reply) return pick([reply], "reply");
-  const owner = seats.find((s) => s.name === m.thread_owner && live(s));
+  const owner = seats.find((s) => s.name === m.thread_owner && routable(s));
   if (owner) return pick([owner], "owner");
   return pick(seats.filter((s) => live(s) && !s.role), "any");
+}
+
+/** The agents the router may pick from for an ambiguous message (by "any"): on, not a role, and online or coming back
+ *  by itself. null = fewer than two, nothing to pick. */
+export function choices(to: Address, seats: AddrSeat[]): AddrSeat[] | null {
+  if (to.by !== "any") return null;
+  const list = seats.filter((s) => routable(s) && !s.role);
+  return list.length >= 2 ? list : null;
+}
+
+/** The router's pick (names, or "any" when it was not sure) as the address: only agents it could pick from; an empty
+ *  pick or "any" keeps the ambiguous address. */
+export function picked(to: Address, seats: AddrSeat[], names: string[] | "any"): Address {
+  if (names === "any") return to;
+  const list = (choices(to, seats) ?? []).filter((s) => names.includes(s.name));
+  return list.length ? pick(list, "router") : to;
 }

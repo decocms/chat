@@ -5,7 +5,7 @@ export { AUDIO_TYPES, FILE_TYPES, MAX_FILE_BYTES, MAX_AUDIO_BYTES, maxBytes } fr
 import type { UploadFileResponse } from "../shared/rpc";
 import { checkEmbed } from "./embed";
 import { poke } from "./person";
-import { DELIVERS, deliveryJoins } from "./delivery";
+import { seatJoin, seatOn } from "./delivery";
 // Room (deco.chat) operations shared by the app API and the agent MCP.
 import type { Lang } from "./lang";
 import { sendInviteEmail } from "./invite-mail";
@@ -209,8 +209,8 @@ export async function searchRooms(env: Env, email: string, q: string, room?: str
   const rooms = (
     await env.DB.prepare(
       `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
-       LEFT JOIN agents ag ON ag.id = ?3 ${deliveryJoins("b.id")}
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${DELIVERS} = 1)
+       LEFT JOIN agents ag ON ag.id = ?3 ${seatJoin("b.id")}
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${seatOn("b.id")} = 1)
        ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
     )
       .bind(email, room ?? null, agent ?? null)

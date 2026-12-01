@@ -87,3 +87,36 @@ export async function own(env: Env, name: string, memory: string, m: JevMsg): Pr
   const tag = [others.length ? `@${others.join(",@")}` : "", otherAgent ? `agent de ${lastAgent}` : ""].filter(Boolean).join(" · ");
   return { decision: p < line ? "ignore" : "wake", why: `mensagem sua · pro seu Claude: ${p.toFixed(2)}${tag ? ` · ${tag}` : ""}`, cost: r?.cost ?? 0 };
 }
+
+/** One of the person's agents that the router may pick (msg 7268, PR 5): its @name, kind, role and the threads it
+ *  worked in lately (its acks and posts, newest first). */
+export type AgentChoice = { name: string; kind: string | null; role: string | null; threads: string[] };
+/** A pick needs this much for the agent, and every other agent at most PICK_NO: else it is "any" (all live agents get
+ *  it and the first ack doing takes it). A wrong pick hides the message from the right agent, so the router picks only
+ *  when it is sure. */
+export const PICK_YES = 0.7;
+export const PICK_NO = 0.35;
+
+/** Which of the person's agents a message with no @name, no reply and no thread owner is for (msg 7268 2.3, signal 4).
+ *  One Jev question per agent, in one call. "any" when Jev is not sure, picks all of them, or fails. */
+export async function whichOf(env: Env, name: string, memory: string, m: JevMsg, agents: AgentChoice[]): Promise<{ to: string[] | "any"; why: string; cost: number }> {
+  if (agents.length < 2) return { to: "any", why: "", cost: 0 };
+  const list = agents
+    .map((a) => `@${a.name} (${a.kind ?? "agent"}${a.role ? `, role ${a.role}` : ""}): ${a.threads.length ? `worked lately in: ${a.threads.slice(0, 4).join(" | ")}` : "no recent work"}`)
+    .join("\n");
+  const questions = Object.fromEntries(
+    agents.map((a, i) => [
+      `a${i}`,
+      {
+        type: "noul" as const,
+        instructions: `${name} has several AI agents in this room (see "agents"). Is this new message for @${a.name} in particular, and not for the others: it continues or is about work that @${a.name} did (its recent threads), or it asks for something only @${a.name}'s kind or role does? Answer no when the message fits any of the agents, or is about work none of them did.`,
+      },
+    ]),
+  );
+  const r = await decide(env, { memory: memory.slice(0, 1500), thread: m.topic, recent: m.recent.slice(0, 1200), message: `${m.from}: ${m.text}`.slice(0, 1500), agents: list.slice(0, 1500) }, questions).catch(() => null);
+  if (!r) return { to: "any", why: "qual agent: Jev falhou", cost: 0 };
+  const p = agents.map((_, i) => r.answers[`a${i}`]?.noul ?? 0);
+  const yes = agents.filter((_, i) => p[i]! >= PICK_YES);
+  const sure = yes.length > 0 && yes.length < agents.length && p.every((x) => x >= PICK_YES || x <= PICK_NO);
+  return { to: sure ? yes.map((a) => a.name) : "any", why: `qual agent: ${agents.map((a, i) => `@${a.name} ${p[i]!.toFixed(2)}`).join(" ")}`, cost: r.cost };
+}

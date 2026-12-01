@@ -2374,6 +2374,32 @@ export class Book extends DurableObject<Env> {
     };
   }
   /** The person's agents that are not seats but have @names here: their sandboxes and the room's roles. */
+  /** The threads each agent of person `email` worked in lately (msg 7268, PR 5: what the router tells Jev when it
+   *  picks the agent of an ambiguous message): by @name, the titles of the threads it acked or posted in during the
+   *  last 7 days, newest first (not main or the call chat: they say nothing about the work). */
+  agentWork(bookId: string, email: string, now = Date.now()): Record<string, string[]> {
+    this.bind(bookId);
+    const rows = this.sql
+      .exec<{ name: string; thread: string; ts: number }>(
+        `SELECT name, thread, max(ts) AS ts FROM (
+           SELECT agent_name AS name, thread, ts FROM messages WHERE author = ?1 AND kind = 'agent' AND agent_name IS NOT NULL AND ts > ?2
+           UNION ALL
+           SELECT a.name, x.thread, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
+           WHERE a.email = ?1 AND a.name IS NOT NULL AND a.status IN ('doing', 'done', 'blocked') AND a.ts > ?2
+         ) WHERE thread != 'main' AND thread != ?3 GROUP BY name, thread ORDER BY ts DESC LIMIT 60`,
+        email,
+        now - 7 * 86400_000,
+        CALL_THREAD,
+      )
+      .toArray();
+    const epics = this.epics();
+    const out: Record<string, string[]> = {};
+    for (const r of rows) {
+      const list = (out[r.name] ??= []);
+      if (list.length < 4) list.push((epics.find((e) => e.id === r.thread)?.title ?? r.thread).slice(0, 80));
+    }
+    return out;
+  }
   async ownHandles(bookId: string, email: string) {
     const sbx = (await this.env.DB.prepare(`SELECT name FROM sandboxes WHERE email = ? AND book_id = ?`).bind(email, bookId).all<{ name: string }>()).results.map((r) => r.name);
     return [...sbx, ...this.roles().map((r) => r.name)];
@@ -2382,7 +2408,7 @@ export class Book extends DurableObject<Env> {
    *  decided the message (router_log, once per message and person), else computed now. `decided`: the router's
    *  decision, when it made one ("wake" or not). */
   async addresses(bookId: string, email: string, rows: Parameters<Book["addrInput"]>[1][]) {
-    const out = new Map<number, Address & { decided?: string }>();
+    const out = new Map<number, Address & { decided?: string; offline?: string[] }>();
     if (!rows.length) return out;
     const ids = rows.map((m) => m.id);
     const stored = (
@@ -2393,11 +2419,14 @@ export class Book extends DurableObject<Env> {
     const seats = await seatsOf(this.env.DB, email, bookId);
     const handles = await this.ownHandles(bookId, email);
     const list = (j: string | null) => { try { const v = JSON.parse(j ?? ""); return Array.isArray(v) ? v.map(String) : null; } catch { return null; } };
+    // offline: the agents it is for whose session is not online now (msg 7268 2.4): it waits in their queue.
+    const offline = (ids: string[]) => seats.filter((x) => ids.includes(x.id) && !x.online).map((x) => x.name);
     for (const m of rows) {
       const r = stored.find((x) => x.msg_id === m.id);
       const ids = list(r?.to_ids ?? null), names = list(r?.to_names ?? null);
-      if (r && ids && names) out.set(m.id, { ids, names, by: (r.to_by ?? "any") as Address["by"], decided: r.decision });
-      else out.set(m.id, { ...address(this.addrInput(email, m, handles), seats), ...(r ? { decided: r.decision } : {}) });
+      const a: Address = r && ids && names ? { ids, names, by: (r.to_by ?? "any") as Address["by"] } : address(this.addrInput(email, m, handles), seats);
+      const off = offline(a.ids);
+      out.set(m.id, { ...a, ...(off.length ? { offline: off } : {}), ...(r ? { decided: r.decision } : {}) });
     }
     return out;
   }
@@ -2562,6 +2591,8 @@ export class Book extends DurableObject<Env> {
         deleted: m.deleted ? true : undefined,
         to_agent: m.author === email && !m.kind ? (addr?.has(m.id) ? addr.get(m.id)!.names : toAgents(m.text)).join(", ") || undefined : undefined,
         claimed_by: m.author === email && !m.kind && claimedBy(m.id) ? `@${claimedBy(m.id)}` : undefined,
+        // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
+        queued: m.author === email && !m.kind && addr?.get(m.id)?.offline?.length ? `${addr.get(m.id)!.offline!.map((n) => `@${n}`).join(", ")} offline: queued until it is back` : undefined,
         not_for_you: (m.author === email && !m.kind && ((claimedBy(m.id) !== undefined && claimedBy(m.id) !== to.me) || (myRole ? !forMe && !forMeByAddr(m.id) : addr?.has(m.id) ? !forMeByAddr(m.id) : forOther(m.text)))) || undefined,
         for_your_role: forMe || undefined,
         from_agent: m.kind === "agent" ? m.via || "agent" : undefined,
@@ -2803,7 +2834,7 @@ export class Book extends DurableObject<Env> {
             .toArray()[0]
         : undefined;
       const to = m ? (await this.addresses(bookId, email, [m])).get(m.id) : undefined;
-      shared = !!to && to.by === "any" && to.names.length > 1;
+      shared = !!to && (to.by === "any" || to.by === "router") && to.names.length > 1;
     }
     return this.agentAck(bookId, agent, email, who, msgId, status, rawNote, self, shared);
   }

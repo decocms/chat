@@ -125,13 +125,13 @@ test("two agents that call at the same time get two seats with distinct names", 
   const w = world();
   w.agent("s_race1");
   w.agent("s_race2");
-  // The name is the seat (PR 2): one is claude, the other claude-2, and agent_rooms mirrors it.
+  // The name is the seat (PR 2): one is claude, the other claude-2. agent_rooms no longer mirrors it (PR 5).
   const [a, b] = await Promise.all([
     selfIn(w.db, { agent: "s_race1", email: ME, client: "claude-code", session: "sess-race-1" }, ROOM),
     selfIn(w.db, { agent: "s_race2", email: ME, client: "claude-code", session: "sess-race-2" }, ROOM),
   ]);
   expect([a.name, b.name].sort()).toEqual(["claude", "claude-2"]);
-  expect(w.sqlite.query(`SELECT name FROM agent_rooms WHERE book_id = ? ORDER BY name`).all(ROOM)).toEqual([{ name: "claude" }, { name: "claude-2" }]);
+  expect(w.sqlite.query(`SELECT name FROM agent_rooms`).all()).toEqual([]);
   const rows = w.seats();
   expect(rows.map((r) => r.name)).toEqual(["claude", "claude-2"]);
   expect(new Set(rows.map((r) => r.agent_id))).toEqual(new Set(["s_race1", "s_race2"]));
@@ -320,8 +320,8 @@ test("--take @name: the taker gets the name, the holder is evicted", async () =>
   expect(w.seats()).toEqual([{ name: "claude", agent_id: "s_taker", session_id: "sess-taker", persona_id: null, on_: 0, epoch: 1 }]);
   expect(await evictedIn(w.db, { agent: "s_holder", email: ME }, ROOM)).toBe("claude");
   expect(await selfIn(w.db, session("s_holder", "sess-holder"), ROOM)).toMatchObject({ name: "claude", evicted: true });
-  // The holder's old name in agent_rooms is gone: the room lists one @claude.
-  expect(w.sqlite.query(`SELECT agent, name FROM agent_rooms WHERE book_id = ? AND name IS NOT NULL`).all(ROOM)).toEqual([{ agent: "s_taker", name: "claude" }]);
+  // The room lists one @claude: the seat.
+  expect(w.sqlite.query(`SELECT agent_id, name FROM room_agents WHERE book_id = ?`).all(ROOM)).toEqual([{ agent_id: "s_taker", name: "claude" }]);
   // Calls of the taker later keep it.
   expect((await selfIn(w.db, session("s_taker", "sess-taker"), ROOM)).name).toBe("claude");
 });

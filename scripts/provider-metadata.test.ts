@@ -52,6 +52,7 @@ mock.module("../src/rooms", () => ({
 mock.module("../src/router-jev", () => ({
   jev: async () => ({ decision: "answer", why: "known", cost: 0.25 }),
   own: async () => ({ decision: "wake", why: "owned", cost: 0 }),
+  whichOf: async () => ({ to: "any", why: "", cost: 0 }),
 }));
 const { routeMessage } = await import("../src/route-home"),
   { startRoom } = await import("../src/start-room"),

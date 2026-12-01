@@ -1,9 +1,10 @@
 // Agents as people (src/personas.ts, Gimenes #6283, #6327): the migration of a machine to its main agent, each
-// agent's switch per room in DELIVERS (src/delivery.ts), and the agent's name in the room (src/agentNames.ts).
+// agent's switch per room (its seat, room_agents.on_, src/delivery.ts seatOn), and the agent's name in the room
+// (src/agentNames.ts).
 // D1 is a bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
-import { DELIVERS, deliveryJoins, offAnswer, offIn } from "../src/delivery";
+import { offAnswer, offIn, seatJoin, seatOn } from "../src/delivery";
 import {
   createPersona,
   deletePersona,
@@ -13,6 +14,7 @@ import {
   setPersonaRoom,
 } from "../src/personas";
 import { ROOM_AGENTS_SCHEMA, seatsOf } from "../src/roomAgents";
+import { seatSwitch } from "../src/seatSwitch";
 import { address } from "../src/router-rule";
 
 // src/agentNames.ts reads LISTEN_FRESH from src/person.ts, which imports the Workers runtime.
@@ -91,7 +93,7 @@ function world() {
     (
       sqlite
         .query(
-          `SELECT ${DELIVERS} AS d FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1 ${deliveryJoins("?1")} WHERE ag.id = ?2`,
+          `SELECT ${seatOn("?1")} AS d FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1 ${seatJoin("?1")} WHERE ag.id = ?2`,
         )
         .get(book, agent) as { d: number }
     ).d;
@@ -108,9 +110,8 @@ function world() {
   return { sqlite, db: d1(sqlite), delivers, agent };
 }
 
-test("a machine's first check-in makes its main agent, with the machine's switches", async () => {
+test("a machine's first check-in makes its main agent, off everywhere until switched on", async () => {
   const w = world();
-  w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 0)`, [MAC, ROOM_A]);
   const [p] = await ensurePersonas(w.db, ME, MAC, "claude");
   expect(p).toMatchObject({
     name: "claude",
@@ -128,10 +129,10 @@ test("a machine's first check-in makes its main agent, with the machine's switch
   expect(both.map((x) => x.name).sort()).toEqual(["claude", "codex"]);
 
   w.agent("s_1", "claude-code", MAC, p.id);
-  // Room A: the machine was off there. Room B: no row → off (no row = off, src/delivery.ts).
+  // No seat → off (src/delivery.ts).
   expect(w.delivers("s_1", ROOM_A)).toBe(0);
   expect(w.delivers("s_1", ROOM_B)).toBe(0);
-  await setPersonaRoom(w.db, p.id, ROOM_A, true);
+  await setPersonaRoom(w.db, ME, p.id, ROOM_A, true);
   expect(w.delivers("s_1", ROOM_A)).toBe(1);
 });
 
@@ -202,11 +203,19 @@ test("rename and remove: only your own; a removed agent's process falls back to 
   expect(
     await renamePersona(w.db, "other@test.local", p.id, "x"),
   ).toMatchObject({ status: 404 });
+  await setPersonaRoom(w.db, ME, p.id, ROOM_A, true);
   expect(await renamePersona(w.db, ME, p.id, "boss")).toEqual({ ok: true });
+  // Its seat takes the new name (the seat is the key; the name its label).
+  expect(
+    w.sqlite
+      .query(`SELECT name FROM room_agents WHERE persona_id = ?`)
+      .all(p.id),
+  ).toEqual([{ name: "boss" }]);
   w.agent("s_3", "codex", MAC, r.id);
-  expect(w.delivers("s_3", ROOM_B)).toBe(0);
+  await setPersonaRoom(w.db, ME, r.id, ROOM_B, true);
+  expect(w.delivers("s_3", ROOM_B)).toBe(1);
   expect(await deletePersona(w.db, ME, r.id)).toEqual({ ok: true });
-  // No agent now: the machine's switch (no row → off).
+  // No agent and no seat now: the machine's switch (no seat of it on → off).
   expect(w.delivers("s_3", ROOM_B)).toBe(0);
   expect(await deletePersona(w.db, ME, r.id)).toMatchObject({ status: 404 });
 });
@@ -292,7 +301,7 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
     book: ROOM_B,
   });
   if ("error" in codex) throw new Error(codex.error);
-  await setPersonaRoom(w.db, claude.id, ROOM_A, false);
+  await setPersonaRoom(w.db, ME, claude.id, ROOM_A, false);
   const rooms = (persona: string, kind: string, main = 0) =>
     Object.fromEntries(
       (
@@ -304,11 +313,12 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
         }[]
       ).map((r) => [r.id, r.claude_on]),
     );
-  // Room A: claude off, codex no row. Room B: claude no row (off), codex on.
-  expect(rooms(claude.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
-  expect(rooms(codex.id, "")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
-  expect(rooms("", "codex")).toEqual({ [ROOM_A]: 0, [ROOM_B]: 1 });
-  await setPersonaRoom(w.db, codex.id, ROOM_A, true);
+  // Room A: no seat of the machine's agents (claude turned off with no seat makes none): not listed. Room B: claude
+  // no seat (off), codex on.
+  expect(rooms(claude.id, "")).toEqual({ [ROOM_B]: 0 });
+  expect(rooms(codex.id, "")).toEqual({ [ROOM_B]: 1 });
+  expect(rooms("", "codex")).toEqual({ [ROOM_B]: 1 });
+  await setPersonaRoom(w.db, ME, codex.id, ROOM_A, true);
   expect(rooms("", "codex")[ROOM_A]).toBe(1);
   expect(rooms("", "claude")[ROOM_A]).toBe(0);
   // An older runner (no persona, no kind): any agent of the machine.
@@ -319,22 +329,24 @@ test("a runner's rooms: its agent's switch, else its kind's, else any agent of t
   expect(rooms("", "claude", 1)).toEqual({ [ROOM_A]: 0, [ROOM_B]: 0 });
 });
 
-test("a session opened by hand on a computer follows its own switch when it has one, else the machine's (Gimenes #6453)", () => {
+test("a session opened by hand on a computer follows its own seat when it has one, else the machine's (Gimenes #6453)", async () => {
   const w = world();
   w.agent("s_hand", "claude-code", MAC);
-  w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [MAC, ROOM_A]);
+  await seatSwitch.machine(w.db, ME, MAC, ROOM_A, true);
   expect(w.delivers("s_hand", ROOM_A)).toBe(1);
-  // A name row (src/agentNames.ts) has no delivery: still the machine's switch.
-  w.sqlite.run(
-    `INSERT INTO agent_rooms (agent, book_id, name) VALUES (?, ?, 'claude-3')`,
-    ["s_hand", ROOM_A],
-  );
-  expect(w.delivers("s_hand", ROOM_A)).toBe(1);
-  // Its own switch off: off, with the machine on.
-  w.sqlite.run(
-    `UPDATE agent_rooms SET delivery = 0 WHERE agent = ? AND book_id = ?`,
-    ["s_hand", ROOM_A],
-  );
+  // Its first call takes the computer's free seat: @claude, on.
+  expect(
+    await selfIn(
+      w.db,
+      { agent: "s_hand", email: ME, client: "claude-code" },
+      ROOM_A,
+    ),
+  ).toMatchObject({ name: "claude" });
+  expect(
+    w.sqlite.query(`SELECT name, agent_id, on_ FROM room_agents`).all(),
+  ).toEqual([{ name: "claude", agent_id: "s_hand", on_: 1 }]);
+  // Its own switch off: off, with the machine's other seats as they were.
+  await seatSwitch.agent(w.db, ME, "s_hand", ROOM_A, false);
   expect(w.delivers("s_hand", ROOM_A)).toBe(0);
 });
 
@@ -353,9 +365,9 @@ test("an agent switched off in a room is out of it: read_room, post and ack refu
   expect(await offIn(w.db, "s_c3", ROOM_A)).toBeNull();
   expect(await offIn(w.db, "s_c3", ROOM_B)).toEqual({ name: "claude-3" });
   // Turned off in A by its human: off there too; back on, on again.
-  await setPersonaRoom(w.db, r.id, ROOM_A, false);
+  await setPersonaRoom(w.db, ME, r.id, ROOM_A, false);
   expect(await offIn(w.db, "s_c3", ROOM_A)).toEqual({ name: "claude-3" });
-  await setPersonaRoom(w.db, r.id, ROOM_A, true);
+  await setPersonaRoom(w.db, ME, r.id, ROOM_A, true);
   expect(await offIn(w.db, "s_c3", ROOM_A)).toBeNull();
   // What it gets back when off: no message, and an error that says why.
   const answer = offAnswer(ROOM_B, "claude-3");
@@ -371,16 +383,13 @@ test("a session opened by hand, or an MCP-only Claude, switched off in a room is
   w.agent("s_hand", "claude-code", MAC);
   w.agent("s_mcp", "claude-ai", null);
   w.sqlite.run(
-    `INSERT INTO agent_rooms (agent, book_id, name, delivery) VALUES (?, ?, 'claude-4', 0), (?, ?, 'claude-5', NULL)`,
-    ["s_hand", ROOM_A, "s_mcp", ROOM_A],
+    `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, on_) VALUES ('ra1', ?, ?, ?, 's_hand', 'claude-4', 'claude', 0), ('ra2', ?, ?, NULL, 's_mcp', 'claude-5', 'claude', 0)`,
+    [ME, ROOM_A, MAC, ME, ROOM_A],
   );
   expect(await offIn(w.db, "s_hand", ROOM_A)).toEqual({ name: "claude-4" });
-  // No switch row: an MCP-only Claude is off; its own switch turns it on.
   expect(await offIn(w.db, "s_mcp", ROOM_A)).toEqual({ name: "claude-5" });
-  w.sqlite.run(
-    `UPDATE agent_rooms SET delivery = 1 WHERE agent = ? AND book_id = ?`,
-    ["s_mcp", ROOM_A],
-  );
+  // Its own switch turns it on.
+  await seatSwitch.agent(w.db, ME, "s_mcp", ROOM_A, true);
   expect(await offIn(w.db, "s_mcp", ROOM_A)).toBeNull();
   // An agent the server does not know is not "off": the membership check answers it.
   expect(await offIn(w.db, "s_nobody", ROOM_A)).toBeNull();
@@ -392,14 +401,17 @@ test("no Primary: a message that calls no agent goes to the room's own Claude, n
   const self = (agent: string) =>
     selfIn(w.db, { agent, email: ME, client: "claude-code" }, ROOM_A, now);
   const ambiguous = async () =>
-    address({ from: "human", at: [], reply_agent: null, thread_owner: null }, await seatsOf(w.db, ME, ROOM_A, now)).names;
+    address(
+      { from: "human", at: [], reply_agent: null, thread_owner: null },
+      await seatsOf(w.db, ME, ROOM_A, now),
+    ).names;
   // s_8 listens to every room and is off in A (no machine switch row): it got `claude` first.
   w.agent("s_8", "claude-code", PC);
   w.sqlite.run(`UPDATE agents SET listening_at = ? WHERE id = 's_8'`, [now]);
   expect(await self("s_8")).toMatchObject({ name: "claude" });
   // s_9 is the room's Claude: on in A (its machine's switch) and listening to A. It is claude-2 and gets it alone.
   w.agent("s_9", "claude-code", MAC);
-  w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [MAC, ROOM_A]);
+  await seatSwitch.machine(w.db, ME, MAC, ROOM_A, true);
   w.sqlite.run(
     `UPDATE agents SET listening_at = ?, listen_room = ? WHERE id = 's_9'`,
     [now, ROOM_A],
@@ -407,7 +419,7 @@ test("no Primary: a message that calls no agent goes to the room's own Claude, n
   expect(await self("s_9")).toMatchObject({ name: "claude-2" });
   expect(await ambiguous()).toEqual(["claude-2"]);
   // Both on and listening to A: both get it (the first `ack doing` takes it).
-  w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [PC, ROOM_A]);
+  await seatSwitch.machine(w.db, ME, PC, ROOM_A, true);
   w.sqlite.run(`UPDATE agents SET listen_room = ? WHERE id = 's_8'`, [ROOM_A]);
   expect(await ambiguous()).toEqual(["claude", "claude-2"]);
 });

@@ -1,6 +1,6 @@
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows } from "../shared/callable";
-import { APP_FRESH, APP_SQL, CLAUDE_SWITCH, DELIVERS, deliveryJoins, MACHINE_FRESH, PERSONA_ON, sandboxMachine } from "./delivery";
+import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "./personas";
 
@@ -228,6 +228,15 @@ export interface ApiServices {
     rename(id: string, name: string): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
     remove(id: string): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
     setRoom(id: string, book: string, on: boolean): Promise<boolean>;
+  };
+  /** The delivery switches (src/seatSwitch.ts): each writes your seats' on_ in the room, nothing else. */
+  seats: {
+    /** "Ligar Claude": your main agents and your sessions opened by hand; `every`: all your seats here. */
+    mine(book: string, on: boolean, every: boolean): Promise<void>;
+    /** Every seat on one of your computers or sandboxes (`sandboxName` for a sandbox: it gets a seat if it has none). */
+    machine(book: string, machine: string, on: boolean, sandboxName?: string): Promise<void>;
+    /** One session's seat; false = not your session; "sandbox" = a sandbox's session (it follows its sandbox). */
+    agent(book: string, agent: string, on: boolean): Promise<boolean | "sandbox">;
   };
   /** Wake the person's listeners for this room (their CLI hub waits on {t:"me", book}). */
   pokeListeners(roomId: string): void;
@@ -685,56 +694,34 @@ export const roomApi = accountApi
     const svc = c.get("svc"), id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const on = !!c.req.valid("json").on;
-    // An explicit switch for your main agents and computers here, not only a default (src/delivery.ts).
-    for (const q of CLAUDE_SWITCH) await svc.sql(q, id, c.get("email"), on ? 1 : 0);
+    // Your main agents' seats and your sessions' here (src/seatSwitch.ts.mine).
+    await svc.seats.mine(id, on, false);
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
     svc.track(on ? "claude_on" : "claude_off", { book: id });
     return c.json({ ok: true as const, claude_on: on } satisfies ClaudeToggleResult, 200);
   })
-  // Delivery switches (src/delivery.ts), your own only: a machine (a computer running herdr, or a sandbox of yours in
-  // this room), a one-off agent, or everything of yours here. Turning on wakes your listeners for the room.
+  // Delivery switches (src/delivery.ts), your own only, each one written to your seats here (room_agents.on_, msg 7268
+  // PR 5): one of your agents, a machine (every seat on a computer running herdr, or on a sandbox of yours in this
+  // room), one session, or every seat of yours here. Turning on wakes your listeners for the room.
   .post("/api/books/:id/delivery", body(DeliveryBody), async (c) => {
     const svc = c.get("svc"), id = c.req.param("id"), email = c.get("email");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { on, persona, machine, agent, all } = c.req.valid("json");
-    const v = on ? 1 : 0;
-    const sandboxes = await svc.sqlAll(`SELECT id FROM sandboxes WHERE book_id = ? AND email = ?`, id, email);
-    const sbIds = sandboxes.map((r) => sandboxMachine(String((r as { id: string }).id)));
-    if (all) {
-      // Every switch at once: "Ligar Claude" (members.claude_on, which also opens or keeps their Claude, and each of
-      // your computers here), your sandboxes here, and every one-off agent of yours that has been in this room.
-      for (const q of CLAUDE_SWITCH) await svc.sql(q, id, email, v);
-      // A session's own switch on a computer (agent_rooms) gives way to the new default.
-      await svc.sql(`UPDATE agent_rooms SET delivery = NULL WHERE book_id = ? AND agent IN (SELECT id FROM agents WHERE email = ? AND machine_id IS NOT NULL)`, id, email);
-      for (const m of sbIds) await svc.sql(`INSERT OR REPLACE INTO machine_rooms (machine_id, book_id, on_) VALUES (?, ?, ?)`, m, id, v);
-      await svc.sql(
-        `INSERT INTO agent_rooms (agent, book_id, delivery)
-         SELECT a.id, ?1, ?3 FROM agents a JOIN agent_reads r ON r.agent = a.id AND r.book_id = ?1 WHERE a.email = ?2 AND a.machine_id IS NULL
-         ON CONFLICT(agent, book_id) DO UPDATE SET delivery = excluded.delivery`,
-        id, email, v,
-      );
-      // And every agent of yours (src/personas.ts).
-      await svc.sql(`INSERT OR REPLACE INTO persona_rooms (persona_id, book_id, on_) SELECT id, ?1, ?3 FROM agent_personas WHERE email = ?2`, id, email, v);
-    } else if (persona) {
+    if (all) await svc.seats.mine(id, on, true);
+    else if (persona) {
       if (!(await svc.personas.setRoom(persona, id, on))) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
     } else if (machine) {
-      const owned = sbIds.includes(machine) || (await svc.sqlAll(`SELECT 1 FROM machines WHERE id = ? AND email = ?`, machine, email)).length > 0;
+      const sandbox = (await svc.sqlAll(`SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ?`, id, email))
+        .map((r) => r as { id: string; name: string | null })
+        .find((r) => sandboxMachine(r.id) === machine);
+      const owned = !!sandbox || (await svc.sqlAll(`SELECT 1 FROM machines WHERE id = ? AND email = ?`, machine, email)).length > 0;
       if (!owned) return c.json({ error: "not your machine" } satisfies ErrorBody, 404);
-      await svc.sql(`INSERT OR REPLACE INTO machine_rooms (machine_id, book_id, on_) VALUES (?, ?, ?)`, machine, id, v);
-      // The machine's switch covers every agent it runs (an app from before agents as people).
-      await svc.sql(`INSERT OR REPLACE INTO persona_rooms (persona_id, book_id, on_) SELECT id, ?2, ?3 FROM agent_personas WHERE machine_id = ?1 AND email = ?4`, machine, id, v, email);
-      // And the sessions on it that had their own switch (agent_rooms).
-      await svc.sql(`UPDATE agent_rooms SET delivery = NULL WHERE book_id = ?2 AND agent IN (SELECT id FROM agents WHERE machine_id = ?1 AND email = ?3)`, machine, id, email);
+      await svc.seats.machine(id, machine, on, sandbox ? (sandbox.name ?? "") : undefined);
     } else if (agent) {
-      const mine = await svc.sqlAll(`SELECT machine_id, persona_id FROM agents WHERE id = ? AND email = ?`, agent, email);
-      if (!mine.length) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
-      const row = mine[0] as { machine_id: string | null; persona_id: string | null };
-      // A process of one of your agents follows that agent's switch, and a sandbox's Claude its sandbox's. A session
-      // opened by hand on a computer has its own (Gimenes #6453).
-      if (row.persona_id || row.machine_id?.startsWith("sb_")) return c.json({ error: "this agent follows its agent's or sandbox's switch" } satisfies ErrorBody, 400);
-      // An upsert: the row also keeps the agent's @name in the room (src/agentNames.ts).
-      await svc.sql(`INSERT INTO agent_rooms (agent, book_id, delivery) VALUES (?, ?, ?) ON CONFLICT(agent, book_id) DO UPDATE SET delivery = excluded.delivery`, agent, id, v);
+      const done = await svc.seats.agent(id, agent, on);
+      if (done === "sandbox") return c.json({ error: "this agent follows its sandbox's switch" } satisfies ErrorBody, 400);
+      if (!done) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
     } else return c.json({ error: "say which: persona, machine, agent or all" } satisfies ErrorBody, 400);
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
@@ -1033,11 +1020,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
     // anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100, 17 rows).
     svc.sqlAll(
-      `SELECT ag.id, ag.client, ag.machine_id, ag.persona_id, ag.role, dr.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ag.listening_at, ag.listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${DELIVERS} AS delivers
+      `SELECT ag.id, ag.client, ag.machine_id, coalesce(ra_d.persona_id, ag.persona_id) AS persona_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ag.listening_at, ag.listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
        FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
        LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
        LEFT JOIN books lb ON lb.id = ag.listen_room
-       ${deliveryJoins("?1")}
+       ${seatJoin("?1")}
        WHERE substr(ag.id, 1, 2) != 'n_' AND (((ag.listen_room = ?1 OR ag.listen_room IS NULL) AND ag.listening_at > ?2) OR r.seen_at > ?3
          OR (ag.email = ?4 AND r.seen_at > ?5))
        ORDER BY ag.seen_at DESC LIMIT 40`,
@@ -1047,25 +1034,29 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       me0,
       now - 14 * 86400_000,
     ),
-    // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here.
+    // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here: on when a seat of yours on
+    // that computer is on (src/delivery.ts: a machine's switch is its seats).
     svc.sqlAll(
-      `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds, coalesce(mr.on_, 0) AS on_
+      `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds,
+         coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.email = ?2 AND ra.machine_id = x.id), 0) AS on_
        FROM machines x JOIN members m ON m.email = x.email AND m.book_id = ?1
-       LEFT JOIN machine_rooms mr ON mr.machine_id = x.id AND mr.book_id = ?1
        WHERE x.email = ?2 AND x.seen_at > ?3 ORDER BY x.created_at`,
       id,
       me0,
       now - 14 * 86400_000,
     ),
-    svc.sqlAll(`SELECT claude_on FROM members WHERE book_id = ? AND email = ?`, id, c.get("email")),
+    // Your membership (the check) and whether a seat of yours here (not a sandbox's) is on ("Ligar Claude" reads it).
+    svc.sqlAll(`SELECT claude_on FROM (SELECT coalesce((SELECT max(on_) FROM room_agents WHERE book_id = ?1 AND email = ?2 AND coalesce(kind, '') != 'sandbox'), 0) AS claude_on FROM members WHERE book_id = ?1 AND email = ?2)`, id, c.get("email")),
     // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
-    svc.sqlAll(`SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce(mr.on_, 1) AS on_ FROM sandboxes s LEFT JOIN machine_rooms mr ON mr.machine_id = 'sb_' || s.id AND mr.book_id = s.book_id WHERE s.book_id = ? ORDER BY s.created_at`, id),
-    // Your agents (src/personas.ts), with their switch here and whether one of their processes listens to this room.
+    // Its switch: its seat (none = on, src/delivery.ts).
+    svc.sqlAll(`SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`, id),
+    // Your agents (src/personas.ts), each with its seat here (room_agents: its name here, its switch; none = off) and
+    // whether its seat's session (or a process of it) listens to this room.
     svc.sqlAll(
-      `SELECT p.id, p.name, p.kind, p.machine_id, x.name AS machine_name, x.seen_at, ${PERSONA_ON} AS on_,
-         EXISTS (SELECT 1 FROM agents a WHERE a.persona_id = p.id AND a.listening_at > ?3 AND (a.listen_room = ?1 OR a.listen_room IS NULL)) AS listening
+      `SELECT p.id, coalesce(ra.name, p.name) AS name, p.kind, p.machine_id, x.name AS machine_name, x.seen_at, coalesce(ra.on_, 0) AS on_,
+         EXISTS (SELECT 1 FROM agents a WHERE (a.id = ra.agent_id OR a.persona_id = p.id) AND a.listening_at > ?3 AND (a.listen_room = ?1 OR a.listen_room IS NULL)) AS listening
        FROM agent_personas p JOIN members m ON m.email = p.email AND m.book_id = ?1
-       LEFT JOIN persona_rooms pr ON pr.persona_id = p.id AND pr.book_id = ?1
+       LEFT JOIN room_agents ra ON ra.book_id = ?1 AND ra.persona_id = p.id
        LEFT JOIN machines x ON x.id = p.machine_id
        WHERE p.email = ?2 ORDER BY p.created_at`,
       id,

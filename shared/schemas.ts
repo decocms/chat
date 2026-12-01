@@ -471,7 +471,7 @@ export const RoomAgent = z.object({
   delivery: z.optional(z.boolean()),
   /** Only on your own agents: the title of the room it listens to (null = all rooms or none). */
   room: z.optional(str),
-  /** Its role in the room (deco-chat listen --role, shared/roles.ts); null = the Primary. */
+  /** Its role in the room (deco-chat listen --role, shared/roles.ts); null = no role. */
   role: z.optional(str),
   /** Its @name in the room (src/agentNames.ts): claude, claude-2, codex or its role. */
   name: z.optional(str),

@@ -95,6 +95,24 @@ function fixture(overrides: Partial<ApiServices> = {}) {
             true)
           : false,
     },
+    seats: {
+      mine: async (book, on, every) => {
+        saved.push({ table: "seats_mine", value: `${book}:${on}:${every}` });
+      },
+      machine: async (book, machine, on, sandboxName) => {
+        saved.push({
+          table: "seats_machine",
+          value: `${book}:${machine}:${on}:${sandboxName ?? "-"}`,
+        });
+      },
+      agent: async (book, agent, on) =>
+        agent === "s_sb"
+          ? "sandbox"
+          : agent === "s_1"
+            ? (saved.push({ table: "seats_agent", value: `${book}:${on}` }),
+              true)
+            : false,
+    },
     roomMessages: async (room, query) => {
       pages.push({ room, ...query });
       return { thread: query.thread, messages: [], acks: [], more: false };
@@ -1399,6 +1417,51 @@ test("your agents (src/personas.ts): add, rename, remove, and each one's switch 
   expect(
     saved.filter((x) => x.table.startsWith("persona")).map((x) => x.value),
   ).toEqual(["m_1:codex:reviewer:r1", "m_1:vim::", "boss", "r1:false"]);
+});
+
+test("the delivery switches write your seats (room_agents, msg 7268 PR 5): Ligar Claude, all, a machine, a sandbox, a session", async () => {
+  const { json, saved } = fixture({
+    sqlAll: async (sql: string, ...values: unknown[]) =>
+      sql.includes("FROM sandboxes")
+        ? [{ id: "sb1", name: "caixa" }]
+        : sql.includes("FROM machines") && values[0] === "m_1"
+          ? [{ x: 1 }]
+          : [],
+  });
+  expect((await json("/api/books/r1/claude", { on: true })).status).toBe(200);
+  expect(
+    (await json("/api/books/r1/delivery", { on: false, all: true })).status,
+  ).toBe(200);
+  expect(
+    (await json("/api/books/r1/delivery", { on: true, machine: "m_1" })).status,
+  ).toBe(200);
+  expect(
+    (await json("/api/books/r1/delivery", { on: false, machine: "sb_sb1" }))
+      .status,
+  ).toBe(200);
+  expect(
+    (await json("/api/books/r1/delivery", { on: true, machine: "m_9" })).status,
+  ).toBe(404);
+  expect(
+    (await json("/api/books/r1/delivery", { on: true, agent: "s_1" })).status,
+  ).toBe(200);
+  expect(
+    (await json("/api/books/r1/delivery", { on: true, agent: "s_sb" })).status,
+  ).toBe(400);
+  expect(
+    (await json("/api/books/r1/delivery", { on: true, agent: "s_9" })).status,
+  ).toBe(404);
+  expect(
+    saved
+      .filter((x) => x.table.startsWith("seats"))
+      .map((x) => `${x.table}=${x.value}`),
+  ).toEqual([
+    "seats_mine=r1:true:false",
+    "seats_mine=r1:false:true",
+    "seats_machine=r1:m_1:true:-",
+    "seats_machine=r1:sb_sb1:false:caixa",
+    "seats_agent=r1:true",
+  ]);
 });
 
 test("connected Claudes (OAuth grants): list, revoke a list, revoke one; bad bodies and other origins refused", async () => {

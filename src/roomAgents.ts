@@ -1,11 +1,14 @@
 // Room agents (msg 7268). One row = one agent of a person in a room: where it runs (machine, session, agent id), its
 // @name there, its kind, role and agent (persona), its delivery switch (on_), and its claim (epoch, lease_at, bound_at,
-// seat_nonce, prev_agent_id). Later PRs make this table the only source of delivery; it replaces persona_rooms,
-// machine_rooms, agent_rooms.delivery/.name and members.claude_on.
+// seat_nonce, prev_agent_id). Its id is the key; the name is only a label for the app and the @mention.
 //
-// PR 2 (this state): the row is the agent's name. selfIn (src/agentNames.ts) reads the agent's row (its seat) and
-// gives that name; a new session gets a free name with the claim below; agent_rooms.name only mirrors it for the old
-// readers.
+// PR 5: this table is the only source of truth for a person's agents in a room. Delivery (src/delivery.ts seatOn),
+// the names, the router's address and every view of the app (GET /api/books/:id/agents) read it, and every switch of
+// the app writes on_ here (src/seatSwitch.ts). persona_rooms, machine_rooms, agent_rooms.delivery/.name and
+// members.claude_on are no longer read or written (their data stays until a person confirms the drop).
+//
+// PR 2: the row is the agent's name. selfIn (src/agentNames.ts) reads the agent's row (its seat) and gives that name;
+// a new session gets a free name with the claim below.
 //
 // PR 3: there is no Primary. Each message goes to the seats of its address (src/router-rule.ts address, seatsOf
 // below): the @name, the agent it replies to, the thread's owner, else every live seat of the person.
@@ -25,7 +28,7 @@
 // (claude_rooms, runnerSeats) and reopens it with --resume, so it no longer looks for a pid.
 
 import { NAME_KEEP, freeName } from "../shared/agentNames";
-import { DELIVERS, deliveryJoins } from "./delivery";
+import { LEGACY_DELIVERS, MACHINE_FRESH, legacyJoins } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 
 export const ROOM_AGENTS_SCHEMA = [
@@ -48,8 +51,8 @@ const UUID_SQL = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' 
 /** The one-time backfill (schema_v k = ROOM_AGENTS_BACKFILL_KEY, src/index.ts). Each step skips a row that exists, so
  *  it can run again with no change:
  *  1. Each agent with a name in a room (agent_rooms.name) that called within NAME_KEEP, in a room of its person: its
- *     seat, with its machine, agent and kind, and its switch today (DELIVERS: persona_rooms, then agent_rooms.delivery,
- *     then machine_rooms; members.claude_on is already in those rows, see CLAUDE_SWITCH and AGENTS_DEFAULT_OFF). Two
+ *     seat, with its machine, agent and kind, and its switch then (LEGACY_DELIVERS: persona_rooms, then agent_rooms.delivery,
+ *     then machine_rooms; members.claude_on is already in those rows, see AGENTS_DEFAULT_OFF). Two
  *     agents with one name: an agent's process first, then the newest call keeps it; the other gets a seat at its next
  *     call.
  *  2. Each agent (agent_personas) with a switch in a room (persona_rooms) and no seat there yet: its seat with no
@@ -59,10 +62,10 @@ export const ROOM_AGENTS_BACKFILL_KEY = "room_agents_backfill";
 export const ROOM_AGENTS_BACKFILL = [
   `INSERT INTO room_agents (id, email, book_id, machine_id, session_id, agent_id, name, kind, role, persona_id, on_, epoch, lease_at, bound_at)
    SELECT ${UUID_SQL}, ag.email, ar.book_id, ag.machine_id, NULL, ag.id, ar.name,
-     coalesce(p.kind, CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END), ag.role, p.id, ${DELIVERS}, 0,
+     coalesce(p.kind, CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END), ag.role, p.id, ${LEGACY_DELIVERS}, 0,
      coalesce(ag.seen_at, ag.listening_at), coalesce(ag.seen_at, ag.listening_at)
    FROM agent_rooms ar JOIN agents ag ON ag.id = ar.agent JOIN members m ON m.email = ag.email AND m.book_id = ar.book_id
-   ${deliveryJoins("ar.book_id")}
+   ${legacyJoins("ar.book_id")}
    WHERE ar.name IS NOT NULL AND coalesce(ag.seen_at, ag.listening_at, 0) > ?1
    ORDER BY p.id IS NULL, coalesce(ag.seen_at, ag.listening_at, 0) DESC
    ON CONFLICT DO NOTHING`,
@@ -72,6 +75,41 @@ export const ROOM_AGENTS_BACKFILL = [
    WHERE NOT EXISTS (SELECT 1 FROM room_agents x WHERE x.book_id = pr.book_id AND x.persona_id = p.id)
    ON CONFLICT DO NOTHING`,
 ];
+
+/** The one-time move of the last switches that only the old tables held (schema_v k = ROOM_AGENTS_SWITCHES_KEY, msg 7268
+ *  PR 5), after the backfill: a session with no seat in a room follows the seats there (src/delivery.ts seatOn), so
+ *  each switch that is on and has no seat to follow gets a free seat (no process, on), as a switch turned on now makes
+ *  (src/seatSwitch.ts):
+ *  1. A computer of the person seen since ?1 (machines) that is on in a room (machine_rooms) where it has no seat.
+ *  2. A session with no computer and no agent (Claude.ai, an older CLI) seen since ?1 that is on in a room
+ *     (agent_rooms.delivery) where the person has no seat of its kind with no computer: one seat for that kind.
+ *  The seat is named claude (codex for a codex session), else the first of -2 … -4 that is free; one statement per name,
+ *  so a second statement skips what the first made. It never changes a seat and can run again with no change. */
+export const ROOM_AGENTS_SWITCHES_KEY = "room_agents_switches";
+const SEAT_NAMES = ["", "-2", "-3", "-4"];
+export const ROOM_AGENTS_SWITCHES = {
+  machines: SEAT_NAMES.map(
+    (n) => `INSERT INTO room_agents (id, email, book_id, machine_id, name, kind, on_, epoch)
+   SELECT ${UUID_SQL}, x.email, mr.book_id, x.id, 'claude${n}', 'claude', 1, 0
+   FROM machine_rooms mr JOIN machines x ON x.id = mr.machine_id JOIN members m ON m.email = x.email AND m.book_id = mr.book_id
+   WHERE mr.on_ = 1 AND x.seen_at > ?1 AND m.archived_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = mr.book_id AND ra.machine_id = x.id)
+     AND NOT EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = mr.book_id AND ra.email = x.email AND ra.name = 'claude${n}')
+   ON CONFLICT DO NOTHING`,
+  ),
+  sessions: SEAT_NAMES.map(
+    (n) => `INSERT INTO room_agents (id, email, book_id, machine_id, name, kind, on_, epoch)
+   SELECT ${UUID_SQL}, email, book_id, NULL, kind || '${n}', kind, 1, 0 FROM (
+     SELECT DISTINCT a.email, dr.book_id, CASE WHEN a.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END AS kind
+     FROM agent_rooms dr JOIN agents a ON a.id = dr.agent JOIN members m ON m.email = a.email AND m.book_id = dr.book_id
+     WHERE dr.delivery = 1 AND a.machine_id IS NULL AND a.persona_id IS NULL AND a.seen_at > ?1 AND m.archived_at IS NULL) s
+   WHERE NOT EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.email = s.email AND ra.machine_id IS NULL AND ra.persona_id IS NULL AND ra.kind = s.kind)
+     AND NOT EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.email = s.email AND ra.name = s.kind || '${n}')
+   ON CONFLICT DO NOTHING`,
+  ),
+};
+/** How far back ROOM_AGENTS_SWITCHES looks: a computer (as the app lists them), a session with no computer. */
+export const ROOM_AGENTS_SWITCHES_SEEN = { machine: 14 * 86400_000, session: 30 * 86400_000 };
 
 /** What an agent claims: its seat `name` in room `book`, and what the row says about it. */
 export type SeatClaim = {
@@ -102,7 +140,9 @@ const claimable = (x: string) =>
   `(${x}agent_id IS ?4 OR (?5 IS NOT NULL AND ${x}session_id = ?5) OR ${x}agent_id IS NULL OR coalesce(${x}lease_at, 0) < ?8)
    AND (${x}persona_id IS NULL OR ${x}persona_id IS ?6)`;
 const SEAT_FREE = `EXISTS (SELECT 1 FROM room_agents x WHERE x.email = ?1 AND x.book_id = ?2 AND x.name = ?3 AND ${claimable("x.")})`;
-const REFRESH = `machine_id = ?9, kind = ?10, role = ?11, persona_id = ?6, on_ = ?12, lease_at = ?7`;
+/** A claim does not change the seat's switch (on_): the seat is the key, and its switch is the person's choice. ?12
+ *  (on) is only the switch of a new seat. */
+const REFRESH = `machine_id = ?9, kind = ?10, role = ?11, persona_id = ?6, lease_at = ?7`;
 
 /** When the wanted seat can be taken, this agent's other rows in the room go (a row of an agent stays, without its
  *  process), so the claim does not break the one-row-per-session rule. Then the claim itself. */
@@ -288,7 +328,16 @@ export async function seatName(
     .bind(c.email, c.book, c.agent)
     .first<{ name: string }>();
   if (lost) return { name: lost.name, evicted: true };
-  return { name: (await claimSeat(db, { ...c, name: c.want ?? freeName(c.base, c.avoid) }, now, c.avoid)).name, evicted: false };
+  // A session opened by hand on a computer whose switch made a free seat there (src/seatSwitch.ts machine, mine): it takes
+  // that seat, with its switch, before a new name.
+  const free =
+    !c.want && c.machine
+      ? await db
+          .prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND machine_id = ? AND kind = ? AND agent_id IS NULL AND persona_id IS NULL ORDER BY name LIMIT 1`)
+          .bind(c.email, c.book, c.machine, c.kind)
+          .first<{ name: string }>()
+      : null;
+  return { name: (await claimSeat(db, { ...c, name: c.want ?? free?.name ?? freeName(c.base, c.avoid) }, now, c.avoid)).name, evicted: false };
 }
 
 /** The room where this agent lost its seat to another session (prev_agent_id) and holds no other: its listen ends. */
@@ -356,23 +405,26 @@ export async function runnerSeats(
 // ---- PR 3: delivery by address ----
 
 /** A seat is online when its session called within this time, as a listener counts as listening (src/person.ts
- *  LISTEN_FRESH; that file needs the Workers runtime, so the number is here too). */
+ *  LISTEN_FRESH; that file needs the Workers runtime, so the number is here too). Presence only: it decides no name. */
 export const SEAT_ONLINE = 12 * 60_000;
 
-/** The person's seats in the room, for the address of a message (src/router-rule.ts address): its switch (the
- *  process's switch, src/delivery.ts DELIVERS, else the row's on_) and whether its session is online here (it called
- *  within SEAT_ONLINE and does not listen only to another room). */
+/** The person's seats in the room, for the address of a message (src/router-rule.ts address): its switch (on_),
+ *  whether its session is online here (it called within SEAT_ONLINE and does not listen only to another room), and
+ *  whether it comes back by itself when it is offline (resumes: an agent whose computer's runner checked in within
+ *  MACHINE_FRESH reopens its session, src/agent.ts claude_rooms). A sandbox's row is not a seat here: it is a handle
+ *  (src/book.ts ownHandles). */
 export async function seatsOf(db: D1Database, email: string, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null })[]> {
   const rows = (
     await db
       .prepare(
-        `SELECT ra.id, ra.name, ra.role, ra.agent_id AS agent, coalesce(CASE WHEN ag.id IS NOT NULL THEN ${DELIVERS} END, ra.on_, 0) AS on_,
-           (ag.id IS NOT NULL AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online
-         FROM room_agents ra LEFT JOIN agents ag ON ag.id = ra.agent_id ${deliveryJoins("ra.book_id")}
-         WHERE ra.email = ?1 AND ra.book_id = ?2 ORDER BY ra.name`,
+        `SELECT ra.id, ra.name, ra.role, ra.kind, ra.agent_id AS agent, ra.on_,
+           (ag.id IS NOT NULL AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online,
+           (ra.persona_id IS NOT NULL AND coalesce(mc.seen_at, 0) > ?4) AS resumes
+         FROM room_agents ra LEFT JOIN agents ag ON ag.id = ra.agent_id LEFT JOIN machines mc ON mc.id = ra.machine_id
+         WHERE ra.email = ?1 AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
       )
-      .bind(email, book, now - SEAT_ONLINE)
-      .all<{ id: string; name: string; role: string | null; agent: string | null; on_: number; online: number }>()
+      .bind(email, book, now - SEAT_ONLINE, now - MACHINE_FRESH)
+      .all<{ id: string; name: string; role: string | null; kind: string | null; agent: string | null; on_: number; online: number; resumes: number }>()
   ).results;
-  return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, agent: r.agent, on: !!r.on_, online: !!r.online }));
+  return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, kind: r.kind, agent: r.agent, on: !!r.on_, online: !!r.online, resumes: !!r.resumes }));
 }

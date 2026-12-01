@@ -1,11 +1,11 @@
 // Agents as people (Gimenes #6283, #6327, Nov 2026): an agent is a record of its person (agent_personas): a name (its
-// @ in every room), the machine that runs it and its kind (claude, codex…). Each has its own switch in each room
-// (persona_rooms). A process that runs it (agents.persona_id) wakes only where that switch is on (src/delivery.ts).
+// @ in every room), the machine that runs it and its kind (claude, codex…). It is a template: in each room the agent is
+// its seat there (room_agents, src/roomAgents.ts, msg 7268 PR 5), with its name and its switch (on_). A process that
+// runs it binds that seat and wakes only where the seat is on (src/delivery.ts).
 //
-// Migration: a machine's runner that checks in with no agent yet gets one (`claude`, or the kind it runs), marked
-// `main`. It is on only where the machine was on and its person had pressed "Ligar Claude" (members.claude_on = 1),
-// the rooms where the runner opened a Claude before. Every agent has explicit rows only: no row = off
-// (src/delivery.ts).
+// A machine's runner that checks in with no agent yet gets one (`claude`, or the kind it runs), marked `main`. It has
+// no seat yet: it is off in every room until its person turns it on there ("Ligar Claude", the agents list). No seat =
+// off (src/delivery.ts).
 
 import {
   AGENT_KINDS,
@@ -13,7 +13,7 @@ import {
   machineKinds,
 } from "../shared/agentKinds";
 import { freeName } from "../shared/agentNames";
-import { PERSONA_ON } from "./delivery";
+import { seatSwitch } from "./seatSwitch";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -80,36 +80,30 @@ export async function ensurePersonas(
     main: 1,
     created_at: Date.now(),
   };
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO agent_personas (id, email, name, machine_id, kind, main, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-      )
-      .bind(p.id, p.email, p.name, p.machine_id, p.kind, p.main, p.created_at),
-    db
-      .prepare(
-        `INSERT OR IGNORE INTO persona_rooms (persona_id, book_id, on_) SELECT ?1, mr.book_id, 1 FROM machine_rooms mr
-         JOIN members m ON m.book_id = mr.book_id AND m.email = ?2 WHERE mr.machine_id = ?3 AND mr.on_ = 1 AND m.claude_on = 1`,
-      )
-      .bind(p.id, email, machine),
-  ]);
+  await db
+    .prepare(
+      `INSERT INTO agent_personas (id, email, name, machine_id, kind, main, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    )
+    .bind(p.id, p.email, p.name, p.machine_id, p.kind, p.main, p.created_at)
+    .run();
   // Two check-ins at once: the unique name made one of them a no-op. Read what is there.
   return (await personasOf(db, email)).filter((x) => x.machine_id === machine);
 }
 
-/** A runner's rooms (claude_rooms): each room is on when one of the machine's agents is on there: the one the runner
- *  runs (?4 persona), else the ones of its kind (?5), else all of them (an older runner). listening: that agent, or
- *  any of the person's agents, waited on the room since ?1. ?6 = 1: the main runner (it runs the main agent of its
- *  kind; the machine's other agents have their own runners). Binds (since, email, machine, persona or '', kind or '',
- *  main 0 or 1). */
+/** A runner's rooms (claude_rooms): the rooms where one of the machine's agents has a seat (room_agents). A room is
+ *  on when the seat of one of them is on: the one the runner runs (?4 persona), else the ones of its kind (?5), else
+ *  all of them (an older runner). listening: that agent's session (its seat's, or a process of it), or any of the
+ *  person's agents, waited on the room since ?1. ?6 = 1: the main runner (it runs the main agent of its kind; the
+ *  machine's other agents have their own runners). Binds (since, email, machine, persona or '', kind or '', main 0 or
+ *  1). */
 export const MACHINE_ROOMS_SQL = `SELECT b.id, b.title,
-    EXISTS (SELECT 1 FROM agent_personas p LEFT JOIN persona_rooms pr ON pr.persona_id = p.id AND pr.book_id = b.id
-      WHERE p.machine_id = ?3 AND (?4 = '' OR p.id = ?4) AND (?5 = '' OR p.kind = ?5) AND (?6 = 0 OR p.main = 1) AND ${PERSONA_ON} = 1) AS claude_on,
+    EXISTS (SELECT 1 FROM room_agents ra JOIN agent_personas p ON p.id = ra.persona_id
+      WHERE ra.book_id = b.id AND p.machine_id = ?3 AND (?4 = '' OR p.id = ?4) AND (?5 = '' OR p.kind = ?5) AND (?6 = 0 OR p.main = 1) AND ra.on_ = 1) AS claude_on,
     EXISTS (SELECT 1 FROM agents a WHERE a.email = m.email AND a.listening_at > ?1 AND (a.listen_room = b.id OR a.listen_room IS NULL)
-      AND (?4 = '' OR a.persona_id = ?4)) AS listening
+      AND (?4 = '' OR a.persona_id = ?4 OR a.id IN (SELECT agent_id FROM room_agents WHERE book_id = b.id AND persona_id = ?4))) AS listening
   FROM members m JOIN books b ON b.id = m.book_id
-  WHERE m.email = ?2 AND m.archived_at IS NULL AND (m.claude_on IS NOT NULL
-    OR EXISTS (SELECT 1 FROM persona_rooms pr JOIN agent_personas p ON p.id = pr.persona_id WHERE p.machine_id = ?3 AND pr.book_id = b.id))
+  WHERE m.email = ?2 AND m.archived_at IS NULL
+    AND EXISTS (SELECT 1 FROM room_agents ra JOIN agent_personas p ON p.id = ra.persona_id WHERE p.machine_id = ?3 AND ra.book_id = b.id)
   ORDER BY m.position IS NULL, m.position, b.created_at`;
 
 export type PersonaError = { error: string; status: 400 | 404 | 409 };
@@ -159,7 +153,7 @@ export async function createPersona(
     )
     .bind(p.id, p.email, p.name, p.machine_id, p.kind, p.main, p.created_at)
     .run();
-  if (input.book) await setPersonaRoom(db, p.id, input.book, true);
+  if (input.book) await seatSwitch.persona(db, email, p.id, input.book, true);
   return p;
 }
 
@@ -182,10 +176,19 @@ export async function renamePersona(
     .prepare(`UPDATE agent_personas SET name = ? WHERE id = ? AND email = ?`)
     .bind(name, id, email)
     .run();
+  // Its seats take the new name in each room where it is free (the seat is the key; the name is its label there).
+  await db
+    .prepare(
+      `UPDATE room_agents SET name = ?1 WHERE persona_id = ?2 AND NOT EXISTS
+         (SELECT 1 FROM room_agents x WHERE x.email = room_agents.email AND x.book_id = room_agents.book_id AND x.name = ?1)`,
+    )
+    .bind(name, id)
+    .run();
   return { ok: true };
 }
 
-/** Remove one of the person's agents and its switches. Its processes stop waking (they fall back to no agent). */
+/** Remove one of the person's agents and its seats (with their switches). Its processes stop waking (they fall back to
+ *  no agent: a seat of their own, off until their person turns it on). */
 export async function deletePersona(
   db: Db,
   email: string,
@@ -197,7 +200,7 @@ export async function deletePersona(
     .run();
   if (!r.meta.changes) return { error: "not your agent", status: 404 };
   await db.batch([
-    db.prepare(`DELETE FROM persona_rooms WHERE persona_id = ?`).bind(id),
+    db.prepare(`DELETE FROM room_agents WHERE persona_id = ?`).bind(id),
     db
       .prepare(`UPDATE agents SET persona_id = NULL WHERE persona_id = ?`)
       .bind(id),
@@ -205,16 +208,5 @@ export async function deletePersona(
   return { ok: true };
 }
 
-/** One agent's switch in one room. */
-export const setPersonaRoom = (
-  db: Db,
-  persona: string,
-  book: string,
-  on: boolean,
-) =>
-  db
-    .prepare(
-      `INSERT OR REPLACE INTO persona_rooms (persona_id, book_id, on_) VALUES (?, ?, ?)`,
-    )
-    .bind(persona, book, on ? 1 : 0)
-    .run();
+/** One agent's switch in one room: its seat there (src/seatSwitch.ts). false = not the person's agent. */
+export const setPersonaRoom = (db: Db, email: string, persona: string, book: string, on: boolean) => seatSwitch.persona(db, email, persona, book, on);
