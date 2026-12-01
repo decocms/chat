@@ -3879,3 +3879,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: keep hand-opened sessions only while they listen (a stopped one could not be removed or renamed).
 - Risk: low. A person with many old hand-opened agents sees a longer list, and can remove them.
 - Undo: filter `mine` in `src/api.ts`.
+
+### 2026-12-01 · fix/composer-drop-workspace · file drop zone in the Home's workspace
+
+- Agent: Claude Opus 5.5
+- Context: A file dropped (or pasted) on a DM did not attach; only "+" worked. The DM opened in the Home's workspace (`TaskWorkspace`), which has no `[data-room-layout]` and no `<main>`. The composer found no zone, so it added no drop listener and refused every paste. The report did not say where the DM was open. The room's own DM view uses the same composer inside `[data-room-layout]`.
+- Decision: The whole workspace (`[data-task-workspace]`) is the drop and paste zone, as the room is in a room. A composer with no known zone uses its own element as the zone.
+- Other options: Only the composer as the zone (a smaller target than in a room). A separate drop handler in `TaskWorkspace` (two copies of the same path).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

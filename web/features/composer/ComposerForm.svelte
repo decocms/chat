@@ -338,9 +338,12 @@
   }
   onMount(() => {
     // Paste and file drop work anywhere in the room. The Studio layout (#45) has no <main> around the room,
-    // so closest("main") alone left paste and drop dead.
+    // so closest("main") alone left paste and drop dead. The Home's workspace (TaskWorkspace, where a DM or a
+    // thread opens from the Inbox) has neither, so it is a zone too; any other host keeps at least the composer.
     const main =
-      root?.closest<HTMLElement>("[data-room-layout]") ?? root?.closest("main");
+      root?.closest<HTMLElement>("[data-room-layout],[data-task-workspace]") ??
+      root?.closest("main") ??
+      root;
     const paste = (event: ClipboardEvent) => {
       const target = event.target,
         typing =

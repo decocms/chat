@@ -7596,6 +7596,60 @@ describe("composer ownership and interactions", () => {
     target.querySelector<HTMLTextAreaElement>("textarea")!.dispatchEvent(paste);
     expect(uploads).toBe(1);
   }, 30_000);
+  test("a file dropped or pasted in the Home's workspace (no room layout, no <main>) attaches", async () => {
+    let uploads = 0;
+    const drafts = createComposerDrafts();
+    peopleCleanups.push(() => drafts.dispose());
+    const workspace = document.createElement("section"),
+      chat = document.createElement("div"),
+      slot = document.createElement("div");
+    workspace.dataset.taskWorkspace = "";
+    workspace.append(chat, slot);
+    document.body.append(workspace);
+    active.push(
+      mountView("composer", slot, {
+        room: fixture(),
+        thread: "main",
+        vb: chatBridge,
+        drafts,
+        request: async () => ({ ok: false, error: "offline" }),
+        upload: async () => {
+          uploads++;
+          return attachment();
+        },
+        navigate: () => {},
+      }),
+    );
+    flushSync();
+    const file = () => {
+      const transfer = new window.DataTransfer();
+      transfer.items.add(
+        new window.File([new Uint8Array([1])], "note.txt", {
+          type: "text/plain",
+        }),
+      );
+      return transfer;
+    };
+    // A browser's drag lists "Files" in its types (happy-dom lists the MIME types).
+    const dragged = () => ({ types: ["Files"], files: file().files });
+    const over = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(over, "dataTransfer", { value: dragged() });
+    chat.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: dragged() });
+    chat.dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    await tick();
+    expect(uploads).toBe(1);
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: file() });
+    workspace.querySelector("textarea")!.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    await tick();
+    expect(uploads).toBe(2);
+    workspace.remove();
+  }, 30_000);
   test("poll creation keeps form until ACK plus same-thread authoritative poll message", async () => {
     const room = fixture(),
       sent: RoomCommand[] = [];
