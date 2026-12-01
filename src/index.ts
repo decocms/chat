@@ -23,6 +23,7 @@ import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
 
 import { jwks } from "./mcpauth";
+import { assetLinks } from "./androidLinks";
 import { avatarEmail, profileFor } from "./profile";
 import { bookStub, createBook, setRoomIcon, docRoomName, docRoomStub, FILE_TYPES, fileHeaders, inviteMember, isMember, maxBytes, searchRooms, sizeError, TYPES_ERROR, storeFile, waitsFor } from "./rooms";
 import { requestContext, track, visitorHash } from "./track";
@@ -47,6 +48,8 @@ export type Env = {
   /** Web Push (VAPID, base64url): public = 65-byte P-256 point, private = 32-byte scalar. Missing: no native notifications. */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
+  /** Android App Links (src/androidLinks.ts): the release signing certificates' SHA-256, comma-separated. */
+  ANDROID_APP_CERTS?: string;
   ASSETS: Fetcher;
   BOOK: DurableObjectNamespace<Book>;
   /** The app's push channel per person (src/person.ts). */
@@ -471,6 +474,9 @@ app.get("/api/tray/latest", async (c) => {
   c.executionCtx.waitUntil(caches.default.put(key, res.clone()));
   return res;
 });
+
+// Android App Links: the native app opens /b/<room> links itself (src/androidLinks.ts). Public, no session.
+app.get("/.well-known/assetlinks.json", (c) => c.json(assetLinks(c.env), 200, { "cache-control": "public, max-age=3600" }));
 
 // A built file that exists never reaches the Worker (ASSETS serves it first). One that reaches it is from an older
 // deploy (a tab opened before it asks for an old chunk hash): say 404, not "unauthenticated", and never cache it.
