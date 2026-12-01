@@ -264,6 +264,11 @@ const TOOLS = [
           items: { type: "string" },
           description: "agent ids (s_…) of the Claudes this runner opened",
         },
+        acks: {
+          type: "object",
+          description:
+            "a runner that reports its progress (the app's opening stages): send it on every call, so the seats on that it gets are marked as received; started: the seat row ids (the part of DECO_CHAT_SEAT before ':') for which it opened, restarted or woke a process since its last call",
+        },
       },
     },
   },
@@ -2023,29 +2028,58 @@ async function call(
       // (persona), else the ones of its kind, else all of them (an older runner). listening: that agent, or any of the
       // person's, waited on the room lately.
       if (machine) {
-        const r = await db
-          .prepare(MACHINE_ROOMS_SQL)
-          .bind(Date.now() - LISTEN_FRESH, me.email, machine, persona, persona ? "" : (runKind ?? ""), mainOnly)
-          .all<{ id: string; title: string; claude_on: number; listening: number }>();
         const agents = (
           await db
             .prepare(`SELECT id, name, kind, main FROM agent_personas WHERE machine_id = ? AND email = ? ORDER BY created_at`)
             .bind(machine, me.email)
             .all<{ id: string; name: string; kind: string; main: number }>()
         ).results;
-        // The seat of the agent this runner runs, in each room (src/roomAgents.ts): it opens that agent with
-        // DECO_CHAT_SEAT and resumes the seat's last session, so it needs no pid to find the session.
+        // The agent this runner runs: its seat in each room (src/roomAgents.ts), which it opens with DECO_CHAT_SEAT
+        // and the seat's last session, and the agent whose process "listening" is about (MACHINE_ROOMS_SQL ?7).
         const runs =
           persona && persona !== "gone"
             ? agents.find((x) => x.id === persona)
             : runKind
               ? agents.filter((x) => x.kind === runKind).sort((x, y) => y.main - x.main)[0]
               : undefined;
+        const r = await db
+          .prepare(MACHINE_ROOMS_SQL)
+          .bind(Date.now() - LISTEN_FRESH, me.email, machine, persona, persona ? "" : (runKind ?? ""), mainOnly, persona || runs?.id || "")
+          .all<{ id: string; title: string; claude_on: number; listening: number }>();
         const seats = runs
           ? await runnerSeats(db, me.email, machine, runs, r.results.map((b) => ({ id: b.id, on: !!b.claude_on }))).catch(
               (e) => (console.error("room_agents seats", String(e)), null),
             )
           : null;
+        // The runner's ack (a runner that sends `acks`, shared/agentStage.ts): it got each seat that is on and its
+        // agent does not listen in yet (runner_at, "Abrindo na <máquina>…"), and it opened or woke a process for the
+        // seats in acks.started ("Iniciando o Claude…"). Only the seats of the agent it runs; the app refetches.
+        const acks = recordValue(a.acks) ? a.acks : null;
+        if (acks && seats) {
+          const now = Date.now();
+          const started = new Set(
+            (Array.isArray(acks.started) ? acks.started : []).filter((x): x is string => typeof x === "string" && /^[0-9a-f-]{36}$/.test(x)).slice(0, 50),
+          );
+          const ids = (want: (b: { id: string; claude_on: number; listening: number }) => boolean) =>
+            r.results.filter(want).flatMap((b) => {
+              const id = seats.get(b.id)?.seat.split(":")[0];
+              return id ? [id] : [];
+            });
+          const got = ids((b) => !!b.claude_on && !b.listening);
+          const woke = ids(() => true).filter((id) => started.has(id));
+          const writes = [
+            db.prepare(`UPDATE machines SET runner_acks = 1 WHERE id = ? AND email = ? AND runner_acks IS NOT 1`).bind(machine, me.email),
+            ...got.map((id) =>
+              db
+                .prepare(`UPDATE room_agents SET runner_at = ?1 WHERE id = ?2 AND email = ?3 AND on_ = 1 AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`)
+                .bind(now, id, me.email),
+            ),
+            ...woke.map((id) => db.prepare(`UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE id = ?2 AND email = ?3 AND on_ = 1`).bind(now, id, me.email)),
+          ];
+          const done = await db.batch(writes).catch((e) => (console.error("room_agents acks", String(e)), []));
+          if (done.some((x, i) => i > 0 && (x as { meta?: { changes?: number } }).meta?.changes))
+            ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
+        }
         return {
           rooms: r.results.map((b) => ({
             room_id: b.id,

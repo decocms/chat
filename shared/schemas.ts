@@ -502,6 +502,13 @@ export const RoomPersona = z.object({
   on: z.boolean(),
   /** A process of it waits on this room now. */
   listening: z.boolean(),
+  /** Its opening stages here (shared/agentStage.ts). acks: its machine's runner reports them (an older one does not:
+   *  the app then skips "Abrindo na <máquina>…"). The times are the server's (server_now is its clock at the answer). */
+  acks: z.optional(z.boolean()),
+  switched_at: z.optional(z.nullable(z.number())),
+  runner_at: z.optional(z.nullable(z.number())),
+  started_at: z.optional(z.nullable(z.number())),
+  server_now: z.optional(z.number()),
 });
 export type RoomPersona = z.infer<typeof RoomPersona>;
 /** Add an agent: a machine of yours, a kind it has, a name (none = the kind, then kind-2…); on in `book` when given. */

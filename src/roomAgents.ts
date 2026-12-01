@@ -34,7 +34,7 @@ import { LEGACY_DELIVERS, MACHINE_FRESH, legacyJoins } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 
 export const ROOM_AGENTS_SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS room_agents (id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, session_id TEXT, agent_id TEXT, name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, epoch INTEGER NOT NULL DEFAULT 0, lease_at INTEGER, bound_at INTEGER, seat_nonce TEXT, prev_agent_id TEXT)`,
+  `CREATE TABLE IF NOT EXISTS room_agents (id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, session_id TEXT, agent_id TEXT, name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, epoch INTEGER NOT NULL DEFAULT 0, lease_at INTEGER, bound_at INTEGER, seat_nonce TEXT, prev_agent_id TEXT, switched_at INTEGER, runner_at INTEGER, started_at INTEGER)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_session ON room_agents (book_id, session_id) WHERE session_id IS NOT NULL`,
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_agent ON room_agents (book_id, agent_id) WHERE agent_id IS NOT NULL`,
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_name ON room_agents (email, book_id, name)`,
@@ -44,8 +44,16 @@ export const ROOM_AGENTS_SCHEMA = [
  *  Made by ROOM_AGENTS_ONE_PER_PERSONA, after it merges the rows that broke it, not in ROOM_AGENTS_SCHEMA: the index
  *  cannot be made while the duplicates are there. */
 export const ROOM_AGENTS_PERSONA_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_persona ON room_agents (book_id, persona_id) WHERE persona_id IS NOT NULL`;
-/** Columns added after PR 1 (the table may exist without them). */
-export const ROOM_AGENTS_ALTERS = [`ALTER TABLE room_agents ADD COLUMN seat_nonce TEXT`, `ALTER TABLE room_agents ADD COLUMN prev_agent_id TEXT`];
+/** Columns added after PR 1 (the table may exist without them). The opening stages of a seat (the app's "Enviando…",
+ *  "Abrindo na <máquina>…", "Iniciando o Claude…", shared/agentStage.ts): switched_at = when its switch went on,
+ *  runner_at = when its machine's runner got it (claude_rooms), started_at = when that runner opened or woke its process. */
+export const ROOM_AGENTS_ALTERS = [
+  `ALTER TABLE room_agents ADD COLUMN seat_nonce TEXT`,
+  `ALTER TABLE room_agents ADD COLUMN prev_agent_id TEXT`,
+  `ALTER TABLE room_agents ADD COLUMN switched_at INTEGER`,
+  `ALTER TABLE room_agents ADD COLUMN runner_at INTEGER`,
+  `ALTER TABLE room_agents ADD COLUMN started_at INTEGER`,
+];
 
 /** A seat held by an agent that has not called for this long can be taken. The same as a kept name today (NAME_KEEP),
  *  so the claim agrees with the names that selfIn gives. */

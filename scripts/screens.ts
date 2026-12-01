@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -647,6 +647,163 @@ try {
       await page.clock.fastForward(61_000);
       await foot.locator('[data-agent-row-error="p_new"]').waitFor();
       await shot("error");
+      await context.close();
+    }
+  }
+  if (flag("agent-stages")) {
+    // The opening stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage
+    // in "Seus agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, and the three errors (the
+    // runner did not answer, the Claude did not start to listen, the machine is offline). The room's agents answer is
+    // faked here (test data only).
+    for (const [width, height, tag] of [
+      [1440, 900, "1440"],
+      [390, 844, "390"],
+    ] as const) {
+      const phone = width < 900;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      await page.clock.install();
+      const now = Date.now();
+      const mac = "m_" + "a".repeat(32),
+        box = "m_" + "d".repeat(32);
+      const persona = (
+        pid: string,
+        name: string,
+        stage: Record<string, unknown>,
+        machine = mac,
+        machineName = "Mac de teste",
+      ) => ({
+        id: pid,
+        name,
+        kind: "claude",
+        machine,
+        machine_name: machineName,
+        online: true,
+        on: true,
+        listening: false,
+        acks: true,
+        server_now: now,
+        ...stage,
+      });
+      const personas = [
+        persona("p_sending", "enviando", { switched_at: now - 2_000 }),
+        persona("p_opening", "abrindo", {
+          switched_at: now - 6_000,
+          runner_at: now - 4_000,
+        }),
+        persona("p_starting", "iniciando", {
+          switched_at: now - 20_000,
+          runner_at: now - 18_000,
+          started_at: now - 15_000,
+        }),
+        persona("p_listening", "ouvindo", {
+          switched_at: now - 60_000,
+          listening: true,
+        }),
+        persona("p_runner", "sem-runner", { switched_at: now - 120_000 }),
+        persona("p_listen", "sem-ouvir", {
+          switched_at: now - 600_000,
+          runner_at: now - 590_000,
+          started_at: now - 580_000,
+        }),
+        persona(
+          "p_offline",
+          "desligada",
+          { switched_at: now - 30_000, online: false },
+          box,
+          "dev-box",
+        ),
+      ];
+      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            claude_on: true,
+            callable: undefined,
+            // The listening agent's process (shared/callable.ts: an agent listens when a process of it does).
+            agents: [
+              {
+                email: (
+                  (await (await fetch(`${base}/api/me`)).json()) as {
+                    email: string;
+                  }
+                ).email,
+                who: "claude-opus-5-5",
+                repo: null,
+                seen_at: now,
+                listening: true,
+                all_rooms: false,
+                context: null,
+                id: "s_" + "7".repeat(32),
+                client: "claude-code",
+                machine: mac,
+                persona: "p_listening",
+                delivery: true,
+                room: null,
+                role: null,
+                name: "ouvindo",
+              },
+            ],
+            machines: [
+              {
+                id: mac,
+                name: "Mac de teste",
+                kind: "herdr-app",
+                online: true,
+                seen_at: now,
+                on: true,
+                kinds: { claude: "2.1.4" },
+              },
+              {
+                id: box,
+                name: "dev-box",
+                kind: "herdr",
+                online: false,
+                seen_at: now - 86400_000,
+                on: true,
+                kinds: { claude: "2.1.4" },
+              },
+            ],
+            personas,
+          },
+        });
+      });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      if (phone) {
+        await page.locator("[data-room-bar] [data-phone-more]").click();
+        await page.locator('[data-phone-more-item="agents"]').click();
+      }
+      const foot = page.locator(
+        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+      );
+      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+      await foot.locator("[data-agent-summary]").click();
+      await foot.locator('[data-agent-persona="p_offline"]').first().waitFor();
+      const want = {
+        p_sending: "sending",
+        p_opening: "opening",
+        p_starting: "starting",
+        p_listening: "listening",
+        p_runner: "failed",
+        p_listen: "failed",
+        p_offline: "failed",
+      } as const;
+      for (const [pid, stage] of Object.entries(want)) {
+        const got = await foot
+          .locator(`[data-agent-row-wrap="${pid}"]`)
+          .getAttribute("data-agent-stage");
+        if (got !== stage)
+          throw new Error(`agent-stages: ${pid} is ${got}, not ${stage}`);
+      }
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
+      shots.push(`agent-stages-${tag}.png`);
       await context.close();
     }
   }

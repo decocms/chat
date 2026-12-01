@@ -2,6 +2,7 @@ import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { Room } from "../../../shared/room";
 import type { AgentsResult } from "../../../shared/schemas";
+import { agentStage } from "../../../shared/agentStage";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { FetchLike } from "../../app/transport";
 import type { Wait } from "../home/model";
@@ -158,6 +159,17 @@ export function createRoomAgentSession(
     );
   }
   let openingRead = 0;
+  /** Up to when after its switch an agent's opening stages are read again (they end in an error by then). */
+  const STAGE_READS = 5 * 60_000;
+  const openingPersona = (data: AgentsResult | null | undefined, now: number) =>
+    (data?.personas ?? []).some((p) => {
+      const s = agentStage(p, now).stage;
+      return (
+        (s === "sending" || s === "opening" || s === "starting") &&
+        !!p.switched_at &&
+        now - p.switched_at < STAGE_READS
+      );
+    });
   function tick() {
     cancelTimer("clock");
     if (!current() || !visible) return;
@@ -181,6 +193,15 @@ export function createRoomAgentSession(
       !presence.live &&
       !presence.around
     ) {
+      openingRead = clock.now();
+      void refresh();
+    } else if (
+      attached &&
+      clock.now() - openingRead >= 10_000 &&
+      openingPersona(value.data, clock.now())
+    ) {
+      // One of your agents in its opening stages (shared/agentStage.ts): read again every 10 s, so a stage the push
+      // did not bring still shows. Only for the first STAGE_READS ms after its switch.
       openingRead = clock.now();
       void refresh();
     }
@@ -476,9 +497,20 @@ export function createRoomAgentSession(
                 machines: value.data.machines?.map((m) =>
                   hit(m.id, "machine") ? { ...m, on } : m,
                 ),
+                // Turned on: its opening stages start again here (shared/agentStage.ts), "Enviando…" until the
+                // refetch brings the server's.
                 personas: value.data.personas?.map((p) =>
                   hit(p.id, "persona") || hit(p.machine, "machine")
-                    ? { ...p, on }
+                    ? on
+                      ? {
+                          ...p,
+                          on,
+                          switched_at: Date.now(),
+                          runner_at: null,
+                          started_at: null,
+                          server_now: undefined,
+                        }
+                      : { ...p, on }
                     : p,
                 ),
                 agents: value.data.agents.map((a) =>

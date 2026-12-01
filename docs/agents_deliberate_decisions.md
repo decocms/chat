@@ -3722,3 +3722,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. It deletes 5 rows in production. A process that held a deleted seat has no seat after the migration until the other process goes quiet.
 - Undo: Revert the commit and drop the index `room_agents_persona`. The deleted rows do not come back; the next call of each process makes its seat again.
 - Status: open
+
+### 2026-12-01 · fix/agent-opening · an agent's "listening" for its runner, and its opening stages
+
+- Agent: Claude Opus 5.5
+- Context: Room f94aedb83899. The room owner turned the agent `bugmachine` (on the computer BugMachine) on. Its row stayed "abrindo…". The Claude on BugMachine listened in the room, but under its own seat (`claude-4`, opened before seats, no `DECO_CHAT_SEAT`). The agent's seat stayed free. `claude_rooms` told BugMachine's main runner that the room listened, because any agent of the person counted (also `bugmac` on another computer). So the runner never acted. The product owner also asked for the opening stages in the app, with a runner ack.
+- Decision:
+  - `claude_rooms` (`MACHINE_ROOMS_SQL` `?7`) says "listening" only when a process of the agent that the runner runs listens (its `persona_id`, or the session that its seat holds), the same rule as the app. An older runner that runs no known agent keeps the old rule.
+  - The runner closes its own deaf Claude (`/exit`, conversation kept) when that Claude did not start with the agent's seat, and opens it again with `DECO_CHAT_SEAT` (`cli/seatRestart.ts`). It waits until the room is deaf for 1 minute and 2 minutes after its last open or prompt. A Claude that the person opened by hand, or a Claude that works, is not touched.
+  - The opening stages are three new `room_agents` columns: `switched_at` (each switch that turns a seat on writes it and clears the two others), `runner_at` and `started_at`. `machines.runner_acks` says that the runner reports them. The ack is the runner's `claude_rooms` call with `acks`: the server writes `runner_at` for each seat on of its agent that does not listen yet, and `started_at` for the seats in `acks.started`. Then it notifies the person, so the app reads the list again.
+  - The time limits are 45 s (sending), 60 s (opening), 120 s (starting), and 180 s for an older runner (it skips "opening"). A machine that is offline fails at once.
+  - The runner reads its rooms every 15 s, not from its 5-minute cache, for 3 minutes after a room first shows deaf.
+- Other options: A new MCP tool for the ack. Keep the stages only in the Durable Object of the room. Show one stage for each switch in the footer.
+- Risk: medium. After the update, a runner reopens each of its deaf Claudes that has no seat (once). The schema gets four new columns (by `ALTERS`, as before).
+- Undo: Revert the commit. The new columns stay and nothing reads them.
+- Status: open
