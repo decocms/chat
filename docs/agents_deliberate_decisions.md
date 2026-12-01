@@ -3572,7 +3572,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The router stores the address in three new `router_log` columns (`to_ids`, `to_names`, `to_by`, JSON) with its decision. Listen and `read_room` use the stored address. When there is no row (the router is off for the person, or the rule skipped the message, for example an agent's post), they compute it again at each read.
   - Listen wakes an agent for a message only when the agent is in the address and the router, when it decided the message, said "wake". `gate()` uses the same check.
   - `read_room`: `to_agent` = the names in the address (also for an ambiguous message, so the agent sees that others got it), `not_for_you` = the agent is not in it, both only on the person's own messages (as before). A sandbox reads as before (no address).
-  - `you_are.primary` is always `true` and `take_seat` returns `primary: true`, for older CLIs. `selfIn` does not compute a Primary any more. The note under `you_are` now says the ack rule.
+  - (Replaced 2026-12-01, fix/no-primary-field: no `primary` field.) `you_are.primary` was always `true` and `take_seat` returned `primary: true`, for older CLIs. `selfIn` does not compute a Primary any more. The note under `you_are` now says the ack rule.
   - The bench gets a new part, `to` ("endereço" in the comparison), with 5 cases in `scripts/router-cases.json` (`seats`, `reply_agent`, `thread_owner`, `to`). These cases are also wake cases. On a base with no `address()`, the part is new.
 - Other options: Store the address also when the router is off (a router_log row with no decision changes the router's stats). Use rule 1 for other people's messages. Let rules 2 and 3 hold a message for an offline agent. Include role agents in rule 4. Give the thread owner in main too.
 - Risk: medium. Two agents of one person in a room now both wake for a message that names no agent, until PR 4 (claims) makes one of them win. The agent rules tell them to `ack doing` first and stand down when another agent acked. Each listen of a person with two or more agents in a room reads the seats and `router_log` once more.
@@ -3652,7 +3652,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The threads of an agent are the titles of the threads (not main, not the call chat) where it posted or acked in the last 7 days, newest first, at most 4 (`Book.agentWork`).
   - A message picked for two or more agents is shared like an ambiguous one: the first `ack doing` claims it.
   - "@x offline, na fila" is the field `queued` in `read_room` on that message (for the person's agents). The app shows no new line for it: the agents list already shows the agent offline.
-  - `you_are.primary` stays `true` for older CLIs. `LISTEN_FRESH` stays only as presence (listening), not as a name rule.
+  - (Replaced 2026-12-01, fix/no-primary-field: no `primary` field.) `you_are.primary` stayed `true` for older CLIs. `LISTEN_FRESH` stays only as presence (listening), not as a name rule.
 - Other options: Ask Jev in the same call as the decision (`own()`), which also needs the agent list for messages that are not ambiguous. Keep `machine_rooms` as the default for a session with no seat. Give a new main agent the seats of the rooms where its computer is on. Make a seat for each session when its computer is turned on. Show "na fila" under the message in the app.
 - Risk: medium. Every delivery check now reads `room_agents`. The one-time migration writes rows to the production `room_agents` table at the first deploy (only inserts). Free seats are named `claude`, `claude-2`…: the first session opened by hand on that computer takes the name. The router bench cases for "which agent" need the real Jev; they ran only in CI.
 - Undo: Revert the commit. The old tables still have their data from before this change; switches made after it are only in `room_agents`.
@@ -3736,4 +3736,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: A new MCP tool for the ack. Keep the stages only in the Durable Object of the room. Show one stage for each switch in the footer.
 - Risk: medium. After the update, a runner reopens each of its deaf Claudes that has no seat (once). The schema gets four new columns (by `ALTERS`, as before).
 - Undo: Revert the commit. The new columns stay and nothing reads them.
+- Status: open
+
+### 2026-12-01 · fix/no-primary-field · `read_room.you_are` has no `primary` field
+
+- Agent: Claude Opus 5.5
+- Context: Room f94aedb83899, msg 7390. After PR 3 (msg 7268) there is no Primary, but `read_room` and `take_seat` still sent `you_are.primary: true` "for older CLIs". No CLI reads it. An agent with an older plugin text (deco-chat 1.10.1–1.10.3, "only the Primary acts…") read the field and told the room owner it was the Primary.
+- Decision: `read_room` and `take_seat` do not send `primary`. A test fails if `src/agent.ts` sends `primary: true` again.
+- Other options: Keep it for compatibility (nothing reads it, and it misleads agents).
+- Risk: low. An old plugin text still names a Primary until the plugin is updated, but no agent is told it is one.
+- Undo: Revert the commit.
 - Status: open
