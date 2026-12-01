@@ -14,9 +14,8 @@ on:
 permissions:
   contents: write # the tag
   actions: write # workflow_dispatch of publish-cli.yml and release-tray.yml
-concurrency:
-  group: release-on-main
-  cancel-in-progress: false
+# No concurrency group: a group keeps only one waiting run, so a quick third push would drop the second one's version.
+# Two runs at once are safe: only one can create the tag (the other gets an error and sees the tag).
 jobs:
   release:
     if: ${{ github.repository == 'decocms/chat' && github.ref == 'refs/heads/main' }}
@@ -38,10 +37,14 @@ jobs:
             echo "$tag exists (on $sha)."
             # Someone pushed it by hand: that push started both workflows. Start one only when it has no run for the tag.
             fresh=false
-          else
-            gh api "repos/$REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+          elif gh api "repos/$REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null; then
             echo "Tagged $tag on $GITHUB_SHA."
             fresh=true
+          else
+            # Another run made it a moment ago. If the API failed instead, the tag is missing and this read fails the run.
+            gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha
+            echo "Another run tagged $tag: it starts the workflows."
+            exit 0
           fi
           # Start a workflow on the tag, unless it already ran there (or runs now) or its result already exists.
           start() {

@@ -200,7 +200,7 @@ All the packages that ship have one version: the CLI, the `deco-chat` and `vibeb
 
 Every pull request that changes code the clients run must raise the version. An installed CLI, plugin or app updates only to a higher version: a change without a bump never reaches it (#685, #686 and #688 shipped so).
 
-- The release gate (`scripts/release-gate.ts`, in the `verify` job of each pull request) fails when the pull request changes a file that ships and the version is not higher than on `main`. The files that ship: `cli/`, `tray/`, `scripts/tray-bins.ts`, `claude-plugin/`, `claude-plugin-vibebook/`, `herdr-plugin/`, and each other file that the CLI bundle contains (today `shared/legacy.ts` and `shared/agentKinds.ts`). `CLIENT_PATHS` is the list. There is no exception and no label to skip it.
+- The release gate (`scripts/release-gate.ts`, in the `verify` job of each pull request) fails when the pull request changes a file that ships and the version is not higher than on `main`. The files that ship: `cli/`, `tray/`, `scripts/tray-bins.ts`, `claude-plugin/`, `claude-plugin-legacy/`, `herdr-plugin/`, and each other file that the CLI bundle contains (today `shared/legacy.ts` and `shared/agentKinds.ts`). `CLIENT_PATHS` is the list. There is no exception and no label to skip it.
 - If it fails, run the command that it prints (`bun run bump <next patch>`), commit and push. Run `bun run check:release` to check a branch locally (against `origin/main`).
 - If another pull request raised the version first, rebase and bump again to the next version.
 - The release happens on the merge: `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` (npm) and `release-tray.yml` (the menu bar app) on that tag. Nobody pushes a tag.

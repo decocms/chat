@@ -127,7 +127,8 @@ if (import.meta.main) {
     const mergeBase = git("merge-base", baseRev, "HEAD").trim();
     // Against the working tree: locally, a change that is not committed yet counts too.
     const changed = [
-      ...git("diff", "--name-only", mergeBase).split("\n"),
+      // --no-renames: a file moved out of a client folder counts by its old path too.
+      ...git("diff", "--name-only", "--no-renames", mergeBase).split("\n"),
       ...git("ls-files", "--others", "--exclude-standard").split("\n"),
     ].filter(Boolean);
     const base = readVersionsWith((file) =>
