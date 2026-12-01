@@ -109,6 +109,20 @@ export const MACHINE_ROOMS_SQL = `SELECT b.id, b.title,
     AND EXISTS (SELECT 1 FROM room_agents ra JOIN agent_personas p ON p.id = ra.persona_id WHERE p.machine_id = ?3 AND ra.book_id = b.id)
   ORDER BY m.position IS NULL, m.position, b.created_at`;
 
+/** The machine's main agent of a kind (the one its main runner runs, MACHINE_ROOMS_SQL ?6): when the person removed it
+ *  and added another, the oldest one of that kind becomes main, so the main runner never runs zero rooms and forgets
+ *  its Claudes (Dec 2026). No change while one is main. */
+export async function promoteMain(db: Db, email: string, machine: string, kind: string): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE agent_personas SET main = 1 WHERE id = (SELECT id FROM agent_personas WHERE email = ?1 AND machine_id = ?2 AND kind = ?3 ORDER BY created_at, id LIMIT 1)
+         AND NOT EXISTS (SELECT 1 FROM agent_personas WHERE email = ?1 AND machine_id = ?2 AND kind = ?3 AND main = 1)`,
+    )
+    .bind(email, machine, kind)
+    .run();
+  return r.meta.changes > 0;
+}
+
 export type PersonaError = { error: string; status: 400 | 404 | 409 };
 
 /** Add an agent: a machine of the person, a kind that machine has (machines.kinds; an older CLI sent none, then only
@@ -205,8 +219,17 @@ export async function deletePersona(
     .bind(id, email)
     .run();
   if (!r.meta.changes) return { error: "not your agent", status: 404 };
+  // Its agents are not deleted: each one is marked removed (with its room and name), so a Claude that still runs it is
+  // told so and stops (src/agentEntity.ts removedIn), and never binds a new agent in its place.
   await db.batch([
-    db.prepare(`DELETE FROM agents WHERE id IN (SELECT agent_id FROM room_agents WHERE persona_id = ?) AND id LIKE 'a!_%' ESCAPE '!'`).bind(id),
+    db
+      .prepare(
+        `UPDATE agents SET state = 'removed', ended_at = ?2, end_reason = 'removed',
+           book_id = (SELECT ra.book_id FROM room_agents ra WHERE ra.agent_id = agents.id),
+           name = (SELECT ra.name FROM room_agents ra WHERE ra.agent_id = agents.id)
+         WHERE id IN (SELECT agent_id FROM room_agents WHERE persona_id = ?1) AND id LIKE 'a!_%' ESCAPE '!'`,
+      )
+      .bind(id, Date.now()),
     db.prepare(`DELETE FROM room_agents WHERE persona_id = ?`).bind(id),
     db
       .prepare(`UPDATE agents SET persona_id = NULL WHERE persona_id = ?`)

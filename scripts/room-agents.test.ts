@@ -7,9 +7,9 @@
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { expect, mock, test } from "bun:test";
-import { AgentRefused, bindAgent, evictedIn, type Conn } from "../src/agentEntity";
+import { AgentRefused, bindAgent, evictedIn, removedIn, type Conn } from "../src/agentEntity";
 import { AGENTS_ENTITY, ROOM_AGENTS_BACKFILL, ROOM_AGENTS_ONE_PER_PERSONA, ROOM_AGENTS_SCHEMA, runnerSeats, seatOf, sessionOf } from "../src/roomAgents";
-import { renamePersona } from "../src/personas";
+import { deletePersona, renamePersona } from "../src/personas";
 import { NAME_KEEP } from "../shared/agentNames";
 import { entityColumns, toEntities } from "./agentEntityFixture";
 
@@ -282,6 +282,25 @@ test("the runner's token: made once per room, and /clear in the runner's Claude 
   // A wrong nonce is no token: the session gets an agent of its own (opened by hand).
   w.agent("s_r3");
   expect((await selfIn(w.db, call("s_r3", { seat: `${first.agent.split(":")[0]}:${"0".repeat(32)}`, folder: FOLDER }), ROOM)).name).toBe("claude-2");
+});
+
+test("deleting an agent ends the Claude that runs it: it is told it was removed, and never binds a new agent", async () => {
+  const w = world();
+  w.sqlite.run(`INSERT INTO agent_personas VALUES ('p_rev', ?, 'reviewer', ?, 'claude', 0, 1)`, [ME, MAC]);
+  const token = (await runnerSeats(w.db, ME, MAC, { id: "p_rev", name: "reviewer", kind: "claude" }, [{ id: ROOM, on: true }])).get(ROOM)!;
+  w.agent("s_rv");
+  expect((await selfIn(w.db, call("s_rv", { seat: token.agent, folder: FOLDER }), ROOM)).name).toBe("reviewer");
+  expect(await deletePersona(w.db, ME, "p_rev")).toEqual({ ok: true });
+  expect(w.agents()).toEqual([]);
+  // Its listen ends with the reason, and a call (or a /clear with the runner's token) is refused: no new @claude.
+  expect(await removedIn(w.db, { agent: "s_rv", email: ME }, ROOM)).toBe("reviewer");
+  await expect(selfIn(w.db, call("s_rv", { folder: FOLDER }), ROOM)).rejects.toThrow(/removed by your human/);
+  w.agent("s_rv2");
+  await expect(selfIn(w.db, call("s_rv2", { seat: token.agent, folder: FOLDER }), ROOM)).rejects.toThrow(AgentRefused);
+  await expect(selfIn(w.db, call("s_rv2", { seat: token.seat, folder: FOLDER }), ROOM)).rejects.toThrow(AgentRefused);
+  expect(w.agents()).toEqual([]);
+  // In another room it never ran, nothing is refused.
+  expect(await removedIn(w.db, { agent: "s_rv", email: ME }, ROOM_B)).toBeNull();
 });
 
 test("supersede by epoch: of two sessions that claim one agent at once, exactly one gets it", async () => {

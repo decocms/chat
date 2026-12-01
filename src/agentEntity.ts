@@ -49,6 +49,10 @@ export const AGENT_ENTITY_ALTERS = [
   `ALTER TABLE agents ADD COLUMN ended_at INTEGER`,
   `ALTER TABLE agents ADD COLUMN end_reason TEXT`,
   `ALTER TABLE agents ADD COLUMN nonce TEXT`,
+  // A removed agent (its human deleted it in the app) keeps its row, with its room and its last name, so the Claude that
+  // ran it is told it was removed (removedIn) and stops, instead of binding a new agent.
+  `ALTER TABLE agents ADD COLUMN book_id TEXT`,
+  `ALTER TABLE agents ADD COLUMN name TEXT`,
 ];
 /** Made by the one-time move (src/roomAgents.ts AGENTS_ENTITY), after the ALTERs above have run. */
 export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;
@@ -248,6 +252,9 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
       return bindTo(db, a, c, now);
     }
   }
+  // 1b. Its agent was removed by its human: it stops (no new agent, no new name).
+  const gone = await removedIn(db, { agent: c.conn, email: c.email, nonce: c.token?.nonce ?? null }, book);
+  if (gone) throw new AgentRefused(removedWords(gone));
   // 2. The agent it runs already.
   const mine = await rowWhere(db, `ra.email = ? AND ra.book_id = ? AND e.conn_id = ?`, c.email, book, c.conn);
   if (mine) return bindTo(db, mine, c, now);
@@ -301,6 +308,22 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
   );
   if (!made) throw new Error("room_agents: no free name");
   return { row: made };
+}
+
+/** The words for a session whose agent its human removed in the app. */
+export const removedWords = (name: string) => `@${name} was removed by your human in the app; this session stops here. Do not act in this room.`;
+
+/** The name of this connection's agent in the room when its human removed it (src/personas.ts deletePersona), and the
+ *  connection runs no other agent there. `nonce`: of the token its runner gave it (either form of it). */
+export async function removedIn(db: AgentDb, me: { agent: string; email: string; nonce?: string | null }, book: string): Promise<string | null> {
+  const r = await db
+    .prepare(
+      `SELECT e.name FROM agents e WHERE e.email = ?1 AND e.book_id = ?2 AND e.state = 'removed' AND (e.conn_id = ?3 OR e.nonce = ?4)
+         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3) LIMIT 1`,
+    )
+    .bind(me.email, book, me.agent, me.nonce ?? null)
+    .first<{ name: string | null }>();
+  return r ? (r.name ?? "agent") : null;
 }
 
 /** The room where this connection lost its agent to a newer session and runs no other: its listen ends. */

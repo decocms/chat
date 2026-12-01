@@ -1,0 +1,65 @@
+// Down detection for agents (owner decision 4, Dec 2026). No heartbeat API: each machine's CLI hub keeps one hibernating
+// WebSocket on its person's channel (src/person.ts), tagged with its machine, and sends "ping" every HUB_PING (answered
+// by the auto-response, without waking the object). The agents of a machine are down when:
+//   - its socket closed (webSocketClose: markMachineDown), or
+//   - the socket is open but its last auto-response is older than DOWN_AFTER (machineDown, read by the app's list).
+// The hub also says which sessions live on the machine (its listeners, while their Claude process lives) when that set
+// changes: {t:"sessions", ids} (applyLiveSessions). An agent whose session is not in the set ended (one Claude exited).
+// A session that calls again is live again (src/agentEntity.ts refresh).
+
+/** The hub's ping (cli/deco-chat.ts hub). */
+export const HUB_PING = 45_000;
+/** Three pings missed: down. */
+export const DOWN_AFTER = 3 * HUB_PING;
+
+/** One hub socket of a machine, as the Person DO sees it. */
+export type HubSocket = { machine: string; pongAt: number | null; openedAt: number | null };
+
+/** Down: no socket of the machine answered a ping within DOWN_AFTER (a socket that is newer than that is not down yet). */
+export function machineDown(sockets: HubSocket[], machine: string, now: number): boolean {
+  const mine = sockets.filter((s) => s.machine === machine);
+  if (!mine.length) return false; // no socket known here (an older CLI hub, or it closed: markMachineDown wrote it)
+  return mine.every((s) => now - Math.max(s.pongAt ?? 0, s.openedAt ?? 0) > DOWN_AFTER);
+}
+
+/** The part of D1 used here (also type-checked without the Workers types, for the tests). */
+type Stmt = { bind(...values: unknown[]): Stmt; run(): Promise<{ meta: { changes: number } }> };
+type Db = { prepare(sql: string): Stmt };
+
+const AGENT_ROW = `id LIKE 'a!_%' ESCAPE '!'`;
+
+/** The machine's hub socket closed: its live agents are down. */
+export async function markMachineDown(db: Db, email: string, machine: string, now = Date.now()): Promise<number> {
+  const r = await db
+    .prepare(`UPDATE agents SET state = 'down', ended_at = ?1, end_reason = 'socket' WHERE email = ?2 AND machine_id = ?3 AND state = 'live' AND ${AGENT_ROW}`)
+    .bind(now, email, machine)
+    .run();
+  return r.meta.changes;
+}
+
+/** Session (connection) ids the hub may report. */
+const CONN = /^s_[a-f0-9]{32}$/;
+
+/** The hub's list of the sessions that live on the machine now: a live agent of the machine whose session is not in it
+ *  ended; a down agent whose session is in it (the socket came back) is live again. */
+export async function applyLiveSessions(db: Db, email: string, machine: string, raw: unknown, now = Date.now()): Promise<number> {
+  const ids = (Array.isArray(raw) ? raw : []).filter((x): x is string => typeof x === "string" && CONN.test(x)).slice(0, 100);
+  const list = ids.length ? ids.map((_, i) => `?${i + 4}`).join(",") : "''";
+  const ended = await db
+    .prepare(
+      `UPDATE agents SET state = 'ended', ended_at = ?1, end_reason = 'exited'
+       WHERE email = ?2 AND machine_id = ?3 AND state = 'live' AND ${AGENT_ROW} AND (conn_id IS NULL OR conn_id NOT IN (${list}))`,
+    )
+    .bind(now, email, machine, ...ids)
+    .run();
+  const back = ids.length
+    ? await db
+        .prepare(
+          `UPDATE agents SET state = 'live', ended_at = NULL, end_reason = NULL
+           WHERE email = ?2 AND machine_id = ?3 AND state = 'down' AND ${AGENT_ROW} AND conn_id IN (${list}) AND ?1 IS NOT NULL`,
+        )
+        .bind(now, email, machine, ...ids)
+        .run()
+    : { meta: { changes: 0 } };
+  return ended.meta.changes + back.meta.changes;
+}

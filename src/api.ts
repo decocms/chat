@@ -2,6 +2,7 @@ import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows } from "../shared/callable";
 import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
 import { agentListens } from "./agentEntity";
+import { machineDown, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "./personas";
 
@@ -153,6 +154,8 @@ export type Bind = string | number | null;
 export interface ApiServices {
   /** The signed-in person reads English (reqLang): the error texts below follow it. */
   en: boolean;
+  /** The signed-in person's CLI hub sockets (src/person.ts /hubs): a machine whose pings stopped is down. */
+  hubSockets?(): Promise<HubSocket[]>;
   /** Is the signed-in person a member of this room? */
   isMember(roomId: string): Promise<boolean>;
   allowStt():Promise<boolean>;
@@ -1064,6 +1067,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       now - svc.listenFresh,
     ),
   ]);
+  const hubs: HubSocket[] = personas.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
   const me=zm.object({claude_on:zm.optional(zm.unknown())}).safeParse(mine[0]);
   if(!me.success)return c.json(forbidden,403);
   const scalar=me.data.claude_on;
@@ -1114,7 +1118,10 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       if (!isKind(p.kind)) return [];
       // Its opening stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages.
       const stages = { acks: p.acks === 1, switched_at: p.switched_at ?? null, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null, server_now: now };
-      return [{ id: p.id, name: p.name, kind: p.kind, machine: p.machine_id, machine_name: p.machine_name || "computer", online: !!p.seen_at && now - p.seen_at < MACHINE_FRESH, on: p.on_ === 1, listening: p.listening === 1, ...stages }];
+      // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
+      // already made its agent down in D1 (listening is then 0).
+      const down = machineDown(hubs, p.machine_id, now);
+      return [{ id: p.id, name: p.name, kind: p.kind, machine: p.machine_id, machine_name: p.machine_name || "computer", online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH, on: p.on_ === 1, listening: !down && p.listening === 1, ...stages }];
     }),
   };
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.

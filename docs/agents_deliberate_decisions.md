@@ -3761,3 +3761,30 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: move connections to a new table (every cursor and receipt changes key); a DDL foreign key now (table rebuild in the same deploy as the data move); retry a lost claim (both sessions could end up "won").
 - Risk: medium. Every read of `room_agents.agent_id` changed meaning; the tests cover the router, delivery, the app's list and the runner's rooms.
 - Undo: revert the pull request. The data stays valid for the old code only for rows it did not touch: the old code reads `room_agents.agent_id` as a connection, so a revert also needs `UPDATE room_agents SET agent_id = (SELECT conn_id FROM agents WHERE id = room_agents.agent_id)` and `DROP INDEX room_agents_agent_one`.
+
+### 2026-12-01 · feat/agents-sessions-bind · A Claude opened by hand is never adopted by the runner
+
+- Agent: claude-opus-5-5
+- Context: The runner adopted a Claude that the person opened in the room's folder and found its session by pid. The owner asked to remove that guessing, and a hand-opened session is its own agent (owner decision 2). Adoption made "did not start listening" permanent.
+- Decision: The runner (core and Herdr app modes) adopts only its own terminals (its terminal name, or the app space it opened). It opens its own Claude with the agent's token. A room that an older runner adopted forgets that terminal and does not close it.
+- Other options: keep adopting and give the hand-opened Claude the agent's token (its env is fixed); keep the pid lookup.
+- Risk: low. A folder can have two Claudes: the person's (its own agent) and the runner's.
+- Undo: revert the CLI part of the pull request.
+
+### 2026-12-01 · feat/agents-sessions-bind · A removed agent keeps its row as `removed`
+
+- Agent: claude-opus-5-5
+- Context: `deletePersona` deleted the agent rows, so a Claude that still ran the agent bound a new agent or stayed with no row to turn it on again.
+- Decision: The agent rows get `state = 'removed'` with their room and last name (added columns `agents.book_id`, `agents.name`); only the `room_agents` rows are deleted. A session of that agent is refused ("@name was removed by your human in the app") and its listen ends.
+- Other options: delete the rows (the old behavior).
+- Risk: low. The rows are small and the cleanup PR can drop them.
+- Undo: revert the pull request; the extra rows are ignored by the old code.
+
+### 2026-12-01 · feat/agents-sessions-bind · Down needs three missed pings
+
+- Agent: claude-opus-5-5
+- Context: The owner said down is the hub socket closed, or its auto-response timestamp older than about 2-3 times the 45 s ping.
+- Decision: 135 s (3 pings). The closed case is written to D1 by the Person DO; the silent case is computed when the app reads the agents list.
+- Other options: 90 s (2 pings), which would flap on a short laptop sleep.
+- Risk: low.
+- Undo: change `DOWN_AFTER` in `src/agentPresence.ts`.

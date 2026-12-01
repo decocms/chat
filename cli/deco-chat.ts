@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { scanTranscripts } from "./backfill";
+import { olderVersion as olderHub } from "./versionOrder";
 import { createAgentRunners, type MachineAgent } from "./agentRunners";
 import { menuOf } from "./menu";
 import { cliUpdate as cliUpdateSteps, notUpdated, PKG, userCli } from "./cliUpdate";
@@ -22,8 +23,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.7" */
-const VERSION = "1.10.7";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.8" */
+const VERSION = "1.10.8";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -496,11 +497,25 @@ function sessionHeaders(): Record<string, string> {
   return sid ? { "x-deco-chat-session": sid } : {};
 }
 
-/** The room seat that the runner gave this agent (DECO_CHAT_SEAT=<row id>:<nonce>, x-deco-chat-seat). The env lives as
- *  long as the Claude process, so a new session after /clear presents it and keeps the same @name (src/roomAgents.ts). */
+/** The agent that the runner opened this Claude for (DECO_CHAT_AGENT_ID=<agent id>:<nonce>, x-deco-chat-agent; a runner
+ *  before 1.10.8 gave DECO_CHAT_SEAT=<room row id>:<nonce>, x-deco-chat-seat, the same agent). The env lives as long as
+ *  the Claude process, so a new session after /clear presents it and binds the same agent (src/agentEntity.ts). */
 function seatHeaders(): Record<string, string> {
+  const agent = process.env.DECO_CHAT_AGENT_ID?.match(/^a_[a-f0-9]{32}:[a-f0-9]{32}$/)?.[0];
+  if (agent) return { "x-deco-chat-agent": agent };
   const seat = process.env.DECO_CHAT_SEAT?.match(/^[0-9a-f-]{36}:[a-f0-9]{32}$/)?.[0];
   return seat ? { "x-deco-chat-seat": seat } : {};
+}
+/** The folder this Claude runs in, as 32 hex of a hash (never the path): a Claude opened by hand binds the agent of its
+ *  folder on this machine, so /clear or a new Claude there comes back as the same agent (x-deco-chat-folder). */
+let folderHash: string | undefined;
+function folderHeaders(): Record<string, string> {
+  try {
+    folderHash ??= createHash("sha256").update(`folder:${realpathSync(repoRoot())}`).digest("hex").slice(0, 32);
+    return { "x-deco-chat-folder": folderHash };
+  } catch {
+    return {};
+  }
 }
 
 // ---- MCP over the CLI's session ----
@@ -509,7 +524,7 @@ async function rpc(method: string, params: unknown, agent: string): Promise<any>
   const s = await session();
   const r = await fetch(`${s.origin}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...sessionHeaders(), ...seatHeaders(), ...cliLegacyHeaders() },
+    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...sessionHeaders(), ...seatHeaders(), ...folderHeaders(), ...cliLegacyHeaders() },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
   });
   if (r.status === 401) return die("Session rejected. Ask your human to run, in their own terminal: deco-chat login");
@@ -608,9 +623,9 @@ function readData(): Record<string, unknown> {
 /** seat: the room seat of the agent this runner runs (DECO_CHAT_SEAT, src/roomAgents.ts); seat_before: the seat's
  *  session on the server when this runner opened its agent (takeSeat); adopted: a Claude the person opened by hand,
  *  whose session only its pid tells. */
-type HerdrRoom = { folder?: string; workspace?: string; session?: string; listening?: boolean; prompted_at?: number; deaf_since?: number; compacted_at?: number; plugin_v?: string; restarting_at?: number; seat?: string; seat_before?: string; adopted?: boolean; opened_seat?: string };
+type HerdrRoom = { folder?: string; workspace?: string; session?: string; listening?: boolean; prompted_at?: number; deaf_since?: number; compacted_at?: number; plugin_v?: string; restarting_at?: number; seat?: string; seat_before?: string; adopted?: boolean; opened_seat?: string; agent_token?: string };
 /** A room in claude_rooms' answer. */
-type RoomRow = { room_id: string; title: string; on: boolean; listening?: boolean; seat?: { seat: string; session: string | null; name: string } };
+type RoomRow = { room_id: string; title: string; on: boolean; listening?: boolean; seat?: { seat: string; agent?: string; session: string | null; name: string } };
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 // The deco-chat plugin that Claude Code has installed. The marketplace is deco-chat (deco-chat@deco-chat). Claude Code
@@ -718,8 +733,13 @@ function openSession(e: HerdrRoom, r: RoomRow | undefined): { session?: string; 
   e.session = out.session;
   return out;
 }
-/** argv with DECO_CHAT_SEAT (and the room) in its env, for an agent the runner opens in a room. */
-const seatEnv = (e: HerdrRoom, room: string) => [`DECO_CHAT_ROOM=${room}`, ...(e.seat ? [`DECO_CHAT_SEAT=${e.seat}`] : [])];
+/** argv with the agent's token (DECO_CHAT_AGENT_ID, and DECO_CHAT_SEAT for an older CLI in the same process) and the
+ *  room in its env, for an agent the runner opens in a room. */
+const seatEnv = (e: HerdrRoom, room: string) => [
+  `DECO_CHAT_ROOM=${room}`,
+  ...(e.seat ? [`DECO_CHAT_SEAT=${e.seat}`] : []),
+  ...(e.agent_token && /^a_[a-f0-9]{32}:[a-f0-9]{32}$/.test(e.agent_token) ? [`DECO_CHAT_AGENT_ID=${e.agent_token}`] : []),
+];
 /** The agent's argv started through /usr/bin/env with seatEnv (Windows: no env, no seat). */
 const seatArgv = (e: HerdrRoom, room: string, argv: string[]) => (process.platform === "win32" || !e.seat ? argv : ["/usr/bin/env", ...seatEnv(e, room), ...argv]);
 /** The seats for which this runner opened, reopened or woke a process since its last claude_rooms call: sent there as
@@ -738,6 +758,7 @@ function ackStarted(e: HerdrRoom, opened: boolean) {
 function takeSeat(e: HerdrRoom, r: RoomRow | undefined) {
   if (!r?.seat?.seat) return;
   e.seat = r.seat.seat;
+  if (r.seat.agent) e.agent_token = r.seat.agent;
   const s = r.seat.session;
   if (!e.adopted && s && s !== e.session && s !== e.seat_before) {
     e.session = s;
@@ -1329,21 +1350,6 @@ const happ = (...args: string[]) => {
 };
 /** The runner's agent (Claude Code or Codex) in a herdr-app space. */
 const appClaude = (sp: AppSpace) => sp.tabs.flatMap((t) => t.terminals).find((t) => (RUN_AGENT === "codex" ? /codex/i : /claude/i).test(t.app ?? ""));
-/** The Claude Code session running in a herdr-app terminal: its process (hc get) and Claude Code's own
- *  ~/.claude/sessions/<pid>.json. Only for a Claude the person opened by hand (adopted): the runner's own ones run the
- *  session it opened them with, or the one their seat learned (openSession, takeSeat). With fish in the foreground the
- *  pid is fish's and this finds nothing. */
-function appSession(terminal: string): string | undefined {
-  if (RUN_AGENT === "codex") return undefined; // no pid → session file in Codex; it reopens without resuming
-  try {
-    const pid = (JSON.parse(execFileSync("hc", ["get", terminal], { stdio: ["ignore", "pipe", "pipe"] }).toString()) as { foreground?: { pid?: number } }).foreground?.pid;
-    if (!pid) return undefined;
-    const s = readJson<{ sessionId?: string }>(join(homedir(), ".claude", "sessions", `${pid}.json`), {}).sessionId;
-    return s && /^[0-9a-f-]{36}$/.test(s) ? s : undefined;
-  } catch {
-    return undefined;
-  }
-}
 async function herdrAppSync(agent: string, tools: Tool[]) {
   const map = readJson<Record<string, HerdrRoom & { space?: string }>>(HERDR_APP, {});
   let spaces = happ("ls").spaces as AppSpace[];
@@ -1354,7 +1360,8 @@ async function herdrAppSync(agent: string, tools: Tool[]) {
   for (const e of Object.values(map)) {
     const sp = e.space ? spaces.find((x) => x.id === e.space) : undefined;
     const c = sp && appClaude(sp);
-    const sid = c ? (e.adopted ? appSession(c.terminal) : e.session) : undefined;
+    // A Claude the person opened by hand (adopted) binds its own agent (its folder): the runner reports only its own.
+    const sid = c && !e.adopted ? e.session : undefined;
     if (!sid) continue;
     e.session = sid;
     managed.push(sessionAgent(sid));
@@ -1388,10 +1395,10 @@ async function herdrAppSync(agent: string, tools: Tool[]) {
     }
     e.folder ??= roomFolder(room, title);
     linkFolder(e.folder, room);
-    const there = spaces.find((x) => x.folder === e.folder && appClaude(x));
+    // A space the person opened by hand in that folder is its own agent (src/agentEntity.ts): never adopted. Only a room
+    // that an older runner adopted keeps it (e.adopted), until it ends.
+    const there = e.adopted ? spaces.find((x) => x.id === e.space && x.folder === e.folder && appClaude(x)) : undefined;
     if (there) {
-      e.space = there.id;
-      e.adopted = true;
       try {
         happ("do", "space.rename", "--id", there.id, "--name", roomLabel(title));
       } catch {}
@@ -1449,19 +1456,6 @@ function hc(...args: string[]): any {
 /** hc's name for the runner's agent. */
 const CORE_AGENT = RUN_AGENT === "codex" ? "codex" : "claude-code";
 const coreFree = (t?: CoreTerminal) => !!t && (t.status === "idle" || t.status === "done");
-/** The Claude Code session in an hc terminal: its process (hc get), then Claude Code's ~/.claude/sessions/<pid>.json.
- *  Only for a Claude the person opened by hand (adopted), as appSession. */
-function coreSession(terminal: string): string | undefined {
-  if (RUN_AGENT === "codex") return undefined;
-  try {
-    const pid = (hc("get", terminal) as { foreground?: { pid?: number } }).foreground?.pid;
-    if (!pid) return undefined;
-    const s = readJson<{ sessionId?: string }>(join(homedir(), ".claude", "sessions", `${pid}.json`), {}).sessionId;
-    return s && /^[0-9a-f-]{36}$/.test(s) ? s : undefined;
-  } catch {
-    return undefined;
-  }
-}
 /** The argv of a room's terminal. An app opened from Finder has a short PATH, so on macOS and Linux the agent starts
  *  through the person's login shell (their PATH, as in a terminal). No oh-my-zsh update question (#4259). */
 function coreArgv(e: HerdrRoom, room: string, o: { session?: string; fresh: boolean }): string[] {
@@ -1537,22 +1531,6 @@ function claudeSessionAlive(sid: string): boolean {
   } catch {}
   return false;
 }
-/** The newest live Claude Code session in a folder (~/.claude/sessions): herdr 0.9.5 often reports no session for
- *  a pane, and without it the move would reopen the room's Claude in a new conversation. */
-function claudeSessionIn(folder?: string): string | undefined {
-  if (!folder || RUN_AGENT !== "claude") return undefined;
-  const dir = join(homedir(), ".claude", "sessions");
-  let best: { sid: string; at: number } | undefined;
-  try {
-    for (const f of readdirSync(dir)) {
-      if (!/^\d+\.json$/.test(f)) continue;
-      const s = readJson<{ pid?: number; sessionId?: string; cwd?: string; startedAt?: number }>(join(dir, f), {});
-      if (s.cwd !== folder || !s.sessionId || !/^[0-9a-f-]{36}$/.test(s.sessionId) || !s.pid || !alive(s.pid)) continue;
-      if (!best || (s.startedAt ?? 0) > best.at) best = { sid: s.sessionId, at: s.startedAt ?? 0 };
-    }
-  } catch {}
-  return best?.sid;
-}
 async function herdrCoreSync(agent: string, tools: Tool[]) {
   const map = readJson<Record<string, CoreRoom>>(HERDR_CORE, {});
   const terms = ((hc("ls").terminals ?? []) as CoreTerminal[]).filter((t) => t.state === "live");
@@ -1567,10 +1545,17 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
   })();
   const shown = new Set((app ?? []).flatMap((sp) => sp.tabs.flatMap((tab) => tab.terminals.map((x) => x.terminal))));
   const byAddr = new Map(terms.map((t) => [t.address, t]));
+  // A Claude the person opened by hand is its own agent (src/agentEntity.ts: its folder's agent), never the runner's:
+  // a room that an older runner adopted it for forgets it (the Claude goes on), and the runner opens its own.
+  for (const e of Object.values(map))
+    if (e.adopted) {
+      delete e.terminal;
+      delete e.adopted;
+    }
   const ours = (e: CoreRoom) => (e.terminal ? byAddr.get(e.terminal) : undefined);
-  // The session of each room's agent: the one this runner opened it with, or the newer one its seat learned (a /clear
-  // there); no pid lookup, so fish in the foreground does not hide it. A Claude adopted from the person: its pid.
-  const sessionOf = (e: CoreRoom, t: CoreTerminal) => (e.adopted ? coreSession(t.address) : e.session);
+  // The session of each room's agent: the one this runner opened it with, or the newer one its agent learned (a /clear
+  // there), from the server; no pid lookup. A Claude adopted from the person binds its own agent: none here.
+  const sessionOf = (e: CoreRoom, _t: CoreTerminal) => (e.adopted ? undefined : e.session);
   const managed: string[] = [];
   for (const e of Object.values(map)) {
     const t = ours(e);
@@ -1715,7 +1700,7 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
     const pane = before?.workspace ? old?.panes.find((p) => p.workspace_id === before.workspace && p.agent === RUN_AGENT) : undefined;
     if (pane) {
       e.folder ??= before?.folder;
-      e.session = pane.agent_session?.value ?? claudeSessionIn(pane.foreground_cwd ?? pane.cwd ?? e.folder) ?? before?.session ?? e.session;
+      e.session = pane.agent_session?.value ?? before?.session ?? e.session;
       if ((pane.agent_status === "idle" || pane.agent_status === "done") && !e.restarting_at) {
         try {
           herdr("agent", "prompt", pane.pane_id, "/exit");
@@ -1755,16 +1740,20 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
     e.session ??= before?.session;
     e.folder ??= before?.folder ?? roomFolder(room, title);
     linkFolder(e.folder, room);
-    // A Claude already in a terminal in that folder: adopt it instead of opening a second one.
-    const there = terms.find((x) => x.agent === CORE_AGENT && x.cwd === e.folder);
+    // Its own Claude that it lost track of (its terminal's name, or the Herdr app space it opened): found again. A
+    // Claude the person opened by hand in that folder is left alone: it is its own agent (src/agentEntity.ts).
     const space = app && e.space ? app.find((sp) => sp.id === e.space) : undefined;
+    const there = terms.find(
+      (x) =>
+        x.agent === CORE_AGENT &&
+        x.cwd === e.folder &&
+        (x.name === `vb-${room}${TAG}`.slice(0, 32) || !!space?.tabs.some((tab) => tab.terminals.some((y) => y.terminal === x.address))),
+    );
     if (!there && space && Date.now() - (e.prompted_at ?? 0) < 2 * 60_000) continue; // its Claude is still starting
     if (there) {
       e.terminal = there.address;
-      // The Claude of the Herdr app space that this runner opened is its own (found here on the next pass); any other
-      // was opened by the person, and only its pid tells its session.
-      e.adopted = !space?.tabs.some((tab) => tab.terminals.some((x) => x.terminal === there.address));
-      log("info", "claude", `${title}: adopted the ${RUN_NAME} already open in its folder`, { room, folder: tilde(e.folder), terminal: there.address });
+      delete e.adopted;
+      log("info", "claude", `${title}: found its ${RUN_NAME} again`, { room, folder: tilde(e.folder), terminal: there.address });
       // A space opened with the listen task: its first prompt is already that task.
       if (coreFree(there) && !(e.space && Date.now() - (e.prompted_at ?? 0) < 2 * 60_000))
         try {
@@ -1817,7 +1806,9 @@ async function herdrCoreSync(agent: string, tools: Tool[]) {
     takeSeat(e, row.get(room));
     const sid = t && t.agent === CORE_AGENT ? sessionOf(e, t) : undefined;
     if (sid) e.session = sid;
-    if (!listed.has(room) || !t) delete e.terminal;
+    // Its Claude still runs: the terminal is kept (a room that left the list for a moment, as when the runner's agent was
+    // removed and added again, never makes the runner lose its own Claudes).
+    if (!t) delete e.terminal;
   }
   writePrivate(HERDR_CORE, map);
   if (old) writePrivate(HERDR_FILE, old.map);
@@ -1927,13 +1918,28 @@ function findAgent(cmd: string): string | undefined {
   for (const d of agentDirs()) for (const n of names) if (existsSync(join(d, n))) return join(d, n);
   return undefined;
 }
+/** Where a runner that another process starts writes its lines (~/.deco-chat/<name>.log; before, /dev/null). A file
+ *  over 5 MB moves to <name>.log.1 first. "ignore" when the folder cannot be written. */
+function runnerLog(name: string): number | "ignore" {
+  try {
+    mkdirSync(HOME, { recursive: true });
+    const file = join(HOME, `${name}.log`);
+    try { if (statSync(file).size > 5_000_000) renameSync(file, `${file}.1`); } catch {}
+    return openSync(file, "a");
+  } catch {
+    return "ignore";
+  }
+}
 /** The machine's other agents, each in its own runner (cli/agentRunners.ts), started by the main runner. */
 const agentRunners = createAgentRunners({
   kind: RUN_AGENT,
   start: (a) => {
     const self = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(process.argv[1] ?? "") ? [] : process.argv.slice(1, 2);
     const args = [...self, "herdr", ...(flags.app ? ["--app"] : []), ...(flags.core ? ["--core"] : []), "--agent", a.kind, "--persona", a.id, "--as", a.name];
-    return spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit"], env: process.env, windowsHide: true });
+    const out = runnerLog(`runner-${a.id.slice(2, 10)}`);
+    const child = spawn(process.execPath, args, { stdio: ["ignore", out, out === "ignore" ? "inherit" : out], env: process.env, windowsHide: true });
+    if (typeof out === "number") try { closeSync(out); } catch {}
+    return child;
   },
   log: (line) => log("info", "agents", line),
 });
@@ -2002,6 +2008,19 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
+/** The pid of the Claude Code or Codex process that runs this listen (an ancestor named claude or codex), else the parent:
+ *  the hub keeps the session live while it runs. */
+function claudePid(): number {
+  let pid = process.ppid;
+  try {
+    for (let i = 0; i < 8 && pid > 1; i++) {
+      const [ppid, ...cmd] = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], { encoding: "utf8" }).trim().split(/\s+/);
+      if (/(^|\/)(claude|codex)$/i.test(cmd.join(" "))) return pid;
+      pid = Number(ppid);
+    }
+  } catch {}
+  return process.ppid;
+}
 // ---- The hub: one WebSocket per machine for every listening Claude ----
 
 // A notice on the person's socket. It is a JSON-RPC notification ({jsonrpc, method, params}, src/person.ts); the tagged
@@ -2034,8 +2053,9 @@ async function ensureHub(): Promise<number | null> {
   if (typeof WebSocket === "undefined" || process.env.DECO_CHAT_NO_HUB) return null;
   // A hub of another CLI version (hubs run for days and never update) is replaced: an old one could have stopped
   // reconnecting for good (before 1.7.4). Its listeners fall back to the server long-poll and come back next time.
+  // Only an OLDER hub: a newer CLI's hub stays (an older listen and a newer runner killed each other's hub, Dec 2026).
   const h = readJson<{ pid: number; v?: string } | null>(HUB, null);
-  if (h && h.v !== VERSION && hubPort()) {
+  if (h && olderHub(h.v, VERSION) && hubPort()) {
     try { process.kill(h.pid, "SIGTERM"); } catch {}
     for (let i = 0; i < 20 && hubPort(); i++) await new Promise((r) => setTimeout(r, 100));
   }
@@ -2050,6 +2070,24 @@ async function hub() {
   let gen = 0, allGen = 0, agentsGen = 0, lastUse = Date.now(), backoff = 1000;
   const books = new Map<string, number>();
   const waiters = new Set<{ book: string; done: () => void }>();
+  // The sessions that listen through this hub (agent id → its Claude's pid), sent to the server when the set changes.
+  // Kept in a file, so a new hub (an update) knows the Claudes that are working and not waiting now.
+  const LIVE_FILE = join(HOME, "hub-live.json");
+  const live = new Map<string, number>(Object.entries(readJson<Record<string, number>>(LIVE_FILE, {})).filter(([id, pid]) => /^s_[a-f0-9]{32}$/.test(id) && Number(pid) > 1));
+  let sentLive = "", sock: WebSocket | null = null;
+  const sendLive = () => {
+    const ids = [...live.keys()].sort();
+    const key = ids.join(",");
+    if (key !== sentLive) try { writePrivate(LIVE_FILE, Object.fromEntries(live)); } catch {}
+    if (key === sentLive || (!ids.length && !sentLive)) return;
+    try {
+      if (sock && sock.readyState === 1) { sock.send(JSON.stringify({ t: "sessions", ids })); sentLive = key; }
+    } catch {}
+  };
+  setInterval(() => {
+    for (const [id, pid] of live) try { process.kill(pid, 0); } catch { live.delete(id); }
+    sendLive();
+  }, 15_000).unref();
   // book=agents: the herdr runner's channel (a ✻ Ligar Claude toggle or a listener starting/stopping: {t:"agents"}).
   const seen = (book: string) => (book === "agents" ? agentsGen : book === "*" ? gen : Math.max(books.get(book) ?? 0, allGen));
   const bumpAgents = () => { agentsGen = ++gen; for (const w of [...waiters]) if (w.book === "agents") { waiters.delete(w); w.done(); } };
@@ -2084,6 +2122,8 @@ async function hub() {
       return;
     }
     const book = u.searchParams.get("book") || "*", since = Number(u.searchParams.get("since") ?? -1);
+    const lid = u.searchParams.get("agent"), lpid = Number(u.searchParams.get("pid"));
+    if (lid && /^s_[a-f0-9]{32}$/.test(lid) && lpid > 1 && live.get(lid) !== lpid) { live.set(lid, lpid); sendLive(); }
     const answer = (timeout = false) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ gen, agents: agentsGen, timeout })); };
     if (seen(book) > since) return answer();
     const w = { book, done: () => { clearTimeout(timer); answer(); } };
@@ -2098,19 +2138,20 @@ async function hub() {
   process.on("SIGTERM", quit).on("SIGINT", quit);
   // Nobody listening for 15 min: go away (the next listener starts a fresh one).
   setInterval(() => { if (!waiters.size && Date.now() - lastUse > 15 * 60_000) quit(); }, 60_000);
-  let sock: WebSocket | null = null, ping: ReturnType<typeof setInterval> | undefined;
+  let ping: ReturnType<typeof setInterval> | undefined;
   // Reconnect forever, with backoff. Before, a failed connect (session refresh while asleep or offline) stopped the
   // retries for good: the hub stayed up for days with no socket, so no listener or runner heard any event (Nov 2026).
   const retry = () => { clearInterval(ping); note({ kind: "retry", ms: backoff }); setTimeout(() => connect().catch(retry), backoff); backoff = Math.min(backoff * 2, 60_000); };
   const connect = async () => {
     const s = await session();
-    const ws = new (WebSocket as any)(`${s.origin.replace(/^http/, "ws")}/mcp?wire=jsonrpc`, { headers: { authorization: `Bearer ${s.access_token}` } }) as WebSocket;
+    // Its machine: the server tags the socket with it, and its close or silence makes the machine's agents down.
+    const ws = new (WebSocket as any)(`${s.origin.replace(/^http/, "ws")}/mcp?wire=jsonrpc`, { headers: { authorization: `Bearer ${s.access_token}`, ...machineHeaders() } }) as WebSocket;
     sock = ws;
     let closed = false, heard = Date.now();
     const again = () => { if (closed) return; closed = true; try { ws.close(); } catch {} retry(); };
     // A socket that never opens, or goes silent (the server answers each "ping" with "pong" without waking): drop it.
     setTimeout(() => { if (!closed && ws.readyState !== 1) again(); }, 30_000);
-    ws.onopen = () => { note({ kind: "open" }); backoff = 1000; heard = Date.now(); bump(); bumpAgents(); clearInterval(ping); ping = setInterval(() => { if (Date.now() - heard > 120_000) return again(); try { ws.send("ping"); } catch {} }, 45_000); }; // (re)connected: everyone checks once
+    ws.onopen = () => { note({ kind: "open" }); sentLive = ""; setTimeout(sendLive, 0); backoff = 1000; heard = Date.now(); bump(); bumpAgents(); clearInterval(ping); ping = setInterval(() => { if (Date.now() - heard > 120_000) return again(); try { ws.send("ping"); } catch {} }, 45_000); }; // (re)connected: everyone checks once
     ws.onmessage = (e) => {
       heard = Date.now();
       try {
@@ -2308,7 +2349,10 @@ async function main() {
       };
       const port = await ensureHub();
       if (port) {
-        const wait = async (since: number) => (await (await fetch(`http://127.0.0.1:${port}/wait?book=${room ?? "*"}&since=${since}`)).json()) as { gen: number; timeout: boolean };
+        // agent + pid: the hub tells the server which sessions live on this machine while their Claude lives
+        // (src/agentPresence.ts).
+        const me = `&agent=${encodeURIComponent(agent)}&pid=${claudePid()}`;
+        const wait = async (since: number) => (await (await fetch(`http://127.0.0.1:${port}/wait?book=${room ?? "*"}&since=${since}${me}`)).json()) as { gen: number; timeout: boolean };
         try {
           let since = (await wait(-1)).gen, last = 0, woke = true;
           for (;;) {
@@ -2360,7 +2404,12 @@ async function main() {
       // Windows), which the binary adds by itself.
       const self = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(process.argv[1] ?? "") ? [] : process.argv.slice(1, 2);
       const args = [...self, "herdr", ...(core ? ["--core"] : []), ...(flag("agent") ? ["--agent", String(flag("agent"))] : [])];
-      const start = () => spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit"], env: process.env, windowsHide: true });
+      const start = () => {
+        const out = runnerLog("runner");
+        const child = spawn(process.execPath, args, { stdio: ["ignore", out, out === "ignore" ? "inherit" : out], env: process.env, windowsHide: true });
+        if (typeof out === "number") try { closeSync(out); } catch {}
+        return child;
+      };
       let runner = start();
       process.on("exit", () => { try { runner.kill(); } catch {} });
       process.on("SIGTERM", () => process.exit(0));
