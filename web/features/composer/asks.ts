@@ -1,3 +1,4 @@
+import { ASK_OPENER as OPENER } from "../../../shared/askOpener";
 import type { Message, Room } from "../../../shared/room";
 import { messageById } from "../chat/privacy";
 import {
@@ -11,10 +12,6 @@ import {
 // ⏸ permission or plan, ❓ question) that waits on you in this thread takes the composer's place. It does not show in
 // the thread body while it waits; once answered, the thread shows one compact line. Both rows stay private to you
 // (src/privateAsk.ts), so nobody else sees any of this.
-
-/** The openers of claude-plugin/hooks/permission.sh and question.sh (the client twin of src/privateAsk.ts). */
-const OPENER =
-  /^(⏸ Seu Claude (pede permissão|quer seguir)|❓ Seu Claude pergunta)/;
 
 export type AskKind = "permission" | "plan" | "question";
 

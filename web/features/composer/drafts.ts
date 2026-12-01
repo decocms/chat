@@ -631,10 +631,6 @@ export function createComposerDrafts(
           state.update((s) => ({ ...s, error: "attachments-pending" }));
           return;
         }
-        if (text.length > MESSAGE_TEXT_LIMIT) {
-          state.update((s) => ({ ...s, error: "text-limit" }));
-          return;
-        }
         const fileIds = draft.attachments.flatMap((item) =>
           item.meta ? [item.meta.id] : [],
         );
@@ -657,6 +653,10 @@ export function createComposerDrafts(
           fileIds,
           replyId: reply?.id,
         };
+        if (payload.text.length > MESSAGE_TEXT_LIMIT) {
+          state.update((s) => ({ ...s, error: "text-limit" }));
+          return;
+        }
         const op: MessageOperation = {
           token: Symbol(),
           restore: {

@@ -88,8 +88,10 @@ function harness() {
     refreshRoom: () => {
       calls.push("room");
     },
-    alert: (book) => {
-      calls.push(`alert:${book}`);
+    alert: (alert) => {
+      calls.push(
+        `alert:${alert.book}${alert.title ? `:${alert.title}:${alert.body}:${alert.url}:${alert.msg}:${alert.sound}` : ""}`,
+      );
     },
     url: () => "wss://vb.test/ws-me",
     visible: () => true,
@@ -308,14 +310,27 @@ test("a contact's presence reaches the session only while the channel owns the s
   expect(h.calls).toEqual(["presence:all:b@test=true"]);
 });
 
-test("an alert from another room plays the chime; the open room's own alert does not", () => {
+test("an alert from another room reaches the PWA owner; the open room's own alert does not", () => {
   const h = harness();
   h.owner.start();
   const options = h.connections[0]!.options;
-  options.onAlert?.("dm-bbbbbb");
-  options.onAlert?.("aaaaaa");
+  options.onAlert?.({ book: "dm-bbbbbb" });
+  options.onAlert?.({ book: "aaaaaa" });
   expect(h.calls).toEqual(["alert:dm-bbbbbb"]);
+  // Its words, its message and its sound reach the owner unchanged.
+  options.onAlert?.({
+    book: "dm-dddddd",
+    title: "Ana",
+    body: "Ana: oi",
+    url: "/b/dm-dddddd#m3",
+    msg: 3,
+    sound: 1,
+  });
+  expect(h.calls.at(-1)).toBe(
+    "alert:dm-dddddd:Ana:Ana: oi:/b/dm-dddddd#m3:3:1",
+  );
+  h.calls.splice(1);
   h.owner.dispose();
-  options.onAlert?.("dm-cccccc");
+  options.onAlert?.({ book: "dm-cccccc" });
   expect(h.calls).toEqual(["alert:dm-bbbbbb"]);
 });

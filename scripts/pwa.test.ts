@@ -8,9 +8,13 @@ import type { PushApi } from "../web/features/notifications/api";
 import { createPushApi } from "../web/features/notifications/api";
 import { notificationPolicy } from "../web/features/notifications/policy";
 import {
+  messagePath,
   notificationFrom,
-  notificationTitle,
+  notificationSender,
+  notificationText,
 } from "../shared/notificationTitle";
+import { createOnce, type Locks } from "../web/features/notifications/once";
+import { pushSilent } from "../web/service-worker/payload";
 import {
   ASKED_KEY,
   LEGACY_MUTE_KEY,
@@ -313,43 +317,200 @@ test("only emitted stable worker assets are public; raw worker realm source and 
     await rm(root, { recursive: true, force: true });
   }
 });
-test("foreground policy keeps self/quiet suppression and explicit agent relevance; each switch gates its own output", () => {
+describe("notification policy: a sound only with its source on screen, only for a person who wants you", () => {
+  const me = "me@example.test";
   const room = {
-    me: "me@example.test",
-    messages: [{ id: 1, author: "me@example.test" }],
+    me,
+    messages: [{ id: 1, author: me }],
   };
   const base = { text: "hello", author: "other@example.test", thread: "main" };
+  const on = { notifications: true, sound: true, granted: true };
   const policy = (
     message: Parameters<typeof notificationPolicy>[0],
-    hidden = true,
-    device = { notifications: true, sound: true },
+    o: { focused?: boolean; thread?: string; device?: typeof on } = {},
   ) =>
-    notificationPolicy(message, room, "main", hidden, device, (handle) =>
-      handle === "me" ? room.me : null,
+    notificationPolicy(
+      message,
+      room,
+      o.thread ?? "main",
+      o.focused ?? false,
+      o.device ?? on,
+      (handle) => (handle === "me" ? me : null),
     );
-  expect(policy(base)).toMatchObject({ chime: true, browser: true });
-  expect(policy(base, false)).toMatchObject({ chime: false, browser: false });
-  expect(policy({ ...base, author: room.me })).toMatchObject({ chime: false });
-  expect(policy({ ...base, quiet: true })).toMatchObject({ chime: false });
-  expect(
-    policy(base, true, { notifications: false, sound: false }),
-  ).toMatchObject({ chime: false, browser: false });
-  // Sound on, notifications off: the chime plays, no browser notification.
-  expect(
-    policy(base, true, { notifications: false, sound: true }),
-  ).toMatchObject({ chime: true, browser: false });
-  // Notifications on, sound off: a browser notification, no chime.
-  expect(
-    policy(base, true, { notifications: true, sound: false }),
-  ).toMatchObject({ chime: false, browser: true });
-  expect(policy({ ...base, kind: "agent" })).toMatchObject({ chime: false });
-  expect(policy({ ...base, kind: "agent", reply_to: 1 })).toMatchObject({
-    chime: true,
+  const ask = {
+    ...base,
+    author: me,
+    kind: "agent",
+    text: "❓ Seu Claude pergunta: qual branch?",
+    choices: JSON.stringify({ options: ["a", "b"] }),
+  };
+  test("a person's line, window not focused: a browser notification and the chime", () => {
+    expect(policy(base)).toMatchObject({ sound: true, show: "browser" });
   });
-  expect(policy({ ...base, kind: "agent", text: "@me help" })).toMatchObject({
-    mentioned: true,
-    chime: true,
+  test("focused, another thread: a toast and the chime; the thread on screen: nothing, but seen", () => {
+    expect(policy({ ...base, thread: "e1" }, { focused: true })).toMatchObject({
+      sound: true,
+      show: "toast",
+      seen: false,
+    });
+    expect(policy(base, { focused: true })).toMatchObject({
+      sound: false,
+      show: null,
+      seen: true,
+    });
+    // A mention in the thread you look at does not sound either.
+    expect(
+      policy({ ...base, text: "@me olha" }, { focused: true }),
+    ).toMatchObject({ sound: false, seen: true, mentioned: true });
   });
+  test("no visible source, no sound: notifications off or not granted while the window is not focused", () => {
+    expect(
+      policy(base, { device: { ...on, notifications: false } }),
+    ).toMatchObject({ sound: false, show: null });
+    expect(policy(base, { device: { ...on, granted: false } })).toMatchObject({
+      sound: false,
+      show: null,
+    });
+    // Sound off: the notification still shows, silent.
+    expect(policy(base, { device: { ...on, sound: false } })).toMatchObject({
+      sound: false,
+      show: "browser",
+    });
+  });
+  test("your own lines and quiet lines: nothing", () => {
+    expect(policy({ ...base, author: me })).toMatchObject({
+      sound: false,
+      show: null,
+    });
+    expect(policy({ ...base, quiet: true })).toMatchObject({
+      sound: false,
+      show: null,
+    });
+  });
+  test("your own agent's acks, progress and done posts: nothing", () => {
+    for (const text of [
+      "👀 on it",
+      "progress: 3/5",
+      "✅ done, PR #12",
+      "@me pronto",
+    ])
+      expect(
+        policy({ ...base, author: me, kind: "agent", text }),
+      ).toMatchObject({ sound: false, show: null });
+  });
+  test("your own Claude's question, waiting on you: it sounds", () => {
+    expect(policy(ask)).toMatchObject({ sound: true, show: "browser" });
+    expect(policy({ ...ask, thread: "e1" }, { focused: true })).toMatchObject({
+      sound: true,
+      show: "toast",
+    });
+    // Without its choices, or another person's Claude: not your question.
+    expect(policy({ ...ask, choices: null })).toMatchObject({ sound: false });
+    expect(policy({ ...ask, author: "other@example.test" })).toMatchObject({
+      sound: false,
+      show: null,
+    });
+  });
+  test("another agent or @vibe: nothing, or a silent notification when the line is for you", () => {
+    expect(policy({ ...base, kind: "agent" })).toMatchObject({
+      sound: false,
+      show: null,
+    });
+    expect(policy({ ...base, author: "ai" })).toMatchObject({
+      sound: false,
+      show: null,
+    });
+    for (const message of [
+      { ...base, kind: "agent", reply_to: 1 },
+      { ...base, kind: "agent", text: "@me help" },
+      { ...base, author: "ai", for_who: me, text: "⏰ lembrete" },
+    ])
+      expect(policy(message)).toMatchObject({
+        sound: false,
+        show: "browser",
+      });
+  });
+});
+describe("one tab handles each event (Web Locks)", () => {
+  /** A LockManager for one test: `ifAvailable` gives null while the name is held. */
+  function fakeLocks(): Locks {
+    const held = new Set<string>();
+    return {
+      async request(name, _options, callback) {
+        if (held.has(name)) return await callback(null);
+        held.add(name);
+        try {
+          return await callback({ name });
+        } finally {
+          held.delete(name);
+        }
+      },
+    };
+  }
+  test("three tabs get the same message: one sound", async () => {
+    const locks = fakeLocks(),
+      runs: string[] = [];
+    let release = () => {};
+    const hold = new Promise<void>((done) => (release = done));
+    const once = createOnce({
+      locks,
+      lead: 0,
+      wait: (ms) => (ms === 0 ? Promise.resolve() : hold),
+    });
+    const tabs = ["a", "b", "c"].map((tab) =>
+      once("room:7", false, () => runs.push(tab)),
+    );
+    await new Promise((done) => setTimeout(done, 0));
+    release();
+    expect(await Promise.all(tabs)).toEqual([true, false, false]);
+    expect(runs).toEqual(["a"]);
+  });
+  test("the focused tab wins over a tab that got the event first", async () => {
+    const locks = fakeLocks(),
+      runs: string[] = [];
+    let lead = () => {},
+      release = () => {};
+    const leadDone = new Promise<void>((done) => (lead = done)),
+      hold = new Promise<void>((done) => (release = done));
+    const once = createOnce({
+      locks,
+      lead: 300,
+      hold: 10_000,
+      wait: (ms) => (ms === 300 ? leadDone : hold),
+    });
+    const hidden = once("room:8", false, () => runs.push("hidden"));
+    const focused = once("room:8", true, () => runs.push("focused"));
+    await new Promise((done) => setTimeout(done, 0));
+    lead();
+    await new Promise((done) => setTimeout(done, 0));
+    release();
+    expect(await Promise.all([hidden, focused])).toEqual([false, true]);
+    expect(runs).toEqual(["focused"]);
+  });
+  test("other events are not held back; without Web Locks each tab runs", async () => {
+    const runs: string[] = [];
+    const once = createOnce({
+      locks: fakeLocks(),
+      lead: 0,
+      wait: async () => {},
+    });
+    await once("room:1", true, () => runs.push("1"));
+    await once("room:2", true, () => runs.push("2"));
+    expect(runs).toEqual(["1", "2"]);
+    const bare = createOnce({});
+    // Two tabs, the same event: each one runs it.
+    expect(await bare("room:3", true, () => runs.push("3a"))).toBe(true);
+    expect(await bare("room:3", true, () => runs.push("3b"))).toBe(true);
+    expect(runs).toEqual(["1", "2", "3a", "3b"]);
+  });
+});
+test("a push is silent when marked silent or when a window is focused (that window toasts and chimes)", () => {
+  expect(pushSilent(undefined, [])).toBe(false);
+  expect(pushSilent(undefined, [{ focused: false }])).toBe(false);
+  expect(pushSilent(undefined, [{ focused: false }, { focused: true }])).toBe(
+    true,
+  );
+  expect(pushSilent(true, [])).toBe(true);
 });
 test("install outcomes and typed push responses reject malformed data; sent zero remains zero", async () => {
   expect(installOutcome({ outcome: "dismissed" })).toBe("dismissed");
@@ -530,25 +691,35 @@ test("a device that never chose gets one notifications offer (Gimenes #4363)", (
     }),
   ).toBe(true);
 });
-test("a notification's title is who wrote, then the room; an agent is just Agente, a DM has no room (Gimenes #4253)", () => {
-  const title = (
+test("a notification says where (room · thread) and who wrote what; an agent is just Agente; a click opens the message", () => {
+  const sender = (
     message: { author: string; kind?: string | null },
-    room: string | null,
     en = false,
-  ) =>
-    notificationTitle({
-      from: notificationFrom(message),
-      name: "Ana",
-      room,
-      en,
-    });
-  expect(title({ author: "ana@x.test" }, "Produto")).toBe("Ana · Produto");
-  expect(title({ author: "ana@x.test", kind: "agent" }, "Produto")).toBe(
-    "Agente · Produto",
-  );
-  expect(title({ author: "ana@x.test", kind: "agent" }, "Produto", true)).toBe(
-    "Agent · Produto",
-  );
-  expect(title({ author: "ai" }, "Produto")).toBe("@vibe · Produto");
-  expect(title({ author: "ana@x.test" }, null)).toBe("Ana");
+  ) => notificationSender({ from: notificationFrom(message), name: "Ana", en });
+  expect(sender({ author: "ana@x.test" })).toBe("Ana");
+  expect(sender({ author: "ana@x.test", kind: "agent" })).toBe("Agente");
+  expect(sender({ author: "ana@x.test", kind: "agent" }, true)).toBe("Agent");
+  expect(sender({ author: "ai" })).toBe("@vibe");
+  expect(
+    notificationText({
+      room: "Produto",
+      thread: "Lançamento",
+      sender: "Ana",
+      text: "pode\n  revisar?",
+    }),
+  ).toEqual({ title: "Produto · Lançamento", body: "Ana: pode revisar?" });
+  // The main thread adds nothing; a DM has no room: who wrote is the title.
+  expect(
+    notificationText({
+      room: "Produto",
+      thread: null,
+      sender: "Ana",
+      text: "oi",
+    }),
+  ).toEqual({ title: "Produto", body: "Ana: oi" });
+  expect(
+    notificationText({ room: null, thread: "Bug", sender: "Ana", text: "" }),
+  ).toEqual({ title: "Ana · Bug", body: "Ana: 📎" });
+  expect(messagePath("abc", "main", 7)).toBe("/b/abc#m7");
+  expect(messagePath("abc", "e 1", 7)).toBe("/b/abc?t=e%201#m7");
 });

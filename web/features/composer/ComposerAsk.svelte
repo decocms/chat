@@ -492,19 +492,22 @@
             {vb.t("Isso foi entregue. Marcar a thread como feita?")}
           </p>
         </div>
-        <div
-          role="radiogroup"
-          aria-labelledby="{uid}-title"
-          data-ask-options
-          class="flex min-w-0 flex-col gap-1"
-        >
-          {@render option(0, "radio", false, false, false)}{@render option(
-            1,
-            "radio",
-            false,
-            true,
-            false,
-          )}{@render option(2, undefined, false, false, false)}
+        <!-- "Outra coisa…" is an action, not a choice: it sits after the radiogroup, with the same look. -->
+        <div data-ask-options class="flex min-w-0 flex-col gap-1">
+          <div
+            role="radiogroup"
+            aria-labelledby="{uid}-title"
+            class="flex min-w-0 flex-col gap-1"
+          >
+            {@render option(0, "radio", false, false, false)}{@render option(
+              1,
+              "radio",
+              false,
+              true,
+              false,
+            )}
+          </div>
+          {@render option(2, undefined, false, false, false)}
         </div>
         <small
           aria-hidden="true"
@@ -588,27 +591,29 @@
             />
           </div>{/if}
 
-        <div
-          role={choices.multi ? "group" : "radiogroup"}
-          aria-labelledby="{uid}-title"
-          data-ask-options
-          class="flex min-w-0 flex-col gap-1"
-        >
-          {#each Array.from({ length: count }, (_, i) => i) as index (index)}{@const other =
-              index === choices.options.length}{@render option(
-              index,
-              choices.multi && !other
-                ? "checkbox"
-                : other
-                  ? undefined
-                  : "radio",
-              !other &&
-                (choices.multi
+        <div data-ask-options class="flex min-w-0 flex-col gap-1">
+          <div
+            role={choices.multi ? "group" : "radiogroup"}
+            aria-labelledby="{uid}-title"
+            class="flex min-w-0 flex-col gap-1"
+          >
+            {#each choices.options as label, index (index)}{@render option(
+                index,
+                choices.multi ? "checkbox" : "radio",
+                choices.multi
                   ? (picked[current.id] ?? []).includes(index)
-                  : answers[current.id] === choices.options[index]),
-              false,
-              false,
-            )}{/each}
+                  : answers[current.id] === label,
+                false,
+                false,
+              )}{/each}
+          </div>
+          {@render option(
+            choices.options.length,
+            undefined,
+            false,
+            false,
+            false,
+          )}
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <small
