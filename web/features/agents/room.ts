@@ -176,9 +176,10 @@ export function createRoomAgentSession(
       attached &&
       value.askedAt &&
       clock.now() - value.askedAt < 600_000 &&
-      clock.now() - openingRead >= 30_000 &&
+      clock.now() - Math.max(openingRead, value.askedAt) >= 30_000 &&
       presence.on &&
-      !presence.live
+      !presence.live &&
+      !presence.around
     ) {
       openingRead = clock.now();
       void refresh();
