@@ -5,6 +5,8 @@
 # (tray/ in the repo; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
 # in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
 # DECO_CHAT_NO_TRAY=1 skips the app (VIBEBOOK_NO_TRAY=1, the old name, too).
+# macOS (Dec 2026): the app is the deco.chat desktop client (decocms/chat-desktop, a native window for the rooms) and
+# the menu bar app in one; same release files, same ~/Applications/deco.chat.app. At login it starts in the menu bar only.
 # macOS with the app (Dec 2026): the app's own binary is the deco-chat CLI. ~/.local/bin/deco-chat links to it, a bun
 # or npm install of the CLI is removed, and the CLI updates only with the app (the menu, or `deco-chat update`).
 set -e
@@ -197,7 +199,8 @@ tray_mac() {
   # atualização" spawns it from the app's core, and a terminal of herdr is a child of the app too. Without -a the old
   # app was never stopped, `open` brought it back, and its menu offered the same update forever.
   launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
-  # Any program in the app: the shell (deco-chat-tray) and its core (deco-chat), or the old names of both.
+  # Any program in the app, matched by its folder, not its name: the app (deco-chat-desktop; deco-chat-tray, the Tauri
+  # shell, before Dec 2026) and its core (deco-chat), or the old names of both.
   pkill -a -f "$APP/Contents/MacOS/" 2>/dev/null || true
   i=0; while pgrep -a -f "$APP/Contents/MacOS/" >/dev/null 2>&1 && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   # Still running after 10 s: force it. Else `open` below only brings back the old app (Gimenes #6029).
@@ -217,14 +220,15 @@ tray_mac() {
   echo "linked $LOCAL/deco-chat to $APP_BIN"
   local_on_path
   one_cli
-  # Opens the app at login. KeepAlive false: "Sair" in the menu really quits it.
+  # Opens the app at login, in the menu bar only (--menu-bar: no window, no Dock icon until you open it). KeepAlive
+  # false: "Sair" in the menu really quits it.
   cat > "$PLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.decochat.tray</string>
-  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>$APP</string></array>
+  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>$APP</string><string>--args</string><string>--menu-bar</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><false/>
 </dict>
@@ -233,7 +237,7 @@ PL
   launchctl bootstrap "gui/$(id -u)" "$PLIST" || fail "Couldn't add the deco.chat app to login. Run: launchctl bootstrap gui/$(id -u) $PLIST"
   open "$APP" || fail "Couldn't open the deco.chat app. Open it from ~/Applications."
   echo "ok: $APP (opens at login)"
-  TRAY=menu
+  TRAY=app
 }
 tray_linux() {
   BIN="$LOCAL/deco.chat.AppImage"
@@ -286,7 +290,8 @@ else
 fi
 
 if [ -n "$TRAY" ]; then
-  if [ "$TRAY" = menu ]; then printf '\n\033[1mDone.\033[0m The deco.chat app is in the menu bar: it keeps your agents running, with no window.\n'
+  if [ "$TRAY" = app ]; then printf '\n\033[1mDone.\033[0m The deco.chat app is open: your rooms in a window, and from the menu bar it keeps your agents running.\n'
+  elif [ "$TRAY" = menu ]; then printf '\n\033[1mDone.\033[0m The deco.chat app is in the menu bar: it keeps your agents running, with no window.\n'
   else printf '\n\033[1mDone.\033[0m deco-chat.service keeps your agents running, with no window.\n'; fi
   printf 'In any room, add an agent for this computer in "Seus agents": it opens here, in the room'"'"'s folder.\n'
   printf 'To see them: hc ls (hc attach <terminal>), or the Herdr app.\n\n'

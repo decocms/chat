@@ -7,11 +7,23 @@
 # No updater: Tauri's updater needs a signing key secret. public/setup.sh installs the newest release instead.
 # release-on-main.yml starts it with workflow_dispatch on the tag v<version>: that run makes the release too.
 # herdr comes from its own GitHub release; scripts/tray-bins.ts pins the version and checks the SHA-256 of each file.
+# macOS (Dec 2026): the app is not the Tauri shell but the desktop client of decocms/chat-desktop (Rust, public, MIT):
+# its binary is the app's executable, with the same deco-chat and hc beside it in Contents/MacOS (its tray.rs runs that
+# deco-chat as the menu core, as tray/src/main.rs does), assembled by that repo's scripts/bundle.sh. Same file names,
+# same ad-hoc signature, same SHA256SUMS: setup.sh and /api/tray/latest do not change. Windows and Linux keep tray/.
+# The desktop ref is chat-desktop's main by default (input desktop_ref for another ref or a SHA). Trade-off: a release
+# takes whatever that main is at the time (not reproducible from this repo alone; the log and the job summary name
+# the SHA), but a desktop fix ships with the next release without a bump here. Pin a SHA here if that bites.
 name: Release tray
 on:
   push:
     tags: ["v*", "tray-v*"]
   workflow_dispatch:
+    inputs:
+      desktop_ref:
+        description: "decocms/chat-desktop ref (branch, tag or SHA) for the macOS app"
+        required: false
+        default: main
 permissions:
   contents: read
 concurrency:
@@ -53,12 +65,25 @@ jobs:
         run: |
           v=$(bun -e "console.log(require('./tray/tauri.conf.json').version)")
           test "v$v" = "$GITHUB_REF_NAME" || test "tray-v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != tray/tauri.conf.json $v"; exit 1; }
+      - name: The desktop app (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: decocms/chat-desktop
+          ref: ${{ inputs.desktop_ref || 'main' }}
+          path: chat-desktop
+      - name: Which desktop commit
+        if: runner.os == 'macOS'
+        run: |
+          sha=$(git -C chat-desktop rev-parse HEAD)
+          echo "decocms/chat-desktop $sha"
+          echo "macOS app: decocms/chat-desktop@$sha" >> "$GITHUB_STEP_SUMMARY"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: tray
+          workspaces: ${{ runner.os == 'macOS' && 'chat-desktop' || 'tray' }}
           key: ${{ matrix.target }}
       - name: Linux libraries for Tauri (WebKitGTK, the tray indicator)
         if: runner.os == 'Linux'
@@ -68,11 +93,33 @@ jobs:
       - name: The CLI and herdr for this target (tray/binaries)
         run: bun scripts/tray-bins.ts ${{ matrix.target }}
       - name: Tauri build
+        if: runner.os != 'macOS'
         working-directory: tray
         env:
           # The compiled CLI keeps its program in the binary: strip must not touch it (AppImage).
           NO_STRIP: "true"
         run: bunx @tauri-apps/cli@2.12.6 build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: The desktop app as deco.chat.app, and its .dmg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          t=${{ matrix.target }}
+          bins="$GITHUB_WORKSPACE/tray/binaries"
+          b=tray/target/$t/release/bundle
+          mkdir -p "$b/macos" "$b/dmg"
+          APP_NAME=deco.chat \
+          APP_VERSION=$(bun -e "console.log(require('./tray/tauri.conf.json').version)") \
+          APP_TARGET=$t \
+          APP_CLI="$bins/deco-chat-$t" \
+          APP_HC="$bins/hc-$t" \
+          APP_LICENSES="$bins/herdr-core-licenses" \
+            chat-desktop/scripts/bundle.sh
+          # Where the Tauri build put them, so the step below stays the same.
+          rm -rf "$b/macos/deco.chat.app"
+          mv chat-desktop/target/deco.chat.app "$b/macos/deco.chat.app"
+          root=$(mktemp -d)
+          cp -R "$b/macos/deco.chat.app" "$root/"
+          ln -s /Applications "$root/Applications"
+          hdiutil create -volname deco.chat -srcfolder "$root" -ov -format UDZO "$b/dmg/deco.chat.dmg"
       - name: Collect the files with fixed names (public/setup.sh downloads them by name)
         run: |
           b=tray/target/${{ matrix.target }}/release/bundle

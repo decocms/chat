@@ -4156,3 +4156,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A visual change of the chat; the scroll stays at the bottom while a row opens.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-01 · feat/desktop-app-in-tray · On macOS the deco.chat app is the desktop client (decocms/chat-desktop)
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) approved making the native desktop client (decocms/chat-desktop, Rust, public, MIT) the deco.chat app on macOS. Its `src/tray.rs` already speaks this repo's tray protocol (JSON lines with `deco-chat watch --menu`) and finds a `deco-chat` next to its executable.
+- Decision:
+  - Only what is inside the macOS `.app` changes. `release-tray.yml`'s two macOS jobs check out chat-desktop (`main`, or the `desktop_ref` input), build it for the target, and assemble `deco.chat.app` with its `scripts/bundle.sh`: its binary is `CFBundleExecutable` (`deco-chat-desktop`), the CLI and `hc` from `scripts/tray-bins.ts` stay in `Contents/MacOS`, the herdr-core licenses in `Resources/licenses/herdr-core`, the version is the release's (`tray/tauri.conf.json`). The `.dmg` comes from `hdiutil`. File names, the ad-hoc signature, `SHA256SUMS.txt`, `setup.sh`'s install, `/api/tray/latest` and the update line do not change. Windows and Linux keep `tray/`.
+  - Bundle id `com.decocms.chat.desktop` (was `com.decocms.chat.tray`); no `LSUIElement` (the window has a Dock icon; in the menu bar only, the app switches its activation policy).
+  - `setup.sh`: the LaunchAgent runs `open deco.chat.app --args --menu-bar` (login starts it in the menu bar only); the old app is still stopped by its folder (`pkill -a -f "$APP/Contents/MacOS/"`), which matches the new executable name too. Nothing in `cli/` was keyed on `deco-chat-tray` or the bundle id.
+  - The web's "Instale o app" row on macOS says in one line what the app does and adds a download icon for the newest `.dmg` (`/releases/latest/download/deco.chat-macos-aarch64.dmg`) next to Copiar. Its rules for when it shows are unchanged.
+- Other options: a separate download for the desktop app beside the tray (two menu bar icons, two update paths); vendoring chat-desktop into this repo (one more Rust app to keep in sync); pinning a chat-desktop SHA here (reproducible, but every desktop fix needs a PR here).
+- Risk: medium. A release builds whatever chat-desktop's `main` is (the run summary names the SHA). The first release needs chat-desktop with `bundle.sh`'s `APP_*` options merged (decocms/chat-desktop#4), else the macOS jobs fail (no app is published). The `.dmg` link is Apple Silicon only (an Intel Mac gets the `.app` from `setup.sh`). Notifications ask for permission again (new bundle id). An app reopened by an update shows its window.
+- Undo: revert the macOS steps of `release-tray.yml` (the Tauri build runs for all four again) and the LaunchAgent's `--args --menu-bar`.
+- Status: open
