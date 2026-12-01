@@ -107,7 +107,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       agent: async (book, agent, on) =>
         agent === "s_sb"
           ? "sandbox"
-          : agent === "a_dropped"
+          : agent === "a_dropped" && on
             ? "dropped"
             : agent === "s_1"
               ? (saved.push({ table: "seats_agent", value: `${book}:${on}` }),
@@ -1458,6 +1458,11 @@ test("the delivery switches write your seats (room_agents, msg 7268 PR 5): Ligar
   expect(((await dropped.json()) as { error: string }).error).toContain(
     "open it again in a terminal",
   );
+  // Turning it off is not refused (the stub finds no seat of it: 404, not 409).
+  expect(
+    (await json("/api/books/r1/delivery", { on: false, agent: "a_dropped" }))
+      .status,
+  ).toBe(404);
   expect(
     saved
       .filter((x) => x.table.startsWith("seats"))

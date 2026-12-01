@@ -181,6 +181,9 @@ test("an agent opened by hand whose session ended (dropped) is never switched on
   w.sqlite.run(`UPDATE agents SET state = 'ended' WHERE id = ?`, [hand.id]);
   expect(await seatSwitch.row(w.db as never, ME, hand.id, ROOM, true)).toBe("dropped");
   expect(await seatSwitch.agent(w.db as never, ME, hand.id, ROOM, true)).toBe("dropped");
+  // By its session id too (it keeps its conn_id): not turned on, no new seat made for it.
+  expect(await seatSwitch.agent(w.db as never, ME, "s_hand", ROOM, true)).toBe("dropped");
+  expect(await seatSwitch.agent(w.db as never, ME, "s_hand", ROOM, false)).toBe(true);
   await seatSwitch.machine(w.db as never, ME, MAC, ROOM, true);
   await seatSwitch.mine(w.db as never, ME, ROOM, true);
   expect(onOf()).toBe(0);

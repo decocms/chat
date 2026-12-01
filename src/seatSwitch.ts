@@ -107,6 +107,8 @@ export const seatSwitch = {
     if (!ag) return false;
     if (ag.machine_id?.startsWith("sb_")) return "sandbox";
     const n = await flip(db, `book_id = ?3 AND email = ?4 AND agent_id IN (SELECT id FROM agents WHERE conn_id = ?5)`, [book, email, agent], on);
+    // Its agent here is one opened by hand whose session ended (it keeps its conn_id): not made again, not turned on.
+    if (!n && on && (await has(db, `book_id = ? AND email = ? AND agent_id IN (SELECT e.id FROM agents e WHERE e.conn_id = ? AND ${DROPPED_SQL("e")})`, book, email, agent))) return "dropped";
     if (!n) await ensureSeat(db, { email, book, name: ag.role || baseName(ag.client), kind: baseName(ag.client), machine: ag.machine_id, agent, role: ag.role, on });
     return true;
   },
