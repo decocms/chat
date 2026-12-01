@@ -116,12 +116,16 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
     const mine = (await seatsNow()).find((s) => s.agent === me.agent);
     return !ids || !mine || ids.includes(mine.id);
   };
+  // The person's decision on a message (one row per message and person, written whole, with its final decision: there
+  // is no pending row), shared by every listener of the person.
+  const logged = (id: number) =>
+    db.prepare(`SELECT decision, to_ids FROM router_log WHERE book_id = ? AND msg_id = ? AND email = ?`).bind(bookId, id, me.email).first<{ decision: Decision; to_ids: string | null }>();
   for (const m of input.messages) {
     const at = m.author === me.email && !m.agent ? handlesOf(m.text) : [];
     const names = at.length ? await ownNames() : undefined;
     const fixed = rule({ ...m, to_own_agent: !!names && at.some((h) => names.has(h)) }, me.email);
     if (fixed === "skip") continue;
-    const known = await db.prepare(`SELECT decision, to_ids FROM router_log WHERE book_id = ? AND msg_id = ? AND email = ?`).bind(bookId, m.id, me.email).first<{ decision: Decision; to_ids: string | null }>();
+    const known = await logged(m.id);
     if (known) {
       if (known.decision === "wake" && !wake) wake = await forMe(idList(known.to_ids));
       continue;
@@ -143,13 +147,21 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
       to = picked(to, await seatsNow(), pick.to);
       out = { ...out, why: `${out.why} · ${pick.why}`, cost: out.cost + pick.cost };
     }
-    // One decision per message and person, even with two listeners deciding at once: only the row's writer acts on it.
-    // Its address goes with it, so every agent of the person and read_room see the same one.
+    // One decision per message and person, even with two listeners deciding at once: only the row's writer posts and
+    // acks. Its address goes with it, so every agent of the person and read_room see the same one.
     const ins = await db
       .prepare(`INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_ids, to_names, to_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
       .bind(bookId, m.id, me.email, out.arm, out.decision, out.why.slice(0, 200), out.source?.slice(0, 200) ?? null, out.ms, out.cost, `${m.from}: ${m.text}`.slice(0, 200), Date.now(), to && JSON.stringify(to.ids), to && JSON.stringify(to.names), to?.by ?? null)
       .run();
-    if (!ins.meta.changes) continue;
+    // Another listener of the person wrote it first (both read no row above, then decided at once): its decision holds,
+    // and it is applied here too, or the agent it is for never gets it (room c99655054626, msg 470: "@bugmachine ...",
+    // decided "wake" for bugmachine by another of the person's listeners; bugmachine's cursor moved past it). The row is
+    // final once it exists; if it can't be read, this listener's own decision stands (it decided the same message).
+    if (!ins.meta.changes) {
+      const won = (await logged(m.id)) ?? { decision: out.decision, to_ids: to && JSON.stringify(to.ids) };
+      if (won.decision === "wake" && !wake) wake = await forMe(idList(won.to_ids));
+      continue;
+    }
     if (out.decision === "wake" && !wake) wake = await forMe(to?.ids ?? null);
     if (out.decision === "wake") continue;
     // Delivery off: the agent is out of the room (src/delivery.ts), so the router posts no answer and no ack for it.
