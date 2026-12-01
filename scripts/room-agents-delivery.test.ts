@@ -193,3 +193,77 @@ test("read_room: to_agent is the address, not_for_you = the agent is not in it",
   expect(await read("claude")).toEqual({ [named]: ["claude-2", true], [any]: ["claude, claude-2", undefined] });
   expect(await read("claude-2")).toEqual({ [named]: ["claude-2", undefined], [any]: ["claude, claude-2", undefined] });
 });
+
+// The hard claim (msg 7268, PR 4): of the agents that got the same ambiguous message, the first doing owns it.
+// The messages are in a thread: an ack in main opens a thread (workThread), which this harness has no doc relay for.
+const self = (name: string) => ({ name, kind: "claude" });
+const ackRows = (f: ReturnType<typeof fixture>, msg: number) =>
+  (f.book.acksList([msg]) as { agent: string; name: string | null; status: string }[]).map((a) => [a.name, a.status]).sort();
+
+test("claim: two agents ack doing on the same ambiguous message, exactly one gets claimed: true", async () => {
+  const f = fixture();
+  f.seat("claude");
+  f.seat("claude-2");
+  const before = f.post("t1", ME, "antes");
+  const any = f.post("t1", ME, "alguém revisa o PR?");
+  const [a, b] = await Promise.all([
+    f.book.agentAckClaim(ROOM, "s_claude-2", ME, "Claude Opus 5.5", any, "doing", "", self("claude-2")),
+    f.book.agentAckClaim(ROOM, "s_claude", ME, "Claude Opus 5.5", any, "doing", "", self("claude")),
+  ]);
+  const results = [a, b].map((r) => (r as { claimed?: boolean }).claimed);
+  expect(results.filter((c) => c === true)).toHaveLength(1);
+  expect(results.filter((c) => c === false)).toHaveLength(1);
+  const winner = a.claimed ? "claude-2" : "claude",
+    loser = winner === "claude" ? "claude-2" : "claude";
+  expect(a.claimed ? b : a).toMatchObject({ claimed: false, by: `@${winner}` });
+  // Only the owner's ack is under the message; the loser's idle or done does not add a line either.
+  await f.book.agentAckClaim(ROOM, `s_${loser}`, ME, "Claude Opus 5.5", any, "idle", "", self(loser));
+  expect(ackRows(f, any)).toEqual([[winner, "doing"]]);
+  // The owner acks again (and as a new session of the same seat): still its own.
+  expect(await f.book.agentAckClaim(ROOM, `s_${winner}`, ME, "Claude Opus 5.5", any, "doing", "", self(winner))).toMatchObject({ claimed: true });
+  expect(await f.book.agentAckClaim(ROOM, `s_${winner}-new`, ME, "Claude Opus 5.5", any, "doing", "", self(winner))).toMatchObject({ claimed: true });
+  expect(ackRows(f, any)).toEqual([[winner, "doing"]]);
+  // listen does not wake the loser for it, and read_room says whose it is.
+  expect(await f.book.roleWake(ROOM, before, ME, null, { name: loser })).toBe(false);
+  expect(await f.book.roleWake(ROOM, before, ME, null, { name: winner })).toBe(true);
+  // The claim makes it the thread's owner: the next message of the thread (after the ack) goes to it alone.
+  const next = f.post("t1", ME, "e o rollback?");
+  f.book.sql.exec(`UPDATE messages SET ts = ? WHERE id = ?`, Date.now() + 1000, next);
+  expect(await f.to(next)).toMatchObject({ names: [winner], by: "owner" });
+});
+
+test("claim: a message for one agent, or for the agents it names, acks as before (no claim)", async () => {
+  const f = fixture();
+  f.seat("claude");
+  f.seat("claude-2");
+  const named = f.post("t1", ME, "@claude @claude-2 cada um olha um PR");
+  const a = await f.book.agentAckClaim(ROOM, "s_claude", ME, "Claude Opus 5.5", named, "doing", "", self("claude"));
+  const b = await f.book.agentAckClaim(ROOM, "s_claude-2", ME, "Claude Opus 5.5", named, "doing", "", self("claude-2"));
+  expect(a).not.toHaveProperty("claimed");
+  expect(b).not.toHaveProperty("claimed");
+  // Two agents of one person with the same model label: both acks stay (before, the second erased the first).
+  expect(ackRows(f, named)).toEqual([
+    ["claude", "doing"],
+    ["claude-2", "doing"],
+  ]);
+  const one = f.post("t1", ME, "@claude-2 sobe a #12");
+  expect(await f.book.agentAckClaim(ROOM, "s_claude-2", ME, "Claude Opus 5.5", one, "doing", "", self("claude-2"))).not.toHaveProperty("claimed");
+});
+
+test("claim: read_room gives claimed_by, and not_for_you to the other agents", async () => {
+  const f = fixture();
+  for (const q of [`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`, `CREATE TABLE members (book_id TEXT, email TEXT)`, `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`]) f.db.run(q);
+  f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  f.db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, ME]);
+  f.seat("claude");
+  f.seat("claude-2");
+  const any = f.post("t1", ME, "sobe a #13");
+  expect(await f.book.agentAckClaim(ROOM, "s_claude-2", ME, "Claude Opus 5.5", any, "doing", "", self("claude-2"))).toMatchObject({ claimed: true });
+  const read = async (me: string) => {
+    const out = await f.book.agentRead(ROOM, 0, ME, { agents: ["claude", "claude-2"], me, address: true });
+    const m = out.messages.find((x) => x.id === any)!;
+    return [m.claimed_by, m.not_for_you];
+  };
+  expect(await read("claude")).toEqual(["@claude-2", true]);
+  expect(await read("claude-2")).toEqual(["@claude-2", undefined]);
+});

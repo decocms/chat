@@ -669,7 +669,7 @@ const TOOLS = [
   {
     name: "ack",
     description:
-      'Say you started working on a message: the room shows "<your model> de <your human> está fazendo isso" under it, and your next post with done: true turns it into "fez". Call it as soon as you pick up a request, before the work. On your human\'s request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). Default message: your human\'s latest one. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn\'t show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows "⏸ espera você no terminal: <note>" under the request you\'re on and adds it to what waits on them, until your next post or task move (the deco-chat plugin\'s Notification hook sends this for you).',
+      'Say you started working on a message: the room shows "<your model> de <your human> está fazendo isso" under it, and your next post with done: true turns it into "fez". Call it as soon as you pick up a request, before the work. On your human\'s request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). Default message: your human\'s latest one. When the message went to several of your human\'s agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn\'t show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows "⏸ espera você no terminal: <note>" under the request you\'re on and adds it to what waits on them, until your next post or task move (the deco-chat plugin\'s Notification hook sends this for you).',
     inputSchema: {
       type: "object",
       properties: {
@@ -2487,7 +2487,7 @@ async function call(
                 ...(self.evicted ? { evicted: true } : {}),
                 note: self.evicted
                   ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`
-                  : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work, and if another agent already acked doing, stand down.",
+                  : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply.",
               },
             }
           : {}),
@@ -2867,7 +2867,7 @@ async function call(
             .first<{ who: string }>()
         )?.who ||
         me.client;
-      return bookStub(env, id).agentAck(
+      return bookStub(env, id).agentAckClaim(
         id,
         me.agent,
         me.email,

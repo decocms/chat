@@ -3578,3 +3578,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. Two agents of one person in a room now both wake for a message that names no agent, until PR 4 (claims) makes one of them win. The agent rules tell them to `ack doing` first and stand down when another agent acked. Each listen of a person with two or more agents in a room reads the seats and `router_log` once more.
 - Undo: Revert the commit. The three `router_log` columns stay with no reader.
 - Status: open
+
+### 2026-12-01 · feat/room-agents-claims · hard claim on ambiguous messages
+
+- Agent: Claude Opus 5.5
+- Context: Design for msg 7268, PR 4 of 5: when an ambiguous message goes to several agents of one person, the first `ack doing` owns it (table `claims` in the room's DO), the others get `claimed: false`, `read_room` shows `claimed_by`, and the claim is the thread owner. The design also asks to fix the ack `DELETE` that erased the ack of another agent with the same model label. The design did not give these details.
+- Decision:
+  - The claim applies only when the address is ambiguous (`by: "any"`) and has more than one agent. A message that names two agents (`@claude @claude-2`) has `by: "at"`: the person asked both, so both can ack and act, and there is no claim.
+  - The claim and its check are in the DO (`Book.agentAckClaim` computes the address, then the sync `agentAck` does one `INSERT … ON CONFLICT DO NOTHING` and reads the row back). The DO runs one call at a time, so the read after the insert is exact.
+  - The claim belongs to the seat: an ack by a new session with the same `@name` (after `/clear` or a reconnect) is still the owner. The seat's `@name` is unique for the person in the room (`room_agents`), so the key is the name, not the agent id.
+  - A loser writes no ack, for any status (`doing`, `idle`, `done`, `blocked`). Thus the room shows only the owner under the message, and the thread owner (`Book.addrInput`, from `acks`) is the owner with no new column: one source of truth. The design's `owner_agent` column on the epic is not added.
+  - The claim stays after the owner acks `idle` or `done`. Releasing it on `idle` would let a second agent start late, after the others stood down.
+  - The ack `DELETE` now keys on the seat's `@name` (the same seat with a new session), not on the model label (`who`). Two agents of one person with the same model now keep one ack each.
+  - Listen (`roleWake`) does not wake an agent for a message that another agent of the same person claimed. `read_room` gives `claimed_by: "@name"` and `not_for_you: true` to the others.
+- Other options: Claim also when the message names several agents. Add `owner_agent` to the epic. Key the claim and the ack on the agent id (a new session would lose its claim). Release the claim on `idle`.
+- Risk: low. Only messages with an ambiguous address to 2 or more live agents of one person change. The web app needs no change: it already shows one line per agent name.
+- Undo: Revert the commit. The `claims` table stays in each room's DO with no reader.
+- Status: open

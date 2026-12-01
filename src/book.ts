@@ -188,6 +188,7 @@ export class Book extends DurableObject<Env> {
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
+      CREATE TABLE IF NOT EXISTS claims (msg_id INTEGER PRIMARY KEY, agent TEXT, email TEXT, name TEXT, ts INTEGER);
     `);
     // A thread's done state was the column `archived` (Gimenes #4466, #4505: there is no archive, only done). It is
     // renamed before the loop below, which would else add an empty `done` and open every done thread again.
@@ -2420,8 +2421,12 @@ export class Book extends DurableObject<Env> {
       )
       .toArray();
     const addr = self ? await this.addresses(bookId, email, rows) : undefined;
+    const claims = self ? this.claimsOf(rows.map((m) => m.id)) : undefined;
     let human = false, fromAgent = false;
     for (const m of rows) {
+      // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's.
+      const c = claims?.get(m.id);
+      if (c && c.email === email && c.name !== self?.name) continue;
       const ownAgent = m.author === email && m.kind === "agent";
       const msg = { mine: (m.author === email && !m.kind) || (m.tag === "reminder" && m.for_who === email), ownAgent, text: m.text ?? "" };
       const a = addr?.get(m.id);
@@ -2525,6 +2530,9 @@ export class Book extends DurableObject<Env> {
     const own = rows.filter((m) => m.author === email && !m.kind);
     const addr = to.address && email && own.length ? await this.addresses(bookId, email, own.map((m) => ({ id: m.id, thread: m.thread, author: m.author, kind: m.kind ?? null, tag: m.tag ?? null, for_who: m.for_who ?? null, text: m.text ?? null, reply_to: m.reply_to ?? null, agent_name: m.agent_name ?? null, ts: m.ts }))) : undefined;
     const forMeByAddr = (id: number) => addr?.get(id)?.names.includes(to.me ?? "");
+    // The claim on each message of its human (msg 7268, PR 4): the agent of theirs that took it first.
+    const claims = email ? this.claimsOf(own.map((m) => m.id)) : new Map<number, { agent: string; email: string; name: string | null }>();
+    const claimedBy = (id: number) => { const c = claims.get(id); return c && c.email === email ? (c.name ?? "agent") : undefined; };
     const messages = rows
       .filter((m) => m.text || m.poll || m.files || m.deleted)
       .map((m) => {
@@ -2553,7 +2561,8 @@ export class Book extends DurableObject<Env> {
         edited: (m.edited && !m.deleted) || undefined,
         deleted: m.deleted ? true : undefined,
         to_agent: m.author === email && !m.kind ? (addr?.has(m.id) ? addr.get(m.id)!.names : toAgents(m.text)).join(", ") || undefined : undefined,
-        not_for_you: (m.author === email && !m.kind && (myRole ? !forMe && !forMeByAddr(m.id) : addr?.has(m.id) ? !forMeByAddr(m.id) : forOther(m.text))) || undefined,
+        claimed_by: m.author === email && !m.kind && claimedBy(m.id) ? `@${claimedBy(m.id)}` : undefined,
+        not_for_you: (m.author === email && !m.kind && ((claimedBy(m.id) !== undefined && claimedBy(m.id) !== to.me) || (myRole ? !forMe && !forMeByAddr(m.id) : addr?.has(m.id) ? !forMeByAddr(m.id) : forOther(m.text)))) || undefined,
         for_your_role: forMe || undefined,
         from_agent: m.kind === "agent" ? m.via || "agent" : undefined,
         reply_to: m.reply_to ?? undefined,
@@ -2766,9 +2775,42 @@ export class Book extends DurableObject<Env> {
     const acks = this.sql.exec<{msg_id:number;agent:string;email:string;who:string;status:string;ts:number;note:string|null;name:string|null;kind:string|null}>(`SELECT msg_id, agent, email, who, status, note, ts, name, kind FROM acks WHERE ${where}`, ...args).toArray();
     if (acks.length) this.broadcast({ t: "ackRows", acks });
   }
+  /** Who claimed this message (msg 7268, PR 4): the first agent of its person that acked it doing, when it went to
+   *  several of their agents. */
+  claimOf(id: number) {
+    return this.sql.exec<{ agent: string; email: string; name: string | null }>(`SELECT agent, email, name FROM claims WHERE msg_id = ?`, id).toArray()[0];
+  }
+  /** The claims of these messages, by message id. */
+  claimsOf(ids: number[]) {
+    if (!ids.length) return new Map<number, { agent: string; email: string; name: string | null }>();
+    const rows = this.sql.exec<{ msg_id: number; agent: string; email: string; name: string | null }>(`SELECT msg_id, agent, email, name FROM claims WHERE msg_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)).toArray();
+    return new Map(rows.map((r) => [r.msg_id, r]));
+  }
+  /** The MCP ack (src/agent.ts): agentAck, with the hard claim (msg 7268, PR 4) when a doing goes on a message whose
+   *  address is ambiguous (src/router-rule.ts address, by "any") and has more than one agent of the person. A message
+   *  for one agent, or for the agents that it names, acks as before. */
+  async agentAckClaim(bookId: string, agent: string, email: string, who: string, msgId?: number, status = "doing", rawNote = "", self?: { name: string; kind: string }) {
+    this.bind(bookId);
+    let shared = false;
+    if (status === "doing" && self) {
+      const id = msgId ?? this.sql.exec<{ id: number }>(`SELECT id FROM messages WHERE author = ? AND kind IS NULL ORDER BY id DESC LIMIT 1`, email).toArray()[0]?.id;
+      const m = id
+        ? this.sql
+            .exec<{ id: number; thread: string; author: string; kind: string | null; tag: string | null; for_who: string | null; text: string | null; reply_to: number | null; agent_name: string | null; ts: number }>(
+              `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id = ?`,
+              id,
+            )
+            .toArray()[0]
+        : undefined;
+      const to = m ? (await this.addresses(bookId, email, [m])).get(m.id) : undefined;
+      shared = !!to && to.by === "any" && to.names.length > 1;
+    }
+    return this.agentAck(bookId, agent, email, who, msgId, status, rawNote, self, shared);
+  }
   /** self: the agent's @name here and its kind (src/agentNames.ts), so the line under the request reads "claude-3 de
-   *  Ana" with its logo, as its messages do. Without it (an ack the room makes itself), the agent's last ack's. */
-  agentAck(bookId: string, agent: string, email: string, who: string, msgId?: number, status = "doing", rawNote = "", self?: { name: string; kind: string }) {
+   *  Ana" with its logo, as its messages do. Without it (an ack the room makes itself), the agent's last ack's.
+   *  shared: the message went to several agents of the person (agentAckClaim): a doing claims it. */
+  agentAck(bookId: string, agent: string, email: string, who: string, msgId?: number, status = "doing", rawNote = "", self?: { name: string; kind: string }, shared = false) {
     this.bind(bookId);
     // A message_id that isn't here, or an old one nobody of yours is on, is most likely another room's (the CLI fills
     // room_id from the folder's .deco-chat or its old name): an error, not a silent ack (Nov 2026: msg 127 of the wrong room got acked).
@@ -2791,14 +2833,27 @@ export class Book extends DurableObject<Env> {
     // blocked: the agent stopped at a question in its own terminal (a permission prompt): the room says so under the
     // request and it's a wait on the person ("esperando você"), until the agent moves again.
     const note = status === "blocked" ? (findSecret(rawNote) ? "" : rawNote.replace(/\s+/g, " ").trim().slice(0, 200)) : null;
-    // The same Claude after a /mcp reconnect is a new session: one ack per person + model per message.
-    this.sql.exec(`DELETE FROM acks WHERE msg_id = ? AND email = ? AND who = ? AND agent != ?`, id, email, who.slice(0, 40), agent);
+    const name = self?.name.replace(/^@/, "").slice(0, 40) || (this.sql.exec<{ name: string }>(`SELECT name FROM acks WHERE agent = ? AND name IS NOT NULL ORDER BY ts DESC LIMIT 1`, agent).toArray()[0]?.name ?? null);
+    // The hard claim (msg 7268, PR 4): of the person's agents that got the same message, the first doing owns it.
+    // One INSERT: the DO runs one call at a time, and ON CONFLICT keeps the first. The others get claimed: false and
+    // write no ack, so the room shows only the owner under the message, and the thread's owner (addrInput) is it.
+    if (shared && status === "doing") this.sql.exec(`INSERT INTO claims (msg_id, agent, email, name, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, id, agent, email, name, Date.now());
+    const claim = this.claimOf(id as number);
+    const own = claim?.email === email;
+    // The same seat (its @name) with a new session (/clear, a reconnect) still owns its claim.
+    if (own && claim.agent !== agent && !(name && claim.name === name))
+      return { ok: true, message_id: id, claimed: false, by: `@${claim.name ?? "agent"}`, how: `@${claim.name ?? "another agent"} of your human took this message first. Do not act on it and do not reply to it.` };
+    const claimed = own ? { claimed: true } : {};
+    // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two
+    // agents of one person have two names, so their acks stay side by side (before, the same model label erased the
+    // other's).
+    if (name) this.sql.exec(`DELETE FROM acks WHERE msg_id = ? AND email = ? AND name = ? AND agent != ?`, id, email, name, agent);
     this.sql.exec(
       `INSERT INTO acks (msg_id, agent, email, who, status, note, ts, name, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
          coalesce(?8, (SELECT name FROM acks WHERE agent = ?2 AND name IS NOT NULL ORDER BY ts DESC LIMIT 1)),
          coalesce(?9, (SELECT kind FROM acks WHERE agent = ?2 AND kind IS NOT NULL ORDER BY ts DESC LIMIT 1)))
        ON CONFLICT DO UPDATE SET status = excluded.status, note = excluded.note, who = excluded.who, ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind)`,
-      id, agent, email, who.slice(0, 40), status, note, Date.now(), self?.name.replace(/^@/, "").slice(0, 40) || null, self?.kind.slice(0, 20) || null,
+      id, agent, email, who.slice(0, 40), status, note, Date.now(), name, self?.kind.slice(0, 20) || null,
     );
     this.pushAcks(`msg_id = ? AND agent = ?`, id, agent);
     if (status === "doing" || status === "done") this.latencyOnce(status === "doing" ? "ack" : "reply", bookId, email, who, [id as number]);
@@ -2817,9 +2872,9 @@ export class Book extends DurableObject<Env> {
     // A question that became an answer epic: say where the answer goes, so it isn't written in main (Gui #4210).
     const answer = this.answerEpicOf(id as number);
     if (answer && this.answerPending(answer))
-      return { ok: true, message_id: id, answer_thread: answer, how: `This question has an answer thread (${answer}). Write the answer with update_doc epic_id=${answer}, then post 1-2 lines with thread=${answer}. Never answer it in main.` };
-    if (work) return { ok: true, message_id: id, thread: work, how: `This request now has its thread (${work}). Work there: start_thread with from_message_id=${id} returns it (pass the title and tasks), and post with thread=${work}. Never in main.` };
-    return { ok: true, message_id: id };
+      return { ok: true, message_id: id, ...claimed, answer_thread: answer, how: `This question has an answer thread (${answer}). Write the answer with update_doc epic_id=${answer}, then post 1-2 lines with thread=${answer}. Never answer it in main.` };
+    if (work) return { ok: true, message_id: id, ...claimed, thread: work, how: `This request now has its thread (${work}). Work there: start_thread with from_message_id=${id} returns it (pass the title and tasks), and post with thread=${work}. Never in main.` };
+    return { ok: true, message_id: id, ...claimed };
   }
   /** The thread for a request in main of `email` (not a DM, not an agent's or a reminder's line) that has none yet,
    *  made when their agent acks it (Gui #4562). Title = the request; no tasks until start_thread gives them. */
