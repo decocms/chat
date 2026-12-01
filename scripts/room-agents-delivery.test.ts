@@ -6,6 +6,7 @@
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { ROOM_AGENTS_SCHEMA, seatsOf } from "../src/roomAgents";
+import { entityColumns, toEntities } from "./agentEntityFixture";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -52,6 +53,7 @@ function fixture() {
     ...ROOM_AGENTS_SCHEMA,
   ])
     db.run(q);
+  entityColumns(db);
   db.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [MAC, ROOM]);
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
@@ -83,6 +85,7 @@ function fixture() {
     const agent = `s_${name}`;
     db.run(`INSERT INTO agents (id, email, client, machine_id, seen_at) VALUES (?, ?, 'claude-code', ?, ?)`, [agent, ME, on ? MAC : null, online ? now : now - 3600e3]);
     db.run(`INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES (?, ?, ?, ?, ?, 'claude', ?)`, [`id-${name}`, ME, ROOM, agent, name, on ? 1 : 0]);
+    toEntities(db);
   };
   let ts = now - 60_000;
   const post = (thread: string, author: string, text: string, o: { agent?: string; reply?: number } = {}) => {
@@ -308,4 +311,10 @@ test("router pick (msg 7268, PR 5): the stored pick wakes only that agent; a pic
   store(two, ["claude", "codex"]);
   expect(await f.book.agentAckClaim(ROOM, "s_codex", ME, "Codex", two, "doing", "", self("codex"))).toMatchObject({ claimed: true });
   expect(await f.book.agentAckClaim(ROOM, "s_claude", ME, "Claude Opus 5.5", two, "doing", "", self("claude"))).toMatchObject({ claimed: false, by: "@codex" });
+});
+
+test("no Primary on the wire: read_room and take_seat send no you_are.primary (msg 7390)", async () => {
+  // An agent with an older plugin text read `primary: true` as "I am the Primary" and said so in the room.
+  const src = await Bun.file(new URL("../src/agent.ts", import.meta.url)).text();
+  expect(src).not.toMatch(/\bprimary:\s*true\b/);
 });

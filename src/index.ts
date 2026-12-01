@@ -35,9 +35,10 @@ import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
-import { AGENTS_DEFAULT_OFF, AGENTS_DEFAULT_OFF_KEY, AGENTS_DEFAULT_OFF_SEEN } from "./delivery";
-import { ROOM_AGENTS_ALTERS, ROOM_AGENTS_BACKFILL, ROOM_AGENTS_BACKFILL_KEY, ROOM_AGENTS_ONE_PER_PERSONA, ROOM_AGENTS_ONE_PER_PERSONA_KEY, ROOM_AGENTS_SCHEMA, ROOM_AGENTS_SWITCHES, ROOM_AGENTS_SWITCHES_KEY, ROOM_AGENTS_SWITCHES_SEEN } from "./roomAgents";
-import { NAME_KEEP } from "../shared/agentNames";
+import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_REBUILD, ROOM_AGENTS_REBUILD_KEY, ROOM_AGENTS_SCHEMA } from "./roomAgents";
+import { AGENT_ENTITY_ALTERS } from "./agentEntity";
+import { RELEASE } from "../shared/release";
+import { trayLatest, type TrayLatest } from "./trayLatest";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -72,6 +73,8 @@ export type Env = {
   MODEL_ROUTE: string;
   // Daily reports (src/reports.ts): rooms to post in, and the read-only Cloudflare analytics token (secret).
   METRICS_ROOMS?: string;
+  /** The minimum deco-chat CLI for the room tools (src/minCli.ts); unset: MIN_CLI. */
+  MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
   AGENT_STREAK_OFF?: string;
@@ -190,16 +193,11 @@ const SCHEMA = [
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
-  // Delivery per room before room_agents (msg 7268 PR 5): no code reads or writes these tables now (only the one-time
-  // migrations below). They stay, with their data, until a person confirms the drop.
-  `CREATE TABLE IF NOT EXISTS machine_rooms (machine_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (machine_id, book_id))`,
-  `CREATE TABLE IF NOT EXISTS agent_rooms (agent TEXT, book_id TEXT, delivery INTEGER, PRIMARY KEY (agent, book_id))`,
-  // Agents as people (src/personas.ts): a person's agent (name, machine, kind), a template for its seats; persona_rooms
-  // is its old switch per room (unused, see above).
+  // The tables before room_agents (machine_rooms, agent_rooms, persona_rooms) were dropped (ROOM_AGENTS_REBUILD).
+  // Agents as people (src/personas.ts): a person's runner agent (name, machine, kind), a template for its rooms' agents.
   `CREATE TABLE IF NOT EXISTS agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS agent_personas_name ON agent_personas (email, name)`,
   `CREATE INDEX IF NOT EXISTS agent_personas_machine ON agent_personas (machine_id)`,
-  `CREATE TABLE IF NOT EXISTS persona_rooms (persona_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (persona_id, book_id))`,
   // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. The
   // only source of truth for a person's agents in a room.
   ...ROOM_AGENTS_SCHEMA,
@@ -211,19 +209,18 @@ const SCHEMA = [
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
-const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE agent_rooms ADD COLUMN name TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`, `ALTER TABLE users ADD COLUMN read_receipts INTEGER`, ...ROOM_AGENTS_ALTERS, `ALTER TABLE router_log ADD COLUMN to_ids TEXT`, `ALTER TABLE router_log ADD COLUMN to_names TEXT`, `ALTER TABLE router_log ADD COLUMN to_by TEXT`];
+const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE machines ADD COLUMN runner_acks INTEGER`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`, `ALTER TABLE users ADD COLUMN read_receipts INTEGER`, ...AGENT_ENTITY_ALTERS, `ALTER TABLE router_log ADD COLUMN to_ids TEXT`, `ALTER TABLE router_log ADD COLUMN to_names TEXT`, `ALTER TABLE router_log ADD COLUMN to_by TEXT`];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA, ...alters, ...ONCE.map((o) => o.k)].join(";")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return String(h); };
 // Data migrations that run once (their schema_v row says done), after the schema. Each one and its row are one batch
-// (one D1 transaction). AGENTS_DEFAULT_OFF: no switch row = off (src/delivery.ts); it keeps the rooms that were on.
+// (one D1 transaction). The migrations to room_agents and to the agent entity (agents_default_off, room_agents_backfill,
+// room_agents_switches, room_agents_one_per_persona, agents_entity) ran in production and were removed with the old
+// tables they read (Dec 2026): a new database starts in the new shape.
 const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
-  { k: AGENTS_DEFAULT_OFF_KEY, run: (db) => AGENTS_DEFAULT_OFF.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - AGENTS_DEFAULT_OFF_SEEN) : db.prepare(q))) },
-  // After AGENTS_DEFAULT_OFF: the seats take the switches that it wrote.
-  { k: ROOM_AGENTS_BACKFILL_KEY, run: (db) => ROOM_AGENTS_BACKFILL.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - NAME_KEEP) : db.prepare(q))) },
-  // After the backfill (msg 7268 PR 5): the switches on that have no seat to follow get a free seat. Then nothing reads the old tables.
-  { k: ROOM_AGENTS_SWITCHES_KEY, run: (db) => [...ROOM_AGENTS_SWITCHES.machines.map((q) => db.prepare(q).bind(Date.now() - ROOM_AGENTS_SWITCHES_SEEN.machine)), ...ROOM_AGENTS_SWITCHES.sessions.map((q) => db.prepare(q).bind(Date.now() - ROOM_AGENTS_SWITCHES_SEEN.session))] },
-  // After the switches: an agent's second seat in a room merges into its first, then one seat per agent and room is unique.
-  { k: ROOM_AGENTS_ONE_PER_PERSONA_KEY, run: (db) => ROOM_AGENTS_ONE_PER_PERSONA.map((q) => db.prepare(q)) },
+  // After the ALTERs that add agents.conn_id.
+  { k: AGENTS_CONN_INDEX_KEY, run: (db) => [db.prepare(AGENTS_CONN_INDEX)] },
+  // Cleanup step 2 (owner approved the drop, Dec 1 2026): room_agents with its foreign key, and the old tables dropped.
+  { k: ROOM_AGENTS_REBUILD_KEY, run: (db) => ROOM_AGENTS_REBUILD.map((q) => db.prepare(q)) },
 ];
 const runOnce = async (db: D1Database) => {
   for (const o of ONCE) {
@@ -460,6 +457,18 @@ const fileLink = (c: Context) =>
 
 // The public half of the identity seal (src/mcpauth.ts): an MCP server checks X-Deco-Chat-Identity against it.
 app.get("/.well-known/jwks.json", async (c) => c.json(await jwks(c.env), 200, { "cache-control": "public, max-age=3600" }));
+// The newest menu bar app (src/trayLatest.ts), for setup.sh and the app's update check. No session: setup.sh runs before
+// the login. Cached at the edge for 5 minutes; a miss (GitHub did not answer) is not cached and is a 503.
+app.get("/api/tray/latest", async (c) => {
+  const key = new Request(`${new URL(c.req.url).origin}/api/tray/latest?release=${RELEASE}`);
+  const hit = await caches.default.match(key);
+  if (hit) return hit;
+  const latest = await trayLatest(fetch);
+  if (!latest) return c.json({ error: "could not read the newest release of the app (github.com did not answer)" }, 503, { "cache-control": "no-store" });
+  const res = c.json(latest satisfies TrayLatest, 200, { "cache-control": "public, max-age=300" });
+  c.executionCtx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+});
 
 // A built file that exists never reaches the Worker (ASSETS serves it first). One that reaches it is from an older
 // deploy (a tab opened before it asks for an old chunk hash): say 404, not "unauthenticated", and never cache it.

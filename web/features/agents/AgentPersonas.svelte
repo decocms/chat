@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -18,6 +18,7 @@
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import { KIND_NAME, machineLabel } from "./wizard";
+  import { agentStage, type AgentStage } from "../../../shared/agentStage";
   /**
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
    * person, with its kind's logo, its name (its @ in every room), how it is (ouvindo, abrindo…, desligado), its kind
@@ -51,6 +52,9 @@
     oncopyfix?: () => void;
     fixLabel?: string;
   } = $props();
+  /** The room's clock (it ticks every 10 s): the opening stages' time limits read it. */
+  const view = untrack(() => owner.state);
+  const now = $derived($view.now);
   const text = (key: RoomAgentCopyKey, vars?: Record<string, string>) =>
     roomAgentText(lang, key).replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? "");
   /** Your rows in the room's list (shared/callable.ts): this list, the @ list and the sidebar read the same ones. */
@@ -122,15 +126,49 @@
     off: "bg-muted-foreground",
     bad: "bg-destructive",
   };
+  /** How the agent is here: off, listening, or where it is in its opening stages (shared/agentStage.ts), and why it
+   *  stopped when a stage took too long. */
   const personaStatus = (
     p: RoomPersona & { taken: boolean },
-  ): { label: string; tone: Tone } => {
-    if (!p.on) return { label: text("rowOff"), tone: "off" };
-    if (p.listening) return { label: text("rowListening"), tone: "on" };
-    if (late && p.name === fresh)
-      return { label: text("rowFailed"), tone: "bad" };
-    if (!p.online) return { label: text("personaOffline"), tone: "off" };
-    return { label: text("rowOpening"), tone: "warn" };
+  ): { label: string; tone: Tone; stage: AgentStage } => {
+    const s = agentStage(p, now);
+    const vars = {
+      machine: name(p.machine_name),
+      agent: KIND_NAME[p.kind],
+    };
+    switch (s.stage) {
+      case "off":
+        return { label: text("rowOff"), tone: "off", stage: s.stage };
+      case "listening":
+        return { label: text("rowListening"), tone: "on", stage: s.stage };
+      case "failed":
+        return s.reason === "offline"
+          ? { label: text("stageOffline"), tone: "off", stage: s.stage }
+          : {
+              label: text(
+                s.reason === "runner" ? "stageRunner" : "stageListen",
+                vars,
+              ),
+              tone: "bad",
+              stage: s.stage,
+            };
+      default:
+        // The agent just added in the wizard that did not listen in a minute says so (AgentFoot OPEN_WAIT).
+        if (late && p.name === fresh)
+          return { label: text("rowFailed"), tone: "bad", stage: "failed" };
+        return {
+          label: text(
+            s.stage === "sending"
+              ? "stageSending"
+              : s.stage === "opening"
+                ? "stageOpening"
+                : "stageStarting",
+            vars,
+          ),
+          tone: "warn",
+          stage: s.stage,
+        };
+    }
   };
   const line = (p: RoomPersona & { taken: boolean }) =>
     p.taken
@@ -238,6 +276,7 @@
     {@const isFresh = p.name === fresh}
     <div
       data-agent-row-wrap={p.id}
+      data-agent-stage={s.stage}
       class={cn(
         "grid grid-cols-[minmax(0,1fr)]",
         isFresh && "animate-row-arrive motion-reduce:animate-none",

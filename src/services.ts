@@ -35,6 +35,7 @@ import { createPersona, deletePersona, renamePersona, setPersonaRoom } from "./p
 import { seatSwitch } from "./seatSwitch";
 import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
+import type { HubSocket } from "./agentPresence";
 
 // The app shell's version, per isolate (a deploy is a new isolate): open tabs compare it to reload.
 let appVersion: string | undefined;
@@ -386,6 +387,10 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     checkFreestyleKey: (key) => checkFreestyleKey(env, key),
     studio: { disconnect: () => studioSignOut(env, email), projects: (org) => studioProjects(env, new URL(req0.url).origin, email, org) },
     listenFresh: LISTEN_FRESH,
+    hubSockets: async () => {
+      const r = await env.PEOPLE.get(env.PEOPLE.idFromName(email.toLowerCase())).fetch("https://person/hubs");
+      return r.ok ? ((await r.json()) as HubSocket[]) : [];
+    },
     sandboxes: sandboxOps(env, ctx, email, new URL(req0.url).origin, en),
     me: () => meFor(env, ctx, email, req0),
     allowUpload: async () => (await env.UPLOAD_LIMIT.limit({ key: email })).success,

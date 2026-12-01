@@ -1,4 +1,5 @@
-import { OLD_NPM_PACKAGE } from "../shared/legacy";
+import { lstatSync, mkdirSync, readlinkSync, renameSync, symlinkSync } from "node:fs";
+import { OLD_CLI, OLD_NPM_PACKAGE } from "../shared/legacy";
 
 export const PKG = "@decocms/chat";
 
@@ -37,4 +38,112 @@ export function cliUpdate(
         add,
       ]
     : [add];
+}
+
+/**
+ * Whether `path` is a deco-chat that ships inside the menu bar app: in the macOS bundle (…/deco.chat.app/Contents/), in
+ * one of `appDirs` (the folder the app runs its core from, DECO_CHAT_HERDR_DIR; the Linux AppImage's APPDIR), or
+ * compiled into a binary (bun's /$bunfs/ or B:\~BUN\). It changes only with the app (setup.sh, a tray release).
+ */
+export function inApp(path: string, appDirs: string[]): boolean {
+  const p = path.replace(/\\/g, "/");
+  if (/\.app\/Contents\//.test(p) || /^(\/\$bunfs\/|[A-Za-z]:\/~BUN\/)/.test(p))
+    return true;
+  return appDirs.some((d) => {
+    const dir = d.replace(/\\/g, "/").replace(/\/+$/, "");
+    return !!dir && p.startsWith(`${dir}/`);
+  });
+}
+
+/**
+ * The person's deco-chat CLI (the one their Claudes and the plugin's hooks run): the first of `names` in `dirs` (PATH,
+ * then where CLIs install) that exists and is not the app's own copy. `real` is the real path, or undefined when the
+ * file does not exist. The app puts its own folder first on PATH, so a plain PATH lookup found the app's copy, and the
+ * menu "updated" it with `update`, which cannot update it (Gimenes, 1.10.5 -> 1.10.6). Undefined when the app's copy is
+ * the only one: it updates with the app.
+ */
+export function userCli(
+  names: string[],
+  dirs: string[],
+  real: (path: string) => string | undefined,
+  appDirs: string[],
+): string | undefined {
+  for (const name of names)
+    for (const dir of dirs) {
+      const bin = `${dir.replace(/[\\/]+$/, "")}/${name}`;
+      const r = real(bin);
+      if (r && !inApp(bin, appDirs) && !inApp(r, appDirs)) return bin;
+    }
+  return undefined;
+}
+
+/**
+ * What `deco-chat update` says when it cannot update the copy that runs (`url` is its import.meta.url): the command to
+ * type for a bun or npm install, or that the app's copy updates with the app. It then exits 1, so a caller (the menu)
+ * sees that nothing was updated.
+ */
+export function notUpdated(url: string): string {
+  const path = url.replace(/\\/g, "/");
+  if (inApp(path.replace(/^file:\/\//, ""), []))
+    return "Este deco-chat vem com o app deco.chat e se atualiza com o app (Procurar atualizações no menu). Nada foi atualizado.";
+  const old = path.includes(`/node_modules/${OLD_NPM_PACKAGE}/`);
+  const bun = path.includes("/.bun/install/global/");
+  const line = bun
+    ? `${old ? `bun remove -g ${OLD_NPM_PACKAGE} && ` : ""}bun add -g ${PKG}@latest`
+    : `${old ? `npm rm -g ${OLD_NPM_PACKAGE} && ` : ""}npm i -g ${PKG}@latest`;
+  return `Instalado pelo ${bun ? "bun" : "npm"}: rode ${line}. Nada foi atualizado.`;
+}
+
+/**
+ * The macOS app that owns this CLI (owner, Dec 2026: "the tray talks only to its own binary, and updates with it"): the
+ * bundle of `execPath` when it is deco.chat.app in ~/Applications (setup.sh) or /Applications (the .dmg), else "". A
+ * compiled binary's execPath is its real path, also when it runs through a link (~/.local/bin/deco-chat). A dev build
+ * (tray/target/…) owns nothing, and on Linux and Windows the person's own CLI (npm, bun, install.sh) stays the CLI.
+ */
+export function ownerApp(platform: string, execPath: string, home: string): string {
+  if (platform !== "darwin") return "";
+  const bundle = execPath.match(/^(.*\/deco\.chat\.app)\/Contents\/MacOS\/[^/]+$/)?.[1] ?? "";
+  const home_ = home.replace(/\/+$/, "");
+  return bundle === `${home_}/Applications/deco.chat.app` || bundle === "/Applications/deco.chat.app" ? bundle : "";
+}
+
+/**
+ * Make ~/.local/bin/deco-chat and its old name links to `binary` (the app's own CLI), replacing a file or another link
+ * there (install.sh's link, an older app). Returns the links it changed. Never throws.
+ */
+export function linkCli(binary: string, home: string): string[] {
+  const dir = `${home.replace(/\/+$/, "")}/.local/bin`;
+  const changed: string[] = [];
+  for (const name of ["deco-chat", OLD_CLI]) {
+    const link = `${dir}/${name}`;
+    try {
+      const st = lstatSync(link, { throwIfNoEntry: false });
+      if (st?.isSymbolicLink() && readlinkSync(link) === binary) continue;
+      if (st?.isDirectory()) continue;
+      mkdirSync(dir, { recursive: true });
+      // A new link next to it, then a rename over the old one: there is no moment with no deco-chat.
+      const tmp = `${link}.deco-chat-${process.pid}`;
+      symlinkSync(binary, tmp);
+      renameSync(tmp, link);
+      changed.push(link);
+    } catch {}
+  }
+  return changed;
+}
+
+/**
+ * The steps of the menu's "Instalar atualização", in order. When the app owns the CLI (macOS), only the app: its
+ * binary is the CLI, so the CLI's version is always the app's. Elsewhere the person's CLI first, then the app.
+ */
+export function updateSteps(o: { appOwnsCli: boolean; cliBehind: boolean; appBehind: boolean }): ("cli" | "app")[] {
+  return [...(!o.appOwnsCli && o.cliBehind ? (["cli"] as const) : []), ...(o.appBehind ? (["app"] as const) : [])];
+}
+
+/**
+ * The shell command that updates the app: setup.sh again, from the server. It is saved to a file first, so a failed
+ * download is a failure (with `curl | sh`, sh ran nothing and exited 0).
+ */
+export function setupCommand(origin: string): string {
+  const url = `${origin.replace(/\/+$/, "")}/setup.sh`;
+  return `f=$(mktemp) && curl -fsSL '${url.replace(/'/g, "")}' -o "$f" && sh "$f"; c=$?; rm -f "$f"; exit $c`;
 }
