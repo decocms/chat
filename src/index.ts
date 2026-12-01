@@ -46,6 +46,7 @@ import guideMd from "../docs/guide.md";
 import { guideRoom, parseGuide } from "./guide";
 // Parsed once per isolate: the guide is part of this deploy.
 const GUIDE = parseGuide(guideMd);
+import { publicOrigin } from "./host";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -395,9 +396,10 @@ app.get("/u/:handle/avatar", async (c) => {
 // The download page of the deco.chat app (web/features/download): public, the newest release from /auth/app.
 // Its head (title, description, og:*, JSON-LD) is written here for search engines and link previews (src/downloadMeta.ts).
 app.get("/download", async (c) => {
-  const origin = new URL(c.req.url).origin;
+  // Canonical and image URLs on the public origin (a preview or workers.dev host must not be canonical); the release
+  // cache is keyed by the host that served it.
   const page = await authPage(c.env, c.req.raw, "download");
-  const head = downloadMeta(origin, reqLang(c.req.raw), (await peekTrayLatest(origin))?.version);
+  const head = downloadMeta(publicOrigin(c.env), reqLang(c.req.raw), (await peekTrayLatest(new URL(c.req.url).origin))?.version);
   const res = page.status === 503 ? page : new HTMLRewriter().on("title", { element: (el) => { el.replace(head, { html: true }); } }).transform(page);
   return pageview(c, res, (await identify(c)) ?? undefined);
 });

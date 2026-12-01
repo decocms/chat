@@ -4247,7 +4247,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - A static og image for each language (`public/og-download.png`, `public/og-download-en.png`, about 40 KB each after pngquant), made from `og/download.html` like `og/og.html`. The repository does not make og images on a request.
   - No `sitemap.xml` or `robots.txt`: the repository has neither. The `theme-color` stays the shell's.
 - Other options: an og image made on each request (a new dependency and CPU for each preview); one image for both languages; read the release from GitHub for the version (a request can wait up to 8 seconds).
-- Risk: low. The canonical URL is the request's origin, as for `roomMeta`.
+- Risk: low. The canonical and image URLs use `publicOrigin` (not the request host), so a preview host is never canonical.
 - Undo: revert the commit.
 - Status: open
 
