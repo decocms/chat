@@ -2,12 +2,13 @@
 // it. The tests: the one-time move of every seat to an agent (idempotent, nothing deleted), /clear and a new Claude in
 // the same folder come back to the same agent and name, a new session supersedes the live one by epoch, no session
 // renames an agent, a session on another machine is refused, names are made only when an agent is made (atomic,
-// unique per person and room), and the runner's launch token. D1 is a bun:sqlite stand-in; a batch is one transaction, as
+// unique per person and room), the runner's launch token, and a session with no agent of its own is not linked (no
+// agent, no name: the backend is authoritative, Gimenes Dec 2026). D1 is a bun:sqlite stand-in; a batch is one transaction, as
 // in D1.
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { expect, mock, test } from "bun:test";
-import { AgentRefused, bindAgent, evictedIn, removedIn, type Conn } from "../src/agentEntity";
+import { AgentRefused, bindAgent, createRoomAgent, evictedIn, removedIn, type Conn } from "../src/agentEntity";
 import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
 import { desiredFor } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf, sessionOf } from "../src/roomAgents";
@@ -111,6 +112,14 @@ async function runnerAgent(w: ReturnType<typeof world>, name: string, machine = 
   return { id: made.id, token: d.token, session: d.session };
 }
 
+/** An agent of a Claude opened by hand in `folder` on `machine` (made before sessions stopped getting agents, or by
+ *  its human in the app): sessions in that folder bind it. */
+async function handAgent(w: ReturnType<typeof world>, name: string, folder: string | null, machine = MAC) {
+  const made = await createRoomAgent(w.db as never, { email: ME, book: ROOM, name, kind: "claude", machine, folder, on: true, exact: true });
+  if (!made) throw new Error(`no agent ${name}`);
+  return made;
+}
+
 /** A Claude session that calls: its connection, raw session id, folder, and the runner's token when it has one. */
 const call = (agent: string, o: { session?: string; folder?: string | null; seat?: string | null; role?: string; take?: string } = {}) => ({
   agent,
@@ -137,8 +146,9 @@ test("x-deco-chat-session is kept only when it hashes to the agent's id", async 
 
 test("/clear of a Claude opened by hand comes back to the same agent and name (its folder), epoch + 1, and the old session is superseded", async () => {
   const w = world();
+  await handAgent(w, "claude", FOLDER);
   w.agent("s_1");
-  const first = await selfIn(w.db, call("s_1", { session: "sess-1", folder: FOLDER }), ROOM);
+  const first = (await selfIn(w.db, call("s_1", { session: "sess-1", folder: FOLDER }), ROOM))!;
   expect(first.name).toBe("claude");
   expect(w.agents()).toEqual([expect.objectContaining({ name: "claude", conn_id: "s_1", claude_session_id: "sess-1", epoch: 1, state: "live", folder: FOLDER, machine_id: MAC })]);
   // /clear: a new Claude Code session in the same folder.
@@ -150,38 +160,37 @@ test("/clear of a Claude opened by hand comes back to the same agent and name (i
   expect(await evictedIn(w.db, { agent: "s_1", email: ME }, ROOM)).toBe("claude");
   expect(await selfIn(w.db, call("s_1", { session: "sess-1", folder: FOLDER }), ROOM)).toMatchObject({ name: "claude", evicted: true });
   expect(w.agents()[0]).toMatchObject({ conn_id: "s_2", epoch: 2 });
-  // A new Claude in another folder: a new agent, the next free name. Nothing is renamed.
+  // A new Claude in another folder: not linked (no agent, no name). Nothing is made or renamed.
   w.agent("s_3");
-  expect((await selfIn(w.db, call("s_3", { folder: FOLDER_2 }), ROOM)).name).toBe("claude-2");
-  expect(w.agents().map((a) => a.name)).toEqual(["claude", "claude-2"]);
+  expect(await selfIn(w.db, call("s_3", { folder: FOLDER_2 }), ROOM)).toBeNull();
+  expect(w.agents().map((a) => a.name)).toEqual(["claude"]);
 });
 
-test("an older CLI (no folder): a second Claude on the machine gets its own agent while the first works, and takes the first's agent once it is quiet", async () => {
+test("an older CLI (no folder): a second Claude on the machine is not linked while the first works, and takes the first's agent once it is quiet", async () => {
   const w = world();
+  await handAgent(w, "claude", null);
   w.agent("s_1");
-  expect((await selfIn(w.db, call("s_1"), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_1"), ROOM))?.name).toBe("claude");
   w.agent("s_2");
-  expect((await selfIn(w.db, call("s_2"), ROOM)).name).toBe("claude-2");
-  expect((await selfIn(w.db, call("s_1"), ROOM)).name).toBe("claude");
+  expect(await selfIn(w.db, call("s_2"), ROOM)).toBeNull();
+  expect((await selfIn(w.db, call("s_1"), ROOM))?.name).toBe("claude");
   // s_1 is gone for a while (no call): a new folder-less session takes its agent back (no new name).
   w.sqlite.run(`UPDATE agents SET seen_at = 1 WHERE id = 's_1'`);
   w.agent("s_3");
-  expect((await selfIn(w.db, call("s_3"), ROOM)).name).toBe("claude");
-  expect(w.agents().map((a) => [a.name, a.conn_id])).toEqual([
-    ["claude", "s_3"],
-    ["claude-2", "s_2"],
-  ]);
+  expect((await selfIn(w.db, call("s_3"), ROOM))?.name).toBe("claude");
+  expect(w.agents().map((a) => [a.name, a.conn_id])).toEqual([["claude", "s_3"]]);
 });
 
 test("no rename under a live session: a role or a name taken later never moves a bound agent", async () => {
   const w = world();
+  await handAgent(w, "claude", FOLDER);
   w.agent("s_1");
-  expect((await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM))?.name).toBe("claude");
   // The same session now says it is a reviewer: still claude (a role names only a new agent).
-  expect((await selfIn(w.db, call("s_1", { folder: FOLDER, role: "reviewer" }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_1", { folder: FOLDER, role: "reviewer" }), ROOM))?.name).toBe("claude");
   // Its human adds an agent: it gets the next free name; the live one keeps claude.
   const r = await runnerAgent(w, "claude-2");
-  expect((await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM))?.name).toBe("claude");
   // An explicit rename of that agent to a name its person already has in the room is refused.
   expect(await renameAgent(w.db as never, ME, ROOM, r.id, "claude")).toMatchObject({ status: 409 });
   expect(w.agents().map((a) => a.name)).toEqual(["claude", "claude-2"]);
@@ -192,12 +201,12 @@ test("the runner's token: /clear in the runner's Claude keeps the agent (epoch +
   const first = await runnerAgent(w, "claude");
   expect(first.session).toBeNull();
   w.agent("s_r1");
-  expect((await selfIn(w.db, call("s_r1", { session: "sess-r1", seat: first.token }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_r1", { session: "sess-r1", seat: first.token }), ROOM))?.name).toBe("claude");
   // The runner reopens it with --resume of its last session.
   expect((await desiredFor(w.db as never, ME, MAC))[0].session).toBe("sess-r1");
   // /clear: the process keeps its env (the same token): the same agent.
   w.agent("s_r2");
-  expect((await selfIn(w.db, call("s_r2", { session: "sess-r2", seat: first.token }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_r2", { session: "sess-r2", seat: first.token }), ROOM))?.name).toBe("claude");
   expect(w.agents()[0]).toMatchObject({ conn_id: "s_r2", epoch: 2 });
   expect(await evictedIn(w.db, { agent: "s_r1", email: ME }, ROOM)).toBe("claude");
   // A wrong nonce is refused with the reason: never an agent of its own.
@@ -210,7 +219,7 @@ test("deleting an agent ends the Claude that runs it: it is told it was removed,
   const w = world();
   const token = await runnerAgent(w, "reviewer");
   w.agent("s_rv");
-  expect((await selfIn(w.db, call("s_rv", { seat: token.token, folder: FOLDER }), ROOM)).name).toBe("reviewer");
+  expect((await selfIn(w.db, call("s_rv", { seat: token.token, folder: FOLDER }), ROOM))?.name).toBe("reviewer");
   expect(await removeAgent(w.db as never, ME, ROOM, token.id)).toEqual({ ok: true });
   expect(w.agents()).toEqual([]);
   // Its listen ends with the reason, and a call (or a /clear with the runner's token) is refused: no new @claude.
@@ -225,6 +234,7 @@ test("deleting an agent ends the Claude that runs it: it is told it was removed,
 
 test("supersede by epoch: of two sessions that claim one agent at once, exactly one gets it", async () => {
   const w = world();
+  await handAgent(w, "claude", FOLDER);
   w.agent("s_1");
   await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM);
   w.agent("s_2");
@@ -243,7 +253,7 @@ test("supersede by epoch: of two sessions that claim one agent at once, exactly 
     on: false,
   });
   const [a, b] = await Promise.all([bindAgent(w.db as never, conn("s_2", Date.now() + 10), ROOM), bindAgent(w.db as never, conn("s_3", Date.now() + 10), ROOM)]);
-  expect([a.superseded, b.superseded].filter(Boolean)).toHaveLength(1);
+  expect([a?.superseded, b?.superseded].filter(Boolean)).toHaveLength(1);
   expect(w.agents()).toHaveLength(1);
   expect(w.agents()[0].epoch).toBe(2);
 });
@@ -262,6 +272,8 @@ test("one machine per agent: a session on another machine is refused, with where
 
 test("--take @name: the taker gets the agent, the holder is evicted", async () => {
   const w = world();
+  await handAgent(w, "claude", FOLDER);
+  await handAgent(w, "claude-2", FOLDER_2);
   w.agent("s_1");
   await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM);
   w.agent("s_2");
@@ -271,7 +283,7 @@ test("--take @name: the taker gets the agent, the holder is evicted", async () =
     ["claude-2", "s_2"],
   ]);
   const took = await selfIn(w.db, call("s_2", { folder: FOLDER_2 }), ROOM, Date.now(), { take: "claude" });
-  expect(took.name).toBe("claude");
+  expect(took?.name).toBe("claude");
   // One connection runs one agent per room: claude-2 is free now (no session), with its name.
   expect(w.agents().map((a) => [a.name, a.conn_id, a.state])).toEqual([
     ["claude", "s_2", "live"],
@@ -282,14 +294,34 @@ test("--take @name: the taker gets the agent, the holder is evicted", async () =
 
 test("names are made only when an agent is made: atomic, unique per person and room, and another person may have the same name", async () => {
   const w = world();
-  for (const id of ["s_a", "s_b", "s_c"]) w.agent(id);
-  const folders = ["1", "2", "3"].map((d) => d.repeat(32));
-  const names = await Promise.all(["s_a", "s_b", "s_c"].map((id, i) => selfIn(w.db, call(id, { folder: folders[i] }), ROOM).then((s) => s.name)));
+  const names = await Promise.all([0, 1, 2].map(() => createRoomAgent(w.db as never, { email: ME, book: ROOM, name: "claude", kind: "claude", machine: MAC, on: true }).then((a) => a?.name)));
   expect(names.sort()).toEqual(["claude", "claude-2", "claude-3"]);
   // Another person's agent named claude in the same room.
-  w.sqlite.run(`INSERT INTO agents (id, email, client, machine_id, created_at) VALUES ('s_o', ?, 'claude-code', NULL, 1)`, [OTHER]);
-  expect((await selfIn(w.db, { agent: "s_o", email: OTHER, client: "claude-code" }, ROOM)).name).toBe("claude");
+  const theirs = await createRoomAgent(w.db as never, { email: OTHER, book: ROOM, name: "claude", kind: "claude", machine: null, on: true });
+  expect(theirs?.name).toBe("claude");
   // One person cannot have two.
   expect(() => w.sqlite.run(`INSERT INTO room_agents (id, email, book_id, agent_id, name) VALUES ('x', ?, ?, 'a_x', 'claude')`, [ME, ROOM])).toThrow();
 });
 
+
+test("a session with no agent of its own is not linked: no agent, no name, no matter which room tool it calls (room f94aedb83899, Dec 2026)", async () => {
+  const w = world();
+  // Its human adds @bugmac in the app for this machine (the runner opens it with its token).
+  const bugmac = await runnerAgent(w, "bugmac");
+  // A Claude opened by hand on the same machine (the SessionStart hook of a repo with .deco-chat), and one in another
+  // folder that only posts here: neither gets an agent or a name (before: @claude and @claude-2 appeared).
+  w.agent("s_hand");
+  expect(await selfIn(w.db, call("s_hand", { session: "sess-hand", folder: FOLDER }), ROOM)).toBeNull();
+  w.agent("s_post");
+  expect(await selfIn(w.db, call("s_post", { session: "sess-post", folder: FOLDER_2 }), ROOM)).toBeNull();
+  w.agent("s_old");
+  expect(await selfIn(w.db, call("s_old"), ROOM)).toBeNull();
+  expect(w.agents().map((a) => [a.name, a.conn_id])).toEqual([["bugmac", null]]);
+  // The runner's Claude binds @bugmac with its token.
+  w.agent("s_run");
+  expect((await selfIn(w.db, call("s_run", { seat: bugmac.token }), ROOM))?.name).toBe("bugmac");
+  // A hand-opened session links only by an explicit --take of an agent the room lists; a name it does not list is no agent.
+  expect(await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM, Date.now(), { take: "claude" })).toBeNull();
+  expect((await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM, Date.now(), { take: "bugmac" }))?.name).toBe("bugmac");
+  expect(w.agents().map((a) => [a.name, a.conn_id])).toEqual([["bugmac", "s_hand"]]);
+});

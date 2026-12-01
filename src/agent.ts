@@ -10,9 +10,9 @@ import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
-import { selfIn } from "./agentNames";
+import { selfIn, type Self } from "./agentNames";
 import { AGENT_HEADER, FOLDER_HEADER, SEAT_HEADER, SESSION_HEADER, folderOf, seatOf, sessionOf, type Seat } from "./roomAgents";
-import { AgentRefused, evictedIn, removedIn, removedWords } from "./agentEntity";
+import { AgentRefused, evictedIn, removedIn, removedWords, unlinkedWords } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
 import {
@@ -1409,11 +1409,12 @@ export async function markDelivered(
 }
 
 /** This agent's @name in the room and its kind (src/agentNames.ts): what its messages, acks and receipts carry, so the
- *  room shows them as its list does (shared/callable.ts). A sandbox is named by its sandbox. */
-async function selfOf(db: D1Database, me: Me, bookId: string) {
+ *  room shows them as its list does (shared/callable.ts). A sandbox is named by its sandbox. No name for a session that
+ *  is not linked in the room (no agent there runs it): it is never given one. */
+async function selfOf(db: D1Database, me: Me, bookId: string): Promise<{ name?: string; kind: string }> {
   if (me.sandbox) return { name: me.sandbox, kind: baseName(me.client) };
   const self = await selfIn(db, me, bookId);
-  return { name: self.name, kind: self.kind };
+  return self ? { name: self.name, kind: self.kind } : { kind: baseName(me.client) };
 }
 
 /** Push this agent's read/delivered ids for a room to the room's sockets. self: its name and kind, when known. */
@@ -1591,6 +1592,17 @@ async function call(
           throw e;
         }
       }
+      // Not linked in the room it listens to (no agent of the room is its own, src/agentEntity.ts bindAgent): it does not
+      // listen there and gets no @name. The CLI's listen says how to link it and stops.
+      if (only && !me.sandbox) {
+        try {
+          if (!(await selfIn(db, me, only)))
+            return { new: [], unlinked: true, room_id: only, error: unlinkedWords(), next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do." };
+        } catch (e) {
+          if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
+          throw e;
+        }
+      }
       ctx.waitUntil(markListening(env, me.agent, me.email, only));
       const deadline = Date.now() + timeout * 1000;
       const routed = await routerOn(db, me.email);
@@ -1636,6 +1648,22 @@ async function call(
           };
         }
         const r = await unread(only);
+        // Rooms where this session is not linked (no agent of the room is its own): nothing of them wakes it, and their
+        // cursor stays (an agent linked later reads them). It is never given an agent or a name here.
+        const selves = new Map<string, Self>();
+        if (r.results.length && !me.sandbox) {
+          const keep = [];
+          for (const b of r.results) {
+            const self = await selfIn(db, me, b.id).catch((e) => {
+              if (e instanceof AgentRefused) return null;
+              throw e;
+            });
+            if (!self) continue;
+            selves.set(b.id, self);
+            keep.push(b);
+          }
+          r.results = keep;
+        }
         // The router (src/router.ts): rooms whose new messages it handled (ignored/answered) don't wake this Claude;
         // its cursor moves past them, and the next check sees nothing new there.
         if (routed && r.results.length) {
@@ -1665,7 +1693,7 @@ async function call(
         if (r.results.length) {
           const keep = [];
           for (const b of r.results) {
-            const self = me.sandbox ? undefined : await selfIn(db, me, b.id);
+            const self = me.sandbox ? undefined : selves.get(b.id);
             if (!me.role && !b.roles && (!self || !self.others.length)) keep.push(b);
             else if (b.last_id === 0 || (await bookStub(env, b.id).roleWake(b.id, b.last_id, me.email, me.role ?? null, self ? { name: self.name } : undefined))) keep.push(b);
             else
@@ -1960,6 +1988,7 @@ async function call(
       if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(want)) throw new Error("a name is lowercase letters, digits and -");
       if (!(await isMember(db, room, me.email))) throw new Error(`not a member of ${room}`);
       const self = await selfIn(db, me, room, Date.now(), { take: want });
+      if (!self) throw new Error(`no agent @${want} in this room: add it in the room's agents list in the app first`);
       return { you_are: { name: `@${self.name}` }, took: self.name === want };
     }
     case "claude_rooms": {
@@ -2383,16 +2412,18 @@ async function call(
         )
         .bind(me.agent, id, me.email, a.all ? seen : out.last_id, out.last_id)
         .run();
-      ctx.waitUntil(
-        receipt(
-          env,
-          me,
-          id,
-          self
-            ? { name: self.name, kind: self.kind }
-            : { name: me.sandbox!, kind: baseName(me.client) },
-        ),
-      );
+      // A session that is not linked here (self null) has no agent in the room: the room shows no "read by" for it.
+      if (self !== null)
+        ctx.waitUntil(
+          receipt(
+            env,
+            me,
+            id,
+            self
+              ? { name: self.name, kind: self.kind }
+              : { name: me.sandbox!, kind: baseName(me.client) },
+          ),
+        );
       // No menu bar app on any of this person's computers (Gimenes #5843): their Claude suggests it to them, once.
       const noApp = !me.sandbox && !(await hasApp(db, me.email));
       return {
@@ -2415,7 +2446,9 @@ async function call(
                   : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.",
               },
             }
-          : {}),
+          : self === null
+            ? { you_are: { unlinked: true, note: `${unlinkedWords()} Read only: do not ack or act on messages here.` } }
+            : {}),
         ...out,
         messages: out.messages.map(agentMessageFromWire),
       };
@@ -2781,6 +2814,10 @@ async function call(
     }
     case "ack": {
       const id = await room();
+      // An ack is the room's "working" line under a message, with the agent's @name: a session that is not linked in the
+      // room has no agent there, so it cannot claim work (the room would show an agent its list does not have).
+      const self = await selfOf(db, me, id);
+      if (!self.name) throw new Error(unlinkedWords());
       const who =
         str(a.model) ||
         (
@@ -2800,7 +2837,7 @@ async function call(
         Number(a.message_id) || undefined,
         str(a.status) || "doing",
         str(a.note),
-        await selfOf(db, me, id),
+        { name: self.name, kind: self.kind },
       );
     }
     case "sandbox_create": {

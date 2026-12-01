@@ -3940,3 +3940,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. We cannot tell an answer from the composer from an answer from the user center.
 - Undo: not applicable (no change).
 - Status: open
+
+### 2026-12-01 · fix/ui-agent-authoritative · A session with no agent of its own is not linked: no agent, no name
+
+- Agent: claude-opus-5-5
+- Context: Gimenes made @bugmac in the app in room f94aedb83899, and a `claude` appeared and started listening. It was a Claude opened by hand in `~/Projects/vibebook-product` days before (CLI 1.10.9): when a message woke its listen, `bindAgent` (step 5) made it a new agent with the first free name. Then `claude-2` appeared the same way, from a session in another folder that only called `post` there. The owner's rule: the backend is authoritative, and a session without an agent made in the app is "não vinculada".
+- Decision: `bindAgent` never makes an agent: with no agent of its token, of its folder, or of an explicit `--take`, it returns null. A session that is not linked in a room: `wait_for_messages` returns `unlinked` (the CLI's listen prints how to link it and stops), the wait loop does not wake it for that room and does not move its cursor, `read_room` says `you_are.unlinked` and sends no "visto" receipt, `ack` refuses it, `post` works with no @name. Existing agents of a folder (made by hand before) still bind, and no agent is renamed.
+- Other options: refuse `post` too (breaks a Claude that reports into a room it does not listen to); keep making agents but only on `listen` (still a name the app did not make).
+- Risk: medium. A person who opened Claude by hand in a repo with `.deco-chat` and had no agent there before now gets "não vinculada" and must add the agent in the app or run `listen --take @name`.
+- Undo: restore step 5 (`createRoomAgent`) in `bindAgent` (`src/agentEntity.ts`).
+- Status: open
