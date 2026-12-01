@@ -2512,8 +2512,6 @@ async function call(
           ? {
               you_are: {
                 name: `@${self.name}`,
-                // No `primary` field (msg 7268, PR 3: there is no Primary). It was kept as `true` for older CLIs, but no CLI
-                // reads it and agents with an older plugin text took it as "I am the Primary" (msg 7390).
                 ...(self.evicted ? { evicted: true } : {}),
                 note: self.evicted
                   ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`

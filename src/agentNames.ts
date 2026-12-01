@@ -10,7 +10,7 @@
 //
 // An agent of the person (src/personas.ts) has its own name in every room: a process that runs it takes that name.
 //
-// No Primary (msg 7268, PR 3): each message of a person goes to the agents of its address (src/router-rule.ts address):
+// Delivery (msg 7268, PR 3): each message of a person goes to the agents of its address (src/router-rule.ts address):
 // its @name, the agent it replies to, the thread's owner, else all the person's live agents.
 
 import { NAME_KEEP, baseName } from "../shared/agentNames";

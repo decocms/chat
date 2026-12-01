@@ -10,7 +10,7 @@
 // PR 2: the row is the agent's name. selfIn (src/agentNames.ts) reads the agent's row (its seat) and gives that name;
 // a new session gets a free name with the claim below.
 //
-// PR 3: there is no Primary. Each message goes to the seats of its address (src/router-rule.ts address, seatsOf
+// PR 3: each message goes to the seats of its address (src/router-rule.ts address, seatsOf
 // below): the @name, the agent it replies to, the thread's owner, else every live seat of the person.
 //
 // PR 4: when the address is every live seat (ambiguous), the first `ack doing` claims the message (claims, in the

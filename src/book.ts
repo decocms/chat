@@ -2433,7 +2433,7 @@ export class Book extends DurableObject<Env> {
     return out;
   }
   /** Do the messages after `since` wake this agent? With `self` (its @name, src/agentNames.ts), a message wakes it
-   *  when the agent is in the message's address (msg 7268, PR 3: there is no Primary) and the router, when it decided
+   *  when the agent is in the message's address (msg 7268, PR 3) and the router, when it decided
    *  the message, said "wake". A role (`role`) also wakes for its human's messages, or another agent of the same
    *  human's (planner → executor, Gui #3672), that are for it. Agent → agent deliveries are capped at ROLE_AGENT_CAP
    *  per hour per owner here, so two of one person's agents can't ping-pong forever (the room's anti-loop pause only
