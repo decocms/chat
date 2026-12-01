@@ -850,6 +850,55 @@ describe("room panels", () => {
       }
     }
   }, 30_000);
+  test("a DM row in the sidebar has no left new-messages dot (the rail's RailDm number says it); a room row keeps it, and both keep their red number (Gimenes)", async () => {
+    const RoomLink = (
+      await import("../web/features/app-navigation/RoomLink.svelte")
+    ).default;
+    const room = {
+      id: "dm1",
+      title: null,
+      last_human_id: 5,
+      last_agent_id: 0,
+      read_id: 0,
+    } as never;
+    const dm = {
+      email: "bia@test.com",
+      name: "Bia",
+      room,
+      self: false,
+    };
+    for (const isDm of [true, false]) {
+      const target = document.createElement("div");
+      document.body.append(target);
+      const instance = flushSync(() =>
+        mount(RoomLink, {
+          target,
+          props: {
+            room,
+            dm: isDm ? dm : undefined,
+            seen: 0,
+            waits: [{ ref: "m1" }],
+            now: 0,
+            lang: "en",
+            onnavigate: () => {},
+          },
+        }),
+      );
+      try {
+        const label = isDm ? "dm" : "room";
+        expect(
+          target.querySelector("[data-wait-badge] [data-count]")?.textContent,
+          label,
+        ).toBe("1");
+        const dot = target.querySelector('[data-room-badge="unread-human"]');
+        if (isDm) expect(dot, label).toBeNull();
+        else expect(dot, label).not.toBeNull();
+      } finally {
+        await unmount(instance);
+        target.remove();
+      }
+    }
+  }, 30_000);
   test("a rail room without an icon draws the marble its title makes; with an icon it shows the icon", async () => {
     const RailRoom = (
       await import("../web/features/app-navigation/RailRoom.svelte")
