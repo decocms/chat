@@ -723,6 +723,11 @@
     infinite;
   --animate-preview-ramp: preview-ramp 20s var(--vb-ease-out-cubic) forwards;
   --animate-card-land: card-land 240ms var(--vb-ease-out-quint) both;
+  /* A new row in a list (an agent just added): grows to its height, fades and scales in, and its tint fades. */
+  --animate-row-arrive: row-arrive 360ms var(--vb-ease-out-quint) both;
+  --animate-row-flash: row-flash 1400ms ease-out both;
+  /* A step of a dialog that replaces the step before it. */
+  --animate-step-in: step-in 260ms var(--vb-ease-out-quint) both;
   --animate-pulse-brightness: pulse-brightness 1.8s var(--vb-ease-in-out-cubic)
     infinite;
   --animate-accordion-down: accordion-down 220ms var(--vb-ease-out-cubic);
@@ -877,6 +882,39 @@
   to {
     opacity: 1;
     transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes row-arrive {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes row-flash {
+  from {
+    background-color: color-mix(in oklab, var(--color-brand) 38%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateX(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 

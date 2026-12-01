@@ -6,13 +6,8 @@
   import Input from "../../lib/studio/Input.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import { cn } from "../../lib/studio/utils";
-  import {
-    AGENT_TILES,
-    agentMark,
-    type AgentProvider,
-  } from "../../lib/components/agent";
-  import { AGENT_KINDS, type AgentKind } from "../../../shared/agentKinds";
-  import { freeName } from "../../../shared/agentNames";
+  import { prettyModel } from "../chat/model";
+  import type { AgentKind } from "../../../shared/agentKinds";
   import type {
     AgentsResult,
     RoomMachine,
@@ -21,46 +16,50 @@
   import type { RoomAgentSession } from "./room";
   import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
+  import AgentLogo from "./AgentLogo.svelte";
+  import { KIND_NAME, machineLabel } from "./wizard";
   /**
-   * Your agents in this room (Gimenes #6283, #6288): one flat list, each agent like a person: its kind's logo, its
-   * name (its @ in every room), its kind and machine, and its switch for this room. "Adicionar agent" picks a
-   * machine, one of the agents installed there, and a name. The runner opens Claude and Codex today; Antigravity
-   * and OpenCode come later, so they show as "em breve".
+   * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
+   * person, with its kind's logo, its name (its @ in every room), how it is (ouvindo, abrindo…, desligado), its kind
+   * and machine, and its switch for this room. Your agents (personas) first, then the sessions you opened by hand,
+   * then your cloud sandboxes. With no agent yet (an older app), your computers are listed with their switch.
+   * `fresh` is the agent just added: it grows into the list, and after a minute without listening it says why.
    */
   let {
     owner,
     data,
     lang = "pt",
-    onother,
+    runner = false,
+    ago = (ts: number) => new Date(ts).toLocaleTimeString(),
+    fresh = null,
+    late = false,
+    onretry,
+    oncopyfix,
+    fixLabel,
   }: {
     owner: RoomAgentSession;
     data: AgentsResult;
     lang?: "pt" | "en";
-    /** The other ways to connect (cloud, a session): the tiles under the list. */
-    onother(): void;
+    /** This computer's runner can show an agent's terminal. */
+    runner?: boolean;
+    ago?: (ts: number) => string;
+    /** The name of the agent just added in the wizard. */
+    fresh?: string | null;
+    /** The agent just added did not listen in time. */
+    late?: boolean;
+    onretry?: (persona: string) => void;
+    oncopyfix?: () => void;
+    fixLabel?: string;
   } = $props();
   const text = (key: RoomAgentCopyKey, vars?: Record<string, string>) =>
     roomAgentText(lang, key).replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? "");
-  /** The kinds the runner can open now. */
-  const RUNS: readonly AgentKind[] = ["claude", "codex"];
-  const KIND_NAME: Record<AgentKind, string> = {
-    claude: "Claude Code",
-    codex: "Codex",
-    agy: "Antigravity",
-    opencode: "OpenCode",
-  };
-  const TILE: Record<AgentKind, AgentProvider | null> = {
-    claude: "claude",
-    codex: "codex",
-    agy: "gemini",
-    opencode: null,
-  };
   /** Your rows in the room's list (shared/callable.ts): this list, the @ list and the sidebar read the same ones. */
   const rows = $derived(
     callableOf(data, owner.account).filter(
       (row) => row.email === owner.account,
     ),
   );
+  const machines = $derived(data.machines ?? []);
   /** Your agents as their rows say (name, kind, switch, listening), with their computer from `personas`. An agent
    *  whose name a sandbox of this room already has is no row (one row per name): it is still listed, with a hint to
    *  rename it, so it does not vanish. */
@@ -89,99 +88,66 @@
         .map((p) => ({ ...p, taken: true })),
     ];
   });
-  /** Sessions of yours that listen here and are no agent's process (opened by hand with /deco-chat:listen): they
-   *  also run the CLI on a computer, so they are listed with it (Gimenes #6444, #6453). */
+  /** Sessions of yours that listen here and are no agent's process (opened by hand with /deco-chat:listen) (Gimenes
+   *  #6444, #6453). */
   const sessions = $derived(rows.filter((row) => row.source === "session"));
-  const sessionLine = (row: (typeof rows)[number]) =>
-    [
-      KIND_NAME[row.kind],
-      machineName(
-        (data.machines ?? []).find((m) => m.id === row.machine)?.name ??
-          (lang === "en" ? "Computer" : "Computador"),
-      ),
-    ].join(" · ");
-  const computers = $derived(
-    (data.machines ?? []).filter((m) => m.kind !== "sandbox"),
+  /** Your cloud sandboxes in this room, with their machine's switch and state. */
+  const sandboxes = $derived(
+    rows.flatMap((row) => {
+      if (row.source !== "sandbox") return [];
+      const m = machines.find((x) => x.id === row.machine);
+      return [{ ...row, paused: m ? !m.online : false }];
+    }),
   );
-  /** A computer that reports an address for a name (192.168.…) reads as "Computer". */
-  const machineName = (name: string) =>
-    /^\d{1,3}(\.\d{1,3}){3}$|^localhost$/i.test(name)
-      ? lang === "en"
-        ? "Computer"
-        : "Computador"
-      : name;
-  const line = (p: RoomPersona & { taken: boolean }) =>
-    [
-      p.taken ? text("personaSandboxName") : KIND_NAME[p.kind],
-      machineName(p.machine_name),
-      p.online ? "" : text("personaOffline"),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+  /** Before agents (an older app), a computer was the row: with no agent of yours, your computers keep theirs. */
+  const legacy = $derived(
+    (data.personas?.length ?? 0) > 0
+      ? []
+      : machines.filter((m) => m.kind !== "sandbox"),
+  );
+  const name = (raw: string) => machineLabel(raw, lang);
+  const machineOf = (id: string | null) =>
+    name(machines.find((m) => m.id === id)?.name ?? text("computer"));
 
-  let adding = $state(false),
-    machine = $state(""),
-    kind = $state<AgentKind | "">(""),
-    name = $state(""),
-    renaming = $state(""),
+  type Tone = "on" | "warn" | "off" | "bad";
+  const STATUS_TONE: Record<Tone, string> = {
+    on: "font-medium text-success",
+    warn: "text-warning",
+    off: "text-muted-foreground",
+    bad: "font-medium text-destructive",
+  };
+  const DOT_TONE: Record<Tone, string> = {
+    on: "bg-brand",
+    warn: "bg-warning",
+    off: "bg-muted-foreground",
+    bad: "bg-destructive",
+  };
+  const personaStatus = (
+    p: RoomPersona & { taken: boolean },
+  ): { label: string; tone: Tone } => {
+    if (!p.on) return { label: text("rowOff"), tone: "off" };
+    if (p.listening) return { label: text("rowListening"), tone: "on" };
+    if (late && p.name === fresh)
+      return { label: text("rowFailed"), tone: "bad" };
+    if (!p.online) return { label: text("personaOffline"), tone: "off" };
+    return { label: text("rowOpening"), tone: "warn" };
+  };
+  const line = (p: RoomPersona & { taken: boolean }) =>
+    p.taken
+      ? text("personaSandboxName")
+      : [KIND_NAME[p.kind], name(p.machine_name)].join(" · ");
+
+  let renaming = $state(""),
     newName = $state(""),
     busy = $state(false),
     error = $state(""),
     active = true;
-  const picked = $derived(computers.find((m) => m.id === machine));
-  /** What a machine offers for each kind: its version, "não instalado", or "em breve". Without kinds (an older
-   *  app), Claude only. */
-  const offer = (m: RoomMachine | undefined, k: AgentKind) => {
-    if (!RUNS.includes(k)) return { ok: false, hint: text("personaSoon") };
-    if (!m?.kinds)
-      return k === "claude"
-        ? { ok: true, hint: "" }
-        : { ok: false, hint: text("personaMissing") };
-    const v = m.kinds[k];
-    return v === undefined
-      ? { ok: false, hint: text("personaMissing") }
-      : { ok: true, hint: v ? `v${v}` : "" };
-  };
-  const suggested = $derived(
-    kind
-      ? freeName(
-          kind,
-          personas.map((p) => p.name),
-        )
-      : "",
-  );
-  function startAdd() {
-    error = "";
-    adding = true;
-    machine = computers.find((m) => m.online)?.id ?? computers[0]?.id ?? "";
-    kind = RUNS.find((k) => offer(picked, k).ok) ?? "";
-    name = "";
-  }
-  $effect(() => {
-    // A new machine picked: keep the kind only if that machine has it.
-    if (kind && !offer(picked, kind).ok)
-      kind = RUNS.find((k) => offer(picked, k).ok) ?? "";
-  });
   const errorText = (status: number) =>
     status === 409
       ? text("personaNameTaken")
       : status === 400
         ? text("personaNameBad")
         : text("personaFailed");
-  async function add() {
-    if (!machine || !kind || busy) return;
-    busy = true;
-    error = "";
-    const status = await owner.addPersona({
-      machine,
-      kind,
-      ...(name.trim() ? { name: name.trim() } : {}),
-    });
-    if (!active) return;
-    busy = false;
-    if (status === null) adding = false;
-    else error = errorText(status);
-  }
   async function rename(p: Pick<RoomPersona, "id" | "name">) {
     if (busy) return;
     if (!newName.trim() || newName.trim() === p.name) {
@@ -205,275 +171,278 @@
     busy = false;
     if (status !== null) error = errorText(status);
   }
+  const deliver = (
+    target: { persona: string } | { agent: string } | { machine: string },
+    on: boolean,
+  ) => {
+    if (owner.current()) void owner.delivery(target, on);
+  };
+  /** Your agent's terminal, when this computer's runner can show it (nothing to open otherwise). */
+  function goTo() {
+    if (owner.current() && runner) void owner.runner.focus(owner.roomId);
+  }
+  const legacyLine = (m: RoomMachine) => {
+    const live = (data.agents ?? []).filter(
+      (a) => a.email === owner.account && a.machine === m.id && a.listening,
+    );
+    if (!m.on) return { label: text("rowOff"), tone: "off" as Tone, rest: "" };
+    if (!m.online)
+      return {
+        label: text("personaOffline"),
+        tone: "off" as Tone,
+        rest: m.seen_at ? text("wizSeen", { ago: ago(m.seen_at) }) : "",
+      };
+    if (live.length)
+      return {
+        label: text("rowListening"),
+        tone: "on" as Tone,
+        rest: live
+          .map(
+            (a) =>
+              `${(prettyModel(a.who) || "Agent").replace(/^Claude\s+/i, "")}${a.name ? ` @${a.name}` : ""}`,
+          )
+          .join(", "),
+      };
+    return { label: text("noneOpen"), tone: "warn" as Tone, rest: "" };
+  };
   onDestroy(() => (active = false));
   const ROW =
-    "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left font-sans text-sm text-foreground";
+    "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg border-0 bg-transparent py-1.5 pl-1 text-left font-sans text-sm text-foreground";
 </script>
 
-{#snippet logo(k: AgentKind, size: "sm" | "md", dim = false)}
-  {@const t = TILE[k]}<span
-    aria-hidden="true"
-    class={cn(
-      "flex shrink-0 items-center justify-center",
-      size === "md" ? "size-8 rounded-lg text-sm" : "size-6 rounded-md text-xs",
-      t ? AGENT_TILES[t] : "bg-muted text-foreground",
-      dim && "opacity-50",
-    )}
-    >{#if t}{agentMark(t)}{:else}<Icon
-        icon="monitor-01"
-        class="size-3.5"
-      />{/if}</span
+{#snippet tile(
+  kind: AgentKind | "cloud" | "computer",
+  tone: Tone,
+  dim: boolean,
+)}
+  <span class="relative shrink-0"
+    ><AgentLogo {kind} size="md" {dim} /><span
+      class={cn(
+        "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
+        DOT_TONE[tone],
+      )}
+    ></span></span
+  >
+{/snippet}
+{#snippet sub(label: string, tone: Tone, rest: string)}
+  <span class="truncate text-xs text-muted-foreground"
+    ><span class={STATUS_TONE[tone]}>{label}</span>{rest
+      ? ` · ${rest}`
+      : ""}</span
   >
 {/snippet}
 
-<section data-agent-personas class="grid gap-0.5">
-  <p class="m-0 px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">
-    {text("personasTitle")}
-  </p>
+<section data-agent-personas class="grid grid-cols-[minmax(0,1fr)] gap-px">
   {#each personas as p (p.id)}
-    {#if renaming === p.id}
-      <form
-        data-agent-persona-rename={p.id}
-        class="flex items-center gap-1.5 px-2 py-1"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void rename(p);
-        }}
-      >
-        {@render logo(p.kind, "md")}
-        <Input
-          bind:value={newName}
-          aria-label={text("personaName")}
-          autocomplete="off"
-          spellcheck={false}
-          class="h-8 min-w-0 flex-1"
-        />
-        <Button type="submit" size="xs" disabled={busy}
-          >{text("personaRenameSave")}</Button
-        >
-      </form>
-    {:else}
-      <div
-        data-agent-persona={p.id}
-        data-agent-persona-on={p.on}
-        class="group flex min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-accent"
-      >
-        <div class={cn(ROW, !p.on && "text-muted-foreground")}>
-          <span class="relative shrink-0"
-            >{@render logo(p.kind, "md", !p.on)}<span
-              class={cn(
-                "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-popover",
-                p.on && p.listening
-                  ? "bg-brand"
-                  : p.online
-                    ? "bg-warning"
-                    : "bg-muted-foreground",
-              )}
-            ></span></span
-          ><span class="grid min-w-0 flex-1"
-            ><span class="truncate text-sm font-medium">@{p.name}</span><span
-              class={cn(
-                "truncate text-xs",
-                p.taken ? "text-warning" : "text-muted-foreground",
-              )}>{line(p)}</span
-            ></span
+    {@const s = personaStatus(p)}
+    {@const isFresh = p.name === fresh}
+    <div
+      data-agent-row-wrap={p.id}
+      class={cn(
+        "grid grid-cols-[minmax(0,1fr)]",
+        isFresh && "animate-row-arrive motion-reduce:animate-none",
+      )}
+    >
+      <div class="min-h-0">
+        {#if renaming === p.id}
+          <form
+            data-agent-persona-rename={p.id}
+            class="flex items-center gap-1.5 py-1 pr-1 pl-1"
+            onsubmit={(event) => {
+              event.preventDefault();
+              void rename(p);
+            }}
           >
-        </div>
-        <!-- Rename and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
-        <span
-          class="hidden shrink-0 items-center group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex"
-        >
-          <IconButton
-            variant="ghost"
-            size="icon-sm"
-            label={`${text("personaRename")} @${p.name}`}
-            data-agent-persona-rename-button={p.id}
-            onclick={() => {
-              error = "";
-              newName = p.name;
-              renaming = p.id;
-            }}><Icon icon="pencil-01" /></IconButton
-          ><IconButton
-            variant="ghost"
-            size="icon-sm"
-            label={`${text("personaRemove")} @${p.name}`}
-            data-agent-persona-remove={p.id}
-            disabled={busy}
-            class="hover:text-destructive"
-            onclick={() => void remove(p)}><Icon icon="trash-01" /></IconButton
+            <AgentLogo kind={p.kind} size="md" />
+            <Input
+              bind:value={newName}
+              aria-label={text("personaName")}
+              autocomplete="off"
+              spellcheck={false}
+              class="h-8 min-w-0 flex-1"
+            />
+            <Button type="submit" size="xs" disabled={busy}
+              >{text("personaRenameSave")}</Button
+            >
+          </form>
+        {:else}
+          <div
+            data-agent-persona={p.id}
+            data-agent-persona-on={p.on}
+            data-agent-row-status={isFresh && late && !p.listening && p.on
+              ? "failed"
+              : undefined}
+            class={cn(
+              "group flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent",
+              isFresh && "animate-row-flash motion-reduce:animate-none",
+            )}
           >
-        </span>
-        <Switch
-          checked={p.on}
-          onCheckedChange={(on) => {
-            if (owner.current()) void owner.delivery({ persona: p.id }, on);
-          }}
-          aria-label={text("personaSwitch", { name: `@${p.name}` })}
-        />
+            <div class={cn(ROW, !p.on && "text-muted-foreground")}>
+              {@render tile(p.kind, s.tone, !p.on)}<span
+                class="grid min-w-0 flex-1"
+                ><span class="truncate text-sm font-medium">@{p.name}</span
+                >{#if p.taken}<span class="truncate text-xs text-warning"
+                    >{line(p)}</span
+                  >{:else}{@render sub(s.label, s.tone, line(p))}{/if}</span
+              >
+            </div>
+            <!-- Rename and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
+            <span
+              class="hidden shrink-0 items-center group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex"
+            >
+              <IconButton
+                variant="ghost"
+                size="icon-sm"
+                label={`${text("personaRename")} @${p.name}`}
+                data-agent-persona-rename-button={p.id}
+                onclick={() => {
+                  error = "";
+                  newName = p.name;
+                  renaming = p.id;
+                }}><Icon icon="pencil-01" /></IconButton
+              ><IconButton
+                variant="ghost"
+                size="icon-sm"
+                label={`${text("personaRemove")} @${p.name}`}
+                data-agent-persona-remove={p.id}
+                disabled={busy}
+                class="hover:text-destructive"
+                onclick={() => void remove(p)}
+                ><Icon icon="trash-01" /></IconButton
+              >
+            </span>
+            <Switch
+              checked={p.on}
+              onCheckedChange={(on) => deliver({ persona: p.id }, on)}
+              aria-label={text("personaSwitch", { name: `@${p.name}` })}
+            />
+          </div>
+          {#if isFresh && late && p.on && !p.listening}<div
+              data-agent-row-error={p.id}
+              role="alert"
+              class="mx-1.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
+            >
+              <Icon
+                icon="alert-circle"
+                class="size-3.5 shrink-0 text-destructive"
+              /><span class="min-w-0 flex-1"
+                >{text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
+                  machine: name(p.machine_name),
+                })}</span
+              ><Button
+                variant="ghost"
+                size="xs"
+                data-agent-row-retry={p.id}
+                onclick={() => onretry?.(p.id)}>{text("rowRetry")}</Button
+              >
+            </div>{/if}
+        {/if}
       </div>
-    {/if}
+    </div>
   {/each}
 
   {#each sessions as a (a.id)}
     <div
       data-agent-session={a.id}
       data-agent-session-on={a.on}
-      class="flex min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-accent"
+      class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent"
     >
       <div class={cn(ROW, !a.on && "text-muted-foreground")}>
-        <span class="relative shrink-0"
-          >{@render logo(a.kind, "md", !a.on)}<span
-            class={cn(
-              "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-popover",
-              a.listening ? "bg-brand" : "bg-muted-foreground",
-            )}
-          ></span></span
-        ><span class="grid min-w-0 flex-1"
-          ><span class="truncate text-sm font-medium">@{a.name}</span><span
-            class="truncate text-xs text-muted-foreground"
-            >{sessionLine(a)}</span
-          ></span
+        {@render tile(a.kind, a.listening ? "on" : "off", !a.on)}<span
+          class="grid min-w-0 flex-1"
+          ><span class="truncate text-sm font-medium">@{a.name}</span
+          >{@render sub(
+            a.on ? text("rowListening") : text("rowOff"),
+            a.listening ? "on" : "off",
+            [text("rowSession"), machineOf(a.machine)].join(" · "),
+          )}</span
         >
       </div>
       <!-- Nothing to rename or remove: a session opened by hand ends with its terminal. -->
       <Switch
         checked={a.on}
-        onCheckedChange={(on) => {
-          if (owner.current()) void owner.delivery({ agent: a.id }, on);
-        }}
+        onCheckedChange={(on) => deliver({ agent: a.id }, on)}
         aria-label={text("personaSwitch", { name: `@${a.name}` })}
       />
     </div>
   {/each}
 
-  {#if adding}
-    <form
-      data-agent-persona-add
-      class="mt-1 grid gap-2 rounded-xl bg-muted p-2"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void add();
-      }}
+  {#each sandboxes as b (b.id)}
+    <div
+      data-agent-machine={b.machine}
+      data-agent-sandbox={b.id}
+      class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent"
     >
-      {#if !computers.length}<p class="m-0 px-1 text-xs text-muted-foreground">
-          {text("personaNoMachine")}
-        </p>{:else}
-        <div
-          role="radiogroup"
-          aria-label={text("personaMachine")}
-          class="grid gap-0.5"
-        >
-          <p class="m-0 px-1 text-xs font-medium text-muted-foreground">
-            {text("personaMachine")}
-          </p>
-          {#each computers as m (m.id)}<button
-              type="button"
-              role="radio"
-              aria-checked={machine === m.id}
-              data-agent-add-machine={m.id}
-              class={cn(
-                ROW,
-                "min-h-9 cursor-pointer hover:bg-accent",
-                machine === m.id && "bg-background",
-              )}
-              onclick={() => (machine = m.id)}
-              ><Icon icon="app-laptop" class="size-4 shrink-0" /><span
-                class="min-w-0 flex-1 truncate">{machineName(m.name)}</span
-              >{#if !m.online}<span class="text-xs text-muted-foreground"
-                  >{text("personaOffline")}</span
-                >{/if}{#if machine === m.id}<Icon
-                  icon="check"
-                  class="size-4 shrink-0"
-                />{/if}</button
-            >{/each}
-        </div>
-        <div
-          role="radiogroup"
-          aria-label={text("personaKind")}
-          class="grid gap-0.5"
-        >
-          <p class="m-0 px-1 text-xs font-medium text-muted-foreground">
-            {text("personaKind")}
-          </p>
-          {#each AGENT_KINDS as k (k)}
-            {@const o = offer(picked, k)}<button
-              type="button"
-              role="radio"
-              aria-checked={kind === k}
-              disabled={!o.ok}
-              data-agent-add-kind={k}
-              class={cn(
-                ROW,
-                "min-h-9 enabled:cursor-pointer enabled:hover:bg-accent disabled:text-muted-foreground",
-                kind === k && "bg-background",
-              )}
-              onclick={() => (kind = k)}
-              >{@render logo(k, "sm", !o.ok)}<span
-                class="min-w-0 flex-1 truncate">{KIND_NAME[k]}</span
-              >{#if o.hint}<span class="text-xs text-muted-foreground"
-                  >{o.hint}</span
-                >{/if}{#if kind === k}<Icon
-                  icon="check"
-                  class="size-4 shrink-0"
-                />{/if}</button
-            >
-          {/each}
-          {#if picked && !picked.kinds}<p
-              class="m-0 px-1 text-xs text-muted-foreground"
-            >
-              {text("personaOldApp")}
-            </p>{/if}
-        </div>
-        <label class="grid gap-1">
-          <span class="px-1 text-xs font-medium text-muted-foreground"
-            >{text("personaName")}</span
-          ><Input
-            bind:value={name}
-            placeholder={suggested}
-            autocomplete="off"
-            spellcheck={false}
-            data-agent-add-name
-            class="h-8 bg-background"
-          />
-        </label>{/if}
-      {#if error}<p class="m-0 px-1 text-xs text-destructive" role="alert">
-          {error}
-        </p>{/if}
-      <div class="flex justify-end gap-1.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onclick={() => (adding = false)}>{text("personaCancel")}</Button
-        ><Button
-          type="submit"
-          size="xs"
-          disabled={busy || !machine || !kind}
-          data-agent-add-save>{text("personaSave")}</Button
+      <div class={cn(ROW, !b.on && "text-muted-foreground")}>
+        {@render tile(
+          "cloud",
+          b.listening ? "on" : b.on && !b.paused ? "warn" : "off",
+          !b.on,
+        )}<span class="grid min-w-0 flex-1"
+          ><span class="truncate text-sm font-medium">@{b.name}</span
+          >{@render sub(
+            !b.on
+              ? text("rowOff")
+              : b.listening
+                ? text("rowListening")
+                : b.paused
+                  ? text("footPaused")
+                  : text("rowOpening"),
+            b.listening ? "on" : b.on && !b.paused ? "warn" : "off",
+            !b.on && b.paused
+              ? `${text("rowCloud")} · ${text("footPaused")}`
+              : text("rowCloud"),
+          )}</span
         >
       </div>
-    </form>
-  {:else}
-    {#if error}<p class="m-0 px-2 text-xs text-destructive" role="alert">
-        {error}
-      </p>{/if}
-    <button
-      type="button"
-      data-agent-persona-new
-      class={cn(
-        ROW,
-        "min-h-10 cursor-pointer text-muted-foreground hover:bg-accent hover:text-foreground",
-      )}
-      onclick={startAdd}
-      ><span class="flex size-8 shrink-0 items-center justify-center"
-        ><Icon icon="plus" class="size-4" /></span
-      >{text("personaAdd")}</button
+      <Switch
+        checked={b.on}
+        onCheckedChange={(on) =>
+          b.machine && deliver({ machine: b.machine }, on)}
+        aria-label={text("personaSwitch", { name: `@${b.name}` })}
+      />
+    </div>
+  {/each}
+
+  {#each legacy as m (m.id)}
+    {@const l = legacyLine(m)}
+    <div
+      data-agent-machine={m.id}
+      class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent"
     >
-    <button
-      type="button"
-      data-agent-more
-      class="flex h-8 w-full cursor-pointer items-center rounded-lg border-0 bg-transparent px-2 text-left font-sans text-xs text-muted-foreground hover:text-foreground"
-      onclick={onother}>{text("personaOther")}</button
-    >
-  {/if}
+      <button
+        type="button"
+        title={text("footGoTerminal", { name: name(m.name) })}
+        class={cn(
+          ROW,
+          runner ? "cursor-pointer" : "cursor-default",
+          !m.on && "text-muted-foreground",
+        )}
+        onclick={goTo}
+        >{@render tile("computer", l.tone, !m.on)}<span
+          class="grid min-w-0 flex-1"
+          ><span class="truncate text-sm font-medium">{name(m.name)}</span
+          >{@render sub(l.label, l.tone, l.rest)}</span
+        ></button
+      ><Switch
+        checked={m.on}
+        onCheckedChange={(on) => deliver({ machine: m.id }, on)}
+        aria-label={text("footMachineSwitch", { name: name(m.name) })}
+      />
+    </div>
+    {#if !m.online && m.on}<button
+        type="button"
+        data-agent-cli-down
+        title={text("offlineFix")}
+        class="mx-1.5 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
+        onclick={() => oncopyfix?.()}
+        >deco-chat herdr<span class="font-sans text-muted-foreground"
+          >{fixLabel ?? text("copyCmd")}</span
+        ></button
+      >{/if}
+  {/each}
+
+  {#if error}<p class="m-0 px-2 text-xs text-destructive" role="alert">
+      {error}
+    </p>{/if}
 </section>

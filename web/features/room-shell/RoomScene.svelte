@@ -544,6 +544,7 @@
                   lang={$view.trigger.lang}
                   queue={$view.trigger.queue}
                   ago={$view.sidebar.vb.ago}
+                  phone={$geometry.mobile}
                 />{/if}
             </div>{:else}{@render rows?.()}{/if}{#if $personal.me && !collapsed}<AccountRow
               me={$personal.me}
@@ -706,7 +707,18 @@
             {current}
           />{/if}
       </div>
-      {#if $geometry.pane === "agents" && $view.agents}{#if AgentsPane}<AgentsPane
+      {#if $geometry.pane === "agents" && $view.agents}{#if $geometry.mobile && $view.trigger}<!-- Phones have no sidebar foot: "Seus agents" and "Adicionar agent" open at the top of the Agents pane. -->
+          <div data-agent-footer-phone class="px-2 pt-2">
+            <AgentFoot
+              owner={$view.trigger.owner}
+              onopen={$view.trigger.onopen}
+              origin={$view.trigger.origin ?? ""}
+              lang={$view.trigger.lang}
+              queue={$view.trigger.queue}
+              ago={$view.sidebar.vb.ago}
+              phone
+            />
+          </div>{/if}{#if AgentsPane}<AgentsPane
             {...$view.agents}
           />{:else}<DeferredViewStatus
             phase={$agentsView.phase}

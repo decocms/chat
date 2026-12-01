@@ -13,6 +13,7 @@ import Composer from "../web/features/composer/Composer.svelte";
 import DocumentPanel from "../web/features/documents/DocumentPanel.svelte";
 import AppsPanel from "../web/features/apps/AppsPanel.svelte";
 import AgentSettings from "../web/features/agents/AgentSettings.svelte";
+import AgentAddWizard from "../web/features/agents/AgentAddWizard.svelte";
 import SuggestionPreview from "../web/features/room-sidebar/SuggestionPreview.svelte";
 import RoomBarTitle from "../web/features/room-shell/RoomBarTitle.svelte";
 import ReadReceiptsSetting from "../web/features/account/ReadReceiptsSetting.svelte";
@@ -28,6 +29,7 @@ const fixtures = {
   document: DocumentPanel,
   apps: AppsPanel,
   agentSettings: AgentSettings,
+  agentWizard: AgentAddWizard,
   suggestionPreview: SuggestionPreview,
   roomBarTitle: RoomBarTitle,
   readReceipts: ReadReceiptsSetting,
