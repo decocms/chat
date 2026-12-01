@@ -56,10 +56,14 @@ export function lastSpeaker(recent: string) {
   return person ? { who: person[1]!.trim(), agent: false } : null;
 }
 
+/** The line for your own message right after another person asked you by @name (see own()). */
+export const ASKED_LINE = 0.75;
+
 /** Your own message: are you talking to your agent, or only to other people? Wakes unless Jev is clearly sure it's
  * the latter (< 0.25); Jev down = wake. Three signals move that line to 0.5 (D1 router_feedback, Gimenes #4113, #4090,
  * #4191): the message @mentions another person (not only in a "cc"), the last agent that spoke in the thread is
- * another person's, or the line right before it is another person's (the author is likely answering them). */
+ * another person's, or the line right before it is another person's (the author is likely answering them). When that person asked the author by @name just before, the
+ * line is ASKED_LINE. */
 export async function own(env: Env, name: string, memory: string, m: JevMsg): Promise<{ decision: Decision; why: string; cost: number }> {
   const first = (s: string) => s.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
   // A "cc @person" copies that person in (D1 router_feedback, 2026-11-28): it is not a sign that the message is for them.
@@ -82,8 +86,10 @@ export async function own(env: Env, name: string, memory: string, m: JevMsg): Pr
   }).catch(() => null);
   const p = r?.answers.to_claude?.noul;
   if (p === undefined || p === null) return { decision: "wake", why: "mensagem sua · Jev falhou", cost: 0 };
-  // The cc note informs Jev but does not move the line: a cc is an FYI.
-  const line = others.length || otherAgent || answering ? 0.5 : 0.25;
+  // The cc note informs Jev but does not move the line: a cc is an FYI. A person who just asked the author by @name
+  // gets the author's reply: only a clear call to the agent wakes it (D1 router_feedback: a short "gostei, vamos" to
+  // that person scored 0.4 to 0.6 and woke the agent on some runs; a reply that calls the agent scores 0.9 or more).
+  const line = askedBy ? ASKED_LINE : others.length || otherAgent || answering ? 0.5 : 0.25;
   const tag = [others.length ? `@${others.join(",@")}` : "", otherAgent ? `agent de ${lastAgent}` : ""].filter(Boolean).join(" · ");
   return { decision: p < line ? "ignore" : "wake", why: `mensagem sua · pro seu Claude: ${p.toFixed(2)}${tag ? ` · ${tag}` : ""}`, cost: r?.cost ?? 0 };
 }

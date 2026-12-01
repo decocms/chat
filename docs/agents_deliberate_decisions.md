@@ -3643,3 +3643,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. Every delivery check now reads `room_agents`. The one-time migration writes rows to the production `room_agents` table at the first deploy (only inserts). Free seats are named `claude`, `claude-2`…: the first session opened by hand on that computer takes the name. The router bench cases for "which agent" need the real Jev; they ran only in CI.
 - Undo: Revert the commit. The old tables still have their data from before this change; switches made after it are only in `room_agents`.
 - Status: open
+
+### 2026-12-01 · fix/router-bench · Router bench: higher line after an @ask, clearer veto
+
+- Agent: Claude Opus 5.5
+- Context: The "Router bench" failed on main in two parts. "acordar (D1)" had one production case (your own short reply right after another person asked you by @name) that scored 0.39 to 0.63 against a line of 0.5 over the last runs, so it passed or failed by chance (it also failed on main before #693). "answer_thread" had "me diz quantos usuários ativos…": the question scored 0.98, but the `person` veto stopped it on some runs. No human gave the fix. Both expected labels are right.
+- Decision:
+  - In `own()` (`src/router-jev.ts`), when the line right before is from a person who asked the author by @name in the last three lines (`askedBy`), the line is `ASKED_LINE` (0.75), not 0.5. A reply that calls the agent ("Claude, …") scores 0.9 or more and still wakes. Two new repo cases: one that must not wake, one that must wake.
+  - The `person` veto of `answer_thread` (`src/routerActions.ts`) says that a request that names no one and answers no one in `conversation_before` ("me diz…", "me mostra…", "me explica…") is for the author's own Claude. Two new repo cases: a bare "me diz" ask that must act, and a "me diz" said to a named person that must not.
+- Other options: Change the `own()` question (it moves every own case, not only this one). Make `askedBy` ignore with no model (a reply to the person that also asks the agent without its name would never wake). Lower the threshold of `answer_thread` (not allowed: `ACTION_THRESHOLD_MIN`). Remove the "me diz" case (its label is right).
+- Risk: low. A short reply to a person who asked you by @name, that asks your agent without calling it by name, now needs 0.75 to wake. Calling the agent by @name still wakes by the rule.
+- Undo: Revert the commit.
+- Status: open
