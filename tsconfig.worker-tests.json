@@ -20,6 +20,7 @@
     "scripts/docroom-socket.test.ts",
     "scripts/epic-delete-guards.test.ts",
     "scripts/session-boundary.test.ts",
+    "scripts/logout-all.test.ts",
     "scripts/mcp-request-boundary.test.ts",
     "scripts/github-identity.test.ts",
     "scripts/report-analytics.test.ts",

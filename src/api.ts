@@ -363,7 +363,7 @@ export interface AuthServices {
   loginUrl(next: string | undefined, query: string): string;
   /** Drop this browser's session cookie. */
   logout(): void;
-  /** Sign out every browser of the signed-in person. */
+  /** Sign out every browser and every native app (scope "person") of the person: cookie or person Bearer token. */
   logoutAll(): Promise<OkResult | AuthFail>;
   /** Where the caller (signed in or not) stands with a room, from its link: the access page's context. */
   roomAccess(roomId: string): Promise<AccessContext>;

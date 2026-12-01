@@ -4027,3 +4027,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: high by design. With it on, every agent of the person runs any tool without a question until they turn it off.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-01 · android/h-logout-all · Sign out everywhere also revokes person grants
+
+- Agent: Claude Opus 5.5
+- Context: The native apps (iOS, Android) sign in with a `person` token. `POST /auth/logout-all` read only the cookie, so the apps got 401, and the apps stayed signed in after "Sair de todos os aparelhos" on the web. The entry "person-scope" (2026-11-29) said that this button does not revoke `person` grants.
+- Decision:
+  - `logoutAll` identifies the person by the cookie or by a `person` Bearer token. Then it sets `users.session_after` and revokes each grant with scope `person`, also the grant of the app that asks. Grants with scope `rooms` (agents) stay.
+  - The route keeps one origin check for all callers: a request with an `Origin` of another site gets 403, also with a Bearer token. A native app sends no `Origin`. A Bearer token is not ambient, so the check is not necessary for it, but it costs nothing.
+  - The `logout_all` event gets the dimension `apps`: the number of revoked `person` grants.
+- Other options: Revoke the `person` grants only when a native app asks (the web button would not sign out the phone). Skip the origin check for a Bearer caller (no client needs it now).
+- Risk: low. A person who signs out everywhere must sign in again in each native app. This is the purpose of the button.
+- Undo: Revert the commit.
+- Status: open
