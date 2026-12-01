@@ -309,7 +309,6 @@ const EN: Readonly<Record<string, string>> = {
   Aprovar: "Approve",
   Negar: "Deny",
   Confirmar: "Confirm",
-  "Negar este pedido?": "Deny this request?",
   "{via} de {who}": "{who}'s {via}",
   "O agent de quem pegar a tarefa também vê isso.":
     "Whoever's agent picks up the task sees this too.",

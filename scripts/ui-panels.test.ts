@@ -2142,7 +2142,7 @@ describe("chat", () => {
     }
     expect(drafts).toEqual(["Second", "First · Second", ""]);
   }, 30_000);
-  test("Aprovar answers in one click; Negar's confirmation cancels safely; target removal suppresses late errors", async () => {
+  test("Aprovar and Negar answer in one click, and target removal suppresses late errors", async () => {
     const q = {
       ...message(51, "⏸ Seu Claude pede permissão"),
       author: fixture().me,
@@ -2164,24 +2164,7 @@ describe("chat", () => {
       },
     });
     await expectInteractiveReady(target);
-    target
-      .querySelector<HTMLButtonElement>('[data-permission-value="Negar"]')!
-      .click();
-    flushSync();
-    await tick();
-    expect(sent).toHaveLength(0);
-    Array.from(
-      document.querySelectorAll<HTMLButtonElement>(
-        '[role="alertdialog"] button',
-      ),
-    )
-      .find((button) => button.textContent === "Cancelar")!
-      .click();
-    flushSync();
-    await tick();
-    await expectAlertDialogClosed();
-    expect(sent).toHaveLength(0);
-    // Gimenes #7427: no dialog for Aprovar.
+    // Gimenes #7427, #7430: no confirmation dialog for Aprovar or Negar.
     target
       .querySelector<HTMLButtonElement>('[data-permission-value="Aprovar"]')!
       .click();
@@ -2195,6 +2178,37 @@ describe("chat", () => {
     flushSync();
     await expectAlertDialogClosed();
     expect(target.textContent).not.toContain("late permission failure");
+  }, 30_000);
+  test("Negar answers in one click too (Gimenes #7430)", async () => {
+    const q = {
+      ...message(52, "⏸ Seu Claude pede permissão"),
+      author: fixture().me,
+      choices: '{"options":["Aprovar","Negar"],"multi":false}',
+    };
+    const sent: RoomCommand[] = [];
+    const { target } = renderChat(
+      { ...fixture(), messages: [q] },
+      {
+        actions: {
+          request: async (command) => {
+            sent.push(command);
+            return { ok: true };
+          },
+          draftReply: () => {},
+          reply: () => {},
+          navigate: () => {},
+          openFile: () => {},
+        },
+      },
+    );
+    await expectInteractiveReady(target);
+    target
+      .querySelector<HTMLButtonElement>('[data-permission-value="Negar"]')!
+      .click();
+    flushSync();
+    await tick();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(sent[0]).toMatchObject({ t: "msg", text: "Negar", reply_to: 52 });
   }, 30_000);
   test("poll votes retain canonical pressed state, report failure and gate closure by author", async () => {
     const q = { ...message(61, ""), poll: "p" };
@@ -2316,47 +2330,6 @@ describe("chat", () => {
           row.querySelectorAll("[data-vote-voters] [data-avatar]").length,
       ),
     ).toEqual([3, 1, 0]);
-  }, 30_000);
-  test("same-ID permission replacement invalidates old confirmation before any request", async () => {
-    const q = {
-      ...message(71, "⏸ Seu Claude pede permissão: old"),
-      author: fixture().me,
-      choices: '{"options":["Aprovar","Negar"],"multi":false}',
-    };
-    const room = { ...fixture(), messages: [q] },
-      sent: RoomCommand[] = [];
-    const { target, update } = renderChat(room, {
-      actions: {
-        request: async (command) => {
-          sent.push(command);
-          return { ok: true };
-        },
-        draftReply: () => {},
-        reply: () => {},
-        navigate: () => {},
-        openFile: () => {},
-      },
-    });
-    await expectInteractiveReady(target);
-    target
-      .querySelector<HTMLButtonElement>('[data-permission-value="Negar"]')!
-      .click();
-    flushSync();
-    await tick();
-    const stale = Array.from(
-      document.querySelectorAll<HTMLButtonElement>(
-        '[role="alertdialog"] button',
-      ),
-    ).find((button) => button.textContent === "Confirmar")!;
-    update({
-      ...room,
-      messages: [{ ...q, text: "⏸ Seu Claude pede permissão: replacement" }],
-    });
-    stale.click();
-    flushSync();
-    await tick();
-    await expectAlertDialogClosed();
-    expect(sent).toHaveLength(0);
   }, 30_000);
   test("dense supported card tables stay accessible through lazy full-data dialogs", async () => {
     const elements: Record<string, unknown> = {
