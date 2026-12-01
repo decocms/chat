@@ -27,6 +27,8 @@ test("only app pages select source HTML", () => {
   for (const path of [
     "/api/me",
     "/ws-me",
+    "/realtime",
+    "/realtime?since=4",
     "/ws/abc",
     "/auth/dev",
     "/login",

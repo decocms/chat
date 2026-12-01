@@ -4169,6 +4169,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a separate download for the desktop app beside the tray (two menu bar icons, two update paths); vendoring chat-desktop into this repo (one more Rust app to keep in sync); pinning a chat-desktop SHA here (reproducible, but every desktop fix needs a PR here).
 - Risk: medium. A release builds whatever chat-desktop's `main` is (the run summary names the SHA). The first release needs chat-desktop with `bundle.sh`'s `APP_*` options merged (decocms/chat-desktop#4), else the macOS jobs fail (no app is published). The `.dmg` link is Apple Silicon only (an Intel Mac gets the `.app` from `setup.sh`). Notifications ask for permission again (new bundle id). An app reopened by an update shows its window.
 - Undo: revert the macOS steps of `release-tray.yml` (the Tauri build runs for all four again) and the LaunchAgent's `--args --menu-bar`.
+### 2026-12-01 · feat/ws-me-http-dataflow · The ws-me data flow: one socket per person, content over JSON-RPC
+
+- Agent: claude-opus-5-5
+- Context: Gimenes asked for a test of the inverse data flow: only the person's socket, with message ids, and the content over HTTP. He asked for JSON-RPC 2.0, a server flag for `gimenes@deco.cx` and the name `/realtime` for the socket.
+- Decision:
+  - One endpoint, `POST /api/rpc`, with its own method table (`shared/contentRpc.ts`) and the existing JSON-RPC helpers (`shared/jsonRpc.ts`). It is not a Hono route per method. The browser uses a small typed client from the same schemas, not the Hono client.
+  - The flag is an email list in code (`src/flags.ts`). The Worker var `DATAFLOW_WSME` replaces the list when it is set. `wrangler.jsonc` is not changed. The app gets the flag in `/api/me` (`flags`).
+  - The `Book` pokes only the members with the flag. Other people get no new Person DO work.
+  - The `Person` keeps the newest 200 room events (`e:<seq>`). An older `since` gets `{ t: "resync" }` (or `reset: true` from `events.since`).
+  - Under the flag, the open room uses an HTTP connection with the same surface as the room socket. It reads the snapshot with `GET /api/books/:id/room` (as a light socket does) and sends a message with `POST /api/books/:id/post`.
+  - Only the flagged app uses `/realtime`. The other apps keep `/ws-me` without change.
+  - Room commands over HTTP: one method, `room.command`, runs the room socket's own command code (`Book.httpCommand`), not one method for each command. The events for "this tab" come back in the answer.
+  - Ephemeral and non-message events: the room socket's event goes as it is over `/realtime` (`{ t: "live" }`), only to the flagged people who have the room open (`room.here`, a 30 s heartbeat, 75 s life). A lasting change is also a logged `kind: "state"` event, and the app reads the room again with `room.get`.
+  - `/realtime` is not added to `run_worker_first`: the assets have no not-found fallback, so a path with no asset already goes to the Worker. `wrangler.jsonc` is not changed.
+- Other options: a flags table in D1 (a migration for one person); REST routes for each read (Gimenes asked for JSON-RPC); events for each person with no flag filter (each message then writes to every member's Person DO).
+- Risk: low. Without the flag, nothing changes. Under the flag, some room features do not work yet (see the pull request).
+- Undo: remove `gimenes@deco.cx` from `DATAFLOW_WSME`, or revert the commit.
 - Status: open
 
 ### 2026-12-01 · feat/desktop-app-all-os · The deco.chat app is decocms/chat-desktop on Windows and Linux too; tray/ is deleted

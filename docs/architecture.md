@@ -20,21 +20,21 @@ A room has these parts:
 
 ## Runtime parts
 
-| Part | Code | What it does |
-|---|---|---|
-| Worker | `src/index.ts` (Hono) | Serves pages, the API, OAuth and `/mcp`. Sends WebSockets to the correct Durable Object. |
-| `Book` Durable Object | `src/book.ts` | One for each room. Keeps the room data in SQLite. Sends real-time events. Runs the room alarm. |
-| `DocRoom` Durable Object | `src/docroom.ts` | One for each document. Keeps the live Yjs text for co-editing. Copies the text back to the `Book`. |
-| `Person` Durable Object | `src/person.ts` | One for each person. Holds the app WebSocket of that person. Tells open tabs to fetch again. Sends DM presence. |
+| Part                     | Code                  | What it does                                                                                                    |
+| ------------------------ | --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Worker                   | `src/index.ts` (Hono) | Serves pages, the API, OAuth and `/mcp`. Sends WebSockets to the correct Durable Object.                        |
+| `Book` Durable Object    | `src/book.ts`         | One for each room. Keeps the room data in SQLite. Sends real-time events. Runs the room alarm.                  |
+| `DocRoom` Durable Object | `src/docroom.ts`      | One for each document. Keeps the live Yjs text for co-editing. Copies the text back to the `Book`.              |
+| `Person` Durable Object  | `src/person.ts`       | One for each person. Holds the app WebSocket of that person. Tells open tabs to fetch again. Sends DM presence. |
 
 ## Storage
 
-| Store | Contents |
-|---|---|
-| SQLite in the `Book` Durable Object | All data of one room: messages, epics, tasks, documents, file index, acknowledgements, decisions, reminders, pins, polls. |
-| D1 (`DB`) | Data that is shared between rooms: users, rooms, members, friends, agents and their read cursors, waits, events (analytics). |
-| R2 (`FILES`) | Files, avatars and room icons. |
-| KV (`OAUTH_KV`) | OAuth grants and tokens, stored only as hashes. The Studio client id of each origin. |
+| Store                               | Contents                                                                                                                     |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| SQLite in the `Book` Durable Object | All data of one room: messages, epics, tasks, documents, file index, acknowledgements, decisions, reminders, pins, polls.    |
+| D1 (`DB`)                           | Data that is shared between rooms: users, rooms, members, friends, agents and their read cursors, waits, events (analytics). |
+| R2 (`FILES`)                        | Files, avatars and room icons.                                                                                               |
+| KV (`OAUTH_KV`)                     | OAuth grants and tokens, stored only as hashes. The Studio client id of each origin.                                         |
 
 Rules:
 
@@ -45,7 +45,8 @@ Rules:
 
 ## Real-time messages
 
-- The browser opens one WebSocket to the room (`/ws/:id` → `Book`) and one to the person (`/ws-me` → `Person`).
+- The browser opens one WebSocket to the room (`/ws/:id` → `Book`) and one to the person (`/realtime` → `Person`; `/ws-me` is its old name and stays for old clients).
+- The ws-me data flow (a test, on for each person in `src/flags.ts`): the app opens no `/ws/:id`. `/realtime` sends `{ t: "room", book, ids, kind, seq }` and the app reads the content and sends the commands with the content API (`POST /api/rpc`). The room's other events come as `{ t: "live" }` while the room is open (`room.here`). Read [content-rpc.md](content-rpc.md).
 - The Durable Objects use WebSocket hibernation. An idle socket costs nothing.
 - The app does not poll. When a value changes, the server sends a "poke" to the `Person`. The open tabs then fetch again one time.
 - Send only the data that changed. A large snapshot to each tab is a known problem.
@@ -145,12 +146,12 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 
 ## AI-native formats
 
-| Format | Code | Rule |
-|---|---|---|
-| Native card | `src/card.ts` | A JSON spec. The app draws it. No HTML. |
-| HTML embed and room app | `src/embed.ts`, `apps/<name>.html` files | Runs in a sandboxed iframe with an opaque origin and `connect-src 'none'`. A Jev check runs before it is stored. |
+| Format                     | Code                                                              | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native card                | `src/card.ts`                                                     | A JSON spec. The app draws it. No HTML.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| HTML embed and room app    | `src/embed.ts`, `apps/<name>.html` files                          | Runs in a sandboxed iframe with an opaque origin and `connect-src 'none'`. A Jev check runs before it is stored.                                                                                                                                                                                                                                                                                                                                                        |
 | MCP connection and MCP app | `src/mcpconn.ts`, `src/mcpauth.ts`, `web/features/apps/bridge.ts` | The browser calls the MCP server. Each person signs in with their own account. A `ui/message` is a post, and the person confirms it first. If each text block has `_meta["deco-chat/compose"]`, the text goes in the composer of the thread and the person sends it. A block with `_meta["deco-chat/reference"]` (`{ label }`) is a chip above the field; its text goes before the typed text. The old names of the two keys also work (`web/features/apps/legacy.ts`). |
-| Files | `src/rooms.ts` (`storeFile`), `src/fileHeaders.ts` | Members only. HTML is sandboxed. SVG is not permitted. |
+| Files                      | `src/rooms.ts` (`storeFile`), `src/fileHeaders.ts`                | Members only. HTML is sandboxed. SVG is not permitted.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Calls (voice, camera and screen)
 
@@ -169,13 +170,13 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 
 The SFU bills the traffic that it sends to the browsers, after 1,000 GB in a month. These rules keep that traffic low:
 
-| Rule | Where |
-|---|---|
-| The microphone sends at 32 kbps at most, and does not send silence (Opus DTX). The browser removes noise and echo first. | `MIC_MAX_BPS`, `withDtx`, `MIC_CLEANUP` |
-| The camera is taken at 720p and sent at 360p, 24 frames a second, 500 kbps at most. | `CAM_SEND` |
-| A screen is sent at 1080p and 30 frames a second at most, 2.5 Mbps at most. | `SCREEN_LIMITS`, `SCREEN_MAX_BPS` |
-| A browser receives one screen at a time: the one that the person chose. A hidden tab receives voices only. | `sync` and `planTracks` |
-| A person alone in the call cannot share a screen. A screen that did not change for 10 minutes stops. | `stopShare`, `SCREEN_IDLE_REPORTS` |
+| Rule                                                                                                                                                                                                         | Where                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| The microphone sends at 32 kbps at most, and does not send silence (Opus DTX). The browser removes noise and echo first.                                                                                     | `MIC_MAX_BPS`, `withDtx`, `MIC_CLEANUP`     |
+| The camera is taken at 720p and sent at 360p, 24 frames a second, 500 kbps at most.                                                                                                                          | `CAM_SEND`                                  |
+| A screen is sent at 1080p and 30 frames a second at most, 2.5 Mbps at most.                                                                                                                                  | `SCREEN_LIMITS`, `SCREEN_MAX_BPS`           |
+| A browser receives one screen at a time: the one that the person chose. A hidden tab receives voices only.                                                                                                   | `sync` and `planTracks`                     |
+| A person alone in the call cannot share a screen. A screen that did not change for 10 minutes stops.                                                                                                         | `stopShare`, `SCREEN_IDLE_REPORTS`          |
 | At 900 GB in a month, the Worker refuses a new screen share (409). The app then asks for a Google Meet link and posts it in the room, with a mention of each person in the call. Voice and cameras continue. | `CALL_SCREEN_LIMIT_GB`, `src/callBudget.ts` |
 
 The limit uses the larger of two counts. The first is the account's real traffic, from Cloudflare's analytics API (`accountEgress`, the datasets `callsUsageAdaptiveGroups` and `callsTurnUsageAdaptiveGroups`, with `CF_ANALYTICS_TOKEN`). The Worker reads it each 10 minutes at most. The second is what each browser in a call reports (`call.usage`, each 30 seconds), which D1 sums for the month (`call_usage`). It is there at once, and it stays when the API does not answer.
@@ -199,12 +200,12 @@ The recorder is a Worker of its own, `chat-recorder` (`recorder/`), with one con
 
 What a person sees when the recording fails:
 
-| Failure | What happens |
-|---|---|
-| The recorder does not start (no answer, or all its containers are in use) | The thread gets "O gravador não iniciou: esta call não está sendo gravada." |
-| A recorded room's call has no recorder for 45 seconds | The call shows "Esta call não está sendo gravada". |
+| Failure                                                                               | What happens                                                                                         |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| The recorder does not start (no answer, or all its containers are in use)             | The thread gets "O gravador não iniciou: esta call não está sendo gravada."                          |
+| A recorded room's call has no recorder for 45 seconds                                 | The call shows "Esta call não está sendo gravada".                                                   |
 | The recorder leaves a call that goes on (Grain's 3 hours for one file, or it stopped) | The chat asks for a new recorder, 5 times at most for one call. The 3 hours give one more recording. |
-| The conversion or the upload fails | The thread gets "A gravação da call falhou." |
+| The conversion or the upload fails                                                    | The thread gets "A gravação da call falhou."                                                         |
 
 What the recorder had before it stopped is lost: the file goes to Grain only at the end. Only the live transcript lines that it already sent stay in the thread. Grain's summary does not run by itself on an upload: a person clicks "Run Intelligence" there.
 

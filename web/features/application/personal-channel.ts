@@ -38,6 +38,13 @@ export function createApplicationPersonalChannel(options: {
   alert?(book: string): void;
   /** A DM's call rings me, or stopped ringing (no `from`). */
   ring?: ConnectionOptions["onRing"];
+  /** The ws-me data flow (flag on): room message events and catch-up gaps. */
+  roomEvent?: ConnectionOptions["onRoom"];
+  resync?: ConnectionOptions["onResync"];
+  seq?: ConnectionOptions["onSeq"];
+  live?: ConnectionOptions["onLive"];
+  /** The app came back to the screen (after the usual refresh). */
+  onScreen?: () => void;
   url: ConnectionOptions["url"];
   visible: ConnectionOptions["visible"];
   listenVisibility: ConnectionOptions["listenVisibility"];
@@ -130,6 +137,18 @@ export function createApplicationPersonalChannel(options: {
       onRing(ring) {
         if (owns()) options.ring?.(ring);
       },
+      onRoom(notice) {
+        if (owns()) options.roomEvent?.(notice);
+      },
+      onResync(seq) {
+        if (owns()) options.resync?.(seq);
+      },
+      onSeq(seq) {
+        if (owns()) options.seq?.(seq);
+      },
+      onLive(book, event) {
+        if (owns()) options.live?.(book, event);
+      },
       onAlert(book) {
         if (owns() && book !== options.currentRoom()) options.alert?.(book);
       },
@@ -140,7 +159,10 @@ export function createApplicationPersonalChannel(options: {
       onDisconnected: () => {
         if (owns()) options.personal.setPushed(false);
       },
-      onVisible: () => refresh(false),
+      onVisible: () => {
+        refresh(false);
+        if (owns()) options.onScreen?.();
+      },
     });
     if (!owns()) {
       owner.dispose();
