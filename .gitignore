@@ -4,6 +4,7 @@ node_modules
 dist-mcp
 .claude/worktrees/
 cli/cli.mjs
+public/cli.mjs
 
 .svelte-check/
 .api-types/

@@ -14,7 +14,6 @@
     { "path": "claude-plugin-legacy/", "reason": "the stub plugin with the old name: old installs update from it" },
     { "path": ".claude-plugin/marketplace.json", "reason": "the stub plugin's entry in the marketplace" },
     { "path": "cli/package.json", "reason": "the old command as a bin alias of the npm package" },
-    { "path": "public/cli.mjs", "reason": "generated from cli/ (bun run build:cli): it bundles cli/legacy.ts" },
     { "path": "shared/generated/appDocumentBootstrap.ts", "reason": "generated (bun run build:app-document): it bundles the old app document channel" },
     { "path": "public/install.sh", "reason": "a curl | sh script: it cannot import a legacy module (old folder, command, variables)" },
     { "path": "public/setup.sh", "reason": "a curl | sh script: it cannot import a legacy module (old folder, command, package, plugin)" },

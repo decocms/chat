@@ -124,7 +124,7 @@
     "test:app-document:browser": "bun scripts/app-document-browser.ts",
     "check:router": "bun scripts/router-check.ts",
     "check:agent-prompts": "bun scripts/agent-prompts.ts --check",
-    "check:versions": "bun test scripts/versions.test.ts && bun scripts/versions.ts --check",
+    "check:versions": "bun run build:cli && bun test scripts/versions.test.ts && bun scripts/versions.ts --check",
     "bump": "bun scripts/versions.ts"
   }
 }

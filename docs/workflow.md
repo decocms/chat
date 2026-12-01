@@ -69,13 +69,14 @@ The rule: quick CI on pull requests, long CI on `main`.
 
 `bun run build:ui` builds the browser app (`web/index.html` and the service worker) into `dist/`, together with a copy of `public/`. The Worker serves `dist/`. Wrangler runs this build before `wrangler dev` and `wrangler deploy` (`build` in `wrangler.jsonc`). Do not commit `dist/`.
 
+`bun run build:cli` builds the CLI from `cli/` into `public/cli.mjs` (served at `/cli.mjs` for install.sh and the CLI's self-update) and `cli/cli.mjs` (the npm package). Neither is in git: the Wrangler build runs `build:cli` before `build:ui`, `check:versions` runs it before it compares versions, and `publish-cli.yml` runs it before it publishes.
+
 The component gallery (`web/dev/gallery.html`) is not in `dist/`. `bun run build:gallery` builds it into `dist-gallery/` for the browser tests (`test:room-layout:browser` and the gallery part of `test:design-system`). Run it before these tests. Do not commit `dist-gallery/`.
 
 Some other build output is in git. If you change the source, build it and commit the output in the same commit.
 
 | Source                    | Command                        | Output to commit                                                                                                                                                                                                     |
 | ------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli/`                    | `bun run build:cli`            | `public/cli.mjs`, `cli/cli.mjs`                                                                                                                                                                                      |
 | `web/lib/studio/icons.ts` | `bun scripts/icon-sprite.ts`   | `web/lib/studio/icons.svg` (`bun run check:icons` fails if it is different)                                                                                                                                          |
 | `shared/agentRules.ts`    | `bun scripts/agent-prompts.ts` | the `<!-- agent-rules:<name> -->` regions in `claude-plugin/skills/deco-chat/SKILL.md`, `claude-plugin/commands/{listen,setup}.md`, `public/llms.txt` (`bun run check:agent-prompts` fails if a region is different) |
 
@@ -281,7 +282,7 @@ To see the answer times:
 One tag `v<version>` releases every package.
 
 1. Run `bun run bump <version>`. Commit the changed files.
-2. Merge the pull request (see "Release (deploy)"). The merge deploys the new `public/cli.mjs`, and the CLIs that install.sh installed update to it.
+2. Merge the pull request (see "Release (deploy)"). The merge deploys the newly built `public/cli.mjs`, and the CLIs that install.sh installed update to it.
 3. Tag the merged commit: `git tag v<version> <sha>`.
 4. Push the tag: `git push origin v<version>`.
 5. Do the checks of "Publish the CLI" and "Publish the menu bar app".
