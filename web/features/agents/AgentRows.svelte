@@ -107,7 +107,8 @@
   type Tone = "on" | "warn" | "off" | "bad";
   const STATUS_TONE: Record<Tone, string> = {
     on: "font-medium text-success",
-    warn: "text-warning",
+    // The warning colour as small text on the sidebar fails WCAG AA (axe color-contrast): its dot carries the tone.
+    warn: "font-medium text-foreground",
     off: "text-muted-foreground",
     bad: "font-medium text-destructive",
   };
@@ -415,7 +416,7 @@
               {@render tile(p.kind, s.tone, !s.on)}<span
                 class="grid min-w-0 flex-1"
                 ><span class="truncate text-sm font-medium">@{p.name}</span
-                >{#if p.taken}<span class="truncate text-xs text-warning"
+                >{#if p.taken}<span class="truncate text-xs text-foreground"
                     >{line(p)}</span
                   >{:else}{@render sub(s.label, s.tone, line(p))}{/if}</span
               >

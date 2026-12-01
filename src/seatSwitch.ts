@@ -108,6 +108,15 @@ export const seatSwitch = {
     if (!ag) return false;
     if (ag.machine_id?.startsWith("sb_")) return "sandbox";
     const n = await flip(db, `book_id = ?3 AND email = ?4 AND agent_id IN (SELECT id FROM agents WHERE conn_id = ?5)`, [book, email, agent], on);
+    // Its agent here was opened by hand and its session does not run (it keeps its conn_id): it is not turned on, and
+    // ensureSeat would find it and say it worked.
+    if (!n && on) {
+      const down = await db
+        .prepare(`SELECT 1 AS x FROM room_agents WHERE book_id = ? AND email = ? AND agent_id IN (SELECT id FROM agents WHERE conn_id = ? AND NOT (${CAN_TURN_ON}))`)
+        .bind(book, email, agent)
+        .first();
+      if (down) return "down";
+    }
     if (!n) await ensureSeat(db, { email, book, name: ag.role || baseName(ag.client), kind: baseName(ag.client), machine: ag.machine_id, agent, role: ag.role, on });
     return true;
   },

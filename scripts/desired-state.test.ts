@@ -514,6 +514,8 @@ test("only an agent that a runner opens, or a session opened by hand that lives,
   await applyLiveSessions(w.db as never, ME, MAC, [], t);
   expect(await settle(w, t + 1)).toBe(1);
   expect(await seatSwitch.row(w.db as never, ME, h.id, ROOM, true)).toBe("down");
+  // By its session id too (it keeps its conn_id): refused, not "made" again by ensureSeat.
+  expect(await seatSwitch.agent(w.db as never, ME, "s_h", ROOM, true)).toBe("down");
   expect(offRow(w, h.id)).toEqual({ on_: 0, off_reason: "ended" });
   // "Ligar Claude" does not turn it on either.
   await seatSwitch.mine(w.db as never, ME, ROOM, true);
