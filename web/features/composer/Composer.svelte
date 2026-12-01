@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import type { Message } from "../../../shared/room";
   import type { ComposerProps } from "./types";
   import ComposerForm from "./ComposerForm.svelte";
   import ComposerAsk from "./ComposerAsk.svelte";
@@ -14,8 +15,8 @@
   } from "./asks";
   let props: ComposerProps = $props();
   const scope = $derived(`${props.room.me}:${props.room.id}:${props.thread}`);
-  // Your Claude's questions that wait on you here take the composer's place (ComposerAsk). "Conversar" (Esc) gives the
-  // composer back for this thread, with the request as a pill above it, until no question waits.
+  // Your Claude's questions that wait on you here take the composer's place (ComposerAsk). Its last option, "Outra
+  // coisa…" (or Esc), gives the turn to the composer: what you type there is a reply to the question, so it answers it.
   // An answer the room took drops its question at once; the room's update confirms it.
   let sent = $state<number[]>([]);
   const asks = $derived(
@@ -43,24 +44,57 @@
   const holding = $derived(!!asks.length || !!markDone);
   let chatIn = $state("");
   const chatting = $derived(chatIn === scope);
+  /** The question that the composer answers now (its draft replies to it), if any. */
+  let answering = $state<number | null>(null);
   $effect(() => {
     if (!holding && chatIn) chatIn = "";
+    if (!chatting && answering !== null) answering = null;
   });
-  async function chat() {
+  const entry = $derived(
+    props.drafts.entry({
+      account: props.room.me,
+      roomId: props.room.id,
+      thread: props.thread,
+    }),
+  );
+  // The draft leaves the question: sent (the room took it, the request drops it now), or the reply cancelled (Esc, ×):
+  // either way the request comes back, with the next question if one waits.
+  $effect(() => {
+    const id = answering,
+      state = entry.state;
+    if (id === null) return;
+    let sending = false;
+    return state.subscribe((draft) => {
+      if (draft.replyId === id) {
+        sending = false;
+        return;
+      }
+      if (draft.phase === "pending" || draft.phase === "unconfirmed") {
+        sending = true;
+        return;
+      }
+      if (sending && draft.phase === "idle") sent = [...sent, id];
+      if (draft.phase === "error") return;
+      answering = null;
+      chatIn = "";
+    });
+  });
+  async function type(ask: Message | undefined, prefill?: string) {
+    const draft = entry;
+    if (ask) draft.reply(ask, prefill);
     chatIn = scope;
+    answering = ask ? ask.id : null;
     await tick();
-    props.drafts
-      .entry({
-        account: props.room.me,
-        roomId: props.room.id,
-        thread: props.thread,
-      })
-      .focus();
+    draft.focus();
   }
-  const first = $derived(asks[0] ? askView(asks[0]) : undefined);
+  // The pill names the question the composer answers, else the first one waiting.
+  const first = $derived.by(() => {
+    const ask = asks.find((item) => item.id === answering) ?? asks[0];
+    return ask ? askView(ask) : undefined;
+  });
 </script>
 
-{#key props.drafts}{#key scope}{#if holding && !chatting}<ComposerAsk
+{#key props.drafts}{#key scope}{#if holding}<ComposerAsk
         {asks}
         {markDone}
         onmarked={() => (marked = [...marked, doneKey])}
@@ -72,15 +106,21 @@
         vb={props.vb}
         request={props.request}
         navigate={props.navigate}
-        onchat={() => void chat()}
+        away={chatting}
+        ontype={(ask, prefill) => void type(ask, prefill)}
         onsent={(ids) => (sent = [...sent, ...ids])}
         onsend={props.onsend}
-      />{:else if holding}<div class="flex px-3 pt-2 md:px-2">
+      />{/if}{#if holding && chatting}<div
+        class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 md:px-2"
+      >
         <button
           type="button"
           data-ask-pill
           class="flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 font-sans text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={() => (chatIn = "")}
+          onclick={() => {
+            if (answering !== null) entry.clearReply();
+            chatIn = "";
+          }}
           ><Icon icon={first ? "clock" : "check-circle"} size={12} /><span
             class="truncate"
             >{!first
@@ -96,9 +136,17 @@
               class="shrink-0 rounded-full bg-foreground px-1.5 text-background"
               >{asks.length}</span
             >{/if}<span class="shrink-0 text-muted-foreground"
-            >{props.vb.t("Responder")}</span
+            >{answering !== null
+              ? props.vb.t("voltar pro pedido")
+              : props.vb.t("Responder")}</span
           ></button
-        >
+        >{#if answering !== null && first && first.kind !== "question"}<small
+            data-ask-deny-hint
+            class="text-xs text-muted-foreground"
+            >{props.vb.t(
+              "O texto conta como Negar (o hook só repassa a decisão).",
+            )}</small
+          >{/if}
       </div>{/if}<ComposerForm
       {...props}
       hidden={props.hidden || (holding && !chatting)}

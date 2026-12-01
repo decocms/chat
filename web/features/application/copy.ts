@@ -318,25 +318,23 @@ const EN: Readonly<Record<string, string>> = {
   "Revise suas respostas": "Review your answers",
   "sem resposta": "no answer",
   "Só as respondidas vão agora.": "Only the answered ones go now.",
-  Conversar: "Chat",
   "Enviar tudo": "Send all",
-  "Escreva o que o Claude deve fazer": "Write what Claude should do",
-  "Numa permissão, conta como Negar (o hook só repassa a decisão).":
-    "On a permission, this counts as Deny (the hook only passes the decision on).",
+  "O texto conta como Negar (o hook só repassa a decisão).":
+    "The text counts as Deny (the hook only passes the decision on).",
   "voltar pro pedido": "back to the request",
   Próxima: "Next",
-  "1–9 escolhe · ←/→ muda de pedido · Esc conversar":
-    "1–9 picks · ←/→ switches request · Esc chat",
+  "1–9 escolhe · ←/→ muda de pedido · Esc escreve":
+    "1–9 picks · ←/→ switches request · Esc types",
   // The mark-done request in the composer (a delivered thread, still open).
   "Isso foi entregue. Marcar a thread como feita?":
     "This was delivered. Mark the thread as done?",
   "Isso foi entregue": "This was delivered",
   "Marcar a thread como feita": "Mark the thread as done",
   "Ainda não": "Not yet",
-  "1–2 escolhe · Enter confirma · Esc conversar":
-    "1–2 picks · Enter confirms · Esc chat",
-  "1–9 escolhe · Enter confirma · Esc conversar":
-    "1–9 picks · Enter confirms · Esc chat",
+  "1–3 escolhe · Enter confirma · Esc escreve":
+    "1–3 picks · Enter confirms · Esc types",
+  "1–9 escolhe · Enter confirma · Esc escreve":
+    "1–9 picks · Enter confirms · Esc types",
   Plano: "Plan",
   Permissão: "Permission",
   Pergunta: "Question",

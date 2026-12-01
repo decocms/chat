@@ -8,6 +8,7 @@ import {
 } from "../../../shared/composition";
 import { roomHasThread } from "../../../shared/call";
 import { visibleMessage } from "../chat/privacy";
+import { askReplyText } from "./asks";
 import { get, writable, type Writable } from "svelte/store";
 import type { Room, Message, Attachment, Poll } from "../../../shared/room";
 import type { CommandOutcome } from "../../../shared/commands";
@@ -650,7 +651,12 @@ export function createComposerDrafts(
           state.update((s) => ({ ...s, error: "reply-missing" }));
           return;
         }
-        const payload = { text, fileIds, replyId: reply?.id };
+        // A typed reply to your Claude's permission or plan goes as a deny ("Negar: <text>"), never as an approval.
+        const payload = {
+          text: askReplyText(room!, reply, text),
+          fileIds,
+          replyId: reply?.id,
+        };
         const op: MessageOperation = {
           token: Symbol(),
           restore: {
@@ -690,7 +696,7 @@ export function createComposerDrafts(
           const result = await request({
             t: "msg",
             thread: scope.thread,
-            text,
+            text: payload.text,
             files: fileIds,
             reply_to: reply?.id,
             client_id: op.snapshot.clientId,

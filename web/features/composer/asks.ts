@@ -116,6 +116,21 @@ export function answerText(
 /** What `permission_wait` (src/agent.ts) reads as an approval; any other answer to a permission or a plan is a deny. */
 const APPROVAL = /^\s*(aprovar|aprovo|sim|yes|allow|approve|ok)\b/i;
 
+/** The text that the composer sends as your reply to `parent`. A reply to your Claude's permission or plan is a deny
+ *  unless it is exactly one of its options: `permission_wait` reads a text that starts like "ok" or "sim" as an
+ *  approval, so a typed answer ("Outra coisa…") goes with "Negar: " first. */
+export function askReplyText(
+  room: Room,
+  parent: Message | undefined,
+  text: string,
+): string {
+  if (!parent || !ownAsk(room, parent) || askView(parent).kind === "question")
+    return text;
+  const typed = text.trim();
+  if (!typed || askChoices(parent).options.includes(typed)) return text;
+  return /^\s*negar\b/i.test(typed) ? text : `Negar: ${typed}`;
+}
+
 export type AskDone = {
   state: "approved" | "denied" | "answered" | "terminal";
   /** The answer's own text, for "answered", or the reason typed with a deny (the component names the other states). */

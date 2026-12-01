@@ -166,12 +166,13 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
    - A request is a question of your own Claude that waits on you in this thread: a permission or a plan (⏸), or a question (❓). `composerAsks` in `composer/asks.ts` finds them.
    - The request shows the question and numbered options. A click, 1–9, or Enter on the focused option (↑/↓ move) picks one.
    - In a multi-select request, a click, 1–9 and Enter toggle an option. A button ("Enviar", or "Próxima" in a slider) sends the picked options.
-   - The last option, "Outra coisa…", opens a text box. "voltar pro pedido" goes back and keeps the text. On a permission or a plan, the typed text is a deny.
-   - Esc or "Conversar" gives the composer back. The request stays as a pill above it. While the answers go out, Esc and "Conversar" do nothing.
+   - The last option, "Outra coisa…", looks like the other options (as "Type something" in Claude Code). It has no separate "Conversar" button. It gives the turn to the composer: the draft replies to the request, so what you type and send answers it. On a permission or a plan, the typed text is a deny ("Negar: <text>").
+   - While the composer has the turn, a pill above it names the request ("voltar pro pedido"). Esc in the composer, the pill, or × on the reply goes back to the request. After the answer goes, the request comes back with the next request, if one waits.
+   - Esc in the options does the same as "Outra coisa…". While the answers go out, Esc does nothing.
    - Two or more requests are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
    - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
    - The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
-   - When no request waits and the thread you look at is delivered (every task done) and still open (`offersMarkDone`), the composer asks "Isso foi entregue. Marcar a thread como feita?": 1 or Enter "Marcar feito" (`epic.status` done, as the status pill), 2 "Ainda não" (it does not ask again in this thread for the tab's session), Esc "Conversar" with a pill. Nothing is posted in the thread, so other people see no change until the thread is done.
+   - When no request waits and the thread you look at is delivered (every task done) and still open (`offersMarkDone`), the composer asks "Isso foi entregue. Marcar a thread como feita?": 1 or Enter "Marcar feito" (`epic.status` done, as the status pill), 2 "Ainda não" (it does not ask again in this thread for the tab's session), 3 "Outra coisa…" or Esc gives the composer back, with a pill. Nothing is posted in the thread, so other people see no change until the thread is done.
 5. The close button of a view stays in the view.
 
 ## Lists

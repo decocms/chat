@@ -3981,3 +3981,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-01 · feat/composer-ask-type-row · "Outra coisa…" hands over to the composer
+
+- Agent: claude-opus-5-5
+- Context: Gimenes did not like the separate "Conversar" button of the request. He asked for an option row like the others (as "Type something" in Claude Code) that goes to the composer. Some details were not specified.
+- Decision:
+  - The request has no "Conversar" button and no own text box. "Outra coisa…" is the last numbered option, with the same look as the others.
+  - "Outra coisa…" sets the composer's draft as a reply to the request (the composer's own reply, `entry.reply`), and gives the focus to the composer. In a multi-select, the picked options go in the draft first.
+  - The draft code (`askReplyText` in `drafts.submit`) sends a reply to your Claude's permission or plan as "Negar: <text>", unless the text is exactly one of its options. A hint under the pill says so.
+  - Esc in the options does the same as "Outra coisa…". Esc in the composer, × on the reply, or the pill goes back to the request. After the answer is sent and the room confirms it, the request comes back, with the next request if one waits.
+  - In a slider, the request stays mounted (hidden) while the composer has the turn, so the kept answers stay.
+  - On the mark-done request, "Outra coisa…" (3) and Esc give the normal composer, with the pill, as "Conversar" did.
+- Other options: keep a text box in the request (two places to type); make the composer send plain messages and not answer (the spec says that the text answers Claude).
+- Risk: low. A reply to a permission from the thread's own "Responder" now also goes as a deny when it is not an option.
+- Undo: revert the commit.
+- Status: open
