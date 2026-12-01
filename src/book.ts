@@ -2,6 +2,7 @@ import "server-only";
 import { caughtMessage } from "./providerMetadata";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
 import { askThread } from "./askThread";
+import { FIX_THREAD_OWNERS_SQL, THREAD_OWNER_TRIGGERS_SQL, originOwnerSql } from "./threadOwner";
 import { CHANGED_SINCE_REV_SQL, CHANGES_SQL, CURRENT_REV_SQL, MESSAGES_SINCE_REV_SQL, changedSince, validRev } from "./bookChanges";
 import { matchesSuggestion } from "../shared/suggestions";
 import { storedNotes, storedHashes, storedFlags, storedProd, storedEpicFiles, storedSuggestions, storedFileRows, storedPollRows } from "./bookStored";
@@ -196,13 +197,14 @@ export class Book extends DurableObject<Env> {
     const epicCols = this.sql.exec<{ name: string }>(`PRAGMA table_info(epics)`).toArray().map((c) => c.name);
     if (epicCols.includes("archived") && !epicCols.includes("done")) this.sql.exec(`ALTER TABLE epics RENAME COLUMN archived TO done`);
     // Columns added after launch; ALTER fails harmlessly once they exist.
-    for (const [table, col] of [["messages", "files TEXT"], ["messages", "poll TEXT"], ["messages", "kind TEXT"], ["messages", "via TEXT"], ["messages", "tag TEXT"], ["messages", "reply_to INTEGER"], ["messages", "choices TEXT"], ["messages", "card TEXT"], ["messages", "viewing TEXT"], ["tasks", "owner TEXT"], ["tasks", "due TEXT"], ["tasks", "status TEXT"], ["epics", "done INTEGER"], ["epics", "from_msg INTEGER"], ["epics", "prod TEXT"], ["epics", "pos INTEGER"], ["epics", "owner TEXT"], ["epics", "pinned INTEGER"], ["epics", "status TEXT"], ["messages", "for_who TEXT"], ["acks", "note TEXT"], ["reminders", "name TEXT"], ["reminders", "enabled INTEGER DEFAULT 1"], ["reminders", "error TEXT"], ["reminders", "every TEXT"], ["reminders", "file_id TEXT"], ["messages", "reactions TEXT"], ["messages", "client_id TEXT"], ["messages", "edited INTEGER"], ["messages", "deleted INTEGER"], ["files", "deleted INTEGER"], ["decisions", "msg INTEGER"], ["decisions", "email TEXT"], ["decisions", "via TEXT"], ["messages", "private_to TEXT"], ["messages", "agent_name TEXT"], ["messages", "agent_kind TEXT"], ["acks", "name TEXT"], ["acks", "kind TEXT"], ["receipts", "name TEXT"], ["receipts", "kind TEXT"], ["decisions", "agent_kind TEXT"]]) {
+    for (const [table, col] of [["messages", "files TEXT"], ["messages", "poll TEXT"], ["messages", "kind TEXT"], ["messages", "via TEXT"], ["messages", "tag TEXT"], ["messages", "reply_to INTEGER"], ["messages", "choices TEXT"], ["messages", "card TEXT"], ["messages", "viewing TEXT"], ["tasks", "owner TEXT"], ["tasks", "due TEXT"], ["tasks", "status TEXT"], ["epics", "done INTEGER"], ["epics", "from_msg INTEGER"], ["epics", "prod TEXT"], ["epics", "pos INTEGER"], ["epics", "owner TEXT"], ["epics", "pinned INTEGER"], ["epics", "status TEXT"], ["messages", "for_who TEXT"], ["acks", "note TEXT"], ["reminders", "name TEXT"], ["reminders", "enabled INTEGER DEFAULT 1"], ["reminders", "error TEXT"], ["reminders", "every TEXT"], ["reminders", "file_id TEXT"], ["messages", "reactions TEXT"], ["messages", "client_id TEXT"], ["messages", "edited INTEGER"], ["messages", "deleted INTEGER"], ["files", "deleted INTEGER"], ["decisions", "msg INTEGER"], ["decisions", "email TEXT"], ["decisions", "via TEXT"], ["messages", "private_to TEXT"], ["messages", "agent_name TEXT"], ["messages", "agent_kind TEXT"], ["acks", "name TEXT"], ["acks", "kind TEXT"], ["receipts", "name TEXT"], ["receipts", "kind TEXT"], ["decisions", "agent_kind TEXT"], ["epics", "owner_set INTEGER"]]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
       } catch {}
     }
     this.migrateEpicStatus();
     this.requireThreadOrigin();
+    this.requireThreadOwner();
     // The change log (src/bookChanges.ts): after the ALTERs, as its triggers name those columns' tables.
     this.sql.exec(CHANGES_SQL);
     // Hook questions and their answers from before private_to: their human's alone too (src/privateAsk.ts).
@@ -315,6 +317,23 @@ export class Book extends DurableObject<Env> {
       CREATE TRIGGER IF NOT EXISTS epics_origin_update BEFORE UPDATE OF from_msg ON epics WHEN NEW.from_msg IS NULL
         BEGIN SELECT RAISE(ABORT, 'a thread needs the message it starts from (epics.from_msg)'); END;
     `);
+  }
+  /** A thread's owner is the person who wrote the message it starts from (src/threadOwner.ts). Once: old threads
+   *  with another person as owner, and no explicit change, get that person. Then the triggers refuse a wrong owner. */
+  requireThreadOwner() {
+    if (this.get("thread_owner_v1") === null) {
+      // Counted from RETURNING: rowsWritten would also count the change log's trigger rows.
+      const fixed = this.sql.exec(FIX_THREAD_OWNERS_SQL).toArray().length;
+      if (fixed) console.log("thread owners fixed", fixed);
+      this.set("thread_owner_v1", String(fixed));
+    }
+    this.sql.exec(THREAD_OWNER_TRIGGERS_SQL);
+  }
+  /** The owner a new thread gets: the person of the message it starts from, else `creator` when a person (never
+   *  "ai"), else none. `createEpic` writes it; nothing passes another. */
+  threadOwner(from: number, creator: string): string | null {
+    const origin = this.sql.exec<{ o: string | null }>(`SELECT ${originOwnerSql("?")} AS o`, from).one().o;
+    return origin ?? (creator.includes("@") ? creator.toLowerCase() : null);
   }
   migrateEpicStatus() {
     if (this.get("epic_status_v2") === "1") return;
@@ -1060,10 +1079,7 @@ export class Book extends DurableObject<Env> {
    *  the call is on, then a normal thread in the sidebar where the recording's summary lands. */
   private newCallThread(email: string, line: number, at: number): string {
     const when = new Intl.DateTimeFormat(this.en ? "en-US" : "pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at).replace(",", "");
-    const id = this.createEpic(`Call · ${when}`, [], [], "", undefined, { from: line });
-    this.sql.exec(`UPDATE epics SET owner = ? WHERE id = ?`, email, id);
-    this.epicsChanged();
-    return id;
+    return this.createEpic(`Call · ${when}`, [], [], "", undefined, { from: line, by: { author: email } });
   }
   /** A thread a message can go to: main, an epic (a call's thread is one), and the room's old call chat
    *  (CALL_THREAD: every call's chat before each call had its own thread). */
@@ -1630,13 +1646,18 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(track(this.env, preview ? "mention_mail_preview" : "mention_mail", { user: to, dims: { book: bookId, n: rows.length, ai, model: this.env.MODEL_FAST, cost: +cost.toFixed(6), ms: Date.now() - started } }));
   }
   /** A new thread. `origin` is the message it starts from: `from` (a message of this room), else a new line in main
-   *  by `by` with `text` (default: the title in bold). It is written with the thread, never after (Gimenes #7403). */
-  createEpic(title: string, tasks: (string | { title: string; owner?: string; due?: string })[] = [], members: string[] = [], why = "", chosen?: string, origin: { from?: number; by?: { author: string; kind?: "agent"; via?: string }; text?: string } = {}) {
+   *  by `by` with `text` (default: the title in bold). It is written with the thread, never after (Gimenes #7403).
+   *  `by` is also who makes it. Its owner is never passed: it is the person who wrote the origin message, else `by`
+   *  when that message has no person (threadOwner, src/threadOwner.ts), written in the same insert. `unowned`: no
+   *  owner (a backlog thread). Change it later only with setEpicOwner. */
+  createEpic(title: string, tasks: (string | { title: string; owner?: string; due?: string })[] = [], members: string[] = [], why = "", chosen?: string, origin: { from?: number; by?: { author: string; kind?: "agent"; via?: string }; text?: string; unowned?: boolean } = {}) {
     const id = chosen ?? rid();
     const ts = Date.now();
     const goal = why.trim().slice(0, 500);
-    const from = this.threadOrigin(origin.by ?? { author: members[0] ?? "ai", kind: "agent" }, origin.from, origin.text ?? `**${title.slice(0, 200)}**${goal ? `\n\n${goal}` : ""}`);
-    this.sql.exec(`INSERT INTO epics (id, title, ts, from_msg) VALUES (?, ?, ?, ?)`, id, title.slice(0, 200), ts, from);
+    const by = origin.by ?? { author: members[0] ?? "ai", kind: "agent" as const };
+    const from = this.threadOrigin(by, origin.from, origin.text ?? `**${title.slice(0, 200)}**${goal ? `\n\n${goal}` : ""}`);
+    const owner = origin.unowned ? null : this.threadOwner(from, by.author);
+    this.sql.exec(`INSERT INTO epics (id, title, ts, from_msg, owner) VALUES (?, ?, ?, ?, ?)`, id, title.slice(0, 200), ts, from, owner);
     // An epic's doc never starts empty: title, goal and the sections people fill as it moves.
     this.set(`doc:${id}`, epicDocSeed(title, why));
     tasks.forEach((t, i) => {
@@ -2136,12 +2157,11 @@ export class Book extends DurableObject<Env> {
     const bookId = this.get("book_id");
     if (!bookId || this.sql.exec(`SELECT 1 FROM epics WHERE from_msg = ?`, msgId).toArray().length) return;
     const line = text.replace(/\s+/g, " ").trim(), cut = line.length > 70 ? `${line.slice(0, 70).replace(/\s+\S*$/, "")}…` : line;
-    const id = this.createEpic(cut, [{ title: this.en ? "Answer in the doc" : "Responder no doc" }], [email.toLowerCase()], line.slice(0, 300), undefined, { from: msgId });
+    const id = this.createEpic(cut, [{ title: this.en ? "Answer in the doc" : "Responder no doc" }], [email.toLowerCase()], line.slice(0, 300), undefined, { from: msgId, by: { author: email } });
     this.set(`answer:${id}`, "1");
     // The router made it: deleted soon by a person = a suggested case (deleteEpic).
     this.set(`router_made:${id}`, JSON.stringify({ msg: msgId, author: email.toLowerCase(), ts: Date.now() }));
     this.setDoc(`# ${cut}\n`, "tasks", undefined, id); // an answer's doc starts empty: the answer goes here, not a plan template (pushed to open tabs)
-    this.sql.exec(`UPDATE epics SET owner = ? WHERE id = ?`, email.toLowerCase(), id);
     this.epicsChanged();
     await this.wakeAt(Date.now() + ANSWER_NUDGE_MS);
     await this.agentOpenDoc(bookId, email, id);
@@ -2955,9 +2975,9 @@ export class Book extends DurableObject<Env> {
     if (!m || m.thread !== "main" || m.kind || m.author.toLowerCase() !== email.toLowerCase() || this.epicsFrom(msgId).length) return;
     const line = m.text.replace(/\s+/g, " ").trim(), cut = line.length > 70 ? `${line.slice(0, 70).replace(/\s+\S*$/, "")}…` : line;
     if (!cut) return;
-    const id = this.createEpic(cut, [], [email.toLowerCase()], line.slice(0, 300), undefined, { from: msgId });
+    const id = this.createEpic(cut, [], [email.toLowerCase()], line.slice(0, 300), undefined, { from: msgId, by: { author: email } });
     this.set(`auto:${id}`, "1");
-    this.sql.exec(`UPDATE epics SET owner = ?, status = 'doing' WHERE id = ?`, email.toLowerCase(), id);
+    this.sql.exec(`UPDATE epics SET status = 'doing' WHERE id = ?`, id);
     this.epicsChanged();
     return id;
   }
@@ -3256,12 +3276,14 @@ export class Book extends DurableObject<Env> {
 
   // A request becomes its own thread: an epic with the request as its first task(s) and a seeded doc, plus one
   // line in the main thread pointing at it. The discussion and the "done" happen inside the epic.
-  /** An epic's owner: one person of the room (their avatar is the epic's icon), or "" for none. */
+  /** An epic's owner: one person of the room (their avatar is the epic's icon), or "" for none. The only way to change
+   *  an owner after the thread is made (update_thread owner, the thread bar): `owner_set` marks the explicit choice,
+   *  which the owner guard and the migration leave as it is (src/threadOwner.ts). */
   async setEpicOwner(id: string, owner: string) {
     const o = owner.trim().toLowerCase();
     const members = await this.members();
     if (o && !members.includes(o)) return { ok: false as const, error: `owner must be a member email: ${members.join(", ")}` };
-    if (!this.sql.exec(`UPDATE epics SET owner = ? WHERE id = ?`, o || null, id).rowsWritten) return { ok: false as const, error: "epic not found" };
+    if (!this.sql.exec(`UPDATE epics SET owner = ?, owner_set = 1 WHERE id = ?`, o || null, id).rowsWritten) return { ok: false as const, error: "epic not found" };
     this.epicsChanged();
     return { ok: true as const };
   }
@@ -3300,15 +3322,12 @@ export class Book extends DurableObject<Env> {
     if (id === undefined || !this.sql.exec(`SELECT 1 FROM messages WHERE id = ?`, id).toArray().length) return;
     return this.epicsFrom(id).every((e) => this.get(`auto:${e.id}`) === "1") ? id : undefined;
   }
-  async agentEpic(bookId: string, email: string, title: string, why = "", tasks: string[] = [], via = "", fromMsg?: number, agent = "", owner = "", backlog = false, answer = false, placement?: "same" | "sibling" | "child") {
+  /** start_thread. The new thread's owner is not the caller's: it is the person who wrote the request (createEpic).
+   *  A backlog thread has none. */
+  async agentEpic(bookId: string, email: string, title: string, why = "", tasks: string[] = [], via = "", fromMsg?: number, agent = "", backlog = false, answer = false, placement?: "same" | "sibling" | "child") {
     this.bind(bookId);
     // A DM is only a conversation: an epic asked for here goes to the room it belongs to.
     if (this.isDm) return { ok: false, error: "A DM has no epics. Create it in the room it belongs to (start_thread with that room's room_id; inbox lists the rooms), then say in this DM where it went, with the link." };
-    // Owner: the one asked for when it's a member, else whoever the agent works for (they asked for it).
-    const members = await this.members();
-    // Backlog (kept for later, nobody on it yet): no owner unless one is given.
-    const own = members.includes(owner.trim().toLowerCase()) ? owner.trim().toLowerCase() : backlog ? null : email.toLowerCase();
-    if (owner && own !== owner.trim().toLowerCase()) return { ok: false, error: `owner must be a member email: ${members.join(", ")}` };
     const t = title.trim().slice(0, 200);
     if (!t) return { ok: false, error: "title is required" };
     // The request it came from: the one given, else the request this agent just took (its "doing" ack of the last
@@ -3391,10 +3410,11 @@ export class Book extends DurableObject<Env> {
     // Else from the request itself (Gui #6781: asked inside another thread, it nests there), else from its own line
     // in main, the agent's title and goal (also a backlog epic: no thread is without a message).
     const from = src && siblingOf ? this.addMessage(siblingOf, email, line, { kind: "agent", via: via || undefined, replyTo: Number(src) }).id : src ? Number(src) : undefined;
-    const id = this.createEpic(t, (tasks.length ? tasks : [t]).slice(0, 12).map((title) => ({ title, owner: backlog || answer ? undefined : email })), [email.toLowerCase()], why, undefined, { from, by, text: line }); // an answer's task is unowned: nothing waits on the person who asked
+    // The thread's owner is the request's author (Pedro asked, Gimenes's agent took it: Pedro's), else the agent's
+    // human for a thread from its own line; a backlog thread has none. createEpic sets it, in the same insert.
+    const id = this.createEpic(t, (tasks.length ? tasks : [t]).slice(0, 12).map((title) => ({ title, owner: backlog || answer ? undefined : email })), [email.toLowerCase()], why, undefined, { from, by, text: line, unowned: backlog }); // an answer's task is unowned: nothing waits on the person who asked
     // An answer (Gui #2735): its doc's task list goes last, and the doc opens in its human's tabs right now (below).
     if (answer) this.set(`answer:${id}`, "1"), this.setDoc(`# ${t}\n`, "tasks", undefined, id);
-    this.sql.exec(`UPDATE epics SET owner = ? WHERE id = ?`, own, id);
     this.epicsChanged();
     // Opening an epic for a request is taking it: the request itself shows "X está fazendo isso".
     if (src && agent && !backlog) this.agentAck(bookId, agent, email, via || "agent", Number(src));
@@ -3900,22 +3920,16 @@ export class Book extends DurableObject<Env> {
         const title = String(m.title ?? "").trim();
         if (!title) return;
         const from = m.from === undefined ? undefined : Number(m.from);
-        const origin =
-          from === undefined ? undefined : this.sql.exec<{ author: string }>(`SELECT author FROM messages WHERE id = ?`, from).toArray()[0];
-        if (from !== undefined && !origin) return new Refused("unknown message");
-        // A thread made from a person's message is that person's, not whoever clicked (Gimenes #4594). @vibe's messages
-        // have no person: the one who made the thread owns it.
-        const owner = origin && origin.author !== "ai" && origin.author.includes("@") ? origin.author : email;
-        // The same id again is a retry of the same create: done already, nothing twice.
-        if (m.id && this.sql.exec(`SELECT 1 FROM epics WHERE id = ?`, m.id).toArray().length) {
-          const same = this.sql.exec<{ owner: string | null }>(`SELECT owner FROM epics WHERE id = ?`, m.id).toArray()[0]?.owner === owner;
-          return same ? undefined : new Refused("epic id in use");
+        if (from !== undefined && !this.sql.exec(`SELECT 1 FROM messages WHERE id = ?`, from).toArray().length) return new Refused("unknown message");
+        // The same id again is a retry of the same create: done already, nothing twice. A thread made from a person's
+        // message is that person's, not whoever clicked (Gimenes #4594): createEpic sets it.
+        if (m.id) {
+          const had = this.sql.exec<{ from_msg: number; author: string | null }>(`SELECT e.from_msg, m.author FROM epics e LEFT JOIN messages m ON m.id = e.from_msg WHERE e.id = ?`, m.id).toArray()[0];
+          if (had) return (from === undefined ? had.author === email : had.from_msg === from) ? undefined : new Refused("epic id in use");
         }
         // One thread per message (Gimenes #5068): the app offers "Abrir thread" then; this is a race with someone else.
         if (from !== undefined && this.epicsFrom(from).length) return new Refused("this message already has a thread");
-        const id = this.createEpic(title, [], [], "", m.id, { from, by: { author: email }, text: title });
-        this.sql.exec(`UPDATE epics SET owner = ? WHERE id = ?`, owner, id);
-        this.epicsChanged();
+        this.createEpic(title, [], [], "", m.id, { from, by: { author: email }, text: title });
         this.ctx.waitUntil(track(this.env, "thread_create", { user: email, dims: { book: this.get("book_id") ?? "", from: from === undefined ? "sidebar" : "message" } }));
         return;
       }
