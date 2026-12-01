@@ -1,3 +1,4 @@
+import { handleContentRpc, type ContentPorts } from "./contentRpc";
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows, rosterOf } from "../shared/callable";
 import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
@@ -181,6 +182,8 @@ export interface ApiServices {
   humanPost(roomId: string, text: string, thread: string, clientId?: string, extra?: { routed?: boolean; files?: string[]; poll?: PostMessageBody["poll"] }): Promise<PostMessageResult>;
   /** One page of a thread (GET /api/books/:id/messages). The route checks membership first. */
   roomMessages(roomId: string, query: MessagesQuery): Promise<MessagesPage>;
+  /** The content API's reads for the signed-in person (POST /api/rpc, src/contentRpc.ts). */
+  content: ContentPorts & { enabled: boolean };
   /** The room's snapshot, the socket's `state` (GET /api/books/:id/room). The route checks membership first. */
   roomState(roomId: string, query: RoomStateQuery): Promise<RoomStateEvent>;
   /** Where a link to this app goes (GET /api/books/:id/link): `private` unless you are a member (src/linkTarget.ts). */
@@ -898,6 +901,25 @@ export const roomApi = accountApi
     if (!(await svc.decideRequest(id, email.toLowerCase(), approve))) return c.json({ error: "no such request" } satisfies ErrorBody, 404);
     svc.track(approve ? "access_approved" : "access_denied", { book: id });
     return c.json(ok, 200);
+  })
+  // The content API: JSON-RPC 2.0 (shared/contentRpc.ts, docs/content-rpc.md). Reads only; 204 for notifications only.
+  .post("/api/rpc", async (c) => {
+    const svc = c.get("svc");
+    // Only for the people with the data flow on until it rolls out (src/flags.ts).
+    if (!svc.content.enabled) return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    let raw: string;
+    try {
+      // 64 KB, counted in bytes as they stream in (the content-length header is only an early no).
+      raw = new TextDecoder().decode(await requestBytes(c.req.raw, 64_000));
+    } catch (e) {
+      // An empty body is not JSON (-32700); a body over the limit is refused before it is read (413).
+      const limit = e instanceof RequestBytesError && e.reason === "limit";
+      return c.json({ jsonrpc: "2.0", id: null, error: limit ? { code: -32600, message: "request too large" } : { code: -32700, message: "parse error" } }, limit ? 413 : 400);
+    }
+    const out = await handleContentRpc(raw, svc.content, (e) => console.error("content rpc", String(e)));
+    c.header("Cache-Control", "private, no-store");
+    if (out === null) return c.body(null, 204);
+    return c.body(out, 200, { "content-type": "application/json" });
   })
   .get(
     "/api/books/:id/messages",

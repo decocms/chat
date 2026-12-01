@@ -1,3 +1,11 @@
+import { dataflowOn, dataflowPeople } from "./flags";
+import type { PersonEvent } from "../shared/person";
+/** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
+const HTTP_HERE_MS = 75_000;
+/** Events about one message: the data flow sends their ids (roomEvent), never the event. */
+const MESSAGE_EVENTS = new Set<string>(["msg", "msgEdit", "reactions", "moved", "closed", "msgCard"]);
+/** Lasting changes that are not messages: logged for every flagged member, so an app that was away reads again. */
+const STATE_EVENTS = new Set<string>(["epics", "epicsPatch", "docNotes", "meta", "suggestions", "requests", "members", "files", "fileAdd", "reminders", "decisions", "pins", "poll", "conns", "doc"]);
 import "server-only";
 import { caughtMessage } from "./providerMetadata";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
@@ -926,6 +934,7 @@ export class Book extends DurableObject<Env> {
   /** Who is in the room changed (D1 members, invites): the members' apps refetch, removed people's sockets close,
    *  and the open tabs get the new People. */
   async membersChanged() {
+    this.flaggedMembers = null;
     this.pokeMembers();
     const members = await this.members();
     // Kick sockets of anyone no longer a member.
@@ -983,7 +992,8 @@ export class Book extends DurableObject<Env> {
   online() {
     // The call's recorder has the room open, and is not a person.
     // Nor is the Home Inbox's look at an item (isPeekSocket): it does not read what arrives.
-    return [...new Set(this.sockets().filter((ws) => !this.isPeekSocket(ws)).map((ws) => this.ctx.getTags(ws)[0]))].filter((email) => !isRecorder(email));
+    // The data flow's HTTP viewers (room.here) are here too.
+    return [...new Set([...this.sockets().filter((ws) => !this.isPeekSocket(ws)).map((ws) => this.ctx.getTags(ws)[0]), ...Object.keys(this.httpHere())])].filter((email) => !isRecorder(email));
   }
   // ---- calls (src/calls.ts): who is in the room's call, and the tracks each one publishes ----
   callPeers(): CallPeer[] {
@@ -1339,6 +1349,7 @@ export class Book extends DurableObject<Env> {
   broadcast(data: RoomEvent, except?: WebSocket) {
     const to = this.sockets(except);
     const s = this.sendTo(to, data);
+    this.dataflowBroadcast(data);
     // Fat pushes (≥20 KB on the wire across sockets) are logged, so the report can say which kind eats the bandwidth.
     if (s.length * to.length >= 20_000) this.ctx.waitUntil(track(this.env, "ws_push", { dims: { book: this.get("book_id") ?? "", t: data.t, bytes: s.length * to.length } }));
   }
@@ -1346,8 +1357,12 @@ export class Book extends DurableObject<Env> {
   /** An event about one message: to everyone, or to its owner alone when it is private (src/privateAsk.ts). */
   broadcastAbout(id: number, data: RoomEvent) {
     const to = this.sql.exec<{ p: string | null }>(`SELECT private_to AS p FROM messages WHERE id = ?`, id).toArray()[0]?.p;
-    if (to) this.sendTo(this.socketsOf(to), data);
-    else this.broadcast(data);
+    if (to) {
+      this.sendTo(this.socketsOf(to), data);
+      this.dataflowBroadcast(data, to);
+    } else this.broadcast(data);
+    // Every change of a stored message goes through here (edit, delete, reactions, choices, move).
+    this.roomEvent(data.t === "msgEdit" && data.deleted ? "delete" : "edit", id, to ?? null);
   }
 
   // ---- mutations (shared by humans over WS and by AI tools) ----
@@ -1390,6 +1405,7 @@ export class Book extends DurableObject<Env> {
     // mail, no "answered here" (src/privateAsk.ts).
     if (privateTo) this.sendTo(this.socketsOf(privateTo), event);
     else this.broadcast(event);
+    this.roomEvent("new", id, privateTo);
     // The D1 index keeps the newest id so the agent inbox is one query, not one DO call per room, and which kind
     // spoke last (people vs agents/@vibe) for the switcher's dots. People here now have seen it.
     const byPerson = !extra.kind && author !== "ai";
@@ -2138,6 +2154,94 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     return this.messagesPage(q, viewer);
   }
+  /** GET /api/books/:id/messages?ids= and /messages/:mid (the ws-me data flow): these messages, as the socket sends
+   *  them, ≤100. The route checks membership. Another person's private message is missing, like one that is not there. */
+  messagesByIds(bookId: string, ids: readonly number[], viewer: string) {
+    this.bind(bookId);
+    const want = [...new Set(ids.map((x) => Math.trunc(x)).filter((x) => x > 0))].slice(0, 100);
+    const rows = want.length ? this.sql.exec(`SELECT * FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()} ORDER BY id`, ...want, viewer).toArray() : [];
+    const messages = this.messageRows(rows);
+    const found = new Set(messages.map((m) => m.id));
+    return { messages, acks: this.acksList(messages.map((m) => m.id)), missing: want.filter((x) => !found.has(x)) };
+  }
+  /** The ws-me data flow: tell the members' Person DOs (or the private message's owner) which messages changed. They
+   *  number and log it for /ws-me?since= (src/person.ts). Content-free: the app reads the messages over HTTP. */
+  roomEvent(kind: "new" | "edit" | "delete", id: number, privateTo?: string | null) {
+    // Nobody has the flag (src/flags.ts): no read, no poke.
+    if (!dataflowPeople(this.env).size) return;
+    const book = this.get("book_id");
+    if (!book) return;
+    const event = { t: "room" as const, book, ids: [id], kind };
+    const to = privateTo !== undefined ? privateTo : this.sql.exec<{ p: string | null }>(`SELECT private_to AS p FROM messages WHERE id = ?`, id).toArray()[0]?.p;
+    this.pokeFlagged(to ? [to] : null, event);
+  }
+  /** Poke the people with the flag on: these, or the room's members. Only they get the data flow's events. */
+  private pokeFlagged(to: string[] | null, event: PersonEvent) {
+    const flagged = dataflowPeople(this.env);
+    if (!flagged.size) return;
+    // The room's flagged members, read once per DO life (membersChanged forgets it): a room with none pokes nobody
+    // and reads D1 once.
+    const who = to ? Promise.resolve(to.filter((e) => flagged.has(e.toLowerCase()))) : (this.flaggedMembers ??= this.members().then((m) => m.filter((e) => flagged.has(e.toLowerCase()))));
+    this.ctx.waitUntil(who.then((on) => (on.length ? poke(this.env, on, event) : undefined)).catch(() => { this.flaggedMembers = null; }));
+  }
+  private flaggedMembers: Promise<string[]> | null = null;
+  // ---- the data flow's viewers: the room open over HTTP, without a socket (POST /api/rpc room.here) ----
+  /** Who has this room open over HTTP, and on which thread, until when (a heartbeat every 30 s keeps it). In the DO's
+   *  meta, so a wake from hibernation keeps it. */
+  private httpHere(now = Date.now()): Record<string, { thread: string; until: number }> {
+    // Read from the meta once per DO life (roomHere is its only writer and keeps this copy): every broadcast asks.
+    if (!this.hereCache) {
+      try {
+        this.hereCache = JSON.parse(this.get("http_here") ?? "{}") as Record<string, { thread: string; until: number }>;
+      } catch {
+        this.hereCache = {};
+      }
+    }
+    return Object.fromEntries(Object.entries(this.hereCache).filter(([, v]) => v.until > now));
+  }
+  private hereCache: Record<string, { thread: string; until: number }> | null = null;
+  /** room.here: this person's app shows the room (thread), or left it (here = false). Online and reads follow, as
+   *  for a socket. The answer is who is online. */
+  roomHere(bookId: string, email: string, thread: string, here: boolean) {
+    this.bind(bookId);
+    const before = this.online().join(",");
+    const all = this.httpHere();
+    if (here && this.knownThread(thread)) all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
+    else delete all[email];
+    this.set("http_here", JSON.stringify(all));
+    this.hereCache = all;
+    if (here && this.knownThread(thread)) this.readThread(email, thread);
+    const online = this.online();
+    if (online.join(",") !== before) this.broadcast({ t: "online", online });
+    return { online };
+  }
+  /** room.command: one room command over HTTP, as the socket runs it. The events the socket would have sent to this
+   *  tab alone (files, doc, history, a repeat) come back in `events`. thread.open is room.here's thread. */
+  async httpCommand(bookId: string, email: string, command: RoomCommand): Promise<{ ok: true; events: unknown[] } | { ok: false; error: string }> {
+    this.bind(bookId);
+    if (command.t === "thread.open") {
+      if (this.knownThread(command.thread)) this.roomHere(bookId, email, command.thread, true);
+      return { ok: true, events: [] };
+    }
+    const frames: string[] = [];
+    // Only a target for sendTo (and the `except` of a broadcast): runCommand never reads its tags on these paths.
+    const tab = { readyState: 1, send: (s: string) => void frames.push(s), close: () => {} } as unknown as WebSocket;
+    const out = await this.runCommand(tab, email, command);
+    if (out instanceof Refused) return { ok: false, error: out.error };
+    const events = frames.flatMap((f) => { try { const v = JSON.parse(f) as { method?: string; params?: object }; return v.method ? [{ ...v.params, t: v.method }] : []; } catch { return []; } });
+    return { ok: true, events };
+  }
+  /** A broadcast reaches the data flow too: the HTTP viewers get the event itself over /realtime ({t:"live"}), and a
+   *  lasting change (threads, tasks, files, people, doc, title, polls…) is a logged {t:"room", kind:"state"} for every
+   *  member with the flag, so an app that was away reads the room again. Message events go by id (roomEvent). */
+  private dataflowBroadcast(data: RoomEvent, only?: string) {
+    if (!dataflowPeople(this.env).size || MESSAGE_EVENTS.has(data.t)) return;
+    const book = this.get("book_id");
+    if (!book) return;
+    const here = Object.keys(this.httpHere()).filter((e) => (!only || e === only) && dataflowOn(this.env, e));
+    if (here.length) this.pokeFlagged(here, { t: "live", book, event: data });
+    if (STATE_EVENTS.has(data.t)) this.pokeFlagged(only ? [only] : null, { t: "room", book, ids: [], kind: "state", what: data.t });
+  }
   /** What a link to this room names (src/linkTarget.ts decides what the viewer may see). The route checks membership. */
   linkPeek(bookId: string, q: { message?: number; thread?: string }): LinkPeek {
     this.bind(bookId);
@@ -2320,7 +2424,10 @@ export class Book extends DurableObject<Env> {
   }
   /** A message went into `thread`: everyone whose tab shows that thread saw it, and so did its author. */
   readInThread(thread: string, id: number, author: string | null) {
-    const here = this.sockets().filter((ws) => !this.isPeekSocket(ws) && this.socketThread(ws) === thread).map((ws) => this.ctx.getTags(ws)[0]);
+    const here = [
+      ...this.sockets().filter((ws) => !this.isPeekSocket(ws) && this.socketThread(ws) === thread).map((ws) => this.ctx.getTags(ws)[0]),
+      ...Object.entries(this.httpHere()).filter(([, v]) => v.thread === thread).map(([e]) => e),
+    ];
     for (const email of new Set([...here, ...(author ? [author] : [])])) this.readThread(email, thread, id);
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
@@ -3226,6 +3333,7 @@ export class Book extends DurableObject<Env> {
       const json = JSON.stringify(card);
       this.sql.exec(`UPDATE messages SET card = ? WHERE id = ?`, json, msgId);
       this.broadcast({ t: "msgCard", id: msgId, card: json });
+      this.roomEvent("edit", msgId);
       return { ok: true as const, id: msgId };
     }
     if (!this.knownThread(thread)) thread = "main";

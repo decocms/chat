@@ -1,7 +1,7 @@
 import { encodeCall } from "../shared/jsonRpc";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
-import type { PersonEvent } from "../shared/person";
+import { PersonEventSchemas, type PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, markMachineDown, type HubSocket } from "./agentPresence";
@@ -10,6 +10,12 @@ import { settleSwitches } from "./switchSettle";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
+/** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
+export const isAppSocketPath = (path: string) => path === "/realtime" || path === "/ws-me";
+/** How many room events the Person DO keeps for /ws-me?since= (the ws-me data flow). */
+export const ROOM_LOG = 200;
+type RoomLogEvent = Extract<PersonEvent, { t: "room" }>;
+const logKey = (seq: number) => `e:${String(seq).padStart(15, "0")}`;
 /** A CLI hub's socket carries `m:<machine id>` (src/agent.ts checks that the machine is the person's). */
 const MACHINE_TAG = "m:";
 const machineOf = (tags: string[]) => tags.find((t) => t.startsWith(MACHINE_TAG))?.slice(MACHINE_TAG.length);
@@ -32,16 +38,21 @@ export class Person extends DurableObject<Env> {
     if (req.headers.get("upgrade") === "websocket") {
       const url = new URL(req.url);
       const [client, server] = Object.values(new WebSocketPair());
-      const app = url.pathname === "/ws-me";
+      const app = isAppSocketPath(url.pathname);
       const machine = app ? null : req.headers.get("x-hub-machine");
-      this.ctx.acceptWebSocket(server, app ? [socketWire(url), APP] : [socketWire(url), ...(machine ? [`${MACHINE_TAG}${machine}`, `at:${Date.now()}`] : [])]);
-      if (app) await this.appOpened(server, req.headers.get("x-person"));
-      else if (machine) await this.rememberEmail(req.headers.get("x-person"));
+      if (app) {
+        await this.openAppSocket(server, url);
+        await this.appOpened(server, req.headers.get("x-person"));
+      } else {
+        this.ctx.acceptWebSocket(server, [socketWire(url), ...(machine ? [`${MACHINE_TAG}${machine}`, `at:${Date.now()}`] : [])]);
+        if (machine) await this.rememberEmail(req.headers.get("x-person"));
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
     const path = new URL(req.url).pathname;
     // The machines' hub sockets, for the app's list (src/agentPresence.ts machineDown).
     if (path === "/hubs") return Response.json(this.hubSockets());
+    if (path === "/events") return Response.json(await this.eventsAfter(Math.max(0, Number(new URL(req.url).searchParams.get("since")) || 0)));
     if (path === "/presence" && req.method === "POST") {
       const notice = PresenceNotice.safeParse(await req.json().catch(() => null));
       if (notice.success) await this.contactPresence(notice.data);
@@ -61,7 +72,10 @@ export class Person extends DurableObject<Env> {
         ? new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen) } })
         : new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
     }
-    const msg = await req.text();
+    let msg = await req.text();
+    // A room's message event (the ws-me data flow): numbered, kept for /ws-me?since=, and sent to the app only.
+    const room = msg.includes('"t":"room"') || msg.startsWith('{"t":"live"');
+    if (msg.includes('"t":"room"') && !msg.startsWith('{"t":"live"')) msg = await this.logRoomEvent(msg);
     // A change of the person's agents (a switch, an agent added, renamed or removed, a listener): each machine's hub
     // gets its desired list again (src/desiredState.ts), so its runner opens and closes what the server says.
     if (msg.includes('"t":"agents"')) this.ctx.waitUntil(this.pushDesired());
@@ -70,9 +84,48 @@ export class Person extends DurableObject<Env> {
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
     }
     let rpc: string | undefined;
-    for (const ws of this.ctx.getWebSockets())
+    for (const ws of this.ctx.getWebSockets(room ? APP : undefined))
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? (rpc ??= encodeCall(JSON.parse(msg) as PersonEvent)) : msg); } catch {}
     return new Response(null, { status: 204 });
+  }
+  /** The ws-me data flow's log: the newest ROOM_LOG room events, `e:<seq>`, so a socket that comes back with
+   *  ?since=<seq> gets what it missed. The answer is the event with its seq. */
+  private async logRoomEvent(raw: string) {
+    const parsed = PersonEventSchemas.room.safeParse(JSON.parse(raw));
+    if (!parsed.success) return raw;
+    const seq = ((await this.ctx.storage.get<number>("seq")) ?? 0) + 1;
+    const event = { ...parsed.data, seq };
+    const old = seq - ROOM_LOG;
+    await this.ctx.storage.put({ seq, [logKey(seq)]: event });
+    if (old > 0) await this.ctx.storage.delete(logKey(old));
+    return JSON.stringify(event);
+  }
+  /** An app socket opens. The catch-up goes first, and nothing else runs in between: the log read, the accept and its
+   *  sends are one step, so a room event that comes now lands after them, never between or twice (the app also drops
+   *  a seq it has). Without since: {t:"seq"}, where the log is now. */
+  async openAppSocket(server: WebSocket, url: URL) {
+    const since = url.searchParams.get("since");
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const after = since !== null && /^\d{1,15}$/.test(since) ? await this.eventsAfter(Number(since)) : null;
+      const seq = (await this.ctx.storage.get<number>("seq")) ?? 0;
+      this.ctx.acceptWebSocket(server, [socketWire(url), APP]);
+      const send = (event: PersonEvent) => { try { server.send(encodeCall(event)); } catch {} };
+      // The old name (/ws-me) is the app without the data flow: it gets none of this.
+      if (url.pathname !== "/realtime") return;
+      if (!after) send({ t: "seq", seq });
+      else if (after.reset) send({ t: "resync", seq: after.seq });
+      else for (const event of after.events) send(event);
+    });
+  }
+  /** The log after `since` (also the content API's events.since). reset: the log no longer has them all, or `since`
+   *  is from the future (a reset DO). */
+  async eventsAfter(since: number): Promise<{ events: RoomLogEvent[]; seq: number; reset: boolean }> {
+    const seq = (await this.ctx.storage.get<number>("seq")) ?? 0;
+    if (since === seq) return { events: [], seq, reset: false };
+    if (since > seq || seq - since > ROOM_LOG) return { events: [], seq, reset: true };
+    const kept = await this.ctx.storage.list<RoomLogEvent>({ start: logKey(since + 1), end: logKey(seq + 1) });
+    if (kept.size !== seq - since) return { events: [], seq, reset: true };
+    return { events: [...kept.values()], seq, reset: false };
   }
   /** The app only listens. A CLI hub sends its machine's live sessions when they change ({t:"sessions", ids}), asks for
    *  its machine's desired list when its socket opens ({t:"desired?"}), and relays its runner's report ({t:"runner"}). */
@@ -228,7 +281,7 @@ function sendPresence(env: Pick<Env, "PEOPLE">, emails: string[], notice: z.infe
 /** The format a socket gets. The app (/ws-me) and a CLI hub from 1.6.21 (/mcp?wire=jsonrpc) get JSON-RPC
  * notifications. An older CLI hub (/mcp) gets the tagged JSON that it reads. */
 export function socketWire(url: URL): "jsonrpc" | "tagged" {
-  return url.pathname === "/ws-me" || url.searchParams.get("wire") === "jsonrpc" ? "jsonrpc" : "tagged";
+  return isAppSocketPath(url.pathname) || url.searchParams.get("wire") === "jsonrpc" ? "jsonrpc" : "tagged";
 }
 
 /** Tell these people's open apps that something changed. Fire and forget, ≤50 people per call. */

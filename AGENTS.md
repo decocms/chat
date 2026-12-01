@@ -9,6 +9,7 @@ This file contains only the global rules. Read the specific document before you 
 | Document                                                                   | Read it when you...                                                                   |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [docs/architecture.md](docs/architecture.md)                               | change data, storage, real-time messages, agents or security.                         |
+| [docs/content-rpc.md](docs/content-rpc.md)                                 | change the content API (`POST /api/rpc`) or the ws-me data flow.                      |
 | [docs/stack.md](docs/stack.md)                                             | add a dependency, a tool or a third-party asset.                                      |
 | [docs/workflow.md](docs/workflow.md)                                       | develop, check, build, deploy or release.                                             |
 | [docs/folder-map.md](docs/folder-map.md)                                   | look for code, or add a folder.                                                       |

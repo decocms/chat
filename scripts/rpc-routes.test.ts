@@ -112,6 +112,19 @@ function fixture(overrides: Partial<ApiServices> = {}) {
               true)
             : false,
     },
+    content: {
+      isMember: async (room) => room === "room123",
+      byIds: async (room, ids) => {
+        pages.push({ byIds: room, ids });
+        return { messages: [], acks: [], missing: ids };
+      },
+      page: async () => ({ messages: [], acks: [], more: false }),
+      eventsSince: async (seq) => ({ events: [], seq, reset: false }),
+      roomState: async () => ({ t: "state" }),
+      command: async () => ({ ok: true, events: [] }),
+      here: async () => ({ online: [] }),
+      enabled: true,
+    },
     roomMessages: async (room, query) => {
       pages.push({ room, ...query });
       return { thread: query.thread, messages: [], acks: [], more: false };
@@ -545,6 +558,67 @@ test("GET messages: a page by id cursor, members only, the query validated (cach
     403,
   );
   expect(outsider.pages).toHaveLength(0);
+});
+
+test("POST /api/rpc: JSON-RPC 2.0 content API over the real route (batch, notification-only 204, no-store)", async () => {
+  const f = fixture();
+  const post = (body: string) =>
+    f.app.request("/api/rpc", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+  const batch = await post(
+    JSON.stringify([
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "messages.getMany",
+        params: { room: "room123", ids: [4] },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "messages.getMany",
+        params: { room: "other1", ids: [4] },
+      },
+    ]),
+  );
+  expect(batch.status).toBe(200);
+  expect(batch.headers.get("cache-control")).toBe("private, no-store");
+  expect(await batch.json()).toEqual([
+    { jsonrpc: "2.0", id: 1, result: { items: [], acks: [], missing: [4] } },
+    {
+      jsonrpc: "2.0",
+      id: 2,
+      error: {
+        code: -32001,
+        message: "not a member of this room",
+        data: { room: "other1" },
+      },
+    },
+  ]);
+  const quiet = await post(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      method: "events.since",
+      params: { seq: 0 },
+    }),
+  );
+  expect(quiet.status).toBe(204);
+  expect((await post("{")).status).toBe(200);
+  expect((await post("")).status).toBe(400);
+  // 64 KB in bytes, not characters: 22k three-byte characters are over it.
+  expect((await post(JSON.stringify({ x: "€".repeat(22_000) }))).status).toBe(
+    413,
+  );
+  expect((await post("x".repeat(70_000))).status).toBe(413);
+  // Until it rolls out, only the people with the flag on (src/flags.ts) have the endpoint.
+  const off = fixture();
+  off.svc.content.enabled = false;
+  expect(
+    (await off.app.request("/api/rpc", { method: "POST", body: "{}" })).status,
+  ).toBe(404);
 });
 
 test("GET room: the room's state over HTTP, members only, with the socket's params, and tracked", async () => {

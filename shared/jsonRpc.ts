@@ -24,6 +24,7 @@ export type RpcId = z.infer<typeof RpcId>;
 export const RpcErrorCode = {
   PARSE: -32700,
   INVALID_REQUEST: -32600,
+  METHOD_NOT_FOUND: -32601,
   INVALID_PARAMS: -32602,
   INTERNAL: -32603,
   REFUSED: -32000,
