@@ -759,6 +759,8 @@
   --animate-count-out-down: count-out-down 260ms var(--vb-ease-out-quint) both;
   /* Reduced motion: a new chip only fades in. */
   --animate-reaction-fade: reaction-fade 140ms linear both;
+  /* Reduced motion: a chip whose last reaction left fades out (its animationend removes it). */
+  --animate-reaction-fade-out: reaction-fade-out 140ms linear both;
   /* A step of a dialog that replaces the step before it. */
   --animate-step-in: step-in 260ms var(--vb-ease-out-quint) both;
   --animate-pulse-brightness: pulse-brightness 1.8s var(--vb-ease-in-out-cubic)
@@ -1035,6 +1037,12 @@
   to {
     opacity: 0;
     transform: translateY(100%);
+  }
+}
+
+@keyframes reaction-fade-out {
+  to {
+    opacity: 0;
   }
 }
 

@@ -1979,9 +1979,13 @@ describe("chat", () => {
           expect.arrayContaining([
             "animate-reaction-slot-close",
             "pointer-events-none",
-            "motion-reduce:hidden",
+            // Reduced motion: a short fade, so its animationend still removes the chip.
+            "motion-reduce:animate-reaction-fade-out",
           ]),
         );
+        expect([...slot.classList]).not.toContain("motion-reduce:hidden");
+        // It reacts no more, also not from the keyboard.
+        expect(chip(h.target, "👍").hasAttribute("disabled")).toBe(true);
         // The fold ends: the chip is gone.
         slot.dispatchEvent(new window.Event("animationend"));
         flushSync();

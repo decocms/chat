@@ -100,12 +100,13 @@
           : "";
   // The slot of a new chip clips the chip sideways while it opens (`overflow-x-clip`), so the chip does not paint over
   // the 🙂 button next to it; it grows from its left edge. After the opening the slot clips nothing (a focus ring).
-  // A leaving chip's slot fades and closes after the roll to 0, and then the chip is removed (`onleft`).
+  // A leaving chip's slot fades and closes after the roll to 0, and then the chip is removed (`onleft`). With reduced
+  // motion it only fades for 140 ms: an animation still, so its animationend removes it.
   const slotClass = (move: ChipMotion | undefined, opened: boolean) =>
     !move
       ? ""
       : move.gone
-        ? "pointer-events-none animate-reaction-slot-close overflow-x-clip motion-reduce:hidden"
+        ? "pointer-events-none animate-reaction-slot-close overflow-x-clip motion-reduce:animate-reaction-fade-out"
         : move.from === undefined
           ? [
               "animate-reaction-slot motion-reduce:animate-none",
@@ -176,7 +177,11 @@
                   move && move.from === undefined && "origin-left",
                   chipClass(move),
                 ]}
-                onclick={() => react(emoji)}
+                disabled={move?.gone || undefined}
+                onclick={() => {
+                  // A leaving chip reacts no more (also not from the keyboard while it folds).
+                  if (!move?.gone) react(emoji);
+                }}
                 >{#key move?.seq}<span
                     data-reaction-emoji
                     class={["inline-block", emojiClass(move)]}>{emoji}</span
