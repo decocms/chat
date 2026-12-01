@@ -6,12 +6,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 type Part = { right: number; n: number; falseYes?: number };
-type Scores = { wake?: Part; wake_d1?: Part; actions?: Record<string, Part> };
+type Scores = { wake?: Part; wake_d1?: Part; to?: Part; actions?: Record<string, Part> };
 
 export function compareBench(base: Scores, head: Scores) {
   const parts = (s: Scores): Record<string, Part> => ({
     ...(s.wake ? { acordar: s.wake } : {}),
     ...(s.wake_d1 ? { "acordar (D1)": s.wake_d1 } : {}),
+    // The address (msg 7268, PR 3): which of the person's agents get the message.
+    ...(s.to ? { endereço: s.to } : {}),
     ...(s.actions ?? {}),
   });
   const before = parts(base),

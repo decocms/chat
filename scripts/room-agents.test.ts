@@ -278,7 +278,7 @@ test("rebind after /clear: a new session with the same seat keeps the name, and 
   w.agent("s_before", "claude-code", null);
   w.agent("s_after", "claude-code", null);
   const before = await selfIn(w.db, session("s_before", "sess-before", seat), ROOM);
-  expect(before).toMatchObject({ name: "claude", primary: true });
+  expect(before).toMatchObject({ name: "claude" });
   // The seat tied the process to the machine's agent (persona and machine), with no runner report.
   expect(w.sqlite.query(`SELECT persona_id, machine_id FROM agents WHERE id = 's_before'`).get()).toEqual({ persona_id: P_MAIN, machine_id: MAC });
   // /clear: same process (same DECO_CHAT_SEAT), new session id, new agent id.
@@ -289,7 +289,7 @@ test("rebind after /clear: a new session with the same seat keeps the name, and 
   // The old session: evicted, its listen ends, and it does not get claude-2.
   expect(await evictedIn(w.db, { agent: "s_before", email: ME }, ROOM)).toBe("claude");
   const old = await selfIn(w.db, session("s_before", "sess-before", seat), ROOM);
-  expect(old).toMatchObject({ name: "claude", evicted: true, primary: false });
+  expect(old).toMatchObject({ name: "claude", evicted: true });
   expect(w.seats()).toHaveLength(1);
   // A wrong nonce binds nothing: a new name instead.
   w.agent("s_forged", "claude-code", null);
@@ -319,7 +319,7 @@ test("--take @name: the taker gets the name, the holder is evicted", async () =>
   expect(took).toMatchObject({ name: "claude", others: [] });
   expect(w.seats()).toEqual([{ name: "claude", agent_id: "s_taker", session_id: "sess-taker", persona_id: null, on_: 0, epoch: 1 }]);
   expect(await evictedIn(w.db, { agent: "s_holder", email: ME }, ROOM)).toBe("claude");
-  expect(await selfIn(w.db, session("s_holder", "sess-holder"), ROOM)).toMatchObject({ name: "claude", evicted: true, primary: false });
+  expect(await selfIn(w.db, session("s_holder", "sess-holder"), ROOM)).toMatchObject({ name: "claude", evicted: true });
   // The holder's old name in agent_rooms is gone: the room lists one @claude.
   expect(w.sqlite.query(`SELECT agent, name FROM agent_rooms WHERE book_id = ? AND name IS NOT NULL`).all(ROOM)).toEqual([{ agent: "s_taker", name: "claude" }]);
   // Calls of the taker later keep it.

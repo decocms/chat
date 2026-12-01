@@ -62,7 +62,9 @@ import { AGENT_RULES } from "../shared/agentRules";
 import { AGENT_LATENCY_EVENT, AGENT_LATENCY_MAX_MS, agentKindOf, type AgentLatencyStage } from "../shared/agentLatency";
 import { hasInlineMark } from "../shared/inlineMarks";
 import { ASK_OPENER, BACKFILL_SQL, PUBLIC_SQL, VISIBLE_SQL, privateOwner, recipients } from "./privateAsk";
-import { forRole, parseRole, wakes, type Role } from "../shared/roles";
+import { forRole, handlesOf, parseRole, wakes, type Role } from "../shared/roles";
+import { address, type AddrMsg, type Address } from "./router-rule";
+import { seatsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -2337,24 +2339,96 @@ export class Book extends DurableObject<Env> {
     await this.env.DB.prepare(`UPDATE books SET roles = ? WHERE id = ?`).bind(list.length ? JSON.stringify(list.map((x) => x.name)) : null, bookId).run();
     return r ? { name: r.name, display_name: r.display_name } : null;
   }
-  /** Do the messages after `since` wake this agent (`role` null = the Primary)? A role wakes for its human's messages,
-   *  or another agent of the same human's (planner → executor, Gui #3672), that are for it. Agent → role deliveries
-   *  are capped at ROLE_AGENT_CAP per hour per owner here, so two of one person's agents can't ping-pong forever
-   *  (the room's anti-loop pause only counts 2+ people's agents). A role whose file is gone acts like before (wakes). */
-  roleWake(bookId: string, since: number, email: string, role: string | null, self?: { name: string; primary: boolean; others: string[] }): boolean {
+  /** What the address of a message needs (src/router-rule.ts address), for person `email`: who wrote it for them,
+   *  its @handles, the agent of theirs that wrote the message it replies to, and the last agent of theirs that acked
+   *  or posted in its thread before it (not in main or the call chat: they have no owner). `handles`: the person's
+   *  agents that are not seats (sandboxes, roles). */
+  addrInput(email: string, m: { id: number; thread: string; author: string; kind: string | null; tag: string | null; for_who: string | null; text: string | null; reply_to: number | null; agent_name: string | null; ts: number }, handles: string[]): AddrMsg {
+    const from = (m.author === email && !m.kind) || (m.tag === "reminder" && m.for_who === email) ? "human" : m.author === email && m.kind === "agent" ? "own_agent" : "other";
+    const replied = m.reply_to ? this.sql.exec<{ author: string; kind: string | null; agent_name: string | null }>(`SELECT author, kind, agent_name FROM messages WHERE id = ?`, m.reply_to).toArray()[0] : undefined;
+    const owner =
+      m.thread === "main" || m.thread === CALL_THREAD
+        ? undefined
+        : this.sql
+            .exec<{ name: string }>(
+              `SELECT name FROM (
+                 SELECT agent_name AS name, ts FROM messages WHERE thread = ?1 AND author = ?2 AND kind = 'agent' AND agent_name IS NOT NULL AND id < ?3
+                 UNION ALL
+                 SELECT a.name, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
+                 WHERE x.thread = ?1 AND a.email = ?2 AND a.name IS NOT NULL AND a.status IN ('doing', 'done', 'blocked') AND a.ts < ?4
+               ) ORDER BY ts DESC LIMIT 1`,
+              m.thread,
+              email,
+              m.id,
+              m.ts,
+            )
+            .toArray()[0]?.name;
+    return {
+      from,
+      at: handlesOf(m.text ?? ""),
+      reply_agent: replied && replied.author === email && replied.kind === "agent" ? replied.agent_name : null,
+      thread_owner: owner ?? null,
+      agent_name: from === "own_agent" ? m.agent_name : null,
+      handles,
+    };
+  }
+  /** The person's agents that are not seats but have @names here: their sandboxes and the room's roles. */
+  async ownHandles(bookId: string, email: string) {
+    const sbx = (await this.env.DB.prepare(`SELECT name FROM sandboxes WHERE email = ? AND book_id = ?`).bind(email, bookId).all<{ name: string }>()).results.map((r) => r.name);
+    return [...sbx, ...this.roles().map((r) => r.name)];
+  }
+  /** The address of each of these messages for person `email` (msg 7268, PR 3): the one the router stored when it
+   *  decided the message (router_log, once per message and person), else computed now. `decided`: the router's
+   *  decision, when it made one ("wake" or not). */
+  async addresses(bookId: string, email: string, rows: Parameters<Book["addrInput"]>[1][]) {
+    const out = new Map<number, Address & { decided?: string }>();
+    if (!rows.length) return out;
+    const ids = rows.map((m) => m.id);
+    const stored = (
+      await this.env.DB.prepare(`SELECT msg_id, decision, to_ids, to_names, to_by FROM router_log WHERE book_id = ? AND email = ? AND msg_id BETWEEN ? AND ?`)
+        .bind(bookId, email, Math.min(...ids), Math.max(...ids))
+        .all<{ msg_id: number; decision: string; to_ids: string | null; to_names: string | null; to_by: string | null }>()
+    ).results;
+    const seats = await seatsOf(this.env.DB, email, bookId);
+    const handles = await this.ownHandles(bookId, email);
+    const list = (j: string | null) => { try { const v = JSON.parse(j ?? ""); return Array.isArray(v) ? v.map(String) : null; } catch { return null; } };
+    for (const m of rows) {
+      const r = stored.find((x) => x.msg_id === m.id);
+      const ids = list(r?.to_ids ?? null), names = list(r?.to_names ?? null);
+      if (r && ids && names) out.set(m.id, { ids, names, by: (r.to_by ?? "any") as Address["by"], decided: r.decision });
+      else out.set(m.id, { ...address(this.addrInput(email, m, handles), seats), ...(r ? { decided: r.decision } : {}) });
+    }
+    return out;
+  }
+  /** Do the messages after `since` wake this agent? With `self` (its @name, src/agentNames.ts), a message wakes it
+   *  when the agent is in the message's address (msg 7268, PR 3: there is no Primary) and the router, when it decided
+   *  the message, said "wake". A role (`role`) also wakes for its human's messages, or another agent of the same
+   *  human's (planner → executor, Gui #3672), that are for it. Agent → agent deliveries are capped at ROLE_AGENT_CAP
+   *  per hour per owner here, so two of one person's agents can't ping-pong forever (the room's anti-loop pause only
+   *  counts 2+ people's agents). A role whose file is gone acts like before (wakes). */
+  async roleWake(bookId: string, since: number, email: string, role: string | null, self?: { name: string }): Promise<boolean> {
     this.bind(bookId);
     const roles = this.roles();
     const mine = role ? (roles.find((r) => r.name === role) ?? null) : null;
     if (role && !mine) return true;
     // An agent's own post moves its own cursor past it, so "same human's agent" here is another one of theirs.
     // ponytail: no agent id on messages; a role whose own post is followed by another message could see it again.
-    const rows = this.sql.exec<{ author: string; kind: string | null; tag: string | null; for_who: string | null; text: string | null }>(`SELECT author, kind, tag, for_who, text FROM messages WHERE id > ? ORDER BY id LIMIT 50`, since).toArray();
+    const rows = this.sql
+      .exec<{ id: number; thread: string; author: string; kind: string | null; tag: string | null; for_who: string | null; text: string | null; reply_to: number | null; agent_name: string | null; ts: number }>(
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
+        since,
+      )
+      .toArray();
+    const addr = self ? await this.addresses(bookId, email, rows) : undefined;
     let human = false, fromAgent = false;
     for (const m of rows) {
       const ownAgent = m.author === email && m.kind === "agent";
       const msg = { mine: (m.author === email && !m.kind) || (m.tag === "reminder" && m.for_who === email), ownAgent, text: m.text ?? "" };
-      if (!wakes(msg, mine, roles, self)) continue;
-      if (mine && ownAgent && !msg.mine) fromAgent = true;
+      const a = addr?.get(m.id);
+      // The router decided it for this person and did not wake (src/router.ts gate): not a reason to wake here.
+      if (a?.decided && a.decided !== "wake") continue;
+      if (!wakes(msg, mine, roles, self && a ? { name: self.name, to: a.names } : undefined)) continue;
+      if (ownAgent && !msg.mine) fromAgent = true;
       else human = true;
     }
     if (human || !fromAgent) return human;
@@ -2374,7 +2448,8 @@ export class Book extends DurableObject<Env> {
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) => tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
     const epics = this.epics().filter((e) => !(Number(e.done) > 0));
-    const rows = this.sql.exec(`SELECT id, thread, author, kind, tag, for_who, text, reply_to FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`, since).toArray();
+    const rows = this.sql.exec(`SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`, since).toArray();
+    const handles = rows.length ? await this.ownHandles(bookId, email) : [];
     const messages = rows.map((m) => {
       const thread = m.thread as string;
       const recent = this.sql
@@ -2401,6 +2476,8 @@ export class Book extends DurableObject<Env> {
         mentions_you: m.author !== email && mentionsMe((m.text as string | null) ?? "", !m.kind && m.author !== "ai"),
         recent,
         epic_doc: epic ? (this.get(`doc:${epic.id}`) ?? "").slice(0, 1200) : "",
+        // What its address needs (src/router-rule.ts address): the router stores the address with its decision.
+        addr: this.addrInput(email, m as Parameters<Book["addrInput"]>[1], handles),
       };
     });
     return {
@@ -2409,7 +2486,7 @@ export class Book extends DurableObject<Env> {
       messages,
     };
   }
-  async agentRead(bookId: string, since = 0, email = "", to: { agents: string[]; me?: string; docOf?: string; role?: string | null; primary?: boolean } = { agents: [] }) {
+  async agentRead(bookId: string, since = 0, email = "", to: { agents: string[]; me?: string; docOf?: string; role?: string | null; address?: boolean } = { agents: [] }) {
     this.bind(bookId);
     // Roles are @handles like sandboxes: your human's message that names one is for that role. A role agent reads
     // its human's (and their other agents') messages for its role as instructions, everything else as not for it.
@@ -2425,8 +2502,8 @@ export class Book extends DurableObject<Env> {
     const mentionsMe = (t: string, human = false) => tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
     // @<sandbox name> in your human's message addresses that one agent; the others leave it alone.
     const toAgents = (t: string) => [...new Set([...t.matchAll(/(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu)].map((m) => foldHandle(m[1])).filter((h) => to.agents.includes(h)))];
-    // Not the Primary (src/agentNames.ts): only what says its @name is for it.
-    const forOther = (t: string) => { const a = toAgents(t); return to.primary === false ? !a.includes(to.me ?? "") : a.length > 0 && !a.includes(to.me ?? ""); };
+    // Without an address (a sandbox): what @names another of the human's agents is not for it.
+    const forOther = (t: string) => { const a = toAgents(t); return a.length > 0 && !a.includes(to.me ?? ""); };
     // Display names are typed by people: no brackets, quotes or line breaks, so a name can't pose as someone's address.
     const who = (e: string) => (e === "ai" ? "@vibe" : names[e] ? `${names[e].replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${e}>` : e);
     const epics = this.epics();
@@ -2444,6 +2521,10 @@ export class Book extends DurableObject<Env> {
     // A reply carries what it answers (author + the start of its text): "@guilherme" alone, replying to a question,
     // read as an empty mention to the Claude (Nov 2026).
     const quoted = this.quotes(rows.map((m) => m.reply_to), who, email);
+    // The address of each message of its human (msg 7268, PR 3, src/router-rule.ts address): the agents it is for.
+    const own = rows.filter((m) => m.author === email && !m.kind);
+    const addr = to.address && email && own.length ? await this.addresses(bookId, email, own.map((m) => ({ id: m.id, thread: m.thread, author: m.author, kind: m.kind ?? null, tag: m.tag ?? null, for_who: m.for_who ?? null, text: m.text ?? null, reply_to: m.reply_to ?? null, agent_name: m.agent_name ?? null, ts: m.ts }))) : undefined;
+    const forMeByAddr = (id: number) => addr?.get(id)?.names.includes(to.me ?? "");
     const messages = rows
       .filter((m) => m.text || m.poll || m.files || m.deleted)
       .map((m) => {
@@ -2471,8 +2552,8 @@ export class Book extends DurableObject<Env> {
         // Only the current text: an edit's earlier versions and a deleted message's content are the room owner's.
         edited: (m.edited && !m.deleted) || undefined,
         deleted: m.deleted ? true : undefined,
-        to_agent: m.author === email && !m.kind ? toAgents(m.text).join(", ") || undefined : undefined,
-        not_for_you: (m.author === email && !m.kind && (myRole ? !forMe : forOther(m.text))) || undefined,
+        to_agent: m.author === email && !m.kind ? (addr?.has(m.id) ? addr.get(m.id)!.names : toAgents(m.text)).join(", ") || undefined : undefined,
+        not_for_you: (m.author === email && !m.kind && (myRole ? !forMe && !forMeByAddr(m.id) : addr?.has(m.id) ? !forMeByAddr(m.id) : forOther(m.text))) || undefined,
         for_your_role: forMe || undefined,
         from_agent: m.kind === "agent" ? m.via || "agent" : undefined,
         reply_to: m.reply_to ?? undefined,

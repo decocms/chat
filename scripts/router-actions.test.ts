@@ -211,6 +211,14 @@ test("the bench check fails when a case misses, a score goes down or false yes g
   expect(compareBench(a, { actions: {} }).worse).toBe(true);
 });
 
+test("the bench shows the address part (msg 7268, PR 3): new on a base without it, and every case must pass", () => {
+  const base = { wake: { right: 20, n: 20 } };
+  const head = compareBench(base, { wake: { right: 20, n: 20 }, to: { right: 5, n: 5 } });
+  expect(head.worse).toBe(false);
+  expect(head.markdown).toContain("| endereço | — | 5/5 (100%) | novo |");
+  expect(compareBench(base, { wake: { right: 20, n: 20 }, to: { right: 4, n: 5 } }).worse).toBe(true);
+});
+
 /** A room with people, for the waits reading. */
 function peopleRoom(tagged: string[] = []) {
   const saved: string[][] = [];

@@ -9,6 +9,9 @@
 // - actions: scripts/router-action-cases.json, each router action on messages it must and must not act on, through
 //   runRouterActions with the real Jev (Gimenes #4382). A false "yes" (closing a thread nobody closed) is the costly
 //   miss, so the report shows false positives apart.
+// - to: the cases of scripts/router-cases.json with `to`: the address of the message (msg 7268, PR 3,
+//   src/router-rule.ts address), the agents of the person that get it: @name, reply_to, thread owner, ambiguous. No
+//   model: the seats (`seats`, online and on unless said), `reply_agent` and `thread_owner` decide.
 // Jev varies a little between runs, so a case that fails runs two more times and passes if both pass (2 of 3).
 //   bun scripts/router-bench.ts [--d1] [--min 0.85] [--only wake|actions] [--json scores.json]
 // CI: .github/workflows/router-bench.yml runs it on main and on the PR and compares (scripts/router-bench-compare.ts).
@@ -24,7 +27,10 @@ import { existsSync as has, writeFileSync } from "node:fs";
 
 // agents: the @names of the author's own agents in the room (src/agentNames.ts, roles, sandboxes), as src/router.ts
 // reads them for to_own_agent. A D1 case has none: its row does not keep them.
-type Case = { d1?: boolean; note?: string; agents?: string[]; own: boolean; name: string; sender: string; text: string; topic?: string; recent?: string; memory?: string; expected: "wake" | "ignore" };
+// seats, reply_agent, thread_owner, to: an address case (the "to" part): the author's agents in the room, the agent
+// that wrote the message it replies to, the thread's owner, and the agents that must get it.
+type Case = { d1?: boolean; note?: string; agents?: string[]; own: boolean; name: string; sender: string; text: string; topic?: string; recent?: string; memory?: string; expected: "wake" | "ignore";
+  seats?: { name: string; online?: boolean; on?: boolean; role?: string }[]; reply_agent?: string; thread_owner?: string; to?: string[] };
 const args = process.argv.slice(2), min = Number(args[args.indexOf("--min") + 1]) || 0;
 /** A case passes on its first try, or on both of two more tries (2 of 3): Jev's noise does not fail a case, a real
  *  miss does. */
@@ -55,6 +61,9 @@ if (args.includes("--d1")) {
   if (only !== "wake") d1Actions = rows.filter((r) => r.action !== "wake") as unknown as D1ActionRow[];
 }
 const wakeTally = { wake: { right: 0, n: 0 }, wake_d1: { right: 0, n: 0 } };
+// A base from before PR 3 (main before it) has no address(): the "to" part is new there.
+const address = (await import("../src/router-rule") as { address?: typeof import("../src/router-rule").address }).address;
+const toTally = { right: 0, n: 0 };
 let d1n = 0;
 for (const c of cases) {
   const me = c.own ? "me@x" : "me@x", author = c.own ? "me@x" : "other@x";
@@ -78,13 +87,20 @@ for (const c of cases) {
   const shown = c.d1 ? `d1 #${++d1n} · ${why.match(/\d\.\d\d/g)?.join(" ") ?? ""}` : `${c.text.slice(0, 70)} · ${why}`;
   // Its note too: a person wrote it about a real message.
   console.log(`${ok ? "ok " : "BAD"} ${got.padEnd(6)} (want ${c.expected}) ${c.own ? "own " : "other"}${runs > 1 ? " (3 runs)" : ""} | ${c.d1 ? "" : (c.note ?? "")} | ${shown}`);
+  if (!c.to || !address) continue;
+  const seats = (c.seats ?? []).map((x) => ({ id: x.name, name: x.name, on: x.on ?? true, online: x.online ?? true, role: x.role ?? null }));
+  const to = address({ from: c.own ? "human" : "other", at: handlesOf(c.text), reply_agent: c.reply_agent ?? null, thread_owner: c.thread_owner ?? null }, seats);
+  const toOk = [...to.names].sort().join() === [...c.to].sort().join();
+  toTally.n++;
+  toTally.right += +toOk;
+  console.log(`${toOk ? "ok " : "BAD"} to [${to.names.join(",")}] by ${to.by} (want [${c.to.join(",")}]) | ${c.note ?? ""}`);
 }
 let failed = false;
 // The scores, for --json: right/n per part; false yes per action.
-const scores: { wake?: { right: number; n: number }; wake_d1?: { right: number; n: number }; actions: Record<string, { right: number; n: number; falseYes: number }> } = { actions: {} };
-for (const [part, t] of Object.entries(wakeTally)) {
+const scores: { wake?: { right: number; n: number }; wake_d1?: { right: number; n: number }; to?: { right: number; n: number }; actions: Record<string, { right: number; n: number; falseYes: number }> } = { actions: {} };
+for (const [part, t] of Object.entries({ ...wakeTally, to: toTally })) {
   if (!t.n) continue;
-  scores[part as "wake" | "wake_d1"] = t;
+  scores[part as "wake" | "wake_d1" | "to"] = t;
   const score = t.right / t.n;
   console.log(`\n${part}: ${t.right}/${t.n} = ${(score * 100).toFixed(0)}%`);
   if (score < min) { console.log(`${part} below --min ${min}`); failed = true; }
