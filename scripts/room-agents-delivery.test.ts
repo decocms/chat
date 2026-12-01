@@ -309,3 +309,9 @@ test("router pick (msg 7268, PR 5): the stored pick wakes only that agent; a pic
   expect(await f.book.agentAckClaim(ROOM, "s_codex", ME, "Codex", two, "doing", "", self("codex"))).toMatchObject({ claimed: true });
   expect(await f.book.agentAckClaim(ROOM, "s_claude", ME, "Claude Opus 5.5", two, "doing", "", self("claude"))).toMatchObject({ claimed: false, by: "@codex" });
 });
+
+test("no Primary on the wire: read_room and take_seat send no you_are.primary (msg 7390)", async () => {
+  // An agent with an older plugin text read `primary: true` as "I am the Primary" and said so in the room.
+  const src = await Bun.file(new URL("../src/agent.ts", import.meta.url)).text();
+  expect(src).not.toMatch(/\bprimary:\s*true\b/);
+});

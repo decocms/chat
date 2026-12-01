@@ -1921,7 +1921,7 @@ async function call(
       if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(want)) throw new Error("a name is lowercase letters, digits and -");
       if (!(await isMember(db, room, me.email))) throw new Error(`not a member of ${room}`);
       const self = await selfIn(db, me, room, Date.now(), { take: want });
-      return { you_are: { name: `@${self.name}`, primary: true }, took: self.name === want };
+      return { you_are: { name: `@${self.name}` }, took: self.name === want };
     }
     case "claude_rooms": {
       // A runner that sends its machine checks in (machines.seen_at) and gets, per room, the switch of the seats of
@@ -2512,8 +2512,8 @@ async function call(
           ? {
               you_are: {
                 name: `@${self.name}`,
-                // Always true (msg 7268, PR 3: there is no Primary): kept only for older CLIs that read it.
-                primary: true,
+                // No `primary` field (msg 7268, PR 3: there is no Primary). It was kept as `true` for older CLIs, but no CLI
+                // reads it and agents with an older plugin text took it as "I am the Primary" (msg 7390).
                 ...(self.evicted ? { evicted: true } : {}),
                 note: self.evicted
                   ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`
