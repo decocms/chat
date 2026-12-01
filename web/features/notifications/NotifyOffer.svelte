@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "../user-center/Notice.svelte";
   import { onDestroy } from "svelte";
   import type { PwaService } from "../pwa/service";
   import { pwaText } from "../pwa/copy";
@@ -35,35 +36,38 @@
     event.currentTarget.isConnected;
 </script>
 
-{#if notificationOffer($view) && row}<div
-    data-notify-offer="row"
-    role="region"
-    aria-label={text("notifications")}
-    class="group flex min-h-12 min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 font-sans text-foreground hover:bg-sidebar-accent"
-  >
-    <span
-      aria-hidden="true"
-      class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-muted-foreground"
-      ><Icon icon="bell-01" size={16} /></span
-    ><span class="grid min-w-0 flex-1"
-      ><span class="truncate text-sm font-medium">{text("notifications")}</span
-      ><span class="truncate text-xs text-muted-foreground"
-        >{text("offerOff")}</span
-      ></span
-    ><IconButton
-      label={text("offerLater")}
-      size="icon-xs"
-      class="hidden group-hover:inline-flex group-focus-within:inline-flex [@media(hover:none)]:inline-flex"
-      onclick={(event) => {
-        if (live(event)) owner.skipNotifications();
-      }}><Icon icon="x" /></IconButton
-    ><Button
-      size="xs"
-      onclick={(event) => {
-        if (live(event)) owner.askNotifications();
-      }}>{text("offerOn")}</Button
+{#if row}<Notice show={!!notificationOffer($view)}
+    ><div
+      data-notify-offer="row"
+      role="region"
+      aria-label={text("notifications")}
+      class="group flex min-h-12 min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 font-sans text-foreground hover:bg-sidebar-accent"
     >
-  </div>{:else if notificationOffer($view)}<div
+      <span
+        aria-hidden="true"
+        class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-muted-foreground"
+        ><Icon icon="bell-01" size={16} /></span
+      ><span class="grid min-w-0 flex-1"
+        ><span class="truncate text-sm font-medium"
+          >{text("notifications")}</span
+        ><span class="truncate text-xs text-muted-foreground"
+          >{text("offerOff")}</span
+        ></span
+      ><IconButton
+        label={text("offerLater")}
+        size="icon-xs"
+        class="hidden group-hover:inline-flex group-focus-within:inline-flex [@media(hover:none)]:inline-flex"
+        onclick={(event) => {
+          if (live(event)) owner.skipNotifications();
+        }}><Icon icon="x" /></IconButton
+      ><Button
+        size="xs"
+        onclick={(event) => {
+          if (live(event)) owner.askNotifications();
+        }}>{text("offerOn")}</Button
+      >
+    </div></Notice
+  >{:else if notificationOffer($view)}<div
     data-notify-offer
     role="region"
     aria-label={text("notifications")}

@@ -306,7 +306,6 @@ const EN: Readonly<Record<string, string>> = {
     "Type your answer in the message box and send it. Your Claude is waiting for it.",
   "Aprovado por {who}": "Approved by {who}",
   "Negado por {who}": "Denied by {who}",
-  "Aprovar este pedido?": "Approve this request?",
   Aprovar: "Approve",
   Negar: "Deny",
   Confirmar: "Confirm",

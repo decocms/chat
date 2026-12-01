@@ -2142,7 +2142,7 @@ describe("chat", () => {
     }
     expect(drafts).toEqual(["Second", "First · Second", ""]);
   }, 30_000);
-  test("permission confirmation cancels safely and canonical target removal suppresses late errors", async () => {
+  test("Aprovar answers in one click; Negar's confirmation cancels safely; target removal suppresses late errors", async () => {
     const q = {
       ...message(51, "⏸ Seu Claude pede permissão"),
       author: fixture().me,
@@ -2165,7 +2165,7 @@ describe("chat", () => {
     });
     await expectInteractiveReady(target);
     target
-      .querySelector<HTMLButtonElement>('[data-permission-value="Aprovar"]')!
+      .querySelector<HTMLButtonElement>('[data-permission-value="Negar"]')!
       .click();
     flushSync();
     await tick();
@@ -2181,19 +2181,14 @@ describe("chat", () => {
     await tick();
     await expectAlertDialogClosed();
     expect(sent).toHaveLength(0);
+    // Gimenes #7427: no dialog for Aprovar.
     target
-      .querySelector<HTMLButtonElement>('[data-permission-value="Negar"]')!
+      .querySelector<HTMLButtonElement>('[data-permission-value="Aprovar"]')!
       .click();
     flushSync();
     await tick();
-    Array.from(
-      document.querySelectorAll<HTMLButtonElement>(
-        '[role="alertdialog"] button',
-      ),
-    )
-      .find((button) => button.textContent === "Confirmar")!
-      .click();
-    expect(sent[0]).toMatchObject({ t: "msg", text: "Negar", reply_to: 51 });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(sent[0]).toMatchObject({ t: "msg", text: "Aprovar", reply_to: 51 });
     update({ ...room, messages: [] });
     resolve({ ok: false, error: "late permission failure" });
     await tick();
@@ -2344,7 +2339,7 @@ describe("chat", () => {
     });
     await expectInteractiveReady(target);
     target
-      .querySelector<HTMLButtonElement>('[data-permission-value="Aprovar"]')!
+      .querySelector<HTMLButtonElement>('[data-permission-value="Negar"]')!
       .click();
     flushSync();
     await tick();

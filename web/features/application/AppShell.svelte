@@ -371,9 +371,10 @@
               t={services.t}
             />{/if}{/snippet}
         <UserCenter above={$liveCall ? liveCallPanel : undefined}
-          >{#if $personal.updateAvailable}<UpdateRow
-              lang={services.language === "en" ? "en" : "pt"}
-            />{/if}<NotifyOffer
+          ><UpdateRow
+            show={!!$personal.updateAvailable}
+            lang={services.language === "en" ? "en" : "pt"}
+          /><NotifyOffer
             owner={services.pwa}
             lang={services.language}
             row

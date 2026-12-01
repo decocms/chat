@@ -502,10 +502,8 @@
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
-        {#snippet footer(
-          collapsed,
-          rows,
-        )}{#if $personal.updateAvailable && !collapsed}<UpdateRow
+        {#snippet footer(collapsed, rows)}{#if !collapsed}<UpdateRow
+              show={!!$personal.updateAvailable}
               lang={services.language === "en" ? "en" : "pt"}
             />{/if}{#if !collapsed}<NotifyOffer
               owner={services.pwa}

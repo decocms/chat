@@ -22,7 +22,7 @@
   } = $props();
   let active = true,
     status = $state(idleState()),
-    selection = $state<"Aprovar" | "Negar" | null>(null),
+    selection = $state<"Negar" | null>(null),
     focusTarget = $state<HTMLElement | null>(null),
     selectedIdentity = $state<string | undefined>();
   const identity = $derived(
@@ -70,6 +70,11 @@
       !event.currentTarget.isConnected
     )
       return;
+    // Aprovar is one click (Gimenes #7427): it answers at once. Negar still asks first.
+    if (value === "Aprovar") {
+      void session.reply(value, actions.request);
+      return;
+    }
     focusTarget = event.currentTarget as HTMLElement;
     selectedIdentity = identity;
     selection = value;
@@ -129,9 +134,7 @@
 </div>
 <ConfirmDialog
   open={selection !== null && actionable && selectedIdentity === identity}
-  title={selection === "Aprovar"
-    ? vb.t("Aprovar este pedido?")
-    : vb.t("Negar este pedido?")}
+  title={vb.t("Negar este pedido?")}
   confirmLabel={vb.t("Confirmar")}
   cancelLabel={vb.t("Cancelar")}
   busy={status.phase === "pending"}

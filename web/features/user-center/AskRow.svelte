@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "./Notice.svelte";
   import { onDestroy } from "svelte";
   import type { z } from "zod";
   import type { MeWait } from "../../../shared/schemas";
@@ -29,7 +30,13 @@
   } = $props();
   const en = $derived(lang === "en");
   const asks = $derived(agentAsks(waits));
-  const ask = $derived(asks[0]);
+  const current = $derived(asks[0]);
+  // The answered ask stays drawn while its row leaves (Notice).
+  let last = $state<(typeof asks)[number]>();
+  $effect.pre(() => {
+    if (current) last = current;
+  });
+  const ask = $derived(current ?? last);
   const approve = $derived(ask ? askApprove(ask) : undefined);
   let busy = $state(""),
     failed = $state("");
@@ -68,53 +75,55 @@
   }
 </script>
 
-{#if ask}<div
-    data-agent-ask={ask.ref}
-    role="region"
-    aria-label={title}
-    class="flex min-w-0 flex-col gap-1.5 rounded-lg px-2.5 py-2 font-sans text-foreground hover:bg-sidebar-accent"
-  >
-    <div class="flex min-w-0 items-center gap-2.5">
-      <span
-        aria-hidden="true"
-        class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-muted-foreground"
-        ><Icon icon="clock" size={16} /></span
-      ><span class="grid min-w-0 flex-1"
-        ><span class="truncate text-sm font-medium">{title}</span><span
-          class="truncate text-xs text-muted-foreground"
-          title={askLine(ask)}>{ask.room} · {askLine(ask)}</span
-        ></span
-      >
-    </div>
-    <div class="flex flex-wrap gap-1 pl-9.5">
-      {#if approve}<Button
+<Notice show={!!current}
+  >{#if ask}<div
+      data-agent-ask={ask.ref}
+      role="region"
+      aria-label={title}
+      class="flex min-w-0 flex-col gap-1.5 rounded-lg px-2.5 py-2 font-sans text-foreground hover:bg-sidebar-accent"
+    >
+      <div class="flex min-w-0 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-muted-foreground"
+          ><Icon icon="clock" size={16} /></span
+        ><span class="grid min-w-0 flex-1"
+          ><span class="truncate text-sm font-medium">{title}</span><span
+            class="truncate text-xs text-muted-foreground"
+            title={askLine(ask)}>{ask.room} · {askLine(ask)}</span
+          ></span
+        >
+      </div>
+      <div class="flex flex-wrap gap-1 pl-9.5">
+        {#if approve}<Button
+            size="xs"
+            disabled={!!busy}
+            aria-busy={!!busy || undefined}
+            onclick={(event) => {
+              if (event.currentTarget.isConnected) void answer(approve);
+            }}>{en ? "Approve" : "Aprovar"}</Button
+          >{/if}<Button
           size="xs"
-          disabled={!!busy}
-          aria-busy={!!busy || undefined}
+          variant="ghost"
           onclick={(event) => {
-            if (event.currentTarget.isConnected) void answer(approve);
-          }}>{en ? "Approve" : "Aprovar"}</Button
-        >{/if}<Button
-        size="xs"
-        variant="ghost"
-        onclick={(event) => {
-          if (event.currentTarget.isConnected) open();
-        }}
-        >{approve
-          ? en
-            ? "Details"
-            : "Detalhes"
-          : en
-            ? "Answer"
-            : "Responder"}</Button
-      >
-    </div>
-    {#if failed === ask.ref}<p
-        role="alert"
-        class="m-0 pl-9.5 text-xs text-destructive"
-      >
-        {en
-          ? "Could not send. Try again."
-          : "Não deu pra enviar. Tente de novo."}
-      </p>{/if}
-  </div>{/if}
+            if (event.currentTarget.isConnected) open();
+          }}
+          >{approve
+            ? en
+              ? "Details"
+              : "Detalhes"
+            : en
+              ? "Answer"
+              : "Responder"}</Button
+        >
+      </div>
+      {#if failed === ask.ref}<p
+          role="alert"
+          class="m-0 pl-9.5 text-xs text-destructive"
+        >
+          {en
+            ? "Could not send. Try again."
+            : "Não deu pra enviar. Tente de novo."}
+        </p>{/if}
+    </div>{/if}</Notice
+>
