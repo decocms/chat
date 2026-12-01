@@ -4022,9 +4022,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The server applies it in `permission_wait` (`src/agent.ts`): the plugin hook posts the question as before, and its first wait returns `allow` at once. The question is closed as `closed: "auto"`, which the app shows as approved. It works with no app open and with every plugin version, because the hook is not changed.
   - The user center's button turns it on, then answers the question with "Aprovar".
   - It is turned off in Settings → Account (`AutoApproveSetting`). It is a new component with the same row and `Switch` as `ReadReceiptsSetting`, because that one is bound to the read-receipts text and route.
-  - The question still shows in the room for a moment (the hook posts it before it waits).
+  - The question still shows in the room for a moment (the hook posts it before it waits). Fixed by fix/approve-all-silent (below).
 - Other options: a client-side auto-answer in the app (does not work with the app closed); a check in the hook before it posts (needs a new plugin version, and old plugins would ask again).
 - Risk: high by design. With it on, every agent of the person runs any tool without a question until they turn it off.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-01 · fix/approve-all-silent · "Aprovar tudo" approves a permission when it is posted
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (thread 5295eb60): with "Aprovar tudo" on, each permission still made a push, a chime and a user center row, because the server approved it only in `permission_wait`, after the post.
+- Decision:
+  - The agent `post` (`src/agent.ts`) reads `users.auto_approve` for a permission ask (`⏸`, with choices; never a `❓` question). When it is on, `Book.agentPost` stores the ask already `closed: "auto"` and `quiet`, private to the person as before, and stops there: no wait (user center), no push, no chime, no unread, no router. The answer carries `auto_approved: true`.
+  - The record stays (shown as approved) so the person can see what ran.
+  - If that read or post fails, the post goes out as the usual ask, and `permission_wait` decides as before.
+  - `permission.sh` (1.10.14) allows at once on `auto_approved`. Older hooks still call `permission_wait`, which answers `allow` on the closed ask.
+- Other options: no record at all (the person could not see what was approved); keep the decision only in `permission_wait` (the bug).
+- Risk: low. It changes only asks of a person who turned the setting on.
 - Undo: revert the commit.
 - Status: open
 

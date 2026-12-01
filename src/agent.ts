@@ -32,7 +32,7 @@ import {
 } from "./mcpconn";
 import { agentMessageFromWire } from "./bookMessages";
 import { signedInTo } from "./mcpauth";
-import { ASK_OPENER } from "./privateAsk";
+import { ASK_OPENER, isPermissionAsk } from "./privateAsk";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
@@ -2591,7 +2591,20 @@ async function call(
           .first<{ last_id: number }>()
       )?.last_id;
       const self = await selfOf(db, me, id);
-      const posted = await bookStub(env, id).agentPost(
+      // "Aprovar tudo" on (users.auto_approve): a permission ask from the plugin's hook is approved here, before any
+      // wait, push or chime goes out, and stored only as a quiet closed record; permission_wait then answers "allow".
+      // Any failure deciding it: the usual ask (Gimenes, thread 5295eb60).
+      const choices = choicesOf(a);
+      const autoApproved =
+        !!choices &&
+        isPermissionAsk(str(a.text).trim()) &&
+        (await db
+          .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
+          .bind(me.email)
+          .first<{ auto_approve: number | null }>()
+          .then((r) => r?.auto_approve === 1)
+          .catch(() => false));
+      const send = (auto: boolean) => bookStub(env, id).agentPost(
         id,
         me.email,
         str(a.text),
@@ -2601,7 +2614,7 @@ async function call(
         a.done === true,
         fileIds.length > 0,
         Number(a.reply_to) || undefined,
-        choicesOf(a),
+        choices,
         a.card === undefined ? undefined : cardOf(a.card, id),
         me.agent,
         clientKey,
@@ -2609,7 +2622,12 @@ async function call(
         // model's (Gimenes #6546).
         self.name,
         self.kind,
+        auto,
       );
+      let posted = autoApproved ? await send(true).catch(() => null) : null;
+      if (!posted?.ok) posted = await send(false);
+      if (posted.ok && "auto_approved" in posted && posted.auto_approved)
+        ctx.waitUntil(track(env, "permission_auto_approved", { user: me.email, dims: { book: id, at: "post" } }));
       if ("repeat" in posted) return posted;
       if (posted.ok && isLaunchCard(a.card))
         ctx.waitUntil(bumpStat(db, me.email, "deploys"));

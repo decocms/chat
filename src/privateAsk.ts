@@ -8,6 +8,9 @@
 /** What the plugin's hooks post when a Claude stops at a question (permission.sh, question.sh). */
 export const ASK_OPENER = /^(⏸ Seu Claude (pede permissão|quer seguir)|❓ Seu Claude pergunta)/;
 
+/** A permission ask (permission.sh: Aprovar / Negar), the one kind "Aprovar tudo" approves; not a ❓ question. */
+export const isPermissionAsk = (text: string) => /^⏸ Seu Claude (pede permissão|quer seguir)/.test(text);
+
 /** The SQL twin of isAsk, for rows of `messages` (alias-free column names). */
 const ASK_SQL = (t: string) =>
   `${t}.kind = 'agent' AND ${t}.choices IS NOT NULL AND (${t}.text LIKE '⏸ Seu Claude pede permissão%' OR ${t}.text LIKE '⏸ Seu Claude quer seguir%' OR ${t}.text LIKE '❓ Seu Claude pergunta%')`;

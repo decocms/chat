@@ -46,7 +46,14 @@ let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
   if(tool==="ExitPlanMode"&&i.plan){process.stdout.write(JSON.stringify({text:"⏸ Seu Claude quer seguir com este plano:\n\n"+String(i.plan).slice(0,3000),choices:["Aprovar","Negar"]}));return}
   process.stdout.write(JSON.stringify({text:"⏸ Seu Claude pede permissão: **"+tool+"**"+(head?" · "+head:"")+"\n`"+what.replace(/`/g,"ʼ")+"`\n\nSó vale a resposta da sua conta logada aqui.",choices:["Aprovar","Negar"]}));
 })') || exit 0
-id=$("$VB" call post "$q" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id))}catch{}})')
+# "Aprovar tudo" on: the server approves the ask as it is posted (auto_approved, a quiet closed record), so allow
+# now with no wait. An older server leaves it out and permission_wait answers instead.
+r=$("$VB" call post "$q" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id)+(j.auto_approved?" auto":""))}catch{}})')
+if [ "${r#* }" = "auto" ]; then
+  printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'
+  exit 0
+fi
+id=${r%% *}
 # Refused (the secret filter saw a token in the command, or the text was too long): ask again with the tool's name only,
 # so the question still reaches the room and the user center (Gui #6816). Approving there approves the same request.
 if [ -z "$id" ]; then
