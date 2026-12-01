@@ -80,6 +80,30 @@ function mentions(text: string, context: RichContext): RichNode[] {
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
   return out;
 }
+/** `#e<epic id>` in a message (what start_thread returns as `link`): a link that opens that thread of the room. An id
+ *  that the room does not have stays text. */
+const epicReference = /(^|[^\w#&/])#e([0-9a-f]{8})(?![\w-])/g;
+function references(text: string, context: RichContext): RichNode[] {
+  const out: RichNode[] = [];
+  let at = 0;
+  for (const match of text.matchAll(epicReference)) {
+    const epic = context.room.epics.find((e) => e.id === match[2]);
+    if (!epic) continue;
+    const start = match.index + match[1].length,
+      href = `#e${epic.id}`;
+    if (start > at) out.push(...mentions(text.slice(at, start), context));
+    out.push({
+      kind: "link",
+      target: { kind: "thread", id: epic.id, href },
+      namespace: HTML_NS,
+      title: epic.title || undefined,
+      children: [{ kind: "text", text: href }],
+    });
+    at = start + href.length;
+  }
+  if (at < text.length) out.push(...mentions(text.slice(at), context));
+  return out;
+}
 /** Lines that start with `> ` (or a lone `>`) in a person's message: a quote, as in Slack. An app's reference
  *  (the content-os reader) arrives like this, so the quote and what the person said look different. */
 const quoteLine = /^>(?: |$)/;
@@ -186,7 +210,7 @@ function humanLinks(text: string, context: RichContext): RichNode[] {
   for (const match of text.matchAll(sourceLink)) {
     const href = match[0],
       start = match.index;
-    if (start > at) out.push(...mentions(text.slice(at, start), context));
+    if (start > at) out.push(...references(text.slice(at, start), context));
     const target = linkTarget(href, href, context);
     out.push(
       target
@@ -200,7 +224,7 @@ function humanLinks(text: string, context: RichContext): RichNode[] {
     );
     at = start + href.length;
   }
-  if (at < text.length) out.push(...mentions(text.slice(at), context));
+  if (at < text.length) out.push(...references(text.slice(at), context));
   return out;
 }
 export const RICH_LIMITS = {
@@ -309,7 +333,7 @@ export function projectRichSource(
   if (parsed.literal) return [{ kind: "text", text }];
   if (mode !== "markdown") {
     const result =
-      mode === "human" ? human(text, context) : mentions(text, context);
+      mode === "human" ? human(text, context) : references(text, context);
     return result.length > RICH_LIMITS.nodes
       ? [{ kind: "text", text }]
       : result;
@@ -493,13 +517,17 @@ export function projectRichSource(
     children: readonly Tree.ChildNode[],
     namespace: RichNamespace = HTML_NS,
     code = false,
+    /** Inside a link or code: an epic reference stays text (no link in a link). */
+    plain = false,
   ): RichNode[] {
     const out: RichNode[] = [];
     for (const child of children) {
       if (child.nodeName === "#text" && "value" in child) {
         out.push(
           ...(namespace === HTML_NS
-            ? mentions(child.value, context)
+            ? code || plain
+              ? mentions(child.value, context)
+              : references(child.value, context)
             : [{ kind: "text" as const, text: child.value }]),
         );
         continue;
@@ -546,13 +574,15 @@ export function projectRichSource(
         continue;
       }
       if (!allowed.has(tag)) {
-        if (ns === HTML_NS) out.push(...nodes(child.childNodes, ns, code));
+        if (ns === HTML_NS)
+          out.push(...nodes(child.childNodes, ns, code, plain));
         continue;
       }
       const contents = nodes(
         child.childNodes,
         ns,
         code || tag === "code" || tag === "pre",
+        plain || tag === "a",
       );
       if (tag === "a") {
         const href = child.attrs.find((a) => a.name === "href")?.value;

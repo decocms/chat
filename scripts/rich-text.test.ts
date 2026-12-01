@@ -714,3 +714,42 @@ test("a code block's copy button copies the code without the last line break (Vi
   expect(en("Copiar código")).toBe("Copy code");
   expect(en("Copiado")).toBe("Copied");
 });
+
+test("#e<epic id> of a thread of the room is a link to that thread; an unknown id, code and link text stay text", () => {
+  const room = {
+    ...context.room,
+    epics: [{ id: "86f0a8a7", title: "Links de thread", tasks: [] }],
+  };
+  const withEpic = { ...context, room };
+  const threads = (nodes: readonly RichNode[]) =>
+    walk(nodes).flatMap((node) =>
+      node.kind === "link" && node.target.kind === "thread"
+        ? [[node.target.id, text(node.children), node.title]]
+        : [],
+    );
+  const said = "veja #e86f0a8a7, e (#e86f0a8a7). Não: #e9a30521d x#e86f0a8a7";
+  for (const mode of ["human", "markdown", "inline"] as const)
+    expect(threads(richText(said, mode, withEpic))).toEqual([
+      ["86f0a8a7", "#e86f0a8a7", "Links de thread"],
+      ["86f0a8a7", "#e86f0a8a7", "Links de thread"],
+    ]);
+  expect(text(richText(said, "human", withEpic))).toBe(said);
+  expect(threads(richText(said, "markdown", context))).toEqual([]);
+  expect(
+    threads(
+      richText(
+        "`#e86f0a8a7` [ver #e86f0a8a7](https://example.org)\n\n```\n#e86f0a8a7\n```",
+        "markdown",
+        withEpic,
+      ),
+    ),
+  ).toEqual([]);
+  expect(threads(richText("`#e86f0a8a7` fim", "human", withEpic))).toEqual([]);
+  // The session renders again when the thread appears in the room.
+  const session = createRichSession();
+  expect(threads(session.render("#e86f0a8a7", "human", context))).toEqual([]);
+  expect(threads(session.render("#e86f0a8a7", "human", withEpic))).toHaveLength(
+    1,
+  );
+  session.dispose();
+});

@@ -3668,6 +3668,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Change the `own()` question (it moves every own case, not only this one). Make `askedBy` ignore with no model (a reply to the person that also asks the agent without its name would never wake). Lower the threshold of `answer_thread` (not allowed: `ACTION_THRESHOLD_MIN`). Remove the "me diz" case (its label is right).
 - Risk: low. A short reply to a person who asked you by @name, that asks your agent without calling it by name, now needs 0.75 to wake. Calling the agent by @name still wakes by the rule.
 - Undo: Revert the commit.
+
+### 2026-12-01 · feat/epic-ref-links · `#e<epic id>` in a message is a thread link
+
+- Agent: claude-opus-5-5
+- Context: Cecilia asked that `#e<epic id>` in a message open that thread (deco.chat thread c0fc0df6). She did not say what the link shows, or where it is a link.
+- Decision:
+  - The link keeps the text `#e<id>`. The title of the thread is its tooltip. The text that a person copies or edits stays the same.
+  - Only `#e` and 8 hex characters (the form of `newThreadId` and of the `link` of start_thread) is a link, and only when the room has that thread. Before it, there is no letter, digit, `#`, `&` or `/`.
+  - In code, in the text of a link and in a URL, it stays text.
+  - In the message, the link has the same click as `[text](#e<id>)`: `navigateRich` opens the thread in the app.
+- Other options: show the title of the thread in place of the id (a chip, as AppLinkChip does for room URLs). That changes what the person wrote and needs more design, so not now.
+- Risk: low
+- Undo: revert the commit. `references` in `web/features/rich-text/project.ts` goes back to `mentions`.
 - Status: open
 
 ### 2026-12-01 · feat/archive-dms · A DM archives like a room, per person
