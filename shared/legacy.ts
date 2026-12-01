@@ -89,7 +89,7 @@ export const OLD_EMBED_GLOBAL = OLD_NAME;
 export const OLD_PLUGIN = OLD_NAME;
 export const OLD_MARKETPLACE = OLD_NAME;
 /** The folder of the stub plugin in this repo. */
-export const LEGACY_PLUGIN_DIR = `claude-plugin-${OLD_NAME}`;
+export const LEGACY_PLUGIN_DIR = "claude-plugin-legacy";
 /** The name that the browser and the admin MCP give as their MCP client and server name. MCP servers and apps can
  *  see it, so it stays until a change of it is deliberate. */
 export const LEGACY_MCP_NAME = OLD_NAME;

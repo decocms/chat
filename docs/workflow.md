@@ -215,11 +215,11 @@ The old names that still work:
 | `~/.vibebook`, `VIBEBOOK_<X>`                                                                              | `~/.deco-chat`, `DECO_CHAT_<X>`                                                |
 | A `.vibebook` file in a folder, a `vibebook.dev/b/<id>` link                                               | `.deco-chat`, `chat.decocms.com/b/<id>`                                        |
 | The headers `x-vibebook-<name>` and `X-Vibebook-Identity`                                                  | `x-deco-chat-<name>`, `X-Deco-Chat-Identity`                                   |
-| The plugin `vibebook` (`claude-plugin-vibebook/`, a stub), the marketplace name `vibebook`                 | the plugin and the marketplace `deco-chat`                                     |
+| The plugin `vibebook` (`claude-plugin-legacy/`, a stub), the marketplace name `vibebook`                   | the plugin and the marketplace `deco-chat`                                     |
 | The room tools `vibebook_<x>`, `window.vibebook`, the app keys `vibebook/compose` and `vibebook/reference` | `deco_chat_<x>`, `window.decoChat`, `deco-chat/compose`, `deco-chat/reference` |
 | `ui://vibebook/*` (admin MCP)                                                                              | `ui://deco-chat/*`                                                             |
 
-This repository has a `.vibebook` file, the room link for old CLIs.
+This repository links its room with a `.deco-chat` file and the `chat.decocms.com/b/<id>` link in `README.md` and `AGENTS.md`. It has no `.vibebook` file: a CLI from 1.7.0 finds the room from the link. A CLI older than 1.7.0 finds no room here (it reads only `.vibebook` and `vibebook.dev/b/<id>` links).
 
 ### One legacy module for each side
 
@@ -255,7 +255,7 @@ Do the final purge when `bun scripts/legacy-report.ts` shows no use of each kind
 1. Delete the legacy modules in the table above, and their tests (`scripts/legacy*.test.ts`).
 2. Change each call site to the new name only.
 3. Keep `LEGACY_IDENTITY_SALT` and `LEGACY_FREESTYLE_SALT` (move them to `src/mcpauth.ts` and `src/sandbox.ts`). A new salt is a new key, and the sealed rows stop opening.
-4. Delete the stub plugin (`claude-plugin-vibebook/` and its entry in `.claude-plugin/marketplace.json`), the `vibebook` command in `cli/package.json` and the `vibebook.dev` step of `publish-cli.yml`.
+4. Delete the stub plugin (`claude-plugin-legacy/` and its entry in `.claude-plugin/marketplace.json`), the `vibebook` command in `cli/package.json` and the `vibebook.dev` step of `publish-cli.yml`.
 5. Remove the old names from `public/setup.sh`, `public/install.sh`, the agent prompts and `public/mcp-identity.txt`.
 6. Remove each allowlist entry whose file has no old name now. Only `docs/agents_deliberate_decisions.md` (the history) and the two files with a salt stay.
 7. Run `bun run check`. It must pass.

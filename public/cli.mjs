@@ -215,7 +215,6 @@ var OLD_HEADER_PREFIX = "x-vibebook-";
 var OLD_IDENTITY_HEADER = `${OLD_HEADER_PREFIX}identity`;
 var OLD_PLUGIN = OLD_NAME;
 var OLD_MARKETPLACE = OLD_NAME;
-var LEGACY_PLUGIN_DIR = `claude-plugin-${OLD_NAME}`;
 
 // cli/legacy.ts
 var oldEnvNames = (env) => Object.keys(env).some((k) => k.startsWith(OLD_ENV_PREFIX) && env[k] !== undefined && env[`DECO_CHAT_${k.slice(OLD_ENV_PREFIX.length)}`] === undefined);
