@@ -222,6 +222,23 @@ function renderComposer(
 }
 const composerHidden = (target: Element) =>
   target.querySelector<HTMLElement>("[data-composer]")?.hidden ?? true;
+/** The request on screen: mounted and not handed over to the composer. */
+const askShown = (target: Element) => {
+  const ask = target.querySelector<HTMLElement>("[data-composer-ask]");
+  return !!ask && !ask.hidden;
+};
+/** Types in the real composer and sends with its button. */
+async function typeAndSend(target: Element, text: string) {
+  const field = target.querySelector<HTMLTextAreaElement>(
+    "[data-composer] textarea",
+  )!;
+  field.value = text;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+  await settle();
+  target.querySelector<HTMLButtonElement>("[data-composer-send]")!.click();
+  await settle();
+}
 
 describe("the model", () => {
   test("a question of your Claude that waits is the composer's; others' and answered ones are not", () => {
@@ -336,37 +353,57 @@ describe("the composer becomes the request", () => {
     expect(h.texts()).toEqual([[10, "Negar"]]);
   });
 
-  test("Outra coisa… opens a box, voltar keeps the text, and Enter sends what was typed", async () => {
+  test("Outra coisa… is an option like the others: it hands over to the composer, whose text answers the question", async () => {
+    const asked = roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]);
+    const h = renderComposer(asked);
+    await settle();
+    // No separate "Conversar" control: the last row is the way to the composer.
+    expect(h.q("[data-ask-chat]")).toBeNull();
+    expect(h.q("[data-ask-option='2']")?.textContent?.trim()).toBe(
+      "3Outra coisa…",
+    );
+    expect(h.q("[data-ask-option='2']")?.className).toBe(
+      h.q("[data-ask-option='1']")?.className,
+    );
+    press("3", document.body);
+    await settle();
+    expect(askShown(h.target)).toBe(false);
+    expect(composerHidden(h.target)).toBe(false);
+    expect(h.q("[data-composer-reply]")).not.toBeNull();
+    expect(h.q("[data-ask-pill]")?.textContent).toContain("voltar pro pedido");
+    // Digits are typing now, not answers.
+    press("1", document.body);
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    await typeAndSend(h.target, "CIRCULEI15");
+    expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
+  });
+
+  test("Esc in the options is Outra coisa…; Esc in the composer (or the pill) goes back to the request", async () => {
     const h = renderComposer(
-      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+      roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
     );
     await settle();
+    press("Escape", document.body);
+    await settle();
+    expect(askShown(h.target)).toBe(false);
+    expect(composerHidden(h.target)).toBe(false);
+    expect(h.q("[data-ask-pill]")?.textContent).toContain(
+      "Seu Claude pede permissão · Bash",
+    );
+    expect(h.q("[data-ask-deny-hint]")).not.toBeNull();
+    const field = h.q<HTMLTextAreaElement>("[data-composer] textarea")!;
+    press("Escape", field);
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+    expect(composerHidden(h.target)).toBe(true);
     press("3", document.body);
     await settle();
-    const box = h.q<HTMLTextAreaElement>("[data-ask-other-box]")!;
-    expect(box).not.toBeNull();
-    box.value = "CIRCULEI15";
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    flushSync();
-    h.q("[data-ask-back]")!.click();
+    h.q<HTMLElement>("[data-ask-pill]")!.click();
     await settle();
-    expect(h.q("[data-ask-other-box]")).toBeNull();
-    expect(h.q("[data-ask-options]")).not.toBeNull();
+    expect(askShown(h.target)).toBe(true);
+    expect(h.q("[data-composer-reply]")).toBeNull();
     expect(h.sent).toHaveLength(0);
-    // Esc in the box is voltar too.
-    press("3", document.body);
-    await settle();
-    const again = h.q<HTMLTextAreaElement>("[data-ask-other-box]")!;
-    expect(again.value).toBe("CIRCULEI15");
-    press("Escape", again);
-    await settle();
-    expect(h.q("[data-ask-other-box]")).toBeNull();
-    expect(h.q("[data-composer-ask]")).not.toBeNull();
-    press("3", document.body);
-    await settle();
-    press("Enter", h.q("[data-ask-other-box]"));
-    await settle();
-    expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
   });
 
   test("a typed answer to a permission goes as a deny, so a text that starts with ok is never an approval", async () => {
@@ -376,34 +413,32 @@ describe("the composer becomes the request", () => {
     await settle();
     press("3", document.body);
     await settle();
-    const box = h.q<HTMLTextAreaElement>("[data-ask-other-box]")!;
-    box.value = "ok, mas num tema de preview";
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    flushSync();
-    press("Enter", box);
-    await settle();
+    await typeAndSend(h.target, "ok, mas num tema de preview");
     expect(h.texts()).toEqual([[10, "Negar: ok, mas num tema de preview"]]);
   });
 
-  test("Esc is conversar: the composer comes back with the request as a pill, and the pill brings it back", async () => {
-    const h = renderComposer(
-      roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
+  test("in a slider, the composer answers one question and the request comes back with the next", async () => {
+    const both = roomWith([
+      ask(10, QUESTION, ["BLACK15", "LOJA15"]),
+      ask(12, PERMISSION, ["Aprovar", "Negar"]),
+    ]);
+    const h = renderComposer(both);
+    await settle();
+    press("3", document.body);
+    await settle();
+    await typeAndSend(h.target, "CIRCULEI15");
+    expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
+    // The room confirms the answer.
+    const sent = h.sent[0] as Extract<RoomCommand, { t: "msg" }>;
+    h.update(
+      roomWith([
+        ...both.messages,
+        { ...reply(13, 10, "CIRCULEI15"), client_id: sent.client_id },
+      ]),
     );
     await settle();
-    press("Escape", document.body);
-    await settle();
-    expect(h.q("[data-composer-ask]")).toBeNull();
-    expect(composerHidden(h.target)).toBe(false);
-    const pill = h.q("[data-ask-pill]")!;
-    expect(pill.textContent).toContain("Seu Claude pede permissão · Bash");
-    // Digits are typing now, not answers.
-    press("1", document.body);
-    await settle();
-    expect(h.sent).toHaveLength(0);
-    pill.click();
-    await settle();
-    expect(h.q("[data-composer-ask]")).not.toBeNull();
-    expect(composerHidden(h.target)).toBe(true);
+    expect(askShown(h.target)).toBe(true);
+    expect(h.q("[data-ask]")?.getAttribute("data-ask")).toBe("12");
   });
 
   test("a multi-select toggles with its numbers and sends the picked options together", async () => {
@@ -630,7 +665,7 @@ describe("the composer asks to mark a delivered thread done", () => {
     const options = [...h.target.querySelectorAll("[data-ask-option]")].map(
       (el) => el.textContent?.trim(),
     );
-    expect(options).toEqual(["1Marcar feito", "2Ainda não"]);
+    expect(options).toEqual(["1Marcar feito", "2Ainda não", "3Outra coisa…"]);
     // The old ghost hint ("Marcar como concluída (Tab)") is gone.
     expect(
       h.q<HTMLTextAreaElement>("[data-composer] textarea")?.placeholder,
@@ -673,7 +708,7 @@ describe("the composer asks to mark a delivered thread done", () => {
     await settle();
     press("Escape", document.body);
     await settle();
-    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(askShown(h.target)).toBe(false);
     expect(composerHidden(h.target)).toBe(false);
     expect(h.q("[data-ask-pill]")?.textContent).toContain("Isso foi entregue");
     expect(h.sent).toHaveLength(0);

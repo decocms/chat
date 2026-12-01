@@ -3869,7 +3869,10 @@ async function composerAskScreens(
     en: boolean,
     touch: boolean,
   ) => {
-    // One permission: the request, "Outra coisa…", Esc / Conversar with the pill, then 1 (or a tap) approves.
+    // One permission: the request, "Outra coisa…" hands over to the composer (its text answers), Esc (or the pill) goes
+    // back to the request, then 1 (or a tap) approves.
+    const field = () =>
+      page.locator("[data-composer]:visible textarea").first();
     const one = await room();
     const permission = await post(one, PERMISSION, ["Aprovar", "Negar"]);
     await page.goto(`${base}/b/${one}`, { waitUntil: "networkidle" });
@@ -3878,22 +3881,19 @@ async function composerAskScreens(
       .waitFor();
     await notInBody(page, permission);
     await shot(page, `composer-ask-permission-${width}`);
+    if (await page.locator("[data-ask-chat]").count())
+      throw new Error("composer-ask: the request still has a Conversar button");
     await page.locator('[data-ask-option="2"]').click();
-    await page
-      .locator("[data-ask-other-box]")
-      .fill(
-        en
-          ? "Push to a preview theme first, not live."
-          : "Publica primeiro num tema de preview, não no ar.",
-      );
+    await page.locator("[data-composer-reply]:visible").waitFor();
+    await field().fill(
+      en
+        ? "Push to a preview theme first, not live."
+        : "Publica primeiro num tema de preview, não no ar.",
+    );
     await shot(page, `composer-ask-other-${width}`);
-    await page.locator("[data-ask-back]").click();
-    if (touch) await page.locator("[data-ask-chat]").click();
-    else await page.keyboard.press("Escape");
-    await page.locator("[data-ask-pill]").waitFor();
-    await shot(page, `composer-ask-chat-${width}`);
-    await page.locator("[data-ask-pill]").click();
-    await page.locator('[data-ask-option="0"]').waitFor();
+    if (touch) await page.locator("[data-ask-pill]").click();
+    else await field().press("Escape");
+    await page.locator('[data-ask-option="0"]:visible').waitFor();
     if (touch) await page.locator('[data-ask-option="0"]').click();
     else await page.keyboard.press("1");
     await answered(one, permission, "Aprovar");
@@ -3907,10 +3907,8 @@ async function composerAskScreens(
     await page.goto(`${base}/b/${deny}`, { waitUntil: "networkidle" });
     await page.locator(`[data-composer-ask] [data-ask="${denied}"]`).waitFor();
     await page.locator('[data-ask-option="2"]').click();
-    await page
-      .locator("[data-ask-other-box]")
-      .fill("ok, mas num tema de preview");
-    await page.locator("[data-ask-other-send]").click();
+    await field().fill("ok, mas num tema de preview");
+    await page.locator("[data-composer-send]:visible").click();
     const verdict = await tool("permission_wait", {
       room_id: deny,
       message_id: denied,
@@ -3978,7 +3976,7 @@ async function composerAskScreens(
     });
     await page.locator(`[data-ask-mark-done="${epic_id}"]`).waitFor();
     await shot(page, `composer-ask-mark-done-${width}`);
-    if (touch) await page.locator("[data-ask-chat]").click();
+    if (touch) await page.locator('[data-ask-option="2"]').click();
     else await page.keyboard.press("Escape");
     await page.locator("[data-ask-pill]").waitFor();
     await shot(page, `composer-ask-mark-done-chat-${width}`);

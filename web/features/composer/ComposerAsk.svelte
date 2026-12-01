@@ -15,11 +15,12 @@
   /**
    * "The composer becomes the request" (PO, Dec 2026, variant E, like Claude Code's question): your Claude's questions
    * that wait on you in this thread, in the composer's place. Options are numbered: a click, 1–9, or Enter on the
-   * focused one (↑/↓ move) picks. The last one, "Outra coisa…", opens a box whose text is the answer. Esc (or
-   * "Conversar") gives the composer back. Several questions are a slider: ←/→ move, an answer goes to the next one, and
+   * focused one (↑/↓ move) picks. The last one, "Outra coisa…", is an option like the others (as Claude Code's "Type
+   * something"): it hands over to the composer, whose text answers the question. Esc does the same. Several questions
+   * are a slider: ←/→ move, an answer goes to the next one, and
    * "Revisar" shows every answer before "Enviar tudo". One question alone is sent at once (no confirmation, #718).
    * With no question waiting, `markDone` (a delivered thread, still open) asks to mark the thread done with the same
-   * keys: 1 / Enter "Marcar feito" (the status pill's `epic.status`), 2 "Ainda não", Esc conversar.
+   * keys: 1 / Enter "Marcar feito" (the status pill's `epic.status`), 2 "Ainda não", 3 / Esc the composer.
    */
   let {
     asks,
@@ -27,7 +28,8 @@
     vb,
     request,
     navigate,
-    onchat,
+    ontype,
+    away = false,
     onsent,
     onsend,
     markDone,
@@ -39,8 +41,11 @@
     vb: ChatBridge;
     request: RequestRoomCommand;
     navigate: (id: number) => void;
-    /** Esc / "Conversar": the normal composer comes back, with this request as a pill above it. */
-    onchat: () => void;
+    /** "Outra coisa…" / Esc: the composer takes over. With a question, what you type there answers it (a reply to it);
+     *  `prefill` is the options already picked in a multi-select. Without one, it is a normal message. */
+    ontype: (ask: Message | undefined, prefill?: string) => void;
+    /** The composer has the turn: the request stays (with its kept answers) but hidden, and its keys are off. */
+    away?: boolean;
     /** The room took these answers: the composer drops their questions now, before the room's update. */
     onsent: (ids: number[]) => void;
     /** The composer's own send hook (the room asks for notifications on the first send). */
@@ -53,16 +58,13 @@
     ondismiss?: () => void;
   } = $props();
   const uid = $props.id();
-  let root = $state<HTMLElement | null>(null),
-    box = $state<HTMLTextAreaElement | null>(null);
+  let root = $state<HTMLElement | null>(null);
   let active = true;
-  // Per question (its message id): the options picked (a multi-select's), what was typed in "Outra coisa…", and the
-  // answer kept for "Enviar tudo" in a slider.
+  // Per question (its message id): the options picked (a multi-select's), and the answer kept for "Enviar tudo" in a
+  // slider.
   let picked = $state<Record<number, number[]>>({}),
-    typed = $state<Record<number, string>>({}),
     answers = $state<Record<number, string>>({});
   let currentId = $state<number | "review" | null>(null),
-    editing = $state(false),
     focusAt = $state(0),
     sending = $state(false),
     failed = $state("");
@@ -82,7 +84,7 @@
   const view = $derived(current ? askView(current) : undefined);
   const choices = $derived(current ? askChoices(current) : undefined);
   /** The options and "Outra coisa…" last. */
-  const count = $derived(doneMode ? 2 : (choices?.options.length ?? 0) + 1);
+  const count = $derived(doneMode ? 3 : (choices?.options.length ?? 0) + 1);
   const answeredAll = $derived(open.every((ask) => ask.id in answers));
   const someAnswered = $derived(open.some((ask) => ask.id in answers));
   // A question answered elsewhere (the terminal, the user center) leaves the slider with its kept answer.
@@ -91,10 +93,8 @@
     untrack(() => {
       for (const key of Object.keys(answers))
         if (!ids.has(Number(key))) delete answers[Number(key)];
-      if (typeof currentId === "number" && !ids.has(currentId)) {
+      if (typeof currentId === "number" && !ids.has(currentId))
         currentId = null;
-        editing = false;
-      }
       if (currentId === "review" && open.length < 2) currentId = null;
     });
   });
@@ -120,7 +120,9 @@
     doneMode
       ? index === 0
         ? vb.t("Marcar feito")
-        : vb.t("Ainda não")
+        : index === 1
+          ? vb.t("Ainda não")
+          : vb.t("Outra coisa…")
       : index < (choices?.options.length ?? 0)
         ? (choices?.options[index] ?? "")
         : vb.t("Outra coisa…");
@@ -141,10 +143,6 @@
     if (!canFocus()) return;
     root?.querySelector<HTMLElement>(`[data-ask-option="${focusAt}"]`)?.focus();
   }
-  async function focusBox() {
-    await tick();
-    if (active && box?.isConnected) box.focus();
-  }
   // On a computer the request takes the focus as the composer would (not on a touch screen: no keyboard pops up).
   onMount(() => {
     if (
@@ -153,10 +151,16 @@
     )
       void focusOption(0);
   });
+  // Back from the composer: the focus comes back to the options.
+  let wasAway = false;
+  $effect(() => {
+    const now = away;
+    if (wasAway && !now) void focusOption(0);
+    wasAway = now;
+  });
 
   function go(target: number | "review") {
     currentId = target;
-    editing = false;
     failed = "";
     if (target === "review")
       void tick().then(() => {
@@ -216,7 +220,6 @@
     }
     sending = false;
     if (!done.length) return;
-    editing = false;
     currentId = null;
     onsent(done);
     void focusOption(0);
@@ -230,7 +233,6 @@
       return;
     }
     answers[ask.id] = text;
-    editing = false;
     advance(ask.id);
   }
   function sendAll() {
@@ -267,15 +269,15 @@
       if (sending || index < 0 || index >= count) return;
       focusAt = index;
       if (index === 0) void markThreadDone();
-      else ondismiss?.();
+      else if (index === 1) ondismiss?.();
+      else typeHere();
       return;
     }
     const ask = current;
     if (!ask || !choices || sending || index < 0 || index >= count) return;
     focusAt = index;
     if (index === choices.options.length) {
-      editing = true;
-      void focusBox();
+      typeHere();
       return;
     }
     if (choices.multi) {
@@ -290,23 +292,18 @@
   function confirmMulti() {
     const ask = current;
     if (!ask || !choices) return;
-    answer(answerText(choices, picked[ask.id] ?? [], typed[ask.id] ?? ""));
+    answer(answerText(choices, picked[ask.id] ?? [], ""));
   }
-  function submitTyped() {
-    const ask = current;
-    if (!ask || !choices || !view) return;
-    const text = answerText(
-      choices,
-      choices.multi ? (picked[ask.id] ?? []) : [],
-      typed[ask.id] ?? "",
-    );
-    // A permission or a plan reads any text that starts like "ok" or "sim" as an approval (permission_wait): a typed
-    // answer there is a deny, as the box says, so it goes with "Negar" first.
-    answer(view.kind === "question" || !text.trim() ? text : `Negar: ${text}`);
-  }
-  function back() {
-    editing = false;
-    void focusOption(count - 1);
+  /** "Outra coisa…" or Esc: the composer takes over. On a question, it answers that question (the options picked in a
+   *  multi-select come along); in Revisar or on "Marcar feito", it is a normal message. */
+  function typeHere() {
+    if (sending) return;
+    const ask = doneMode || reviewing ? undefined : current;
+    const prefill =
+      ask && choices?.multi
+        ? answerText(choices, picked[ask.id] ?? [], "")
+        : "";
+    ontype(ask, prefill || undefined);
   }
 
   function blocked(event: KeyboardEvent) {
@@ -325,6 +322,7 @@
   function keydown(event: KeyboardEvent) {
     if (
       !active ||
+      away ||
       !root?.isConnected ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -334,22 +332,11 @@
       blocked(event)
     )
       return;
-    if (editing) {
-      if (event.target !== box) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        back();
-      } else if (event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault();
-        submitTyped();
-      }
-      return;
-    }
     const key = event.key;
     if (key === "Escape") {
       event.preventDefault();
       // While answers go out the request stays: leaving it would stop a multi-answer send halfway.
-      if (!sending) onchat();
+      typeHere();
       return;
     }
     if (slider && (key === "ArrowLeft" || key === "ArrowRight")) {
@@ -378,7 +365,7 @@
     }
     if (key === "Enter" && !event.shiftKey) {
       const target = event.target;
-      // A focused control other than an option (Conversar, a tab, Confirmar) does its own Enter.
+      // A focused control other than an option (a tab, Enviar, Enviar tudo) does its own Enter.
       if (
         target instanceof HTMLElement &&
         root?.contains(target) &&
@@ -432,6 +419,7 @@
 <svelte:window onkeydown={keydown} />
 <section
   bind:this={root}
+  hidden={away}
   data-composer-ask
   aria-label={doneMode
     ? vb.t("Marcar a thread como feita")
@@ -516,24 +504,13 @@
             false,
             true,
             false,
-          )}
+          )}{@render option(2, undefined, false, false, false)}
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={sending}
-            data-ask-chat
-            onclick={onchat}
-            ><Icon icon="message-circle-01" size={14} />{vb.t(
-              "Conversar",
-            )}</Button
-          ><small
-            aria-hidden="true"
-            class="hidden text-xs text-muted-foreground md:inline"
-            >{vb.t("1–2 escolhe · Enter confirma · Esc conversar")}</small
-          >
-        </div>
+        <small
+          aria-hidden="true"
+          class="hidden text-xs text-muted-foreground md:block"
+          >{vb.t("1–3 escolhe · Enter confirma · Esc escreve")}</small
+        >
       </div>
     {:else if reviewing}<div
         data-ask-review
@@ -566,14 +543,6 @@
           {#if !answeredAll}<small class="mr-auto text-muted-foreground"
               >{vb.t("Só as respondidas vão agora.")}</small
             >{/if}<Button
-            variant="ghost"
-            size="sm"
-            disabled={sending}
-            onclick={onchat}
-            ><Icon icon="message-circle-01" size={14} />{vb.t(
-              "Conversar",
-            )}</Button
-          ><Button
             size="sm"
             data-ask-send-all
             disabled={!someAnswered || sending}
@@ -619,97 +588,46 @@
             />
           </div>{/if}
 
-        {#if editing}<div data-ask-other class="flex min-w-0 flex-col gap-2">
-            <label for="{uid}-other" class="text-xs text-muted-foreground"
-              >{vb.t(
-                "Escreva o que o Claude deve fazer",
-              )}{#if view.kind !== "question"}{" · "}{vb.t(
-                  "Numa permissão, conta como Negar (o hook só repassa a decisão).",
-                )}{/if}</label
-            >
-            <textarea
-              bind:this={box}
-              id="{uid}-other"
-              data-ask-other-box
-              rows="3"
-              value={typed[current.id] ?? ""}
-              oninput={(event) =>
-                (typed[current!.id] = event.currentTarget.value)}
-              disabled={sending}
-              class="min-h-20 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 font-sans text-sm text-foreground outline-none focus-visible:border-ring"
-            ></textarea>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <Button variant="ghost" size="sm" data-ask-back onclick={back}
-                ><Icon icon="arrow-left" size={14} />{vb.t(
-                  "voltar pro pedido",
-                )}</Button
-              ><Button
-                size="sm"
-                data-ask-other-send
-                disabled={sending ||
-                  !answerText(
-                    choices,
-                    choices.multi ? (picked[current.id] ?? []) : [],
-                    typed[current.id] ?? "",
-                  )}
-                aria-busy={sending || undefined}
-                onclick={submitTyped}
-                >{#if sending}<Spinner size="sm" />{/if}{slider
-                  ? vb.t("Próxima")
-                  : vb.t("Enviar")}</Button
-              >
-            </div>
-          </div>
-        {:else}<div
-            role={choices.multi ? "group" : "radiogroup"}
-            aria-labelledby="{uid}-title"
-            data-ask-options
-            class="flex min-w-0 flex-col gap-1"
-          >
-            {#each Array.from({ length: count }, (_, i) => i) as index (index)}{@const other =
-                index === choices.options.length}{@render option(
-                index,
-                choices.multi && !other
-                  ? "checkbox"
-                  : other
-                    ? undefined
-                    : "radio",
-                !other &&
-                  (choices.multi
-                    ? (picked[current.id] ?? []).includes(index)
-                    : answers[current.id] === choices.options[index]),
-                other,
-                other && !!typed[current.id]?.trim(),
-              )}{/each}
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <Button
-              variant="ghost"
+        <div
+          role={choices.multi ? "group" : "radiogroup"}
+          aria-labelledby="{uid}-title"
+          data-ask-options
+          class="flex min-w-0 flex-col gap-1"
+        >
+          {#each Array.from({ length: count }, (_, i) => i) as index (index)}{@const other =
+              index === choices.options.length}{@render option(
+              index,
+              choices.multi && !other
+                ? "checkbox"
+                : other
+                  ? undefined
+                  : "radio",
+              !other &&
+                (choices.multi
+                  ? (picked[current.id] ?? []).includes(index)
+                  : answers[current.id] === choices.options[index]),
+              false,
+              false,
+            )}{/each}
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <small
+            aria-hidden="true"
+            class="hidden text-xs text-muted-foreground md:inline"
+            >{slider
+              ? vb.t("1–9 escolhe · ←/→ muda de pedido · Esc escreve")
+              : vb.t("1–9 escolhe · Enter confirma · Esc escreve")}</small
+          >{#if choices.multi}<Button
               size="sm"
-              data-ask-chat
-              disabled={sending}
-              onclick={onchat}
-              ><Icon icon="message-circle-01" size={14} />{vb.t(
-                "Conversar",
-              )}</Button
-            ><small
-              aria-hidden="true"
-              class="hidden text-xs text-muted-foreground md:inline"
-              >{slider
-                ? vb.t("1–9 escolhe · ←/→ muda de pedido · Esc conversar")
-                : vb.t("1–9 escolhe · Enter confirma · Esc conversar")}</small
-            >{#if choices.multi}<Button
-                size="sm"
-                data-ask-confirm
-                disabled={sending || !(picked[current.id] ?? []).length}
-                aria-busy={sending || undefined}
-                onclick={confirmMulti}
-                >{#if sending}<Spinner size="sm" />{/if}{slider
-                  ? vb.t("Próxima")
-                  : vb.t("Enviar")}</Button
-              >{/if}
-          </div>
-        {/if}
+              data-ask-confirm
+              disabled={sending || !(picked[current.id] ?? []).length}
+              aria-busy={sending || undefined}
+              onclick={confirmMulti}
+              >{#if sending}<Spinner size="sm" />{/if}{slider
+                ? vb.t("Próxima")
+                : vb.t("Enviar")}</Button
+            >{/if}
+        </div>
       </div>{/if}
     {#if sending && !reviewing}<p
         role="status"
