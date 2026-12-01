@@ -168,6 +168,7 @@ test("switching an agent on starts a new launch: epoch + 1 and a new token; the 
 
 test("an agent opened by hand whose session ended (dropped) is never switched on: not by its row, its machine or Ligar Claude", async () => {
   const w = world();
+  await handAgent(w, "claude");
   w.conn("s_hand");
   await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM);
   const hand = w.sqlite.query(`SELECT e.id FROM agents e WHERE e.conn_id = 's_hand'`).get() as { id: string };
