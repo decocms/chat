@@ -134,3 +134,19 @@ test("native range has a real input path; detached/disposed callbacks cannot cha
   await settle();
   expect(localStorage.getItem("vb.room-layout-fixture.docW")).toBe("260");
 });
+// The short chat at the composer (Chat.svelte's timeline has `mt-auto`): only a column scroller pushes it down. Happy
+// DOM has no layout; `bun run screens -- --popin` measures the geometry in a browser.
+test("the chat scroller is a scrolling column, so the timeline's mt-auto anchors it at the bottom", async () => {
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() => mount(Fixture, { target }));
+  cleanup = async () => {
+    await unmount(component);
+  };
+  await settle();
+  const chat = target.querySelector<HTMLElement>("[data-room-chat]")!;
+  for (const name of ["flex", "flex-col", "overflow-y-auto", "min-h-0"])
+    expect(chat.classList.contains(name)).toBe(true);
+  // Not justify-content: flex-end, which makes the start of a long chat unreachable.
+  expect(chat.classList.contains("justify-end")).toBe(false);
+});

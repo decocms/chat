@@ -75,7 +75,7 @@
       options = { motion: motionAllowed(), live };
     return {
       rows: arrivals.see(key, rows, options),
-      chips: chipArrivals.see(key, rows, options),
+      chips: chipArrivals.see(key, rows, { live }),
     };
   });
 
@@ -211,9 +211,13 @@
 
 <svelte:window onkeydown={leaveSelection} />
 {#key room.id + ":" + thread}
+  <!-- At the foot of the chat (Gimenes, as in WhatsApp and iMessage): with few messages the conversation is next to
+       the composer and the space is above it; a new message comes in at the bottom and the others move up. When it
+       fills the chat it scrolls as before. `mt-auto` in the column of the scroller (RoomLayoutFrame, data-room-chat),
+       not justify-content: flex-end on the scroller, which makes the start of a long chat unreachable. -->
   <section
     data-chat-timeline
-    class="pb-6 font-sans text-sm text-foreground"
+    class="mt-auto shrink-0 pb-6 font-sans text-sm text-foreground"
     oncopy={copySelection}
   >
     <!-- Older messages: a quiet line, not a button that stands out (Gimenes #6064). It loads them when it comes into
@@ -320,7 +324,7 @@
                 {actions}
                 footer={footers.get(message.id)}
                 onpick={(id, shift) => clickForward(pickable, id, shift)}
-                freshChips={arrived.chips.get(message.id)}
+                chipMotion={arrived.chips.get(message.id)}
               />{/if}
           </div>
         </div>{/each}

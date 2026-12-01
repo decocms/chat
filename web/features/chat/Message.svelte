@@ -55,6 +55,8 @@
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import { forwardSelection, startForward } from "../forward/selection";
   import { forwardable } from "../forward/model";
+  import type { ChipMotion } from "./arrivals";
+  import { SvelteSet } from "svelte/reactivity";
   let {
     message: m,
     previous,
@@ -65,7 +67,7 @@
     actions,
     footer,
     onpick,
-    freshChips,
+    chipMotion,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -77,8 +79,8 @@
     footer?: Footer;
     /** Selection mode of "Encaminhar": a click (Shift for a range) or a tap on this message. */
     onpick?: (id: number, shift: boolean) => void;
-    /** The emoji of reactions that pop in (Chat.svelte, arrivals.ts). */
-    freshChips?: ReadonlySet<string>;
+    /** The reaction chips that pop in or whose count moves, by emoji (Chat.svelte, arrivals.ts). */
+    chipMotion?: ReadonlyMap<string, ChipMotion>;
   } = $props();
   // Selection mode (forward, like WhatsApp): a column of checkboxes at the left, the message moves to the right, and a
   // click anywhere on the message picks it. Links, files and buttons in it do nothing meanwhile.
@@ -214,8 +216,13 @@
   const reactable = $derived(
     !origin && kind !== "issue" && kind !== "notice" && kind !== "reminder",
   );
+  // A chip whose last reaction just left stays until it folds away (MessageReactions), and its row with it.
+  const left = new SvelteSet<string>();
   const reacted = $derived(
-    Object.values(m.reactions ?? {}).some((who) => who.length),
+    Object.values(m.reactions ?? {}).some((who) => who.length) ||
+      [...(chipMotion ?? [])].some(
+        ([emoji, move]) => move.gone && !left.has(`${emoji}:${move.seq}`),
+      ),
   );
   // Only the faces of who saw it (and the agents that passed) under the message: no chips, no "doing / done" line.
   // They sit under the message, right-aligned, in the gap to the next message, instead of taking a row (Valls).
@@ -674,7 +681,9 @@
           {#if reactable && reacted}<MessageReactions
               message={m}
               me={room.me}
-              fresh={(emoji) => !!freshChips?.has(emoji)}
+              motions={chipMotion}
+              {left}
+              onleft={(key) => left.add(key)}
               {actions}
               {vb}
             />{/if}

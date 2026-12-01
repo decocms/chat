@@ -735,6 +735,32 @@
   /* A new row in a list (an agent just added): grows to its height, fades and scales in, and its tint fades. */
   --animate-row-arrive: row-arrive 360ms var(--vb-ease-out-quint) both;
   --animate-row-flash: row-flash 1400ms ease-out both;
+  /* A new reaction chip under a message (MessageReactions.svelte): it pops from 0 to 115% and settles, its emoji
+     wobbles, its count rolls in, and its slot opens so the 🙂 button next to it slides over. */
+  --animate-reaction-pop: reaction-pop 340ms var(--vb-ease-out-cubic) both;
+  --animate-reaction-wobble: reaction-wobble 480ms ease-out both;
+  --animate-reaction-slot: reaction-slot 300ms var(--vb-ease-out-quint) both;
+  /* The last reaction of an emoji left: after its number rolls to 0, the chip fades and its slot closes. */
+  --animate-reaction-slot-close: reaction-slot-close 260ms
+    var(--vb-ease-out-quint) 200ms both;
+  /* A chip whose count goes up: a small bump of the chip and of its emoji. Two names of the same keyframes, so that
+     the next bump of the same chip starts again (a new animation-name restarts an animation). */
+  --animate-reaction-bump: reaction-bump 260ms var(--vb-ease-out-cubic);
+  --animate-reaction-bump-again: reaction-bump-again 260ms
+    var(--vb-ease-out-cubic);
+  --animate-reaction-emoji-bump: reaction-emoji-bump 300ms
+    var(--vb-ease-out-cubic);
+  /* The count of a chip rolls: up when it goes up (the old number leaves at the top), down when it goes down. */
+  --animate-count-in-up: count-in-up 260ms var(--vb-ease-out-quint) both;
+  /* The first count of a new chip rolls in while the chip pops (140 ms in). */
+  --animate-count-in-late: count-in-up 260ms var(--vb-ease-out-quint) 140ms both;
+  --animate-count-out-up: count-out-up 260ms var(--vb-ease-out-quint) both;
+  --animate-count-in-down: count-in-down 260ms var(--vb-ease-out-quint) both;
+  --animate-count-out-down: count-out-down 260ms var(--vb-ease-out-quint) both;
+  /* Reduced motion: a new chip only fades in. */
+  --animate-reaction-fade: reaction-fade 140ms linear both;
+  /* Reduced motion: a chip whose last reaction left fades out (its animationend removes it). */
+  --animate-reaction-fade-out: reaction-fade-out 140ms linear both;
   /* A step of a dialog that replaces the step before it. */
   --animate-step-in: step-in 260ms var(--vb-ease-out-quint) both;
   --animate-pulse-brightness: pulse-brightness 1.8s var(--vb-ease-in-out-cubic)
@@ -915,6 +941,114 @@
     grid-template-rows: 1fr;
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@keyframes reaction-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes reaction-wobble {
+  from {
+    transform: rotate(-14deg);
+  }
+  45% {
+    transform: rotate(10deg);
+  }
+  75% {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes reaction-slot {
+  from {
+    grid-template-columns: 0fr;
+  }
+  to {
+    grid-template-columns: 1fr;
+  }
+}
+
+@keyframes reaction-slot-close {
+  from {
+    grid-template-columns: 1fr;
+    opacity: 1;
+  }
+  to {
+    grid-template-columns: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes reaction-bump {
+  40% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes reaction-bump-again {
+  40% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes reaction-emoji-bump {
+  40% {
+    transform: scale(1.25);
+  }
+}
+
+@keyframes count-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes count-out-up {
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes count-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes count-out-down {
+  to {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes reaction-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes reaction-fade {
+  from {
+    opacity: 0;
   }
 }
 

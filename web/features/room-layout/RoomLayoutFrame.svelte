@@ -244,7 +244,8 @@
       class={props.overlayOpen || focus
         ? "hidden"
         : [
-            "col-start-2 row-start-4 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4",
+            // A column, so the timeline can sit at its foot (Chat.svelte, `mt-auto`): a short chat is next to the composer.
+            "col-start-2 row-start-4 flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-4",
             // Its own layer in a room switch, so the conversation lifts in (browser.viewTransition).
             "vt-room:[view-transition-name:room-chat]",
             // Full width as in Discord and Slack, with 24px gutters (16px on mobile) lined up with the composer and the cards above.
