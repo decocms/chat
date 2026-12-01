@@ -19,6 +19,7 @@ import { SttQuery, SttResult, CallJoinResult, CallTracksBody, CallAnswerBody, Ca
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
+import { ARCHIVED_SQL } from "./archived";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
 // index.ts mounts this app after its auth middleware.
@@ -587,14 +588,9 @@ export const api = roomPosts
 // Account and room lists.
 export const accountApi = api
   .get("/api/archived", async (c) => {
-    const rows = await c.get("svc").sqlAll(
-      `SELECT b.id, b.title, b.folder, b.summary, b.updated_at, m.archived_at,
-         (SELECT group_concat(email) FROM members m2 WHERE m2.book_id = b.id) AS members
-       FROM books b JOIN members m ON m.book_id = b.id
-       WHERE m.email = ? AND m.archived_at IS NOT NULL ORDER BY m.archived_at DESC`,
-      c.get("email"),
-    );
-    return c.json({ books: zm.array(ArchivedRoom).parse(rows) } satisfies ArchivedResult, 200);
+    const svc = c.get("svc");
+    const rows = (await svc.sqlAll(ARCHIVED_SQL, c.get("email"), svc.en ? "You" : "Você")) as Record<string, unknown>[];
+    return c.json({ books: zm.array(ArchivedRoom).parse(rows.map((r) => ({ ...r, dm: !!r.dm }))) } satisfies ArchivedResult, 200);
   })
   .get("/api/search", validator("query", (value,c) => {
     // Hono gives repeated keys as arrays; query() previously used the first.

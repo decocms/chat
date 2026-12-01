@@ -44,6 +44,8 @@
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
   import RoomLink from "./RoomLink.svelte";
+  import RoomRow from "./RoomRow.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   /**
@@ -51,7 +53,8 @@
    * it in the header row, with a `+` to start a conversation. Then small rows
    * where a room has its Main thread and Inbox: Home, your Inbox (all rooms,
    * at `/?inbox`) and "Você" (you and your Claude). Then "Pedidos" (invites and message requests waiting for your
-   * yes) and the conversations you've had (src/dm.ts). A DM is only a
+   * yes) and the conversations you've had (src/dm.ts), then "Arquivadas" when
+   * you archived one (it opens the Archive). A DM is only a
    * conversation: its row opens it, with nothing nested under it. The rail's
    * search (⌘K) finds a person or a conversation.
    */
@@ -68,6 +71,7 @@
   const dms = $derived(dmEntries($personal.me));
   const waits = $derived(waitsByRoom($personal.me?.waits ?? []));
   const current = $derived($nav.roomId ?? null);
+  const archivedDms = $derived($personal.me?.archived_dms ?? 0);
 </script>
 
 {#snippet dm(entry: DmEntry)}
@@ -146,5 +150,23 @@
           <SectionHeader title={homeText(lang, "dmConversations")} />
         </li>{/if}
       {#each dms.talked as entry (entry.room.id)}{@render dm(entry)}{/each}{/if}
+    <!-- The DMs you archived stay out of the list above; one row takes you to them in the Archive. -->
+    {#if archivedDms}<li data-dm-archived class="mt-3">
+        <RoomRow
+          href="/archived"
+          label={homeText(lang, "archivedDms")}
+          faded
+          onopen={controller.callbacks.archived}
+        >
+          {#snippet leading()}<Icon
+              icon="archive"
+              size={16}
+              class="shrink-0 text-muted-foreground"
+            />{/snippet}
+          {#snippet trailing()}<span class="text-xs text-muted-foreground"
+              >{archivedDms}</span
+            >{/snippet}
+        </RoomRow>
+      </li>{/if}
   </ul>
 </nav>
