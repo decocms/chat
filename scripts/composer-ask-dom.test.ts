@@ -1007,10 +1007,12 @@ describe("the composer asks to mark a delivered thread done", () => {
     const at = (messages: Message[]) =>
       threadLaunched(delivered("t-l", { messages }), "t-l");
     expect(at([launch(1, "t-l")])).toBe(true);
-    // The same agent posting again keeps it.
+    // The same agent posting again without done undoes it too ("Fazendo: …" after a partial result, thread 8a75ea69).
     expect(at([launch(1, "t-l"), post(2, "t-l", "me@test", "claude")])).toBe(
-      true,
+      false,
     );
+    // An open task blocks it: a delivery does not finish a thread whose task list says otherwise.
+    expect(threadLaunched(delivered("t-l", { open: true }), "t-l")).toBe(false);
     // Its own human, another person, another agent (even of the same account) undo it.
     expect(at([launch(1, "t-l"), post(2, "t-l", "me@test")])).toBe(false);
     expect(at([launch(1, "t-l"), post(2, "t-l", "you@test")])).toBe(false);
