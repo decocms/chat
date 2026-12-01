@@ -36,7 +36,7 @@ export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
 import { AGENTS_DEFAULT_OFF, AGENTS_DEFAULT_OFF_KEY, AGENTS_DEFAULT_OFF_SEEN } from "./delivery";
-import { ROOM_AGENTS_ALTERS, ROOM_AGENTS_BACKFILL, ROOM_AGENTS_BACKFILL_KEY, ROOM_AGENTS_SCHEMA } from "./roomAgents";
+import { ROOM_AGENTS_ALTERS, ROOM_AGENTS_BACKFILL, ROOM_AGENTS_BACKFILL_KEY, ROOM_AGENTS_SCHEMA, ROOM_AGENTS_SWITCHES, ROOM_AGENTS_SWITCHES_KEY, ROOM_AGENTS_SWITCHES_SEEN } from "./roomAgents";
 import { NAME_KEEP } from "../shared/agentNames";
 export { DocRoom } from "./docroom";
 
@@ -190,17 +190,18 @@ const SCHEMA = [
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
-  // Delivery per room (src/delivery.ts): a machine's switch (covers the sessions opened by hand on it; none = off, a
-  // sandbox = on) and a one-off agent's own (agent_rooms; none = off). Off = the agent is out of that room.
+  // Delivery per room before room_agents (msg 7268 PR 5): no code reads or writes these tables now (only the one-time
+  // migrations below). They stay, with their data, until a person confirms the drop.
   `CREATE TABLE IF NOT EXISTS machine_rooms (machine_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (machine_id, book_id))`,
   `CREATE TABLE IF NOT EXISTS agent_rooms (agent TEXT, book_id TEXT, delivery INTEGER, PRIMARY KEY (agent, book_id))`,
-  // Agents as people (src/personas.ts): a person's agent (name, machine, kind) and its switch in each room.
+  // Agents as people (src/personas.ts): a person's agent (name, machine, kind), a template for its seats; persona_rooms
+  // is its old switch per room (unused, see above).
   `CREATE TABLE IF NOT EXISTS agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS agent_personas_name ON agent_personas (email, name)`,
   `CREATE INDEX IF NOT EXISTS agent_personas_machine ON agent_personas (machine_id)`,
   `CREATE TABLE IF NOT EXISTS persona_rooms (persona_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (persona_id, book_id))`,
-  // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name (selfIn reads it) and
-  // its switch (not read yet).
+  // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. The
+  // only source of truth for a person's agents in a room.
   ...ROOM_AGENTS_SCHEMA,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
   // Calls (src/calls.ts): the bytes that browsers in calls received, per month ("2026-11").
@@ -219,6 +220,8 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
   { k: AGENTS_DEFAULT_OFF_KEY, run: (db) => AGENTS_DEFAULT_OFF.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - AGENTS_DEFAULT_OFF_SEEN) : db.prepare(q))) },
   // After AGENTS_DEFAULT_OFF: the seats take the switches that it wrote.
   { k: ROOM_AGENTS_BACKFILL_KEY, run: (db) => ROOM_AGENTS_BACKFILL.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - NAME_KEEP) : db.prepare(q))) },
+  // After the backfill (msg 7268 PR 5): the switches on that have no seat to follow get a free seat. Then nothing reads the old tables.
+  { k: ROOM_AGENTS_SWITCHES_KEY, run: (db) => [...ROOM_AGENTS_SWITCHES.machines.map((q) => db.prepare(q).bind(Date.now() - ROOM_AGENTS_SWITCHES_SEEN.machine)), ...ROOM_AGENTS_SWITCHES.sessions.map((q) => db.prepare(q).bind(Date.now() - ROOM_AGENTS_SWITCHES_SEEN.session))] },
 ];
 const runOnce = async (db: D1Database) => {
   for (const o of ONCE) {

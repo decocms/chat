@@ -3622,4 +3622,24 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Proxy the mp3 through the Worker, so that previews play too (this costs egress, and production does not need it). Add a catalog JSON to the decocms.com site (a different repo). Play the music into the call. Start the music at once instead of after a wait.
 - Risk: low. A change on the records site can stop the catalog. The card then never shows, and calls are unaffected.
 - Undo: Revert the commit.
+
+### 2026-12-01 · feat/room-agents-final · room_agents is the only source of truth; the router picks the agent
+
+- Agent: Claude Opus 5.5
+- Context: Design for msg 7268, PR 5 of 5: the router picks the agent of an ambiguous message, an offline agent keeps an explicit message and loses a routed one when its computer is offline, and every read of `persona_rooms`, `machine_rooms`, `agent_rooms.delivery`/`.name` and `members.claude_on` moves to `room_agents`. The old tables are not dropped (a human must confirm that). The design did not give these details.
+- Decision:
+  - A session with no seat in a room (it never read the room) follows the seat that it will take: its agent's seat (persona), else the newest seat of its computer in the room (a seat with no agent first), else, with no computer, the newest seat of its kind with no computer. None is off, a sandbox is on. This replaces `machine_rooms` (the switch of a computer is its seats) and `INHERIT_DELIVERY`.
+  - A computer's switch turned on with no seat and no agent on it makes one free seat (`claude`, no process). The next session opened by hand on that computer takes it (and its switch). "Ligar Claude" does the same for each computer of the person seen in the last 14 days with no seat in the room, so a CLI-only person keeps the old "Ligar Claude" behavior. A sandbox's switch with no seat makes a seat of kind `sandbox`; that seat is not an address seat (the sandbox is a handle, as before).
+  - A one-time migration (`room_agents_switches`, after the backfill) moves the last switches that only the old tables held: each computer seen in the last 14 days that is on in a room (`machine_rooms`) with no seat there, and each Claude.ai or older-CLI session seen in the last 30 days that is on in a room (`agent_rooms.delivery`) with no seat of its kind there, gets one free seat (on, no process). A test checks that every session then gets the same switch as the old tables gave it. It only adds rows; it changes no seat and deletes nothing.
+  - A claim no longer copies the process's switch to the seat: the seat keeps its own `on_`.
+  - A new main agent (a runner's first check-in) gets no seat: it is off everywhere until the person turns it on. Before, it copied `machine_rooms` where "Ligar Claude" was pressed.
+  - Removing an agent removes its seats. Renaming it renames its seats where the new name is free.
+  - The router asks Jev "which agent" only when the address is ambiguous and two or more agents can take it (on, not a role, online or offline with its computer online). The call runs beside the router's decision (no added latency) and only for a message that the rules did not ignore. One `noul` question per agent; a pick needs 0.7 or more, and every other agent 0.35 or less. A pick of every agent is "any".
+  - The threads of an agent are the titles of the threads (not main, not the call chat) where it posted or acked in the last 7 days, newest first, at most 4 (`Book.agentWork`).
+  - A message picked for two or more agents is shared like an ambiguous one: the first `ack doing` claims it.
+  - "@x offline, na fila" is the field `queued` in `read_room` on that message (for the person's agents). The app shows no new line for it: the agents list already shows the agent offline.
+  - `you_are.primary` stays `true` for older CLIs. `LISTEN_FRESH` stays only as presence (listening), not as a name rule.
+- Other options: Ask Jev in the same call as the decision (`own()`), which also needs the agent list for messages that are not ambiguous. Keep `machine_rooms` as the default for a session with no seat. Give a new main agent the seats of the rooms where its computer is on. Make a seat for each session when its computer is turned on. Show "na fila" under the message in the app.
+- Risk: medium. Every delivery check now reads `room_agents`. The one-time migration writes rows to the production `room_agents` table at the first deploy (only inserts). Free seats are named `claude`, `claude-2`…: the first session opened by hand on that computer takes the name. The router bench cases for "which agent" need the real Jev; they ran only in CI.
+- Undo: Revert the commit. The old tables still have their data from before this change; switches made after it are only in `room_agents`.
 - Status: open

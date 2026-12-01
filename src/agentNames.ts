@@ -5,8 +5,8 @@
 //
 // The name is the agent's seat in the room (src/roomAgents.ts, msg 7268 PR 2): its room_agents row. A Claude that
 // restarts, resumes or runs /clear with its seat (DECO_CHAT_SEAT, given by the runner) comes back as itself; a new
-// session without one gets the first free name with the atomic claim; one quiet for days frees its name.
-// agent_rooms.name only mirrors the seat for the code that still reads it.
+// session without one gets the first free name with the atomic claim; one quiet for days frees its name. Only the seat
+// holds the name (msg 7268, PR 5: agent_rooms.name is no longer written or read).
 //
 // An agent of the person (src/personas.ts) has its own name in every room: a process that runs it takes that name.
 //
@@ -14,7 +14,7 @@
 // its @name, the agent it replies to, the thread's owner, else all the person's live agents.
 
 import { NAME_KEEP, baseName } from "../shared/agentNames";
-import { DELIVERS, deliveryJoins } from "./delivery";
+import { seatJoin, seatOn } from "./delivery";
 import { rebindSeat, seatName, takeSeat, type Seat, type SeatClaim } from "./roomAgents";
 
 export type Self = {
@@ -28,8 +28,6 @@ export type Self = {
    *  and its listen ends. */
   evicted?: boolean;
 };
-
-type Row = { agent: string; name: string | null; role: string | null; listening_at: number | null; listen_room: string | null; seen_at: number | null; on_: number; machine_id: string | null };
 
 /** This agent's name in the room (its seat, src/roomAgents.ts) and the
  *  names of the human's other agents there. `take`: take the person's seat with that name from whoever holds it
@@ -46,16 +44,11 @@ export async function selfIn(
   const bound = opts.take ? await takeSeat(db, pre, now) : me.seat ? await rebindSeat(db, pre, me.seat, now).catch((e) => (console.error("room_agents seat", String(e)), null)) : null;
   if (bound?.persona)
     await db.prepare(`UPDATE agents SET persona_id = ?1, machine_id = coalesce((SELECT machine_id FROM agent_personas WHERE id = ?1), machine_id) WHERE id = ?2 AND email = ?3`).bind(bound.persona, me.agent, me.email).run();
-  const rows = (
-    await db
-      .prepare(
-        `SELECT ag.id AS agent, ar.name, ag.role, ag.listening_at, ag.listen_room, ag.seen_at, ${DELIVERS} AS on_, ag.machine_id
-         FROM agents ag LEFT JOIN agent_rooms ar ON ar.agent = ag.id AND ar.book_id = ?1 ${deliveryJoins("?1")}
-         WHERE ag.email = ?2 AND (ar.name IS NOT NULL OR ag.id = ?3)`,
-      )
-      .bind(book, me.email, me.agent)
-      .all<Row>()
-  ).results;
+  // This process: its machine and its switch here (its seat's, or the one its new seat gets, src/delivery.ts seatOn).
+  const self = await db
+    .prepare(`SELECT ag.machine_id, ${seatOn("?1")} AS on_ FROM agents ag ${seatJoin("?1")} WHERE ag.id = ?2 AND ag.email = ?3`)
+    .bind(book, me.agent, me.email)
+    .first<{ machine_id: string | null; on_: number }>();
   // The person's agents (src/personas.ts): a process that runs one has its name; the others' names are taken.
   const personas = (
     await db
@@ -65,7 +58,6 @@ export async function selfIn(
   ).results;
   const own = personas.find((p) => p.mine);
   const kind = own?.kind ?? baseName(me.client);
-  const self = rows.find((r) => r.agent === me.agent);
   // The agent's name wins over a role (Gimenes #6546): the room's list (shared/callable.ts) shows the agent by its name,
   // so its messages sign with that name too. Without either: the first free name of its kind, never another agent's.
   const seat = await seatName(
@@ -84,18 +76,16 @@ export async function selfIn(
     now,
   );
   const name = seat.name;
-  // The old readers of agent_rooms.name (the router, the room's list) see the seat; another of the person's agents that
-  // still had this name there (it lost the seat) loses it.
-  if (!seat.evicted && self?.name !== name)
-    await db.batch([
-      db
-        .prepare(`UPDATE agent_rooms SET name = NULL WHERE book_id = ?1 AND name = ?2 AND agent != ?3 AND agent IN (SELECT id FROM agents WHERE email = ?4)`)
-        .bind(book, name, me.agent, me.email),
-      db.prepare(`INSERT INTO agent_rooms (agent, book_id, name) VALUES (?, ?, ?) ON CONFLICT(agent, book_id) DO UPDATE SET name = excluded.name`).bind(me.agent, book, name),
-    ]);
-  const kept = rows.filter((r) => r.agent !== me.agent && r.name !== name && now - (r.seen_at ?? r.listening_at ?? 0) < NAME_KEEP);
-  // Others: its human's other processes here and every other agent of theirs, with or without a process. "@claude do X"
-  // while only claude-3 listens is for claude, not claude-3 (Gimenes #6546).
+  // The person's other seats here (not a sandbox's: that is a handle): each one with an agent, and each one whose
+  // session called within NAME_KEEP. "@claude do X" while only claude-3 listens is for claude, not claude-3 (Gimenes
+  // #6546).
+  const seats = (
+    await db
+      .prepare(`SELECT name, agent_id, persona_id, lease_at FROM room_agents WHERE email = ? AND book_id = ? AND coalesce(kind, '') != 'sandbox'`)
+      .bind(me.email, book)
+      .all<{ name: string; agent_id: string | null; persona_id: string | null; lease_at: number | null }>()
+  ).results;
+  const kept = seats.filter((r) => r.agent_id !== me.agent && r.name !== name && (r.persona_id || now - (r.lease_at ?? 0) < NAME_KEEP));
   return {
     name,
     kind,

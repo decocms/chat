@@ -10,8 +10,10 @@
 //   runRouterActions with the real Jev (Gimenes #4382). A false "yes" (closing a thread nobody closed) is the costly
 //   miss, so the report shows false positives apart.
 // - to: the cases of scripts/router-cases.json with `to`: the address of the message (msg 7268, PR 3,
-//   src/router-rule.ts address), the agents of the person that get it: @name, reply_to, thread owner, ambiguous. No
-//   model: the seats (`seats`, online and on unless said), `reply_agent` and `thread_owner` decide.
+//   src/router-rule.ts address), the agents of the person that get it: @name, reply_to, thread owner, ambiguous. The
+//   seats (`seats`, online and on unless said; `resumes`: offline but its computer is online), `reply_agent` and
+//   `thread_owner` decide. When that is ambiguous with two or more agents to choose from, Jev picks the agent from
+//   their kinds, roles and recent threads (`threads`; PR 5, src/router-jev.ts whichOf), as src/router.ts gate does.
 // Jev varies a little between runs, so a case that fails runs two more times and passes if both pass (2 of 3).
 //   bun scripts/router-bench.ts [--d1] [--min 0.85] [--only wake|actions] [--json scores.json]
 // CI: .github/workflows/router-bench.yml runs it on main and on the PR and compares (scripts/router-bench-compare.ts).
@@ -30,7 +32,7 @@ import { existsSync as has, writeFileSync } from "node:fs";
 // seats, reply_agent, thread_owner, to: an address case (the "to" part): the author's agents in the room, the agent
 // that wrote the message it replies to, the thread's owner, and the agents that must get it.
 type Case = { d1?: boolean; note?: string; agents?: string[]; own: boolean; name: string; sender: string; text: string; topic?: string; recent?: string; memory?: string; expected: "wake" | "ignore";
-  seats?: { name: string; online?: boolean; on?: boolean; role?: string }[]; reply_agent?: string; thread_owner?: string; to?: string[] };
+  seats?: { name: string; online?: boolean; on?: boolean; role?: string; kind?: string; resumes?: boolean; threads?: string[] }[]; reply_agent?: string; thread_owner?: string; to?: string[] };
 const args = process.argv.slice(2), min = Number(args[args.indexOf("--min") + 1]) || 0;
 /** A case passes on its first try, or on both of two more tries (2 of 3): Jev's noise does not fail a case, a real
  *  miss does. */
@@ -62,7 +64,10 @@ if (args.includes("--d1")) {
 }
 const wakeTally = { wake: { right: 0, n: 0 }, wake_d1: { right: 0, n: 0 } };
 // A base from before PR 3 (main before it) has no address(): the "to" part is new there.
-const address = (await import("../src/router-rule") as { address?: typeof import("../src/router-rule").address }).address;
+const ruleMod = await import("../src/router-rule") as Partial<typeof import("../src/router-rule")>;
+const address = ruleMod.address;
+// A base from before PR 5 has no pick of the agent: its ambiguous address stays "any".
+const jevMod = await import("../src/router-jev") as Partial<typeof import("../src/router-jev")>;
 const toTally = { right: 0, n: 0 };
 let d1n = 0;
 for (const c of cases) {
@@ -88,12 +93,24 @@ for (const c of cases) {
   // Its note too: a person wrote it about a real message.
   console.log(`${ok ? "ok " : "BAD"} ${got.padEnd(6)} (want ${c.expected}) ${c.own ? "own " : "other"}${runs > 1 ? " (3 runs)" : ""} | ${c.d1 ? "" : (c.note ?? "")} | ${shown}`);
   if (!c.to || !address) continue;
-  const seats = (c.seats ?? []).map((x) => ({ id: x.name, name: x.name, on: x.on ?? true, online: x.online ?? true, role: x.role ?? null }));
-  const to = address({ from: c.own ? "human" : "other", at: handlesOf(c.text), reply_agent: c.reply_agent ?? null, thread_owner: c.thread_owner ?? null }, seats);
-  const toOk = [...to.names].sort().join() === [...c.to].sort().join();
+  const seats = (c.seats ?? []).map((x) => ({ id: x.name, name: x.name, on: x.on ?? true, online: x.online ?? true, role: x.role ?? null, kind: x.kind ?? "claude", resumes: x.resumes ?? false }));
+  const base = address({ from: c.own ? "human" : "other", at: handlesOf(c.text), reply_agent: c.reply_agent ?? null, thread_owner: c.thread_owner ?? null }, seats);
+  const options = ruleMod.choices?.(base, seats) ?? null;
+  let to = base, pickWhy = "";
+  const settled = await settle(async () => {
+    to = base;
+    if (options && jevMod.whichOf && ruleMod.picked) {
+      const threads = (n: string) => c.seats?.find((x) => x.name === n)?.threads ?? [];
+      const pick = await jevMod.whichOf(env, c.name, memory, m, options.map((x) => ({ name: x.name, kind: x.kind ?? null, role: x.role, threads: threads(x.name) })));
+      to = ruleMod.picked(base, seats, pick.to);
+      pickWhy = ` · ${pick.why}`;
+    }
+    return [...to.names].sort().join() === [...c.to!].sort().join();
+  });
+  const toOk = settled.ok;
   toTally.n++;
   toTally.right += +toOk;
-  console.log(`${toOk ? "ok " : "BAD"} to [${to.names.join(",")}] by ${to.by} (want [${c.to.join(",")}]) | ${c.note ?? ""}`);
+  console.log(`${toOk ? "ok " : "BAD"} to [${to.names.join(",")}] by ${to.by} (want [${c.to.join(",")}])${settled.runs > 1 ? " (3 runs)" : ""} | ${c.note ?? ""}${pickWhy}`);
 }
 let failed = false;
 // The scores, for --json: right/n per part; false yes per action.

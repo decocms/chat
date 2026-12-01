@@ -12,6 +12,7 @@ import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { selfIn } from "./agentNames";
 import { SEAT_HEADER, SESSION_HEADER, evictedIn, runnerSeats, seatOf, sessionOf, type Seat } from "./roomAgents";
+import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
 import {
   bumpStat,
@@ -33,10 +34,8 @@ import { ASK_OPENER } from "./privateAsk";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
-  CLAUDE_SWITCH,
-  DELIVERS,
-  deliveryJoins,
-  INHERIT_DELIVERY,
+  seatJoin,
+  seatOn,
   MACHINE_FRESH,
   MACHINE_ID,
   OffRoom,
@@ -1330,9 +1329,9 @@ export const unreadRooms = (
        FROM members m JOIN books b ON b.id = m.book_id
        LEFT JOIN agents ag ON ag.id = ?1
        LEFT JOIN agent_reads c ON c.agent = ?1 AND c.book_id = b.id
-       ${deliveryJoins("b.id")}
+       ${seatJoin("b.id")}
        WHERE m.email = ?2 AND m.archived_at IS NULL AND coalesce(b.last_msg_id, 0) > coalesce(c.last_id, 0) AND b.updated_at > ?3 ${only ? "AND b.id = ?4" : ""}
-         AND ${DELIVERS} = ${muted ? 0 : 1} LIMIT 20`,
+         AND ${seatOn("b.id")} = ${muted ? 0 : 1} LIMIT 20`,
     )
     .bind(...(only ? [agent, email, since, only] : [agent, email, since]))
     .all<{ id: string; title: string; n: number; last_id: number; roles: string | null }>();
@@ -1343,8 +1342,8 @@ export const onRooms = async (db: D1Database, email: string, agent: string) =>
     (
       await db
         .prepare(
-          `SELECT b.id FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agents ag ON ag.id = ?1 ${deliveryJoins("b.id")}
-           WHERE m.email = ?2 AND m.archived_at IS NULL AND ${DELIVERS} = 1`,
+          `SELECT b.id FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agents ag ON ag.id = ?1 ${seatJoin("b.id")}
+           WHERE m.email = ?2 AND m.archived_at IS NULL AND ${seatOn("b.id")} = 1`,
         )
         .bind(agent, email)
         .all<{ id: string }>()
@@ -1360,7 +1359,6 @@ export async function ensureAgent(
   id: string,
   email: string,
   client: string,
-  oneOff = false,
 ) {
   const made = await db
     .prepare(
@@ -1369,8 +1367,8 @@ export async function ensureAgent(
     .bind(id, email, client, Date.now(), Date.now())
     .run();
   if (!made.meta.changes) return;
-  // A session with no machine and no sandbox (Claude.ai, an older CLI): on where its client's last session was on.
-  if (oneOff) await db.prepare(INHERIT_DELIVERY).bind(id, email, client).run();
+  // A session with no machine and no sandbox (Claude.ai, an older CLI) needs nothing here: until it has a seat in a room
+  // it follows the seats of its kind with no machine there (src/delivery.ts seatOn).
   await db
     .prepare(
       `INSERT OR IGNORE INTO agent_reads (agent, book_id, email, last_id, delivered_id)
@@ -1570,8 +1568,8 @@ async function call(
               // Only rooms where this agent is on (src/delivery.ts); the others wait for an agent that is on there.
               `SELECT w.book_id AS id, b.title FROM brief_wake w JOIN books b ON b.id = w.book_id
                JOIN members m ON m.email = w.email AND m.book_id = w.book_id LEFT JOIN agents ag ON ag.id = ?3
-               ${deliveryJoins("w.book_id")}
-               WHERE w.email = ?1 AND (?2 = '' OR w.book_id = ?2) AND ${DELIVERS} = 1 GROUP BY w.book_id`,
+               ${seatJoin("w.book_id")}
+               WHERE w.email = ?1 AND (?2 = '' OR w.book_id = ?2) AND ${seatOn("w.book_id")} = 1 GROUP BY w.book_id`,
             )
             .bind(me.email, only, me.agent)
             .all<{ id: string; title: string }>()
@@ -1921,8 +1919,8 @@ async function call(
       return { you_are: { name: `@${self.name}`, primary: true }, took: self.name === want };
     }
     case "claude_rooms": {
-      // A runner that sends its machine checks in (machines.seen_at) and gets that machine's switch per room
-      // (machine_rooms; none = off); the Claudes it runs (agent ids) become that machine's agents.
+      // A runner that sends its machine checks in (machines.seen_at) and gets, per room, the switch of the seats of
+      // that machine's agents (room_agents; none = off); the Claudes it runs (agent ids) become that machine's agents.
       const mc = recordValue(a.machine) ? a.machine : null;
       const mid =
         mc && typeof mc.id === "string" && MACHINE_ID.test(mc.id)
@@ -2063,14 +2061,16 @@ async function call(
       }
       const r = await db
         .prepare(
+          // No machine (an older runner): the rooms where the person has a seat, on when one of their seats is on.
           // listening = one of this person's agents waited on this room (or on all rooms) lately (LISTEN_FRESH), so the
           // runner can tell a Claude whose listener died from one that's fine.
-          `SELECT b.id, b.title, coalesce(mr.on_, m.claude_on) AS claude_on, EXISTS (SELECT 1 FROM agents a WHERE a.email = m.email AND a.listening_at > ?1 AND (a.listen_room = b.id OR a.listen_room IS NULL)) AS listening
+          `SELECT b.id, b.title, (SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = b.id AND ra.email = m.email) AS claude_on,
+             EXISTS (SELECT 1 FROM agents a WHERE a.email = m.email AND a.listening_at > ?1 AND (a.listen_room = b.id OR a.listen_room IS NULL)) AS listening
            FROM members m JOIN books b ON b.id = m.book_id
-           LEFT JOIN machine_rooms mr ON mr.machine_id = ?3 AND mr.book_id = b.id
-           WHERE m.email = ?2 AND (m.claude_on IS NOT NULL OR mr.on_ IS NOT NULL) AND m.archived_at IS NULL ORDER BY m.position IS NULL, m.position, b.created_at`,
+           WHERE m.email = ?2 AND m.archived_at IS NULL AND EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = b.id AND ra.email = m.email)
+           ORDER BY m.position IS NULL, m.position, b.created_at`,
         )
-        .bind(Date.now() - LISTEN_FRESH, me.email, machine)
+        .bind(Date.now() - LISTEN_FRESH, me.email)
         .all<{
           id: string;
           title: string;
@@ -2089,12 +2089,8 @@ async function call(
     }
     case "switch_claude": {
       const id = await room();
-      // Explicit, like "Ligar Claude" in the app (src/delivery.ts).
-      await db.batch(
-        CLAUDE_SWITCH.map((q) =>
-          db.prepare(q).bind(id, me.email, a.on ? 1 : 0),
-        ),
-      );
+      // Explicit, like "Ligar Claude" in the app: the person's seats here (src/seatSwitch.ts.mine).
+      await seatSwitch.mine(db, me.email, id, !!a.on);
       ctx.waitUntil(poke(env, [me.email], { t: "agents", book: id }));
       ctx.waitUntil(
         track(env, a.on ? "claude_on" : "claude_off", {
@@ -2377,11 +2373,11 @@ async function call(
     case "inbox": {
       const r = await db
         .prepare(
-          `SELECT b.id, b.title, b.updated_at, coalesce(b.last_msg_id, 0) AS last_id, coalesce(c.last_id, 0) AS seen, ${DELIVERS} AS on_
+          `SELECT b.id, b.title, b.updated_at, coalesce(b.last_msg_id, 0) AS last_id, coalesce(c.last_id, 0) AS seen, ${seatOn("b.id")} AS on_
            FROM members m JOIN books b ON b.id = m.book_id
            LEFT JOIN agent_reads c ON c.agent = ?1 AND c.book_id = b.id
            LEFT JOIN agents ag ON ag.id = ?1
-           ${deliveryJoins("b.id")}
+           ${seatJoin("b.id")}
            WHERE m.email = ?2 AND m.archived_at IS NULL AND (?3 = '' OR b.id = ?3) ORDER BY b.updated_at DESC LIMIT 50`,
         )
         .bind(me.agent, me.email, me.room ?? "")
@@ -2487,7 +2483,7 @@ async function call(
                 ...(self.evicted ? { evicted: true } : {}),
                 note: self.evicted
                   ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`
-                  : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply.",
+                  : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.",
               },
             }
           : {}),
@@ -3321,8 +3317,8 @@ async function stalledFor(env: Env, me: Me, only: string) {
   // Only rooms where this agent is on (src/delivery.ts).
   const rooms = (
     await env.DB.prepare(
-      `SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agents ag ON ag.id = ?2 ${deliveryJoins("b.id")}
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?3 = '' OR b.id = ?3) AND ${DELIVERS} = 1 ORDER BY b.updated_at DESC LIMIT 10`,
+      `SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id LEFT JOIN agents ag ON ag.id = ?2 ${seatJoin("b.id")}
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?3 = '' OR b.id = ?3) AND ${seatOn("b.id")} = 1 ORDER BY b.updated_at DESC LIMIT 10`,
     )
       .bind(me.email, me.agent, only)
       .all<{ book_id: string }>()
@@ -3423,13 +3419,7 @@ export async function handleAgentMcp(
     ? sid
     : `c_${props.email}|${agentIdClient(props.client)}`;
   if (agentOwner.get(agentId) !== props.email) {
-    await ensureAgent(
-      env.DB,
-      agentId,
-      props.email,
-      props.client,
-      !props.sandbox && !MACHINE_ID.test(cliHeader(request, "machine") ?? ""),
-    );
+    await ensureAgent(env.DB, agentId, props.email, props.client);
     // A sandbox's Claude is that sandbox's agent: its switch in the room covers it (src/delivery.ts).
     if (props.sandbox)
       await env.DB.prepare(
@@ -3489,7 +3479,7 @@ export async function handleAgentMcp(
         .run()
         .catch(() => {}),
     );
-  // Its role in the rooms (deco-chat listen --role, x-deco-chat-role; shared/roles.ts): none = the Primary. Written when it
+  // Its role in the rooms (deco-chat listen --role, x-deco-chat-role; shared/roles.ts): none = no role. Written when it
   // changes (cached per isolate like the machine), so the People list can show the chip.
   const roleHdr = (cliHeader(request, "role") ?? "").trim().toLowerCase();
   const role = ROLE_NAME.test(roleHdr) ? roleHdr : null;

@@ -47,6 +47,7 @@ function fixture() {
     `CREATE TABLE agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
     `CREATE TABLE persona_rooms (persona_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (persona_id, book_id))`,
     `CREATE TABLE sandboxes (email TEXT, book_id TEXT, name TEXT)`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, arm TEXT, decision TEXT, why TEXT, source TEXT, reply_id INTEGER, ms INTEGER, cost REAL, text TEXT, ts INTEGER, to_ids TEXT, to_names TEXT, to_by TEXT, PRIMARY KEY (book_id, msg_id, email))`,
     ...ROOM_AGENTS_SCHEMA,
   ])
@@ -266,4 +267,45 @@ test("claim: read_room gives claimed_by, and not_for_you to the other agents", a
   };
   expect(await read("claude")).toEqual(["@claude-2", true]);
   expect(await read("claude-2")).toEqual(["@claude-2", undefined]);
+});
+
+test("offline (msg 7268 2.4): @name to an offline agent waits in its queue, and read_room says so", async () => {
+  const f = fixture();
+  for (const q of [`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`, `CREATE TABLE members (book_id TEXT, email TEXT)`, `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`]) f.db.run(q);
+  f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
+  f.db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, ME]);
+  f.seat("claude");
+  f.seat("claude-2", { online: false });
+  const named = f.post("main", ME, "@claude-2 roda a migração");
+  const any = f.post("main", ME, "sobe a #13");
+  expect(await f.to(named)).toMatchObject({ names: ["claude-2"], by: "at", offline: ["claude-2"] });
+  // Ambiguous: only the live one, nothing queued.
+  expect(await f.to(any)).toMatchObject({ names: ["claude"], by: "any" });
+  expect(await f.to(any)).not.toHaveProperty("offline");
+  const out = await f.book.agentRead(ROOM, 0, ME, { agents: ["claude", "claude-2"], me: "claude", address: true });
+  const m = Object.fromEntries(out.messages.map((x) => [x.id, [x.not_for_you, x.queued]]));
+  expect(m[named]).toEqual([true, "@claude-2 offline: queued until it is back"]);
+  expect(m[any]).toEqual([undefined, undefined]);
+  // Back online: it wakes for it (its cursor never moved past it).
+  f.db.run(`UPDATE agents SET seen_at = ? WHERE id = 's_claude-2'`, [Date.now()]);
+  expect(await f.book.roleWake(ROOM, named - 1, ME, null, { name: "claude-2" })).toBe(true);
+});
+
+test("router pick (msg 7268, PR 5): the stored pick wakes only that agent; a pick of two is shared, and the first doing claims it", async () => {
+  const f = fixture();
+  f.seat("claude");
+  f.seat("claude-2");
+  f.seat("codex");
+  const one = f.post("t1", ME, "o PDF saiu sem rodapé");
+  const store = (id: number, names: string[]) =>
+    f.db.run(`INSERT INTO router_log (book_id, msg_id, email, decision, to_ids, to_names, to_by) VALUES (?, ?, ?, 'wake', ?, ?, 'router')`, [ROOM, id, ME, JSON.stringify(names.map((n) => `id-${n}`)), JSON.stringify(names)]);
+  store(one, ["claude-2"]);
+  expect(await f.to(one)).toMatchObject({ names: ["claude-2"], by: "router" });
+  expect(await f.book.roleWake(ROOM, one - 1, ME, null, { name: "claude" })).toBe(false);
+  expect(await f.book.roleWake(ROOM, one - 1, ME, null, { name: "claude-2" })).toBe(true);
+  expect(await f.book.agentAckClaim(ROOM, "s_claude-2", ME, "Claude Opus 5.5", one, "doing", "", self("claude-2"))).not.toHaveProperty("claimed");
+  const two = f.post("t2", ME, "revisa os dois PRs de checkout");
+  store(two, ["claude", "codex"]);
+  expect(await f.book.agentAckClaim(ROOM, "s_codex", ME, "Codex", two, "doing", "", self("codex"))).toMatchObject({ claimed: true });
+  expect(await f.book.agentAckClaim(ROOM, "s_claude", ME, "Claude Opus 5.5", two, "doing", "", self("claude"))).toMatchObject({ claimed: false, by: "@codex" });
 });

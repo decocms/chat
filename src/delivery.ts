@@ -1,35 +1,47 @@
-// Delivery (Nov 2026): whether an agent wakes for a room's messages. A process that runs one of the person's agents
-// (agents.persona_id, src/personas.ts) follows that agent's switch in the room (persona_rooms). Else, an agent opened
-// by a machine follows its own switch when it has one (agent_rooms: a session opened by hand, Gimenes #6453), else that
-// machine's switch (machine_rooms; a sandbox = on); a one-off agent (no machine) has its own (agent_rooms). Off = the
-// agent is out of the room: listening skips the room for it, and the room tools refuse it there (offIn). Before that
-// only listening skipped it, so a process that was in the room anyway (a Claude whose repo links the room, or one
-// switched off mid-task) read "@claude-3 …" and answered as the agent its human had turned off. The SQL needs `ag`
-// (agents), `m` (the agent's person's members row) and the room id.
+// Delivery (Nov 2026; msg 7268 PR 5): whether an agent wakes for a room's messages. The only switch is the agent's seat
+// in the room (room_agents.on_, src/roomAgents.ts): one row per agent of a person in a room, its id the key. Off = the
+// agent is out of the room: listening skips the room for it, and the room tools refuse it there (offIn).
 //
-// No row = off (Gimenes, 29/11/2026). Running the CLI or the app only makes a computer a possible target: a new room, a
-// room you join and a DM start with no agent on, and your human turns agents on per room and per machine in the web
-// app (the agents list, "Ligar Claude", switch_claude). Only a sandbox you make in a room is on there by default.
-// Before, no row was on (members.claude_on NULL counted as on): AGENTS_DEFAULT_OFF wrote a row for each switch that
-// was on that way, so the rooms that had an agent keep it.
+// A session with no seat in the room yet (it never read the room) gets the switch of the seat it will take: its
+// agent's seat there (persona), else the switch of its machine there (on when a seat of that machine is on: "the
+// machine's switch" is the seats on it, no table of its own), else (no machine: Claude.ai, an older CLI) a seat of the
+// same kind with no machine. None = off, except a sandbox in its own room (on).
+//
+// No row = off (Gimenes, 29/11/2026): a new room, a room you join and a DM start with no agent on, and your human turns
+// agents on per room in the web app (the agents list, "Ligar Claude", switch_claude).
+//
+// Before PR 5, four tables decided this (persona_rooms, machine_rooms, agent_rooms.delivery and members.claude_on).
+// Nothing reads or writes them now; LEGACY_DELIVERS stays only for the one-time backfill of room_agents.
 
-/** Whether agent `p` (agent_personas, src/personas.ts), with its persona_rooms row `pr`, is on in the room: its row;
- *  none = off. */
-export const PERSONA_ON = `coalesce(pr.on_, 0)`;
+/** The kind of agent `ag` from its client, as the seats store it (shared/agentNames.ts baseName). */
+const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END`;
 
-/** LEFT JOINs that DELIVERS reads, for the room id expression `book` (e.g. `b.id`, `?1`). */
-export const deliveryJoins = (book: string) =>
-  `LEFT JOIN machine_rooms mr ON mr.machine_id = ag.machine_id AND mr.book_id = ${book}
-   LEFT JOIN agent_rooms dr ON dr.agent = ag.id AND dr.book_id = ${book}
-   LEFT JOIN agent_personas p ON p.id = ag.persona_id
-   LEFT JOIN persona_rooms pr ON pr.persona_id = ag.persona_id AND pr.book_id = ${book}`;
+/** The LEFT JOIN that seatOn reads: agent `ag`'s seat (`ra_d`) in the room with id expression `book` (e.g. `b.id`,
+ *  `?1`). */
+export const seatJoin = (book: string) => `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ra_d.agent_id = ag.id`;
 
-/** 1 = deliver, 0 = muted. No row = 0, except a sandbox in its own room. */
-export const DELIVERS = `(CASE WHEN p.id IS NOT NULL THEN ${PERSONA_ON}
+/** 1 = deliver, 0 = muted, for agent `ag` in room `book` (with seatJoin): see the top of this file. With no seat of
+ *  its own, the newest seat that it follows decides (a seat with no agent first, on a machine: the sessions opened by
+ *  hand there). */
+export const seatOn = (book: string) => `coalesce(ra_d.on_,
+  CASE WHEN ag.persona_id IS NOT NULL THEN (SELECT max(x.on_) FROM room_agents x WHERE x.book_id = ${book} AND x.persona_id = ag.persona_id)
+    ELSE (SELECT x.on_ FROM room_agents x WHERE x.book_id = ${book} AND x.email = ag.email
+      AND (x.machine_id = ag.machine_id OR (ag.machine_id IS NULL AND x.machine_id IS NULL AND x.persona_id IS NULL AND x.kind = ${AG_KIND}))
+      ORDER BY x.persona_id IS NULL DESC, coalesce(x.lease_at, x.bound_at, 0) DESC LIMIT 1) END,
+  CASE WHEN ag.machine_id LIKE 'sb!_%' ESCAPE '!' THEN 1 ELSE 0 END)`;
+
+/** The switch before room_agents (persona_rooms, then a sandbox, then agent_rooms.delivery, then machine_rooms). Only
+ *  the one-time backfill (src/roomAgents.ts ROOM_AGENTS_BACKFILL) reads it, with legacyJoins. */
+export const LEGACY_DELIVERS = `(CASE WHEN p.id IS NOT NULL THEN coalesce(pr.on_, 0)
   WHEN ag.machine_id LIKE 'sb!_%' ESCAPE '!' THEN coalesce(mr.on_, 1)
   WHEN dr.delivery IS NOT NULL THEN dr.delivery
   WHEN ag.machine_id IS NOT NULL THEN coalesce(mr.on_, 0)
   ELSE 0 END)`;
+export const legacyJoins = (book: string) =>
+  `LEFT JOIN machine_rooms mr ON mr.machine_id = ag.machine_id AND mr.book_id = ${book}
+   LEFT JOIN agent_rooms dr ON dr.agent = ag.id AND dr.book_id = ${book}
+   LEFT JOIN agent_personas p ON p.id = ag.persona_id
+   LEFT JOIN persona_rooms pr ON pr.persona_id = ag.persona_id AND pr.book_id = ${book}`;
 
 /** The one-time migration to "no row = off" (schema_v k = AGENTS_DEFAULT_OFF_KEY, src/index.ts). It writes an explicit
  *  on row only where the old default (no row, members.claude_on NULL or 1) made the switch on, and never replaces a
@@ -42,7 +54,9 @@ export const DELIVERS = `(CASE WHEN p.id IS NOT NULL THEN ${PERSONA_ON}
  *     where they were delivered. The runner does not read this table for its room list, so no Claude opens.
  *  3. agent_rooms delivery = 1: each MCP session with no machine and no agent (Claude.ai, an older CLI) seen in the
  *     last 30 days, in each room of its person, where it has no delivery yet.
- *  Binds: ?1 = the oldest seen_at for step 3. */
+ *  Binds: ?1 = the oldest seen_at for step 3.
+ *  It ran once in production before room_agents. It stays so that a new database runs the same steps in the same order
+ *  before the room_agents backfill (on a new database these tables are empty). */
 export const AGENTS_DEFAULT_OFF_KEY = "agents_default_off";
 export const AGENTS_DEFAULT_OFF = [
   `INSERT OR IGNORE INTO persona_rooms (persona_id, book_id, on_)
@@ -59,35 +73,17 @@ export const AGENTS_DEFAULT_OFF = [
 /** Step 3 looks this far back. */
 export const AGENTS_DEFAULT_OFF_SEEN = 30 * 864e5;
 
-/** A new MCP session with no machine and no agent (a new Claude.ai conversation, an older CLI): it takes the switches
- *  of the newest earlier session of the same person and client, so "on" in a room stays on for that client's next
- *  sessions. Binds (new agent id, email, client). */
-export const INHERIT_DELIVERY = `INSERT OR IGNORE INTO agent_rooms (agent, book_id, delivery)
-  SELECT ?1, book_id, delivery FROM (
-    SELECT dr.book_id, dr.delivery, max(a.seen_at) FROM agent_rooms dr JOIN agents a ON a.id = dr.agent
-    WHERE a.email = ?2 AND a.client = ?3 AND a.id != ?1 AND a.machine_id IS NULL AND a.persona_id IS NULL AND dr.delivery IS NOT NULL
-    GROUP BY dr.book_id)`;
-
-/** "Ligar Claude" / "Desligar" (POST /api/books/:id/claude, switch_claude): the person's switch for the room
- *  (members.claude_on, which the runner reads for its room list) and, explicitly, the switch of each of their main
- *  agents and computers there. Before, claude_on was only the default for those with no row. Binds (room, email, 0|1). */
-export const CLAUDE_SWITCH = [
-  `UPDATE members SET claude_on = ?3 WHERE book_id = ?1 AND email = ?2`,
-  `INSERT OR REPLACE INTO persona_rooms (persona_id, book_id, on_) SELECT id, ?1, ?3 FROM agent_personas WHERE email = ?2 AND main = 1`,
-  `INSERT OR REPLACE INTO machine_rooms (machine_id, book_id, on_) SELECT id, ?1, ?3 FROM machines WHERE email = ?2`,
-];
-
 /** The part of D1 that offIn and hasApp use (this file is also type-checked without the Workers types). */
 type FirstDb = { prepare(sql: string): { bind(...values: unknown[]): { first<T>(): Promise<T | null> } } };
 
-/** Whether agent `agent` (one MCP session) is switched off in room `book` (DELIVERS = 0): its @name there when it is
- *  (its agent's name, else the name it took in the room), null when it is on. An agent with no row (not yet in agents,
+/** Whether agent `agent` (one MCP session) is switched off in room `book` (seatOn = 0): its @name there when it is
+ *  (its seat's name, else its agent's), null when it is on. An agent with no row (not yet in agents,
  *  or its person not a member) is not off: the membership check refuses it elsewhere. */
 export async function offIn(db: FirstDb, agent: string, book: string): Promise<{ name: string | null } | null> {
   const row = await db
     .prepare(
-      `SELECT ${DELIVERS} AS d, coalesce(p.name, dr.name) AS name FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
-       ${deliveryJoins("?1")} WHERE ag.id = ?2`,
+      `SELECT ${seatOn("?1")} AS d, coalesce(ra_d.name, (SELECT name FROM agent_personas WHERE id = ag.persona_id)) AS name
+       FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1 ${seatJoin("?1")} WHERE ag.id = ?2`,
     )
     .bind(book, agent)
     .first<{ d: number; name: string | null }>();

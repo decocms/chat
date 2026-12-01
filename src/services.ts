@@ -31,6 +31,7 @@ import { aiSpend, growthMetrics, infraMonitor } from "./reports";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
 import { createPersona, deletePersona, renamePersona, setPersonaRoom } from "./personas";
+import { seatSwitch } from "./seatSwitch";
 import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
 
@@ -224,12 +225,12 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       },
       rename: (id, name) => renamePersona(env.DB, email, id, name),
       remove: (id) => deletePersona(env.DB, email, id),
-      setRoom: async (id, book, on) => {
-        const own = await env.DB.prepare(`SELECT 1 FROM agent_personas WHERE id = ? AND email = ?`).bind(id, email).first();
-        if (!own) return false;
-        await setPersonaRoom(env.DB, id, book, on);
-        return true;
-      },
+      setRoom: (id, book, on) => setPersonaRoom(env.DB, email, id, book, on),
+    },
+    seats: {
+      mine: (book, on, every) => seatSwitch.mine(env.DB, email, book, on, every),
+      machine: (book, machine, on, sandboxName) => seatSwitch.machine(env.DB, email, machine, book, on, sandboxName),
+      agent: (book, agent, on) => seatSwitch.agent(env.DB, email, agent, book, on),
     },
     search: async (q) => {
       if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success) return false;
