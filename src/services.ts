@@ -115,7 +115,7 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
          JOIN books k ON k.id = x.book_id AND k.dm IS NULL LEFT JOIN users u ON u.email = y.email
         WHERE x.email = ?1 GROUP BY y.email ORDER BY last DESC LIMIT 200`,
     ).bind(email).all<{ email: string; name: string | null; avatar: number | null; rooms: string }>(),
-    db.prepare(`SELECT name, avatar, lang, read_receipts, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`).bind(email).first<Record<string, unknown>>(),
+    db.prepare(`SELECT name, avatar, lang, read_receipts, auto_approve, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`).bind(email).first<Record<string, unknown>>(),
     waitsFor(db, email),
     domain
       ? db.prepare(`SELECT u.email, u.name, u.avatar FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`)
@@ -162,6 +162,7 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
     ]),
     folders: keep("folders", MeFolder, folders),
     read_receipts: me?.read_receipts !== 0,
+    auto_approve: me?.auto_approve === 1,
     archived_dms: Number(me?.archived_dms ?? 0),
     waits: keep("waits", MeWait, waits.map((w) => ({ ...w, room: w.room ?? "", thread: w.thread ?? "main", author: w.author ?? "", text: w.text ?? "", ts: w.ts ?? 0 }))),
   });
@@ -410,6 +411,11 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       // Your DMs push their receipts again: the other person's tab drops (or gets back) your face and theirs at once.
       const dms = await env.DB.prepare(`SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND b.dm IS NOT NULL`).bind(email).all<{ book_id: string }>();
       ctx.waitUntil(Promise.all(dms.results.map((r) => bookStub(env, r.book_id).pushReceipts().catch(() => {}))));
+      ctx.waitUntil(poke(env, [email], { t: "me" }));
+      return { on };
+    },
+    setAutoApprove: async (on) => {
+      await env.DB.prepare(`UPDATE users SET auto_approve = ? WHERE email = ?`).bind(on ? 1 : 0, email).run();
       ctx.waitUntil(poke(env, [email], { t: "me" }));
       return { on };
     },
