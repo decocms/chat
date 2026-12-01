@@ -5,14 +5,19 @@
 # deco.chat plugin in herdr (its tab runs `deco-chat herdr`), the login, and the deco.chat menu bar app (tray/ in the
 # repo; it runs herdr with no window and `deco-chat herdr`, and starts at login). Then herdr opens, or the app does.
 # DECO_CHAT_NO_TRAY=1 skips the app (VIBEBOOK_NO_TRAY=1, the old name, too).
+# macOS with the app (Dec 2026): the app's own binary is the deco-chat CLI. ~/.local/bin/deco-chat links to it, a bun
+# or npm install of the CLI is removed, and the CLI updates only with the app (the menu, or `deco-chat update`).
 set -e
 ORIGIN="${DECO_CHAT_ORIGIN:-${VIBEBOOK_ORIGIN:-https://chat.decocms.com}}"
 TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-decocms/chat}}"
 LOCAL="$HOME/.local/bin"
 PATH_BEFORE="$PATH"
 export PATH="$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$LOCAL:$PATH"
-# The CLI command: deco-chat, or its old name vibebook (a CLI from before 1.8.1 has only that one).
-vb() { command -v deco-chat 2>/dev/null || command -v vibebook 2>/dev/null; }
+# The CLI command: deco-chat, or its old name vibebook (a CLI from before 1.8.1 has only that one). On macOS with the
+# app: the app's binary, through its link.
+# app: the app's binary (the new app's, unpacked in step 1, until step 6 puts it in place and links it).
+APP_CLI=""
+vb() { if [ -n "$APP_CLI" ]; then echo "$APP_CLI"; else command -v deco-chat 2>/dev/null || command -v vibebook 2>/dev/null; fi; }
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$1" >&2; exit 1; }
 
@@ -23,8 +28,106 @@ MIN_CLI=1.7.0
 older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]; }
 cli_version() { "$(vb)" --version 2>/dev/null | head -1 | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || echo 0.0.0; }
 
-step "1/6 deco-chat CLI"
-if [ -n "$(vb)" ]; then
+# The app for this computer, if there is one: the file name after deco.chat- in a release.
+ASSET=""
+if [ -z "${DECO_CHAT_NO_TRAY:-${VIBEBOOK_NO_TRAY:-}}" ]; then
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) ASSET=macos-aarch64.app.tar.gz;;
+    Darwin-x86_64) ASSET=macos-x86_64.app.tar.gz;;
+    Linux-x86_64|Linux-amd64) ASSET=linux-x86_64.AppImage;;
+  esac
+fi
+MAC_APP=""
+case "$ASSET" in macos-*) MAC_APP=1;; esac
+
+# The newest release of the app, from the server ($ORIGIN/api/tray/latest, src/trayLatest.ts). GitHub's API allows 60
+# requests an hour with no token: when it ran out, this script said "no release of the app yet" and updated nothing.
+# No version: stop here, with an error. Never a silent skip.
+TAG=""
+tray_latest() {
+  J=$(curl -fsSL "$ORIGIN/api/tray/latest" 2>/dev/null) || J=""
+  TAG=$(printf '%s' "$J" | sed -n 's/.*"tag": *"\(tray-v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1)
+  [ -n "$TAG" ] || fail "Couldn't read the newest version of the deco.chat app from $ORIGIN/api/tray/latest. The app was not installed or updated. Run this line again in a few minutes."
+  URL="https://github.com/$TRAY_REPO/releases/download/$TAG/deco.chat-$ASSET"
+}
+
+# macOS: the PATH of a login shell, as the room Claudes get it ($SHELL -ilc, tray/README.md).
+login_path() {
+  case "$(basename "${SHELL:-/bin/zsh}")" in
+    fish) "$SHELL" -ilc 'printf "\n__deco_path=%s\n" (string join : $PATH)';;
+    *) "${SHELL:-/bin/zsh}" -ilc 'printf "\n__deco_path=%s\n" "$PATH"';;
+  esac </dev/null 2>/dev/null | sed -n 's/^__deco_path=//p' | tail -1
+}
+# Adds ~/.local/bin to PATH in the login shell's profile, once, when the login shell does not have it.
+local_on_path() {
+  case ":$(login_path):" in *":$LOCAL:"*) return 0;; esac
+  LINE='export PATH="$HOME/.local/bin:$PATH"'
+  case "$(basename "${SHELL:-/bin/zsh}")" in
+    zsh) RC="${ZDOTDIR:-$HOME}/.zshrc";;
+    # bash reads the first of these three that exists.
+    bash) RC="$HOME/.profile"
+      if [ -f "$HOME/.bash_profile" ]; then RC="$HOME/.bash_profile"; elif [ -f "$HOME/.bash_login" ]; then RC="$HOME/.bash_login"; fi;;
+    fish) RC="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/deco-chat.fish"; mkdir -p "$(dirname "$RC")"
+      LINE='fish_add_path -g $HOME/.local/bin';;
+    *) RC="$HOME/.profile";;
+  esac
+  if grep -qs '# deco.chat: the deco-chat CLI' "$RC"; then return 0; fi
+  printf '\n# deco.chat: the deco-chat CLI (a link to the deco.chat app)\n%s\n' "$LINE" >> "$RC"
+  echo "added $LOCAL to PATH in $RC"
+}
+# One CLI: every other deco-chat that a login shell (or this script) could find is removed. A bun or npm install of the
+# CLI: `bun remove -g` or `npm rm -g`, by the manager that installed it. install.sh's commands: links to the app. Only
+# on macOS with the app: on Linux and Windows the person's own CLI stays.
+one_cli() {
+  printf '%s:%s\n' "$(login_path)" "$PATH" | tr ':' '\n' | while read -r d; do
+    [ -n "$d" ] && [ "$d" != "$LOCAL" ] || continue
+    for name in deco-chat vibebook; do
+      f="$d/$name"
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      t=$(readlink "$f" 2>/dev/null || true)
+      [ "$t" != "$APP_BIN" ] || continue
+      case "$t" in
+        *node_modules/@decocms/chat/*) pkg=@decocms/chat;;
+        *node_modules/vibebook.dev/*) pkg=vibebook.dev;;
+        *) pkg="";;
+      esac
+      if [ -n "$pkg" ]; then
+        case "$d" in
+          *.bun*) set -- "$(command -v bun || echo "$HOME/.bun/bin/bun")" remove -g "$pkg";;
+          *) set -- "$(command -v npm || echo npm)" rm -g "$pkg";;
+        esac
+        if "$@" >/dev/null 2>&1; then echo "removed $pkg ($*): the app's deco-chat is the CLI now"
+        else echo "warning: couldn't remove $f. Run: $*"; fi
+      elif [ "$d" = "$HOME/.deco-chat/bin" ] || [ "$d" = "$HOME/.vibebook/bin" ]; then
+        ln -sf "$APP_BIN" "$f" && echo "linked $f to the app"
+      else echo "warning: $f is another deco-chat, and it can come before the app's on PATH. Remove it."
+      fi
+    done
+  done || true
+  hash -r 2>/dev/null || true
+}
+
+# macOS: the new app, unpacked here; step 6 stops the old one and puts this one in its place.
+APP="$HOME/Applications/deco.chat.app"
+APP_BIN="$APP/Contents/MacOS/deco-chat"
+APP_TMP=""
+tray_mac_fetch() {
+  APP_TMP=$(mktemp -d)
+  # curl does not set the quarantine flag; xattr still clears it, in case.
+  curl -fsSL "$1" -o "$APP_TMP/app.tar.gz" || fail "Couldn't download the deco.chat app ($1). Run this line again."
+  tar -xzf "$APP_TMP/app.tar.gz" -C "$APP_TMP" || fail "Couldn't unpack the deco.chat app. Run this line again."
+  xattr -dr com.apple.quarantine "$APP_TMP/deco.chat.app" 2>/dev/null || true
+  [ -x "$APP_TMP/deco.chat.app/Contents/MacOS/deco-chat" ] || fail "The deco.chat app ($1) has no deco-chat CLI inside. Run this line again."
+  APP_CLI="$APP_TMP/deco.chat.app/Contents/MacOS/deco-chat"
+}
+
+if [ -n "$MAC_APP" ]; then
+  step "1/6 deco.chat app and its deco-chat CLI"
+  tray_latest
+  tray_mac_fetch "$URL"
+  echo "ok: deco.chat ${TAG#tray-v} (its deco-chat is the CLI on this Mac)"
+elif [ -n "$(vb)" ]; then
+  step "1/6 deco-chat CLI"
   V=$(cli_version)
   if older "$V" "$MIN_CLI"; then
     echo "deco-chat $V at $(vb) is too old (it talks to the old server, which is gone): updating"
@@ -40,7 +143,7 @@ if [ -n "$(vb)" ]; then
     older "$V" "$MIN_CLI" && fail "deco-chat at $(vb) is still $V. Remove it, then run this line again."
   fi
   echo "ok: $(vb) $V"
-else curl -fsSL "$ORIGIN/install.sh" | sh; fi
+else step "1/6 deco-chat CLI"; curl -fsSL "$ORIGIN/install.sh" | sh; fi
 
 step "2/6 deco-chat in Claude Code"
 command -v claude >/dev/null 2>&1 || fail "Claude Code not found. Install it (https://claude.com/claude-code), then run this line again."
@@ -89,13 +192,7 @@ fi
 # The app from the newest tray-v* release of the repo (.github/workflows/release-tray.yml names the files).
 TRAY=""
 tray_mac() {
-  APP="$HOME/Applications/deco.chat.app"
   PLIST="$HOME/Library/LaunchAgents/com.decochat.tray.plist"
-  TMP=$(mktemp -d)
-  # curl does not set the quarantine flag; xattr still clears it, in case.
-  curl -fsSL "$1" -o "$TMP/app.tar.gz" || fail "Couldn't download the deco.chat app ($1). Run this line again."
-  tar -xzf "$TMP/app.tar.gz" -C "$TMP" || fail "Couldn't unpack the deco.chat app. Run this line again."
-  xattr -dr com.apple.quarantine "$TMP/deco.chat.app" 2>/dev/null || true
   # Replace a running copy: stop its login item, the app, its core and its runner (not herdr: the Claudes run in it),
   # and wait until they are gone (one runner per machine).
   # -a: macOS pgrep/pkill skip their own ancestors by default, and this script always runs under the app: "Instalar
@@ -112,8 +209,16 @@ tray_mac() {
   fi
   mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents"
   rm -rf "$APP"
-  mv "$TMP/deco.chat.app" "$APP"
-  rm -rf "$TMP"
+  mv "$APP_TMP/deco.chat.app" "$APP"
+  rm -rf "$APP_TMP"
+  # The app's binary is the CLI: ~/.local/bin/deco-chat (and the old name) link to it, ~/.local/bin is on the login
+  # shell's PATH, and no other deco-chat comes first. The app links them again on each start.
+  mkdir -p "$LOCAL"
+  for name in deco-chat vibebook; do ln -sfn "$APP_BIN" "$LOCAL/$name"; done
+  APP_CLI="$LOCAL/deco-chat"
+  echo "linked $LOCAL/deco-chat to $APP_BIN"
+  local_on_path
+  one_cli
   # Opens the app at login. KeepAlive false: "Sair" in the menu really quits it.
   cat > "$PLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
@@ -175,23 +280,11 @@ UNIT
 
 step "6/6 deco.chat app (menu bar)"
 if [ -n "${DECO_CHAT_NO_TRAY:-${VIBEBOOK_NO_TRAY:-}}" ]; then echo "skipped (DECO_CHAT_NO_TRAY)"
+elif [ -z "$ASSET" ]; then echo "skipped: no app for $(uname -s) $(uname -m) yet"
+elif [ -n "$MAC_APP" ]; then tray_mac
 else
-  case "$(uname -s)-$(uname -m)" in
-    Darwin-arm64) ASSET=macos-aarch64.app.tar.gz;;
-    Darwin-x86_64) ASSET=macos-x86_64.app.tar.gz;;
-    Linux-x86_64|Linux-amd64) ASSET=linux-x86_64.AppImage;;
-    *) ASSET="";;
-  esac
-  TAG=$(curl -fsSL "https://api.github.com/repos/$TRAY_REPO/releases?per_page=50" 2>/dev/null | sed -n 's/.*"tag_name": *"\(tray-v[^"]*\)".*/\1/p' | head -1)
-  if [ -z "$ASSET" ]; then echo "skipped: no app for $(uname -s) $(uname -m) yet"
-  elif [ -z "$TAG" ]; then echo "skipped: no release of the app yet"
-  else
-    URL="https://github.com/$TRAY_REPO/releases/download/$TAG/deco.chat-$ASSET"
-    case "$ASSET" in
-      macos-*) tray_mac "$URL";;
-      *) tray_linux "$URL";;
-    esac
-  fi
+  tray_latest
+  tray_linux "$URL"
 fi
 
 if [ -n "$TRAY" ]; then

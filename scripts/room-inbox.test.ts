@@ -2,9 +2,12 @@ import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import type { InboxResult } from "../shared/schemas";
 import type { Wait, InboxMention, InboxTask } from "../web/app/types";
-import { roomInboxModel } from "../web/features/application/roomInboxModel";
+import {
+  inboxAsks,
+  roomInboxModel,
+} from "../web/features/application/roomInboxModel";
 import { createApplicationCopy } from "../web/features/application/copy";
-import { waitText } from "../web/features/waits/model";
+import { inboxCount, waitText } from "../web/features/waits/model";
 import { createApplicationInbox } from "../web/features/application/inbox";
 import { roomScopeFixture } from "./room-scope-fixtures";
 import { deferred, me, settle } from "./home-fixtures";
@@ -42,7 +45,7 @@ const task = (task_id: string, book_id = "aaaaaa"): InboxTask => ({
 test("room Inbox projects oldest-first asks/Claude/mentions without repeated message cards", () => {
   const data: InboxResult = {
     waits: [wait("m7", 4), wait("a9", 1), wait("tt1")],
-    mentions: [mention(7), mention(11, 3)],
+    mentions: [mention(7), { ...mention(11, 3), thread: "T9" }],
     tasks: [task("t1"), task("t2")],
   };
   const view = roomInboxModel(data, "aaaaaa", false);
@@ -56,6 +59,55 @@ test("room Inbox projects oldest-first asks/Claude/mentions without repeated mes
     view.groups.flatMap((group) => group.tasks.map((row) => row.task_id)),
   ).toEqual(["t2"]);
   expect(view.groups[0].first).toBe(data.tasks[1]);
+});
+test("one row per thread: its newest message, the count, every wait and mention in it; your Claude's questions apart", () => {
+  // Cecilia (thread 1866b58b): three posts of her agent in one DM thread were three rows.
+  const inThread = (ref: string, ts: number) => ({
+    ...wait(ref, ts),
+    thread: "T1",
+  });
+  const data: InboxResult = {
+    waits: [
+      inThread("m3", 1),
+      inThread("m5", 2),
+      inThread("r2", 4),
+      inThread("a6", 5),
+      inThread("b8", 6),
+      wait("m9", 7),
+    ],
+    mentions: [{ ...mention(4, 3), thread: "T1" }],
+    tasks: [],
+  };
+  const view = roomInboxModel(data, "aaaaaa", false);
+  expect(
+    view.messages.map((row) => [row.kind, row.thread, row.count, row.text]),
+  ).toEqual([
+    ["reply", "T1", 4, "r2"],
+    ["claude", "T1", 1, "a6"],
+    ["claude", "T1", 1, "b8"],
+    ["ask", "main", 1, "m9"],
+  ]);
+  const group = view.messages[0]!;
+  expect(group.wait?.ref).toBe("r2");
+  expect(group.waits.map((row) => row.ref)).toEqual(["r2", "m5", "m3"]);
+  expect(group.mentions.map((row) => row.msg_id)).toEqual([4]);
+  expect(group.key).toBe("th:aaaaaa:T1");
+  // "Resolve all" takes every ask (m) of every thread, not only each row's newest.
+  expect(inboxAsks(view.messages, ["aaaaaa/m9"]).map((row) => row.ref)).toEqual(
+    ["m5", "m3"],
+  );
+  // What you resolved (Undo window) leaves the row and its count.
+  const later = roomInboxModel(data, "aaaaaa", false, [
+    "aaaaaa/r2",
+    "aaaaaa/d4",
+  ]);
+  expect(later.messages[0]).toMatchObject({
+    kind: "ask",
+    count: 2,
+    text: "m5",
+  });
+  // The Inbox's number counts the same rows: T1's m/r waits are one, a6, b8 and m9 one each.
+  expect(inboxCount(data.waits)).toBe(4);
 });
 test("your open threads: never an ask, the fresher copy from your waits, quiet ones from the Inbox's list", () => {
   const ready = { ...wait("eT1", 5), thread: "T1", text: "review|2/2" };

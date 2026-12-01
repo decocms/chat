@@ -46,6 +46,7 @@
     roomRailTint,
   } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
+  import { inboxCount } from "../waits/model";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
@@ -321,7 +322,7 @@
     unreadDms($personal.me, $personal.seen, $nav.roomId ?? null),
   );
   // Desktop: your Inbox for all rooms sits under the logo while something waits on you (Gimenes #3837).
-  const waiting = $derived($personal.me?.waits.length ?? 0);
+  const waiting = $derived(inboxCount($personal.me?.waits ?? []));
   // The home cube turns while an agent works in any of your rooms: the rooms' busy_until, the same
   // signal as each room tile's turning ✻ (personal's clock ticks `now` when the earliest one ends).
   const working = $derived(

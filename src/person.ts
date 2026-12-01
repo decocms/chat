@@ -4,9 +4,13 @@ import type { Env } from "./index";
 import type { PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
+import { applyLiveSessions, markMachineDown, type HubSocket } from "./agentPresence";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
+/** A CLI hub's socket carries `m:<machine id>` (src/agent.ts checks that the machine is the person's). */
+const MACHINE_TAG = "m:";
+const machineOf = (tags: string[]) => tags.find((t) => t.startsWith(MACHINE_TAG))?.slice(MACHINE_TAG.length);
 /** One contact's state, sent from their Person DO to yours (POST /presence). `reply`: an answer to your own news. */
 const PresenceNotice = z.object({ email: z.string(), online: z.boolean(), at: z.number(), reply: z.optional(z.boolean()) });
 
@@ -27,11 +31,15 @@ export class Person extends DurableObject<Env> {
       const url = new URL(req.url);
       const [client, server] = Object.values(new WebSocketPair());
       const app = url.pathname === "/ws-me";
-      this.ctx.acceptWebSocket(server, app ? [socketWire(url), APP] : [socketWire(url)]);
+      const machine = app ? null : req.headers.get("x-hub-machine");
+      this.ctx.acceptWebSocket(server, app ? [socketWire(url), APP] : [socketWire(url), ...(machine ? [`${MACHINE_TAG}${machine}`, `at:${Date.now()}`] : [])]);
       if (app) await this.appOpened(server, req.headers.get("x-person"));
+      else if (machine) await this.rememberEmail(req.headers.get("x-person"));
       return new Response(null, { status: 101, webSocket: client });
     }
     const path = new URL(req.url).pathname;
+    // The machines' hub sockets, for the app's list (src/agentPresence.ts machineDown).
+    if (path === "/hubs") return Response.json(this.hubSockets());
     if (path === "/presence" && req.method === "POST") {
       const notice = PresenceNotice.safeParse(await req.json().catch(() => null));
       if (notice.success) await this.contactPresence(notice.data);
@@ -61,10 +69,46 @@ export class Person extends DurableObject<Env> {
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? (rpc ??= encodeCall(JSON.parse(msg) as PersonEvent)) : msg); } catch {}
     return new Response(null, { status: 204 });
   }
-  webSocketMessage() {} // the app only listens
+  /** The app only listens. A CLI hub sends its machine's live sessions when they change ({t:"sessions", ids}). */
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    const machine = machineOf(this.ctx.getTags(ws));
+    if (!machine || typeof raw !== "string" || raw.length > 20_000) return;
+    let m: unknown;
+    try { m = JSON.parse(raw); } catch { return; }
+    const msg = m as { t?: unknown; ids?: unknown };
+    if (msg?.t !== "sessions") return;
+    const email = await this.ctx.storage.get<string>("email");
+    if (!email) return;
+    if (await applyLiveSessions(this.env.DB, email, machine, msg.ids).catch(() => 0)) await this.pokeAgents();
+  }
   async webSocketClose(ws: WebSocket) {
     try { ws.close(); } catch {}
-    if (this.ctx.getTags(ws).includes(APP)) await this.applyPresence("close", this.appSockets(ws));
+    const tags = this.ctx.getTags(ws);
+    if (tags.includes(APP)) await this.applyPresence("close", this.appSockets(ws));
+    // The machine's last hub socket closed: its agents are down.
+    const machine = machineOf(tags);
+    if (machine && !this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`).some((x) => x !== ws)) {
+      const email = await this.ctx.storage.get<string>("email");
+      if (email && (await markMachineDown(this.env.DB, email, machine).catch(() => 0))) await this.pokeAgents();
+    }
+  }
+  private hubSockets(): HubSocket[] {
+    return this.ctx.getWebSockets().flatMap((ws) => {
+      const tags = this.ctx.getTags(ws);
+      const machine = machineOf(tags);
+      if (!machine) return [];
+      const at = Number(tags.find((t) => t.startsWith("at:"))?.slice(3)) || null;
+      return [{ machine, pongAt: this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null, openedAt: at }];
+    });
+  }
+  private async rememberEmail(person: string | null) {
+    const email = person?.toLowerCase();
+    if (email && (await this.ctx.storage.get<string>("email")) !== email) await this.ctx.storage.put("email", email);
+  }
+  /** The person's open apps refetch their rooms' agents. */
+  private async pokeAgents() {
+    const event = encodeCall({ t: "agents", book: "*" } satisfies PersonEvent);
+    for (const ws of this.ctx.getWebSockets(APP)) try { ws.send(event); } catch {}
   }
   async webSocketError(ws: WebSocket) { await this.webSocketClose(ws); }
   /** The end of the grace period, or the periodic refresh while online. */

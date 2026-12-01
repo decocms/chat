@@ -67,7 +67,7 @@ function fixture() {
   const book = new Book(ctx as unknown as ConstructorParameters<typeof Book>[0], { DB: none } as unknown as ConstructorParameters<typeof Book>[1]);
   book.set("book_id", "room01");
   book.wakeAt = async () => {};
-  book.sql.exec(`INSERT INTO epics (id, title, ts) VALUES ('e1', 'Ship it', 1), ('e2', 'Design', 2)`);
+  for (const [id, title, ts] of [["e1", "Ship it", 1], ["e2", "Design", 2]] as const) book.sql.exec(`INSERT INTO epics (id, title, ts, from_msg) VALUES (?, ?, ?, ?)`, id, title, ts, book.threadOrigin({ author: "ai", kind: "agent" }, undefined, title));
   const say = (thread: string, author: string, text = "oi", extra: Parameters<typeof book.addMessage>[3] = {}) => book.addMessage(thread, author, text, extra);
   const command = (ws: FakeSocket, value: Parameters<typeof encodeCall>[0]) =>
     book.webSocketMessage(ws as unknown as WebSocket, encodeCall(value));

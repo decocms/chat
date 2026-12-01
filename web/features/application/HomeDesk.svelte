@@ -84,7 +84,7 @@
   type Card = HomeInboxCard;
 
   let tab = $state<Tab>("foryou");
-  const model = $derived(roomInboxModel($inbox.data, "", true));
+  const model = $derived(roomInboxModel($inbox.data, "", true, $inbox.hidden));
   const summaries = $derived(
     new Map(($personal.me?.books ?? []).map((room) => [room.id, room])),
   );
@@ -384,16 +384,12 @@
       }
     // Everything else that waits on you leaves with Undo: a wait, or a held @mention.
     const waits = cards.flatMap((card) =>
-      card.kind !== "room" &&
-      card.kind !== "task" &&
-      card.kind !== "thread" &&
-      card.wait
-        ? [card.wait]
+      card.kind !== "room" && card.kind !== "task" && card.kind !== "thread"
+        ? (card.message?.waits ?? (card.wait ? [card.wait] : []))
         : [],
     );
-    const mentions = cards.flatMap((card) =>
-      !card.wait && card.message?.mention ? [card.message.mention] : [],
-    );
+    // A thread's card resolves all its messages: its held @mentions too.
+    const mentions = cards.flatMap((card) => card.message?.mentions ?? []);
     if (!waits.length && !mentions.length) return;
     const leave = cards.filter(
       (card) =>
@@ -854,6 +850,10 @@
                         ? t("1 nova")
                         : t("{n} novas", { n: row.news })
                       : row.where || row.room}</span
+                  >{/if}{#if (row.count ?? 1) > 1}<span
+                    data-inbox-count
+                    class="shrink-0 text-xs text-muted-foreground tabular-nums"
+                    >· {t("{n} mensagens", { n: row.count ?? 1 })}</span
                   >{/if}
                 <span
                   class="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"
