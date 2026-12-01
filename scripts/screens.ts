@@ -3809,11 +3809,13 @@ async function choicesScreens(
  * the plugin's hooks do. At 1440 px (Portuguese) and 390 px (English) it saves the request in the composer, "Outra
  * coisa…" with typed text, Esc / Conversar (the composer with the pill), a typed answer sent as a deny, the slider of
  * three asks, Revisar, and the thread after the answers (compact lines). A permission with an empty input shows no
- * box, and one with an object shows its fields (a long one opened). Then a delivered thread (all tasks done) asks
- * to mark it done: 1440 px marks it with Enter, 390 px taps "Ainda não" and reloads. A second test person opens a room
+ * box, and one with an object shows its fields (a long one opened). Then a delivered thread (all tasks done) with a
+ * public question that waits shows the normal composer; once the question is answered and the agent delivers, it
+ * asks to mark the thread done: 1440 px marks it with Enter, 390 px taps "Ainda não" and reloads. A second test person opens a room
  * where asks still wait and the answered room, and sees none of it. The run fails if the request is in the thread
  * body, if an answer does not reach `permission_wait`, if a compact line is missing, if "Marcar feito" does not mark
- * the thread, if "Ainda não" comes back, or if the other person sees an ask or a line.
+ * the thread, if "Ainda não" comes back, if the request shows while the question waits, or if the other person sees an
+ * ask or a line.
  */
 async function composerAskScreens(
   browser: import("playwright").Browser,
@@ -4016,8 +4018,50 @@ async function composerAskScreens(
         task_id: task.id,
         status: "done",
       });
+    // A public question with choices in the thread waits for its answer: the normal composer shows, not the
+    // mark-done request (Gimenes). After its answer (an option, then send) and the agent's delivery, the request shows.
+    const pending = (
+      (await tool("post", {
+        room_id: three,
+        thread: epic_id,
+        text: en
+          ? "Do I edit the banner in Studio and publish it?"
+          : "Edito o banner no Studio e publico?",
+        choices: en
+          ? ["Yes, edit in Studio and publish", "No, I do it in Studio"]
+          : ["Sim, edita no Studio e publica", "Não, eu faço no Studio"],
+      })) as { id: number }
+    ).id;
     await page.goto(`${base}/b/${three}?t=${epic_id}`, {
       waitUntil: "networkidle",
+    });
+    const pick = page
+      .locator(
+        `[data-chat-message="${pending}"] [data-choices] [role="radio"]:visible`,
+      )
+      .first();
+    await pick.waitFor();
+    await page.waitForTimeout(500);
+    if (await page.locator("[data-ask-mark-done], [data-ask-pill]").count())
+      throw new Error(
+        "composer-ask: the mark-done request showed while a question waits",
+      );
+    await shot(page, `composer-ask-mark-done-question-${width}`);
+    await pick.click();
+    await page.locator('[data-composer] button[type="submit"]:visible').click();
+    const picked = await tool("permission_wait", {
+      room_id: three,
+      message_id: pending,
+      timeout_seconds: 8,
+    });
+    if (!picked.text)
+      throw new Error("composer-ask: the question in the thread got no answer");
+    // The agent delivers after the answer: the request opens expanded (threadLaunched).
+    await tool("post", {
+      room_id: three,
+      thread: epic_id,
+      text: en ? "Banner published." : "Banner publicado.",
+      done: true,
     });
     await page.locator(`[data-ask-mark-done="${epic_id}"]`).waitFor();
     await shot(page, `composer-ask-mark-done-${width}`);
