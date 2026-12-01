@@ -1588,8 +1588,8 @@ describe("chat", () => {
     active.push(view);
     return {
       target,
-      update(next: Room, vb = props.vb) {
-        view.update({ ...props, room: next, list: next.messages, vb });
+      update(next: Room, vb = props.vb, more: Partial<ChatProps> = {}) {
+        view.update({ ...props, room: next, list: next.messages, vb, ...more });
       },
     };
   }
@@ -2152,7 +2152,11 @@ describe("chat", () => {
     const room = { ...fixture(), messages: [q] };
     const sent: RoomCommand[] = [];
     let resolve!: (result: CommandOutcome) => void;
+    // A waiting permission is in the composer now (composer-ask-dom.test.ts); the thread body leaves it out. Its
+    // buttons still show where a thread starts from it (the origin above the thread).
     const { target, update } = renderChat(room, {
+      origin: q,
+      list: [],
       actions: {
         request: (command) => {
           sent.push(command);
@@ -2173,7 +2177,7 @@ describe("chat", () => {
     await tick();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(sent[0]).toMatchObject({ t: "msg", text: "Aprovar", reply_to: 51 });
-    update({ ...room, messages: [] });
+    update({ ...room, messages: [] }, undefined, { origin: null });
     resolve({ ok: false, error: "late permission failure" });
     await tick();
     flushSync();
@@ -2190,6 +2194,8 @@ describe("chat", () => {
     const { target } = renderChat(
       { ...fixture(), messages: [q] },
       {
+        origin: q,
+        list: [],
         actions: {
           request: async (command) => {
             sent.push(command);
