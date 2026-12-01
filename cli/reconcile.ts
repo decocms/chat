@@ -40,7 +40,8 @@ export type Action =
   | { do: "reopen"; agent: DesiredAgent; terminal: LiveTerminal; why: string }
   /** A terminal of the runner whose agent is not desired here: close it (/exit, so its conversation is kept). */
   | { do: "close"; terminal: LiveTerminal; why: string }
-  /** A terminal of an agent its person removed (the server's kill list): kill its process tree at once (SIGKILL). */
+  /** A terminal of an agent its person removed (the server's kill list): kill its process tree now (SIGTERM, then
+   *  SIGKILL after a grace: cli/killTree.ts), not the gentle /exit. */
   | { do: "kill"; agent_id: string; epoch: number; terminal: LiveTerminal; why: string }
   /** An agent of the kill list with no live terminal here: it is gone, report it so. */
   | { do: "gone"; agent_id: string; epoch: number }
@@ -113,42 +114,4 @@ export function reconcile(machine: string, desired: DesiredAgent[], terminals: L
     .filter((k) => !legacyClosing && !mine.some((t) => t.agent_id === k.agent_id))
     .map((k) => ({ do: "gone", agent_id: k.agent_id, epoch: k.epoch }));
   return [...kills, ...gone, ...closes, ...reopens, ...opens, ...keeps];
-}
-
-/** One row of the process table (`ps -A -o pid=,ppid=`). */
-export type ProcessRow = { pid: number; ppid: number };
-
-/** The rows of `ps -A -o pid=,ppid=`. */
-export function parseProcessTable(text: string): ProcessRow[] {
-  return text.split("\n").flatMap((line) => {
-    const m = line.trim().match(/^(\d+)\s+(\d+)$/);
-    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]) }] : [];
-  });
-}
-
-/** The process tree of `roots`: each root that runs and all its descendants, parents before children. A pid ≤ 1 (init,
- *  launchd) is never in it. The table is read once, before any kill: a child whose parent dies is moved to init and
- *  could not be found after. */
-export function processTree(roots: number[], table: ProcessRow[]): number[] {
-  const children = new Map<number, number[]>();
-  for (const r of table) children.set(r.ppid, [...(children.get(r.ppid) ?? []), r.pid]);
-  const running = new Set(table.map((r) => r.pid));
-  const out: number[] = [];
-  const seen = new Set<number>();
-  const queue = roots.filter((p) => p > 1 && running.has(p));
-  while (queue.length) {
-    const pid = queue.shift()!;
-    if (seen.has(pid) || pid <= 1) continue;
-    seen.add(pid);
-    out.push(pid);
-    queue.push(...(children.get(pid) ?? []));
-  }
-  return out;
-}
-
-/** How the runner kills a tree: on Windows one `taskkill /T /F` per root (it walks the tree itself); elsewhere SIGKILL to
- *  each pid of the tree. */
-export function killPlan(platform: string, roots: number[], tree: number[]): { taskkill: string[][] } | { signal: "SIGKILL"; pids: number[] } {
-  if (platform === "win32") return { taskkill: roots.filter((p) => p > 1).map((p) => ["/PID", String(p), "/T", "/F"]) };
-  return { signal: "SIGKILL", pids: tree };
 }

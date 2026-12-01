@@ -59,6 +59,8 @@ export const AGENT_ENTITY_ALTERS = [
   // The launch epoch: a switch that turns the agent on, and "retry", add one (and give it a new token), so the runner
   // reopens a terminal that an older launch opened.
   `ALTER TABLE agents ADD COLUMN launch_epoch INTEGER`,
+  // Why its runner could not kill a removed agent (end_reason 'kill_failed': a pid still ran after SIGKILL), for the app.
+  `ALTER TABLE agents ADD COLUMN end_error TEXT`,
 ];
 /** Made by the one-time move (src/roomAgents.ts AGENTS_ENTITY), after the ALTERs above have run. */
 export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;

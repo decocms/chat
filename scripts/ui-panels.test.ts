@@ -8973,7 +8973,7 @@ describe("account", () => {
 });
 
 describe("agent settings and sandbox ownership", () => {
-  test("trash: the removed agent's row says encerrando… until its runner reports it killed, then leaves; late and offline say so", async () => {
+  test("trash: the removed agent's row says encerrando… until its runner reports it killed, then leaves; late and offline say so; a failed kill stays with its reason", async () => {
     const { default: Harness } = await import("./agent-rows-harness.svelte");
     const now = Date.now();
     const machine = "m_" + "a".repeat(32);
@@ -9121,6 +9121,41 @@ describe("agent settings and sandbox ownership", () => {
       await wait(260);
       flushSync();
       expect(target.querySelector(`[data-agent-closing="${C}"]`)).toBeNull();
+      // Even SIGKILL left a pid (runner 1.10.12+): the row comes back (also after it left) as an error with the
+      // runner's reason, no spinner, and it does not leave on the 30 s timeout.
+      const reason = "pid 300 (claude) still running after SIGKILL";
+      data.set({
+        ...base,
+        mine: [],
+        removing: [
+          { ...removing(B, "late-one", { age: 29_950 }), error: reason },
+        ],
+      });
+      flushSync();
+      const failed = target.querySelector(`[data-agent-closing="${B}"]`)!;
+      expect(failed).not.toBeNull();
+      expect(failed.getAttribute("data-agent-kill-failed")).toBe(B);
+      expect(failed.getAttribute("aria-busy")).toBe("false");
+      expect(
+        failed.querySelector("[data-agent-closing-label]")!.textContent,
+      ).toBe("não parou nem com kill -9");
+      expect(failed.querySelector("svg.animate-spin")).toBeNull();
+      expect(
+        target.querySelector(`[data-agent-kill-error="${B}"]`)!.textContent,
+      ).toContain(reason);
+      await wait(120);
+      flushSync();
+      expect(
+        target
+          .querySelector(`[data-agent-closing="${B}"]`)
+          ?.hasAttribute("data-leaving"),
+      ).toBe(false);
+      // The runner's retry killed it: the row leaves.
+      data.set({ ...base, mine: [], removing: [] });
+      flushSync();
+      await wait(260);
+      flushSync();
+      expect(target.querySelector(`[data-agent-closing="${B}"]`)).toBeNull();
     } finally {
       await unmount(instance);
       target.remove();

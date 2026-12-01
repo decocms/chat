@@ -7,7 +7,7 @@ import { expect, mock, test } from "bun:test";
 import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
 import { AgentRefused, removedIn } from "../src/agentEntity";
 import { offIn } from "../src/delivery";
-import { AGENTS_MANAGED, applyRunnerReport, desiredFor, desiredFromRows, KILL_WINDOW, killFor, parseReport, reconciles } from "../src/desiredState";
+import { AGENTS_MANAGED, KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
 import { entityColumns } from "./agentEntityFixture";
@@ -338,4 +338,52 @@ test("the one-time move: the agents of the old runner groups become managed, wit
   w.sqlite.run(`UPDATE agents SET machine_id = NULL, kind = NULL WHERE id LIKE 'a_%'`);
   for (const q of AGENTS_MANAGED) w.sqlite.run(q);
   expect(w.sqlite.query(`SELECT managed, machine_id, kind, launch_epoch FROM agents WHERE id LIKE 'a_%'`).get()).toEqual({ managed: 1, machine_id: MAC, kind: "claude", launch_epoch: 0 });
+});
+
+test("remove: the agent enters its machine's kill list until its runner reports it killed", async () => {
+  const w = world();
+  const a = await add(w);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const t0 = Date.now();
+  expect(await removeAgent(w.db as never, ME, ROOM, a.id, t0)).toEqual({ ok: true });
+  expect(await killFor(w.db as never, ME, MAC, t0 + 1)).toEqual([{ agent_id: a.id, epoch: d.epoch }]);
+  // Not another machine's list; not after KILL_WINDOW (its runner then closes it the gentle way).
+  expect(await killFor(w.db as never, ME, PC, t0 + 1)).toEqual([]);
+  expect(await killFor(w.db as never, ME, MAC, t0 + KILL_WINDOW + 1)).toEqual([]);
+  // Another machine cannot report it killed.
+  const killed = parseReport({ v: "1.10.11", agents: [{ agent_id: a.id, epoch: d.epoch, state: "killed" }] })!;
+  expect(await applyRunnerReport(w.db as never, ME, PC, killed)).toBe(false);
+  expect(await applyRunnerReport(w.db as never, ME, MAC, killed)).toBe(true);
+  expect(await killFor(w.db as never, ME, MAC, t0 + 1)).toEqual([]);
+  expect(w.sqlite.query(`SELECT end_reason, end_error FROM agents WHERE id = ?`).get(a.id)).toEqual({ end_reason: "killed", end_error: null });
+});
+
+test("kill_failed: the reason is kept for the app, the runner retries for KILL_RETRY, and a later killed clears it", async () => {
+  const w = world();
+  const a = await add(w);
+  const t0 = Date.now();
+  await removeAgent(w.db as never, ME, ROOM, a.id, t0);
+  const reason = "pid 300 (claude) still running after SIGKILL";
+  const failed = parseReport({ v: "1.10.11", agents: [{ agent_id: a.id, epoch: 1, state: "kill_failed", error: reason }] })!;
+  expect(failed.agents[0]).toMatchObject({ state: "kill_failed", error: reason });
+  expect(await applyRunnerReport(w.db as never, ME, MAC, failed)).toBe(true);
+  // The same error again changes nothing (no new poke to the app).
+  expect(await applyRunnerReport(w.db as never, ME, MAC, failed)).toBe(false);
+  expect(w.sqlite.query(`SELECT end_reason, end_error FROM agents WHERE id = ?`).get(a.id)).toEqual({ end_reason: "kill_failed", end_error: reason });
+  // Still in the kill list past KILL_WINDOW (the runner tries again), until KILL_RETRY.
+  expect((await killFor(w.db as never, ME, MAC, t0 + KILL_WINDOW + 1)).map((k) => k.agent_id)).toEqual([a.id]);
+  expect(await killFor(w.db as never, ME, MAC, t0 + KILL_RETRY + 1)).toEqual([]);
+  const killed = parseReport({ v: "1.10.11", agents: [{ agent_id: a.id, epoch: 1, state: "killed" }] })!;
+  expect(await applyRunnerReport(w.db as never, ME, MAC, killed)).toBe(true);
+  expect(w.sqlite.query(`SELECT end_reason, end_error FROM agents WHERE id = ?`).get(a.id)).toEqual({ end_reason: "killed", end_error: null });
+});
+
+test("killed or kill_failed never touches an agent that was not removed", async () => {
+  const w = world();
+  const a = await add(w);
+  const r = parseReport({ v: "1.10.11", agents: [{ agent_id: a.id, epoch: 1, state: "killed" }, { agent_id: a.id, epoch: 1, state: "kill_failed", error: "x" }] })!;
+  expect(await applyRunnerReport(w.db as never, ME, MAC, r)).toBe(false);
+  expect(w.sqlite.query(`SELECT state, end_reason FROM agents WHERE id = ?`).get(a.id)).toMatchObject({ end_reason: null });
+  expect(kills("1.10.10")).toBe(false);
+  expect(kills("1.10.11")).toBe(true);
 });

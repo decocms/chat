@@ -252,7 +252,7 @@ export const TOOLS = [
   {
     name: "claude_rooms",
     description:
-      "The check-in of a machine's runner (deco-chat watch / deco-chat herdr --core). It answers `desired`: the exact list of agents that must run on this machine ({agent_id, room_id, title, name, kind, token, epoch, session}, src/desiredState.ts). The runner opens each one with DECO_CHAT_AGENT_ID=<token> in its env, closes the terminals of agents that are not in the list, and sends what runs in `report`. The same list comes over the hub's socket when it changes.",
+      "The check-in of a machine's runner (deco-chat watch / deco-chat herdr --core). It answers `desired`: the exact list of agents that must run on this machine ({agent_id, room_id, title, name, kind, token, epoch, session}, src/desiredState.ts). The runner opens each one with DECO_CHAT_AGENT_ID=<token> in its env, closes the terminals of agents that are not in the list, and sends what runs in `report`. Next to it, `kill`: the agents removed in the app ({agent_id, epoch}), whose process tree the runner kills (SIGTERM, then SIGKILL) and reports `killed`, or `kill_failed` with `error` when a pid survives SIGKILL. The same lists come over the hub's socket when they change.",
     inputSchema: {
       type: "object",
       properties: {

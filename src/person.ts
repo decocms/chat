@@ -88,8 +88,11 @@ export class Person extends DurableObject<Env> {
     } else if (msg?.t === "desired?") await this.sendDesired(email, machine, [ws]);
     else if (msg?.t === "runner") {
       const report = parseReport(msg.report);
-      if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false))))
+      if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false)))) {
         await this.pokeAgents();
+        // A removed agent reported killed leaves the kill list: the hub gets the list without it.
+        if (report.agents.some((a) => a.state === "killed")) await this.sendDesired(email, machine, [ws]);
+      }
     }
   }
   /** Each machine's hub sockets get that machine's desired list (src/desiredState.ts). */

@@ -12,8 +12,12 @@
 //
 // Next to the list, the server sends `kill`: the agents of the machine that their person removed (the trash in "Seus
 // agents") in the last KILL_WINDOW, until the runner reports them `killed`. The runner kills the process tree of such an
-// agent's terminal at once (SIGKILL), not with the gentle close of an agent switched off (/exit, then kill after 20 s,
-// so its conversation is kept). A runner older than KILL_CLI does not read `kill` and closes it the gentle way.
+// agent's terminal now (SIGTERM, SIGKILL after a grace, cli/killTree.ts), not with the gentle close of an agent switched
+// off (/exit, so its conversation is kept), and sweeps any process of it that outlived its terminal. When even SIGKILL
+// leaves a pid running it reports `kill_failed` with the reason: the app's row says so (agents.end_error), and the agent
+// stays in the kill list for KILL_RETRY so the runner tries again (1.10.11 sent SIGKILL at once and had no
+// kill_failed; 1.10.12 escalates and reports it). A runner older than KILL_CLI does not read `kill` and
+// closes it the gentle way; the app then drops the row at once, as before.
 //
 // Each entry carries the agent's launch token (`<agent id>:<nonce>`, DECO_CHAT_AGENT_ID) and its launch epoch. A switch
 // that turns an agent on, and "retry", give it a new nonce and epoch + 1 (src/seatSwitch.ts): the runner reopens a
@@ -40,6 +44,8 @@ export const KILL_CLI = "1.10.11";
 /** How long a removed agent stays in its machine's `kill` list when its runner does not report it killed (an offline
  *  machine that comes back in this time still kills it; after, its runner closes it the gentle way). */
 export const KILL_WINDOW = 10 * 60_000;
+/** How long an agent whose kill failed stays in the kill list (the runner retries) and in the app (its error shows). */
+export const KILL_RETRY = 24 * 3600_000;
 /** The kinds a runner opens. */
 export const RUNNER_KINDS = ["claude", "codex"] as const;
 
@@ -114,15 +120,19 @@ export function desiredFromRows(rows: Row[], machine: string): DesiredAgent[] {
 /** A removed agent that its machine's runner must kill: its id and its last launch epoch. */
 export type KillAgent = { agent_id: string; epoch: number };
 
-/** The removed agents of `machine` that wait for their runner's `killed` (binds: email, machine, removed since).
- *  src/agentAdmin.ts removeAgent sets `end_reason = 'removed'`; the runner's `killed` report sets `'killed'`. */
+/** A removed agent whose process the runner has not confirmed gone: `removed` (src/agentAdmin.ts removeAgent) for
+ *  KILL_WINDOW, `kill_failed` (the runner's report: even SIGKILL left a pid) for KILL_RETRY from its first failure. The runner's `killed`
+ *  report sets `'killed'` and it leaves. Binds: ?N = removed since, ?(N+1) = failed since. */
+export const killing = (alias: string, n: number) =>
+  `${alias}managed = 1 AND ${alias}state = 'removed' AND ((${alias}end_reason = 'removed' AND ${alias}ended_at > ?${n}) OR (${alias}end_reason = 'kill_failed' AND ${alias}ended_at > ?${n + 1}))`;
+
+/** The kill list of a machine (binds: email, machine, removed since, failed since). */
 export const KILL_SQL = `SELECT id AS agent_id, coalesce(launch_epoch, 0) AS epoch FROM agents
-  WHERE email = ?1 AND machine_id = ?2 AND managed = 1 AND state = 'removed' AND end_reason = 'removed' AND ended_at > ?3
-  ORDER BY id LIMIT 50`;
+  WHERE email = ?1 AND machine_id = ?2 AND ${killing("", 3)} ORDER BY id LIMIT 50`;
 
 /** The kill list of a machine. */
 export async function killFor(db: DesiredDb, email: string, machine: string, now = Date.now()): Promise<KillAgent[]> {
-  const rows = (await db.prepare(KILL_SQL).bind(email, machine, now - KILL_WINDOW).all<{ agent_id: string; epoch: number | null }>()).results;
+  const rows = (await db.prepare(KILL_SQL).bind(email, machine, now - KILL_WINDOW, now - KILL_RETRY).all<{ agent_id: string; epoch: number | null }>()).results;
   return rows.map((r) => ({ agent_id: r.agent_id, epoch: r.epoch ?? 0 }));
 }
 
@@ -143,8 +153,16 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
 
 /** A runner's report of one agent: the terminal it runs in, and the epoch it was opened with. state: `opening` (the
  *  terminal was started), `running` (the agent's process runs there), `closing`, `failed` (it could not open), `killed`
- *  (an agent of the kill list: its process tree is gone, or it had no terminal). */
-export type RunnerAgentReport = { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "closing" | "failed" | "killed"; error?: string };
+ *  (an agent of the kill list: its process tree is gone, or it had none), `kill_failed` (an agent of the kill list: a
+ *  pid of it still runs after SIGKILL; `error` says which). */
+export type RunnerAgentReport = {
+  agent_id: string;
+  epoch: number;
+  terminal?: string;
+  state: "opening" | "running" | "closing" | "failed" | "killed" | "kill_failed";
+  error?: string;
+};
+const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "closing", "failed", "killed", "kill_failed"]);
 export type RunnerReport = { v: string; agents: RunnerAgentReport[] };
 
 const AGENT = /^a_[a-f0-9]{32}$/;
@@ -157,7 +175,7 @@ export function parseReport(raw: unknown): RunnerReport | null {
   const agents = o.agents.slice(0, 100).flatMap((x): RunnerAgentReport[] => {
     if (!x || typeof x !== "object") return [];
     const a = x as Record<string, unknown>;
-    const state = a.state === "opening" || a.state === "running" || a.state === "closing" || a.state === "failed" || a.state === "killed" ? a.state : null;
+    const state = typeof a.state === "string" && STATES.has(a.state as RunnerAgentReport["state"]) ? (a.state as RunnerAgentReport["state"]) : null;
     if (typeof a.agent_id !== "string" || !AGENT.test(a.agent_id) || !state) return [];
     return [
       {
@@ -179,12 +197,23 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     db.prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1 WHERE id = ?2 AND email = ?3`).bind(report.v, machine, email),
   ];
   for (const a of report.agents) {
+    const removed = `id = ?1 AND email = ?2 AND machine_id = ?3 AND state = 'removed' AND end_reason IN ('removed', 'kill_failed')`;
     if (a.state === "killed") {
       // A removed agent of this machine whose process tree is gone: it leaves the kill list, and the app's row leaves.
+      writes.push(db.prepare(`UPDATE agents SET end_reason = 'killed', end_error = NULL WHERE ${removed}`).bind(a.agent_id, email, machine));
+      continue;
+    }
+    if (a.state === "kill_failed") {
+      // Even SIGKILL left a pid: the app's row says why, and the runner tries again (KILL_RETRY). Only a new error writes.
+      const error = a.error || "a process of it still runs after SIGKILL";
       writes.push(
         db
-          .prepare(`UPDATE agents SET end_reason = 'killed' WHERE id = ?1 AND email = ?2 AND machine_id = ?3 AND state = 'removed' AND end_reason = 'removed'`)
-          .bind(a.agent_id, email, machine),
+          // The first failure restarts ended_at, so the runner retries for a full KILL_RETRY from it.
+          .prepare(
+            `UPDATE agents SET ended_at = CASE WHEN end_reason = 'removed' THEN ?5 ELSE ended_at END, end_reason = 'kill_failed', end_error = ?4
+             WHERE ${removed} AND NOT (end_reason = 'kill_failed' AND coalesce(end_error, '') = ?4)`,
+          )
+          .bind(a.agent_id, email, machine, error, now),
       );
       continue;
     }

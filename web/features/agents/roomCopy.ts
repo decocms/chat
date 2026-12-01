@@ -202,6 +202,8 @@ const pt = {
   stageListen: "o {agent} não começou a ouvir",
   stageBind: "o {agent} abriu, mas não assumiu este agent",
   stageCli: "atualize o deco.chat na {machine}",
+  stopKill: "não parou nem com kill -9",
+  stopKillDetail: "O {agent} não parou em {machine}, nem com kill -9: {reason}",
   rowIdle: "não está ouvindo",
   footOpeningCount: "{n} abrindo",
   footListeningCount: "{n} ouvindo",
@@ -411,6 +413,9 @@ const en: Record<RoomAgentCopyKey, string> = {
   stageListen: "{agent} did not start listening",
   stageBind: "{agent} opened but did not take this agent",
   stageCli: "update deco.chat on {machine}",
+  stopKill: "did not stop, even with kill -9",
+  stopKillDetail:
+    "{agent} did not stop on {machine}, even with kill -9: {reason}",
   rowIdle: "not listening",
   footOpeningCount: "{n} opening",
   footListeningCount: "{n} listening",

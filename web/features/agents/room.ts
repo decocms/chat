@@ -198,7 +198,9 @@ export function createRoomAgentSession(
     } else if (
       attached &&
       clock.now() - openingRead >= 10_000 &&
-      (openingAgent(value.data, clock.now()) || !!value.data?.removing?.length)
+      (openingAgent(value.data, clock.now()) ||
+        // Closing (not one whose kill failed: that one stays as it is until the runner's retry reports).
+        !!value.data?.removing?.some((r) => !r.error))
     ) {
       // One of your agents in its opening stages (shared/agentStage.ts), or removed and not killed yet: read again every
       // 10 s, so a stage the push did not bring still shows. Only for the first STAGE_READS ms after its switch.
