@@ -8638,23 +8638,25 @@ describe("collapsed sidebar and typed presence", () => {
       },
       presence: {
         // Your rows under you are your agents in the room's list (shared/callable.ts).
-        personas: [
+        mine: [
           {
-            id: "p1",
+            id: "e1",
             name: "codex",
             kind: "codex",
             machine: "m1",
             machine_name: "Mac",
+            managed: true,
             online: true,
             on: true,
             listening: true,
+            process: "a1",
           },
         ],
         agents: [
           {
             id: "a1",
             name: "codex",
-            persona: "p1",
+            agent: "e1",
             email: room.me,
             who: "Codex",
             repo: null,
@@ -9305,7 +9307,7 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     roomId: "room1",
     current: () => true,
     toggle: async () => {},
-    addPersona: async (input: {
+    addAgent: async (input: {
       machine: string;
       kind: string;
       name?: string;
@@ -9333,13 +9335,14 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
         machine("mini", "Mac mini", true, { claude: "2.0.9" }),
         machine("old", "Old Mac", true),
       ],
-      personas: [
+      mine: [
         {
-          id: "p1",
+          id: "e1",
           name: "claude",
           kind: "claude",
           machine: "mini",
           machine_name: "Mac mini",
+          managed: true,
           online: true,
           on: true,
           listening: true,
@@ -9411,7 +9414,7 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     '[data-agent-wizard-machine="mini"] [data-agent-wizard-kind="claude"]',
   )!.click();
   await settle();
-  $<HTMLFormElement>("[data-agent-persona-add]")!.requestSubmit();
+  $<HTMLFormElement>("[data-agent-add]")!.requestSubmit();
   for (let i = 0; i < 5 && !added.length; i++) await settle();
   expect(calls).toEqual([
     { machine: "mini", kind: "claude", name: "claude-2" },

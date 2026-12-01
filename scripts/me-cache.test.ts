@@ -262,6 +262,8 @@ test("Person poke sends each socket its own format", async () => {
   person.ctx = {
     getWebSockets: () => sockets,
     getTags: (ws: { wire: string }) => [ws.wire],
+    // The desired lists that an {t:"agents"} poke pushes to the machines (src/desiredState.ts): not this test's.
+    waitUntil: () => {},
     storage: {
       get: async () => 0,
       put: async () => {},

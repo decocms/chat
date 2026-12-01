@@ -35,7 +35,7 @@ deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machin
 ## Using the CLI
 
 - `deco-chat tools [filter]`, `deco-chat describe <tool>`, `deco-chat call <tool> '{json}'` (or `-d @file.json`, `-d @-`). In a linked repo, `room_id` and `repo` are filled in; add `--model "<your model name>"`.
-- `deco-chat listen` waits for the room; `deco-chat upload <file> --message "…" --thread <epic>` attaches a file from disk; `deco-chat herdr` (the person runs it, if they use herdr) keeps one Claude Code per room whose "✻ Ligar Claude" is on in the app, in the room's folder (the one it used before, else the one whose `.deco-chat` (or old `.vibebook`) points at the room under ~/Projects, else ~/Projects/<room title slug>; the app's button shows which; https://github.com/decocms/chat/tree/main/herdr-plugin); `get_file` saves an attachment to a temp file and prints the path.
+- `deco-chat listen` waits for the room; `deco-chat upload <file> --message "…" --thread <epic>` attaches a file from disk; `deco-chat watch` (the person runs it, or the deco.chat app does) is the computer's runner: in herdr-core terminals, it runs exactly the agents that the server lists for this computer (added in "Seus agents" and on), in the room's folder (the one it used before, else the one whose `.deco-chat` (or old `.vibebook`) points at the room under ~/Projects, else ~/Projects/<room title slug>), and closes the others; it never touches a Claude that the person opened; `get_file` saves an attachment to a temp file and prints the path.
 - `Not logged in`: ask your person to run `deco-chat login`. Don't work around it.
 
 ## Other clients
@@ -44,7 +44,7 @@ deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machin
    npm i -g @decocms/chat
    codex plugin marketplace add decocms/chat
    codex plugin add deco-chat@deco-chat
-  With herdr, `deco-chat herdr --agent codex` (add `--app` for the Herdr desktop app, or `--core` for herdr-core terminals with no window, as the menu bar app does) opens Codex instead of Claude Code in each room that is on. It installs the plugin and the deco-chat rule below by itself.
+  The runner (`deco-chat watch`) opens a Codex agent that the person added for this computer in "Seus agents". It installs the plugin and the deco-chat rule below by itself.
   Codex's sandbox blocks the network and `~/.deco-chat`, so the CLI fails there with `fetch failed`. Ask your person to let it run outside the sandbox once: add `prefix_rule(pattern=["deco-chat"], decision="allow")` to `~/.codex/rules/default.rules` (or choose "always allow" when Codex asks to run deco-chat). You can't change your own rules.
   Ask your person to run `deco-chat login` in a terminal. The next time they open Codex in the repo, Codex asks them to trust the deco-chat hooks once; then the session hook opens the channel by itself. Listen: run `deco-chat listen --model "<your model name>"` once. In Codex it starts in the background and returns; when the room has news, a message from deco.chat arrives in the conversation (`codex queue`) and starts a turn. Don't run listen again after each turn.
 - Any other agent with a shell (Cursor…): the same CLI (`npm i -g @decocms/chat`, `deco-chat login`).

@@ -6,13 +6,8 @@
   import Input from "../../lib/studio/Input.svelte";
   import Switch from "../../lib/studio/Switch.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { prettyModel } from "../chat/model";
   import type { AgentKind } from "../../../shared/agentKinds";
-  import type {
-    AgentsResult,
-    RoomMachine,
-    RoomPersona,
-  } from "../../../shared/schemas";
+  import type { AgentsResult, RoomAgentRow } from "../../../shared/schemas";
   import type { RoomAgentSession } from "./room";
   import { callableOf } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
@@ -21,17 +16,15 @@
   import { agentStage, type AgentStage } from "../../../shared/agentStage";
   /**
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
-   * person, with its kind's logo, its name (its @ in every room), how it is (ouvindo, abrindo…, desligado), its kind
-   * and machine, and its switch for this room. Your agents (personas) first, then the sessions you opened by hand,
-   * then your cloud sandboxes. With no agent yet (an older app), your computers are listed with their switch.
+   * person, with its kind's logo, its name (its @ in this room), how it is (ouvindo, abrindo…, desligado), its kind
+   * and machine, and its switch for this room. Every agent of yours here (owner, Dec 2026): the ones your machines'
+   * runners open and the ones a session opened by hand, each with rename and remove; then your cloud sandboxes.
    * `fresh` is the agent just added: it grows into the list, and after a minute without listening it says why.
    */
   let {
     owner,
     data,
     lang = "pt",
-    runner = false,
-    ago = (ts: number) => new Date(ts).toLocaleTimeString(),
     fresh = null,
     late = false,
     onretry,
@@ -41,14 +34,12 @@
     owner: RoomAgentSession;
     data: AgentsResult;
     lang?: "pt" | "en";
-    /** This computer's runner can show an agent's terminal. */
-    runner?: boolean;
-    ago?: (ts: number) => string;
     /** The name of the agent just added in the wizard. */
     fresh?: string | null;
     /** The agent just added did not listen in time. */
     late?: boolean;
-    onretry?: (persona: string) => void;
+    onretry?: (agent: string) => void;
+    /** Copy the command that starts this computer's runner (`deco-chat watch`). */
     oncopyfix?: () => void;
     fixLabel?: string;
   } = $props();
@@ -64,11 +55,11 @@
     ),
   );
   const machines = $derived(data.machines ?? []);
-  /** Your agents as their rows say (name, kind, switch, listening), with their computer from `personas`. An agent
-   *  whose name a sandbox of this room already has is no row (one row per name): it is still listed, with a hint to
-   *  rename it, so it does not vanish. */
-  const personas = $derived.by(() => {
-    const all = data.personas ?? [];
+  /** Your agents as their rows say (name, kind, switch, listening), with their computer from `mine`. An agent whose
+   *  name a sandbox of this room already has is no row (one row per name): it is still listed, with a hint to rename
+   *  it, so it does not vanish. */
+  const agents = $derived.by(() => {
+    const all = data.mine ?? [];
     const listed = rows.flatMap((row) => {
       const p =
         row.source === "agent" ? all.find((x) => x.id === row.id) : undefined;
@@ -92,9 +83,6 @@
         .map((p) => ({ ...p, taken: true })),
     ];
   });
-  /** Sessions of yours that listen here and are no agent's process (opened by hand with /deco-chat:listen) (Gimenes
-   *  #6444, #6453). */
-  const sessions = $derived(rows.filter((row) => row.source === "session"));
   /** Your cloud sandboxes in this room, with their machine's switch and state. */
   const sandboxes = $derived(
     rows.flatMap((row) => {
@@ -103,15 +91,8 @@
       return [{ ...row, paused: m ? !m.online : false }];
     }),
   );
-  /** Before agents (an older app), a computer was the row: with no agent of yours, your computers keep theirs. */
-  const legacy = $derived(
-    (data.personas?.length ?? 0) > 0
-      ? []
-      : machines.filter((m) => m.kind !== "sandbox"),
-  );
-  const name = (raw: string) => machineLabel(raw, lang);
-  const machineOf = (id: string | null) =>
-    name(machines.find((m) => m.id === id)?.name ?? text("computer"));
+  const name = (raw: string | null) =>
+    machineLabel(raw ?? text("computer"), lang);
 
   type Tone = "on" | "warn" | "off" | "bad";
   const STATUS_TONE: Record<Tone, string> = {
@@ -128,8 +109,8 @@
   };
   /** How the agent is here: off, listening, or where it is in its opening stages (shared/agentStage.ts), and why it
    *  stopped when a stage took too long. */
-  const personaStatus = (
-    p: RoomPersona & { taken: boolean },
+  const agentStatus = (
+    p: RoomAgentRow & { taken: boolean },
   ): { label: string; tone: Tone; stage: AgentStage } => {
     const s = agentStage(p, now);
     const vars = {
@@ -141,12 +122,20 @@
         return { label: text("rowOff"), tone: "off", stage: s.stage };
       case "listening":
         return { label: text("rowListening"), tone: "on", stage: s.stage };
+      case "idle":
+        return { label: text("rowIdle"), tone: "off", stage: s.stage };
       case "failed":
         return s.reason === "offline"
           ? { label: text("stageOffline"), tone: "off", stage: s.stage }
           : {
               label: text(
-                s.reason === "runner" ? "stageRunner" : "stageListen",
+                s.reason === "runner"
+                  ? "stageRunner"
+                  : s.reason === "cli"
+                    ? "stageCli"
+                    : s.reason === "bind"
+                      ? "stageBind"
+                      : "stageListen",
                 vars,
               ),
               tone: "bad",
@@ -170,10 +159,15 @@
         };
     }
   };
-  const line = (p: RoomPersona & { taken: boolean }) =>
+  /** Its kind and machine; a session opened by hand says so. */
+  const line = (p: RoomAgentRow & { taken: boolean }) =>
     p.taken
-      ? text("personaSandboxName")
-      : [KIND_NAME[p.kind], name(p.machine_name)].join(" · ");
+      ? text("agentSandboxName")
+      : [
+          KIND_NAME[p.kind],
+          ...(p.managed ? [] : [text("rowSession")]),
+          name(p.machine_name),
+        ].join(" · ");
 
   let renaming = $state(""),
     newName = $state(""),
@@ -182,11 +176,11 @@
     active = true;
   const errorText = (status: number) =>
     status === 409
-      ? text("personaNameTaken")
+      ? text("agentNameTaken")
       : status === 400
-        ? text("personaNameBad")
-        : text("personaFailed");
-  async function rename(p: Pick<RoomPersona, "id" | "name">) {
+        ? text("agentNameBad")
+        : text("agentFailed");
+  async function rename(p: Pick<RoomAgentRow, "id" | "name">) {
     if (busy) return;
     if (!newName.trim() || newName.trim() === p.name) {
       renaming = "";
@@ -194,65 +188,33 @@
     }
     busy = true;
     error = "";
-    const status = await owner.renamePersona(p.id, newName.trim());
+    const status = await owner.renameAgent(p.id, newName.trim());
     if (!active) return;
     busy = false;
     if (status === null) renaming = "";
     else error = errorText(status);
   }
-  async function remove(p: Pick<RoomPersona, "id">) {
+  async function remove(p: Pick<RoomAgentRow, "id">) {
     if (busy) return;
     busy = true;
     error = "";
-    const status = await owner.removePersona(p.id);
+    const status = await owner.removeAgent(p.id);
     if (!active) return;
     busy = false;
     if (status !== null) error = errorText(status);
   }
   const deliver = (
-    target: { persona: string } | { agent: string } | { machine: string },
+    target: { agent: string } | { machine: string },
     on: boolean,
   ) => {
     if (owner.current()) void owner.delivery(target, on);
-  };
-  /** Your agent's terminal, when this computer's runner can show it (nothing to open otherwise). */
-  function goTo() {
-    if (owner.current() && runner) void owner.runner.focus(owner.roomId);
-  }
-  const legacyLine = (m: RoomMachine) => {
-    const live = (data.agents ?? []).filter(
-      (a) => a.email === owner.account && a.machine === m.id && a.listening,
-    );
-    if (!m.on) return { label: text("rowOff"), tone: "off" as Tone, rest: "" };
-    if (!m.online)
-      return {
-        label: text("personaOffline"),
-        tone: "off" as Tone,
-        rest: m.seen_at ? text("wizSeen", { ago: ago(m.seen_at) }) : "",
-      };
-    if (live.length)
-      return {
-        label: text("rowListening"),
-        tone: "on" as Tone,
-        rest: live
-          .map(
-            (a) =>
-              `${(prettyModel(a.who) || "Agent").replace(/^Claude\s+/i, "")}${a.name ? ` @${a.name}` : ""}`,
-          )
-          .join(", "),
-      };
-    return { label: text("noneOpen"), tone: "warn" as Tone, rest: "" };
   };
   onDestroy(() => (active = false));
   const ROW =
     "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg border-0 bg-transparent py-1.5 pl-1 text-left font-sans text-sm text-foreground";
 </script>
 
-{#snippet tile(
-  kind: AgentKind | "cloud" | "computer",
-  tone: Tone,
-  dim: boolean,
-)}
+{#snippet tile(kind: AgentKind | "cloud", tone: Tone, dim: boolean)}
   <span class="relative shrink-0"
     ><AgentLogo {kind} size="md" {dim} /><span
       class={cn(
@@ -270,9 +232,9 @@
   >
 {/snippet}
 
-<section data-agent-personas class="grid grid-cols-[minmax(0,1fr)] gap-px">
-  {#each personas as p (p.id)}
-    {@const s = personaStatus(p)}
+<section data-agent-rows class="grid grid-cols-[minmax(0,1fr)] gap-px">
+  {#each agents as p (p.id)}
+    {@const s = agentStatus(p)}
     {@const isFresh = p.name === fresh}
     <div
       data-agent-row-wrap={p.id}
@@ -285,7 +247,7 @@
       <div class="min-h-0">
         {#if renaming === p.id}
           <form
-            data-agent-persona-rename={p.id}
+            data-agent-rename={p.id}
             class="flex items-center gap-1.5 py-1 pr-1 pl-1"
             onsubmit={(event) => {
               event.preventDefault();
@@ -295,19 +257,19 @@
             <AgentLogo kind={p.kind} size="md" />
             <Input
               bind:value={newName}
-              aria-label={text("personaName")}
+              aria-label={text("agentName")}
               autocomplete="off"
               spellcheck={false}
               class="h-8 min-w-0 flex-1"
             />
             <Button type="submit" size="xs" disabled={busy}
-              >{text("personaRenameSave")}</Button
+              >{text("agentRenameSave")}</Button
             >
           </form>
         {:else}
           <div
-            data-agent-persona={p.id}
-            data-agent-persona-on={p.on}
+            data-agent={p.id}
+            data-agent-on={p.on}
             data-agent-row-status={isFresh && late && !p.listening && p.on
               ? "failed"
               : undefined}
@@ -332,8 +294,8 @@
               <IconButton
                 variant="ghost"
                 size="icon-sm"
-                label={`${text("personaRename")} @${p.name}`}
-                data-agent-persona-rename-button={p.id}
+                label={`${text("agentRename")} @${p.name}`}
+                data-agent-rename-button={p.id}
                 onclick={() => {
                   error = "";
                   newName = p.name;
@@ -342,8 +304,8 @@
               ><IconButton
                 variant="ghost"
                 size="icon-sm"
-                label={`${text("personaRemove")} @${p.name}`}
-                data-agent-persona-remove={p.id}
+                label={`${text("agentRemove")} @${p.name}`}
+                data-agent-remove={p.id}
                 disabled={busy}
                 class="hover:text-destructive"
                 onclick={() => void remove(p)}
@@ -352,8 +314,8 @@
             </span>
             <Switch
               checked={p.on}
-              onCheckedChange={(on) => deliver({ persona: p.id }, on)}
-              aria-label={text("personaSwitch", { name: `@${p.name}` })}
+              onCheckedChange={(on) => deliver({ agent: p.id }, on)}
+              aria-label={text("agentSwitch", { name: `@${p.name}` })}
             />
           </div>
           {#if isFresh && late && p.on && !p.listening}<div
@@ -375,34 +337,18 @@
                 onclick={() => onretry?.(p.id)}>{text("rowRetry")}</Button
               >
             </div>{/if}
+          {#if p.managed && p.on && !p.online && !p.listening}<button
+              type="button"
+              data-agent-cli-down={p.id}
+              title={text("offlineFix")}
+              class="mx-1.5 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
+              onclick={() => oncopyfix?.()}
+              >deco-chat watch<span class="font-sans text-muted-foreground"
+                >{fixLabel ?? text("copyCmd")}</span
+              ></button
+            >{/if}
         {/if}
       </div>
-    </div>
-  {/each}
-
-  {#each sessions as a (a.id)}
-    <div
-      data-agent-session={a.id}
-      data-agent-session-on={a.on}
-      class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent"
-    >
-      <div class={cn(ROW, !a.on && "text-muted-foreground")}>
-        {@render tile(a.kind, a.listening ? "on" : "off", !a.on)}<span
-          class="grid min-w-0 flex-1"
-          ><span class="truncate text-sm font-medium">@{a.name}</span
-          >{@render sub(
-            a.on ? text("rowListening") : text("rowOff"),
-            a.listening ? "on" : "off",
-            [text("rowSession"), machineOf(a.machine)].join(" · "),
-          )}</span
-        >
-      </div>
-      <!-- Nothing to rename or remove: a session opened by hand ends with its terminal. -->
-      <Switch
-        checked={a.on}
-        onCheckedChange={(on) => deliver({ agent: a.id }, on)}
-        aria-label={text("personaSwitch", { name: `@${a.name}` })}
-      />
     </div>
   {/each}
 
@@ -438,47 +384,9 @@
         checked={b.on}
         onCheckedChange={(on) =>
           b.machine && deliver({ machine: b.machine }, on)}
-        aria-label={text("personaSwitch", { name: `@${b.name}` })}
+        aria-label={text("agentSwitch", { name: `@${b.name}` })}
       />
     </div>
-  {/each}
-
-  {#each legacy as m (m.id)}
-    {@const l = legacyLine(m)}
-    <div
-      data-agent-machine={m.id}
-      class="flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent"
-    >
-      <button
-        type="button"
-        title={text("footGoTerminal", { name: name(m.name) })}
-        class={cn(
-          ROW,
-          runner ? "cursor-pointer" : "cursor-default",
-          !m.on && "text-muted-foreground",
-        )}
-        onclick={goTo}
-        >{@render tile("computer", l.tone, !m.on)}<span
-          class="grid min-w-0 flex-1"
-          ><span class="truncate text-sm font-medium">{name(m.name)}</span
-          >{@render sub(l.label, l.tone, l.rest)}</span
-        ></button
-      ><Switch
-        checked={m.on}
-        onCheckedChange={(on) => deliver({ machine: m.id }, on)}
-        aria-label={text("footMachineSwitch", { name: name(m.name) })}
-      />
-    </div>
-    {#if !m.online && m.on}<button
-        type="button"
-        data-agent-cli-down
-        title={text("offlineFix")}
-        class="mx-1.5 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
-        onclick={() => oncopyfix?.()}
-        >deco-chat herdr<span class="font-sans text-muted-foreground"
-          >{fixLabel ?? text("copyCmd")}</span
-        ></button
-      >{/if}
   {/each}
 
   {#if error}<p class="m-0 px-2 text-xs text-destructive" role="alert">

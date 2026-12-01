@@ -1,15 +1,18 @@
-# deco.chat for herdr
+# deco.chat for herdr (retired)
 
-This plugin opens one Claude Code for each deco.chat room, as herdr workspaces. Turn on **✻ Ligar Claude** in a room at [chat.decocms.com](https://chat.decocms.com). A workspace then opens in the project folder of the room, with Claude listening to the room. Turn it off, and the room stops waking that Claude. The workspace stays open with its context. Nothing stops a process.
+This plugin is retired. Since deco-chat 1.10.10, the room runner does not run in a herdr tab. It runs in herdr-core terminals, with no window. The deco.chat app starts it, or you run it yourself:
 
 ```sh
-herdr plugin install decocms/chat/herdr-plugin
+deco-chat watch
 ```
 
-- **Runner tab.** When herdr starts, the plugin opens a `deco-chat` tab that runs `deco-chat herdr` (one on each computer). The first time, it asks you to sign in through the browser. The action `deco-chat.start` opens it manually.
-- **Room links.** Ctrl+click a `https://chat.decocms.com/b/<id>` link in a terminal to go to the workspace of that room. The action `deco-chat.open-room` does the same for the room that is linked to the current folder (`.deco-chat`, or its old name).
-- **Logs.** The runner tab shows one line for each event, in English: `time  level  topic  message  key=value`. It shows when the runner opens, adopts or restarts a Claude, the rooms that are on, and the version of the CLI, the plugin and the hub. To see each pass, the room list cache and the room activity that the hub hears, run `deco-chat herdr --verbose`. To get JSON lines, add `--json`. The log does not show the text of messages.
-- **Codex.** The runner opens Claude Code by default. To open Codex in each room, run `deco-chat herdr --agent codex` (or set `DECO_CHAT_AGENT=codex`). The runner installs the deco-chat plugin in Codex, and writes `~/.codex/rules/deco-chat.rules`, which lets only the `deco-chat` command (and its old name) run outside the Codex sandbox (it needs the network and `~/.deco-chat`).
-- **What it changes.** Only the workspaces that it opened (or adopted) for rooms. It does not run anything that you did not turn on. Folder paths stay on your computer.
+Remove the plugin:
 
-The build needs `curl`. If the deco-chat CLI is not installed, the build installs it into `~/.deco-chat`. The plugin works on macOS and Linux.
+```sh
+herdr plugin uninstall deco-chat
+```
+
+- **What runs.** The server keeps the list of agents that must run on each computer. You add an agent for a computer in "Seus agents" in a room. The runner opens each agent on that list and closes the others. It does not touch a Claude that you opened by hand.
+- **Logs.** The runner writes one line for each decision to `~/.deco-chat/runner.log`.
+- **See the agents.** Run `hc ls`, then `hc attach <terminal>`. The Herdr app also shows them.
+- **Room links.** The action `deco-chat.open-room` still asks the runner to show the agent of the room.

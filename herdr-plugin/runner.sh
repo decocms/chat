@@ -1,9 +1,7 @@
 #!/bin/sh
-# The runner pane. Needs a login once; then it keeps one Claude per room you switched on.
-. ./lib.sh
-if [ ! -x "$VB" ]; then echo "deco-chat CLI missing: curl -fsSL https://chat.decocms.com/install.sh | sh"; exec sleep 86400; fi
-if [ ! -f "$VB_HOME/session.json" ]; then
-  echo "First time: connecting this machine to deco.chat (your browser opens)…"
-  "$VB" login || { echo "Login didn't finish. Run: deco-chat login"; exec sleep 86400; }
-fi
-exec "$VB" herdr
+# Retired (Dec 2026): a runner tab from an older version of this plugin. The runner now runs in herdr-core, started by
+# `deco-chat watch` (the deco.chat app, or deco-chat.service).
+echo "deco.chat: the room runner no longer runs in this tab."
+echo "Run it with the deco.chat app, or: deco-chat watch"
+echo "Then remove this plugin: herdr plugin uninstall deco-chat"
+exec sleep 86400

@@ -270,9 +270,24 @@ test("presence coalesces reconnects listening first and clamps untrusted context
 test("your rows under you are the room's list: each name once, its kind, green only when on and listening (Gimenes #6546)", () => {
   const presence = {
     sandboxes: [],
-    personas: [
-      { id: "p1", name: "claude", kind: "claude", machine: "m1", on: true },
-      { id: "p2", name: "codex", kind: "codex", machine: "m1", on: false },
+    mine: [
+      {
+        id: "e1",
+        name: "claude",
+        kind: "claude",
+        machine: "m1",
+        on: true,
+        listening: true,
+        process: "a1",
+      },
+      {
+        id: "e2",
+        name: "codex",
+        kind: "codex",
+        machine: "m1",
+        on: false,
+        listening: false,
+      },
     ],
     agents: [
       // Two processes of claude: one row.
@@ -281,7 +296,7 @@ test("your rows under you are the room's list: each name once, its kind, green o
         name: "claude-3",
         email: "me@x",
         who: "Claude Opus",
-        persona: "p1",
+        agent: "e1",
         listening: true,
         seen_at: 1,
         all_rooms: false,
@@ -293,7 +308,7 @@ test("your rows under you are the room's list: each name once, its kind, green o
         name: "claude-4",
         email: "me@x",
         who: "Claude Opus",
-        persona: "p1",
+        agent: "e1",
         listening: true,
         seen_at: 1,
         all_rooms: false,
@@ -306,7 +321,7 @@ test("your rows under you are the room's list: each name once, its kind, green o
         name: "codex-2",
         email: "me@x",
         who: "gpt-5",
-        persona: "p2",
+        agent: "e2",
         listening: true,
         seen_at: 1,
         all_rooms: false,

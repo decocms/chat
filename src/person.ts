@@ -5,6 +5,7 @@ import type { PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, markMachineDown, type HubSocket } from "./agentPresence";
+import { applyRunnerReport, desiredFor, parseReport } from "./desiredState";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -60,6 +61,9 @@ export class Person extends DurableObject<Env> {
         : new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
     }
     const msg = await req.text();
+    // A change of the person's agents (a switch, an agent added, renamed or removed, a listener): each machine's hub
+    // gets its desired list again (src/desiredState.ts), so its runner opens and closes what the server says.
+    if (msg.includes('"t":"agents"')) this.ctx.waitUntil(this.pushDesired());
     if (msg.includes('"t":"me"')) { // stale: the next /api/me reads D1
       await this.ctx.storage.delete("me");
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
@@ -69,17 +73,47 @@ export class Person extends DurableObject<Env> {
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? (rpc ??= encodeCall(JSON.parse(msg) as PersonEvent)) : msg); } catch {}
     return new Response(null, { status: 204 });
   }
-  /** The app only listens. A CLI hub sends its machine's live sessions when they change ({t:"sessions", ids}). */
+  /** The app only listens. A CLI hub sends its machine's live sessions when they change ({t:"sessions", ids}), asks for
+   *  its machine's desired list when its socket opens ({t:"desired?"}), and relays its runner's report ({t:"runner"}). */
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const machine = machineOf(this.ctx.getTags(ws));
-    if (!machine || typeof raw !== "string" || raw.length > 20_000) return;
+    if (!machine || typeof raw !== "string" || raw.length > 50_000) return;
     let m: unknown;
     try { m = JSON.parse(raw); } catch { return; }
-    const msg = m as { t?: unknown; ids?: unknown };
-    if (msg?.t !== "sessions") return;
+    const msg = m as { t?: unknown; ids?: unknown; report?: unknown };
     const email = await this.ctx.storage.get<string>("email");
     if (!email) return;
-    if (await applyLiveSessions(this.env.DB, email, machine, msg.ids).catch(() => 0)) await this.pokeAgents();
+    if (msg?.t === "sessions") {
+      if (await applyLiveSessions(this.env.DB, email, machine, msg.ids).catch(() => 0)) await this.pokeAgents();
+    } else if (msg?.t === "desired?") await this.sendDesired(email, machine, [ws]);
+    else if (msg?.t === "runner") {
+      const report = parseReport(msg.report);
+      if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false))))
+        await this.pokeAgents();
+    }
+  }
+  /** Each machine's hub sockets get that machine's desired list (src/desiredState.ts). */
+  private async pushDesired() {
+    const email = await this.ctx.storage.get<string>("email");
+    if (!email) return;
+    const byMachine = new Map<string, WebSocket[]>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const machine = machineOf(this.ctx.getTags(ws));
+      if (machine) byMachine.set(machine, [...(byMachine.get(machine) ?? []), ws]);
+    }
+    for (const [machine, sockets] of byMachine) await this.sendDesired(email, machine, sockets);
+  }
+  private async sendDesired(email: string, machine: string, sockets: WebSocket[]) {
+    let agents;
+    try {
+      agents = await desiredFor(this.env.DB, email, machine);
+    } catch (e) {
+      console.error("desired", String(e));
+      return;
+    }
+    const event = { t: "desired", machine, agents, at: Date.now() } satisfies PersonEvent;
+    for (const ws of sockets)
+      try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? encodeCall(event) : JSON.stringify(event)); } catch {}
   }
   async webSocketClose(ws: WebSocket) {
     try { ws.close(); } catch {}

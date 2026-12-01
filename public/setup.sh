@@ -1,9 +1,9 @@
 #!/bin/sh
 # "This computer" in one line: curl -fsSL https://chat.decocms.com/setup.sh | sh
 # Everything a computer needs so "✻ Ligar Claude" in a room opens a Claude Code here, each step skipped when it's done:
-# the deco-chat CLI, the deco-chat plugin in Claude Code, herdr (the terminal the Claudes open in, herdr.dev), the
-# deco.chat plugin in herdr (its tab runs `deco-chat herdr`), the login, and the deco.chat menu bar app (tray/ in the
-# repo; it runs herdr with no window and `deco-chat herdr`, and starts at login). Then herdr opens, or the app does.
+# the deco-chat CLI, the deco-chat plugin in Claude Code, herdr (herdr.dev), the login, and the deco.chat menu bar app
+# (tray/ in the repo; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
+# in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
 # DECO_CHAT_NO_TRAY=1 skips the app (VIBEBOOK_NO_TRAY=1, the old name, too).
 # macOS with the app (Dec 2026): the app's own binary is the deco-chat CLI. ~/.local/bin/deco-chat links to it, a bun
 # or npm install of the CLI is removed, and the CLI updates only with the app (the menu, or `deco-chat update`).
@@ -163,16 +163,14 @@ step "3/6 herdr (where your Claudes open, herdr.dev)"
 if command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
 else curl -fsSL https://herdr.dev/install.sh | sh; command -v herdr >/dev/null 2>&1 || fail "herdr didn't install. See https://herdr.dev"; fi
 
-step "4/6 deco.chat in herdr"
-herdr plugin install --yes decocms/chat/herdr-plugin </dev/null >/dev/null || fail "Couldn't add the deco.chat plugin to herdr. Run: herdr plugin install decocms/chat/herdr-plugin"
-# Until Nov 2026 the herdr plugin had another id. herdr can't update it to the new id, and both would open a runner
-# tab: remove the old one once the new one is in.
-OLD_HERDR_PLUGIN=vibebook
-HERDR_MOVED=""
-if herdr plugin list --plugin "$OLD_HERDR_PLUGIN" 2>/dev/null | grep -q "^- $OLD_HERDR_PLUGIN "; then
-  herdr plugin uninstall "$OLD_HERDR_PLUGIN" >/dev/null 2>&1 && HERDR_MOVED=1
-fi
-echo "ok: deco-chat"
+step "4/6 herdr-core (the terminals your agents run in)"
+# The deco.chat plugin in herdr ran a second kind of runner in a herdr tab. Since 1.10.10 only `deco-chat watch` (the
+# app, or deco-chat.service) runs the runner, in herdr-core: the plugin (and its old id) is removed.
+for p in deco-chat vibebook; do
+  if herdr plugin list --plugin "$p" 2>/dev/null | grep -q "^- $p "; then herdr plugin uninstall "$p" >/dev/null 2>&1 || true; fi
+done
+if command -v hc >/dev/null 2>&1; then echo "ok: $(command -v hc)"
+else echo "the deco.chat app ships herdr-core (hc). Without the app, install herdr-core from https://herdr.dev"; fi
 
 step "5/6 Connect this computer"
 # The CLI moved its folder to ~/.deco-chat (step 1 ran it once, which moves an old ~/.vibebook).
@@ -255,7 +253,7 @@ tray_linux() {
   FUSE=""; ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2' || FUSE="Environment=APPIMAGE_EXTRACT_AND_RUN=1"
   cat > "$UNITS/deco-chat.service" <<UNIT
 [Unit]
-Description=deco.chat (menu bar app, herdr and deco-chat herdr)
+Description=deco.chat (menu bar app, or deco-chat watch)
 After=$TARGET
 PartOf=$TARGET
 
@@ -263,7 +261,7 @@ PartOf=$TARGET
 ExecStart=$RUN
 Environment=PATH=$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$LOCAL:/usr/local/bin:/usr/bin:/bin
 $FUSE
-# Stop only the app or deco-chat watch: herdr, which it started, keeps the Claudes.
+# Stop only the app or deco-chat watch: herdr-core keeps the Claudes.
 KillMode=process
 Restart=on-failure
 RestartSec=30
@@ -288,19 +286,15 @@ else
 fi
 
 if [ -n "$TRAY" ]; then
-  if [ "$TRAY" = menu ]; then printf '\n\033[1mDone.\033[0m The deco.chat app is in the menu bar: it keeps herdr and your Claudes running, with no window.\n'
-  else printf '\n\033[1mDone.\033[0m deco-chat.service keeps herdr and your Claudes running, with no window.\n'; fi
-  printf 'In any room, click "✻ Ligar Claude" and a Claude Code opens here, in the room'"'"'s folder.\n'
-  printf 'To see your Claudes, run: herdr\n\n'
+  if [ "$TRAY" = menu ]; then printf '\n\033[1mDone.\033[0m The deco.chat app is in the menu bar: it keeps your agents running, with no window.\n'
+  else printf '\n\033[1mDone.\033[0m deco-chat.service keeps your agents running, with no window.\n'; fi
+  printf 'In any room, add an agent for this computer in "Seus agents": it opens here, in the room'"'"'s folder.\n'
+  printf 'To see them: hc ls (hc attach <terminal>), or the Herdr app.\n\n'
   exit 0
 fi
-# A running herdr lost the old plugin's tab: open the new one (start.sh skips it when a runner is already going).
-[ -z "$HERDR_MOVED" ] || herdr plugin action invoke start --plugin deco-chat >/dev/null 2>&1 || true
-printf '\n\033[1mDone.\033[0m herdr opens now with a "deco-chat" tab: leave it open.\n'
-printf 'In any room, click "✻ Ligar Claude" and a Claude Code opens here, in the room'"'"'s folder.\n'
+printf '\n\033[1mDone.\033[0m Run the runner and leave it running: deco-chat watch\n'
+printf 'In any room, add an agent for this computer in "Seus agents": it opens here, in the room'"'"'s folder.\n'
 case ":$PATH_BEFORE:" in
-  *":$LOCAL:"*) printf 'Next time just run: herdr\n\n';;
-  *) printf 'Next time just run: herdr  (add %s to your PATH first: export PATH="%s:$PATH")\n\n' "$LOCAL" "$LOCAL";;
+  *":$LOCAL:"*) ;;
+  *) printf '(add %s to your PATH first: export PATH="%s:$PATH")\n' "$LOCAL" "$LOCAL";;
 esac
-if [ -t 1 ] && [ -r /dev/tty ]; then exec herdr </dev/tty; fi
-echo "Open a terminal and run: herdr"
