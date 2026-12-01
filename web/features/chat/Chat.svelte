@@ -4,6 +4,8 @@
   import { onMount } from "svelte";
   import Message from "./Message.svelte";
   import CallLine from "./CallLine.svelte";
+  import AskLine from "./AskLine.svelte";
+  import { askDone, threadBody } from "../composer/asks";
   import type { ChatProps } from "../../app/chatTypes";
   import {
     foldMessages,
@@ -51,14 +53,19 @@
     }, 30_000);
     return () => clearInterval(timer);
   });
-  const rows = $derived(foldMessages(list));
+  // Your Claude's questions: one that waits is in the composer (ComposerAsk), not here; an answered one is a compact
+  // line (AskLine) that also says your answer, so the answer's own message is left out.
+  const rows = $derived(foldMessages(threadBody(room, list)));
   // "Encaminhar" (forward): selection mode of this thread, the messages it can pick (oldest first), and the picker.
   const selection = $derived(
     $forwardSelection?.room === room.id && $forwardSelection.thread === thread
       ? $forwardSelection
       : null,
   );
-  const pickable = $derived(rows.filter(forwardable));
+  // A compact line of your Claude's question (AskLine) is not a message to forward.
+  const pickable = $derived(
+    rows.filter((row) => forwardable(row) && !askDone(room, row)),
+  );
   const picked = $derived(
     selection
       ? selection.ids.flatMap((id) => {
@@ -248,13 +255,20 @@
             class="my-3 [[data-chat-message]:has([data-faces-only])+&]:mt-6 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
           >
             {dayLabel(message.ts, Date.now(), vb.locale, (text) => vb.t(text))}
-          </div>{/if}{#if message.tag === "call"}<CallLine
+          </div>{/if}{@const done = askDone(room, message)}{#if done}<AskLine
+            {message}
+            {done}
+            {vb}
+          />{:else if message.tag === "call"}<CallLine
             {message}
             {room}
             {vb}
           />{:else}<Message
             {message}
-            previous={newDay(before, message) ? undefined : before}
+            previous={newDay(before, message) ||
+            (before && askDone(room, before))
+              ? undefined
+              : before}
             typing={room.typing[message.id]}
             {vb}
             {room}

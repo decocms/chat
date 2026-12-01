@@ -2,6 +2,7 @@ import type { Room, RoomEvent, Message } from "../../../shared/room";
 import { roomHasThread } from "../../../shared/call";
 import type { RoomCommand } from "../../../shared/commands";
 import { visibleChatMessages } from "../chat/privacy";
+import { heldByComposer } from "../composer/asks";
 
 export const CHAT_WINDOW = 60,
   /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
@@ -203,6 +204,12 @@ export function createChatViewport(options: {
         thread !== wanted
       )
         return;
+    }
+    // Your Claude's question that waits is in the composer, not in the thread (ComposerAsk): its thread is the place.
+    if (message && heldByComposer(room, message)) {
+      pending = null;
+      clearTimer();
+      return;
     }
     const ticket = scope;
     const found = reveal(id);

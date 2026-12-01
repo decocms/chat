@@ -1,0 +1,148 @@
+import type { Message, Room } from "../../../shared/room";
+import { messageById } from "../chat/privacy";
+import {
+  answerOf,
+  canAnswer,
+  choicesOf,
+  type Choices,
+} from "../chat-interactive/eligibility";
+
+// "The composer becomes the request" (PO, Dec 2026, variant E): a question of your own Claude (the plugin's hooks:
+// ⏸ permission or plan, ❓ question) that waits on you in this thread takes the composer's place. It does not show in
+// the thread body while it waits; once answered, the thread shows one compact line. Both rows stay private to you
+// (src/privateAsk.ts), so nobody else sees any of this.
+
+/** The openers of claude-plugin/hooks/permission.sh and question.sh (the client twin of src/privateAsk.ts). */
+const OPENER =
+  /^(⏸ Seu Claude (pede permissão|quer seguir)|❓ Seu Claude pergunta)/;
+
+export type AskKind = "permission" | "plan" | "question";
+
+/** A question of your Claude, from its message: whether it is still open does not matter here. */
+export const ownAsk = (room: Room, message: Message | undefined) =>
+  !!message &&
+  message.kind === "agent" &&
+  message.author === room.me &&
+  OPENER.test(message.text || "") &&
+  !!choicesOf(message.choices);
+
+/** The questions of your Claude that wait on you in this thread, the oldest first. */
+export function composerAsks(room: Room, thread: string): Message[] {
+  if (!room.members.includes(room.me)) return [];
+  return room.messages
+    .filter(
+      (message) =>
+        message.thread === thread &&
+        !message.deleted &&
+        ownAsk(room, message) &&
+        canAnswer(room, message) &&
+        !choicesOf(message.choices)?.closed,
+    )
+    .sort((a, b) => a.id - b.id);
+}
+
+/** The thread body does not draw this message: it is a question the composer holds now. */
+export const heldByComposer = (room: Room, message: Message) =>
+  ownAsk(room, message) &&
+  canAnswer(room, message) &&
+  !choicesOf(message.choices)?.closed;
+
+/** Your answer to your Claude's question: the compact line of the question says it, so the body leaves it out. */
+export function askAnswer(room: Room, message: Message) {
+  if (message.kind || message.author !== room.me || !message.reply_to)
+    return false;
+  const parent = messageById(room, message.reply_to);
+  return parent ? ownAsk(room, parent) : !!message.answers_ask;
+}
+
+/** What the request shows: its kind (the component names it), an optional short header (a tool, a question's header) and the body (Markdown). */
+export function askView(message: Message): {
+  kind: AskKind;
+  header: string;
+  body: string;
+} {
+  const text = (message.text || "").replace(
+    /\n*Só vale a resposta da sua conta logada aqui\.?\s*$/,
+    "",
+  );
+  if (/^⏸ Seu Claude quer seguir/.test(text))
+    return {
+      kind: "plan",
+      header: "",
+      body: text.replace(/^[^\n]*\n*/, "").trim(),
+    };
+  if (/^⏸/.test(text)) {
+    // "⏸ Seu Claude pede permissão: **Bash** · Publica o tema\n`shopify theme push`"
+    const first = text.split("\n")[0] ?? "",
+      rest = text.slice(first.length).trim();
+    const head = first.replace(/^⏸ Seu Claude pede permissão:?\s*/, "");
+    const tool = head.match(/^\*\*([^*]+)\*\*/)?.[1] ?? "";
+    const about = head.replace(/^\*\*[^*]+\*\*\s*(·\s*)?/, "").trim();
+    return {
+      kind: "permission",
+      header: tool,
+      body: [about, rest].filter(Boolean).join("\n\n"),
+    };
+  }
+  const first = text.split("\n")[0] ?? "";
+  return {
+    kind: "question",
+    header: first.match(/·\s*\*\*([^*]+)\*\*/)?.[1] ?? "",
+    body: text.slice(first.length).trim(),
+  };
+}
+
+/** The options of the request: the question's, and "Outra coisa…" last (the composer adds it). */
+export const askChoices = (message: Message): Choices =>
+  choicesOf(message.choices) ?? { options: [], multi: false, closed: false };
+
+/** The text that answers the question: one option, the picked options of a multi-select (" · ", as ChoicesView),
+ *  or what the person typed. */
+export function answerText(
+  choices: Choices,
+  picked: readonly number[],
+  other: string,
+): string {
+  const typed = other.trim();
+  const labels = [...picked]
+    .sort((a, b) => a - b)
+    .flatMap((index) => choices.options[index] ?? []);
+  if (choices.multi) return [...labels, ...(typed ? [typed] : [])].join(" · ");
+  return labels[0] ?? typed;
+}
+
+export type AskDone = {
+  state: "approved" | "denied" | "answered" | "terminal";
+  /** The answer's own text, for "answered" (the component names the other states). */
+  label: string;
+  ts: number;
+};
+
+/** The compact line of an answered (or closed) question of yours; none while it waits or when it is not one. */
+export function askDone(room: Room, message: Message): AskDone | null {
+  if (!ownAsk(room, message)) return null;
+  const answer = answerOf(room, message);
+  if (answer) {
+    const permission = askView(message).kind !== "question",
+      text = answer.text.replace(/\s+/g, " ").trim();
+    if (permission && /^\s*aprov/i.test(text))
+      return { state: "approved", label: "", ts: answer.ts };
+    if (permission && /^\s*negar\s*$/i.test(text))
+      return { state: "denied", label: "", ts: answer.ts };
+    return {
+      state: "answered",
+      label: text.length > 80 ? `${text.slice(0, 79)}…` : text,
+      ts: answer.ts,
+    };
+  }
+  if (choicesOf(message.choices)?.closed)
+    return { state: "terminal", label: "", ts: message.ts };
+  return null;
+}
+
+/** The thread body as the person sees it: the questions the composer holds and the answers that a compact line says
+ *  are left out. */
+export const threadBody = <M extends Message>(room: Room, list: readonly M[]) =>
+  list.filter(
+    (message) => !heldByComposer(room, message) && !askAnswer(room, message),
+  );

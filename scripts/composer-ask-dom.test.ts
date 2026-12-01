@@ -1,0 +1,504 @@
+// "The composer becomes the request" (web/features/composer/ComposerAsk.svelte): the real Composer and Chat, compiled
+// and run in Happy DOM. Only the room's command channel is a stub, so the test reads what each answer sends.
+// Run with: bun test --conditions=browser scripts/composer-ask-dom.test.ts
+import { afterEach, describe, expect, test } from "bun:test";
+import { plugin } from "bun";
+import { readFileSync } from "node:fs";
+import { compile, compileModule } from "svelte/compiler";
+import { Window as HappyDOMWindow } from "happy-dom";
+import type { Room } from "../web/app/roomStore";
+import type { ChatBridge, ChatProps } from "../web/app/chatTypes";
+import type { CommandOutcome, RoomCommand } from "../shared/commands";
+import type { Message } from "../shared/room";
+import type { ComposerProps } from "../web/features/composer/types";
+import { createComposerDrafts } from "../web/features/composer/drafts";
+import {
+  answerText,
+  askDone,
+  askView,
+  composerAsks,
+  threadBody,
+} from "../web/features/composer/asks";
+
+const window = new HappyDOMWindow({
+  url: "http://localhost/",
+}) as unknown as Window & typeof globalThis;
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "location",
+  "Node",
+  "Element",
+  "HTMLElement",
+  "HTMLInputElement",
+  "HTMLButtonElement",
+  "HTMLIFrameElement",
+  "HTMLFormElement",
+  "HTMLAnchorElement",
+  "HTMLImageElement",
+  "Image",
+  "HTMLMediaElement",
+  "HTMLSelectElement",
+  "HTMLTextAreaElement",
+  "SVGElement",
+  "DocumentFragment",
+  "Text",
+  "Comment",
+  "MutationObserver",
+  "DOMRect",
+  "ResizeObserver",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "CustomEvent",
+  "getComputedStyle",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "localStorage",
+]) {
+  const value = key === "window" ? window : Reflect.get(window, key);
+  Object.defineProperty(globalThis, key, {
+    value:
+      [
+        "getComputedStyle",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ].includes(key) && typeof value === "function"
+        ? value.bind(window)
+        : value,
+    configurable: true,
+    writable: true,
+  });
+}
+plugin({
+  name: "composer-ask-components",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte\.js$/ }, (args) => ({
+      contents: compileModule(readFileSync(args.path, "utf8"), {
+        filename: args.path,
+        generate: "client",
+      }).js.code,
+      loader: "js",
+    }));
+    build.onLoad({ filter: /\.svelte$/ }, (args) => ({
+      contents: compile(readFileSync(args.path, "utf8"), {
+        filename: args.path,
+        generate: "client",
+        css: "injected",
+      }).js.code,
+      loader: "js",
+    }));
+  },
+});
+const { flushSync, tick } = await import("svelte");
+const { mountView } = await import("./ui-panel-mount");
+
+const vb: ChatBridge = {
+  t: (s, vars) =>
+    s.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? "")),
+  name: (email) => email,
+  avatarVersion: () => undefined,
+  ago: () => "agora",
+  hhmm: () => "15:36",
+  waiting: () => false,
+  locale: "pt-BR",
+};
+const PERMISSION =
+  "⏸ Seu Claude pede permissão: **Bash** · Publica o tema\n`shopify theme push --live`\n\nSó vale a resposta da sua conta logada aqui.";
+const QUESTION =
+  "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?";
+const ask = (
+  id: number,
+  text: string,
+  options: string[],
+  extra: { multi?: boolean; closed?: boolean } = {},
+): Message => ({
+  id,
+  thread: "main",
+  author: "me@test",
+  ts: 1_000 + id,
+  text,
+  kind: "agent",
+  choices: JSON.stringify({ options, ...extra }),
+});
+const reply = (id: number, to: number, text: string): Message => ({
+  id,
+  thread: "main",
+  author: "me@test",
+  ts: 2_000 + id,
+  text,
+  kind: null,
+  reply_to: to,
+});
+const roomWith = (messages: Message[]): Room => ({
+  id: "r",
+  me: "me@test",
+  book: { title: "Sala de teste", owner: "me@test" },
+  members: ["me@test", "you@test"],
+  online: [],
+  messages,
+  typing: {},
+  suggestions: [],
+  epics: [],
+});
+
+const active: { destroy(): void }[] = [];
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const view of active.splice(0)) view.destroy();
+  for (const clean of cleanups.splice(0)) clean();
+  document.body.innerHTML = "";
+  localStorage.clear();
+});
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await Promise.resolve();
+    flushSync();
+    await tick();
+  }
+}
+function press(
+  key: string,
+  on?: Element | null,
+  extra: KeyboardEventInit = {},
+) {
+  const target = on ?? document.activeElement ?? document.body;
+  target.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...extra,
+    }),
+  );
+  flushSync();
+}
+function renderComposer(room: Room) {
+  const sent: RoomCommand[] = [];
+  const drafts = createComposerDrafts();
+  cleanups.push(() => drafts.dispose());
+  const target = document.createElement("main"),
+    slot = document.createElement("div");
+  target.append(slot);
+  document.body.append(target);
+  const props: ComposerProps = {
+    room,
+    thread: "main",
+    vb,
+    drafts,
+    request: async (command: RoomCommand): Promise<CommandOutcome> => {
+      sent.push(command);
+      return { ok: true };
+    },
+    upload: async () => {
+      throw new Error("no uploads here");
+    },
+    navigate: () => {},
+    speechFactory: null,
+    mediaFactory: null,
+  };
+  const view = mountView("composer", slot, props);
+  active.push(view);
+  return {
+    target,
+    sent,
+    update(next: Room) {
+      view.update({ ...props, room: next });
+    },
+    q: <E extends Element = HTMLElement>(selector: string) =>
+      target.querySelector<E>(selector),
+    texts: () =>
+      sent.map((command) =>
+        command.t === "msg" ? [command.reply_to, command.text] : [],
+      ),
+  };
+}
+const composerHidden = (target: Element) =>
+  target.querySelector<HTMLElement>("[data-composer]")?.hidden ?? true;
+
+describe("the model", () => {
+  test("a question of your Claude that waits is the composer's; others' and answered ones are not", () => {
+    const room = roomWith([
+      ask(1, PERMISSION, ["Aprovar", "Negar"]),
+      ask(2, QUESTION, ["BLACK15", "LOJA15"]),
+      reply(3, 2, "BLACK15"),
+      ask(4, QUESTION, ["A", "B"], { closed: true }),
+      { ...ask(5, QUESTION, ["A", "B"]), author: "you@test" },
+      { ...ask(6, "Uma escolha comum", ["A", "B"]) },
+    ]);
+    expect(composerAsks(room, "main").map((m) => m.id)).toEqual([1]);
+    expect(threadBody(room, room.messages).map((m) => m.id)).toEqual([
+      2, 4, 5, 6,
+    ]);
+    expect(askDone(room, room.messages[1]!)).toMatchObject({
+      state: "answered",
+      label: "BLACK15",
+    });
+    expect(askDone(room, room.messages[3]!)?.state).toBe("terminal");
+    expect(askDone(room, room.messages[4]!)).toBeNull();
+    expect(askView(room.messages[0]!)).toEqual({
+      kind: "permission",
+      header: "Bash",
+      body: "Publica o tema\n\n`shopify theme push --live`",
+    });
+    expect(
+      answerText(
+        { options: ["A", "B", "C"], multi: true, closed: false },
+        [2, 0],
+        "D",
+      ),
+    ).toBe("A · C · D");
+  });
+});
+
+describe("the composer becomes the request", () => {
+  test("a waiting permission takes the composer's place; 1 answers it at once and the composer comes back", async () => {
+    const asked = roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]);
+    const h = renderComposer(asked);
+    await settle();
+    expect(h.q("[data-composer-ask]")).not.toBeNull();
+    expect(composerHidden(h.target)).toBe(true);
+    expect(h.q("[data-ask]")?.textContent).toContain(
+      "Seu Claude pede permissão",
+    );
+    const options = [...h.target.querySelectorAll("[data-ask-option]")].map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(options).toEqual(["1Aprovar", "2Negar", "3Outra coisa…"]);
+    press("1", document.body);
+    await settle();
+    expect(h.texts()).toEqual([[10, "Aprovar"]]);
+    expect(h.sent[0]).toMatchObject({ t: "msg", thread: "main", files: [] });
+    // It leaves at once; the room then confirms with the answer.
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    h.update(roomWith([...asked.messages, reply(11, 10, "Aprovar")]));
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(h.q("[data-ask-pill]")).toBeNull();
+  });
+
+  test("arrows move the focus and Enter picks the focused option", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
+    );
+    await settle();
+    const first = h.q("[data-ask-option='0']")!;
+    first.focus();
+    press("ArrowDown");
+    await settle();
+    expect(document.activeElement?.getAttribute("data-ask-option")).toBe("1");
+    press("ArrowDown");
+    press("ArrowUp");
+    await settle();
+    press("Enter");
+    await settle();
+    expect(h.texts()).toEqual([[10, "Negar"]]);
+  });
+
+  test("Outra coisa… opens a box, voltar keeps the text, and Enter sends what was typed", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+    );
+    await settle();
+    press("3", document.body);
+    await settle();
+    const box = h.q<HTMLTextAreaElement>("[data-ask-other-box]")!;
+    expect(box).not.toBeNull();
+    box.value = "CIRCULEI15";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    h.q("[data-ask-back]")!.click();
+    await settle();
+    expect(h.q("[data-ask-other-box]")).toBeNull();
+    expect(h.q("[data-ask-options]")).not.toBeNull();
+    expect(h.sent).toHaveLength(0);
+    // Esc in the box is voltar too.
+    press("3", document.body);
+    await settle();
+    const again = h.q<HTMLTextAreaElement>("[data-ask-other-box]")!;
+    expect(again.value).toBe("CIRCULEI15");
+    press("Escape", again);
+    await settle();
+    expect(h.q("[data-ask-other-box]")).toBeNull();
+    expect(h.q("[data-composer-ask]")).not.toBeNull();
+    press("3", document.body);
+    await settle();
+    press("Enter", h.q("[data-ask-other-box]"));
+    await settle();
+    expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
+  });
+
+  test("Esc is conversar: the composer comes back with the request as a pill, and the pill brings it back", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, PERMISSION, ["Aprovar", "Negar"])]),
+    );
+    await settle();
+    press("Escape", document.body);
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    const pill = h.q("[data-ask-pill]")!;
+    expect(pill.textContent).toContain("Seu Claude pede permissão · Bash");
+    // Digits are typing now, not answers.
+    press("1", document.body);
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    pill.click();
+    await settle();
+    expect(h.q("[data-composer-ask]")).not.toBeNull();
+    expect(composerHidden(h.target)).toBe(true);
+  });
+
+  test("a multi-select toggles with its numbers and sends the picked options together", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["Site", "App", "Loja"], { multi: true })]),
+    );
+    await settle();
+    press("1", document.body);
+    press("3", document.body);
+    press("1", document.body);
+    press("2", document.body);
+    await settle();
+    expect(
+      [
+        ...h.target.querySelectorAll("[data-ask-option][aria-checked='true']"),
+      ].map((el) => el.getAttribute("data-ask-option")),
+    ).toEqual(["1", "2"]);
+    expect(h.sent).toHaveLength(0);
+    h.q("[data-ask-confirm]")!.click();
+    await settle();
+    expect(h.texts()).toEqual([[10, "App · Loja"]]);
+  });
+
+  test("several questions are a slider: ←/→ move, an answer goes to the next, Revisar shows all, Enviar tudo sends them", async () => {
+    const h = renderComposer(
+      roomWith([
+        ask(10, QUESTION, ["BLACK15", "LOJA15"]),
+        ask(12, PERMISSION, ["Aprovar", "Negar"]),
+      ]),
+    );
+    await settle();
+    const tabs = () =>
+      [...h.target.querySelectorAll("[data-ask-tab]")].map((el) => [
+        el.getAttribute("data-ask-tab"),
+        el.getAttribute("aria-selected"),
+      ]);
+    expect(tabs()).toEqual([
+      ["10", "true"],
+      ["12", "false"],
+      ["review", "false"],
+    ]);
+    press("ArrowRight", document.body);
+    await settle();
+    expect(h.q("[data-ask]")?.getAttribute("data-ask")).toBe("12");
+    press("ArrowLeft", document.body);
+    await settle();
+    expect(h.q("[data-ask]")?.getAttribute("data-ask")).toBe("10");
+    press("2", document.body);
+    await settle();
+    // Kept, not sent: the slider goes to the next question.
+    expect(h.sent).toHaveLength(0);
+    expect(h.q("[data-ask]")?.getAttribute("data-ask")).toBe("12");
+    press("1", document.body);
+    await settle();
+    expect(h.q("[data-ask-review]")).not.toBeNull();
+    const review = [...h.target.querySelectorAll("[data-ask-review-item]")].map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(review).toEqual(["CódigoLOJA15", "BashAprovar"]);
+    // Back to one from Revisar, change it, and Revisar again.
+    h.q<HTMLElement>("[data-ask-review-item='10']")!.click();
+    await settle();
+    press("1", document.body);
+    await settle();
+    expect(h.q("[data-ask-review]")).not.toBeNull();
+    h.q<HTMLButtonElement>("[data-ask-send-all]")!.click();
+    await settle();
+    expect(h.texts()).toEqual([
+      [10, "BLACK15"],
+      [12, "Aprovar"],
+    ]);
+    expect(h.q("[data-composer-ask]")).toBeNull();
+  });
+
+  test("a question answered elsewhere leaves the slider", async () => {
+    const both = roomWith([
+      ask(10, QUESTION, ["BLACK15", "LOJA15"]),
+      ask(12, PERMISSION, ["Aprovar", "Negar"]),
+    ]);
+    const h = renderComposer(both);
+    await settle();
+    h.update(roomWith([...both.messages, reply(13, 12, "Aprovar")]));
+    await settle();
+    expect(h.q("[data-ask-tabs]")).toBeNull();
+    expect(h.q("[data-ask]")?.getAttribute("data-ask")).toBe("10");
+  });
+});
+
+describe("the thread body", () => {
+  function renderChat(room: Room) {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const props: ChatProps = {
+      room,
+      thread: "main",
+      list: room.messages,
+      more: false,
+      replyCount: 0,
+      vb,
+      actions: {
+        request: async (): Promise<CommandOutcome> => ({ ok: true }),
+        draftReply: () => {},
+        reply: () => {},
+        navigate: () => {},
+        openFile: () => {},
+      },
+      onloadolder: () => {},
+    };
+    const view = mountView("chat", target, props);
+    active.push(view);
+    return {
+      target,
+      update(next: Room) {
+        view.update({ ...props, room: next, list: next.messages });
+      },
+    };
+  }
+  test("a waiting question is in the composer, not in the thread; once answered it is one compact line", async () => {
+    const asked = roomWith([
+      { ...reply(1, 0, "Publica o tema"), reply_to: null },
+      ask(10, PERMISSION, ["Aprovar", "Negar"]),
+      ask(12, QUESTION, ["BLACK15", "LOJA15"]),
+    ]);
+    const h = renderChat(asked);
+    await settle();
+    expect(h.target.querySelector("[data-chat-message='1']")).not.toBeNull();
+    expect(h.target.querySelector("[data-chat-message='10']")).toBeNull();
+    expect(h.target.querySelector("[data-chat-message='12']")).toBeNull();
+    expect(h.target.querySelector("[data-permission]")).toBeNull();
+    expect(h.target.querySelector("[data-choices]")).toBeNull();
+    h.update(
+      roomWith([
+        ...asked.messages,
+        reply(13, 10, "Aprovar"),
+        reply(14, 12, "LOJA15"),
+      ]),
+    );
+    await settle();
+    const lines = [...h.target.querySelectorAll("[data-ask-line]")].map(
+      (el) => [el.getAttribute("data-ask-line"), el.textContent?.trim()],
+    );
+    expect(lines).toEqual([
+      ["approved", "Aprovado·Bash·15:36"],
+      ["answered", "LOJA15·Código·15:36"],
+    ]);
+    // The answers themselves are said by the lines.
+    expect(h.target.querySelector("[data-chat-message='13']")).toBeNull();
+    expect(h.target.querySelector("[data-chat-message='14']")).toBeNull();
+    // No "só você vê" badge: the line is only yours anyway.
+    expect(h.target.textContent).not.toContain("só você");
+  });
+});

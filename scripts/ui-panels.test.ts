@@ -2152,7 +2152,11 @@ describe("chat", () => {
     const room = { ...fixture(), messages: [q] };
     const sent: RoomCommand[] = [];
     let resolve!: (result: CommandOutcome) => void;
+    // A waiting permission is in the composer now (composer-ask-dom.test.ts); the thread body leaves it out. Its
+    // buttons still show where a thread starts from it (the origin above the thread).
     const { target, update } = renderChat(room, {
+      origin: q,
+      list: [],
       actions: {
         request: (command) => {
           sent.push(command);
@@ -2190,6 +2194,8 @@ describe("chat", () => {
     const { target } = renderChat(
       { ...fixture(), messages: [q] },
       {
+        origin: q,
+        list: [],
         actions: {
           request: async (command) => {
             sent.push(command);
