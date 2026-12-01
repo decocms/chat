@@ -84,15 +84,15 @@ export const PushSubscribeBody = z.object({
   p256dh: z.string().check(z.minLength(1)),
   auth: z.string().check(z.minLength(1)),
 });
-export const PushTestBody = z.object({
-  endpoint: z.optional(z.string().check(z.maxLength(1000))),
-  /** The Android app: this device's FCM token. With `endpoint` or `fcm_token`, the push goes only to those devices. */
-  fcm_token: z.optional(z.string().check(z.maxLength(4096))),
-});
 /** The Android app's FCM registration token (src/fcm.ts). */
 const FcmToken = z
   .string()
   .check(z.minLength(1), z.maxLength(4096), z.regex(/^\S+$/));
+export const PushTestBody = z.object({
+  endpoint: z.optional(z.string().check(z.maxLength(1000))),
+  /** The Android app: this device's FCM token. With `endpoint` or `fcm_token`, the push goes only to those devices. */
+  fcm_token: z.optional(FcmToken),
+});
 export const FcmSubscribeBody = z.object({
   token: FcmToken,
   platform: z.optional(z.literal("android")),

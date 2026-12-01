@@ -134,7 +134,8 @@ test("only an answer about the token drops it", () => {
       ],
     },
   });
-  expect(deadToken(404, null)).toBe(true);
+  expect(deadToken(404, null)).toBe(false);
+  expect(deadToken(404, err("NOT_FOUND"))).toBe(false);
   expect(deadToken(400, err("INVALID_ARGUMENT", "UNREGISTERED"))).toBe(true);
   expect(deadToken(404, err("NOT_FOUND", "UNREGISTERED"))).toBe(true);
   expect(deadToken(403, err("PERMISSION_DENIED", "SENDER_ID_MISMATCH"))).toBe(
@@ -166,7 +167,7 @@ test("only an answer about the token drops it", () => {
   expect(deadToken(400, "not json")).toBe(false);
 });
 
-function fakeDb(tokens: string[]) {
+function fakeDb(rows: { token: string; email: string }[]) {
   const deleted: string[] = [];
   const selects: unknown[][] = [];
   const DB = {
@@ -174,11 +175,13 @@ function fakeDb(tokens: string[]) {
       bind: (...values: unknown[]) => ({
         all: async () => {
           selects.push(values);
+          const emails: unknown[] = JSON.parse(String(values[0]));
           const only = values[1];
           return {
-            results: tokens
-              .filter((t) => only === undefined || t === only)
-              .map((token) => ({ token })),
+            results: rows
+              .filter((r) => emails.includes(r.email))
+              .filter((r) => only === undefined || r.token === only)
+              .map(({ token }) => ({ token })),
           };
         },
         run: async () => {
@@ -204,7 +207,7 @@ const push = {
 test("fcmTo is a no-op without the secret", async () => {
   const fetchSpy = spyOn(globalThis, "fetch");
   try {
-    const db = fakeDb(["a"]);
+    const db = fakeDb([{ token: "a", email: "p@example.com" }]);
     expect(
       await fcmTo({ DB: db.DB } as unknown as Env, ["p@example.com"], push),
     ).toBe(0);
@@ -249,7 +252,13 @@ test("fcmTo gets one access token, sends to each device and drops the dead ones"
     return Response.json({ name: "projects/deco-chat-test/messages/1" });
   }) as typeof fetch);
   try {
-    const db = fakeDb(["ok", "gone", "flaky"]);
+    const db = fakeDb([
+      ...["ok", "gone", "flaky"].map((token) => ({
+        token,
+        email: "p@example.com",
+      })),
+      { token: "someone-else", email: "q@example.com" },
+    ]);
     const env = { DB: db.DB, FCM_SERVICE_ACCOUNT: json } as unknown as Env;
     expect(await fcmTo(env, ["p@example.com"], push)).toBe(1);
     expect(await fcmTo(env, ["p@example.com"], push, "ok")).toBe(1);
@@ -275,6 +284,33 @@ test("fcmTo gets one access token, sends to each device and drops the dead ones"
       fcmMessage(JSON.parse(sends[0]!.body).message.token, push),
     );
     expect(db.deleted).toEqual(["gone"]);
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
+test("a 401 from FCM makes the next push get a new access token", async () => {
+  let tokenCalls = 0;
+  let sends = 0;
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (
+    input: RequestInfo | URL,
+  ) => {
+    if (String(input) === GOOGLE_TOKEN_URL)
+      return Response.json({
+        access_token: `ya29.${++tokenCalls}`,
+        expires_in: 3600,
+      });
+    return ++sends === 1
+      ? Response.json({ error: { status: "UNAUTHENTICATED" } }, { status: 401 })
+      : Response.json({ name: "projects/deco-chat-test/messages/2" });
+  }) as typeof fetch);
+  try {
+    const db = fakeDb([{ token: "ok", email: "p@example.com" }]);
+    const env = { DB: db.DB, FCM_SERVICE_ACCOUNT: json } as unknown as Env;
+    expect(await fcmTo(env, ["p@example.com"], push)).toBe(0);
+    expect(await fcmTo(env, ["p@example.com"], push)).toBe(1);
+    expect(tokenCalls).toBe(2);
+    expect(db.deleted).toEqual([]);
   } finally {
     fetchSpy.mockRestore();
   }

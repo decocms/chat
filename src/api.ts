@@ -383,6 +383,8 @@ const body = <S extends z.ZodMiniType>(schema: S, error = "bad request") =>
     const r = schema.safeParse(value);
     return r.success ? (r.data as z.output<S>) : c.json({ error } satisfies ErrorBody, 400);
   });
+/** The Android devices one person can register (fcm_tokens rows). */
+export const FCM_MAX_DEVICES = 20;
 /** The test push when you turn notifications on, in your language, with your first name if we know it. */
 export function testPush(en: boolean, name: string | null) {
   const first = name?.trim().split(/\s+/)[0] ?? "";
@@ -458,6 +460,8 @@ export const api = roomPosts
   .post("/api/push/fcm/subscribe", body(FcmSubscribeBody, "bad token"), async (c) => {
     const b = c.req.valid("json"), svc = c.get("svc"), platform = b.platform ?? "android";
     await svc.sql(`INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at) VALUES (?, ?, ?, ?)`, b.token, c.get("email"), platform, Date.now());
+    // At most FCM_MAX_DEVICES per person (each push sends one request per row): the oldest go.
+    await svc.sql(`DELETE FROM fcm_tokens WHERE email = ?1 AND token NOT IN (SELECT token FROM fcm_tokens WHERE email = ?1 ORDER BY created_at DESC LIMIT ${FCM_MAX_DEVICES})`, c.get("email"));
     svc.track("push_subscribed", { via: "fcm", platform });
     return c.json(ok, 200);
   })

@@ -775,8 +775,10 @@ test("the Android app registers its FCM token for the signed-in person, also bef
     "test@example.com",
     "android",
   ]);
-  expect(f.writes[1]!.query).toContain("DELETE FROM fcm_tokens");
-  expect(f.writes[1]!.values).toEqual([token, "test@example.com"]);
+  expect(off.writes[1]!.query).toContain("LIMIT 20");
+  expect(off.writes[1]!.values).toEqual(["test@example.com"]);
+  expect(f.writes[2]!.query).toContain("DELETE FROM fcm_tokens WHERE token");
+  expect(f.writes[2]!.values).toEqual([token, "test@example.com"]);
   expect(tracked).toEqual([
     { name: "push_subscribed", dims: { via: "fcm", platform: "android" } },
   ]);
@@ -791,6 +793,9 @@ test("the test push goes only to the FCM device that asks", async () => {
     200,
   );
   expect(targets).toEqual([{ endpoint: undefined, fcmToken: "device" }]);
+  for (const fcm_token of ["", " "])
+    expect((await f.json("/api/push/test", { fcm_token })).status).toBe(400);
+  expect(targets).toHaveLength(1);
 });
 
 test("room and wait mutations validate inputs and scope writes to the signed-in person", async () => {

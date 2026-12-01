@@ -96,10 +96,10 @@ export function fcmMessage(token: string, p: Push) {
 }
 
 /** The device token no longer works (app uninstalled, token rotated, another Firebase project): drop its row.
- *  A 400 for another reason (a bad message) keeps the row. */
+ *  Only an error about the token counts: a 404 without UNREGISTERED (a wrong project_id) or a 400 about the message
+ *  keeps the rows. */
 export function deadToken(status: number, body: unknown): boolean {
-  if (status === 404) return true;
-  if (status !== 400 && status !== 403) return false;
+  if (status !== 400 && status !== 403 && status !== 404) return false;
   const e = FcmErrorBody.safeParse(body);
   if (!e.success) return false;
   const codes = (e.data.error.details ?? []).map((d) => d.errorCode).concat(e.data.error.status);
