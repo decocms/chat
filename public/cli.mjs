@@ -332,8 +332,8 @@ function agentVersion(raw) {
 }
 
 // cli/deco-chat.ts
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.3" */
-var VERSION = "1.10.3";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.4" */
+var VERSION = "1.10.4";
 var PKG = "@decocms/chat";
 var OLD_PKG = OLD_NPM_PACKAGE;
 var FALLBACKS = new Set(oldEnvNames(process.env) ? ["env"] : []);
