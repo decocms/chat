@@ -7,6 +7,7 @@ import { execFileSync, execSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { scanTranscripts } from "./backfill";
@@ -15,6 +16,7 @@ import { menuOf } from "./menu";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, notUpdated, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { ownTerminal, reconcile, terminalName, type DesiredAgent, type KillAgent, type LiveTerminal } from "./reconcile";
+import { roomSpace, spaceMoves, spaceOrder, type RoomSpace } from "./herdrApp";
 import { killTree, markerOf, orphanRoots, parseProcessTable, type KillDeps, type KillResult, type ProcessRow } from "./killTree";
 import {
   addDecoChatCommand, CODEX_NOT_OPEN, CODEX_PLUGIN_LINE, cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
@@ -1064,11 +1066,18 @@ function liveTerminals(): { all: CoreTerminal[]; mine: (CoreTerminal & LiveTermi
       labels = (hc("get", t.address).labels ?? {}) as Record<string, string>;
     } catch {}
     const epoch = Number(labels["deco-chat.epoch"]);
+    const room = labels["deco-chat.room"] ?? t.name?.match(/^vb-([a-z0-9]+)/)?.[1] ?? null;
+    // Opened before the runner labeled its terminals for the Herdr app: labeled in place, nothing restarts.
+    if (room && Object.keys(labels).length && !labels["herdr.space"])
+      try {
+        hc("label", t.address, `herdr.space=${spaceFor(room)}`);
+        log("info", "herdr", `${roomName(room)}: terminal ${t.address} labeled for the Herdr app`, { terminal: t.address });
+      } catch {}
     return {
       ...t,
       agent_id: /^a_[a-f0-9]{32}$/.test(labels["deco-chat.agent"] ?? "") ? labels["deco-chat.agent"] : null,
       epoch: Number.isInteger(epoch) ? epoch : null,
-      room: labels["deco-chat.room"] ?? t.name?.match(/^vb-([a-z0-9]+)/)?.[1] ?? null,
+      room,
     };
   });
   return { all, mine };
@@ -1082,6 +1091,58 @@ function folderFor(room: string, title: string): string {
   const folder = typeof before === "string" && before ? before : roomFolder(room, title);
   writePrivate(FOLDERS, { ...folders, [room]: folder });
   return folder;
+}
+// ---- The Herdr app (herdr.dev), when it runs here (cli/herdrApp.ts) ----
+const HERDR_APP_SOCK = join(process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app"), "herdr-app.sock");
+/** The person's rooms in the rail's order, as the server last sent it. */
+let railOrder: string[] = [];
+/** Herdr's spaces as the last `herdr-app ls` listed them, each with its room. */
+let herdrSpaces: (RoomSpace & { name: string; folder: string })[] = [];
+/** A room's Herdr space: the one Herdr already has for it (its folder is linked to the room), else the runner's own. */
+const spaceFor = (room: string) => herdrSpaces.find((s) => s.room === room)?.id ?? roomSpace(room);
+/** The room linked to a folder (.deco-chat, or its old name), without counting it as an old name in use. */
+function folderRoom(folder: string): string | null {
+  for (const f of [".deco-chat", OLD_ROOM_FILE])
+    try {
+      return readFileSync(join(folder, f), "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1] ?? null;
+    } catch {}
+  return null;
+}
+/** The Herdr app answers on its socket: herdr-app runs only then, never to start the app. */
+function herdrAppUp(): Promise<boolean> {
+  if (process.platform === "win32" || !existsSync(HERDR_APP_SOCK)) return Promise.resolve(false);
+  return new Promise((done) => {
+    const s = connect(HERDR_APP_SOCK);
+    const end = (up: boolean) => (s.destroy(), done(up));
+    s.once("connect", () => end(true));
+    s.once("error", () => end(false));
+    s.setTimeout(1_000, () => end(false));
+  });
+}
+/** With the Herdr app open: the runner's room spaces get their room's name (while Herdr still calls them after their
+ *  folder), and the rooms' spaces take the rail's order (only the moves needed: none when already in order). */
+async function herdrAppSync() {
+  const happ = findAgent("herdr-app");
+  if (!happ || !(await herdrAppUp())) return;
+  const app = (...args: string[]) => JSON.parse(execFileSync(happ, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, windowsHide: true }) || "{}");
+  try {
+    const ours = new Map([...roomTitles.keys(), ...railOrder].map((r) => [roomSpace(r), r]));
+    const listed = (app("ls").spaces ?? []) as { id: string; name?: string; folder?: string; machine?: string | null }[];
+    // Another machine's space: its folder is there, not here.
+    herdrSpaces = listed.map((s) => ({ id: s.id, name: s.name ?? "", folder: s.folder ?? "", room: s.machine ? null : (ours.get(s.id) ?? (s.folder ? folderRoom(s.folder) : null)) }));
+    for (const s of herdrSpaces) {
+      const title = ours.has(s.id) && s.room ? roomTitles.get(s.room) : undefined;
+      // ponytail: "Herdr's own name" = the folder's (herdr-app ls has no `named`); a name the person gave stays.
+      if (!title || s.name === title || s.name !== basename(s.folder)) continue;
+      app("do", "space.rename", "--id", s.id, "--name", title.slice(0, 40));
+      log("info", "herdr", `${title}: named its Herdr space after the room`, { space: s.id });
+    }
+    const moves = spaceMoves(herdrSpaces.map((s) => s.id), spaceOrder(herdrSpaces, railOrder));
+    for (const [id, index] of moves) app("do", "space.move", "--id", id, "--index", String(index));
+    if (moves.length) log("info", "herdr", `moved ${moves.length} Herdr space(s): rooms in your rail's order`);
+  } catch (e) {
+    log("debug", "herdr", `Herdr app: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 120)}`);
+  }
 }
 // ---- Stopping processes (cli/killTree.ts): SIGTERM, SIGKILL after a grace, confirm; and the failsafe sweep ----
 /** The process table (not on Windows: there `taskkill /T` walks the tree itself). */
@@ -1253,6 +1314,7 @@ function openAgent(d: DesiredAgent, why: string): boolean {
     const r = hc(
       "run", "--bg", "--name", terminalName(d.agent_id, d.epoch), "--cwd", folder,
       "--label", `deco-chat.agent=${d.agent_id}`, "--label", `deco-chat.epoch=${d.epoch}`, "--label", `deco-chat.room=${d.room_id}`,
+      "--label", `herdr.space=${spaceFor(d.room_id)}`, // the Herdr app shows it (cli/herdrApp.ts)
       "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(d, o),
     );
     const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
@@ -1317,11 +1379,11 @@ let reportKey = "",
   lastCheckIn = 0,
   desiredKey = "";
 /** The machine's desired list from the hub (pushed by the server): gen -1 = the hub has none yet. */
-async function hubDesired(port: number, since: number, wait: number): Promise<{ gen: number; agents: DesiredAgent[]; kill: KillAgent[] } | null> {
+async function hubDesired(port: number, since: number, wait: number): Promise<{ gen: number; agents: DesiredAgent[]; kill: KillAgent[]; order: string[] | null } | null> {
   try {
-    const r = (await (await fetch(`http://127.0.0.1:${port}/desired?since=${since}&wait=${wait}`, { signal: AbortSignal.timeout(wait + 5_000) })).json()) as { gen?: number; agents?: DesiredAgent[]; kill?: unknown };
+    const r = (await (await fetch(`http://127.0.0.1:${port}/desired?since=${since}&wait=${wait}`, { signal: AbortSignal.timeout(wait + 5_000) })).json()) as { gen?: number; agents?: DesiredAgent[]; kill?: unknown; order?: unknown };
     // A hub without /desired (older) answers its /wait reply there ({gen, agents: <number>}): not a list.
-    return typeof r.gen === "number" && Array.isArray(r.agents) ? { gen: r.gen, agents: r.agents, kill: killList(r.kill) } : null;
+    return typeof r.gen === "number" && Array.isArray(r.agents) ? { gen: r.gen, agents: r.agents, kill: killList(r.kill), order: orderList(r.order) } : null;
   } catch {
     return null;
   }
@@ -1335,6 +1397,8 @@ function killList(raw: unknown): KillAgent[] {
     return typeof o.agent_id === "string" && /^a_[a-f0-9]{32}$/.test(o.agent_id) ? [{ agent_id: o.agent_id, epoch: Number.isInteger(o.epoch) ? Number(o.epoch) : 0 }] : [];
   });
 }
+/** The rail's order as the server sent it: room ids only; null when it sent none (an older server or hub). */
+const orderList = (raw: unknown): string[] | null => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && /^[a-z0-9]{1,40}$/.test(x)).slice(0, 300) : null);
 /** The kill list of the last check-in (the hub's is newer when it has one). */
 let checkInKill: KillAgent[] = [];
 /** The check-in (claude_rooms): the machine shows online, the server takes the report, and answers the desired list. */
@@ -1343,8 +1407,9 @@ async function checkIn(agent: string, tools: Tool[], report: RunnerReport, manag
   const res = await callTool("claude_rooms", args, agent, tools);
   lastCheckIn = Date.now();
   try {
-    const out = JSON.parse(res.content[0]?.text ?? "{}") as { desired?: DesiredAgent[]; kill?: unknown; update?: string };
+    const out = JSON.parse(res.content[0]?.text ?? "{}") as { desired?: DesiredAgent[]; kill?: unknown; order?: unknown; update?: string };
     if (out.update) log("warn", "rooms", out.update);
+    railOrder = orderList(out.order) ?? railOrder;
     if (Array.isArray(out.desired)) checkInKill = killList(out.kill);
     return Array.isArray(out.desired) ? out.desired : null;
   } catch {
@@ -1365,6 +1430,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
       list = h.agents;
       kill = h.kill;
       hubGen = h.gen;
+      railOrder = h.order ?? railOrder;
     }
   }
   const pending: RunnerReport = { v: VERSION, agents: [] };
@@ -1379,6 +1445,8 @@ async function runnerPass(agent: string, tools: Tool[]) {
   }
   const machine = machineId();
   for (const d of list) roomTitles.set(d.room_id, d.title);
+  // First the Herdr app's spaces (names, the rail's order), so a terminal opened now goes to its room's space there.
+  await herdrAppSync();
   const { mine } = liveTerminals();
   const actions = reconcile(machine, list, mine, kill);
   // What the server wants and what runs, when it changes.
@@ -1740,7 +1808,8 @@ async function hub() {
   // here (GET /desired?since=<gen>&wait=<ms>, a long-poll until a newer list) instead of asking the server. gen -1:
   // none yet (the socket did not open, or the server is older). Memory only: a new hub asks for it when it connects.
   // kill: the removed agents whose process tree the runner kills (src/desiredState.ts killFor; an older server sends none).
-  let desired: { gen: number; agents: unknown[]; kill: unknown[] } = { gen: -1, agents: [], kill: [] };
+  // order: the person's rooms in the rail's order (the Herdr app's spaces follow it; an older server sends none).
+  let desired: { gen: number; agents: unknown[]; kill: unknown[]; order?: unknown[] } = { gen: -1, agents: [], kill: [] };
   const desiredWaiters = new Set<() => void>();
   const server = createServer((req, res) => {
     lastUse = Date.now();
@@ -1823,7 +1892,7 @@ async function hub() {
         if (m.t === "me" && typeof m.book === "string" && m.book) bump(m.book);
         if (m.t === "agents") bumpAgents();
         if (m.t === "desired" && Array.isArray(m.agents)) {
-          desired = { gen: desired.gen + 1, agents: m.agents, kill: Array.isArray(m.kill) ? m.kill : [] };
+          desired = { gen: desired.gen + 1, agents: m.agents, kill: Array.isArray(m.kill) ? m.kill : [], ...(Array.isArray(m.order) ? { order: m.order } : {}) };
           for (const w of [...desiredWaiters]) { desiredWaiters.delete(w); w(); }
           note({ kind: "desired" });
         }

@@ -2,7 +2,8 @@
 // server sends the machine's desired list (src/desiredState.ts); this pure function compares it with the live terminals
 // of herdr-core and says what to do. Nothing local decides what runs: no cached seat, no adopted terminal, no room
 // list. A terminal is the runner's when its name starts with `dc-` (this runner, labels deco-chat.agent and
-// deco-chat.epoch) or `vb-` (an older runner, no agent id). Every other terminal (a Claude the person opened by hand)
+// deco-chat.epoch) or `vb-` (an older runner, no agent id). The name, not a label: `hc ls` lists names, labels need one
+// `hc get` per terminal. The Herdr app looks only at the label `herdr.space` (cli/herdrApp.ts), never at the name. Every other terminal (a Claude the person opened by hand)
 // is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
 // closed with /exit as an agent switched off.
 

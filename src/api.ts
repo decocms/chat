@@ -400,6 +400,12 @@ export function testPush(en: boolean, name: string | null) {
 }
 const ok = { ok: true as const } satisfies OkResult;
 const forbidden = { error: "forbidden" } satisfies ErrorBody;
+/** The rail's order changed: your other tabs and devices refetch, and each of your machines' runners gets its desired
+ *  list again with the new order (the {t:"agents"} poke, src/person.ts), so the Herdr app's spaces follow the rail. */
+const railMoved = (svc: Pick<ApiServices, "pokeMe" | "pokeAgents">) => {
+  svc.pokeMe();
+  svc.pokeAgents("*");
+};
 const sfuDown = (error: unknown) => ({ error: (error instanceof Error ? error.message : String(error)).slice(0, 200) }) satisfies ErrorBody;
 
 const roomPosts = new Hono<ApiCtx>()
@@ -519,7 +525,9 @@ export const api = roomPosts
     const list = c.req.valid("json").ids.filter((x): x is string => typeof x === "string").slice(0, 300);
     if (!list.length) return c.json({ error: "ids required" } satisfies ErrorBody, 400);
     const email = c.get("email");
-    await c.get("svc").sqlBatch(`UPDATE members SET position = ? WHERE book_id = ? AND email = ?`, list.map((id, i) => [i, id, email]));
+    const svc = c.get("svc");
+    await svc.sqlBatch(`UPDATE members SET position = ? WHERE book_id = ? AND email = ?`, list.map((id, i) => [i, id, email]));
+    railMoved(svc);
     return c.json(ok, 200);
   })
   // Your rail with its folders, per person (a drop, a new folder, a room out of a folder): only your rows change.
@@ -527,6 +535,7 @@ export const api = roomPosts
     const svc = c.get("svc"), items = c.req.valid("json").items;
     if ((await svc.saveRail(items)) === "bad") return c.json({ error: "bad rail" } satisfies ErrorBody, 400);
     svc.track("rail_saved", { folders: items.filter((item) => "folder" in item).length });
+    railMoved(svc);
     return c.json(ok, 200);
   })
   // The browser saw an old name: a room tool, an app key or the embed global (shared/legacy.ts, LEGACY_CLIENT_KINDS).

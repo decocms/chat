@@ -7,7 +7,7 @@ import { expect, mock, test } from "bun:test";
 import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
 import { AgentRefused, createRoomAgent, removedIn } from "../src/agentEntity";
 import { offIn } from "../src/delivery";
-import { AGENTS_MANAGED, KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
+import { AGENTS_MANAGED, KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, railOrder, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
 import { settleSwitches } from "../src/switchSettle";
@@ -525,4 +525,17 @@ test("only an agent that a runner opens, or a session opened by hand that lives,
   expect(offRow(w, h.id)).toEqual({ on_: 1, off_reason: null });
   // Another person's agent id: not theirs.
   expect(await seatSwitch.row(w.db as never, OTHER, h.id, ROOM, true)).toBe(false);
+});
+
+test("the rail's order for the runner (the Herdr app's spaces): your rooms by position, folders' rooms in place, no DMs or archived", async () => {
+  const sqlite = new Database(":memory:");
+  sqlite.run(`CREATE TABLE books (id TEXT PRIMARY KEY, dm TEXT, created_at INTEGER)`);
+  sqlite.run(`CREATE TABLE members (book_id TEXT, email TEXT, position INTEGER, archived_at INTEGER)`);
+  sqlite.run(`INSERT INTO books VALUES ('a', NULL, 1), ('b', NULL, 2), ('c', NULL, 3), ('d', NULL, 4), ('dm', 'x', 5), ('old', NULL, 6), ('n1', NULL, 8), ('n0', NULL, 7)`);
+  sqlite.run(
+    `INSERT INTO members VALUES ('a', ?1, 2, NULL), ('b', ?1, 0, NULL), ('c', ?1, 1, NULL), ('d', ?2, 0, NULL), ('dm', ?1, 3, NULL), ('old', ?1, 4, 99), ('n1', ?1, NULL, NULL), ('n0', ?1, NULL, NULL)`,
+    [ME, OTHER],
+  );
+  // c sits in a folder at position 1 (its rooms follow it: src/railFolders.ts); rooms never dragged go last, oldest first.
+  expect(await railOrder(d1(sqlite) as never, ME)).toEqual(["b", "c", "a", "n0", "n1"]);
 });

@@ -21,7 +21,7 @@ The app's menu bar part only draws the menu. The logic is in the deco-chat CLI (
 
 1. The app starts the CLI binary `deco-chat` that is next to its executable (or its old name, in an app from before 1.10.2): `watch --menu`. It sets `DECO_CHAT_HERDR_DIR` to that folder, where the app ships `hc` (herdr-core).
 2. `deco-chat watch` uses an installed `hc` first (the one that the Herdr app uses), else the `hc` that the app ships. It gives that path to the runner in `DECO_CHAT_HC`. If no `hc` starts, it stops with an error.
-3. `deco-chat watch` runs the runner (`deco-chat herdr --core`) as a child. The server sends the runner the list of agents that must run on this computer (`src/desiredState.ts`). The runner opens each agent on the list in a herdr-core terminal `dc-<agent>-<launch>`, in the room's folder, and closes the terminals of agents that are not on the list. It never touches a Claude that you opened by hand. To look at an agent, run `hc ls` and `hc attach <terminal>`, or open the Herdr app. If the runner stops, `watch` starts it again after 15 seconds, or at once after an update of the CLI. Only one runner runs on a computer: a second one stops at once.
+3. `deco-chat watch` runs the runner (`deco-chat herdr --core`) as a child. The server sends the runner the list of agents that must run on this computer (`src/desiredState.ts`). The runner opens each agent on the list in a herdr-core terminal `dc-<agent>-<launch>` with the label `herdr.space` (see "Advanced: the Herdr app"), in the room's folder, and closes the terminals of agents that are not on the list. It never touches a Claude that you opened by hand. To look at an agent, run `hc ls` and `hc attach <terminal>`, or open the Herdr app. If the runner stops, `watch` starts it again after 15 seconds, or at once after an update of the CLI. Only one runner runs on a computer: a second one stops at once.
 4. With `--menu`, the CLI is also the core of the menu. It writes one JSON line for each menu and reads one JSON line for each click (see the comment at the top of chat-desktop's `src/tray.rs`).
 5. When the core stops ("Sair", or a crash), the app stops. herdr-core continues, with the Claudes in it.
 
@@ -103,3 +103,20 @@ You need Rust (`cargo`), Bun and a checkout of [decocms/chat-desktop](https://gi
 ## herdr-core
 
 The app ships herdr-core (`hc`) 0.1.22 from https://releases.herdr.dev/core/ (Apache-2.0). Its LICENSE and THIRD-PARTY-NOTICES come from the same archive, and the bundle contains them in `licenses/herdr-core/`. On Windows, the app also contains its `conpty/` folder, beside `hc.exe`. To update herdr-core, change `HC_VERSION` and the SHA-256 values in `scripts/tray-bins.ts` (from the release's `manifest.json`).
+
+## Advanced: the Herdr app
+
+You can install the Herdr app (https://herdr.dev) to see and control the terminals of your agents. It finds the agents of the deco.chat runner automatically. You do not configure it.
+
+1. Install the Herdr app from https://herdr.dev.
+2. Open it. Each room with an agent on this computer is a space, with the room's name, in the room's folder.
+3. Click a space to see its agent. You can type in the terminal, as in Claude Code.
+
+How it works:
+
+- Herdr shows a herdr-core terminal only if the terminal has the label `herdr.space=<id>`. The name of the terminal has no effect. The runner gives this label to each terminal that it opens (`cli/herdrApp.ts`). A room's agents share one space: the space that Herdr already has for the room's folder, else a space id from the room id.
+- The runner adds the label to its terminals that an older runner opened. These terminals continue to run.
+- Each `hc` uses the same herdr-core server (`~/.local/state/herdr-core/default`): the `hc` of the Herdr app and the `hc` of the deco.chat app. Thus Herdr shows the agents also if you install it after the runner opened them.
+- The runner finds its own terminals by the name prefix `dc-` (or `vb-` from an older runner), as before. It never touches a terminal that you opened.
+- While the Herdr app runs, the runner gives the room's name to its spaces (if Herdr shows the folder name), and it puts the rooms' spaces in the order of your rail. Other spaces keep their position. When you move a room on the rail, the server sends the new order to the runner at once (`POST /api/rooms/order`, `POST /api/rail`).
+- The runner never starts the Herdr app. It never changes your Herdr layout or settings. The deco.chat app installs a deco theme and layout for Herdr, but it does not select them ([decocms/chat-desktop](https://github.com/decocms/chat-desktop) `herdr/`).

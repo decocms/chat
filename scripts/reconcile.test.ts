@@ -138,3 +138,36 @@ test("trash: not gone while an older runner's terminal (no agent id) still close
   const old = term(null, null, { name: "vb-roomaaaaaaaa" });
   expect(reconcile(MAC, [], [old], [{ agent_id: A, epoch: 3 }]).map((a) => a.do)).toEqual(["close"]);
 });
+
+// The Herdr app (cli/herdrApp.ts): a room's agents share one space, and a rail reorder moves only the rooms' spaces.
+import { roomSpace, spaceMoves, spaceOrder } from "../cli/herdrApp";
+
+test("Herdr: one space per room, of Herdr's id shape, the same every pass", () => {
+  expect(roomSpace("roomaaaaaaaa")).toMatch(/^sp[a-f0-9]{32}$/);
+  expect(roomSpace("roomaaaaaaaa")).toBe(roomSpace("roomaaaaaaaa"));
+  expect(roomSpace("roomaaaaaaaa")).not.toBe(roomSpace("roombbbbbbbb"));
+});
+
+test("Herdr: the rooms' spaces take the rail's order in the places they hold; other spaces stay; no moves when in order", () => {
+  const spaces = [
+    { id: "home", room: null },
+    { id: "sA", room: "a" },
+    { id: "proj", room: null },
+    { id: "sC", room: "c" },
+    { id: "sB", room: "b" },
+    { id: "gone", room: "z" }, // a room not on the rail (archived, left): stays where it is
+  ];
+  const want = spaceOrder(spaces, ["c", "a", "b"]);
+  expect(want).toEqual(["home", "sC", "proj", "sA", "sB", "gone"]);
+  const now = spaces.map((s) => s.id);
+  const moves = spaceMoves(now, want);
+  // Replaying the moves as Herdr's space.move does (to that position, from 1) gives the wanted order.
+  const cur = [...now];
+  for (const [id, index] of moves) {
+    cur.splice(cur.indexOf(id), 1);
+    cur.splice(index - 1, 0, id);
+  }
+  expect(cur).toEqual(want);
+  expect(spaceMoves(want, spaceOrder(want.map((id) => spaces.find((s) => s.id === id)!), ["c", "a", "b"]))).toEqual([]);
+  expect(spaceMoves(now, spaceOrder(spaces, []))).toEqual([]);
+});

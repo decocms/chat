@@ -2712,6 +2712,32 @@ test("the rail with folders: the body is checked, a room not yours or a folder n
   );
 });
 
+test("a rail reorder reaches your other tabs and your machines' runners (the Herdr app's spaces follow it)", async () => {
+  const pokes: string[] = [];
+  const f = fixture({
+    pokeMe: () => void pokes.push("me"),
+    pokeAgents: (room) => void pokes.push(`agents:${room}`),
+  });
+  expect(
+    (await f.json("/api/rooms/order", { ids: ["room", "other"] })).status,
+  ).toBe(200);
+  expect(pokes).toEqual(["me", "agents:*"]);
+  expect(
+    (
+      await f.json("/api/rail", {
+        items: [{ room: "room" }, { folder: "fabc1234", rooms: ["other"] }],
+      })
+    ).status,
+  ).toBe(200);
+  expect(pokes).toEqual(["me", "agents:*", "me", "agents:*"]);
+  // Refused: nothing moved, nobody is poked.
+  expect(
+    (await f.json("/api/rail", { items: [{ room: "not-mine" }] })).status,
+  ).toBe(400);
+  expect((await f.json("/api/rooms/order", { ids: [] })).status).toBe(400);
+  expect(pokes).toHaveLength(4);
+});
+
 test("POST legacy: the browser reports an old name; only its kinds pass", async () => {
   const seen: string[] = [];
   const f = fixture({ legacy: (kind) => void seen.push(kind) });

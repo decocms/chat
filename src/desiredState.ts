@@ -151,6 +151,14 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
   return desiredFromRows(rows, machine);
 }
 
+/** The person's rooms in the rail's order (not DMs, not archived): the runner puts their Herdr app spaces in this order.
+ *  A folder's rooms have the positions right after it (src/railFolders.ts saveRail), so position alone is the rail. */
+export const RAIL_ORDER_SQL = `SELECT m.book_id AS id FROM members m JOIN books b ON b.id = m.book_id
+  WHERE m.email = ? AND m.archived_at IS NULL AND b.dm IS NULL ORDER BY coalesce(m.position, 1000000000), b.created_at LIMIT 300`;
+export async function railOrder(db: DesiredDb, email: string): Promise<string[]> {
+  return (await db.prepare(RAIL_ORDER_SQL).bind(email).all<{ id: string }>()).results.map((r) => r.id);
+}
+
 /** A runner's report of one agent: the terminal it runs in, and the epoch it was opened with. state: `opening` (the
  *  terminal was started), `running` (the agent's process runs there), `closing`, `failed` (it could not open), `killed`
  *  (an agent of the kill list: its process tree is gone, or it had none), `kill_failed` (an agent of the kill list: a
