@@ -2,7 +2,7 @@
 # "This computer" in one line: curl -fsSL https://chat.decocms.com/setup.sh | sh
 # Everything a computer needs so "✻ Ligar Claude" in a room opens a Claude Code here, each step skipped when it's done:
 # the deco-chat CLI, the deco-chat plugin in Claude Code, herdr (herdr.dev), the login, and the deco.chat menu bar app
-# (tray/ in the repo; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
+# (decocms/chat-desktop, docs/app.md; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
 # in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
 # DECO_CHAT_NO_TRAY=1 skips the app (VIBEBOOK_NO_TRAY=1, the old name, too).
 # macOS (Dec 2026): the app is the deco.chat desktop client (decocms/chat-desktop, a native window for the rooms) and
@@ -53,7 +53,7 @@ tray_latest() {
   URL="https://github.com/$TRAY_REPO/releases/download/$TAG/deco.chat-$ASSET"
 }
 
-# macOS: the PATH of a login shell, as the room Claudes get it ($SHELL -ilc, tray/README.md).
+# macOS: the PATH of a login shell, as the room Claudes get it ($SHELL -ilc, docs/app.md).
 login_path() {
   case "$(basename "${SHELL:-/bin/zsh}")" in
     fish) "$SHELL" -ilc 'printf "\n__deco_path=%s\n" (string join : $PATH)';;
@@ -249,7 +249,7 @@ tray_linux() {
   mv "$BIN.new" "$BIN"
   # A desktop with a tray (a StatusNotifier host) gets the app; else the service runs the same core with no menu.
   if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && busctl --user list 2>/dev/null | grep -q org.kde.StatusNotifierWatcher; then
-    RUN="$BIN"; TARGET=graphical-session.target; TRAY=menu
+    RUN="$BIN --menu-bar"; TARGET=graphical-session.target; TRAY=menu
   else
     RUN="$(vb) watch"; TARGET=default.target; TRAY=watch
   fi

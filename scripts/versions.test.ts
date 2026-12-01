@@ -38,14 +38,16 @@ describe("versions", () => {
 
   test("a different version fails with the file that differs", () => {
     const root = copy();
-    const file = join(root, "tray/tauri.conf.json");
+    const file = join(root, "claude-plugin/.claude-plugin/plugin.json");
     const text = readFileSync(file, "utf8");
     writeFileSync(
       file,
       text.replace(/"version": "[^"]*"/, '"version": "0.0.1"'),
     );
     const problem = versionProblem(readVersions(root));
-    expect(problem).toContain("0.0.1  tray/tauri.conf.json");
+    expect(problem).toContain(
+      "0.0.1  claude-plugin/.claude-plugin/plugin.json",
+    );
     expect(problem).toContain("bun run bump");
   });
 
@@ -53,9 +55,6 @@ describe("versions", () => {
     const root = copy();
     writeVersion(root, "99.0.0");
     for (const f of readVersions(root)) expect(f.version).toBe("99.0.0");
-    // Cargo.lock: only the app's own entry changes, not a dependency with the same version.
-    const lock = readFileSync(join(root, "tray/Cargo.lock"), "utf8");
-    expect(lock.match(/version = "99\.0\.0"/g)?.length).toBe(1);
   });
 
   test("only x.y.z is a version, compared as numbers", () => {

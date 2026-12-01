@@ -8,7 +8,6 @@
     { "path": "claude-plugin/hooks/legacy.sh", "reason": "legacy module: the .sh hooks of the plugin" },
     { "path": "claude-plugin/hooks/legacy.mjs", "reason": "legacy module: the .mjs hooks of the plugin" },
     { "path": "herdr-plugin/legacy.sh", "reason": "legacy module: the herdr plugin scripts" },
-    { "path": "tray/src/legacy.rs", "reason": "legacy module: the menu bar app" },
     { "path": "scripts/legacy*.test.ts", "reason": "tests of the legacy modules (the old names are their input)" },
     { "path": "scripts/data/legacy-names-allowlist.json", "reason": "this list names the old name in its reasons" },
     { "path": "claude-plugin-legacy/", "reason": "the stub plugin with the old name: old installs update from it" },
