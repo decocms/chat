@@ -2,7 +2,7 @@
 
 // cli/deco-chat.ts
 import { execFileSync, execSync, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync as chmodSync2, closeSync, existsSync as existsSync3, fstatSync, mkdirSync, openSync, readdirSync as readdirSync4, readFileSync as readFileSync2, readSync, realpathSync, renameSync as renameSync2, rmSync, statSync as statSync3, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, hostname, tmpdir } from "node:os";
@@ -834,12 +834,16 @@ function sessionHeaders() {
   const sid = process.env.CLAUDE_CODE_SESSION_ID?.match(/^[\w-]{8,80}$/)?.[0] ?? codexThread();
   return sid ? { "x-deco-chat-session": sid } : {};
 }
+function seatHeaders() {
+  const seat = process.env.DECO_CHAT_SEAT?.match(/^[0-9a-f-]{36}:[a-f0-9]{32}$/)?.[0];
+  return seat ? { "x-deco-chat-seat": seat } : {};
+}
 var rpcId = 0;
 async function rpc(method, params, agent) {
   const s = await session();
   const r = await fetch(`${s.origin}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...sessionHeaders(), ...cliLegacyHeaders() },
+    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...sessionHeaders(), ...seatHeaders(), ...cliLegacyHeaders() },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params })
   });
   if (r.status === 401)
@@ -998,7 +1002,27 @@ var roomLabel = (title) => PERSONA_AS ? `${title.slice(0, 32)} · @${PERSONA_AS}
 var listenWords = () => RUN_AGENT === "codex" ? CODEX_LISTEN_PROMPT() : LISTEN_PROMPT();
 var BYPASS = { claude: "--dangerously-skip-permissions", codex: "--dangerously-bypass-approvals-and-sandbox" };
 var NO_AUTO_MODE = JSON.stringify({ permissions: { disableAutoMode: "disable" } });
-var agentArgs = (session) => RUN_AGENT === "codex" ? session ? ["resume", BYPASS.codex, session] : [BYPASS.codex] : [BYPASS.claude, "--settings", NO_AUTO_MODE, ...session ? ["--resume", session] : []];
+var agentArgs = (session, fresh = false) => RUN_AGENT === "codex" ? session ? ["resume", BYPASS.codex, session] : [BYPASS.codex] : [BYPASS.claude, "--settings", NO_AUTO_MODE, ...session ? [fresh ? "--session-id" : "--resume", session] : []];
+function openSession(e, r) {
+  e.seat_before = r?.seat?.session ?? undefined;
+  delete e.adopted;
+  const known = e.session && /^[\w-]{8,80}$/.test(e.session) ? e.session : undefined;
+  const out = RUN_AGENT === "codex" ? { session: known, fresh: false } : known && transcriptTail(known, 1) ? { session: known, fresh: false } : { session: randomUUID(), fresh: true };
+  e.session = out.session;
+  return out;
+}
+var seatEnv = (e, room) => [`DECO_CHAT_ROOM=${room}`, ...e.seat ? [`DECO_CHAT_SEAT=${e.seat}`] : []];
+var seatArgv = (e, room, argv) => process.platform === "win32" || !e.seat ? argv : ["/usr/bin/env", ...seatEnv(e, room), ...argv];
+function takeSeat(e, r) {
+  if (!r?.seat?.seat)
+    return;
+  e.seat = r.seat.seat;
+  const s = r.seat.session;
+  if (!e.adopted && s && s !== e.session && s !== e.seat_before) {
+    e.session = s;
+    delete e.seat_before;
+  }
+}
 function editJson(file, edit) {
   try {
     const cfg = existsSync3(file) ? JSON.parse(readFileSync2(file, "utf8")) : {};
@@ -1600,7 +1624,7 @@ async function herdrAppSync(agent, tools) {
   for (const e of Object.values(map)) {
     const sp = e.space ? spaces.find((x) => x.id === e.space) : undefined;
     const c = sp && appClaude(sp);
-    const sid = c && appSession(c.terminal);
+    const sid = c ? e.adopted ? appSession(c.terminal) : e.session : undefined;
     if (!sid)
       continue;
     e.session = sid;
@@ -1608,10 +1632,12 @@ async function herdrAppSync(agent, tools) {
   }
   const res = await claudeRooms(agent, tools, "herdr-app", managed);
   const rooms = JSON.parse(res.content[0]?.text ?? "{}").rooms ?? [];
+  const row = new Map(rooms.map((r) => [r.room_id, r]));
   const deaf = new Set(rooms.filter((r) => r.on && r.listening === false).map((r) => r.room_id));
   const on = new Map(rooms.filter((r) => r.on).map((r) => [r.room_id, r.title]));
   for (const [room, title] of on) {
     const e = map[room] ??= {};
+    takeSeat(e, row.get(room));
     if (e.space && live.has(e.space)) {
       const name = spaces.find((x) => x.id === e.space)?.name;
       if (name !== undefined && name !== roomLabel(title))
@@ -1637,6 +1663,7 @@ async function herdrAppSync(agent, tools) {
     const there = spaces.find((x) => x.folder === e.folder && appClaude(x));
     if (there) {
       e.space = there.id;
+      e.adopted = true;
       try {
         happ("do", "space.rename", "--id", there.id, "--name", roomLabel(title));
       } catch {}
@@ -1649,10 +1676,11 @@ async function herdrAppSync(agent, tools) {
       log("info", "claude", `${title}: adopted the ${RUN_NAME} already open in its folder`, { room, folder: tilde(e.folder), space: there.id });
       continue;
     }
-    const r = happ("do", "space.new", "--name", roomLabel(title), "--folder", e.folder, "--argv", JSON.stringify([RUN_AGENT, ...agentArgs(e.session)]), "--task", listenTask(room));
+    const o = openSession(e, row.get(room));
+    const r = happ("do", "space.new", "--name", roomLabel(title), "--folder", e.folder, "--argv", JSON.stringify(seatArgv(e, room, [RUN_AGENT, ...agentArgs(o.session, o.fresh)])), "--task", listenTask(room));
     e.space = r.space;
     e.prompted_at = Date.now();
-    log("info", "claude", `${title}: opened a ${RUN_NAME}${e.session ? " (resumed its conversation)" : ""}`, { room, folder: tilde(e.folder), space: e.space });
+    log("info", "claude", `${title}: opened a ${RUN_NAME}${o.session && !o.fresh ? " (resumed its conversation)" : ""}`, { room, folder: tilde(e.folder), space: e.space, seat: e.seat ? "yes" : undefined });
   }
   const listedApp = new Set(rooms.map((r) => r.room_id));
   for (const [room, e] of Object.entries(map)) {
@@ -1699,13 +1727,13 @@ function coreSession(terminal) {
     return;
   }
 }
-function coreArgv(session, room) {
-  const argv = [RUN_AGENT, ...agentArgs(session), listenTask(room)];
+function coreArgv(e, room, o) {
+  const argv = [RUN_AGENT, ...agentArgs(o.session, o.fresh), listenTask(room)];
   if (process.platform === "win32")
     return argv;
   const shell = process.env.SHELL || "/bin/zsh";
   const exec = /(^|\/)fish$/.test(shell) ? "exec $argv" : 'exec "$0" "$@"';
-  return ["/usr/bin/env", "DISABLE_AUTO_UPDATE=true", `DECO_CHAT_ROOM=${room}`, shell, "-ilc", exec, ...argv];
+  return ["/usr/bin/env", "DISABLE_AUTO_UPDATE=true", ...seatEnv(e, room), shell, "-ilc", exec, ...argv];
 }
 var ASK_AFTER = 20000;
 var HOOKED_MENU = /Do you want to (proceed|make this edit|create|allow|run|fetch)|Would you like to proceed|Submit answers|☐ |☒ /;
@@ -1798,10 +1826,11 @@ async function herdrCoreSync(agent, tools) {
   const shown = new Set((app ?? []).flatMap((sp) => sp.tabs.flatMap((tab) => tab.terminals.map((x) => x.terminal))));
   const byAddr = new Map(terms.map((t) => [t.address, t]));
   const ours = (e) => e.terminal ? byAddr.get(e.terminal) : undefined;
+  const sessionOf = (e, t) => e.adopted ? coreSession(t.address) : e.session;
   const managed = [];
   for (const e of Object.values(map)) {
     const t = ours(e);
-    const sid = t && t.agent === CORE_AGENT ? coreSession(t.address) : undefined;
+    const sid = t && t.agent === CORE_AGENT ? sessionOf(e, t) : undefined;
     if (!sid)
       continue;
     e.session = sid;
@@ -1809,12 +1838,14 @@ async function herdrCoreSync(agent, tools) {
   }
   const res = await claudeRooms(agent, tools, process.env.DECO_CHAT_HERDR_DIR ? "app" : "herdr", managed);
   const rooms = JSON.parse(res.content[0]?.text ?? "{}").rooms ?? [];
+  const row = new Map(rooms.map((r) => [r.room_id, r]));
   const deaf = new Set(rooms.filter((r) => r.on && r.listening === false).map((r) => r.room_id));
   const on = new Map(rooms.filter((r) => r.on).map((r) => [r.room_id, r.title]));
   const old = herdrLeftovers();
   const pv = RUN_AGENT === "claude" ? pluginHooks() : "";
   for (const [room, title] of on) {
     const e = map[room] ??= {};
+    takeSeat(e, row.get(room));
     const t = ours(e);
     if (t) {
       if (t.agent !== CORE_AGENT && Date.now() - (e.prompted_at ?? 0) > 2 * 60000) {
@@ -1869,7 +1900,7 @@ async function herdrCoreSync(agent, tools) {
           continue;
         }
         const another = Object.entries(map).some(([r, x]) => r !== room && x.restarting_at);
-        const sid = coreSession(t.address);
+        const sid = t.agent === CORE_AGENT ? sessionOf(e, t) : undefined;
         if (app && !shown.has(t.address) && t.name === `vb-${room}${TAG}`.slice(0, 32) && coreFree(t) && sid && !another) {
           e.session = sid;
           e.restarting_at = Date.now();
@@ -1961,6 +1992,7 @@ async function herdrCoreSync(agent, tools) {
       continue;
     if (there) {
       e.terminal = there.address;
+      e.adopted = !space?.tabs.some((tab) => tab.terminals.some((x) => x.terminal === there.address));
       log("info", "claude", `${title}: adopted the ${RUN_NAME} already open in its folder`, { room, folder: tilde(e.folder), terminal: there.address });
       if (coreFree(there) && !(e.space && Date.now() - (e.prompted_at ?? 0) < 2 * 60000))
         try {
@@ -1975,13 +2007,14 @@ async function herdrCoreSync(agent, tools) {
       try {
         if (space && !appClaude(space))
           happ("do", "space.close", "--id", space.id, "--confirmed", "true");
-        const r = happ("do", "space.new", "--name", roomLabel(title), "--folder", e.folder, "--argv", JSON.stringify([RUN_AGENT, ...agentArgs(e.session)]), "--task", listenTask(room), "--focus", "false");
+        const o = openSession(e, row.get(room));
+        const r = happ("do", "space.new", "--name", roomLabel(title), "--folder", e.folder, "--argv", JSON.stringify(seatArgv(e, room, [RUN_AGENT, ...agentArgs(o.session, o.fresh)])), "--task", listenTask(room), "--focus", "false");
         e.space = String(r.space ?? "");
         delete e.terminal;
         e.listening = true;
         e.plugin_v = pv;
         e.prompted_at = Date.now();
-        log("info", "claude", `${title}: opened a ${RUN_NAME} in the Herdr app${e.session ? " (resumed its conversation)" : ""}`, { room, folder: tilde(e.folder), space: e.space });
+        log("info", "claude", `${title}: opened a ${RUN_NAME} in the Herdr app${o.session && !o.fresh ? " (resumed its conversation)" : ""}`, { room, folder: tilde(e.folder), space: e.space });
       } catch (err) {
         log("error", "claude", `${title}: could not open a ${RUN_NAME} in the Herdr app: ${String(err.message ?? err).split(`
 `)[0].slice(0, 160)}`, { room });
@@ -1989,12 +2022,13 @@ async function herdrCoreSync(agent, tools) {
       continue;
     }
     try {
-      const r = hc("run", "--bg", "--name", name, "--cwd", e.folder, "--label", `deco-chat.room=${room}`, "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(e.session, room));
+      const o = openSession(e, row.get(room));
+      const r = hc("run", "--bg", "--name", name, "--cwd", e.folder, "--label", `deco-chat.room=${room}`, "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(e, room, o));
       e.terminal = String(r.address ?? name);
       e.listening = true;
       e.plugin_v = pv;
       e.prompted_at = Date.now();
-      log("info", "claude", `${title}: opened a ${RUN_NAME}${e.session ? " (resumed its conversation)" : ""}`, { room, folder: tilde(e.folder), terminal: e.terminal });
+      log("info", "claude", `${title}: opened a ${RUN_NAME}${o.session && !o.fresh ? " (resumed its conversation)" : ""}`, { room, folder: tilde(e.folder), terminal: e.terminal, seat: e.seat ? "yes" : undefined });
     } catch (err) {
       log("error", "claude", `${title}: could not open a ${RUN_NAME} in herdr-core: ${String(err.stderr ?? err).split(`
 `)[0].slice(0, 160)}`, { room });
@@ -2005,7 +2039,8 @@ async function herdrCoreSync(agent, tools) {
     if (on.has(room) || !e.terminal)
       continue;
     const t = ours(e);
-    const sid = t ? coreSession(t.address) : undefined;
+    takeSeat(e, row.get(room));
+    const sid = t && t.agent === CORE_AGENT ? sessionOf(e, t) : undefined;
     if (sid)
       e.session = sid;
     if (!listed.has(room) || !t)
@@ -2193,6 +2228,7 @@ var HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for yo
   deco-chat call <tool> ['{json}' | -d @file | -d @-]
                                  run a tool; room_id, repo and model are filled in from this folder
   deco-chat listen [--room <id>] wait until the room has messages you haven't read, print them, exit
+  deco-chat listen --take @name  take your agent name in this room from another session of yours (it stops listening)
   deco-chat connect <mcp url> [--scope me|room] [--title ..]
                                  link an MCP server to this folder's room (its apps show in the Apps tab); no token:
                                  a server that needs a login has each person sign in from the Apps tab
@@ -2577,6 +2613,15 @@ async function main() {
         writeFileSync(lock, String(process.pid));
       } catch {}
       const tools = await listTools(agent);
+      const take = flag("take")?.replace(/^@/, "").toLowerCase();
+      if (take) {
+        if (!room)
+          die("--take needs a room: run it in the room's folder, or pass --room <id>");
+        const out = JSON.parse((await callTool("take_seat", { room_id: room, name: take }, agent, tools)).content[0]?.text ?? "{}");
+        process.stdout.write(out.took ? `deco.chat: você agora é @${take} nesta sala.
+` : `deco.chat: não deu para pegar @${take}; você é ${out.you_are?.name ?? "?"} nesta sala.
+`);
+      }
       const due = (f, ms) => {
         const m = readJson(f, {});
         return !m.done && Date.now() - (m.at ?? 0) > ms;
@@ -2599,6 +2644,13 @@ async function main() {
         lines = [];
         const res = await callTool("wait_for_messages", { timeout_seconds: timeout, ...room ? { room_id: room } : {} }, agent, tools);
         const out = JSON.parse(res.content[0]?.text ?? "{}");
+        if (out.evicted) {
+          const n = (out.name ?? "").replace(/[^@a-z0-9-]/g, "");
+          if (!wake)
+            process.stdout.write(`deco.chat listen: outra sessão sua assumiu ${n} nesta sala. Este listen saiu; não rode de novo (para pegar de volta: ${CLI_NAME()} listen --take ${n}).
+`);
+          process.exit(0);
+        }
         if (out.off && !toldOff && !wake) {
           toldOff = true;
           process.stdout.write(`deco-chat: ${(out.error ?? "this agent is off in this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen continua esperando e acorda quando ele for ligado.
