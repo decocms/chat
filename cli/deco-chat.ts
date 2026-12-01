@@ -1144,6 +1144,11 @@ async function killTerminal(t: CoreTerminal, why: string, label: string): Promis
     await new Promise((r) => setTimeout(r, 100));
     left = left.filter(alive);
   }
+  // No pid read (hc get failed): not verified; the next pass finds no terminal and reports it then.
+  if (!roots.length) {
+    log("warn", "reconcile", `${label}: ended terminal ${t.address}, but could not read its processes`, { terminal: t.address });
+    return false;
+  }
   if (left.length) log("warn", "reconcile", `${label}: killed terminal ${t.address}, but ${left.length} process(es) still run (pid ${left.join(", ")})`, { terminal: t.address });
   else log("info", "reconcile", `${label}: killed terminal ${t.address} and its ${tree.length} process(es) (SIGKILL): ${why}`, { terminal: t.address, pids: tree.join(",") || undefined });
   return !left.length;

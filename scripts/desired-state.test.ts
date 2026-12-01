@@ -276,7 +276,11 @@ test("delete (the trash): the removed agent is in its machine's kill list until 
   const w = world();
   const a = await add(w, { name: "reviewer" });
   const keep = await add(w, { name: "keeper" });
-  const [d] = await desiredFor(w.db as never, ME, MAC);
+  // Make the epochs differ, so the kill entry's epoch is checked.
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  const d = (await desiredFor(w.db as never, ME, MAC)).find((x) => x.agent_id === a.id)!;
+  expect(d.epoch).toBeGreaterThan(0);
   const t0 = Date.now();
   expect(await removeAgent(w.db as never, ME, ROOM, a.id, t0)).toEqual({ ok: true });
   // Only the removed one, only on its machine, only for its person.

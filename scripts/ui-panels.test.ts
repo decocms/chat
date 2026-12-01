@@ -9118,6 +9118,9 @@ describe("agent settings and sandbox ownership", () => {
       expect(
         target.querySelector("[data-agent-remove-notice]")!.textContent,
       ).toContain("Mac de teste está offline");
+      await wait(260);
+      flushSync();
+      expect(target.querySelector(`[data-agent-closing="${C}"]`)).toBeNull();
     } finally {
       await unmount(instance);
       target.remove();

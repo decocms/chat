@@ -134,6 +134,11 @@ test("trash: a removed agent with no terminal here is reported gone at once", ()
   expect(reconcile(MAC, [], [], [{ agent_id: A, epoch: 3 }])).toEqual([{ do: "gone", agent_id: A, epoch: 3 }]);
 });
 
+test("trash: not gone while an older runner's terminal (no agent id) still closes: it may be the removed agent's", () => {
+  const old = term(null, null, { name: "vb-roomaaaaaaaa" });
+  expect(reconcile(MAC, [], [old], [{ agent_id: A, epoch: 3 }]).map((a) => a.do)).toEqual(["close"]);
+});
+
 test("the kill takes the whole process tree of the terminal, with SIGKILL (taskkill /T /F on Windows)", () => {
   // 500 is the terminal's agent; 510 its `deco-chat listen`, 520 an MCP server with a child 521; 600 is not of it.
   const table = parseProcessTable(["  PID  PPID", "    1     0", "  500   400", "  510   500", "  520   500", "  521   520", "  600     1", "garbage"].join("\n"));
