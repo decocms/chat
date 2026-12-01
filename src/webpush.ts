@@ -62,7 +62,7 @@ async function encrypt(payload: Bytes, sub: Sub): Promise<Bytes> {
 }
 
 type Sub = { endpoint: string; p256dh: string; auth: string };
-export type Push = { title: string; body: string; url: string; tag: string; silent?: boolean };
+export type Push = { title: string; body: string; url: string; tag: string };
 
 /** Send to every device these people subscribed (with `endpoint`, to that one only). Dead endpoints (404/410) are dropped. No keys = no-op. */
 export async function pushTo(env: Env, emails: string[], p: Push, endpoint?: string) {

@@ -4,11 +4,6 @@ import { createPushApi, withPushEndpointLock } from "../notifications/api";
 import { createPushReconciler } from "../notifications/reconcile";
 import { notificationPolicy } from "../notifications/policy";
 import { createChime } from "../notifications/audio";
-import { createOnce } from "../notifications/once";
-import {
-  messagePath,
-  notificationText,
-} from "../../../shared/notificationTitle";
 import {
   ASKED_KEY,
   NOTIFY_KEY,
@@ -39,24 +34,6 @@ const currentPermission = (): Permission =>
   "Notification" in window ? Notification.permission : "unsupported";
 const pushSupported = () =>
   "serviceWorker" in navigator && "PushManager" in window;
-/** You look at the app now: a toast tells you, not a browser notification. */
-const focusedNow = () => !document.hidden && document.hasFocus();
-/** What sounded, on screen while you look at the app (NotificationToast): a click opens `url`. */
-export type NotificationToast = {
-  key: string;
-  title: string;
-  body: string;
-  url: string;
-};
-/** An alert from another room (src/book.ts notify, the `/ws-me` notice). */
-export type RoomAlert = {
-  book: string;
-  title?: string;
-  body?: string;
-  url?: string;
-  msg?: number;
-  sound?: 0 | 1;
-};
 export function createPwaService() {
   const storage = deviceStorage();
   const state = writable({
@@ -105,59 +82,7 @@ export function createPwaService() {
       }),
   });
   const sound = createChime();
-  const once = createOnce({
-    locks: typeof navigator === "undefined" ? undefined : navigator.locks,
-  });
-  const toast = writable<NotificationToast | null>(null);
-  /** Opens a notification's message: the app's own navigation once the application sets it (setOpen). */
-  let open = (url: string) => location.assign(url);
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const showToast = (value: NotificationToast) => {
-    clearTimeout(toastTimer);
-    toast.set(value);
-    toastTimer = setTimeout(
-      () => toast.update((current) => (current === value ? null : current)),
-      8000,
-    );
-  };
   let accountRevision = 0;
-  /** A browser notification from this tab. The chime is its sound: the notification itself is silent, so one event
-   *  makes one sound. A click opens the message. */
-  const showBrowser = (
-    text: { title: string; body: string },
-    url: string,
-    tag: string,
-  ) => {
-    const options = {
-      body: text.body,
-      tag,
-      icon: "/apple-touch-icon.png",
-      silent: true,
-      data: { url },
-    };
-    try {
-      const notification = new Notification(text.title, options);
-      notification.onclick = () => {
-        if (active) {
-          window.focus();
-          open(url);
-        }
-        notification.close();
-      };
-    } catch {
-      // Mobile browsers require the shared worker's notification API.
-      const epoch = accountRevision;
-      void pushRegistration()
-        .then(async (reg) => {
-          if (!active || leaving || epoch !== accountRevision) return;
-          await reg.showNotification(text.title, options);
-        })
-        .catch(() => {
-          if (active && !leaving && epoch === accountRevision)
-            state.update((value) => ({ ...value, error: "foreground" }));
-        });
-    }
-  };
   let active = true,
     account: string | null = null,
     leaving = false,
@@ -311,9 +236,9 @@ export function createPwaService() {
       if (get(state).notifications) void this.setNotifications(true);
       else void sync();
     },
-    /** A DM's call rings (IncomingCall, its card on screen): the chime. With several tabs open, only the tab that takes
-     *  the lock plays it. */
-    ring() {
+    /** Something in a room you do not have open is for you (a DM, a mention, your agent asks): the same chime as a
+     *  message in the open room. With several tabs open, only the tab that takes the lock plays it. */
+    alert() {
       if (!active || leaving || !account || !get(state).sound) return;
       const locks =
         typeof navigator === "undefined" ? undefined : navigator.locks;
@@ -322,54 +247,10 @@ export function createPwaService() {
         .request("vb-chime", { ifAvailable: true }, async (lock) => {
           if (!lock || !active) return;
           sound.play();
-          // Hold the lock while the chime plays, so the other tabs that got the same ring stay quiet.
+          // Hold the lock while the chime plays, so the other tabs that got the same alert stay quiet.
           await new Promise((done) => setTimeout(done, 1500));
         })
         .catch(() => {});
-    },
-    /** Something in a room you do not have open is for you (a DM, a mention, your agent asks). While you look at the
-     *  app: a toast with where and who, and the chime when a person (or your own Claude's question) wants you. Else
-     *  the web push of the same event (service worker) is the notification, so this tab stays quiet; a device
-     *  without the push shows a browser notification from one tab instead. */
-    alert(notice: RoomAlert) {
-      if (!active || leaving || !account || !notice.title || !notice.url)
-        return;
-      const focused = focusedNow(),
-        device = get(state);
-      // Not focused, with the web push on: the push is the notification. Without it (no push on this device, or it
-      // failed), this tab shows one, if the person allowed notifications. No visible source, no sound.
-      const browser =
-        !focused &&
-        device.notifications &&
-        device.permission === "granted" &&
-        get(push.state).status !== "on";
-      if (!focused && !browser) return;
-      const value = {
-        key: `${notice.book}:${notice.msg ?? notice.url}`,
-        title: notice.title,
-        body: notice.body ?? "",
-        url: notice.url,
-      };
-      void once(value.key, focused, () => {
-        if (!active || leaving) return;
-        if (notice.sound && get(state).sound) sound.play();
-        if (focused) showToast(value);
-        else showBrowser(value, value.url, `vb-${notice.book}`);
-      });
-    },
-    toast: { subscribe: toast.subscribe },
-    setOpen(value: (url: string) => void) {
-      open = value;
-    },
-    /** A click on the toast: its message, in its room and thread. */
-    openToast(value: NotificationToast) {
-      clearTimeout(toastTimer);
-      toast.set(null);
-      if (active && !leaving) open(value.url);
-    },
-    dismissToast() {
-      clearTimeout(toastTimer);
-      toast.set(null);
     },
     /** The Sound switch (the in-app chime). Turning it on plays the chime once; that click unlocks audio. */
     setSound(on: boolean) {
@@ -438,41 +319,59 @@ export function createPwaService() {
       room: Room,
       thread: string,
       target: (handle: string) => string | null | undefined,
-      /** Who wrote, short (shared/notificationTitle.ts notificationSender): "Ana", "Agente", "@vibe". */
-      sender: (message: Message) => string,
-      /** The room's name for the title; null in a DM (the title is who wrote). */
-      roomTitle: string | null,
-      /** A thread's name for the title; null for the main thread. */
-      threadTitle: (thread: string) => string | null,
+      /** The notification's whole title (shared/notificationTitle.ts): "Ana · Produto", "Agente · Produto", "Ana" in a DM. */
+      title: (message: Message) => string,
     ) {
-      const key = `${room.id}:${message.id}`;
-      if (!active || leaving || account !== room.me || observed.has(key))
+      if (
+        !active ||
+        leaving ||
+        account !== room.me ||
+        observed.has(`${room.id}:${message.id}`)
+      )
         return;
-      observed.add(key);
+      observed.add(`${room.id}:${message.id}`);
       if (observed.size > 500) observed.delete(observed.values().next().value!);
-      const focused = focusedNow();
       const policy = notificationPolicy(
         message,
         room,
         thread,
-        focused,
-        { ...get(state), granted: get(state).permission === "granted" },
+        document.hidden,
+        get(state),
         target,
       );
-      if (!policy.seen && !policy.show) return;
-      const text = notificationText({
-        room: roomTitle,
-        thread: threadTitle(message.thread),
-        sender: sender(message),
-        text: message.text,
-      });
-      const url = messagePath(room.id, message.thread, message.id);
-      void once(key, focused, () => {
-        if (!active || leaving || policy.seen) return;
-        if (policy.sound) sound.play();
-        if (policy.show === "toast") return showToast({ key, ...text, url });
-        showBrowser(text, url, `vb-${room.id}`);
-      });
+      if (policy.chime) sound.play();
+      if (policy.browser && get(state).permission === "granted") {
+        try {
+          const notification = new Notification(title(message), {
+            body: (message.text || "📎").slice(0, 180),
+            tag: `vb-${room.id}`,
+            icon: "/apple-touch-icon.png",
+          });
+          notification.onclick = () => {
+            if (active) window.focus();
+            notification.close();
+          };
+        } catch {
+          // Mobile browsers require the shared worker's notification API.
+          const epoch = accountRevision;
+          void pushRegistration()
+            .then(async (reg) => {
+              if (!active || leaving || epoch !== accountRevision) return;
+              await reg.showNotification(title(message), {
+                body: (message.text || "📎").slice(0, 180),
+                tag: `vb-${room.id}`,
+                icon: "/apple-touch-icon.png",
+                data: {
+                  url: `/b/${room.id}${message.thread && message.thread !== "main" ? `?t=${encodeURIComponent(message.thread)}` : ""}#m${message.id}`,
+                },
+              });
+            })
+            .catch(() => {
+              if (active && !leaving && epoch === accountRevision)
+                state.update((value) => ({ ...value, error: "foreground" }));
+            });
+        }
+      }
     },
     async beforeLogout() {
       leaving = true;
@@ -483,7 +382,6 @@ export function createPwaService() {
     },
     dispose() {
       active = false;
-      clearTimeout(toastTimer);
       push.dispose();
       sound.dispose();
       window.removeEventListener("beforeinstallprompt", beforeInstall);
