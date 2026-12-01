@@ -3788,3 +3788,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: 90 s (2 pings), which would flap on a short laptop sleep.
 - Risk: low.
 - Undo: change `DOWN_AFTER` in `src/agentPresence.ts`.
+
+### 2026-12-01 · feat/agents-min-cli · The minimum CLI starts at 1.10.4 and is raised by a worker var
+
+- Agent: claude-opus-5-5
+- Context: Owner decision 5: below a minimum CLI version, refuse only the room tools with "atualize: deco-chat update". The owner's own Mac runs CLI 1.10.4 and its app could not update the CLI by a click yet (#705, 1.10.7).
+- Decision: The floor is the worker var `MIN_CLI_VERSION`, else 1.10.4. Raise the var to 1.10.8 (the first CLI that sends the folder and agent headers) once the app updates the CLI by itself. A client with no `x-deco-chat-cli` (an MCP client, a CLI before 1.10.1) is not refused.
+- Other options: 1.10.8 in the code at once (every running Claude of 1.10.7 or older stops at the deploy, before anyone can update).
+- Risk: low. Until the var is raised, older CLIs still bind with the coarse folder-less rule.
+- Undo: set `MIN_CLI_VERSION` lower, or revert.
+

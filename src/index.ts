@@ -73,6 +73,8 @@ export type Env = {
   MODEL_ROUTE: string;
   // Daily reports (src/reports.ts): rooms to post in, and the read-only Cloudflare analytics token (secret).
   METRICS_ROOMS?: string;
+  /** The minimum deco-chat CLI for the room tools (src/minCli.ts); unset: MIN_CLI. */
+  MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
   AGENT_STREAK_OFF?: string;
