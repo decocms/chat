@@ -50,6 +50,8 @@ export type Env = {
   VAPID_PRIVATE_KEY?: string;
   /** Android App Links (src/androidLinks.ts): the release signing certificates' SHA-256, comma-separated. */
   ANDROID_APP_CERTS?: string;
+  /** "1": assetlinks.json also lists the Android debug certificate. Only for local and preview, never production. */
+  ANDROID_DEBUG_LINKS?: string;
   ASSETS: Fetcher;
   BOOK: DurableObjectNamespace<Book>;
   /** The app's push channel per person (src/person.ts). */
