@@ -121,6 +121,43 @@ export function createPwaService() {
     );
   };
   let accountRevision = 0;
+  /** A browser notification from this tab. The chime is its sound: the notification itself is silent, so one event
+   *  makes one sound. A click opens the message. */
+  const showBrowser = (
+    text: { title: string; body: string },
+    url: string,
+    tag: string,
+  ) => {
+    const options = {
+      body: text.body,
+      tag,
+      icon: "/apple-touch-icon.png",
+      silent: true,
+      data: { url },
+    };
+    try {
+      const notification = new Notification(text.title, options);
+      notification.onclick = () => {
+        if (active) {
+          window.focus();
+          open(url);
+        }
+        notification.close();
+      };
+    } catch {
+      // Mobile browsers require the shared worker's notification API.
+      const epoch = accountRevision;
+      void pushRegistration()
+        .then(async (reg) => {
+          if (!active || leaving || epoch !== accountRevision) return;
+          await reg.showNotification(text.title, options);
+        })
+        .catch(() => {
+          if (active && !leaving && epoch === accountRevision)
+            state.update((value) => ({ ...value, error: "foreground" }));
+        });
+    }
+  };
   let active = true,
     account: string | null = null,
     leaving = false,
@@ -292,21 +329,32 @@ export function createPwaService() {
     },
     /** Something in a room you do not have open is for you (a DM, a mention, your agent asks). While you look at the
      *  app: a toast with where and who, and the chime when a person (or your own Claude's question) wants you. Else
-     *  the web push of the same event (service worker) is the notification, so this tab stays quiet. */
+     *  the web push of the same event (service worker) is the notification, so this tab stays quiet; a device
+     *  without the push shows a browser notification from one tab instead. */
     alert(notice: RoomAlert) {
       if (!active || leaving || !account || !notice.title || !notice.url)
         return;
-      if (!focusedNow()) return;
+      const focused = focusedNow(),
+        device = get(state);
+      // Not focused, with the web push on: the push is the notification. Without it (no push on this device, or it
+      // failed), this tab shows one, if the person allowed notifications. No visible source, no sound.
+      const browser =
+        !focused &&
+        device.notifications &&
+        device.permission === "granted" &&
+        get(push.state).status !== "on";
+      if (!focused && !browser) return;
       const value = {
         key: `${notice.book}:${notice.msg ?? notice.url}`,
         title: notice.title,
         body: notice.body ?? "",
         url: notice.url,
       };
-      void once(value.key, true, () => {
+      void once(value.key, focused, () => {
         if (!active || leaving) return;
-        showToast(value);
         if (notice.sound && get(state).sound) sound.play();
+        if (focused) showToast(value);
+        else showBrowser(value, value.url, `vb-${notice.book}`);
       });
     },
     toast: { subscribe: toast.subscribe },
@@ -423,36 +471,7 @@ export function createPwaService() {
         if (!active || leaving || policy.seen) return;
         if (policy.sound) sound.play();
         if (policy.show === "toast") return showToast({ key, ...text, url });
-        // The chime is the sound: the notification itself is silent, so one event makes one sound.
-        const options = {
-          body: text.body,
-          tag: `vb-${room.id}`,
-          icon: "/apple-touch-icon.png",
-          silent: true,
-          data: { url },
-        };
-        try {
-          const notification = new Notification(text.title, options);
-          notification.onclick = () => {
-            if (active) {
-              window.focus();
-              open(url);
-            }
-            notification.close();
-          };
-        } catch {
-          // Mobile browsers require the shared worker's notification API.
-          const epoch = accountRevision;
-          void pushRegistration()
-            .then(async (reg) => {
-              if (!active || leaving || epoch !== accountRevision) return;
-              await reg.showNotification(text.title, options);
-            })
-            .catch(() => {
-              if (active && !leaving && epoch === accountRevision)
-                state.update((value) => ({ ...value, error: "foreground" }));
-            });
-        }
+        showBrowser(text, url, `vb-${room.id}`);
       });
     },
     async beforeLogout() {

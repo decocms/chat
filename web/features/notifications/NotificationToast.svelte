@@ -25,7 +25,7 @@
       <button
         type="button"
         data-notification-open
-        aria-label={t("Abrir a mensagem")}
+        title={t("Abrir a mensagem")}
         class="min-w-0 flex-1 cursor-pointer rounded-lg px-2.5 py-2 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
         onclick={() => open(toast)}
       >

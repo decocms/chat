@@ -4779,8 +4779,10 @@ async function notifyScreens(
   const toastOf = async (page: Page, file: string, title: string, body: string) => {
     const toast = page.locator("[data-notification-toast]");
     await toast.waitFor({ timeout: 10_000 });
-    const text = (await toast.innerText()).replace(/\s+/g, " ");
-    if (!text.includes(title) || !text.includes(body))
+    const text = (await toast.locator("[data-notification-open]").innerText())
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text !== `${title} ${body}`)
       throw new Error(`notify: the toast says "${text}", not "${title}" / "${body}"`);
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, `${file}.png`) });
@@ -4818,7 +4820,10 @@ async function notifyScreens(
       await send(writer, "Oi! Tem um minuto?");
       const toast = await toastOf(page, "notify-dm-1440", "Bia de Teste", "Bia de Teste: Oi! Tem um minuto?");
       await toast.locator("[data-notification-open]").click();
-      await page.waitForURL((url) => url.pathname === `/b/${dm}`, { timeout: 10_000 });
+      await page.waitForURL(
+        (url) => url.pathname === `/b/${dm}` && /^#m\d+$/.test(url.hash),
+        { timeout: 10_000 },
+      );
       await page.waitForTimeout(600);
       await page.screenshot({ path: join(out, "notify-dm-open-1440.png") });
       shots.push("notify-dm-open-1440.png");

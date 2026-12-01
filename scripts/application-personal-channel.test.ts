@@ -89,7 +89,9 @@ function harness() {
       calls.push("room");
     },
     alert: (alert) => {
-      calls.push(`alert:${alert.book}`);
+      calls.push(
+        `alert:${alert.book}${alert.title ? `:${alert.title}:${alert.body}:${alert.url}:${alert.msg}:${alert.sound}` : ""}`,
+      );
     },
     url: () => "wss://vb.test/ws-me",
     visible: () => true,
@@ -315,6 +317,19 @@ test("an alert from another room reaches the PWA owner; the open room's own aler
   options.onAlert?.({ book: "dm-bbbbbb" });
   options.onAlert?.({ book: "aaaaaa" });
   expect(h.calls).toEqual(["alert:dm-bbbbbb"]);
+  // Its words, its message and its sound reach the owner unchanged.
+  options.onAlert?.({
+    book: "dm-dddddd",
+    title: "Ana",
+    body: "Ana: oi",
+    url: "/b/dm-dddddd#m3",
+    msg: 3,
+    sound: 1,
+  });
+  expect(h.calls.at(-1)).toBe(
+    "alert:dm-dddddd:Ana:Ana: oi:/b/dm-dddddd#m3:3:1",
+  );
+  h.calls.splice(1);
   h.owner.dispose();
   options.onAlert?.({ book: "dm-cccccc" });
   expect(h.calls).toEqual(["alert:dm-bbbbbb"]);

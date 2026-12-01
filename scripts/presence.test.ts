@@ -129,6 +129,13 @@ test("the alert event is typed on the wire and in the app", () => {
     kind: "alert",
     ...rest,
   });
+  // An agent's or @vibe's line: silent, still shown.
+  expect(parsePersonEvent(encodeCall({ ...words, sound: 0 as const }))).toEqual(
+    {
+      ...words,
+      sound: 0,
+    },
+  );
   expect(parsePersonEvent(encodeCall({ ...words, sound: 2 } as never))).toBe(
     null,
   );

@@ -4005,7 +4005,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - Your own agent's lines that are not a hook question (⏸/❓ with choices) show nothing at all, not even a silent notification. Before, they played the chime. They stay in the Inbox (`ownAgentWait`).
   - Another agent's or @vibe's line for you (a mention, a reminder, a reply to you, a Jev wait) shows without sound. The web push gets `silent: true`, and a silent push does not use up the person's 20-second push limit.
   - Without a visible source, no sound. When the window is not focused and this device has no notification permission, the app plays nothing. Before, Sound alone played the chime.
-  - An alert from another room: a focused tab shows a toast and plays the chime. A tab that is not focused does nothing, because the web push is the notification. The service worker makes the push silent when a window of the app is focused, so the toast's chime is the only sound.
+  - An alert from another room: a focused tab shows a toast and plays the chime. A tab that is not focused does nothing when the web push is on, because the push is the notification. Without the push, one tab shows a browser notification. The service worker makes the push silent when a window of the app is focused, so the toast's chime is the only sound.
   - The app's own browser notification is `silent: true`; the chime is its sound.
   - One tab: a Web Lock for each event (`vb-notify:<room>:<msg>`, held 10 s). A focused tab asks at once and the others wait 300 ms, so the tab that you look at wins. When it sees the message already, it takes the lock and stays quiet.
   - A ring sends no alert (its card and chime are already the app's notice).

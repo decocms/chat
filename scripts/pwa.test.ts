@@ -498,8 +498,10 @@ describe("one tab handles each event (Web Locks)", () => {
     await once("room:2", true, () => runs.push("2"));
     expect(runs).toEqual(["1", "2"]);
     const bare = createOnce({});
-    expect(await bare("room:3", false, () => runs.push("3"))).toBe(true);
-    expect(runs).toEqual(["1", "2", "3"]);
+    // Two tabs, the same event: each one runs it.
+    expect(await bare("room:3", true, () => runs.push("3a"))).toBe(true);
+    expect(await bare("room:3", true, () => runs.push("3b"))).toBe(true);
+    expect(runs).toEqual(["1", "2", "3a", "3b"]);
   });
 });
 test("a push is silent when marked silent or when a window is focused (that window toasts and chimes)", () => {
