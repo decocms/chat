@@ -12,18 +12,18 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { createAgentRunners, type MachineAgent } from "./agentRunners";
 import { menuOf } from "./menu";
-import { cliUpdate as cliUpdateSteps, PKG } from "./cliUpdate";
+import { cliUpdate as cliUpdateSteps, notUpdated, PKG, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { seatRow, shouldReopenForSeat } from "./seatRestart";
 import {
-  addDecoChatCommand, CODEX_NOT_OPEN, CODEX_PLUGIN_LINE, cliName, findCli, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
+  addDecoChatCommand, CODEX_NOT_OPEN, CODEX_PLUGIN_LINE, cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
   OLD_CLI, OLD_CODEX_RULE, OLD_CODEX_RULES, OLD_DIR, OLD_LISTEN_COMMAND, OLD_MARKETPLACE, OLD_NPM_PACKAGE, OLD_ROOM_FILE, oldEnvNames, oldPlugins,
   resolveHome, ROOM_FILES, ROOM_LINK, setEnvName, useBothEnvNames, type Fallback,
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.6" */
-const VERSION = "1.10.6";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.7" */
+const VERSION = "1.10.7";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -2400,7 +2400,13 @@ async function main() {
       };
       // On "Procurar atualizações", and again after an update.
       const scan = async () => {
-        deco.cli = findCli(findAgent) ?? "";
+        // The person's CLI, never the app's own copy (cli/cliUpdate.ts userCli): with only that one, no CLI step.
+        deco.cli = userCli(
+          ["deco-chat", OLD_CLI].flatMap((cmd) => (process.platform === "win32" ? [`${cmd}.exe`, `${cmd}.cmd`] : [cmd])),
+          agentDirs(),
+          (bin) => { try { return realpathSync(bin); } catch { return undefined; } },
+          [process.env.DECO_CHAT_HERDR_DIR ?? "", process.env.APPDIR ?? ""],
+        ) ?? "";
         await Promise.all([
           appVersion ? trayLatest().then((v) => (deco.appLatest = v)) : Promise.resolve(),
           deco.cli ? agentVersion(deco.cli).then((v) => (deco.cliVersion = v)) : Promise.resolve(),
@@ -2757,12 +2763,10 @@ async function main() {
       return;
     }
     case "update": {
-      // Installed from npm (@decocms/chat, or the old package): npm updates it. Installed by install.sh:
-      // re-download ~/.deco-chat/cli.mjs.
-      if (!OWN_INSTALL) {
-        process.stdout.write(`Instalado pelo npm: rode ${npmUpdateLine()}\n`);
-        return;
-      }
+      // Installed from npm or bun (@decocms/chat, or the old package): they update it; the app's copy updates with the
+      // app. Both exit 1: nothing was updated, and the menu must see it. Installed by install.sh: re-download
+      // ~/.deco-chat/cli.mjs.
+      if (!OWN_INSTALL) return die(notUpdated(import.meta.url));
       const s = readJson<Session | null>(SESSION, null);
       const from = (flag("origin") ?? s?.origin ?? DEFAULT_ORIGIN).replace(/\/$/, "");
       const origin = MOVED[from] ?? from;

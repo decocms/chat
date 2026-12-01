@@ -1,7 +1,11 @@
 // The menu bar app's CLI update (cli/cliUpdate.ts): the commands it runs for each kind of install.
 import { expect, test } from "bun:test";
-import { cliUpdate, PKG } from "../cli/cliUpdate";
-import { OLD_NPM_PACKAGE } from "../shared/legacy";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cliUpdate, inApp, notUpdated, PKG, userCli } from "../cli/cliUpdate";
+import { OLD_CLI, OLD_NPM_PACKAGE } from "../shared/legacy";
 
 const pm = (cmd: "bun" | "npm") => `/usr/local/bin/${cmd}`;
 const bunGlobal = (pkg: string) =>
@@ -79,4 +83,82 @@ test("Windows paths", () => {
       pm,
     )?.[0]?.slice(1),
   ).toEqual(["i", "-g", "--prefer-online", `${PKG}@1.10.5`]);
+});
+
+// Which CLI the menu updates: the person's (PATH, agent dirs), never the app's own copy.
+const APP = "/Users/ana/Applications/deco.chat.app/Contents/MacOS";
+const files = (map: Record<string, string>) => (p: string) => map[p];
+
+test("the app's copy is first on PATH: the bun install after it is the CLI", () => {
+  const real = files({
+    [`${APP}/deco-chat`]: `${APP}/deco-chat`,
+    "/Users/ana/.bun/bin/deco-chat": bunGlobal(PKG),
+  });
+  expect(
+    userCli(["deco-chat"], [APP, "/usr/bin", "/Users/ana/.bun/bin"], real, [
+      APP,
+    ]),
+  ).toBe("/Users/ana/.bun/bin/deco-chat");
+  // Also without DECO_CHAT_HERDR_DIR: the bundle path says it.
+  expect(userCli(["deco-chat"], [APP, "/Users/ana/.bun/bin"], real, [])).toBe(
+    "/Users/ana/.bun/bin/deco-chat",
+  );
+});
+
+test("a link on PATH to the app's copy is the app's copy", () => {
+  const real = files({ "/usr/local/bin/deco-chat": `${APP}/deco-chat` });
+  expect(userCli(["deco-chat"], ["/usr/local/bin"], real, [])).toBeUndefined();
+});
+
+test("only the app's copy: no CLI to update (it updates with the app)", () => {
+  const real = files({ [`${APP}/deco-chat`]: `${APP}/deco-chat` });
+  expect(userCli(["deco-chat"], [APP], real, [APP])).toBeUndefined();
+  // Linux: the AppImage's folder (APPDIR) or the app's folder.
+  expect(
+    inApp("/tmp/.mount_decoXY/usr/bin/deco-chat", ["/tmp/.mount_decoXY"]),
+  ).toBe(true);
+  expect(inApp("/Users/ana/.bun/bin/deco-chat", [APP])).toBe(false);
+});
+
+test("deco-chat before the old name, in any folder", () => {
+  const real = files({
+    [`/usr/local/bin/${OLD_CLI}`]: `/usr/local/bin/${OLD_CLI}`,
+    "/Users/ana/.bun/bin/deco-chat": bunGlobal(PKG),
+  });
+  expect(
+    userCli(
+      ["deco-chat", OLD_CLI],
+      ["/usr/local/bin", "/Users/ana/.bun/bin"],
+      real,
+      [],
+    ),
+  ).toBe("/Users/ana/.bun/bin/deco-chat");
+});
+
+test("update from a copy it cannot update: what it says", () => {
+  expect(notUpdated("file:///$bunfs/root/deco-chat")).toContain(
+    "vem com o app deco.chat",
+  );
+  expect(notUpdated(`file://${bunGlobal(PKG)}`)).toContain(
+    `bun add -g ${PKG}@latest`,
+  );
+  expect(notUpdated(`file://${npmGlobal(PKG)}`)).toContain(
+    `npm i -g ${PKG}@latest`,
+  );
+});
+
+test("update from a copy it cannot update exits 1", () => {
+  // From the repo (not install.sh's folder), as from npm or bun: nothing is updated.
+  const home = mkdtempSync(join(tmpdir(), "deco-chat-update-"));
+  const r = spawnSync(
+    process.execPath,
+    [join(import.meta.dir, "..", "cli", "deco-chat.ts"), "update"],
+    {
+      env: { ...process.env, DECO_CHAT_HOME: home },
+      encoding: "utf8",
+      timeout: 30_000,
+    },
+  );
+  expect(r.status).toBe(1);
+  expect(r.stderr).toContain("Nada foi atualizado");
 });
