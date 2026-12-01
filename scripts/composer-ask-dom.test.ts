@@ -834,7 +834,7 @@ describe("the thread body", () => {
 
 describe("the composer asks to mark a delivered thread done", () => {
   // Each test has its own thread: "Ainda não" is kept for the tab's session.
-  /** An agent's delivery post (`done: true` → tag "done") in the thread. */
+  /** An agent's launch post (`done: true, shipped: true`) in the thread. */
   const launch = (
     id: number,
     thread: string,
@@ -848,6 +848,7 @@ describe("the composer asks to mark a delivered thread done", () => {
     text: "Lançado.",
     kind: "agent",
     tag: "done",
+    shipped: true,
     agent_name,
   });
   const post = (
@@ -1011,6 +1012,10 @@ describe("the composer asks to mark a delivered thread done", () => {
     expect(at([launch(1, "t-l"), post(2, "t-l", "me@test", "claude")])).toBe(
       false,
     );
+    // A delivery with done: true but not shipped (an opened PR, an answer, a partial result) does not open it.
+    expect(
+      at([{ ...launch(1, "t-l"), shipped: undefined, text: "PR aberto." }]),
+    ).toBe(false);
     // An open task blocks it: a delivery does not finish a thread whose task list says otherwise.
     expect(threadLaunched(delivered("t-l", { open: true }), "t-l")).toBe(false);
     // Its own human, another person, another agent (even of the same account) undo it.

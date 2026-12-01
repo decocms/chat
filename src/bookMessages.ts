@@ -185,6 +185,7 @@ export function storedMessageRows(
         typeof row.agent_kind === "string" && row.agent_kind
           ? row.agent_kind
           : undefined,
+      shipped: row.shipped === 1 || row.shipped === true ? true : undefined,
     });
     if (
       !base.success ||

@@ -197,11 +197,12 @@ export const pendingAgentQuestion = (room: Room, thread: string) =>
       !answerOf(room, message),
   );
 
-/** High confidence that the thread is finished (Gimenes, thread 3fc92ba9): an agent posted its delivery (`done: true`,
- *  tag "done") and nobody posted after it. A later post by anyone, the same agent too ("Fazendo: …" after a partial
- *  result, Gimenes thread 8a75ea69), undoes it; the next delivery arms it again. An open task blocks it: a delivery
- *  does not finish a thread whose task list says otherwise. Only then does the mark-done request open expanded;
- *  otherwise it starts collapsed (the composer's pill). */
+/** High confidence that the thread is finished (Gimenes, threads 3fc92ba9, 8a75ea69 and 3e2eade2): an agent posted that
+ *  the work was launched (`shipped: true`, pt "lançado": merged and deployed, or the thread's goal fully delivered),
+ *  nobody posted after it and no task is open. `done: true` alone does not count: agents use it for an opened PR, an
+ *  answer or a partial result. A later post by anyone (the same agent too) undoes it; the next launch arms it again.
+ *  Only then does the mark-done request open expanded; otherwise (all tasks done, offersMarkDone) it starts collapsed
+ *  as the composer's pill. */
 export function threadLaunched(room: Room, thread: string): boolean {
   if (thread === "main" || !room.members.includes(room.me)) return false;
   const epic = room.epics.find((item) => item.id === thread);
@@ -211,7 +212,7 @@ export function threadLaunched(room: Room, thread: string): boolean {
   for (const message of room.messages
     .filter((item) => item.thread === thread && !item.deleted)
     .sort((a, b) => a.id - b.id)) {
-    marker = message.kind === "agent" && message.tag === "done";
+    marker = message.kind === "agent" && message.shipped === true;
   }
   return marker;
 }

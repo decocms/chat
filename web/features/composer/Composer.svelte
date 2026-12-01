@@ -30,7 +30,7 @@
   );
   // A delivered thread, still open, with no question waiting: the composer asks to mark it done (variant E, 6th case).
   // "Ainda não" stops it for this thread in this tab; "Marcar feito" drops it at once (the room's update confirms).
-  // It opens expanded only when an agent's delivery is the thread's last word (threadLaunched); otherwise it starts
+  // It opens expanded only when an agent's launch (shipped: true) is the thread's last word (threadLaunched); otherwise it starts
   // collapsed as the pill over the composer (Gimenes, thread 3fc92ba9). An agent's question still waiting hides it.
   const launched = $derived(threadLaunched(props.room, props.thread));
   const doneKey = $derived(markDoneKey(props.room, props.thread));

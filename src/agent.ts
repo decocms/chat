@@ -545,6 +545,11 @@ export const TOOLS = [
           description:
             "true when this message reports work that is finished and shipped; the room shows it as a delivery card",
         },
+        shipped: {
+          type: "boolean",
+          description:
+            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; the room then asks your human to mark the thread done. Not for an opened PR, an answer or a partial result",
+        },
         model: {
           type: "string",
           description:
@@ -2609,6 +2614,7 @@ async function call(
         // model's (Gimenes #6546).
         self.name,
         self.kind,
+        a.shipped === true,
       );
       if ("repeat" in posted) return posted;
       if (posted.ok && isLaunchCard(a.card))

@@ -141,6 +141,7 @@ export const AGENT_RULES = {
     "- **Blocked, or you wait for somebody**: what you need, and from whom (@name). The task stays where it is. Say so.",
     '- **A decision that your human made about the project**, or an approval of a request in the room: `log_decision` (for example "Marina approved: script and webhooks in Shopify"). Then reply in the room.',
     "- **Work that is finished and shipped**: `post` with `done: true`, so the room shows a delivery card.",
+    "- Use `shipped: true` (with `done: true`) only after the work is merged and deployed, or when the thread's goal is fully delivered: the room then asks your human to mark the thread done. Never for an opened PR, an answer or a partial result.",
   ),
 
   "deploy-banner": lines(
