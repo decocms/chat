@@ -228,6 +228,23 @@ test("/clear of a Claude opened by hand comes back to the same agent and name (i
   expect(w.agents().map((a) => a.name)).toEqual(["claude", "claude-2"]);
 });
 
+test("an older CLI (no folder): a second Claude on the machine gets its own agent while the first works, and takes the first's agent once it is quiet", async () => {
+  const w = world();
+  w.agent("s_1");
+  expect((await selfIn(w.db, call("s_1"), ROOM)).name).toBe("claude");
+  w.agent("s_2");
+  expect((await selfIn(w.db, call("s_2"), ROOM)).name).toBe("claude-2");
+  expect((await selfIn(w.db, call("s_1"), ROOM)).name).toBe("claude");
+  // s_1 is gone for a while (no call): a new folder-less session takes its agent back (no new name).
+  w.sqlite.run(`UPDATE agents SET seen_at = 1 WHERE id = 's_1'`);
+  w.agent("s_3");
+  expect((await selfIn(w.db, call("s_3"), ROOM)).name).toBe("claude");
+  expect(w.agents().map((a) => [a.name, a.conn_id])).toEqual([
+    ["claude", "s_3"],
+    ["claude-2", "s_2"],
+  ]);
+});
+
 test("no rename under a live session: a role, a persona rename or a name taken later never moves a bound agent", async () => {
   const w = world();
   w.agent("s_1");

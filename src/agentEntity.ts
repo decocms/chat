@@ -212,6 +212,10 @@ async function machineCheck(db: AgentDb, a: AgentRow, c: Conn): Promise<void> {
 
 export type Bound = { row: AgentRow; superseded?: true };
 
+/** A session that sends no folder (an older CLI, an MCP client) takes a folder-less agent only when that agent's session
+ *  has not called for this long (src/roomAgents.ts SEAT_ONLINE): it never evicts a Claude that works. */
+export const FREE_AFTER = 12 * 60_000;
+
 /** Binds `a` to the connection unless a newer session holds it. `explicit` (--take): always. Of two sessions that
  *  claim it at once, the one whose claim lands first wins (the epoch moved): the other is superseded. */
 async function bindTo(db: AgentDb, a: AgentRow, c: Conn, now: number, explicit = false): Promise<Bound> {
@@ -253,9 +257,21 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
   // 4. Opened by hand: the agent of its (room, machine, folder), else (an older CLI, an MCP client) of its (room, machine)
   //    with no folder. A free agent that a switch made on the machine (no folder, never run) is taken and gets the folder.
   const standalone = `ra.email = ?1 AND ra.book_id = ?2 AND ra.persona_id IS NULL AND e.machine_id IS ?3 AND coalesce(e.kind, ra.kind) = ?4 AND coalesce(ra.kind, '') != 'sandbox'`;
+  //    Without a folder the key is coarse (two Claudes of one machine in one room share it), so such a session takes only
+  //    an agent whose session is not online (FREE_AFTER), never evicts a working one: else a new agent.
   const keyed = c.folder
     ? await rowWhere(db, `${standalone} AND e.folder = ?5 ORDER BY e.started_at DESC`, c.email, book, c.machine, c.kind, c.folder)
-    : await rowWhere(db, `${standalone} AND e.folder IS NULL ORDER BY e.started_at DESC`, c.email, book, c.machine, c.kind);
+    : await rowWhere(
+        db,
+        `${standalone} AND e.folder IS NULL AND (e.conn_id IS NULL OR e.state IS NOT 'live'
+           OR coalesce((SELECT max(coalesce(lc.seen_at, 0), coalesce(lc.listening_at, 0)) FROM agents lc WHERE lc.id = e.conn_id), 0) < ?5)
+         ORDER BY e.started_at DESC`,
+        c.email,
+        book,
+        c.machine,
+        c.kind,
+        now - FREE_AFTER,
+      );
   if (keyed) return bindTo(db, keyed, c, now);
   if (c.folder) {
     const free = await rowWhere(db, `${standalone} AND e.folder IS NULL AND e.conn_id IS NULL AND e.claude_session_id IS NULL ORDER BY ra.name`, c.email, book, c.machine, c.kind);
