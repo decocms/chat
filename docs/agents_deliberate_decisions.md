@@ -3807,3 +3807,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: put `~/.local/bin` first on `PATH` and keep the other installs (another installer can put its folder first again, and two CLIs stay); a GitHub token in the Worker (a new secret); the API from the Worker with no token (Cloudflare's shared addresses have the same 60/hour limit).
 - Risk: medium. A person who wanted their bun or npm CLI on a Mac with the app loses it; `DECO_CHAT_NO_TRAY=1` keeps the old way.
 - Undo: revert the pull request; `bun add -g @decocms/chat` brings the npm CLI back.
+
+### 2026-12-01 · fix/thread-origin · a thread never starts without a message
+
+- Agent: Claude Opus 5.5
+- Context: Room c99655054626, msg 7403 of room f94aedb83899. Dozens of threads ("Go-live: …") had `epics.from_msg` null, so nothing in the room pointed at them. Cause: `start_thread` with `backlog: true` and no `from_message_id` made no origin line; `createEpic` wrote the thread first and every caller set `from_msg` after, so nothing enforced it.
+- Decision:
+  - `createEpic` takes the origin and writes `from_msg` in the same INSERT: a given message, else a new line in main (the title and goal in bold). A backlog epic also gets its line.
+  - Two triggers (`epics_origin_insert`, `epics_origin_update`) refuse a null `from_msg` (SQLite can't add NOT NULL to an existing column).
+  - Once per room (`thread_origin_v1`): each thread whose `from_msg` is null or points at no message gets a line in main, with the thread's own time and its owner (else "ai") as author.
+- Other options: A NOT NULL column by rebuilding `epics` (a table copy in every room). Enforce only in code.
+- Risk: medium. The backfill writes rows in production rooms. The lines are written straight in SQL (no event, no wake), but main is ordered by id, so they show at the end of main with their old time.
+- Undo: Revert the commit and drop the two triggers. The backfilled lines stay.
+- Status: open

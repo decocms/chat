@@ -270,9 +270,15 @@ test("the migration: done or dismissed is done, open with nothing started is tod
   ) => {
     f.db
       .query(
-        `INSERT INTO epics (id, title, ts, done, status) VALUES (?, ?, 1, ?, ?)`,
+        `INSERT INTO epics (id, title, ts, done, status, from_msg) VALUES (?, ?, 1, ?, ?, ?)`,
       )
-      .run(id, id, done, chosen);
+      .run(
+        id,
+        id,
+        done,
+        chosen,
+        f.book.threadOrigin({ author: "ai" }, undefined, id),
+      );
     tasks.forEach((task, i) =>
       f.db
         .query(
@@ -507,4 +513,52 @@ test("the sidebar's thread menu marks a thread done with its open tasks, and ope
     ok: false,
     error: "unknown epic",
   });
+});
+
+// Gimenes #7403: a room had dozens of threads with no message in it (backlog epics, from_msg null).
+test("every thread starts from a message: backlog epics too, old ones are backfilled, and the database refuses none", async () => {
+  const f = fixture((db) => {
+    db.exec(
+      `CREATE TABLE epics (id TEXT PRIMARY KEY, title TEXT, ts INTEGER, from_msg INTEGER);
+       CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, author TEXT, text TEXT, ts INTEGER);
+       INSERT INTO epics (id, title, ts, from_msg) VALUES ('old', 'Go-live: GTM', 5, NULL), ('gone', 'Sumida', 6, 999);`,
+    );
+  });
+  const origin = (id: string) =>
+    f.db
+      .query(
+        `SELECT m.thread, m.text, m.ts FROM epics e JOIN messages m ON m.id = e.from_msg WHERE e.id = ?`,
+      )
+      .get(id) as { thread: string; text: string; ts: number } | null;
+  expect(origin("old")).toEqual({
+    thread: "main",
+    text: "**Go-live: GTM**",
+    ts: 5,
+  });
+  expect(origin("gone")?.thread).toBe("main");
+  const made = await f.book.agentEpic(
+    "abcdef",
+    email,
+    "Go-live: TikTok",
+    "pixel",
+    ["Checar"],
+    "Claude",
+    undefined,
+    "a1",
+    "",
+    true,
+  );
+  if (!made.ok || !("epic_id" in made)) throw Error("no epic");
+  expect(origin(made.epic_id as string)?.thread).toBe("main");
+  const plain = f.book.createEpic("Sem pedido");
+  expect(origin(plain)?.text).toBe("**Sem pedido**");
+  expect(() =>
+    f.db.exec(`INSERT INTO epics (id, title, ts) VALUES ('x', 'X', 1)`),
+  ).toThrow(/from_msg/);
+  expect(() =>
+    f.db.exec(`UPDATE epics SET from_msg = NULL WHERE id = 'old'`),
+  ).toThrow(/from_msg/);
+  expect(
+    f.db.query(`SELECT count(*) AS n FROM epics WHERE from_msg IS NULL`).get(),
+  ).toEqual({ n: 0 });
 });
