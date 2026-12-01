@@ -354,8 +354,16 @@
     ></span></span
   >
 {/snippet}
+<!-- A failure says what to do ("update deco.chat on …"): it wraps, so it is never cut. Other states stay on one line,
+     with the whole line on hover. -->
 {#snippet sub(label: string, tone: Tone, rest: string)}
-  <span class="truncate text-xs text-muted-foreground"
+  <span
+    data-agent-status-line
+    title={rest ? `${label} · ${rest}` : label}
+    class={cn(
+      "text-xs text-muted-foreground",
+      tone === "bad" ? "break-words" : "truncate",
+    )}
     ><span class={STATUS_TONE[tone]}>{label}</span>{rest
       ? ` · ${rest}`
       : ""}</span

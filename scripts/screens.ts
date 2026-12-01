@@ -936,6 +936,24 @@ try {
         if (got !== stage)
           throw new Error(`agent-stages: ${pid} is ${got}, not ${stage}`);
       }
+      // A failure says what to do: its line wraps and is never cut (it was "desligou: atualize o deco.c…").
+      const cli = foot.locator(
+        '[data-agent-row-wrap="a_cli"] [data-agent-status-line]',
+      );
+      const cut = await cli.evaluate(
+        (el) => el.scrollWidth > el.clientWidth + 1,
+      );
+      const full = await cli.getAttribute("title");
+      if (cut || !full?.includes((await cli.innerText()).split(" · ")[0]))
+        throw new Error(
+          "agent-stages: a_cli's reason must show in full, with the line in its title",
+        );
+      const cliRow = foot.locator('[data-agent-row-wrap="a_cli"]');
+      await cliRow.scrollIntoViewIfNeeded();
+      await cliRow.screenshot({
+        path: join(out, `agent-stages-cli-${tag}.png`),
+      });
+      shots.push(`agent-stages-cli-${tag}.png`);
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
