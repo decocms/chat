@@ -408,7 +408,7 @@ describe("a permission's input", () => {
     expect(list.textContent).not.toContain("{");
     const toggle = h.q<HTMLButtonElement>("[data-ask-field-toggle]")!;
     expect(toggle.title).toBe(long);
-    expect(toggle.textContent!.length).toBeLessThan(long.length);
+    expect(toggle.textContent).toBe(`${long.slice(0, 119)}…`);
     toggle.click();
     await settle();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
