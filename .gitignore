@@ -3,7 +3,9 @@ node_modules
 .dev.vars
 dist-mcp
 .claude/worktrees/
+# The CLI bundle: bun run build:cli (part of build:ui, so the deploy builds it from cli/)
 cli/cli.mjs
+public/cli.mjs
 
 .svelte-check/
 .api-types/

@@ -5,10 +5,14 @@
 # anywhere and nobody logs in. One-time setup on npmjs.com, for each package: Settings → Trusted Publisher →
 # GitHub Actions, repository decocms/chat, workflow publish-cli.yml.
 # A version that is already on npm is skipped (for example the first @decocms/chat, published by hand).
+# release-on-main.yml starts it with workflow_dispatch on the tag (a tag that GITHUB_TOKEN pushes starts no workflow).
+# Not workflow_call: npm checks the workflow file of the run, so a run from another file would not be trusted.
+# A dispatch on a branch fails the tag check below: run it on a tag (`gh workflow run publish-cli.yml --ref v<version>`).
 name: Publish CLI
 on:
   push:
     tags: ["v*", "cli-v*"]
+  workflow_dispatch:
 permissions:
   contents: read
   id-token: write # the OIDC token npm trusts; also signs the provenance
