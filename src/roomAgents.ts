@@ -10,6 +10,9 @@
 // PR 3: there is no Primary. Each message goes to the seats of its address (src/router-rule.ts address, seatsOf
 // below): the @name, the agent it replies to, the thread's owner, else every live seat of the person.
 //
+// PR 4: when the address is every live seat (ambiguous), the first `ack doing` claims the message (claims, in the
+// room's DO, src/book.ts agentAckClaim): the other seats get claimed: false and stand down.
+//
 // The claim: a seat is (email, room, name), unique. An agent takes the seat it wants with one UPDATE that succeeds only
 // when the seat is free, stale (lease older than SEAT_LEASE) or already its own; `changes = 1` = it won. A new seat is
 // an INSERT … ON CONFLICT DO NOTHING. Two agents that want the same seat at the same time: one wins, the other gets the
