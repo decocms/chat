@@ -167,6 +167,7 @@ export function authServices<E extends { Bindings: Env }>(c: Context<E>, deps: P
       }
       // The devices' push registrations too: a signed-out phone or browser must not keep getting this person's messages.
       await c.env.DB.prepare(`DELETE FROM push_subs WHERE email = ?`).bind(email).run();
+      await c.env.DB.prepare(`DELETE FROM fcm_tokens WHERE email = ?`).bind(email).run(); // the Android app (src/fcm.ts)
       await c.env.DB.prepare(`UPDATE users SET session_after = ? WHERE email = ?`).bind(Date.now(), email).run();
       afterSeen.delete(email);
       deleteCookie(c, COOKIE, { path: "/" });

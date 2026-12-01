@@ -4048,10 +4048,10 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: `logoutAll` revoked the `person` grants but kept the rows in `push_subs`. A signed-out phone or browser still got the notifications of the person, with the text of the messages.
 - Decision:
   - After the grants are revoked, `logoutAll` deletes all `push_subs` rows of the email, before it sets `users.session_after`. If the grants fail, nothing is deleted (502, the person can press again).
-  - `fcm_tokens` is not on `main` yet. The FCM pull request (#710) adds the same delete for it.
+  - The FCM pull request (#710) adds the same delete for `fcm_tokens` (the Android app).
 - Other options: delete only the registrations of the native apps (a signed-out browser would still get notifications); keep them and filter at send time by `session_after` (each push then reads `users`).
 - Risk: low. Each device must enable notifications again after the person signs in again.
-- Undo: remove the `DELETE FROM push_subs` in `logoutAll`.
+- Undo: remove the `DELETE FROM push_subs` and the `DELETE FROM fcm_tokens` in `logoutAll`.
 - Status: open
 
 ### 2026-12-01 · android/i · Debug Android certificate only behind a flag
