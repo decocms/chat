@@ -17,6 +17,8 @@ function contextKey(context: RichContext, files: string): string {
       context.room.names?.[email],
       context.names?.[email],
     ]),
+    // `#e<id>` is a link only while the room has that thread; its title is the link's tooltip.
+    context.room.epics.map((epic) => [epic.id, epic.title]),
     files,
   ]);
 }
@@ -54,6 +56,7 @@ export function createRichSession() {
         context.room.names,
         context.names,
         context.room.files,
+        context.room.epics,
         context.room.messages,
         context.room.origins,
         context.pageUrl,
