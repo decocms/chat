@@ -57,7 +57,7 @@ export function parseRole(md: string): Role | null {
     else into[key] = unquote(value);
   }
   const name = (top.name ?? "").toLowerCase();
-  if (!ROLE_NAME.test(name) || name === "primary") return null;
+  if (!ROLE_NAME.test(name) || name === "none") return null;
   return {
     name,
     display_name: (top.display_name || name).slice(0, 40),
@@ -90,7 +90,7 @@ export function forRole(text: string, role: Role): boolean {
 /** Does this new message wake this agent? `mine` = written by the agent's own human (or a reminder for them);
  *  `ownAgent` = written by another agent of the same human (a planner sending commands to an executor, Gui #3672),
  *  never another person's agents. With `self` (msg 7268, PR 3), `to` is the message's address: the @names of the
- *  human's agents that get it (src/router-rule.ts address). There is no Primary: an agent wakes when it is in `to`.
+ *  human's agents that get it (src/router-rule.ts address). An agent wakes when it is in `to`.
  *  A role agent also wakes for its side's messages that are for its role. Without `self` (a sandbox, or an agent
  *  alone in the room): every message, except its side's messages that @address one of the room's roles. */
 export function wakes(

@@ -1,4 +1,4 @@
-// Delivery by address (msg 7268, PR 3): no Primary. A message of a person goes to the agents of its address
+// Delivery by address (msg 7268, PR 3). A message of a person goes to the agents of its address
 // (src/router-rule.ts address): the @name, else the agent it replies to, else the thread's owner, else all the
 // person's live agents. This runs the actual Book (the room's DO) over in-memory SQLite, with D1 as a second
 // bun:sqlite database: the room finds the reply's agent and the thread's owner, uses the address the router stored,
@@ -310,8 +310,8 @@ test("router pick (msg 7268, PR 5): the stored pick wakes only that agent; a pic
   expect(await f.book.agentAckClaim(ROOM, "s_claude", ME, "Claude Opus 5.5", two, "doing", "", self("claude"))).toMatchObject({ claimed: false, by: "@codex" });
 });
 
-test("no Primary on the wire: read_room and take_seat send no you_are.primary (msg 7390)", async () => {
-  // An agent with an older plugin text read `primary: true` as "I am the Primary" and said so in the room.
+test("read_room and take_seat send no you_are.primary (msg 7390)", async () => {
+  // An agent with an older plugin text read `primary: true` as its role and said so in the room.
   const src = await Bun.file(new URL("../src/agent.ts", import.meta.url)).text();
   expect(src).not.toMatch(/\bprimary:\s*true\b/);
 });

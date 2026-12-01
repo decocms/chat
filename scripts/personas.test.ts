@@ -468,7 +468,7 @@ test("a session opened by hand, or an MCP-only Claude, switched off in a room is
   expect(await offIn(w.db, "s_nobody", ROOM_A)).toBeNull();
 });
 
-test("no Primary: a message that calls no agent goes to the room's own Claude, not to one switched off there (Gui #7251)", async () => {
+test("a message that calls no agent goes to the room's own Claude, not to one switched off there (Gui #7251)", async () => {
   const w = world();
   const now = Date.now();
   const self = (agent: string) =>

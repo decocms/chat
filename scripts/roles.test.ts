@@ -53,7 +53,7 @@ test("forRole: @name or a keyword as a whole word, accents and case folded", () 
   ).toBe(false);
 });
 
-test("wakes: a role only for its human's messages for it; the Primary skips its human's @role messages", () => {
+test("wakes: a role only for its human's messages for it; an agent with no role skips its human's @role messages", () => {
   const roles = [reviewer, qa];
   expect(
     wakes({ mine: true, text: "@reviewer vê o PR" }, reviewer, roles),
@@ -94,7 +94,7 @@ test("a planner of the same human @executor wakes the executor; another person's
   ).toBe(false);
 });
 
-test("names: no Primary; each agent wakes only for the messages whose address has it", () => {
+test("names: each agent wakes only for the messages whose address has it", () => {
   const first = (to: string[]) => ({ name: "claude", to });
   const second = (to: string[]) => ({ name: "claude-2", to });
   // Ambiguous: the address has both, both wake.
