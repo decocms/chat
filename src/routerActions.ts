@@ -108,9 +108,10 @@ export const ROUTER_ACTIONS: readonly RouterAction[] = [
     vetoes: {
       do: "Does the author ask for something to be built, changed, added, fixed or deployed?",
       // A "você" in a live talk between people is for one of them, not the author's Claude (D1 router_feedback,
-      // 2026-11-28: "o que você acha?" opened an answer thread).
+      // 2026-11-28: "o que você acha?" opened an answer thread). A bare "me diz…" is for the author's Claude: without
+      // that sentence the veto read it as said to a person on some runs (bench, 2026-12-01).
       person:
-        "Is the message said to a specific person (by name, by @, or as \"you\"/\"você\" to one of the people talking in conversation_before), or is it a greeting, thanks, a joke or an OK?",
+        "Is the message said to a specific person (by name, by @, or as \"you\"/\"você\" to one of the people talking in conversation_before), or is it a greeting, thanks, a joke or an OK? A request that names no one and answers no one in conversation_before (\"me diz…\", \"me mostra…\", \"me explica…\") is said to the author's own Claude, not to a person: answer no.",
     },
     threshold: ACTION_THRESHOLD_MIN,
     run: (m, room) => room.makeAnswerThread(m),

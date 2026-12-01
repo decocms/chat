@@ -51,6 +51,8 @@
   {"action": "waits", "note": "answer to a person, nothing back", "before": "Carla: Leo, o deploy de hoje já foi?", "text": "já foi sim, às 15h", "waits": []},
   {"action": "waits", "note": "own Claude by name", "text": "Claude, abre uma thread pra gente ver o onboarding", "waits": []},
   {"action": "answer_thread", "note": "info ask as a command", "text": "me diz quantos usuários ativos a gente teve em outubro", "expected": true},
+  {"action": "answer_thread", "note": "'me diz' numbers ask, said to nobody", "text": "me diz quanto a gente gastou com IA em novembro", "expected": true},
+  {"action": "answer_thread", "note": "'me diz' said to a named person", "text": "Bruno, me diz se você vai na reunião de amanhã", "expected": false},
   {"action": "answer_thread", "note": "english numbers", "text": "how many messages did we send last week?", "expected": true},
   {"action": "answer_thread", "note": "no accents, typos, why question", "text": "pq o build ta demorando tanto hj?", "expected": true},
   {"action": "answer_thread", "note": "report phrased as 'faz'", "text": "faz um levantamento dos bugs abertos e de quais aparecem mais", "expected": true},
