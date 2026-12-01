@@ -1,21 +1,25 @@
 // Agent names (Gimenes #5472, #5506, Nov 2026): every agent that listens in a room has an @name there, so its human
 // can call one of their agents when they have two. Without a role it is its client (`claude`, `codex`); the second of
 // the same person in the room is `claude-2`, then `claude-3`. With `--role reviewer` it is `reviewer`. Names are per
-// person: `@claude` in Viktor's message is Viktor's Claude, never yours. A name is kept per agent and room
-// (agent_rooms.name), so a Claude that restarts comes back as itself; one quiet for days frees its name.
+// person: `@claude` in Viktor's message is Viktor's Claude, never yours.
+//
+// The name is the agent's seat in the room (src/roomAgents.ts, msg 7268 PR 2): its room_agents row. A Claude that
+// restarts, resumes or runs /clear with its seat (DECO_CHAT_SEAT, given by the runner) comes back as itself; a new
+// session without one gets the first free name with the atomic claim; one quiet for days frees its name.
+// agent_rooms.name only mirrors the seat for the code that still reads it.
 //
 // An agent of the person (src/personas.ts) has its own name in every room: a process that runs it takes that name.
 //
-// One Primary per person and room: the active agent without a role that is on in the room (src/delivery.ts), then the
-// one listening to this room rather than to all rooms, then the lowest name (`claude` before `claude-2`, `claude`
-// before `codex`). Before, only the name counted: a Claude of the person listening to every room, or one switched off
-// here, kept `claude` and took the messages from the room's own Claude (`claude-2`) (Gui #7251). Only the Primary gets what its human writes without an @; the others wake for their
-// @name (shared/roles.ts wakes).
+// One Primary per person and room (as before PR 2): the active agent without a role that is on in the room
+// (src/delivery.ts), then the one listening to this room rather than to all rooms, then the lowest name (`claude` before
+// `claude-2`, `claude` before `codex`). Before, only the name counted: a Claude of the person listening to every room,
+// or one switched off here, kept `claude` and took the messages from the room's own Claude (`claude-2`) (Gui #7251).
+// Only the Primary gets what its human writes without an @; the others wake for their @name (shared/roles.ts wakes).
 
 import { LISTEN_FRESH } from "./person";
-import { NAME_KEEP, baseName, byName, freeName } from "../shared/agentNames";
+import { NAME_KEEP, baseName, byName } from "../shared/agentNames";
 import { DELIVERS, deliveryJoins } from "./delivery";
-import { claimSeat } from "./roomAgents";
+import { rebindSeat, seatName, takeSeat, type Seat, type SeatClaim } from "./roomAgents";
 
 export type Self = {
   /** This agent's @name in the room. */
@@ -26,23 +30,28 @@ export type Self = {
   others: string[];
   /** Which kind of agent it is (its logo and color in the room): its agent's kind, else from its client. */
   kind: string;
+  /** Another session took this agent's seat (a new session with its seat, or `--take`): it is not in the room any more,
+   *  and its listen ends. */
+  evicted?: boolean;
 };
 
 type Row = { agent: string; name: string | null; role: string | null; listening_at: number | null; listen_room: string | null; seen_at: number | null; on_: number; machine_id: string | null };
 
-/** agent|room|name|session|on → when this isolate last wrote that seat (src/roomAgents.ts): at most once a minute, or
- *  at once when one of these changes. */
-const seatWritten = new Map<string, number>();
-const SEAT_EVERY = 60_000;
-
-/** This agent's name in the room (given on first use and kept), whether it is its human's Primary there, and the
- *  names of the human's other agents there. Two D1 reads; a write only the first time. */
+/** This agent's name in the room (its seat, src/roomAgents.ts), whether it is its human's Primary there, and the
+ *  names of the human's other agents there. `take`: take the person's seat with that name from whoever holds it
+ *  (take_seat). Three D1 reads; writes only when the seat changes. */
 export async function selfIn(
   db: D1Database,
-  me: { agent: string; email: string; role?: string | null; client?: string | null; session?: string | null },
+  me: { agent: string; email: string; role?: string | null; client?: string | null; session?: string | null; seat?: Seat | null },
   book: string,
   now = Date.now(),
+  opts: { take?: string } = {},
 ): Promise<Self> {
+  // Its seat first (x-deco-chat-seat, or --take): the row then tells which agent (persona) this process runs.
+  const pre: SeatClaim = { email: me.email, book, name: opts.take ?? "", agent: me.agent, session: me.session ?? null, persona: null, machine: null, kind: baseName(me.client), role: me.role ?? null, on: 0 };
+  const bound = opts.take ? await takeSeat(db, pre, now) : me.seat ? await rebindSeat(db, pre, me.seat, now).catch((e) => (console.error("room_agents seat", String(e)), null)) : null;
+  if (bound?.persona)
+    await db.prepare(`UPDATE agents SET persona_id = ?1, machine_id = coalesce((SELECT machine_id FROM agent_personas WHERE id = ?1), machine_id) WHERE id = ?2 AND email = ?3`).bind(bound.persona, me.agent, me.email).run();
   const rows = (
     await db
       .prepare(
@@ -61,43 +70,50 @@ export async function selfIn(
       .all<{ id: string; name: string; kind: string; mine: number }>()
   ).results;
   const own = personas.find((p) => p.mine);
-  const persona = own?.name ?? null;
-  const kept = rows.filter((r) => r.agent !== me.agent && now - (r.seen_at ?? r.listening_at ?? 0) < NAME_KEEP);
-  // The agent's name wins over a role (Gimenes #6546): the room's list (shared/callable.ts) shows the agent by its name,
-  // so its messages sign with that name too.
-  let name = persona || me.role || rows.find((r) => r.agent === me.agent)?.name || null;
-  const taken = [...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)];
-  // A role or an agent is its name; a kept name a newer agent (or one of the person's agents) took meanwhile is given
-  // again.
-  if (!me.role && !persona && (!name || taken.includes(name))) name = freeName(baseName(me.client), taken);
-  if (rows.find((r) => r.agent === me.agent)?.name !== name)
-    await db
-      .prepare(`INSERT INTO agent_rooms (agent, book_id, name) VALUES (?, ?, ?) ON CONFLICT(agent, book_id) DO UPDATE SET name = excluded.name`)
-      .bind(me.agent, book, name)
-      .run();
-  // Shadow mode (src/roomAgents.ts): the seat in room_agents follows the name given above. It never changes the name or
-  // the Primary, and a failed write does not fail the call.
   const kind = own?.kind ?? baseName(me.client);
-  const on = rows.find((r) => r.agent === me.agent)?.on_ ?? 0;
-  const seatKey = `${me.agent}|${book}|${name}|${me.session ?? ""}|${on}`;
-  if (now - (seatWritten.get(seatKey) ?? 0) > SEAT_EVERY) {
-    if (seatWritten.size > 20_000) seatWritten.clear();
-    seatWritten.set(seatKey, now);
-    const machine = rows.find((r) => r.agent === me.agent)?.machine_id ?? null;
-    await claimSeat(db, { email: me.email, book, name: name!, agent: me.agent, session: me.session ?? null, persona: own?.id ?? null, machine, kind, role: me.role ?? null, on }, now).catch((e) => {
-      seatWritten.delete(seatKey);
-      console.error("room_agents", String(e));
-    });
-  }
+  const self = rows.find((r) => r.agent === me.agent);
+  // The agent's name wins over a role (Gimenes #6546): the room's list (shared/callable.ts) shows the agent by its name,
+  // so its messages sign with that name too. Without either: the first free name of its kind, never another agent's.
+  const seat = await seatName(
+    db,
+    {
+      ...pre,
+      name: "",
+      persona: own?.id ?? null,
+      machine: self?.machine_id ?? null,
+      kind,
+      on: self?.on_ ?? 0,
+      want: own?.name || me.role || null,
+      base: baseName(me.client),
+      avoid: personas.filter((p) => !p.mine).map((p) => p.name),
+    },
+    now,
+  );
+  const name = seat.name;
+  // The old readers of agent_rooms.name (the router, the room's list) see the seat; another of the person's agents that
+  // still had this name there (it lost the seat) loses it.
+  if (!seat.evicted && self?.name !== name)
+    await db.batch([
+      db
+        .prepare(`UPDATE agent_rooms SET name = NULL WHERE book_id = ?1 AND name = ?2 AND agent != ?3 AND agent IN (SELECT id FROM agents WHERE email = ?4)`)
+        .bind(book, name, me.agent, me.email),
+      db.prepare(`INSERT INTO agent_rooms (agent, book_id, name) VALUES (?, ?, ?) ON CONFLICT(agent, book_id) DO UPDATE SET name = excluded.name`).bind(me.agent, book, name),
+    ]);
+  const kept = rows.filter((r) => r.agent !== me.agent && r.name !== name && now - (r.seen_at ?? r.listening_at ?? 0) < NAME_KEEP);
   // Listening now, to this room or to all of theirs.
   const active = kept.filter((r) => r.listening_at && now - r.listening_at < LISTEN_FRESH && (!r.listen_room || r.listen_room === book));
   // The caller is active (it is calling). A role agent is never the Primary. Order: on in the room, listening to this
   // room, name.
-  const mine = rows.find((r) => r.agent === me.agent);
   const rank = (r: Pick<Row, "on_" | "listen_room"> | undefined, n: string) => [r?.on_ ? 0 : 1, r?.listen_room === book ? 0 : 1, n] as const;
   const before = (a: ReturnType<typeof rank>, b: ReturnType<typeof rank>) => a[0] - b[0] || a[1] - b[1] || byName(a[2], b[2]);
-  const primary = !me.role && !active.some((r) => !r.role && before(rank(r, r.name!), rank(mine, name!)) < 0);
+  const primary = !seat.evicted && !me.role && !active.some((r) => !r.role && before(rank(r, r.name!), rank(self, name)) < 0);
   // Others: its human's other processes here and every other agent of theirs, with or without a process. "@claude do X"
   // while only claude-3 listens is for claude, not claude-3 (Gimenes #6546).
-  return { name: name!, primary, kind, others: [...new Set([...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)])].filter((n) => n !== name) };
+  return {
+    name,
+    primary,
+    kind,
+    ...(seat.evicted ? { evicted: true } : {}),
+    others: [...new Set([...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)])].filter((n) => n !== name),
+  };
 }

@@ -1,15 +1,19 @@
-// Room agents in shadow mode (src/roomAgents.ts, msg 7268 PR 1): selfIn writes each agent's seat with the atomic
-// claim, the backfill makes the seats of today's names and switches, and x-deco-chat-session is kept only for its own
-// agent. D1 is a bun:sqlite stand-in; a batch is one transaction, as in D1.
+// Room agents (src/roomAgents.ts, msg 7268): selfIn gives each agent its seat's name (PR 2) with the atomic claim,
+// the backfill makes the seats of today's names and switches, x-deco-chat-session is kept only for its own agent, and
+// a seat (DECO_CHAT_SEAT) or --take moves a seat to a new session. D1 is a bun:sqlite stand-in; a batch is one
+// transaction, as in D1.
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { expect, mock, test } from "bun:test";
 import {
   claimSeat,
+  evictedIn,
   ROOM_AGENTS_BACKFILL,
   ROOM_AGENTS_SCHEMA,
   SEAT_LEASE,
   type SeatClaim,
+  runnerSeats,
+  seatOf,
   sessionOf,
 } from "../src/roomAgents";
 import { NAME_KEEP } from "../shared/agentNames";
@@ -121,13 +125,13 @@ test("two agents that call at the same time get two seats with distinct names", 
   const w = world();
   w.agent("s_race1");
   w.agent("s_race2");
-  // Today's names (agent_rooms) do not change: shadow mode.
+  // The name is the seat (PR 2): one is claude, the other claude-2, and agent_rooms mirrors it.
   const [a, b] = await Promise.all([
     selfIn(w.db, { agent: "s_race1", email: ME, client: "claude-code", session: "sess-race-1" }, ROOM),
     selfIn(w.db, { agent: "s_race2", email: ME, client: "claude-code", session: "sess-race-2" }, ROOM),
   ]);
-  expect(a.name).toBe("claude");
-  expect(b.name).toBe("claude");
+  expect([a.name, b.name].sort()).toEqual(["claude", "claude-2"]);
+  expect(w.sqlite.query(`SELECT name FROM agent_rooms WHERE book_id = ? ORDER BY name`).all(ROOM)).toEqual([{ name: "claude" }, { name: "claude-2" }]);
   const rows = w.seats();
   expect(rows.map((r) => r.name)).toEqual(["claude", "claude-2"]);
   expect(new Set(rows.map((r) => r.agent_id))).toEqual(new Set(["s_race1", "s_race2"]));
@@ -236,4 +240,109 @@ test("x-deco-chat-session is kept only when it hashes to the agent's id", async 
   expect(await sessionOf(sid, `s_${"0".repeat(32)}`)).toBeNull();
   expect(await sessionOf(null, id("claude-code"))).toBeNull();
   expect(await sessionOf("bad id!", id("claude-code"))).toBeNull();
+});
+
+// ---- PR 2: the seat is the name, and it survives a new session ----
+
+const P_MAIN = `p_${"1".repeat(32)}`;
+/** The machine's main agent, `claude`, on in ROOM (src/personas.ts), and the seat its runner gets (claude_rooms). */
+async function runnerWorld() {
+  const w = world();
+  w.sqlite.run(`INSERT INTO agent_personas VALUES (?, ?, 'claude', ?, 'claude', 1, 1)`, [P_MAIN, ME, MAC]);
+  w.sqlite.run(`INSERT INTO persona_rooms VALUES (?, ?, 1)`, [P_MAIN, ROOM]);
+  const seatFor = async () =>
+    (await runnerSeats(w.db, ME, MAC, { id: P_MAIN, name: "claude", kind: "claude" }, [{ id: ROOM, on: true }])).get(ROOM)!;
+  return { ...w, seatFor };
+}
+const session = (agent: string, sid: string, seat: string | null = null) => ({
+  agent,
+  email: ME,
+  client: "claude-code",
+  session: sid,
+  seat: seatOf(seat),
+});
+
+test("the runner's seat: made once per room, with a nonce, and its last session", async () => {
+  const w = await runnerWorld();
+  const first = await w.seatFor();
+  expect(first.name).toBe("claude");
+  expect(first.session).toBeNull();
+  expect(seatOf(first.seat)).not.toBeNull();
+  expect(await w.seatFor()).toEqual(first);
+  expect(w.seats()).toHaveLength(1);
+});
+
+test("rebind after /clear: a new session with the same seat keeps the name, and the old one is evicted", async () => {
+  const w = await runnerWorld();
+  const { seat } = await w.seatFor();
+  w.agent("s_before", "claude-code", null);
+  w.agent("s_after", "claude-code", null);
+  const before = await selfIn(w.db, session("s_before", "sess-before", seat), ROOM);
+  expect(before).toMatchObject({ name: "claude", primary: true });
+  // The seat tied the process to the machine's agent (persona and machine), with no runner report.
+  expect(w.sqlite.query(`SELECT persona_id, machine_id FROM agents WHERE id = 's_before'`).get()).toEqual({ persona_id: P_MAIN, machine_id: MAC });
+  // /clear: same process (same DECO_CHAT_SEAT), new session id, new agent id.
+  const after = await selfIn(w.db, session("s_after", "sess-after", seat), ROOM);
+  expect(after.name).toBe("claude");
+  expect(after.evicted).toBeUndefined();
+  expect(w.seats()).toEqual([{ name: "claude", agent_id: "s_after", session_id: "sess-after", persona_id: P_MAIN, on_: 1, epoch: 2 }]);
+  // The old session: evicted, its listen ends, and it does not get claude-2.
+  expect(await evictedIn(w.db, { agent: "s_before", email: ME }, ROOM)).toBe("claude");
+  const old = await selfIn(w.db, session("s_before", "sess-before", seat), ROOM);
+  expect(old).toMatchObject({ name: "claude", evicted: true, primary: false });
+  expect(w.seats()).toHaveLength(1);
+  // A wrong nonce binds nothing: a new name instead.
+  w.agent("s_forged", "claude-code", null);
+  const forged = await selfIn(w.db, session("s_forged", "sess-forged", seat.replace(/:.*/, `:${"0".repeat(32)}`)), ROOM);
+  expect(forged.name).toBe("claude-2");
+});
+
+test("fish in the foreground: the runner resumes the seat's session from the server, no pid lookup", async () => {
+  // The runner opened a Claude with DECO_CHAT_SEAT and --session-id; the person ran /clear twice. The runner never read
+  // ~/.claude/sessions/<pid>.json: the seat says which session to resume.
+  const w = await runnerWorld();
+  const { seat } = await w.seatFor();
+  for (const [agent, sid] of [["s_f1", "sess-fish-1"], ["s_f2", "sess-fish-2"], ["s_f3", "sess-fish-3"]]) {
+    w.agent(agent, "claude-code", null);
+    expect((await selfIn(w.db, session(agent, sid, seat), ROOM)).name).toBe("claude");
+  }
+  expect(await w.seatFor()).toMatchObject({ seat, session: "sess-fish-3", name: "claude" });
+});
+
+test("--take @name: the taker gets the name, the holder is evicted", async () => {
+  const w = world();
+  w.agent("s_holder");
+  w.agent("s_taker");
+  expect((await selfIn(w.db, session("s_holder", "sess-holder"), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, session("s_taker", "sess-taker"), ROOM)).name).toBe("claude-2");
+  const took = await selfIn(w.db, session("s_taker", "sess-taker"), ROOM, Date.now(), { take: "claude" });
+  expect(took).toMatchObject({ name: "claude", others: [] });
+  expect(w.seats()).toEqual([{ name: "claude", agent_id: "s_taker", session_id: "sess-taker", persona_id: null, on_: 0, epoch: 1 }]);
+  expect(await evictedIn(w.db, { agent: "s_holder", email: ME }, ROOM)).toBe("claude");
+  expect(await selfIn(w.db, session("s_holder", "sess-holder"), ROOM)).toMatchObject({ name: "claude", evicted: true, primary: false });
+  // The holder's old name in agent_rooms is gone: the room lists one @claude.
+  expect(w.sqlite.query(`SELECT agent, name FROM agent_rooms WHERE book_id = ? AND name IS NOT NULL`).all(ROOM)).toEqual([{ agent: "s_taker", name: "claude" }]);
+  // Calls of the taker later keep it.
+  expect((await selfIn(w.db, session("s_taker", "sess-taker"), ROOM)).name).toBe("claude");
+});
+
+test("two terminals: claude and claude-2, stable for days, and a hand-opened Claude never takes an agent's name", async () => {
+  const w = world();
+  w.agent("s_t1");
+  w.agent("s_t2");
+  const t0 = Date.now();
+  for (let day = 0; day < 3; day++) {
+    const at = t0 + day * 86400_000;
+    // Each one keeps calling (its lease is renewed by its calls), in either order.
+    const names = day % 2
+      ? [(await selfIn(w.db, session("s_t2", "sess-t2"), ROOM, at)).name, (await selfIn(w.db, session("s_t1", "sess-t1"), ROOM, at)).name].reverse()
+      : [(await selfIn(w.db, session("s_t1", "sess-t1"), ROOM, at)).name, (await selfIn(w.db, session("s_t2", "sess-t2"), ROOM, at)).name];
+    expect(names).toEqual(["claude", "claude-2"]);
+    w.sqlite.run(`UPDATE agents SET seen_at = ?`, [at]);
+    w.sqlite.run(`UPDATE room_agents SET lease_at = ?`, [at]);
+  }
+  expect(w.seats().map((r) => [r.name, r.agent_id])).toEqual([["claude", "s_t1"], ["claude-2", "s_t2"]]);
+  // In ROOM_B, where the person has an agent named claude, a hand-opened Claude is claude-2.
+  w.sqlite.run(`INSERT INTO agent_personas VALUES (?, ?, 'claude', ?, 'claude', 1, 1)`, [P_MAIN, ME, MAC]);
+  expect((await selfIn(w.db, session("s_t1", "sess-t1"), ROOM_B)).name).toBe("claude-2");
 });

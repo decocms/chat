@@ -3534,3 +3534,25 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Nothing reads `room_agents`. The cost is one D1 batch a minute for each listening agent and room, and a one-time backfill at deploy.
 - Undo: Revert the commit. The table stays in D1 with no reader; drop it only with a human's yes (production data).
 - Status: open
+
+### 2026-12-01 · feat/room-agents-names · the name is the room_agents seat, and the runner resumes by seat
+
+- Agent: Claude Opus 5.5
+- Context: Design for msg 7268, PR 2 of 5: `selfIn` takes the name from the agent's `room_agents` row, the seat survives a new session (`DECO_CHAT_SEAT`), `--take @name`, and the runner resumes the seat's session with no pid lookup. The design did not give these details.
+- Decision:
+  - Two new columns: `seat_nonce` (the secret part of `DECO_CHAT_SEAT=<row id>:<nonce>`) and `prev_agent_id` (the session that lost the row to a seat or to `--take`). An agent with no row in the room and `prev_agent_id` = its id is `evicted`: `read_room.you_are.evicted`, `wait_for_messages` returns `evicted` and the CLI listen exits with code 0. It does not get a new name. The CLI does not keep the epoch; the server tells.
+  - A session that lost its row cannot take it back with its seat (no ping-pong between the old and the new session); only `--take` moves it back. A row taken because its lease ran out (3 days) does not evict anyone.
+  - `--take` is a new MCP tool, `take_seat {room_id, name}`, that `deco-chat listen --take @name` calls once before it waits. It is not a header, so a listen that starts again does not take the name again.
+  - The runner's seats come in `claude_rooms` (`rooms[].seat`), for the agent that the runner runs (its persona, or the main agent of its kind). The server makes the row when the room is on and the agent has none there. An older runner (no kind) gets no seat.
+  - Which session the runner opens: the session it last knew, updated from the seat when the seat's session changes after the open (a `/clear`). It resumes only when Claude Code has the transcript on this machine; otherwise it starts `claude --session-id <new uuid>`. The seat learns the new session at the first call of that Claude (the server checks that the session hashes to the agent id). Codex: `codex resume <thread>` when the seat knows the thread, else a new thread.
+  - The pid lookup (`~/.claude/sessions/<pid>.json`) stays only for a Claude that the person opened by hand and the runner adopted, because nothing else tells its session.
+  - The old herdr terminal mode (`deco-chat herdr` without `--core`/`--app`) gets no seat: `herdr agent start` cannot set an environment variable. It uses herdr's own session report, as before.
+  - The herdr-app spaces start the agent through `/usr/bin/env DECO_CHAT_ROOM=… DECO_CHAT_SEAT=…`, as the herdr-core terminals already did.
+  - Names: a role or an agent's name (persona) is the wanted name; a hand-opened Claude gets the first free name of its kind that is not the name of one of the person's agents (as before). Two processes with the same role now get `reviewer` and `reviewer-2` (before, both were `reviewer`). An agent's row keeps its id when the agent is renamed: only its name changes.
+  - `agent_rooms.name` copies the seat, and the name is removed from another agent of the person that still had it, so the router and the room list see one `@claude`.
+  - Each authenticated call renews the lease of the caller's seats, in the same `due` window as `agents.seen_at` (at most once a minute per agent and isolate).
+  - The CLI version is not bumped (as PR 1). An older CLI sends no seat: it keeps its row by agent id.
+- Other options: Track the epoch in the CLI. Send `--take` as a header on each call. Register the runner's new session id with the server before the Claude starts. Keep the pid lookup as the main source and the seat as a fallback. Keep two processes of one role on the same name.
+- Risk: medium. The name of each agent now comes from `room_agents`: a bug there shows a wrong `@name` in rooms. The runner change affects the herdr-core and herdr-app modes of the menu bar app. Not tested by hand in the Herdr app.
+- Undo: Revert the commit. The two new columns stay in D1 with no reader.
+- Status: open
