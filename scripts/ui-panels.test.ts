@@ -1642,6 +1642,160 @@ describe("chat", () => {
       },
     };
   }
+  // Pop-in (web/features/chat/arrivals.ts): a row appended after the first draw opens like a new row of the user
+  // center; the first draw, history loaded above, a row drawn again and reduced motion do not.
+  describe("pop-in of new rows", () => {
+    const people = (ids: number[]): Room => ({
+      ...fixture(),
+      messages: ids.map((id) => ({
+        ...message(id, `message ${id}`),
+        author: "ana@test",
+        kind: null,
+      })),
+    });
+    const arriving = (target: HTMLElement) =>
+      [
+        ...target.querySelectorAll<HTMLElement>(
+          "[data-chat-row].animate-row-arrive",
+        ),
+      ].map((row) => Number(row.dataset.chatRow));
+    test("a row appended after mount arrives; the first rows and older rows do not", () => {
+      const h = renderChat(people([10, 11, 12]));
+      expect(h.target.querySelectorAll("[data-chat-row]").length).toBe(3);
+      expect(arriving(h.target)).toEqual([]);
+      // Older messages loaded above (scroll back): no motion.
+      h.update(people([7, 8, 9, 10, 11, 12]));
+      expect(arriving(h.target)).toEqual([]);
+      // A new message at the end: it pops in, the others stay as they are.
+      h.update(people([7, 8, 9, 10, 11, 12, 13]));
+      expect(arriving(h.target)).toEqual([13]);
+      const row = h.target.querySelector<HTMLElement>('[data-chat-row="13"]')!;
+      expect(row.hasAttribute("data-chat-arrive")).toBe(true);
+      expect(row.firstElementChild!.classList.contains("overflow-hidden")).toBe(
+        true,
+      );
+      // An edit of an old message draws it again: still no motion on it.
+      const edited = people([7, 8, 9, 10, 11, 12, 13]);
+      edited.messages[0] = { ...edited.messages[0], text: "edited" };
+      h.update(edited);
+      expect(arriving(h.target)).toEqual([13]);
+      // The motion ends: the row is a plain row again (no clip, no follow flag).
+      row.dispatchEvent(new window.Event("animationend"));
+      flushSync();
+      expect(arriving(h.target)).toEqual([]);
+      expect(row.hasAttribute("data-chat-arrive")).toBe(false);
+      expect(row.firstElementChild!.classList.contains("overflow-hidden")).toBe(
+        false,
+      );
+    });
+    test("a catch-up of many rows at once and a switch of thread do not arrive", () => {
+      const h = renderChat(people([1]));
+      h.update(people([1, 2, 3, 4, 5]));
+      expect(arriving(h.target)).toEqual([]);
+      const other: Room = {
+        ...people([1, 2, 3, 4, 5]),
+        epics: [...fixture().epics, { id: "f", title: "Other", tasks: [] }],
+      };
+      const moved = {
+        ...other,
+        messages: other.messages.map((m) => ({ ...m, thread: "f" })),
+      };
+      h.update(moved, undefined, { thread: "f" });
+      expect(h.target.querySelectorAll("[data-chat-row]").length).toBe(5);
+      expect(arriving(h.target)).toEqual([]);
+    });
+    test("the copy from IndexedDB and the first live draw after it do not arrive", () => {
+      const h = renderChat(people([1, 2]), { live: false });
+      h.update(people([1, 2, 3]), undefined, { live: false });
+      expect(arriving(h.target)).toEqual([]);
+      // The live state brings the messages since the copy was saved: not a live append.
+      h.update(people([1, 2, 3, 4]), undefined, { live: true });
+      expect(arriving(h.target)).toEqual([]);
+      h.update(people([1, 2, 3, 4, 5]), undefined, { live: true });
+      expect(arriving(h.target)).toEqual([5]);
+    });
+    test("a new reaction's chip pops in; the chips there at first do not", () => {
+      const room = people([1]);
+      room.messages[0] = {
+        ...room.messages[0],
+        reactions: { "👍": ["you@test"] },
+      };
+      const h = renderChat(room);
+      const chips = () =>
+        [
+          ...h.target.querySelectorAll<HTMLElement>(
+            "[data-message-reactions] button[aria-pressed]",
+          ),
+        ].map((chip) => [
+          chip.textContent!.trim().slice(0, 2),
+          chip.classList.contains("animate-row-arrive"),
+        ]);
+      expect(chips()).toEqual([["👍", false]]);
+      h.update({
+        ...room,
+        messages: [
+          {
+            ...room.messages[0],
+            reactions: { "👍": ["you@test"], "🎉": ["me@test"] },
+          },
+        ],
+      });
+      expect(chips()).toEqual([
+        ["👍", false],
+        ["🎉", true],
+      ]);
+      // The first reaction of a message that had none (its chip row mounts with it) pops in too.
+      const two = people([1, 2]);
+      two.messages[0] = {
+        ...room.messages[0],
+        reactions: { "👍": ["you@test"], "🎉": ["me@test"] },
+      };
+      h.update(two);
+      h.update({
+        ...two,
+        messages: [
+          {
+            ...room.messages[0],
+            reactions: { "👍": ["you@test"], "🎉": ["me@test"] },
+          },
+          { ...two.messages[1], reactions: { "👀": ["you@test"] } },
+        ],
+      });
+      expect(
+        h.target.querySelector(
+          '[data-chat-message="2"] [data-reaction-arrive]',
+        ) !== null,
+      ).toBe(true);
+    });
+    test("reduced motion: nothing pops in", () => {
+      const original = window.matchMedia;
+      window.matchMedia = ((query: string) => {
+        const list = original.call(window, query);
+        Object.defineProperty(list, "matches", {
+          value: query.includes("reduce"),
+        });
+        return list;
+      }) as typeof window.matchMedia;
+      try {
+        const room = people([1]);
+        const h = renderChat(room);
+        h.update(people([1, 2]));
+        expect(h.target.querySelectorAll("[data-chat-row]").length).toBe(2);
+        expect(arriving(h.target)).toEqual([]);
+        h.update({
+          ...people([1, 2]),
+          messages: people([1, 2]).messages.map((m) =>
+            m.id === 2 ? { ...m, reactions: { "🎉": ["me@test"] } } : m,
+          ),
+        });
+        expect(h.target.querySelector("[data-reaction-arrive]") === null).toBe(
+          true,
+        );
+      } finally {
+        window.matchMedia = original;
+      }
+    });
+  });
   describe("copy in the timeline", () => {
     const people = (): Room => ({
       ...fixture(),

@@ -77,4 +77,6 @@ export type ChatProps = {
   vb: ChatBridge;
   actions: ChatActions;
   onloadolder: () => void;
+  /** The room is live (its socket's state), not the copy from IndexedDB: only then do new rows pop in. Default: true. */
+  live?: boolean;
 };
