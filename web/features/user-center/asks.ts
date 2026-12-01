@@ -2,6 +2,7 @@ import type { MeWait } from "../../../shared/schemas";
 import type { z } from "zod";
 import { sendRoomCommandOnce } from "../../app/roomReact";
 import { choicesOf } from "../chat-interactive/eligibility";
+import { readablePermissionText } from "../chat-interactive/permissionInput";
 
 type Wait = z.infer<typeof MeWait>;
 
@@ -23,9 +24,10 @@ export const askOptions = (wait: Wait) => choicesOf(wait.about)?.options ?? [];
 export const askApprove = (wait: Wait) =>
   askOptions(wait).find((option) => /^(aprovar|approve)$/i.test(option.trim()));
 
-/** The question without the opener and the markdown: what the row shows under its title. */
+/** The question without the opener and the markdown (an empty input goes, an object reads as "key: value"): what the
+ *  row shows under its title. */
 export const askLine = (wait: Wait) =>
-  wait.text
+  readablePermissionText(wait.text)
     .replace(/^(⏸|❓)\s*Seu Claude\s*/, "")
     .replace(/\s*Só vale a resposta da sua conta logada aqui\.?\s*$/, "")
     .replace(/[*`]/g, "")

@@ -9,6 +9,8 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
   import RichContent from "../rich-text/RichContent.svelte";
+  import { permissionParts } from "../chat-interactive/permissionInput";
+  import AskInput from "./AskInput.svelte";
   import { answerText, askChoices, askView } from "./asks";
   import { COMPOSER_BOX, COMPOSER_FRAME } from "./shape";
 
@@ -83,6 +85,12 @@
   );
   const view = $derived(current ? askView(current) : undefined);
   const choices = $derived(current ? askChoices(current) : undefined);
+  /** A permission's body: what it does, and its input read as a command or fields (an empty one draws no box). */
+  const parts = $derived(
+    view?.kind === "permission"
+      ? permissionParts(view.body, view.header)
+      : { about: view?.body ?? "", input: { kind: "none" as const } },
+  );
   /** The options and "Outra coisa…" last. */
   const count = $derived(doneMode ? 3 : (choices?.options.length ?? 0) + 1);
   const answeredAll = $derived(open.every((ask) => ask.id in answers));
@@ -124,8 +132,15 @@
           ? vb.t("Ainda não")
           : vb.t("Outra coisa…")
       : index < (choices?.options.length ?? 0)
-        ? (choices?.options[index] ?? "")
+        ? optionLabel(choices?.options[index] ?? "")
         : vb.t("Outra coisa…");
+  /** The options of a permission or a plan come from the hook in Portuguese ("Aprovar", "Negar"); the answer stays. */
+  const optionLabel = (option: string) =>
+    option === "Aprovar"
+      ? vb.t("Aprovar")
+      : option === "Negar"
+        ? vb.t("Negar")
+        : option;
 
   function canFocus() {
     if (!active || !root?.isConnected) return false;
@@ -536,7 +551,7 @@
                       : "italic text-muted-foreground",
                   )}
                   >{ask.id in answers
-                    ? answers[ask.id]
+                    ? optionLabel(answers[ask.id] ?? "")
                     : vb.t("sem resposta")}</span
                 ><Icon icon="pencil-01" size={14} /></button
               >
@@ -577,18 +592,18 @@
               >{/if}
           </p>
         </div>
-        {#if view.body}<div
+        {#if parts.about || parts.input.kind !== "none"}<div
             data-ask-body
-            class="max-h-[35dvh] min-w-0 overflow-y-auto rounded-lg bg-background px-3 py-2"
+            class="flex max-h-[35dvh] min-w-0 flex-col gap-2 overflow-y-auto rounded-lg bg-background px-3 py-2"
           >
-            <RichContent
-              text={view.body}
-              {room}
-              actions={{ navigate, openFile: () => {} }}
-              names={vb.knownNames}
-              pageUrl={vb.pageUrl}
-              t={vb.t}
-            />
+            {#if parts.about}<RichContent
+                text={parts.about}
+                {room}
+                actions={{ navigate, openFile: () => {} }}
+                names={vb.knownNames}
+                pageUrl={vb.pageUrl}
+                t={vb.t}
+              />{/if}<AskInput input={parts.input} />
           </div>{/if}
 
         <div data-ask-options class="flex min-w-0 flex-col gap-1">
