@@ -17,7 +17,7 @@ import { canDm, dmIds, openDmWith } from "./dm";
 import { findSecret } from "./secrets";
 import { isDmId, MUTUAL } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
-import { answerInvite, befriend, bookStub, invitesFor, joinRoom, createBook, FILE_TYPES, inbox, inviteMember, isMember, maxBytes, searchRooms, sizeError, setRoomIcon, storeFile, typesError, waitsFor } from "./rooms";
+import { answerInvite, befriend, bookStub, invitesFor, removeMember, joinRoom, createBook, FILE_TYPES, inbox, inviteMember, isMember, maxBytes, searchRooms, sizeError, setRoomIcon, storeFile, typesError, waitsFor } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
 import { recordLegacy } from "./legacy";
@@ -312,17 +312,9 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     },
     invite: (roomId, who) => inviteMember(env, ctx, new URL(req0.url).origin, email, roomId, who, reqLang(req0)),
     removeMember: async (roomId, who) => {
-      const book = await env.DB.prepare(`SELECT owner FROM books WHERE id = ?`).bind(roomId).first<{ owner: string }>();
-      if (who === book?.owner) return { error: en ? "The owner can't be removed." : "O dono não pode ser removido.", status: 400 };
-      // Any member removes anyone but the owner: someone who joined, or an invite still waiting (the route checks membership).
-      await env.DB.batch([
-        env.DB.prepare(`DELETE FROM members WHERE book_id = ? AND email = ?`).bind(roomId, who),
-        // An invite still waiting is taken back; a declined one stays, so the room can't ask again during the hold.
-        env.DB.prepare(`DELETE FROM invites WHERE book_id = ? AND email = ? AND declined_at IS NULL`).bind(roomId, who),
-      ]);
-      ctx.waitUntil(poke(env, [who], { t: "me" }));
-      await bookStub(env, roomId).fetch("https://book/members-changed", { method: "POST" });
-      return null;
+      const no = await removeMember(env, roomId, who, en);
+      if (!no) ctx.waitUntil(poke(env, [who], { t: "me" }));
+      return no;
     },
     pokeAgents: (roomId) => ctx.waitUntil(poke(env, [email], { t: "agents", book: roomId })),
     pokeListeners: (roomId) => ctx.waitUntil(poke(env, [email], { t: "me", book: roomId })),

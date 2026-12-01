@@ -265,3 +265,30 @@ export async function inbox(env: Env, email: string) {
   );
   return { waits, mentions, tasks: per.flat(), threads };
 }
+
+/** Takes someone out of a room, or takes back their invite: the app's Pessoas ×, "Sair da sala" and agents'
+ *  remove_member. Anyone but the owner; the caller checks that whoever asks is a member. A declined invite stays, so
+ *  the room can't ask again during the hold. */
+export async function removeMember(env: Env, roomId: string, who: string, en = false) {
+  const book = await env.DB.prepare(`SELECT owner FROM books WHERE id = ?`).bind(roomId).first<{ owner: string }>();
+  if (who === book?.owner) return { error: en ? "The owner can't be removed." : "O dono não pode ser removido.", status: 400 as const };
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM members WHERE book_id = ? AND email = ?`).bind(roomId, who),
+    env.DB.prepare(`DELETE FROM invites WHERE book_id = ? AND email = ? AND declined_at IS NULL`).bind(roomId, who),
+  ]);
+  await bookStub(env, roomId).fetch("https://book/members-changed", { method: "POST" });
+  return null;
+}
+
+/** The owner hands the room to another member (agents' transfer_owner). Only the owner, only to someone already in. */
+export async function transferOwner(env: Env, roomId: string, from: string, to: string) {
+  const r = await env.DB.prepare(
+    `UPDATE books SET owner = ?3 WHERE id = ?1 AND owner = ?2 AND dm IS NULL
+        AND EXISTS (SELECT 1 FROM members WHERE book_id = ?1 AND email = ?3)`,
+  )
+    .bind(roomId, from, to)
+    .run();
+  if (!r.meta.changes) return false;
+  await bookStub(env, roomId).fetch("https://book/members-changed", { method: "POST" });
+  return true;
+}
