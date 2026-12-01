@@ -469,7 +469,7 @@ function machineHeaders(): Record<string, string> {
 }
 
 /** This Claude's role in the room (--role or DECO_CHAT_ROLE; shared/roles.ts): it wakes only for what is for that
- *  role. None = the Primary. Remembered per agent (~/.deco-chat/roles.json), so a plain `deco-chat call` from the same
+ *  role. None = no role. Remembered per agent (~/.deco-chat/roles.json), so a plain `deco-chat call` from the same
  *  Claude keeps it; `--role primary` (or "") clears it. */
 const ROLES = join(HOME, "roles.json");
 function roleHeaders(agent: string): Record<string, string> {

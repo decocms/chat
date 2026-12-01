@@ -3556,3 +3556,25 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The name of each agent now comes from `room_agents`: a bug there shows a wrong `@name` in rooms. The runner change affects the herdr-core and herdr-app modes of the menu bar app. Not tested by hand in the Herdr app.
 - Undo: Revert the commit. The two new columns stay in D1 with no reader.
 - Status: open
+
+### 2026-12-01 · feat/room-agents-delivery · delivery by address, no Primary
+
+- Agent: Claude Opus 5.5
+- Context: Design for msg 7268, PR 3 of 5: each message goes to the agents of its address (`@name`, `reply_to`, thread owner, else all live agents), the router stores the address once for each message and person, and there is no Primary. The product owner said that no agent is special, and that an ambiguous message goes to all the agents, who then organize. The design did not give these details.
+- Decision:
+  - The address is a pure function, `address()` in `src/router-rule.ts`, so the router bench runs it and the router bench workflow runs on its changes. The room's DO finds the inputs (`Book.addrInput`): the `@handles`, the agent name of the replied message (`messages.agent_name`), and the thread owner.
+  - Thread owner = the last agent of the person that posted in the thread (`messages.agent_name`) or that acked `doing`, `done` or `blocked` there (`acks.name`), before the message. Main and the call chat have no owner: a sticky owner in main would get every message of main.
+  - Rule 1 (`@name`) is for the person's own messages and their agents' messages only. Another person's `@claude` is their Claude. A message of another person uses rules 2 to 4. A message of one of the person's agents uses only rule 1 (never its own author): an agent's post that names no agent does not wake the others, so two Claudes do not loop. The agent-to-agent cap (`ROLE_AGENT_CAP`) now counts every agent of the person, not only roles.
+  - An `@name` of a sandbox or a room role that is not a seat is rule 1 with no seat: none of the person's Claudes gets it (as `not_for_you` did before).
+  - Rules 2 and 3 need a live seat (on and online). If the seat is not live, the next rule decides, so a message is not held for an agent that is gone. Rule 1 needs only "on": an offline agent reads it when it comes back.
+  - Online = the seat's agent called within 12 minutes (`agents.seen_at` or `listening_at`, as `LISTEN_FRESH`) and does not listen only to another room. On = the process's switch (`DELIVERS`), else `room_agents.on_` for a seat with no process.
+  - Rule 4 skips role agents: a role gets only what is for its role (`forRole`), its `@name`, a reply to it or its thread.
+  - The router stores the address in three new `router_log` columns (`to_ids`, `to_names`, `to_by`, JSON) with its decision. Listen and `read_room` use the stored address. When there is no row (the router is off for the person, or the rule skipped the message, for example an agent's post), they compute it again at each read.
+  - Listen wakes an agent for a message only when the agent is in the address and the router, when it decided the message, said "wake". `gate()` uses the same check.
+  - `read_room`: `to_agent` = the names in the address (also for an ambiguous message, so the agent sees that others got it), `not_for_you` = the agent is not in it, both only on the person's own messages (as before). A sandbox reads as before (no address).
+  - `you_are.primary` is always `true` and `take_seat` returns `primary: true`, for older CLIs. `selfIn` does not compute a Primary any more. The note under `you_are` now says the ack rule.
+  - The bench gets a new part, `to` ("endereço" in the comparison), with 5 cases in `scripts/router-cases.json` (`seats`, `reply_agent`, `thread_owner`, `to`). These cases are also wake cases. On a base with no `address()`, the part is new.
+- Other options: Store the address also when the router is off (a router_log row with no decision changes the router's stats). Use rule 1 for other people's messages. Let rules 2 and 3 hold a message for an offline agent. Include role agents in rule 4. Give the thread owner in main too.
+- Risk: medium. Two agents of one person in a room now both wake for a message that names no agent, until PR 4 (claims) makes one of them win. The agent rules tell them to `ack doing` first and stand down when another agent acked. Each listen of a person with two or more agents in a room reads the seats and `router_log` once more.
+- Undo: Revert the commit. The three `router_log` columns stay with no reader.
+- Status: open

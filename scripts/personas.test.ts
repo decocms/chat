@@ -12,7 +12,8 @@ import {
   renamePersona,
   setPersonaRoom,
 } from "../src/personas";
-import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
+import { ROOM_AGENTS_SCHEMA, seatsOf } from "../src/roomAgents";
+import { address } from "../src/router-rule";
 
 // src/agentNames.ts reads LISTEN_FRESH from src/person.ts, which imports the Workers runtime.
 mock.module("cloudflare:workers", () => ({
@@ -385,27 +386,28 @@ test("a session opened by hand, or an MCP-only Claude, switched off in a room is
   expect(await offIn(w.db, "s_nobody", ROOM_A)).toBeNull();
 });
 
-test("the room's own Claude is the Primary, not another Claude of the person with a lower name (Gui #7251)", async () => {
+test("no Primary: a message that calls no agent goes to the room's own Claude, not to one switched off there (Gui #7251)", async () => {
   const w = world();
   const now = Date.now();
   const self = (agent: string) =>
     selfIn(w.db, { agent, email: ME, client: "claude-code" }, ROOM_A, now);
+  const ambiguous = async () =>
+    address({ from: "human", at: [], reply_agent: null, thread_owner: null }, await seatsOf(w.db, ME, ROOM_A, now)).names;
   // s_8 listens to every room and is off in A (no machine switch row): it got `claude` first.
   w.agent("s_8", "claude-code", PC);
   w.sqlite.run(`UPDATE agents SET listening_at = ? WHERE id = 's_8'`, [now]);
-  expect(await self("s_8")).toMatchObject({ name: "claude", primary: true });
-  // s_9 is the room's Claude: on in A (its machine's switch) and listening to A. It is claude-2 and still the Primary.
+  expect(await self("s_8")).toMatchObject({ name: "claude" });
+  // s_9 is the room's Claude: on in A (its machine's switch) and listening to A. It is claude-2 and gets it alone.
   w.agent("s_9", "claude-code", MAC);
   w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [MAC, ROOM_A]);
   w.sqlite.run(
     `UPDATE agents SET listening_at = ?, listen_room = ? WHERE id = 's_9'`,
     [now, ROOM_A],
   );
-  expect(await self("s_9")).toMatchObject({ name: "claude-2", primary: true });
-  expect(await self("s_8")).toMatchObject({ name: "claude", primary: false });
-  // Both on and listening to A: the name decides, as before.
+  expect(await self("s_9")).toMatchObject({ name: "claude-2" });
+  expect(await ambiguous()).toEqual(["claude-2"]);
+  // Both on and listening to A: both get it (the first `ack doing` takes it).
   w.sqlite.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [PC, ROOM_A]);
   w.sqlite.run(`UPDATE agents SET listen_room = ? WHERE id = 's_8'`, [ROOM_A]);
-  expect((await self("s_8")).primary).toBe(true);
-  expect((await self("s_9")).primary).toBe(false);
+  expect(await ambiguous()).toEqual(["claude", "claude-2"]);
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { AGENT_HANDLE, baseName, byName, freeName } from "../shared/agentNames";
-import { rule } from "../src/router-rule";
+import { address, rule, type AddrMsg, type AddrSeat } from "../src/router-rule";
 import { forRole, parseRole, wakes } from "../shared/roles";
 
 const reviewer = parseRole(`---
@@ -94,42 +94,67 @@ test("a planner of the same human @executor wakes the executor; another person's
   ).toBe(false);
 });
 
-test("names: with two Claudes of one person, the Primary gets what calls no one and @claude-2 wakes only claude-2", () => {
-  const first = { name: "claude", primary: true, others: ["claude-2"] };
-  const second = { name: "claude-2", primary: false, others: ["claude"] };
-  expect(wakes({ mine: true, text: "sobe a #481" }, null, [], first)).toBe(
-    true,
-  );
-  expect(wakes({ mine: true, text: "sobe a #481" }, null, [], second)).toBe(
-    false,
-  );
-  expect(
-    wakes({ mine: true, text: "@claude-2 sobe a #481" }, null, [], first),
-  ).toBe(false);
-  expect(
-    wakes({ mine: true, text: "@claude-2 sobe a #481" }, null, [], second),
-  ).toBe(true);
-  expect(
-    wakes({ mine: true, text: "@claude sobe a #481" }, null, [], first),
-  ).toBe(true);
-  expect(
-    wakes({ mine: true, text: "@claude sobe a #481" }, null, [], second),
-  ).toBe(false);
-  // Another person's @claude is their Claude: it never wakes yours by name.
-  expect(wakes({ mine: false, text: "@claude-2 oi" }, null, [], second)).toBe(
-    false,
-  );
-  expect(
-    wakes({ mine: false, text: "alguém viu o deploy?" }, null, [], first),
-  ).toBe(true);
-  // Alone in the room: as before.
-  expect(
-    wakes({ mine: true, text: "sobe" }, null, [], {
-      name: "claude",
-      primary: true,
-      others: [],
-    }),
-  ).toBe(true);
+test("names: no Primary; each agent wakes only for the messages whose address has it", () => {
+  const first = (to: string[]) => ({ name: "claude", to });
+  const second = (to: string[]) => ({ name: "claude-2", to });
+  // Ambiguous: the address has both, both wake.
+  expect(wakes({ mine: true, text: "sobe a #481" }, null, [], first(["claude", "claude-2"]))).toBe(true);
+  expect(wakes({ mine: true, text: "sobe a #481" }, null, [], second(["claude", "claude-2"]))).toBe(true);
+  // @claude-2: only claude-2.
+  expect(wakes({ mine: true, text: "@claude-2 sobe a #481" }, null, [], first(["claude-2"]))).toBe(false);
+  expect(wakes({ mine: true, text: "@claude-2 sobe a #481" }, null, [], second(["claude-2"]))).toBe(true);
+  // Another person's message that answers claude-2: only claude-2.
+  expect(wakes({ mine: false, text: "valeu, ficou bom" }, null, [], first(["claude-2"]))).toBe(false);
+  // Alone in the room, no address (a sandbox): every message, but not its side's @role.
+  expect(wakes({ mine: true, text: "sobe" }, null, [])).toBe(true);
+  expect(wakes({ mine: true, text: "@reviewer vê" }, null, [{ name: "reviewer", display_name: "r", mentions: true, keywords: [], model: null, context: "" }])).toBe(false);
+});
+
+const seat = (name: string, over: Partial<AddrSeat> = {}): AddrSeat => ({ id: `id-${name}`, name, on: true, online: true, role: null, ...over });
+const msg = (over: Partial<AddrMsg> = {}): AddrMsg => ({ from: "human", at: [], reply_agent: null, thread_owner: null, ...over });
+const two = [seat("claude"), seat("claude-2")];
+
+test("address 1: an @name of the person's agent is only for that agent, also when it is offline", () => {
+  expect(address(msg({ at: ["claude-2"] }), two)).toEqual({ ids: ["id-claude-2"], names: ["claude-2"], by: "at" });
+  expect(address(msg({ at: ["claude", "claude-2"] }), two).names).toEqual(["claude", "claude-2"]);
+  // Offline: it stays in its queue (it reads it when it comes back). Off: nobody.
+  expect(address(msg({ at: ["claude-2"] }), [seat("claude"), seat("claude-2", { online: false })]).names).toEqual(["claude-2"]);
+  expect(address(msg({ at: ["claude-2"] }), [seat("claude"), seat("claude-2", { on: false })])).toEqual({ ids: [], names: [], by: "at" });
+  // @ of a sandbox or a role file of the person: for that agent, none of the seats.
+  expect(address(msg({ at: ["sbx"], handles: ["sbx"] }), two)).toEqual({ ids: [], names: [], by: "at" });
+  // @ of a person: not an agent name, so the next rules decide.
+  expect(address(msg({ at: ["bruno"] }), two).by).toBe("any");
+  // The @name wins over a reply and a thread owner.
+  expect(address(msg({ at: ["claude"], reply_agent: "claude-2", thread_owner: "claude-2" }), two).names).toEqual(["claude"]);
+  // Another person's @claude is their Claude.
+  expect(address(msg({ from: "other", at: ["claude-2"] }), two).by).toBe("any");
+});
+
+test("address 2: a reply to one of the person's agents is for that agent, when it is live", () => {
+  expect(address(msg({ reply_agent: "claude-2" }), two)).toEqual({ ids: ["id-claude-2"], names: ["claude-2"], by: "reply" });
+  expect(address(msg({ from: "other", reply_agent: "claude-2" }), two).names).toEqual(["claude-2"]);
+  expect(address(msg({ reply_agent: "claude-2", thread_owner: "claude" }), two).names).toEqual(["claude-2"]);
+  // Offline: the next rule.
+  expect(address(msg({ reply_agent: "claude-2", thread_owner: "claude" }), [seat("claude"), seat("claude-2", { online: false })])).toMatchObject({ names: ["claude"], by: "owner" });
+});
+
+test("address 3: the agent that owns the thread gets what calls no one there, when it is live", () => {
+  expect(address(msg({ thread_owner: "claude-2" }), two)).toEqual({ ids: ["id-claude-2"], names: ["claude-2"], by: "owner" });
+  expect(address(msg({ thread_owner: "claude-2" }), [seat("claude"), seat("claude-2", { on: false })])).toMatchObject({ names: ["claude"], by: "any" });
+  expect(address(msg({ thread_owner: "gone" }), two).by).toBe("any");
+});
+
+test("address 4: nothing says which agent: all live agents of the person, not the role agents", () => {
+  const seats = [seat("claude"), seat("claude-2"), seat("codex", { online: false }), seat("claude-3", { on: false }), seat("reviewer", { role: "reviewer" })];
+  expect(address(msg(), seats)).toEqual({ ids: ["id-claude", "id-claude-2"], names: ["claude", "claude-2"], by: "any" });
+  expect(address(msg({ from: "other" }), seats).names).toEqual(["claude", "claude-2"]);
+  expect(address(msg(), []).names).toEqual([]);
+});
+
+test("address: a post of one of the person's agents is for the agents it names, never itself, else none", () => {
+  expect(address(msg({ from: "own_agent", at: ["claude-2"], agent_name: "claude" }), two).names).toEqual(["claude-2"]);
+  expect(address(msg({ from: "own_agent", at: ["claude"], agent_name: "claude" }), two).names).toEqual([]);
+  expect(address(msg({ from: "own_agent", reply_agent: "claude-2", agent_name: "claude" }), two)).toEqual({ ids: [], names: [], by: "none" });
 });
 
 test("agent names: claude, claude-2, … in order; codex apart; @claude is never a person's handle", () => {

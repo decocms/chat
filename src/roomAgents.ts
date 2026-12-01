@@ -1,11 +1,14 @@
 // Room agents (msg 7268). One row = one agent of a person in a room: where it runs (machine, session, agent id), its
 // @name there, its kind, role and agent (persona), its delivery switch (on_), and its claim (epoch, lease_at, bound_at,
-// seat_nonce, prev_agent_id). Later PRs make this table the only source of Primary and delivery; it replaces
-// persona_rooms, machine_rooms, agent_rooms.delivery/.name and members.claude_on.
+// seat_nonce, prev_agent_id). Later PRs make this table the only source of delivery; it replaces persona_rooms,
+// machine_rooms, agent_rooms.delivery/.name and members.claude_on.
 //
 // PR 2 (this state): the row is the agent's name. selfIn (src/agentNames.ts) reads the agent's row (its seat) and
 // gives that name; a new session gets a free name with the claim below; agent_rooms.name only mirrors it for the old
-// readers. The Primary is still decided as before.
+// readers.
+//
+// PR 3: there is no Primary. Each message goes to the seats of its address (src/router-rule.ts address, seatsOf
+// below): the @name, the agent it replies to, the thread's owner, else every live seat of the person.
 //
 // The claim: a seat is (email, room, name), unique. An agent takes the seat it wants with one UPDATE that succeeds only
 // when the seat is free, stale (lease older than SEAT_LEASE) or already its own; `changes = 1` = it won. A new seat is
@@ -20,6 +23,7 @@
 
 import { NAME_KEEP, freeName } from "../shared/agentNames";
 import { DELIVERS, deliveryJoins } from "./delivery";
+import type { AddrSeat } from "./router-rule";
 
 export const ROOM_AGENTS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS room_agents (id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, session_id TEXT, agent_id TEXT, name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, epoch INTEGER NOT NULL DEFAULT 0, lease_at INTEGER, bound_at INTEGER, seat_nonce TEXT, prev_agent_id TEXT)`,
@@ -344,4 +348,28 @@ export async function runnerSeats(
   const out = new Map<string, { seat: string; session: string | null; name: string }>();
   for (const r of rows) if (r.seat_nonce && !out.has(r.book_id)) out.set(r.book_id, { seat: `${r.id}:${r.seat_nonce}`, session: r.session_id, name: r.name });
   return out;
+}
+
+// ---- PR 3: delivery by address ----
+
+/** A seat is online when its session called within this time, as a listener counts as listening (src/person.ts
+ *  LISTEN_FRESH; that file needs the Workers runtime, so the number is here too). */
+export const SEAT_ONLINE = 12 * 60_000;
+
+/** The person's seats in the room, for the address of a message (src/router-rule.ts address): its switch (the
+ *  process's switch, src/delivery.ts DELIVERS, else the row's on_) and whether its session is online here (it called
+ *  within SEAT_ONLINE and does not listen only to another room). */
+export async function seatsOf(db: D1Database, email: string, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null })[]> {
+  const rows = (
+    await db
+      .prepare(
+        `SELECT ra.id, ra.name, ra.role, ra.agent_id AS agent, coalesce(CASE WHEN ag.id IS NOT NULL THEN ${DELIVERS} END, ra.on_, 0) AS on_,
+           (ag.id IS NOT NULL AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online
+         FROM room_agents ra LEFT JOIN agents ag ON ag.id = ra.agent_id ${deliveryJoins("ra.book_id")}
+         WHERE ra.email = ?1 AND ra.book_id = ?2 ORDER BY ra.name`,
+      )
+      .bind(email, book, now - SEAT_ONLINE)
+      .all<{ id: string; name: string; role: string | null; agent: string | null; on_: number; online: number }>()
+  ).results;
+  return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, agent: r.agent, on: !!r.on_, online: !!r.online }));
 }

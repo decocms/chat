@@ -25,3 +25,49 @@ export function rule(m: RuleMsg, email: string): { arm: "rule"; decision: "ignor
   return null;
 }
 
+
+// ---- Delivery by address (msg 7268, PR 3): which of a person's agents a message is for. No agent is special: an
+// agent gets a message when it is called by @name, when the message answers it, when it owns the thread, or when
+// nothing says which one (then every live agent of the person gets it, and the first `ack doing` takes it). ----
+
+/** One of the person's agents in the room (src/roomAgents.ts room_agents): `on` = its switch there, `online` = its
+ *  session called recently (src/person.ts LISTEN_FRESH). */
+export type AddrSeat = { id: string; name: string; on: boolean; online: boolean; role: string | null };
+export type AddrMsg = {
+  /** Who wrote it, for the person: they did (or a reminder of theirs), one of their agents did, or someone else did. */
+  from: "human" | "own_agent" | "other";
+  /** The @handles in its text, lowercased (shared/roles.ts handlesOf). */
+  at: string[];
+  /** The @name of the person's agent that wrote the message this one replies to. */
+  reply_agent: string | null;
+  /** The @name of the last agent of the person that acked or posted in this thread (not main) before this message. */
+  thread_owner: string | null;
+  /** For own_agent: the @name of the agent that wrote it (it never gets its own message). */
+  agent_name?: string | null;
+  /** Other @names of the person's agents that are not seats here (sandboxes, roles from room files). */
+  handles?: string[];
+};
+/** by: the signal that decided. "at" = @name, "reply" = it answers that agent, "owner" = that agent owns the thread,
+ *  "any" = nothing said which (all live agents), "none" = for none of the person's agents. */
+export type Address = { ids: string[]; names: string[]; by: "at" | "reply" | "owner" | "any" | "none" };
+
+/** The person's agents that get this message, in this order: 1. @name (only the person's own messages and their
+ *  agents' messages: another person's @claude is their Claude); 2. it replies to one of the agents; 3. the agent that
+ *  owns the thread; 4. else all live agents. A message of one of the person's agents gets only 1 (an agent's post is
+ *  not work for the others unless it names one: no loop between two Claudes). 2 and 3 need a live seat (on and
+ *  online); 1 needs a seat that is on (an offline one gets it when it comes back). 4 skips role agents: a role gets
+ *  only what is for its role (shared/roles.ts forRole). */
+export function address(m: AddrMsg, seats: AddrSeat[]): Address {
+  const pick = (list: AddrSeat[], by: Address["by"]): Address => ({ ids: list.map((s) => s.id), names: list.map((s) => s.name), by });
+  const live = (s: AddrSeat) => s.on && s.online;
+  if (m.from !== "other") {
+    const named = seats.filter((s) => m.at.includes(s.name));
+    if (named.length || m.at.some((h) => m.handles?.includes(h))) return pick(named.filter((s) => s.on && s.name !== m.agent_name), "at");
+    if (m.from === "own_agent") return pick([], "none");
+  }
+  const reply = seats.find((s) => s.name === m.reply_agent && live(s));
+  if (reply) return pick([reply], "reply");
+  const owner = seats.find((s) => s.name === m.thread_owner && live(s));
+  if (owner) return pick([owner], "owner");
+  return pick(seats.filter((s) => live(s) && !s.role), "any");
+}

@@ -7,7 +7,8 @@ import { z } from "zod";
 import type { Env } from "./index";
 import { bookStub } from "./rooms";
 import { RouterStats } from "../shared/schemas";
-import { rule } from "./router-rule";
+import { address, rule, type Address } from "./router-rule";
+import { seatsOf } from "./roomAgents";
 import { handlesOf } from "../shared/roles";
 import { jev, own } from "./router-jev";
 
@@ -110,27 +111,38 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
           .all<{ name: string }>()
       ).results.map((r) => r.name),
     ));
+  // The person's seats (src/roomAgents.ts): each decided message also gets its address, the agents it is for (msg 7268,
+  // PR 3, src/router-rule.ts address), stored with the decision. This agent wakes only for a "wake" that is for it.
+  let seats: Awaited<ReturnType<typeof seatsOf>> | undefined;
+  const seatsNow = async () => (seats ??= await seatsOf(db, me.email, bookId));
+  const forMe = async (ids: string[] | null) => {
+    const mine = (await seatsNow()).find((s) => s.agent === me.agent);
+    return !ids || !mine || ids.includes(mine.id);
+  };
   for (const m of input.messages) {
     const at = m.author === me.email && !m.agent ? handlesOf(m.text) : [];
     const names = at.length ? await ownNames() : undefined;
     const fixed = rule({ ...m, to_own_agent: !!names && at.some((h) => names.has(h)) }, me.email);
     if (fixed === "skip") continue;
-    const known = await db.prepare(`SELECT decision FROM router_log WHERE book_id = ? AND msg_id = ? AND email = ?`).bind(bookId, m.id, me.email).first<{ decision: Decision }>();
+    const known = await db.prepare(`SELECT decision, to_ids FROM router_log WHERE book_id = ? AND msg_id = ? AND email = ?`).bind(bookId, m.id, me.email).first<{ decision: Decision; to_ids: string | null }>();
     if (known) {
-      wake ||= known.decision === "wake";
+      if (known.decision === "wake" && !wake) wake = await forMe(idList(known.to_ids));
       continue;
     }
     // Delivery off (src/delivery.ts): only the fixed rules decide now; the model sees the rest once it's back on.
     if (!fixed && rulesOnly) continue;
     if (!fixed && ++routed > MAX_ROUTED) return true;
     const out: Out = fixed ? { ...fixed, ms: 0, cost: 0 } : await route(env, input.name, input.memory, m, me.email);
+    // No addr: a room whose code is older than this Worker's (a deploy in progress); the old rule (wake all) holds.
+    const to: Address | null = m.addr ? address(m.addr, await seatsNow()) : null;
     // One decision per message and person, even with two listeners deciding at once: only the row's writer acts on it.
+    // Its address goes with it, so every agent of the person and read_room see the same one.
     const ins = await db
-      .prepare(`INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
-      .bind(bookId, m.id, me.email, out.arm, out.decision, out.why.slice(0, 200), out.source?.slice(0, 200) ?? null, out.ms, out.cost, `${m.from}: ${m.text}`.slice(0, 200), Date.now())
+      .prepare(`INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_ids, to_names, to_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
+      .bind(bookId, m.id, me.email, out.arm, out.decision, out.why.slice(0, 200), out.source?.slice(0, 200) ?? null, out.ms, out.cost, `${m.from}: ${m.text}`.slice(0, 200), Date.now(), to && JSON.stringify(to.ids), to && JSON.stringify(to.names), to?.by ?? null)
       .run();
     if (!ins.meta.changes) continue;
-    wake ||= out.decision === "wake";
+    if (out.decision === "wake" && !wake) wake = await forMe(to?.ids ?? null);
     if (out.decision === "wake") continue;
     // Delivery off: the agent is out of the room (src/delivery.ts), so the router posts no answer and no ack for it.
     if (rulesOnly) continue;
@@ -144,6 +156,16 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
   }
   return wake;
 }
+
+/** A stored address's seat ids (router_log.to_ids, JSON), or null when the row has none (decided before PR 3). */
+const idList = (j: string | null) => {
+  try {
+    const v = JSON.parse(j ?? "");
+    return Array.isArray(v) ? v.map(String) : null;
+  } catch {
+    return null;
+  }
+};
 
 /** The A/B so far: per arm, how many of each decision, latency and cost; the last 40. One room = every member's router there
  * (the caller checked membership; Gimenes saw only zeros, his own router being off); no room = the person's own, all rooms. */

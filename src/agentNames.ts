@@ -10,22 +10,16 @@
 //
 // An agent of the person (src/personas.ts) has its own name in every room: a process that runs it takes that name.
 //
-// One Primary per person and room (as before PR 2): the active agent without a role that is on in the room
-// (src/delivery.ts), then the one listening to this room rather than to all rooms, then the lowest name (`claude` before
-// `claude-2`, `claude` before `codex`). Before, only the name counted: a Claude of the person listening to every room,
-// or one switched off here, kept `claude` and took the messages from the room's own Claude (`claude-2`) (Gui #7251).
-// Only the Primary gets what its human writes without an @; the others wake for their @name (shared/roles.ts wakes).
+// No Primary (msg 7268, PR 3): each message of a person goes to the agents of its address (src/router-rule.ts address):
+// its @name, the agent it replies to, the thread's owner, else all the person's live agents.
 
-import { LISTEN_FRESH } from "./person";
-import { NAME_KEEP, baseName, byName } from "../shared/agentNames";
+import { NAME_KEEP, baseName } from "../shared/agentNames";
 import { DELIVERS, deliveryJoins } from "./delivery";
 import { rebindSeat, seatName, takeSeat, type Seat, type SeatClaim } from "./roomAgents";
 
 export type Self = {
   /** This agent's @name in the room. */
   name: string;
-  /** It gets its human's messages that name no agent. */
-  primary: boolean;
   /** The @names of its human's other agents in the room (to leave their messages to them). */
   others: string[];
   /** Which kind of agent it is (its logo and color in the room): its agent's kind, else from its client. */
@@ -37,7 +31,7 @@ export type Self = {
 
 type Row = { agent: string; name: string | null; role: string | null; listening_at: number | null; listen_room: string | null; seen_at: number | null; on_: number; machine_id: string | null };
 
-/** This agent's name in the room (its seat, src/roomAgents.ts), whether it is its human's Primary there, and the
+/** This agent's name in the room (its seat, src/roomAgents.ts) and the
  *  names of the human's other agents there. `take`: take the person's seat with that name from whoever holds it
  *  (take_seat). Three D1 reads; writes only when the seat changes. */
 export async function selfIn(
@@ -100,18 +94,10 @@ export async function selfIn(
       db.prepare(`INSERT INTO agent_rooms (agent, book_id, name) VALUES (?, ?, ?) ON CONFLICT(agent, book_id) DO UPDATE SET name = excluded.name`).bind(me.agent, book, name),
     ]);
   const kept = rows.filter((r) => r.agent !== me.agent && r.name !== name && now - (r.seen_at ?? r.listening_at ?? 0) < NAME_KEEP);
-  // Listening now, to this room or to all of theirs.
-  const active = kept.filter((r) => r.listening_at && now - r.listening_at < LISTEN_FRESH && (!r.listen_room || r.listen_room === book));
-  // The caller is active (it is calling). A role agent is never the Primary. Order: on in the room, listening to this
-  // room, name.
-  const rank = (r: Pick<Row, "on_" | "listen_room"> | undefined, n: string) => [r?.on_ ? 0 : 1, r?.listen_room === book ? 0 : 1, n] as const;
-  const before = (a: ReturnType<typeof rank>, b: ReturnType<typeof rank>) => a[0] - b[0] || a[1] - b[1] || byName(a[2], b[2]);
-  const primary = !seat.evicted && !me.role && !active.some((r) => !r.role && before(rank(r, r.name!), rank(self, name)) < 0);
   // Others: its human's other processes here and every other agent of theirs, with or without a process. "@claude do X"
   // while only claude-3 listens is for claude, not claude-3 (Gimenes #6546).
   return {
     name,
-    primary,
     kind,
     ...(seat.evicted ? { evicted: true } : {}),
     others: [...new Set([...kept.map((r) => r.name!), ...personas.filter((p) => !p.mine).map((p) => p.name)])].filter((n) => n !== name),

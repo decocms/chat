@@ -1615,16 +1615,17 @@ async function call(
           }
           r.results = keep;
         }
-        // Roles (shared/roles.ts): a role agent wakes only for what is for its role, the Primary skips its side's @role
-        // messages. Only rooms with roles (books.roles) or a role agent ask the room's DO; the rest stay one D1 query.
-        // Agent names (src/agentNames.ts): with two agents of one person in a room, only the Primary wakes for what
-        // calls no one, and @claude-2 wakes only claude-2.
+        // Roles (shared/roles.ts): a role agent wakes only for what is for its role or its address. Agent names
+        // (src/agentNames.ts): with two agents of one person in a room, each wakes only for the messages whose address
+        // has it (msg 7268, PR 3: its @name, a reply to it, its thread, or a message that names no agent, which goes to
+        // all). Only rooms with roles (books.roles), a role agent or two agents of a person ask the room's DO; the rest
+        // stay one D1 query.
         if (r.results.length) {
           const keep = [];
           for (const b of r.results) {
             const self = me.sandbox ? undefined : await selfIn(db, me, b.id);
-            if (!me.role && !b.roles && (!self || (self.primary && !self.others.length))) keep.push(b);
-            else if (b.last_id === 0 || (await bookStub(env, b.id).roleWake(b.id, b.last_id, me.email, me.role ?? null, self))) keep.push(b);
+            if (!me.role && !b.roles && (!self || !self.others.length)) keep.push(b);
+            else if (b.last_id === 0 || (await bookStub(env, b.id).roleWake(b.id, b.last_id, me.email, me.role ?? null, self ? { name: self.name } : undefined))) keep.push(b);
             else
               await db
                 .prepare(
@@ -1917,7 +1918,7 @@ async function call(
       if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(want)) throw new Error("a name is lowercase letters, digits and -");
       if (!(await isMember(db, room, me.email))) throw new Error(`not a member of ${room}`);
       const self = await selfIn(db, me, room, Date.now(), { take: want });
-      return { you_are: { name: `@${self.name}`, primary: self.primary }, took: self.name === want };
+      return { you_are: { name: `@${self.name}`, primary: true }, took: self.name === want };
     }
     case "claude_rooms": {
       // A runner that sends its machine checks in (machines.seen_at) and gets that machine's switch per room
@@ -2438,14 +2439,15 @@ async function call(
           .bind(me.email, id)
           .all<{ name: string }>()
       ).results.map((r) => r.name);
-      // Its @name here and whether it is its human's Primary (src/agentNames.ts); a sandbox is named by its sandbox.
+      // Its @name here (src/agentNames.ts); a sandbox is named by its sandbox. An agent with a seat reads each message
+      // of its human with its address (msg 7268, PR 3): to_agent and not_for_you come from it.
       const self = me.sandbox ? null : await selfIn(db, me, id);
       const out = await bookStub(env, id).agentRead(id, seen, me.email, {
         agents: [...sbx, ...(self ? [self.name, ...self.others] : [])],
         me: me.sandbox ?? self?.name,
         docOf: str(a.epic_id) || undefined,
         role: me.role ?? null,
-        primary: self ? self.primary : undefined,
+        address: !!self,
       });
       // all: true is a look back (state, ids, the doc): it doesn't mark anything read. Otherwise a lookup made while
       // working swallowed messages that had just arrived: they were never "new" and listen didn't wake for them.
@@ -2480,13 +2482,12 @@ async function call(
           ? {
               you_are: {
                 name: `@${self.name}`,
-                primary: self.primary,
+                // Always true (msg 7268, PR 3: there is no Primary): kept only for older CLIs that read it.
+                primary: true,
                 ...(self.evicted ? { evicted: true } : {}),
                 note: self.evicted
                   ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`
-                  : self.primary
-                    ? "Your human's messages that call no agent by @name are for you."
-                    : `Your human has another agent here that gets their messages; you act only on the ones that say @${self.name}.`,
+                  : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work, and if another agent already acked doing, stand down.",
               },
             }
           : {}),

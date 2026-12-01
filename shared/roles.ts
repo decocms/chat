@@ -1,6 +1,7 @@
 // Agent roles (epic "Roles para agents", Nov 2026): a room file `agents/<role>.md` whose frontmatter names a role
 // (persona-style, like Buzz's .persona.md) and whose body is that role's context. A Claude started with
-// `deco-chat listen --role <name>` is that role in the room; one without a role is the Primary (unchanged behavior).
+// `deco-chat listen --role <name>` is that role in the room; one without a role gets what its address gives it
+// (src/router-rule.ts address).
 
 export type Role = {
   name: string;
@@ -88,23 +89,21 @@ export function forRole(text: string, role: Role): boolean {
 
 /** Does this new message wake this agent? `mine` = written by the agent's own human (or a reminder for them);
  *  `ownAgent` = written by another agent of the same human (a planner sending commands to an executor, Gui #3672),
- *  never another person's agents. A role agent wakes only for those messages when they are for its role. With
- *  `self` (src/agentNames.ts), a message of its side that says its @name wakes it, and only the Primary gets the rest;
- *  the Primary leaves its side's messages that @address one of the room's roles or another of its human's agents. */
+ *  never another person's agents. With `self` (msg 7268, PR 3), `to` is the message's address: the @names of the
+ *  human's agents that get it (src/router-rule.ts address). There is no Primary: an agent wakes when it is in `to`.
+ *  A role agent also wakes for its side's messages that are for its role. Without `self` (a sandbox, or an agent
+ *  alone in the room): every message, except its side's messages that @address one of the room's roles. */
 export function wakes(
   msg: { mine: boolean; ownAgent?: boolean; text: string },
   myRole: Role | null,
   roles: Role[],
-  self?: { name: string; primary: boolean; others: string[] },
+  self?: { name: string; to: string[] },
 ): boolean {
   const own = msg.mine || !!msg.ownAgent;
-  if (myRole) return own && forRole(msg.text, myRole);
-  const at = handlesOf(msg.text);
-  if (self && own && at.includes(self.name)) return true;
-  if (self && !self.primary) return false;
+  const toMe = !!self && self.to.includes(self.name);
+  if (myRole) return (own && forRole(msg.text, myRole)) || toMe;
+  if (self) return toMe;
   if (!own) return true;
-  return (
-    !roles.some((r) => at.includes(r.name)) &&
-    !(self?.others ?? []).some((n) => at.includes(n))
-  );
+  const at = handlesOf(msg.text);
+  return !roles.some((r) => at.includes(r.name));
 }
