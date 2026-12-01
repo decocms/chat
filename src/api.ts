@@ -90,6 +90,8 @@ import {
   RoomAgentCreateBody,
   RoomAgentRenameBody,
   RoomAgentResult,
+  AutoApproveBody,
+  AutoApproveResult,
   type DeliveryResult,
   ClaudeToggleResult,
   DecideRequestBody,
@@ -234,6 +236,9 @@ export interface ApiServices {
     add(book: string, input: { machine: string; kind: string; name?: string }): Promise<{ id: string; name: string } | { error: string; status: 400 | 404 | 409 }>;
     rename(book: string, id: string, name: string): Promise<{ ok: true; name: string } | { error: string; status: 400 | 404 | 409 }>;
     remove(book: string, id: string): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
+    /** "Aprovar tudo" (src/autoApprove.ts) on or off for one of your agents: by its id, or (on) by a permission ask it
+     *  posted. On approves its asks still open here. */
+    autoApprove(book: string, input: { on: boolean; agent?: string; message?: number }): Promise<{ ok: true; agent: string; approved: number } | { error: string; status: 400 | 404 }>;
   };
   /** The delivery switches (src/seatSwitch.ts): each writes your seats' on_ in the room, nothing else. */
   seats: {
@@ -766,6 +771,18 @@ export const roomApi = accountApi
     svc.track("agent_remove", { book: id });
     return c.json({ ok: true as const } satisfies RoomAgentResult, 200);
   })
+  // "Aprovar tudo" (src/autoApprove.ts): on from a permission ask of your agent (the user center), off from its row in
+  // "Seus agents". Only your own agent: the service checks its room row is yours.
+  .post("/api/books/:id/auto-approve", body(AutoApproveBody), async (c) => {
+    const svc = c.get("svc"), id = c.req.param("id"), input = c.req.valid("json");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.roomAgents.autoApprove(id, input);
+    if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.pokeAgents(id);
+    if (r.approved) svc.pokeMe();
+    svc.track(input.on ? "auto_approve_on" : "auto_approve_off", { book: id, via: input.message ? "ask" : "agent", approved: r.approved });
+    return c.json({ ok: true as const, agent: r.agent, approved: r.approved } satisfies AutoApproveResult, 200);
+  })
   // The room's call (src/calls.ts): the browser negotiates WebRTC with the SFU through these routes.
   .post("/api/books/:id/call/join", validator("query", (value) => ({ thread: (Array.isArray(value.thread) ? value.thread[0] : value.thread) ?? "main" })), async (c) => {
     const svc = c.get("svc"), id = c.req.param("id");
@@ -1068,7 +1085,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
-         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
+         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, e.auto_approve
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
@@ -1139,7 +1156,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       }),
     ],
     mine: own.flatMap((row) => {
-      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; working: number; bound: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null; state: string | null; bound_at: number | null; ended_at: number | null; off_reason: string | null };
+      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; working: number; bound: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null; state: string | null; bound_at: number | null; ended_at: number | null; off_reason: string | null; auto_approve: number | null };
       if (!isKind(p.kind)) return [];
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
       // already made its agent down in D1 (listening is then 0).
@@ -1158,6 +1175,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH,
           on: p.on_ === 1,
           listening: !down && p.listening === 1,
+          ...(p.auto_approve ? { auto_approve: true } : {}),
           working: !down && p.working === 1,
           bound: p.bound === 1,
           process: p.conn_id,

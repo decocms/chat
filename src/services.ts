@@ -33,6 +33,7 @@ import { aiSpend, growthMetrics, infraMonitor } from "./reports";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
 import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
+import { agentNamed, setAutoApprove } from "./autoApprove";
 import { seatSwitch } from "./seatSwitch";
 import { settleSwitches } from "./switchSettle";
 import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
@@ -228,6 +229,20 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       add: (book, input) => addAgent(env.DB, email, { ...input, book }),
       rename: (book, id, name) => renameAgent(env.DB, email, book, id, name),
       remove: (book, id) => removeAgent(env.DB, email, book, id),
+      // From an ask: the agent that posted it (its @name in this room, at the time of the ask), then on for it only.
+      autoApprove: async (book, input) => {
+        let agent = input.agent;
+        if (!agent && input.message && input.on) {
+          const name = await bookStub(env, book).askAgentName(book, input.message, email);
+          agent = (name && (await agentNamed(env.DB, email, book, name))) || undefined;
+          if (!agent) return { error: "this ask has no agent of yours here", status: 404 };
+        }
+        if (!agent) return { error: "say which: agent, or message to turn on", status: 400 };
+        const r = await setAutoApprove(env.DB, email, book, agent, input.on);
+        if ("error" in r) return r;
+        const approved = input.on ? await bookStub(env, book).approveOpen(book, email, r.name) : 0;
+        return { ok: true, agent, approved };
+      },
     },
     seats: {
       mine: (book, on, every) => seatSwitch.mine(env.DB, email, book, on, every),

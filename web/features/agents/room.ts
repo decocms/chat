@@ -549,6 +549,23 @@ export function createRoomAgentSession(
     async renameAgent(id: string, name: string): Promise<number | null> {
       return agentCall(() => api.renameAgent(roomId, id, name));
     },
+    /** "Aprovar tudo" off (or on) for one of your agents here: its badge goes at once, the server's read confirms. */
+    async setAutoApprove(id: string, on: boolean): Promise<number | null> {
+      state.update((value) =>
+        value.data
+          ? {
+              ...value,
+              data: {
+                ...value.data,
+                mine: value.data.mine?.map((x) =>
+                  x.id === id ? { ...x, auto_approve: on } : x,
+                ),
+              },
+            }
+          : value,
+      );
+      return agentCall(() => api.autoApprove(roomId, id, on));
+    },
     /** Removed: its row leaves "your agents" at once. A runner's agent on a machine that is online stays as "encerrando…"
      *  (`removing`) until its runner reports it killed (src/desiredState.ts); the server's read confirms either. */
     async removeAgent(id: string): Promise<number | null> {

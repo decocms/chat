@@ -33,6 +33,7 @@ import {
 import { agentMessageFromWire } from "./bookMessages";
 import { signedInTo } from "./mcpauth";
 import { ASK_OPENER } from "./privateAsk";
+import { autoApproveOn, isPermissionAsk } from "./autoApprove";
 import { cardOf } from "./card";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
@@ -1447,10 +1448,10 @@ export async function markDelivered(
 /** This agent's @name in the room and its kind (src/agentNames.ts): what its messages, acks and receipts carry, so the
  *  room shows them as its list does (shared/callable.ts). A sandbox is named by its sandbox. No name for a session that
  *  is not linked in the room (no agent there runs it): it is never given one. */
-async function selfOf(db: D1Database, me: Me, bookId: string): Promise<{ name?: string; kind: string }> {
+async function selfOf(db: D1Database, me: Me, bookId: string): Promise<{ name?: string; kind: string; agent?: string }> {
   if (me.sandbox) return { name: me.sandbox, kind: baseName(me.client) };
   const self = await selfIn(db, me, bookId);
-  return self ? { name: self.name, kind: self.kind } : { kind: baseName(me.client) };
+  return self ? { name: self.name, kind: self.kind, agent: self.agent } : { kind: baseName(me.client) };
 }
 
 /** Push this agent's read/delivered ids for a room to the room's sockets. self: its name and kind, when known. */
@@ -2591,6 +2592,12 @@ async function call(
           .first<{ last_id: number }>()
       )?.last_id;
       const self = await selfOf(db, me, id);
+      const choices = choicesOf(a);
+      // "Aprovar tudo" on for this agent (src/autoApprove.ts): the room approves its permission ask at once.
+      const autoApprove =
+        !!self.agent &&
+        isPermissionAsk(str(a.text).trim(), choices) &&
+        (await autoApproveOn(db, self.agent, me.email));
       const posted = await bookStub(env, id).agentPost(
         id,
         me.email,
@@ -2601,7 +2608,7 @@ async function call(
         a.done === true,
         fileIds.length > 0,
         Number(a.reply_to) || undefined,
-        choicesOf(a),
+        choices,
         a.card === undefined ? undefined : cardOf(a.card, id),
         me.agent,
         clientKey,
@@ -2609,6 +2616,7 @@ async function call(
         // model's (Gimenes #6546).
         self.name,
         self.kind,
+        autoApprove,
       );
       if ("repeat" in posted) return posted;
       if (posted.ok && isLaunchCard(a.card))

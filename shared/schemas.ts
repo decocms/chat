@@ -507,6 +507,8 @@ export const RoomAgentRow = z.object({
   on: z.boolean(),
   /** Its own live session waits on this room now. */
   listening: z.boolean(),
+  /** "Aprovar tudo" is on: the server approves its permission asks (src/autoApprove.ts). */
+  auto_approve: z.optional(z.boolean()),
   /** Its own live session works (it called in the last 12 minutes, or its runner's hub says its Claude lives). */
   working: z.optional(z.boolean()),
   /** A session bound it after its switch was turned on (it ran in this turn on), and that session ended since. */
@@ -560,6 +562,20 @@ export const RoomAgentResult = z.object({
   name: z.optional(z.string()),
 });
 export type RoomAgentResult = z.infer<typeof RoomAgentResult>;
+/** "Aprovar tudo" (src/autoApprove.ts): on for the agent that posted this permission ask (`message`, from the user
+ *  center), or on/off for one of your agents (`agent`, its `a_` id). */
+export const AutoApproveBody = z.object({
+  on: z.boolean(),
+  agent: z.optional(z.string()),
+  message: z.optional(z.number()),
+});
+/** The agent it changed, and how many of its open permission asks it approved now. */
+export const AutoApproveResult = z.object({
+  ok: z.literal(true),
+  agent: z.string(),
+  approved: z.number(),
+});
+export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
 /** Delivery switches: one of your agents (its `a_` id, or the connection that runs it), one machine, or everything of
  *  yours in the room. */
 export const DeliveryBody = z.object({

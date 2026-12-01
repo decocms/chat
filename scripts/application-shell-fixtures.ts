@@ -70,6 +70,11 @@ export function shellFixture(
     addAgent: async () => ({ ok: true as const }),
     renameAgent: async () => ({ ok: true as const }),
     removeAgent: async () => ({ ok: true as const }),
+    autoApprove: async () => ({
+      ok: true as const,
+      agent: "a_1",
+      approved: 0,
+    }),
   };
   const core = createApplicationServices({
     browser: {

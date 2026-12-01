@@ -20,6 +20,7 @@
 //   its folder or an explicit --take, it is not linked (não vinculada): no @name, no "ouvindo", no delivery.
 
 import { freeName } from "../shared/agentNames";
+import { AUTO_APPROVE_ALTER } from "./autoApprove";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -63,6 +64,8 @@ export const AGENT_ENTITY_ALTERS = [
   `ALTER TABLE agents ADD COLUMN launch_epoch INTEGER`,
   // Why its runner could not kill a removed agent (end_reason 'kill_failed': a pid still ran after SIGKILL), for the app.
   `ALTER TABLE agents ADD COLUMN end_error TEXT`,
+  // "Aprovar tudo": since when the server approves this agent's permission asks (src/autoApprove.ts); NULL = off.
+  AUTO_APPROVE_ALTER,
 ];
 /** Made by the one-time move (src/roomAgents.ts AGENTS_ENTITY), after the ALTERs above have run. */
 export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;

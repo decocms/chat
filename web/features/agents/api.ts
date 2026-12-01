@@ -5,6 +5,7 @@ import {
   MeResult,
   AgentGrantsResult,
   AgentsResult,
+  AutoApproveResult,
   ClaudeToggleResult,
   ConnectedResult,
   DeliveryResult,
@@ -141,6 +142,19 @@ export function createAgentsApi(fetcher?: FetchLike) {
           { init: { signal, cache: "no-store" } },
         )
         .then((response) => read(response, RoomAgentResult)),
+    /** "Aprovar tudo" on or off for one of your agents here (src/autoApprove.ts). */
+    autoApprove: (
+      id: string,
+      agent: string,
+      on: boolean,
+      signal?: AbortSignal,
+    ) =>
+      room["auto-approve"]
+        .$post(
+          { param: roomParam(id), json: { on, agent } },
+          { init: { signal, cache: "no-store" } },
+        )
+        .then((response) => read(response, AutoApproveResult)),
     sandboxes: (id: string, signal?: AbortSignal) =>
       room.sandboxes
         .$get({ param: roomParam(id) }, { init: { signal, cache: "no-store" } })

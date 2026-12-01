@@ -4015,3 +4015,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. People who had only Sound on hear no chime from a tab that is not focused.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-01 · feat/approve-all · "Aprovar tudo" for one agent
+
+- Agent: claude-opus-5-5
+- Context: The product owner: "Instead of having 'details' there in the user-center, I want an 'approve all' feature that auto-approves everything from then on." Some details were not specified.
+- Decision:
+  - The scope is one agent (`agents.auto_approve`, the `a_…` row), not the person and not the room. An agent lives in one room, so this is that Claude in that room. It stays on across sessions of the same agent (/clear) and goes when the agent is removed. A person with two agents keeps the asks of the other one, and turning it on is never wider than the Claude that asked.
+  - The server finds the agent from the ask by its `agent_name` and the person (`room_agents`). Messages do not store the agent id; adding a column to every message for this was more change. A rename between the ask and the click gives "no agent" (404).
+  - An ask approved at creation is stored as a private line of the agent (`tag = 'auto'`, `private_to` = the person): "✓ Aprovado automaticamente · Bash · 15:36" and the command. `Book.answerTo` reads that tag as "Aprovar". It has no choices, no wait and no notification. Only the server sets this tag, so a Claude cannot make one.
+  - Asks still open when it is turned on (the last 24 hours) get a reply "Aprovar" from the person, as a press of Aprovar: the person pressed "Aprovar tudo".
+  - A plan (⏸ "quer seguir com este plano") is a permission too and is approved. A ❓ question, or options other than exactly Aprovar / Negar, is never approved.
+  - The user center row loses "Detalhes" and gets Negar next to Aprovar, so that the person can still deny without opening the thread.
+  - The badge in "Seus agents" ("aprovando tudo" with an x) is the off control. There is no on control there: it is turned on from an ask.
+  - The composer's request (#724) does not get "Aprovar tudo" here: other branches change `ComposerAsk` now.
+  - The browser app has no `track()` path. The server tracks `auto_approve_on`, `auto_approve_off` and `auto_approved`.
+- Other options: per person (every agent of the person, also in other rooms); per room; store the original ask text with a closed state (the app would draw buttons on it).
+- Risk: medium. While it is on, the agent runs every tool without a question.
+- Undo: revert the commit. The `auto_approve` column can stay.
+- Status: open

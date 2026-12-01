@@ -93,6 +93,14 @@ function fixture(overrides: Partial<ApiServices> = {}) {
           ? (saved.push({ table: "agent_remove", value: `${book}:${id}` }),
             { ok: true })
           : { error: "not your agent", status: 404 },
+      autoApprove: async (book, input) =>
+        input.agent === "a_1" || input.message === 7
+          ? (saved.push({
+              table: "agent_auto",
+              value: `${book}:${input.on}:${input.agent ?? input.message}`,
+            }),
+            { ok: true, agent: "a_1", approved: input.message ? 1 : 0 })
+          : { error: "not your agent", status: 404 },
     },
     seats: {
       mine: async (book, on, every) => {
@@ -1413,6 +1421,24 @@ test("your agents in a room (src/agentAdmin.ts): add, rename, remove, and each o
   expect(
     saved.filter((x) => x.table.startsWith("agent_")).map((x) => x.value),
   ).toEqual(["r1:m_1:codex:reviewer", "r1:m_1:vim:", "r1:boss", "r1:a_1"]);
+});
+
+test("Aprovar tudo (src/autoApprove.ts): on from an ask, off for an agent, only your own", async () => {
+  const { json, saved } = fixture();
+  const on = await json("/api/books/r1/auto-approve", { on: true, message: 7 });
+  expect(await on.json()).toEqual({ ok: true, agent: "a_1", approved: 1 });
+  const off = await json("/api/books/r1/auto-approve", {
+    on: false,
+    agent: "a_1",
+  });
+  expect(await off.json()).toEqual({ ok: true, agent: "a_1", approved: 0 });
+  expect(
+    (await json("/api/books/r1/auto-approve", { on: true, agent: "a_9" }))
+      .status,
+  ).toBe(404);
+  expect(
+    saved.filter((x) => x.table === "agent_auto").map((x) => x.value),
+  ).toEqual(["r1:true:7", "r1:false:a_1"]);
 });
 
 test("the delivery switches write your seats (room_agents, msg 7268 PR 5): Ligar Claude, all, a machine, a sandbox, a session", async () => {

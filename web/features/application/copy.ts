@@ -1407,6 +1407,9 @@ const EN: Readonly<Record<string, string>> = {
     "Not confirmed yet. Review the current state before trying again.",
   "Conferi o estado atual": "I reviewed the current state",
   "Fechar e ver a home": "Close and see the home",
+  "Aprovar tudo": "Approve all",
+  "Aprova esta e as próximas permissões deste agent":
+    "Approves this one and this agent's next permissions",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

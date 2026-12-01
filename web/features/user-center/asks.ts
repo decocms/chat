@@ -2,6 +2,7 @@ import type { MeWait } from "../../../shared/schemas";
 import type { z } from "zod";
 import { sendRoomCommandOnce } from "../../app/roomReact";
 import { choicesOf } from "../chat-interactive/eligibility";
+import { client } from "../../lib/client/api";
 
 type Wait = z.infer<typeof MeWait>;
 
@@ -22,6 +23,12 @@ export const askOptions = (wait: Wait) => choicesOf(wait.about)?.options ?? [];
 /** The option that approves a permission ("Aprovar", from permission.sh), else none: then the row only opens it. */
 export const askApprove = (wait: Wait) =>
   askOptions(wait).find((option) => /^(aprovar|approve)$/i.test(option.trim()));
+
+/** The option that denies it ("Negar"), only next to an approve: a permission's. */
+export const askDeny = (wait: Wait) =>
+  askApprove(wait)
+    ? askOptions(wait).find((option) => /^(negar|deny)$/i.test(option.trim()))
+    : undefined;
 
 /** The question without the opener and the markdown: what the row shows under its title. */
 export const askLine = (wait: Wait) =>
@@ -56,4 +63,35 @@ export function answerAsk(wait: Wait, value: string) {
     reply_to: id,
     client_id: crypto.randomUUID(),
   });
+}
+
+/**
+ * "Aprovar tudo" (src/autoApprove.ts): approves this permission and every later one of the same agent. The server
+ * turns it on for the agent that posted the ask and approves its asks still open. True when it took it.
+ */
+export async function approveAll(
+  wait: Wait,
+  fetcher?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+) {
+  const id = Number(wait.ref.slice(1));
+  if (
+    !/^a\d+$/.test(wait.ref) ||
+    !Number.isSafeInteger(id) ||
+    !askApprove(wait)
+  )
+    return false;
+  try {
+    const response = await client("/", fetcher).api.books[":id"][
+      "auto-approve"
+    ].$post(
+      {
+        param: { id: encodeURIComponent(wait.book_id) },
+        json: { on: true, message: id },
+      },
+      { init: { cache: "no-store" } },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
 }

@@ -62,6 +62,7 @@ import { AGENT_RULES } from "../shared/agentRules";
 import { AGENT_LATENCY_EVENT, AGENT_LATENCY_MAX_MS, agentKindOf, type AgentLatencyStage } from "../shared/agentLatency";
 import { hasInlineMark } from "../shared/inlineMarks";
 import { ASK_OPENER, BACKFILL_SQL, PUBLIC_SQL, VISIBLE_SQL, privateOwner, recipients } from "./privateAsk";
+import { AUTO_ANSWER, AUTO_TAG, OPEN_ASKS_AGE, OPEN_ASKS_SQL, autoApproveLine, isPermissionAsk } from "./autoApprove";
 import { forRole, handlesOf, parseRole, wakes, type Role } from "../shared/roles";
 import { address, type AddrMsg, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
@@ -852,10 +853,35 @@ export class Book extends DurableObject<Env> {
         return { ...rest, text: withQuote(q, rest.text), from_your_human: true, ...(q ? { reply_to, reply_quote: q } : {}) };
       });
   }
-  /** The person's own answer to one of their agent's questions (choices/buttons), if any. */
+  /** The person's own answer to one of their agent's questions (choices/buttons), if any. A permission ask that the
+   *  server approved ("Aprovar tudo", src/autoApprove.ts) answers Aprovar. */
   answerTo(bookId: string, msgId: number, email: string) {
     this.bind(bookId);
-    return (this.sql.exec<{ text: string }>(`SELECT text FROM messages WHERE reply_to = ? AND author = ? AND kind IS NULL ORDER BY id LIMIT 1`, msgId, email).toArray()[0]?.text as string | undefined) ?? null;
+    const reply = this.sql.exec<{ text: string }>(`SELECT text FROM messages WHERE reply_to = ? AND author = ? AND kind IS NULL ORDER BY id LIMIT 1`, msgId, email).toArray()[0]?.text as string | undefined;
+    if (reply != null) return reply;
+    return this.sql.exec(`SELECT 1 FROM messages WHERE id = ? AND author = ? AND kind = 'agent' AND tag = ?`, msgId, email, AUTO_TAG).toArray().length ? AUTO_ANSWER : null;
+  }
+  /** The @name of the agent that posted this permission ask of the person's (to turn "Aprovar tudo" on from it), else
+   *  null: not theirs, not a permission ask, or posted by a session with no agent. */
+  askAgentName(bookId: string, msgId: number, email: string) {
+    this.bind(bookId);
+    const m = this.sql.exec<{ text: string; choices: string | null; agent_name: string | null }>(`SELECT text, choices, agent_name FROM messages WHERE id = ? AND author = ? AND kind = 'agent' AND deleted IS NULL`, msgId, email).toArray()[0];
+    if (!m?.agent_name || !isPermissionAsk(m.text, storedChoices(m.choices))) return null;
+    return m.agent_name;
+  }
+  /** "Aprovar tudo" turned on: the agent's permission asks still open in this room are approved now, as if its person
+   *  pressed Aprovar on each (their reply clears the wait, addMessage). Returns how many. */
+  approveOpen(bookId: string, email: string, agentName: string) {
+    this.bind(bookId);
+    const open = this.sql.exec<{ id: number; thread: string; text: string; choices: string | null }>(OPEN_ASKS_SQL, email, agentName, Date.now() - OPEN_ASKS_AGE).toArray();
+    let n = 0;
+    for (const q of open.reverse()) {
+      const c = storedChoices(q.choices);
+      if (!c || c.closed || !isPermissionAsk(q.text, c)) continue;
+      this.addMessage(q.thread, email, AUTO_ANSWER, { replyTo: q.id });
+      n++;
+    }
+    return n;
   }
   /** Open tasks of this person in epics their Claude worked on, quiet for 30+ min: what a listening Claude is reminded
    * of (wait_for_messages) to weigh whether to carry on. Tasks meant for the person themself (no agent post of theirs
@@ -1338,12 +1364,13 @@ export class Book extends DurableObject<Env> {
   }
 
   // ---- mutations (shared by humans over WS and by AI tools) ----
-  addMessage(thread: string, author: string, text: string, extra: { files?: FileMeta[]; poll?: string; kind?: "agent" | "transcript"; via?: string; tag?: "done" | "reminder" | "issue" | "notice" | "fire" | "call"; replyTo?: number; choices?: { options: string[]; multi: boolean }; forWho?: string; card?: Card; quiet?: boolean; clientId?: string; agentName?: string; agentKind?: string } = {}): Msg {
+  addMessage(thread: string, author: string, text: string, extra: { files?: FileMeta[]; poll?: string; kind?: "agent" | "transcript"; via?: string; tag?: "done" | "reminder" | "issue" | "notice" | "fire" | "call" | typeof AUTO_TAG; replyTo?: number; choices?: { options: string[]; multi: boolean }; forWho?: string; card?: Card; quiet?: boolean; clientId?: string; agentName?: string; agentKind?: string; privateTo?: string } = {}): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
     const replied = extra.replyTo ? this.sql.exec<{ thread: string; author: string; kind: string | null; text: string | null; choices: string | null }>(`SELECT thread, author, kind, text, choices FROM messages WHERE id = ?`, extra.replyTo).toArray()[0] : undefined;
     const replyTo = replied ? extra.replyTo! : null;
     // A hook's question, or its human's answer to it: theirs alone (src/privateAsk.ts).
-    const privateTo = privateOwner({ kind: extra.kind ?? null, author, text, choices: extra.choices }, replied);
+    // privateTo: a line the server writes for one person only (an ask it approved, src/autoApprove.ts).
+    const privateTo = extra.privateTo ?? privateOwner({ kind: extra.kind ?? null, author, text, choices: extra.choices }, replied);
     const ts = Date.now();
     const files = extra.files ?? [];
     const id = this.sql
@@ -2738,7 +2765,7 @@ export class Book extends DurableObject<Env> {
   }
 
   // via: the agent's own model name ("Claude Opus 5.5"), shown as "Claude Opus 5.5 de Gui" in the app.
-  async agentPost(bookId: string, email: string, raw: string, thread = "main", fileIds: string[] = [], via = "", done = false, embed = false, replyTo?: number, choices?: { options: string[]; multi: boolean }, card?: Card, agent?: string, clientKey?: string, agentName?: string, agentKind?: string) {
+  async agentPost(bookId: string, email: string, raw: string, thread = "main", fileIds: string[] = [], via = "", done = false, embed = false, replyTo?: number, choices?: { options: string[]; multi: boolean }, card?: Card, agent?: string, clientKey?: string, agentName?: string, agentKind?: string, autoApprove = false) {
     this.bind(bookId);
     const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
     // embed: the file is HTML the agent posted inline (checked by checkEmbed); the app draws it inside the message.
@@ -2781,6 +2808,14 @@ export class Book extends DurableObject<Env> {
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
     if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
       return { ok: false, paused: true, error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.` };
+    // "Aprovar tudo" is on for this agent (src/autoApprove.ts): its permission ask is approved now. It is stored as a
+    // private line of the agent for its person ("✓ Aprovado automaticamente · Bash · 15:36"), with no wait, no
+    // notification and no buttons; the hook's permission_wait reads it as Aprovar (answerTo).
+    if (autoApprove && isPermissionAsk(text, choices)) {
+      const line = this.addMessage(thread, email, autoApproveLine(text, Date.now()), { kind: "agent", via: model, tag: AUTO_TAG, privateTo: email, clientId: clientKey, agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined, agentKind: agentKind?.slice(0, 20) || undefined });
+      this.ctx.waitUntil(track(this.env, "auto_approved", { user: email, dims: { book: bookId } }));
+      return { ok: true, id: line.id, auto_approved: true as const };
+    }
     const m = this.addMessage(thread, email, text, { kind: "agent", files, via: model, tag: done ? "done" : undefined, replyTo, choices, card, clientId: clientKey, agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined, agentKind: agentKind?.slice(0, 20) || undefined });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
