@@ -4091,6 +4091,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Wait until 03/12 for the planned three days under 5 (the only remaining source was a stale tab, and the fallback is a full state).
 - Risk: low. An app without `rev` gets a full state per reconnect (more bytes, same content).
 - Undo: Revert the commit.
+
+### 2026-12-01 · fix/thread-owner-from-origin · Thread owner comes from its origin message
+
+- Agent: claude-opus-5-5
+- Context: Pedro's message 7616 became thread b2138cb4 with Gimenes as owner, because `Book.agentEpic` set the owner to the caller's human (or to the `owner` argument of `start_thread`). Gimenes asked to make this impossible in the storage layer. Some details were not specified.
+- Decision:
+  - The rule is in one SQL expression (`src/threadOwner.ts`, a new module because the insert, two triggers and the migration use it). The owner is the author of `epics.from_msg`. An agent's message is its human's (`author` is the human's email). An agent's line whose reply is a message in another thread (the line a sibling thread starts from, and the lines in `main` of #343) gives the author of that request, so a sibling thread of Pedro's request is Pedro's too. A message of `@vibe` (author `ai`) gives no person: then the person who made the thread is the owner.
+  - `createEpic` has no owner argument. It writes the owner in the same insert. A backlog thread (`backlog: true`) has no owner, as before. The triggers allow no owner: it is not a wrong person.
+  - `start_thread` has no `owner` input now. An old client that still sends `owner` is not refused: the thread is made, and the result has `owner_ignored`, which says to use `update_thread` `owner`.
+  - A trigger refuses an insert, or an update of `owner` or `from_msg`, that gives a thread another person than its origin's person. `Book.setEpicOwner` (`update_thread` `owner`, the thread bar) is the only other way to change an owner. It sets the new column `epics.owner_set = 1`, which the trigger lets go.
+  - The tasks that an agent's `start_thread` makes stay owned by the agent's human (it took the work). Only the thread's owner changes.
+  - Migration rule: no log of old owner changes exists. Thus, once per room, each thread whose owner is a person other than its origin's person, and with no `owner_set`, gets the origin's person. A thread with no owner, a thread from a message of `@vibe`, and a thread that already has the right owner do not change. The count goes in `meta` (`thread_owner_v1`) and the Worker log. In the test fixture (`scripts/thread-owner.test.ts`) it changes 2 of 6 rows.
+- Other options: keep a caller-chosen owner at creation with a check (the bug came from that choice); set the owner in an AFTER INSERT trigger (a hidden rewrite, harder to read than an insert that is refused); a one-hop rule for every agent reply (it would also give an agent's own report to the person it replied to, in the same thread).
+- Risk: medium. An owner that a person changed by hand before this change, on a thread from another person's message, goes back to the origin's person, because no log shows that change. Also an agent that passed `owner` to `start_thread` on purpose now gets the origin's person and must call `update_thread`.
+- Undo: revert the commit. The migrated owners stay; `owner_set` and the triggers are harmless without the code (drop the triggers `epics_owner_insert` and `epics_owner_update` to remove the guard).
 - Status: open
 
 ### 2026-12-01 · android/h-fcm · Android push through FCM HTTP v1
