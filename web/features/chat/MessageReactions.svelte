@@ -16,11 +16,14 @@
   let {
     message,
     me,
+    fresh = () => false,
     actions,
     vb,
   }: {
     message: ChatMessage;
     me: string;
+    /** A chip that pops in: its emoji came after the message was drawn (arrivals.ts). */
+    fresh?: (emoji: string) => boolean;
     actions: ChatActions;
     vb: ChatBridge;
   } = $props();
@@ -76,11 +79,14 @@
             type="button"
             aria-label={`${emoji} ${who(list)}`}
             aria-pressed={list.includes(me)}
+            data-reaction-arrive={fresh(emoji) || undefined}
             class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-solid px-2 text-base leading-none transition-colors {list.includes(
               me,
             )
               ? OWN_REACTION
-              : 'border-transparent bg-muted hover:border-border'}"
+              : 'border-transparent bg-muted hover:border-border'} {fresh(emoji)
+              ? 'animate-row-arrive motion-reduce:animate-none'
+              : ''}"
             onclick={() => react(emoji)}
             >{emoji}
             <b

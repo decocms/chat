@@ -100,8 +100,11 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
       // moved the whole conversation up under the pointer, and a tall image left the hover and came back in a loop
       // (Gui #5740). The room opens below it instead.
       // ponytail: a message that streams while hovered does not follow the bottom until the pointer leaves it.
+      // A row that pops in (Chat.svelte, `data-chat-arrive`) grows for 360ms: the chat follows it to the bottom also
+      // under the pointer, or the new message stayed under the fold.
       const resize = new ResizeObserver((entries) => {
         if (
+          element.querySelector("[data-chat-arrive]") ||
           !entries.every(
             (entry) =>
               entry.target !== element && entry.target.matches(":hover"),

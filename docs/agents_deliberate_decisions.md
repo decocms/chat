@@ -4110,4 +4110,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: lower `FCM_MAX_DEVICES` to 5 (a person with more phones loses the old rows); a total cap for each push (a large mention would lose people at random); keep a silent flag that nothing sets (dead code against the revert).
 - Risk: low. A person with more than 5 Android devices gets pushes only on the 5 that registered last. A very large mention (more than about 150 people) can still go over the limit with web push included.
 - Undo: change `FCM_DEVICES_PER_PUSH` and `FCM_CONCURRENCY` in `src/fcm.ts`, or revert the commit.
+
+### 2026-12-01 · feat/chat-pop-in · New chat rows pop in like the user center
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked for the pop-in of the user center (`Notice.svelte`, `animate-row-arrive`) on a new message, reaction or other row of the chat, and not on the first draw of a room, on history or on a row drawn again.
+- Decision:
+  - The chat uses the existing `animate-row-arrive` keyframes (height from 0 with `grid-template-rows`, fade, scale from 96%, 360 ms on `--vb-ease-out-quint`), as a new agent row does. No new keyframes and no Svelte transition.
+  - Each row of the timeline is now in a grid of one track (`data-chat-row`). The sibling rules for the gap under a message with hanging faces now name `data-chat-row`.
+  - A row arrives when it is newer than every row drawn before in the same room and thread (`web/features/chat/arrivals.ts`). A batch of more than 3 new rows at once (a catch-up after a reconnect or a snapshot) does not arrive. A folded row that takes one more message does not arrive again. The rows of the copy from IndexedDB, and the rows that the first live state adds to it, do not arrive (`ChatProps.live`); the same holds for reaction chips.
+  - A row is clipped (`overflow-hidden`) only while it opens. After `animationend` it is a plain row again.
+  - While a row opens (`data-chat-arrive`), the chat follows the bottom also when the pointer is on the chat. Before, a growth under the pointer did not follow the bottom (Gui #5740), so the new message stayed under the fold.
+  - A reaction chip whose emoji was not on the message when the chat first saw the message live uses the same animation (fade and scale; a chip has no height to open).
+  - With reduced motion, no row and no chip gets the class.
+- Other options: a transition with `starting:` styles as in `Notice.svelte` (the class must then be on the row from its mount and stay, and a history row would also start from the closed state); a wrapper only on new rows (the structure of a row would then change after its mount); no batch limit.
+- Risk: low. A visual change of the chat; the scroll stays at the bottom while a row opens.
+- Undo: Revert the commit.
 - Status: open

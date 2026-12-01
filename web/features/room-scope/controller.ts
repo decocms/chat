@@ -1337,6 +1337,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 onloadolder: () => {
                   if (owned()) viewport.loadOlder();
                 },
+                live: snapshot.phase === "live",
               },
           composer: pre
             ? null

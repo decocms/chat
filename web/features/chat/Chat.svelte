@@ -2,6 +2,12 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { CALL_THREAD } from "../../../shared/call";
   import { onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
+  import {
+    createArrivals,
+    createChipArrivals,
+    motionAllowed,
+  } from "./arrivals";
   import Message from "./Message.svelte";
   import CallLine from "./CallLine.svelte";
   import AskLine from "./AskLine.svelte";
@@ -45,6 +51,7 @@
     vb,
     actions,
     onloadolder,
+    live = true,
   }: ChatProps = $props();
   let now = $state(Date.now());
   onMount(() => {
@@ -56,6 +63,22 @@
   // Your Claude's questions: one that waits is in the composer (ComposerAsk), not here; an answered one is a compact
   // line (AskLine) that also says your answer, so the answer's own message is left out.
   const rows = $derived(foldMessages(threadBody(room, list)));
+  // The rows that pop in: appended after the first draw of this room and thread (arrivals.ts). `settled`: their
+  // motion ended, so the row is a plain row again (no clip).
+  const arrivals = createArrivals(),
+    settled = new SvelteSet<number>();
+  // Rows and chips in one derived: each row's class reads it, so it runs on every change (a lazy one first ran at the
+  // first reaction, and that reaction was then already "known").
+  const chipArrivals = createChipArrivals();
+  const arrived = $derived.by(() => {
+    const key = `${room.id}:${thread}`,
+      options = { motion: motionAllowed(), live };
+    return {
+      rows: arrivals.see(key, rows, options),
+      chips: chipArrivals.see(key, rows, options),
+    };
+  });
+
   // "Encaminhar" (forward): selection mode of this thread, the messages it can pick (oldest first), and the picker.
   const selection = $derived(
     $forwardSelection?.room === room.id && $forwardSelection.thread === thread
@@ -249,33 +272,58 @@
       </div>{/if}
     {#if rows.length}{#each rows as message, i (message.id)}{@const before = i
           ? rows[i - 1]
-          : previous}{#if newDay(before, message)}<div
-            data-day-divider
-            role="separator"
-            class="my-3 [[data-chat-message]:has([data-faces-only])+&]:mt-6 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
-          >
-            {dayLabel(message.ts, Date.now(), vb.locale, (text) => vb.t(text))}
-          </div>{/if}{@const done = askDone(room, message)}{#if done}<AskLine
-            {message}
-            {done}
-            {vb}
-          />{:else if message.tag === "call"}<CallLine
-            {message}
-            {room}
-            {vb}
-          />{:else}<Message
-            {message}
-            previous={newDay(before, message) ||
-            (before && askDone(room, before))
-              ? undefined
-              : before}
-            typing={room.typing[message.id]}
-            {vb}
-            {room}
-            {actions}
-            footer={footers.get(message.id)}
-            onpick={(id, shift) => clickForward(pickable, id, shift)}
-          />{/if}{/each}
+          : previous}{@const arriving =
+          arrived.rows.has(message.id) &&
+          !settled.has(message.id)}{@const done = askDone(
+          room,
+          message,
+        )}<!-- Each row in a grid of one track: a row that arrives opens its height from 0
+             (grid-template-rows), fades in and grows from 96%, as a new row in the user center (arrivals.ts). It is
+             clipped only while it opens: the faces under a message hang below it. -->
+        <div
+          data-chat-row={message.id}
+          data-chat-arrive={arriving || undefined}
+          class={[
+            "grid grid-cols-[minmax(0,1fr)] origin-top",
+            arriving && "animate-row-arrive motion-reduce:animate-none",
+          ]}
+          onanimationend={(event) => {
+            if (event.target === event.currentTarget) settled.add(message.id);
+          }}
+        >
+          <div class={["min-h-0", arriving && "overflow-hidden"]}>
+            {#if newDay(before, message)}<div
+                data-day-divider
+                role="separator"
+                class="my-3 [[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-6 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+              >
+                {dayLabel(message.ts, Date.now(), vb.locale, (text) =>
+                  vb.t(text),
+                )}
+              </div>{/if}{#if done}<AskLine
+                {message}
+                {done}
+                {vb}
+              />{:else if message.tag === "call"}<CallLine
+                {message}
+                {room}
+                {vb}
+              />{:else}<Message
+                {message}
+                previous={newDay(before, message) ||
+                (before && askDone(room, before))
+                  ? undefined
+                  : before}
+                typing={room.typing[message.id]}
+                {vb}
+                {room}
+                {actions}
+                footer={footers.get(message.id)}
+                onpick={(id, shift) => clickForward(pickable, id, shift)}
+                freshChips={arrived.chips.get(message.id)}
+              />{/if}
+          </div>
+        </div>{/each}
     {:else if !workers.length && !list.length && !composerAsks(room, thread).length}<p
         data-chat-empty
         class="m-0 p-6 text-center leading-6 text-muted-foreground"
@@ -300,7 +348,7 @@
         class={[
           "mx-3 mt-4 flex items-center gap-3 rounded-surface px-4 py-3",
           // After a message whose seen faces hang in the gap under it (Message.svelte): the group's 24px.
-          "[[data-chat-message]:has([data-faces-only])+&]:mt-6",
+          "[[data-chat-row]:has([data-faces-only])+&]:mt-6",
           AGENT_TILES[agentProvider(workers[0].kind || workers[0].who)],
         ]}
       >
