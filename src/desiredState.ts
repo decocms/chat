@@ -10,6 +10,11 @@
 // It opens a Claude for each desired agent that has no live terminal tagged with its id and epoch, closes the terminals
 // of agents that are no longer desired, and reports what runs ({t:"runner"} on the socket, or claude_rooms `report`).
 //
+// Next to the list, the server sends `kill`: the agents of the machine that their person removed (the trash in "Seus
+// agents") in the last KILL_WINDOW, until the runner reports them `killed`. The runner kills the process tree of such an
+// agent's terminal at once (SIGKILL), not with the gentle close of an agent switched off (/exit, then kill after 20 s,
+// so its conversation is kept). A runner older than KILL_CLI does not read `kill` and closes it the gentle way.
+//
 // Each entry carries the agent's launch token (`<agent id>:<nonce>`, DECO_CHAT_AGENT_ID) and its launch epoch. A switch
 // that turns an agent on, and "retry", give it a new nonce and epoch + 1 (src/seatSwitch.ts): the runner reopens a
 // terminal of an older epoch, and a Claude with an older token can no longer bind the agent (src/agentEntity.ts).
@@ -29,6 +34,12 @@ export type DesiredDb = { prepare(sql: string): Stmt; batch(statements: Stmt[]):
 /** The first runner that reconciles the desired list. An older runner gets no room to open (claude_rooms) and the app
  *  says "CLI too old" for its agents. */
 export const DESIRED_CLI = "1.10.10";
+/** The first runner that kills a removed agent's process tree and reports it `killed`. The app waits for that report only
+ *  from a runner of this version or newer. */
+export const KILL_CLI = "1.10.11";
+/** How long a removed agent stays in its machine's `kill` list when its runner does not report it killed (an offline
+ *  machine that comes back in this time still kills it; after, its runner closes it the gentle way). */
+export const KILL_WINDOW = 10 * 60_000;
 /** The kinds a runner opens. */
 export const RUNNER_KINDS = ["claude", "codex"] as const;
 
@@ -100,6 +111,21 @@ export function desiredFromRows(rows: Row[], machine: string): DesiredAgent[] {
   });
 }
 
+/** A removed agent that its machine's runner must kill: its id and its last launch epoch. */
+export type KillAgent = { agent_id: string; epoch: number };
+
+/** The removed agents of `machine` that wait for their runner's `killed` (binds: email, machine, removed since).
+ *  src/agentAdmin.ts removeAgent sets `end_reason = 'removed'`; the runner's `killed` report sets `'killed'`. */
+export const KILL_SQL = `SELECT id AS agent_id, coalesce(launch_epoch, 0) AS epoch FROM agents
+  WHERE email = ?1 AND machine_id = ?2 AND managed = 1 AND state = 'removed' AND end_reason = 'removed' AND ended_at > ?3
+  ORDER BY id LIMIT 50`;
+
+/** The kill list of a machine. */
+export async function killFor(db: DesiredDb, email: string, machine: string, now = Date.now()): Promise<KillAgent[]> {
+  const rows = (await db.prepare(KILL_SQL).bind(email, machine, now - KILL_WINDOW).all<{ agent_id: string; epoch: number | null }>()).results;
+  return rows.map((r) => ({ agent_id: r.agent_id, epoch: r.epoch ?? 0 }));
+}
+
 /** A new launch token (the part after ':'), in SQL: `lower(hex(randomblob(16)))`. */
 export const NEW_NONCE_SQL = `lower(hex(randomblob(16)))`;
 
@@ -116,8 +142,9 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
 }
 
 /** A runner's report of one agent: the terminal it runs in, and the epoch it was opened with. state: `opening` (the
- *  terminal was started), `running` (the agent's process runs there), `closing`, `failed` (it could not open). */
-export type RunnerAgentReport = { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "closing" | "failed"; error?: string };
+ *  terminal was started), `running` (the agent's process runs there), `closing`, `failed` (it could not open), `killed`
+ *  (an agent of the kill list: its process tree is gone, or it had no terminal). */
+export type RunnerAgentReport = { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "closing" | "failed" | "killed"; error?: string };
 export type RunnerReport = { v: string; agents: RunnerAgentReport[] };
 
 const AGENT = /^a_[a-f0-9]{32}$/;
@@ -130,7 +157,7 @@ export function parseReport(raw: unknown): RunnerReport | null {
   const agents = o.agents.slice(0, 100).flatMap((x): RunnerAgentReport[] => {
     if (!x || typeof x !== "object") return [];
     const a = x as Record<string, unknown>;
-    const state = a.state === "opening" || a.state === "running" || a.state === "closing" || a.state === "failed" ? a.state : null;
+    const state = a.state === "opening" || a.state === "running" || a.state === "closing" || a.state === "failed" || a.state === "killed" ? a.state : null;
     if (typeof a.agent_id !== "string" || !AGENT.test(a.agent_id) || !state) return [];
     return [
       {
@@ -152,6 +179,15 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     db.prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1 WHERE id = ?2 AND email = ?3`).bind(report.v, machine, email),
   ];
   for (const a of report.agents) {
+    if (a.state === "killed") {
+      // A removed agent of this machine whose process tree is gone: it leaves the kill list, and the app's row leaves.
+      writes.push(
+        db
+          .prepare(`UPDATE agents SET end_reason = 'killed' WHERE id = ?1 AND email = ?2 AND machine_id = ?3 AND state = 'removed' AND end_reason = 'removed'`)
+          .bind(a.agent_id, email, machine),
+      );
+      continue;
+    }
     // Only the agent's current epoch on this machine: a report about an older launch changes nothing.
     const mine = `agent_id = ?2 AND email = ?3 AND on_ = 1 AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(launch_epoch, 0) = ?4 AND coalesce(machine_id, ?5) = ?5)`;
     writes.push(db.prepare(`UPDATE room_agents SET runner_at = ?1 WHERE ${mine} AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`).bind(now, a.agent_id, email, a.epoch, machine));
@@ -169,6 +205,9 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
   const done = (await db.batch(writes)) as { meta?: { changes?: number } }[];
   return done.some((x, i) => i > 0 && !!x?.meta?.changes);
 }
+
+/** A runner of this version kills a removed agent and reports it `killed` (the app waits for it only then). */
+export const kills = (v: string | null | undefined) => !!v && !cliTooOld(v, KILL_CLI);
 
 /** A runner of this version reconciles the desired list (an older one gets no room to open). */
 export const reconciles = (v: string | null | undefined) => !!v && !cliTooOld(v, DESIRED_CLI);

@@ -7,7 +7,7 @@ import { expect, mock, test } from "bun:test";
 import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
 import { AgentRefused, removedIn } from "../src/agentEntity";
 import { offIn } from "../src/delivery";
-import { AGENTS_MANAGED, applyRunnerReport, desiredFor, desiredFromRows, parseReport, reconciles } from "../src/desiredState";
+import { AGENTS_MANAGED, applyRunnerReport, desiredFor, desiredFromRows, KILL_WINDOW, killFor, parseReport, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
 import { entityColumns } from "./agentEntityFixture";
@@ -270,6 +270,51 @@ test("the runner's report: acked and started for the current launch only; an old
   expect(w.sqlite.query(`SELECT runner_v FROM machines WHERE id = ?`).get(MAC)).toEqual({ runner_v: "1.10.10" });
   // Another machine cannot report this agent.
   expect(await applyRunnerReport(w.db as never, ME, PC, now)).toBe(false);
+});
+
+test("delete (the trash): the removed agent is in its machine's kill list until its runner reports it killed", async () => {
+  const w = world();
+  const a = await add(w, { name: "reviewer" });
+  const keep = await add(w, { name: "keeper" });
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const t0 = Date.now();
+  expect(await removeAgent(w.db as never, ME, ROOM, a.id, t0)).toEqual({ ok: true });
+  // Only the removed one, only on its machine, only for its person.
+  expect(await killFor(w.db as never, ME, MAC, t0)).toEqual([{ agent_id: a.id, epoch: d.epoch }]);
+  expect(await killFor(w.db as never, ME, PC, t0)).toEqual([]);
+  expect(await killFor(w.db as never, OTHER, MAC, t0)).toEqual([]);
+  expect((await desiredFor(w.db as never, ME, MAC)).map((x) => x.agent_id)).toEqual([keep.id]);
+  // Another machine cannot report it killed.
+  const killed = parseReport({ v: "1.10.11", agents: [{ agent_id: a.id, epoch: d.epoch, state: "killed", terminal: "t9" }] })!;
+  expect(killed.agents).toEqual([{ agent_id: a.id, epoch: d.epoch, state: "killed", terminal: "t9" }]);
+  expect(await applyRunnerReport(w.db as never, ME, PC, killed)).toBe(false);
+  expect(await killFor(w.db as never, ME, MAC, t0)).toHaveLength(1);
+  // Its runner's report: it leaves the list (a change: the app reads again and the row leaves).
+  expect(await applyRunnerReport(w.db as never, ME, MAC, killed)).toBe(true);
+  expect(await killFor(w.db as never, ME, MAC, t0)).toEqual([]);
+  expect(await applyRunnerReport(w.db as never, ME, MAC, killed)).toBe(false);
+  // The removed agent still refuses its Claude (state stays 'removed').
+  expect(w.sqlite.query(`SELECT state, end_reason FROM agents WHERE id = ?`).get(a.id)).toEqual({ state: "removed", end_reason: "killed" });
+  // A killed report for an agent that is on changes nothing.
+  expect(await applyRunnerReport(w.db as never, ME, MAC, parseReport({ v: "1.10.11", agents: [{ agent_id: keep.id, epoch: 0, state: "killed" }] })!)).toBe(false);
+});
+
+test("the kill list: switched off is not in it (the gentle close), and a removal older than KILL_WINDOW leaves it", async () => {
+  const w = world();
+  const off = await add(w, { name: "off-one" });
+  await seatSwitch.row(w.db as never, ME, off.id, ROOM, false);
+  expect(await killFor(w.db as never, ME, MAC)).toEqual([]);
+  const gone = await add(w, { name: "gone" });
+  const t0 = Date.now();
+  await removeAgent(w.db as never, ME, ROOM, gone.id, t0);
+  expect(await killFor(w.db as never, ME, MAC, t0 + KILL_WINDOW - 1)).toHaveLength(1);
+  expect(await killFor(w.db as never, ME, MAC, t0 + KILL_WINDOW + 1)).toEqual([]);
+  // A session opened by hand is not the runner's: never in the list.
+  w.conn("s_hand");
+  const self = await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM);
+  const hand = (w.sqlite.query(`SELECT agent_id FROM room_agents WHERE name = ?`).get(self.name) as { agent_id: string }).agent_id;
+  await removeAgent(w.db as never, ME, ROOM, hand, t0);
+  expect((await killFor(w.db as never, ME, MAC, t0)).map((k) => k.agent_id)).toEqual([gone.id]);
 });
 
 test("parseReport drops anything odd; reconciles() says which runner takes the desired list", () => {

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -875,6 +875,152 @@ try {
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
+      await context.close();
+    }
+  }
+  if (flag("agent-remove")) {
+    // The trash in "Seus agents" (product owner, Dec 2026): the removed agent's row says "encerrando…" until its runner
+    // reports that it killed the agent's processes (src/desiredState.ts), then it leaves. A computer that is offline
+    // ends the wait at once and the list says so. The room's agents answer and the remove are faked (test data only).
+    const email = (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email;
+    for (const [width, height, tag] of [
+      [1440, 900, "1440"],
+      [390, 844, "390"],
+    ] as const) {
+      const phone = width < 900;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      await page.clock.install();
+      const mac = "m_" + "a".repeat(32),
+        box = "m_" + "d".repeat(32);
+      const ids = { reviewer: "a_reviewer", keeper: "a_keeper", far: "a_far" };
+      let phase: "running" | "closing" | "killed" | "offline" = "running";
+      let removedAt = 0;
+      const row = (aid: string, name: string, machine = mac, online = true) => ({
+        id: aid,
+        name,
+        kind: "claude",
+        machine,
+        machine_name: machine === mac ? "Mac de teste" : "dev-box",
+        managed: true,
+        online,
+        on: true,
+        listening: online,
+        process: online ? `s_${aid.slice(2).padEnd(32, "0")}` : null,
+        server_now: Date.now(),
+      });
+      await page.route(/\/api\/books\/[^/]+\/room-agents\/[^/?]+/, (route) =>
+        route.request().method() === "DELETE"
+          ? route.fulfill({ json: { ok: true } })
+          : route.fallback(),
+      );
+      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as Record<string, unknown>;
+        const now = Date.now();
+        const mine = [
+          ...(phase === "running" ? [row(ids.reviewer, "reviewer")] : []),
+          row(ids.keeper, "keeper"),
+          ...(phase !== "offline" ? [row(ids.far, "far", box, false)] : []),
+        ];
+        const removing =
+          phase === "closing"
+            ? [{ id: ids.reviewer, name: "reviewer", kind: "claude", machine: mac, machine_name: "Mac de teste", online: true, removed_at: removedAt, server_now: now }]
+            : phase === "offline"
+              ? [{ id: ids.far, name: "far", kind: "claude", machine: box, machine_name: "dev-box", online: false, removed_at: removedAt, server_now: now }]
+              : [];
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            claude_on: true,
+            callable: undefined,
+            agents: mine
+              .filter((p) => p.listening)
+              .map((p) => ({
+                email,
+                who: "claude-opus-5-5",
+                repo: null,
+                seen_at: now,
+                listening: true,
+                all_rooms: false,
+                context: null,
+                id: p.process,
+                client: "claude-code",
+                machine: mac,
+                agent: p.id,
+                delivery: true,
+                room: null,
+                role: null,
+                name: p.name,
+              })),
+            machines: [
+              { id: mac, name: "Mac de teste", kind: "herdr-app", online: true, seen_at: now, on: true, kinds: { claude: "2.1.4" } },
+              { id: box, name: "dev-box", kind: "herdr", online: false, seen_at: now - 86400_000, on: true, kinds: { claude: "2.1.4" } },
+            ],
+            mine,
+            removing,
+          },
+        });
+      });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      if (phone) {
+        await page.locator("[data-room-bar] [data-phone-more]").click();
+        await page.locator('[data-phone-more-item="agents"]').click();
+      }
+      const foot = page.locator(
+        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+      );
+      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+      await foot.locator("[data-agent-summary]").click();
+      const trash = async (aid: string) => {
+        await foot.locator(`[data-agent="${aid}"]`).first().hover();
+        await foot.locator(`[data-agent-remove="${aid}"]`).first().click();
+      };
+      // 1. The trash: the row stays, "encerrando…", with a spinner and its controls disabled.
+      phase = "closing";
+      removedAt = Date.now();
+      await trash(ids.reviewer);
+      const closing = foot.locator(`[data-agent-closing="${ids.reviewer}"]`);
+      await closing.waitFor();
+      assert.equal(await closing.getAttribute("aria-busy"), "true");
+      assert.equal(
+        await closing.locator("[data-agent-closing-label]").textContent(),
+        "encerrando…",
+      );
+      assert.ok(await closing.locator("[role=switch]").isDisabled());
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: join(out, `agent-remove-closing-${tag}.png`) });
+      shots.push(`agent-remove-closing-${tag}.png`);
+      // 2. The runner reported it killed: the next read no longer lists it, and the row leaves.
+      phase = "killed";
+      await page.clock.runFor(11_000);
+      await closing.waitFor({ state: "detached", timeout: 15_000 });
+      assert.equal(await foot.locator("[data-agent-remove-notice]").count(), 0);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `agent-remove-killed-${tag}.png`) });
+      shots.push(`agent-remove-killed-${tag}.png`);
+      // 3. A computer that is offline: no spinner that never ends; the row leaves and the list says why.
+      phase = "offline";
+      removedAt = Date.now();
+      await trash(ids.far);
+      const notice = foot.locator("[data-agent-remove-notice]");
+      await notice.waitFor();
+      assert.match((await notice.textContent()) ?? "", /dev-box está offline/);
+      await foot
+        .locator(`[data-agent-closing="${ids.far}"]`)
+        .waitFor({ state: "detached" });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `agent-remove-offline-${tag}.png`) });
+      shots.push(`agent-remove-offline-${tag}.png`);
       await context.close();
     }
   }

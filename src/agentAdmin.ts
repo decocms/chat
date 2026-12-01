@@ -78,7 +78,8 @@ export async function renameAgent(db: AdminDb, email: string, book: string, id: 
 
 /** Remove one of your agents from the room. Its agent row stays as `removed` with its room and last name, so the Claude
  *  that runs it is told so and stops (src/agentEntity.ts removedIn); its room row goes, so it leaves the app's list and
- *  its machine's desired list at once (the runner closes its terminal). Also while it runs or its machine is offline. */
+ *  its machine's desired list at once. A runner's agent enters its machine's kill list (`end_reason = 'removed'`,
+ *  src/desiredState.ts killFor): the runner kills its process tree. Also while it runs or its machine is offline. */
 export async function removeAgent(db: AdminDb, email: string, book: string, id: string, now = Date.now()): Promise<{ ok: true } | AdminError> {
   const a = await agentIn(db, email, book, id);
   if (!a) return notYours;

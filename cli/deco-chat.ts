@@ -14,7 +14,7 @@ import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, notUpdated, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
-import { ownTerminal, reconcile, terminalName, type DesiredAgent, type LiveTerminal } from "./reconcile";
+import { killPlan, ownTerminal, parseProcessTable, processTree, reconcile, terminalName, type DesiredAgent, type KillAgent, type LiveTerminal } from "./reconcile";
 import {
   addDecoChatCommand, CODEX_NOT_OPEN, CODEX_PLUGIN_LINE, cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
   OLD_CLI, OLD_CODEX_RULE, OLD_CODEX_RULES, OLD_DIR, OLD_LISTEN_COMMAND, OLD_MARKETPLACE, OLD_NPM_PACKAGE, OLD_ROOM_FILE, oldEnvNames, oldPlugins,
@@ -22,8 +22,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.10" */
-const VERSION = "1.10.10";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.11" */
+const VERSION = "1.10.11";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -970,7 +970,8 @@ const loggedInAs = (s: Session | null) => s?.access_token.split(":")[0].match(/^
 // its launch token and epoch. The runner gets it from its hub (the server pushes it on each change, and a full snapshot
 // when the hub's socket opens), else from its check-in (claude_rooms, the same list). It reconciles (cli/reconcile.ts):
 // it opens a Claude (or Codex) in a herdr-core terminal for each desired agent with no live terminal tagged with its id
-// and epoch, closes (/exit, then kill) the terminals of agents that are not desired, and reopens its terminals of an
+// and epoch, closes (/exit, then kill) the terminals of agents that are not desired, kills at once (SIGKILL, the whole
+// process tree) the terminals of agents their person removed (the server's kill list), and reopens its terminals of an
 // older launch or with no agent id. Nothing local decides what runs: ~/.deco-chat/herdr-core.json only maps each agent
 // id to its terminal, rebuilt from the terminals' labels at every pass. A Claude the person opened by hand is never
 // touched. Each decision is a line in ~/.deco-chat/runner.log.
@@ -1102,6 +1103,51 @@ function closeTerminal(t: CoreTerminal, why: string, label: string) {
     log("warn", "reconcile", `${label}: could not close terminal ${t.address}: ${String((err as Error).message ?? err).split("\n")[0].slice(0, 120)}`);
   }
 }
+/** The pids of a terminal's program (hc get: its pid and its foreground's). */
+function terminalPids(address: string): number[] {
+  const info = hc("get", address) as { pid?: unknown; foreground?: { pid?: unknown } | null };
+  return [...new Set([info.pid, info.foreground?.pid].map(Number).filter((p) => Number.isInteger(p) && p > 1))];
+}
+/** Kill one of the runner's terminals at once (its agent was removed): SIGKILL to its whole process tree (the agent, its
+ *  `deco-chat listen`, its MCP servers; taskkill /T /F on Windows), then `hc kill` ends the terminal. True when no pid of
+ *  the tree runs after it. */
+async function killTerminal(t: CoreTerminal, why: string, label: string): Promise<boolean> {
+  let roots: number[] = [],
+    tree: number[] = [];
+  try {
+    roots = terminalPids(t.address);
+    // The table is read before any kill: a child whose parent died moves to init, and is not found after.
+    const table = process.platform === "win32" ? [] : parseProcessTable(execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    tree = process.platform === "win32" ? roots : processTree(roots, table);
+    const plan = killPlan(process.platform, roots, tree);
+    if ("taskkill" in plan)
+      for (const args of plan.taskkill)
+        try {
+          execFileSync("taskkill", args, { stdio: "ignore", windowsHide: true });
+        } catch {}
+    else
+      for (const pid of plan.pids)
+        try {
+          process.kill(pid, plan.signal);
+        } catch {}
+  } catch (err) {
+    log("warn", "reconcile", `${label}: could not read the processes of terminal ${t.address}: ${String((err as Error).message ?? err).split("\n")[0].slice(0, 120)}`);
+  }
+  try {
+    hc("kill", t.address);
+  } catch {}
+  tended.delete(t.address);
+  // SIGKILL cannot be caught: a pid that still runs 2 s after is one the runner could not signal.
+  const deadline = Date.now() + 2_000;
+  let left = tree.filter(alive);
+  while (left.length && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 100));
+    left = left.filter(alive);
+  }
+  if (left.length) log("warn", "reconcile", `${label}: killed terminal ${t.address}, but ${left.length} process(es) still run (pid ${left.join(", ")})`, { terminal: t.address });
+  else log("info", "reconcile", `${label}: killed terminal ${t.address} and its ${tree.length} process(es) (SIGKILL): ${why}`, { terminal: t.address, pids: tree.join(",") || undefined });
+  return !left.length;
+}
 let codexReady = false;
 /** Open a desired agent in a new terminal, with its launch token. True when it opened. */
 function openAgent(d: DesiredAgent, why: string): boolean {
@@ -1180,47 +1226,62 @@ let reportKey = "",
   lastCheckIn = 0,
   desiredKey = "";
 /** The machine's desired list from the hub (pushed by the server): gen -1 = the hub has none yet. */
-async function hubDesired(port: number, since: number, wait: number): Promise<{ gen: number; agents: DesiredAgent[] } | null> {
+async function hubDesired(port: number, since: number, wait: number): Promise<{ gen: number; agents: DesiredAgent[]; kill: KillAgent[] } | null> {
   try {
-    const r = (await (await fetch(`http://127.0.0.1:${port}/desired?since=${since}&wait=${wait}`, { signal: AbortSignal.timeout(wait + 5_000) })).json()) as { gen?: number; agents?: DesiredAgent[] };
+    const r = (await (await fetch(`http://127.0.0.1:${port}/desired?since=${since}&wait=${wait}`, { signal: AbortSignal.timeout(wait + 5_000) })).json()) as { gen?: number; agents?: DesiredAgent[]; kill?: unknown };
     // A hub without /desired (older) answers its /wait reply there ({gen, agents: <number>}): not a list.
-    return typeof r.gen === "number" && Array.isArray(r.agents) ? { gen: r.gen, agents: r.agents } : null;
+    return typeof r.gen === "number" && Array.isArray(r.agents) ? { gen: r.gen, agents: r.agents, kill: killList(r.kill) } : null;
   } catch {
     return null;
   }
 }
 let hubGen = -1;
+/** The server's kill list (src/desiredState.ts killFor), as the runner takes it: anything odd is dropped. */
+function killList(raw: unknown): KillAgent[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, 50).flatMap((x) => {
+    const k = x as { agent_id?: unknown; epoch?: unknown } | null;
+    return k && typeof k.agent_id === "string" && /^a_[a-f0-9]{32}$/.test(k.agent_id) ? [{ agent_id: k.agent_id, epoch: Number.isInteger(k.epoch) ? Number(k.epoch) : 0 }] : [];
+  });
+}
+/** The kill list the last check-in answered (the hub's comes with its desired list). */
+let checkInKill: KillAgent[] = [];
 /** The check-in (claude_rooms): the machine shows online, the server takes the report, and answers the desired list. */
 async function checkIn(agent: string, tools: Tool[], report: RunnerReport, managed: string[]): Promise<DesiredAgent[] | null> {
   const args = { machine: { id: machineId(), name: hostname().replace(/\.local$/, ""), kind: process.env.DECO_CHAT_HERDR_DIR ? "app" : "herdr", kinds: await localKinds() }, agents: managed.slice(0, 50), report };
   const res = await callTool("claude_rooms", args, agent, tools);
   lastCheckIn = Date.now();
   try {
-    const out = JSON.parse(res.content[0]?.text ?? "{}") as { desired?: DesiredAgent[]; update?: string };
+    const out = JSON.parse(res.content[0]?.text ?? "{}") as { desired?: DesiredAgent[]; kill?: unknown; update?: string };
     if (out.update) log("warn", "rooms", out.update);
+    if (Array.isArray(out.desired)) checkInKill = killList(out.kill);
     return Array.isArray(out.desired) ? out.desired : null;
   } catch {
     return null;
   }
 }
-type RunnerReport = { v: string; agents: { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "closing" | "failed"; error?: string }[] };
+type RunnerReport = { v: string; agents: { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "closing" | "failed" | "killed"; error?: string }[] };
 /** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
 const roomTerminal = new Map<string, string>();
 /** One pass: get the desired list, reconcile, report. */
 async function runnerPass(agent: string, tools: Tool[]) {
   const port = await ensureHub().catch(() => null);
-  let list: DesiredAgent[] | null = null;
+  let list: DesiredAgent[] | null = null,
+    kill: KillAgent[] | null = null;
   if (port) {
     const h = await hubDesired(port, -1, 0);
     if (h && h.gen >= 0) {
       list = h.agents;
+      kill = h.kill;
       hubGen = h.gen;
     }
   }
   const pending: RunnerReport = { v: VERSION, agents: [] };
   if (!list || Date.now() - lastCheckIn > 4 * 60_000) {
     const fromServer = await checkIn(agent, tools, lastReport, [...tended.values()].flatMap((e) => (e.session ? [sessionAgent(e.session)] : [])));
-    list ??= fromServer;
+    if (!list) {
+      list = fromServer;
+      kill = checkInKill;
+    }
   }
   if (!list) {
     log("warn", "reconcile", "no desired list yet (the hub has none and the check-in failed): nothing changes");
@@ -1229,7 +1290,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
   const machine = machineId();
   for (const d of list) roomTitles.set(d.room_id, d.title);
   const { mine } = liveTerminals();
-  const actions = reconcile(machine, list, mine);
+  const actions = reconcile(machine, list, mine, kill ?? []);
   // What the server wants and what runs, when it changes.
   const key = JSON.stringify([list.map((d) => `${d.agent_id}:${d.epoch}`).sort(), mine.map((t) => `${t.address}:${t.agent_id ?? "-"}:${t.epoch ?? "-"}`).sort()]);
   if (key !== desiredKey) {
@@ -1240,7 +1301,12 @@ async function runnerPass(agent: string, tools: Tool[]) {
   roomTerminal.clear();
   const map: Record<string, string> = {};
   for (const a of actions) {
-    if (a.do === "close") closeTerminal(a.terminal, a.why, a.terminal.room ? roomName(a.terminal.room) : a.terminal.address);
+    if (a.do === "kill") {
+      // Removed: the whole process tree dies now (no /exit). `killed` once nothing of it runs; else the next pass tries again.
+      if (await killTerminal(a.terminal, a.why, a.terminal.room ? roomName(a.terminal.room) : a.terminal.address))
+        pending.agents.push({ agent_id: a.agent_id, epoch: a.epoch, terminal: a.terminal.address, state: "killed" });
+    } else if (a.do === "gone") pending.agents.push({ agent_id: a.agent_id, epoch: a.epoch, state: "killed" });
+    else if (a.do === "close") closeTerminal(a.terminal, a.why, a.terminal.room ? roomName(a.terminal.room) : a.terminal.address);
     else if (a.do === "reopen") {
       closeTerminal(a.terminal, `reopen: ${a.why}`, `@${a.agent.name} (${a.agent.title})`);
       pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: "closing" });
@@ -1550,7 +1616,7 @@ async function hub() {
   // The machine's desired list (src/desiredState.ts), as the server last sent it ({t:"desired"}): the runner reads it
   // here (GET /desired?since=<gen>&wait=<ms>, a long-poll until a newer list) instead of asking the server. gen -1:
   // none yet (the socket did not open, or the server is older). Memory only: a new hub asks for it when it connects.
-  let desired: { gen: number; agents: unknown[] } = { gen: -1, agents: [] };
+  let desired: { gen: number; agents: unknown[]; kill: unknown[] } = { gen: -1, agents: [], kill: [] };
   const desiredWaiters = new Set<() => void>();
   const server = createServer((req, res) => {
     lastUse = Date.now();
@@ -1630,7 +1696,7 @@ async function hub() {
         if (m.t === "me" && typeof m.book === "string" && m.book) bump(m.book);
         if (m.t === "agents") bumpAgents();
         if (m.t === "desired" && Array.isArray(m.agents)) {
-          desired = { gen: desired.gen + 1, agents: m.agents };
+          desired = { gen: desired.gen + 1, agents: m.agents, kill: Array.isArray(m.kill) ? m.kill : [] };
           for (const w of [...desiredWaiters]) { desiredWaiters.delete(w); w(); }
           note({ kind: "desired" });
         }

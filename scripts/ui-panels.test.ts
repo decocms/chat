@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { compile, compileModule } from "svelte/compiler";
 import { Window as HappyDOMWindow } from "happy-dom";
 import type { Room } from "../web/app/roomStore";
+import type { AgentsResult } from "../shared/schemas";
 import type { CallApi } from "../web/features/call/callApi";
 import type { ChatProps } from "../web/app/chatTypes";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
@@ -8972,6 +8973,156 @@ describe("account", () => {
 });
 
 describe("agent settings and sandbox ownership", () => {
+  test("trash: the removed agent's row says encerrando… until its runner reports it killed, then leaves; late and offline say so", async () => {
+    const { default: Harness } = await import("./agent-rows-harness.svelte");
+    const now = Date.now();
+    const machine = "m_" + "a".repeat(32);
+    const A = "a_" + "1".repeat(32),
+      B = "a_" + "2".repeat(32),
+      C = "a_" + "3".repeat(32);
+    const row = (id: string, name: string) => ({
+      id,
+      name,
+      kind: "claude" as const,
+      machine,
+      machine_name: "Mac de teste",
+      managed: true,
+      online: true,
+      on: true,
+      listening: true,
+      process: null,
+    });
+    const removing = (
+      id: string,
+      name: string,
+      o: { age?: number; online?: boolean } = {},
+    ) => ({
+      id,
+      name,
+      kind: "claude" as const,
+      machine,
+      machine_name: "Mac de teste",
+      online: o.online ?? true,
+      removed_at: now - (o.age ?? 0),
+      server_now: now,
+    });
+    const base = {
+      claude_on: true,
+      sandboxes: [],
+      agents: [],
+      machines: [],
+    };
+    const data = writable<AgentsResult>({
+      ...base,
+      mine: [row(A, "reviewer")],
+      removing: [],
+    });
+    const removed: string[] = [];
+    const owner = {
+      account: "me@test",
+      state: writable({ now }),
+      current: () => true,
+      delivery: async () => {},
+      renameAgent: async () => null,
+      // As the room's session does: the row moves from mine to removing at once.
+      removeAgent: async (id: string) => {
+        removed.push(id);
+        data.set({ ...base, mine: [], removing: [removing(A, "reviewer")] });
+        return null;
+      },
+    };
+    const target = window.document.createElement("div");
+    window.document.body.append(target);
+    const instance = flushSync(() =>
+      mount(Harness, { target, props: { owner: owner as never, data } }),
+    );
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      expect(target.querySelector(`[data-agent="${A}"]`)).not.toBeNull();
+      expect(target.querySelector("[data-agent-closing]")).toBeNull();
+      target
+        .querySelector<HTMLButtonElement>(`[data-agent-remove="${A}"]`)!
+        .click();
+      await tick();
+      flushSync();
+      expect(removed).toEqual([A]);
+      // Encerrando…: a spinner, its controls disabled, the row still there.
+      const closing = target.querySelector(`[data-agent-closing="${A}"]`)!;
+      expect(closing).not.toBeNull();
+      expect(closing.getAttribute("aria-busy")).toBe("true");
+      expect(
+        closing.querySelector("[data-agent-closing-label]")!.textContent,
+      ).toBe("encerrando…");
+      expect(closing.querySelector("svg.animate-spin")).not.toBeNull();
+      expect(
+        closing.querySelector<HTMLButtonElement>(`[data-agent-remove="${A}"]`)!
+          .disabled,
+      ).toBe(true);
+      expect(
+        closing.querySelector<HTMLButtonElement>("[role=switch]")!.disabled,
+      ).toBe(true);
+      expect(closing.hasAttribute("data-leaving")).toBe(false);
+      // The runner reported it killed: the server's list no longer has it, the row leaves with its motion.
+      data.set({ ...base, mine: [], removing: [] });
+      flushSync();
+      const leaving = target.querySelector(`[data-agent-closing="${A}"]`)!;
+      expect(leaving.getAttribute("data-leaving")).toBe("true");
+      expect(leaving.className).toContain("grid-rows-[0fr]");
+      await wait(260);
+      flushSync();
+      expect(target.querySelector(`[data-agent-closing="${A}"]`)).toBeNull();
+      expect(target.querySelector("[data-agent-remove-notice]")).toBeNull();
+      // No confirmation in 30 s (this one was removed 29.95 s ago): it leaves anyway, and says so.
+      data.set({
+        ...base,
+        mine: [],
+        removing: [removing(B, "late-one", { age: 29_950 })],
+      });
+      flushSync();
+      expect(
+        target.querySelector(`[data-agent-closing="${B}"]`),
+      ).not.toBeNull();
+      await wait(120);
+      flushSync();
+      expect(
+        target
+          .querySelector(`[data-agent-closing="${B}"]`)
+          ?.getAttribute("data-leaving"),
+      ).toBe("true");
+      expect(
+        target.querySelector("[data-agent-remove-notice]")!.textContent,
+      ).toContain("@late-one saiu da lista, mas Mac de teste não confirmou");
+      await wait(260);
+      flushSync();
+      expect(target.querySelector(`[data-agent-closing="${B}"]`)).toBeNull();
+      // A later read that still lists it does not bring it back.
+      data.set({
+        ...base,
+        mine: [],
+        removing: [removing(B, "late-one", { age: 29_950 })],
+      });
+      flushSync();
+      expect(target.querySelector(`[data-agent-closing="${B}"]`)).toBeNull();
+      // Its machine is offline: no spinner that never ends; it leaves and says so.
+      data.set({
+        ...base,
+        mine: [],
+        removing: [removing(C, "far", { online: false })],
+      });
+      flushSync();
+      expect(
+        target
+          .querySelector(`[data-agent-closing="${C}"]`)
+          ?.getAttribute("data-leaving"),
+      ).toBe("true");
+      expect(
+        target.querySelector("[data-agent-remove-notice]")!.textContent,
+      ).toContain("Mac de teste está offline");
+    } finally {
+      await unmount(instance);
+      target.remove();
+    }
+  });
   test("grant confirmation cancels on canonical removal and ignores a late revoke error", async () => {
     const { createAgentsApi } = await import("../web/features/agents/api");
     const { createAgentAccountSession } =
