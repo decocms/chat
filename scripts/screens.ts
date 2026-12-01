@@ -4175,12 +4175,13 @@ async function composerAskScreens(
     });
     if (!picked.text)
       throw new Error("composer-ask: the question in the thread got no answer");
-    // The agent delivers after the answer: the request opens expanded (threadLaunched).
+    // The agent launches after the answer (shipped: true): the request opens expanded (threadLaunched).
     await tool("post", {
       room_id: three,
       thread: epic_id,
       text: en ? "Banner published." : "Banner publicado.",
       done: true,
+      shipped: true,
     });
     await page.locator(`[data-ask-mark-done="${epic_id}"]`).waitFor();
     await shot(page, `composer-ask-mark-done-${width}`);

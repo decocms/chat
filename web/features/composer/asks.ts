@@ -197,28 +197,24 @@ export const pendingAgentQuestion = (room: Room, thread: string) =>
       !answerOf(room, message),
   );
 
-/** Who posted it: a person, or one agent (its human's account and its own @name). */
-const poster = (message: Message) =>
-  message.kind === "agent"
-    ? `agent:${message.author}:${message.agent_name ?? ""}`
-    : `person:${message.author}`;
-
-/** High confidence that the thread is finished (Gimenes, thread 3fc92ba9): an agent posted its delivery (`done: true`,
- *  tag "done") and nobody else posted after it. A later post by anyone else undoes it; the next delivery arms it again.
- *  Only then does the mark-done request open expanded; otherwise it starts collapsed (the composer's pill). */
+/** High confidence that the thread is finished (Gimenes, threads 3fc92ba9, 8a75ea69 and 3e2eade2): an agent posted that
+ *  the work was launched (`shipped: true`, pt "lançado": merged and deployed, or the thread's goal fully delivered),
+ *  nobody posted after it and no task is open. `done: true` alone does not count: agents use it for an opened PR, an
+ *  answer or a partial result. A later post by anyone (the same agent too) undoes it; the next launch arms it again.
+ *  Only then does the mark-done request open expanded; otherwise (all tasks done, offersMarkDone) it starts collapsed
+ *  as the composer's pill. */
 export function threadLaunched(room: Room, thread: string): boolean {
   if (thread === "main" || !room.members.includes(room.me)) return false;
   const epic = room.epics.find((item) => item.id === thread);
   if (!epic || epic.done || pendingAgentQuestion(room, thread)) return false;
-  let marker: string | null = null;
+  if (epic.tasks.some((task) => task.status !== "done")) return false;
+  let marker = false;
   for (const message of room.messages
     .filter((item) => item.thread === thread && !item.deleted)
     .sort((a, b) => a.id - b.id)) {
-    if (message.kind === "agent" && message.tag === "done")
-      marker = poster(message);
-    else if (marker && poster(message) !== marker) marker = null;
+    marker = message.kind === "agent" && message.shipped === true;
   }
-  return marker !== null;
+  return marker;
 }
 
 // "Ainda não" on the mark-done request: it does not ask again in this thread for this tab's session.

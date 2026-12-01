@@ -157,6 +157,9 @@ export const MessageSchema = z.object({
   // The kind of agent that posted it (claude, codex…: its agent's kind, src/agentNames.ts): its logo and color. Absent
   // = an older message: the app picks them from via.
   agent_kind: opt(str),
+  // An agent's post that says the thread's work was launched (merged and deployed) or its goal fully delivered
+  // (`shipped: true`, pt "lançado"). Only this opens the mark-done request expanded; `done: true` alone does not.
+  shipped: opt(z.boolean()),
   reply_to: maybe(num),
   // The thread of the message it answers, only when that is another thread: a click on the quote opens it there
   // even when the quoted message isn't loaded (it may be weeks back, or in a thread the room open didn't send).

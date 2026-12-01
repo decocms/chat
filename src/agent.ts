@@ -543,7 +543,12 @@ export const TOOLS = [
         done: {
           type: "boolean",
           description:
-            "true when this message reports work that is finished and shipped; the room shows it as a delivery card",
+            "true when this message delivers work (a result, an opened PR, an answer); the room shows it as a delivery card. Add shipped: true only when it was also launched",
+        },
+        shipped: {
+          type: "boolean",
+          description:
+            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; the room then asks your human to mark the thread done. Not for an opened PR, an answer or a partial result",
         },
         model: {
           type: "string",
@@ -2609,6 +2614,7 @@ async function call(
         self.name,
         self.kind,
         auto,
+        a.shipped === true,
       );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()),
