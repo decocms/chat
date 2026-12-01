@@ -7,10 +7,18 @@
 //   4. listening: the agent's own session waits on the room.
 // Each stage has a time limit; past it the row says why: the machine is offline, its CLI is too old to take the desired
 // list, the runner did not report the agent, its Claude did not bind the agent (its launch token), or it bound and did
-// not start to listen. An agent that a session opened by hand runs (not managed) has no stages: it listens or it idles.
+// not start to listen. An agent that a session opened by hand runs (not managed) has no stages: it listens or it idles,
+// and once its session ended it dropped: only its person, in a terminal, opens it again (no switch turns it on).
 
 export type AgentStage =
-  "off" | "idle" | "sending" | "opening" | "starting" | "listening" | "failed";
+  | "off"
+  | "idle"
+  | "dropped"
+  | "sending"
+  | "opening"
+  | "starting"
+  | "listening"
+  | "failed";
 export type AgentStageReason = "offline" | "cli" | "runner" | "bind" | "listen";
 
 /** How long each stage may take before it is an error. */
@@ -32,6 +40,8 @@ export type StageInput = {
   managed?: boolean;
   /** A live session runs it. */
   bound?: boolean;
+  /** Opened by hand and its session ended (src/seatSwitch.ts DROPPED_SQL). */
+  dropped?: boolean;
   /** Its machine's runner is older than the desired list. */
   cli_old?: boolean;
   switched_at?: number | null;
@@ -46,8 +56,9 @@ export function agentStage(
   p: StageInput,
   now: number,
 ): { stage: AgentStage; reason?: AgentStageReason } {
+  if (p.listening) return { stage: p.on ? "listening" : "off" };
+  if (p.managed === false && p.dropped) return { stage: "dropped" };
   if (!p.on) return { stage: "off" };
-  if (p.listening) return { stage: "listening" };
   if (p.managed === false) return { stage: "idle" };
   if (!p.online) return { stage: "failed", reason: "offline" };
   if (p.cli_old) return { stage: "failed", reason: "cli" };

@@ -107,10 +107,12 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       agent: async (book, agent, on) =>
         agent === "s_sb"
           ? "sandbox"
-          : agent === "s_1"
-            ? (saved.push({ table: "seats_agent", value: `${book}:${on}` }),
-              true)
-            : false,
+          : agent === "a_dropped"
+            ? "dropped"
+            : agent === "s_1"
+              ? (saved.push({ table: "seats_agent", value: `${book}:${on}` }),
+                true)
+              : false,
     },
     roomMessages: async (room, query) => {
       pages.push({ room, ...query });
@@ -1447,6 +1449,15 @@ test("the delivery switches write your seats (room_agents, msg 7268 PR 5): Ligar
   expect(
     (await json("/api/books/r1/delivery", { on: true, agent: "s_9" })).status,
   ).toBe(404);
+  // Opened by hand and its session ended: only a terminal opens it again.
+  const dropped = await json("/api/books/r1/delivery", {
+    on: true,
+    agent: "a_dropped",
+  });
+  expect(dropped.status).toBe(409);
+  expect(((await dropped.json()) as { error: string }).error).toContain(
+    "open it again in a terminal",
+  );
   expect(
     saved
       .filter((x) => x.table.startsWith("seats"))

@@ -32,6 +32,13 @@ test("a session opened by hand (not managed) has no stages: it listens or it idl
   expect(agentStage({ ...base, managed: false, listening: true }, T)).toEqual({ stage: "listening" });
 });
 
+test("a session opened by hand whose session ended dropped, on or off: no switch opens it again", () => {
+  expect(agentStage({ ...base, managed: false, dropped: true }, T)).toEqual({ stage: "dropped" });
+  expect(agentStage({ ...base, managed: false, dropped: true, on: false }, T)).toEqual({ stage: "dropped" });
+  // A runner's agent is never dropped: its runner opens it again.
+  expect(agentStage({ ...base, dropped: true, on: false }, T)).toEqual({ stage: "off" });
+});
+
 test("stages from an earlier turn on do not count; off and listening win", () => {
   expect(agentStage({ ...base, runner_at: T - 5, started_at: T - 4 }, T + 1)).toEqual({ stage: "sending" });
   expect(agentStage({ ...base, on: false }, T)).toEqual({ stage: "off" });

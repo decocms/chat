@@ -2,6 +2,7 @@ import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows } from "../shared/callable";
 import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
 import { agentListens } from "./agentEntity";
+import { DROPPED_SQL } from "./seatSwitch";
 import { machineDown, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "../shared/agentKinds";
@@ -240,8 +241,9 @@ export interface ApiServices {
     mine(book: string, on: boolean, every: boolean): Promise<void>;
     /** Every seat on one of your computers or sandboxes (`sandboxName` for a sandbox: it gets a seat if it has none). */
     machine(book: string, machine: string, on: boolean, sandboxName?: string): Promise<void>;
-    /** One session's seat; false = not your session; "sandbox" = a sandbox's session (it follows its sandbox). */
-    agent(book: string, agent: string, on: boolean): Promise<boolean | "sandbox">;
+    /** One session's seat; false = not your session; "sandbox" = a sandbox's session (it follows its sandbox);
+     *  "dropped" = on for an agent opened by hand whose session ended (only a terminal opens it again). */
+    agent(book: string, agent: string, on: boolean): Promise<boolean | "sandbox" | "dropped">;
   };
   /** Wake the person's listeners for this room (their CLI hub waits on {t:"me", book}). */
   pokeListeners(roomId: string): void;
@@ -719,6 +721,7 @@ export const roomApi = accountApi
     } else if (agent) {
       const done = await svc.seats.agent(id, agent, on);
       if (done === "sandbox") return c.json({ error: "this agent follows its sandbox's switch" } satisfies ErrorBody, 400);
+      if (done === "dropped") return c.json({ error: "this agent was opened by hand and its session ended: open it again in a terminal" } satisfies ErrorBody, 409);
       if (!done) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
     } else return c.json({ error: "say which: machine, agent or all" } satisfies ErrorBody, 400);
     svc.pokeAgents(id);
@@ -1057,7 +1060,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     svc.sqlAll(
       `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
-         (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening
+         (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${DROPPED_SQL("e")} AS dropped, ${agentListens("e", "?1", "?3")} AS listening
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
@@ -1126,7 +1129,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       }),
     ],
     mine: own.flatMap((row) => {
-      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; bound: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null };
+      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; bound: number; dropped: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null };
       if (!isKind(p.kind)) return [];
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
       // already made its agent down in D1 (listening is then 0).
@@ -1144,6 +1147,8 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           on: p.on_ === 1,
           listening: !down && p.listening === 1,
           bound: p.bound === 1,
+          // Opened by hand and its session ended: only a terminal opens it again, no switch turns it on.
+          dropped: !managed && p.dropped === 1,
           process: p.conn_id,
           // Its opening stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages.
           ...(managed ? { cli_old: !reconciles(p.runner_v), acks: true, switched_at: p.switched_at ?? null, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null, server_now: now } : {}),

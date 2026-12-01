@@ -205,6 +205,7 @@ const pt = {
   stopKill: "não parou nem com kill -9",
   stopKillDetail: "O {agent} não parou em {machine}, nem com kill -9: {reason}",
   rowIdle: "não está ouvindo",
+  rowDropped: "caiu · abra de novo no terminal",
   footOpeningCount: "{n} abrindo",
   footListeningCount: "{n} ouvindo",
   copyFailed: "Não deu para copiar",
@@ -417,6 +418,7 @@ const en: Record<RoomAgentCopyKey, string> = {
   stopKillDetail:
     "{agent} did not stop on {machine}, even with kill -9: {reason}",
   rowIdle: "not listening",
+  rowDropped: "dropped · open it again in the terminal",
   footOpeningCount: "{n} opening",
   footListeningCount: "{n} listening",
   copyFailed: "Couldn't copy",

@@ -508,6 +508,9 @@ export const RoomAgentRow = z.object({
   listening: z.boolean(),
   /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
   bound: z.optional(z.boolean()),
+  /** Opened by hand (not managed) and its session ended: only its person, in a terminal, opens it again; no switch
+   *  turns it on (src/seatSwitch.ts DROPPED_SQL). */
+  dropped: z.optional(z.boolean()),
   /** The connection that runs it now (its context and process), when one does. */
   process: z.optional(str),
   /** Its machine's runner is older than the desired list (it opens nothing): "update deco-chat". */

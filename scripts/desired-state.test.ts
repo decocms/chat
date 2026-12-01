@@ -161,6 +161,43 @@ test("switching an agent on starts a new launch: epoch + 1 and a new token; the 
   expect((await selfIn(w.db, call("s_2", { token: second.token }), ROOM)).name).toBe("claude");
 });
 
+test("an agent opened by hand whose session ended (dropped) is never switched on: not by its row, its machine or Ligar Claude", async () => {
+  const w = world();
+  w.conn("s_hand");
+  await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM);
+  const hand = w.sqlite.query(`SELECT e.id FROM agents e WHERE e.conn_id = 's_hand'`).get() as { id: string };
+  const onOf = () => (w.sqlite.query(`SELECT on_ FROM room_agents WHERE agent_id = ?`).get(hand.id) as { on_: number }).on_;
+  const rows = () => (w.sqlite.query(`SELECT count(*) AS n FROM room_agents WHERE email = ? AND book_id = ?`).get(ME, ROOM) as { n: number }).n;
+  // Live: off and on as any agent.
+  expect(await seatSwitch.row(w.db as never, ME, hand.id, ROOM, false)).toBe(true);
+  expect(await seatSwitch.row(w.db as never, ME, hand.id, ROOM, true)).toBe(true);
+  expect(onOf()).toBe(1);
+  // Its machine went offline (down): its session comes back with it, so it can still be switched.
+  await seatSwitch.row(w.db as never, ME, hand.id, ROOM, false);
+  w.sqlite.run(`UPDATE agents SET state = 'down' WHERE id = ?`, [hand.id]);
+  expect(await seatSwitch.row(w.db as never, ME, hand.id, ROOM, true)).toBe(true);
+  // Its Claude exited: only a terminal opens it again.
+  await seatSwitch.row(w.db as never, ME, hand.id, ROOM, false);
+  w.sqlite.run(`UPDATE agents SET state = 'ended' WHERE id = ?`, [hand.id]);
+  expect(await seatSwitch.row(w.db as never, ME, hand.id, ROOM, true)).toBe("dropped");
+  expect(await seatSwitch.agent(w.db as never, ME, hand.id, ROOM, true)).toBe("dropped");
+  await seatSwitch.machine(w.db as never, ME, MAC, ROOM, true);
+  await seatSwitch.mine(w.db as never, ME, ROOM, true);
+  expect(onOf()).toBe(0);
+  // Its machine and Ligar Claude do not add a runner's agent in its place either.
+  expect(rows()).toBe(1);
+  expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+  // Off still works; another person's agent is still not yours.
+  expect(await seatSwitch.row(w.db as never, ME, hand.id, ROOM, false)).toBe(true);
+  expect(await seatSwitch.row(w.db as never, OTHER, hand.id, ROOM, true)).toBe(false);
+  // A runner's agent next to it still turns on with the machine.
+  const a = await add(w, { name: "runner" });
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  await seatSwitch.machine(w.db as never, ME, MAC, ROOM, true);
+  expect((await desiredFor(w.db as never, ME, MAC)).map((d) => d.name)).toEqual(["runner"]);
+  expect(onOf()).toBe(0);
+});
+
 test("the launch token binds before the switch is read: a runner's Claude is never told 'switched off' by another seat", async () => {
   const w = world();
   // An old seat on the machine, switched off (the persona-less @claude of the production case).

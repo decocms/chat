@@ -23,7 +23,8 @@
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
    * person, with its kind's logo, its name (its @ in this room), how it is (ouvindo, abrindo…, desligado), its kind
    * and machine, and its switch for this room. Every agent of yours here (owner, Dec 2026): the ones your machines'
-   * runners open and the ones a session opened by hand, each with rename and remove; then your cloud sandboxes.
+   * runners open and the ones a session opened by hand, each with rename and remove; then your cloud sandboxes. Only a
+   * runner opens an agent again, so one opened by hand whose session ended says so and has no switch.
    * `fresh` is the agent just added: it grows into the list, and after a minute without listening it says why.
    */
   let {
@@ -129,6 +130,8 @@
         return { label: text("rowListening"), tone: "on", stage: s.stage };
       case "idle":
         return { label: text("rowIdle"), tone: "off", stage: s.stage };
+      case "dropped":
+        return { label: text("rowDropped"), tone: "warn", stage: s.stage };
       case "failed":
         return s.reason === "offline"
           ? { label: text("stageOffline"), tone: "off", stage: s.stage }
@@ -317,6 +320,10 @@
   {#each agents as p (p.id)}
     {@const s = agentStatus(p)}
     {@const isFresh = p.name === fresh}
+    <!-- Opened by hand and its session ended: no runner opens it, so it has no switch; it is off until its person opens
+         it again in a terminal (Gimenes, Dec 2026: switch on ⇔ listening). Rename and remove still work. -->
+    {@const dropped = s.stage === "dropped"}
+    {@const dim = !p.on || dropped}
     <div
       data-agent-row-wrap={p.id}
       data-agent-stage={s.stage}
@@ -350,7 +357,8 @@
         {:else}
           <div
             data-agent={p.id}
-            data-agent-on={p.on}
+            data-agent-on={p.on && !dropped}
+            data-agent-dropped={dropped || undefined}
             data-agent-row-status={isFresh && late && !p.listening && p.on
               ? "failed"
               : undefined}
@@ -359,8 +367,8 @@
               isFresh && "animate-row-flash motion-reduce:animate-none",
             )}
           >
-            <div class={cn(ROW, !p.on && "text-muted-foreground")}>
-              {@render tile(p.kind, s.tone, !p.on)}<span
+            <div class={cn(ROW, dim && "text-muted-foreground")}>
+              {@render tile(p.kind, s.tone, dim)}<span
                 class="grid min-w-0 flex-1"
                 ><span class="truncate text-sm font-medium">@{p.name}</span
                 >{#if p.taken}<span class="truncate text-xs text-warning"
@@ -393,11 +401,11 @@
                 ><Icon icon="trash-01" /></IconButton
               >
             </span>
-            <Switch
-              checked={p.on}
-              onCheckedChange={(on) => deliver({ agent: p.id }, on)}
-              aria-label={text("agentSwitch", { name: `@${p.name}` })}
-            />
+            {#if !dropped}<Switch
+                checked={p.on}
+                onCheckedChange={(on) => deliver({ agent: p.id }, on)}
+                aria-label={text("agentSwitch", { name: `@${p.name}` })}
+              />{/if}
           </div>
           {#if isFresh && late && p.on && !p.listening}<div
               data-agent-row-error={p.id}
