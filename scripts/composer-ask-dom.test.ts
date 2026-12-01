@@ -417,6 +417,35 @@ describe("the composer becomes the request", () => {
     expect(h.texts()).toEqual([[10, "Negar: ok, mas num tema de preview"]]);
   });
 
+  test("after a failed send the composer keeps the reply; Esc then goes back to the request", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+      async () => ({ ok: false, error: "offline" }),
+    );
+    await settle();
+    press("3", document.body);
+    await settle();
+    await typeAndSend(h.target, "CIRCULEI15");
+    expect(h.sent).toHaveLength(1);
+    expect(askShown(h.target)).toBe(false);
+    expect(h.q("[data-composer-reply]")).not.toBeNull();
+    press("Escape", h.q("[data-composer] textarea"));
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+  });
+
+  test("Outra coisa… is an action after the radiogroup, not one of its radios", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+    );
+    await settle();
+    const group = h.q("[role='radiogroup']")!;
+    expect(group.querySelectorAll("[data-ask-option]")).toHaveLength(2);
+    const other = h.q("[data-ask-option='2']")!;
+    expect(group.contains(other)).toBe(false);
+    expect(other.getAttribute("role")).toBeNull();
+  });
+
   test("in a slider, the composer answers one question and the request comes back with the next", async () => {
     const both = roomWith([
       ask(10, QUESTION, ["BLACK15", "LOJA15"]),

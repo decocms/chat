@@ -73,8 +73,8 @@
         sending = true;
         return;
       }
+      // A failed send puts the reply back (the first case above): the composer keeps it for a retry.
       if (sending && draft.phase === "idle") sent = [...sent, id];
-      if (draft.phase === "error") return;
       answering = null;
       chatIn = "";
     });
