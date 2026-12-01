@@ -27,6 +27,16 @@ import {
 } from "../root-room/session";
 import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
+import { createRoomConnection } from "../../app/roomConnection";
+import type { ContentRpcClient } from "../../../shared/contentRpc";
+import {
+  createDataflowHub,
+  createHttpRoomConnection,
+  dataflowOverride,
+  readByIds,
+  rememberDataflow,
+  rememberedDataflow,
+} from "../ws-me-dataflow/dataflow";
 import { ringNotice } from "../call/ring";
 import type { createPersonalConnection } from "../home/connection";
 import { copyRoomTarget, titleOwnDm, type RoomTarget } from "../home/model";
@@ -61,6 +71,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   runnerFetch?: FetchLike;
   device?: Pick<DeviceLock, "cancel" | "dispose" | "visibility">;
   roomConnection?: Parameters<typeof createRootRoomSession>[0]["connection"];
+  /** The content API (POST /api/rpc): with it and the flag on, the ws-me data flow (web/features/ws-me-dataflow). */
+  contentRpc?: ContentRpcClient;
   personalConnection?: (
     options: Parameters<typeof createPersonalConnection>[0],
   ) => ReturnType<typeof createPersonalConnection>;
@@ -153,6 +165,47 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         options.roomCache!.keep(value.me.email, ids);
       })
     : () => {};
+  // The ws-me data flow: on per person from the server (/api/me flags); a development override (?dataflow=).
+  const dataflowDev = dataflowOverride(
+    browser.href(),
+    browser.storage,
+    browser.shellVersion === "development",
+  );
+  const dataflowOn = () => {
+    if (!options.contentRpc || !options.messagesApi) return false;
+    if (dataflowDev) return dataflowDev === "on";
+    const me = get(personal.state).me;
+    return me
+      ? me.flags?.dataflow === "wsme"
+      : rememberedDataflow(browser.storage);
+  };
+  const dataflowApi =
+    options.contentRpc && options.messagesApi
+      ? {
+          byIds: (roomId: string, ids: readonly number[]) =>
+            readByIds(options.contentRpc!, roomId, ids),
+          post: options.messagesApi.post,
+        }
+      : null;
+  const dataflow = dataflowApi
+    ? createDataflowHub({
+        api: dataflowApi,
+        cache: options.roomCache,
+        account: () => get(personal.state).me?.email ?? null,
+      })
+    : null;
+  let dataflowKnown: boolean | null = null;
+  const stopDataflowFlag = personal.state.subscribe((value) => {
+    if (!value.me) return;
+    const on = value.me.flags?.dataflow === "wsme";
+    if (on === dataflowKnown) return;
+    const first = dataflowKnown === null;
+    dataflowKnown = on;
+    rememberDataflow(browser.storage, on);
+    // The flag changed while the app is open: the personal socket moves to its other path at once; the open room
+    // keeps its connection until the next room opens.
+    if (!first && !dataflowDev) browser.enqueue(() => channel.restart());
+  });
   const root = createRootRoomSession({
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
@@ -162,7 +215,21 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             : ""
         }`,
       ),
-    connection: options.roomConnection,
+    connection: (connectionOptions) =>
+      dataflow && dataflowApi && dataflowOn()
+        ? createHttpRoomConnection({
+            ...connectionOptions,
+            hub: dataflow,
+            api: dataflowApi,
+            roomOf: (url) => {
+              const parsed = new URL(url);
+              return {
+                roomId: decodeURIComponent(parsed.pathname.split("/")[2] ?? ""),
+                lite: parsed.searchParams.get("lite") === "1",
+              };
+            },
+          })
+        : (options.roomConnection ?? createRoomConnection)(connectionOptions),
     ...(options.roomCache
       ? {
           persist: options.roomCache,
@@ -382,7 +449,18 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     refreshRoom: refreshRoomAgents,
     alert: () => pwa.alert(),
     ring: ringNotice,
-    url: () => browser.socketUrl("/ws-me"),
+    // The data flow's socket is /realtime (the new name of /ws-me), with ?since= to catch up after a drop.
+    url: () => {
+      if (!dataflow || !dataflowOn()) return browser.socketUrl("/ws-me");
+      const seq = dataflow.seq();
+      return browser.socketUrl(
+        seq === null ? "/realtime" : `/realtime?since=${seq}`,
+      );
+    },
+    roomEvent: (notice) => {
+      if (dataflow && dataflowOn()) dataflow.receive(notice);
+    },
+    resync: (seq) => dataflow?.resync(seq),
     visible: browser.visible,
     listenVisibility: browser.listenVisibility,
   });
@@ -824,6 +902,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
+      stopDataflowFlag();
       router.dispose();
       root.dispose();
       navigation.dispose();

@@ -1,3 +1,4 @@
+import { dataflowOn } from "./flags";
 import "server-only";
 import { caughtMessage } from "./providerMetadata";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
@@ -1348,6 +1349,8 @@ export class Book extends DurableObject<Env> {
     const to = this.sql.exec<{ p: string | null }>(`SELECT private_to AS p FROM messages WHERE id = ?`, id).toArray()[0]?.p;
     if (to) this.sendTo(this.socketsOf(to), data);
     else this.broadcast(data);
+    // Every change of a stored message goes through here (edit, delete, reactions, choices, move).
+    this.roomEvent(data.t === "msgEdit" && data.deleted ? "delete" : "edit", id, to ?? null);
   }
 
   // ---- mutations (shared by humans over WS and by AI tools) ----
@@ -1389,6 +1392,7 @@ export class Book extends DurableObject<Env> {
     // mail, no "answered here" (src/privateAsk.ts).
     if (privateTo) this.sendTo(this.socketsOf(privateTo), event);
     else this.broadcast(event);
+    this.roomEvent("new", id, privateTo);
     // The D1 index keeps the newest id so the agent inbox is one query, not one DO call per room, and which kind
     // spoke last (people vs agents/@vibe) for the switcher's dots. People here now have seen it.
     const byPerson = !extra.kind && author !== "ai";
@@ -2136,6 +2140,26 @@ export class Book extends DurableObject<Env> {
   roomMessages(bookId: string, q: { thread: string; before?: number; after?: number; limit: number }, viewer: string) {
     this.bind(bookId);
     return this.messagesPage(q, viewer);
+  }
+  /** GET /api/books/:id/messages?ids= and /messages/:mid (the ws-me data flow): these messages, as the socket sends
+   *  them, ≤100. The route checks membership. Another person's private message is missing, like one that is not there. */
+  messagesByIds(bookId: string, ids: readonly number[], viewer: string) {
+    this.bind(bookId);
+    const want = [...new Set(ids.map((x) => Math.trunc(x)).filter((x) => x > 0))].slice(0, 100);
+    const rows = want.length ? this.sql.exec(`SELECT * FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()} ORDER BY id`, ...want, viewer).toArray() : [];
+    const messages = this.messageRows(rows);
+    const found = new Set(messages.map((m) => m.id));
+    return { messages, acks: this.acksList(messages.map((m) => m.id)), missing: want.filter((x) => !found.has(x)) };
+  }
+  /** The ws-me data flow: tell the members' Person DOs (or the private message's owner) which messages changed. They
+   *  number and log it for /ws-me?since= (src/person.ts). Content-free: the app reads the messages over HTTP. */
+  roomEvent(kind: "new" | "edit" | "delete", id: number, privateTo?: string | null) {
+    const book = this.get("book_id");
+    if (!book) return;
+    const event = { t: "room" as const, book, ids: [id], kind };
+    const to = privateTo !== undefined ? privateTo : this.sql.exec<{ p: string | null }>(`SELECT private_to AS p FROM messages WHERE id = ?`, id).toArray()[0]?.p;
+    // Only the people with the flag on (src/flags.ts) get it: no extra Person DO work for anyone else.
+    this.ctx.waitUntil(Promise.resolve(to ? [to] : this.members()).then((m) => { const on = m.filter((e) => dataflowOn(this.env, e)); return on.length ? poke(this.env, on, event) : undefined; }).catch(() => {}));
   }
   /** What a link to this room names (src/linkTarget.ts decides what the viewer may see). The route checks membership. */
   linkPeek(bookId: string, q: { message?: number; thread?: string }): LinkPeek {
@@ -3225,6 +3249,7 @@ export class Book extends DurableObject<Env> {
       const json = JSON.stringify(card);
       this.sql.exec(`UPDATE messages SET card = ? WHERE id = ?`, json, msgId);
       this.broadcast({ t: "msgCard", id: msgId, card: json });
+      this.roomEvent("edit", msgId);
       return { ok: true as const, id: msgId };
     }
     if (!this.knownThread(thread)) thread = "main";

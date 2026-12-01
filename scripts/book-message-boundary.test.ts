@@ -463,7 +463,10 @@ test("actual Fire card updates require owned card and emit the normalized replac
       },
     },
     broadcast: (value: unknown) => events.push(value),
+    // The ws-me data flow's content-free poke (src/book.ts roomEvent).
+    roomEvent: (kind: string, id: number) => roomEvents.push([kind, id]),
   };
+  const roomEvents: unknown[][] = [];
   expect(
     await invoke(
       "fireCard",

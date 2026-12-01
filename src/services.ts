@@ -1,3 +1,5 @@
+import { flagsFor } from "./flags";
+import type { ContentPorts } from "./contentRpc";
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
 import { readTweet } from "./tweets";
 import { readRecords } from "./records";
@@ -69,7 +71,7 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
   if (cached?.ok) {
     // A cache written by an older deploy that no longer fits the schema is recomputed, not served.
     const hit = MeData.safeParse(await cached.json().catch(() => null));
-    if (hit.success) return { ...hit.data, v: await currentVersion(env, req.url), cached: true };
+    if (hit.success) return { ...hit.data, v: await currentVersion(env, req.url), cached: true, flags: flagsFor(env, email) };
   }
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
   // people from your rooms. Free providers (gmail.com…) have none (Gimenes #5006).
@@ -170,7 +172,7 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
   if (dropped.length) console.error("/api/me dropped rows off schema", dropped);
   const gen = cached?.headers.get("x-gen");
   if (gen) ctx.waitUntil(person.fetch("https://person/me", { method: "PUT", body: JSON.stringify(out), headers: { "x-gen": gen } }).then(() => {}, () => {}));
-  return MeResult.parse({ ...out, v: await currentVersion(env, req.url) });
+  return MeResult.parse({ ...out, v: await currentVersion(env, req.url), flags: flagsFor(env, email) });
 }
 
 export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, req0: Request): ApiServices {
@@ -196,6 +198,16 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     callDecline: (roomId) => bookStub(env, roomId).callDecline(roomId, email),
     humanPost: (roomId, text, thread, clientId, extra) => bookStub(env, roomId).humanPost(roomId, email, text, thread, en, { clientId, ...extra }),
     roomMessages: (roomId, query) => bookStub(env, roomId).roomMessages(roomId, query, email),
+    content: {
+      isMember: (roomId) => isMember(env.DB, roomId, email),
+      byIds: (roomId, ids) => bookStub(env, roomId).messagesByIds(roomId, ids, email),
+      page: (roomId, q) => bookStub(env, roomId).roomMessages(roomId, q, email),
+      eventsSince: async (seq) => {
+        const r = await env.PEOPLE.get(env.PEOPLE.idFromName(email)).fetch(`https://person/events?since=${seq}`);
+        if (!r.ok) throw Error(`person events ${r.status}`);
+        return (await r.json()) as Awaited<ReturnType<ContentPorts["eventsSince"]>>;
+      },
+    },
     roomState: (roomId, query) => bookStub(env, roomId).roomState(roomId, email, query),
     linkTarget: (roomId, query) =>
       resolveLink(

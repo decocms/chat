@@ -38,6 +38,9 @@ export function createApplicationPersonalChannel(options: {
   alert?(book: string): void;
   /** A DM's call rings me, or stopped ringing (no `from`). */
   ring?: ConnectionOptions["onRing"];
+  /** The ws-me data flow (flag on): room message events and catch-up gaps. */
+  roomEvent?: ConnectionOptions["onRoom"];
+  resync?: ConnectionOptions["onResync"];
   url: ConnectionOptions["url"];
   visible: ConnectionOptions["visible"];
   listenVisibility: ConnectionOptions["listenVisibility"];
@@ -129,6 +132,12 @@ export function createApplicationPersonalChannel(options: {
       },
       onRing(ring) {
         if (owns()) options.ring?.(ring);
+      },
+      onRoom(notice) {
+        if (owns()) options.roomEvent?.(notice);
+      },
+      onResync(seq) {
+        if (owns()) options.resync?.(seq);
       },
       onAlert(book) {
         if (owns() && book !== options.currentRoom()) options.alert?.(book);

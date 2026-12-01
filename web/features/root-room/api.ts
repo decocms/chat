@@ -1,6 +1,6 @@
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
-import { MessagesPage } from "../../../shared/schemas";
+import { MessagesPage, PostMessageResult } from "../../../shared/schemas";
 import { RoomEventSchemas, type RoomStateEvent } from "../../../shared/events";
 
 /** GET /api/books/:id/messages (cache plan, PR 1): a page of a thread over HTTP, the same page the socket's
@@ -34,6 +34,27 @@ export function createMessagesApi(fetcher?: FetchLike) {
         if (!response.ok) return null;
         const page = MessagesPage.safeParse(await response.json());
         return page.success ? page.data : null;
+      } catch {
+        return null;
+      }
+    },
+    /** POST /api/books/:id/post: a message over HTTP (the ws-me data flow sends this way: it has no room socket). */
+    async post(
+      roomId: string,
+      body: {
+        text: string;
+        thread: string;
+        client_id?: string;
+        files?: string[];
+      },
+    ): Promise<PostMessageResult | null> {
+      try {
+        const response = await api.post.$post({
+          param: { id: encodeURIComponent(roomId) },
+          json: body,
+        });
+        const out = PostMessageResult.safeParse(await response.json());
+        return out.success ? out.data : null;
       } catch {
         return null;
       }

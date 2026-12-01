@@ -9,6 +9,7 @@ import { createAuthLogoutApi } from "../auth/api";
 import { createAgentsApi } from "../agents/api";
 import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
+import { createContentRpcClient } from "../../../shared/contentRpc";
 import { pwaLogoutWarning, pwaLogoutFailure } from "../pwa/copy";
 import {
   resolveApplicationLanguage,
@@ -163,6 +164,7 @@ export function createBrowserApplicationServices(options: {
     accountApi: createAccountApi(fetcher),
     agentsApi: createAgentsApi(fetcher),
     messagesApi: createMessagesApi(fetcher),
+    contentRpc: createContentRpcClient(fetcher),
     roomCache: createRoomCache(readIndexedDb(win)),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,

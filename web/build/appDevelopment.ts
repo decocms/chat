@@ -13,7 +13,7 @@ import {
 } from "./developmentRequests.ts";
 
 export const workerRoutes =
-  "^/(?:$|\\?|api(?:/|$)|ws(?:/|-)|yjs/|auth(?:/|$)|oauth/|authorize(?:[/?]|$)|token(?:[/?]|$)|register(?:[/?]|$)|logout(?:[/?]|$)|login(?:[/?]|$)|archived(?:[/?]|$)|b/|mail/|\\.well-known/)";
+  "^/(?:$|\\?|api(?:/|$)|ws(?:/|-)|realtime(?:[/?]|$)|yjs/|auth(?:/|$)|oauth/|authorize(?:[/?]|$)|token(?:[/?]|$)|register(?:[/?]|$)|logout(?:[/?]|$)|login(?:[/?]|$)|archived(?:[/?]|$)|b/|mail/|\\.well-known/)";
 
 export function isSourceApp(url: string): boolean {
   let parsed: URL;

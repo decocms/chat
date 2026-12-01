@@ -30,6 +30,18 @@ export const PersonEventSchemas = {
     name: z.optional(z.string()),
     avatar: z.optional(z.nullable(z.number())),
   }),
+  /** Messages of a room changed (the ws-me data flow, web/features/ws-me-dataflow): new, edited (text, reactions,
+   *  choices, card, thread) or deleted. Content-free: the app reads them with GET /api/books/:id/messages?ids=.
+   *  seq: this person's event number (src/person.ts), for /ws-me?since=<seq> catch-up. */
+  room: z.object({
+    t: z.literal("room"),
+    book: z.string(),
+    ids: z.array(z.number()),
+    kind: z.enum(["new", "edit", "delete"]),
+    seq: z.optional(z.number()),
+  }),
+  /** /ws-me?since=<seq> asked for events older than the log keeps: read the rooms again over HTTP, then go on from seq. */
+  resync: z.object({ t: z.literal("resync"), seq: z.number() }),
   /** A machine's desired agents (src/desiredState.ts), for its CLI hub only: the full list, each time. */
   desired: z.object({
     t: z.literal("desired"),
@@ -55,6 +67,8 @@ export const PersonEventSchema = z.discriminatedUnion("t", [
   PersonEventSchemas.presence,
   PersonEventSchemas.ring,
   PersonEventSchemas.desired,
+  PersonEventSchemas.room,
+  PersonEventSchemas.resync,
 ]);
 export type PersonEvent = z.infer<typeof PersonEventSchema>;
 /** Accept raw WebSocket event.data only: a JSON-RPC notification, method = t (shared/jsonRpc.ts). Binary, non-JSON

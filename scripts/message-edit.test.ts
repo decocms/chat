@@ -49,6 +49,7 @@ function fixture() {
     },
   };
   const frames: string[] = [];
+  const pokes: { who: string; event: { t: string } & Record<string, unknown> }[] = [];
   const ws = { readyState: 1, send: (frame: string) => frames.push(frame) };
   // D1 is a fake; the values bound to each statement are kept, so a test can see what was written.
   const d1: { query: string; values: unknown[] }[] = [];
@@ -75,6 +76,18 @@ function fixture() {
     ctx as unknown as ConstructorParameters<typeof Book>[0],
     {
       DB: { prepare: statement, batch: async () => [] },
+      // The ws-me data flow is on for `other` only (src/flags.ts).
+      DATAFLOW_WSME: "other@example.test",
+      // The members' Person DOs: what each one was poked with (the ws-me data flow's room events).
+      PEOPLE: {
+        idFromName: (who: string) => who,
+        get: (who: string) => ({
+          fetch: async (_url: string, init: { body: string }) => {
+            pokes.push({ who, event: JSON.parse(init.body) });
+            return new Response(null, { status: 204 });
+          },
+        }),
+      },
       DOC_ROOMS: {
         idFromName: () => "doc",
         get: () => ({ setText: async () => {} }),
@@ -103,7 +116,7 @@ function fixture() {
       ? { ok: false as const, error: reply.error.message }
       : { ok: true as const };
   };
-  return { book, run, db, frames, d1 };
+  return { book, run, db, frames, d1, pokes };
 }
 const row = (db: Database, id: number) =>
   db
@@ -303,7 +316,8 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
     { length: 4 },
     (_, i) => book.addMessage("main", email, `m${i}`).id,
   );
-  const at = Date.now(), rev = book.currentRev();
+  const at = Date.now(),
+    rev = book.currentRev();
   db.query(`UPDATE messages SET ts = ts - 1000`).run();
   const fresh = book.addMessage("e1", email, "new").id;
   expect(await run({ t: "msg.edit", id: ids[1]!, text: "m1 edited" })).toEqual({
@@ -345,10 +359,22 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
   // time from the future: the whole state.
   expect(book.resumeOf(url(""), "main", window, "h1", email)).toBeNull();
   expect(
-    book.resumeOf(url(`since=${ids[3]}&at=${at}&eh=h1`), "main", window, "h1", email),
+    book.resumeOf(
+      url(`since=${ids[3]}&at=${at}&eh=h1`),
+      "main",
+      window,
+      "h1",
+      email,
+    ),
   ).toBeNull();
   expect(
-    book.resumeOf(url(`since=${ids[3]}&at=${at}&eh=h1&rev=${book.currentRev() + 1}`), "main", window, "h1", email),
+    book.resumeOf(
+      url(`since=${ids[3]}&at=${at}&eh=h1&rev=${book.currentRev() + 1}`),
+      "main",
+      window,
+      "h1",
+      email,
+    ),
   ).toBeNull();
   expect(
     book.resumeOf(
@@ -371,7 +397,13 @@ test("a reconnect resumes: newer, edited and deleted messages plus the open thre
   // More than 200 changed rows: the whole state.
   for (let i = 0; i < 201; i++) book.addMessage("main", email, `bulk ${i}`);
   expect(
-    book.resumeOf(url(`since=${ids[3]}&at=${at}&rev=${rev}`), "main", window, "h1", email),
+    book.resumeOf(
+      url(`since=${ids[3]}&at=${at}&rev=${rev}`),
+      "main",
+      window,
+      "h1",
+      email,
+    ),
   ).toBeNull();
 });
 
@@ -427,7 +459,9 @@ test("a light socket gets hello, not state; GET room answers the same state a so
     const at = Number(state!.at),
       eh = String(state!.eh),
       rev = Number(state!.rev);
-    const [resumed] = await open(`&since=${first}&at=${at}&eh=${eh}&rev=${rev}`);
+    const [resumed] = await open(
+      `&since=${first}&at=${at}&eh=${eh}&rev=${rev}`,
+    );
     expect(resumed).toMatchObject({ resume: true, epicsSame: true });
     expect(
       JSON.parse(
@@ -678,4 +712,120 @@ test("a resume sends the docs map again when another thread's doc changed, so th
   const after = await resume(rev);
   expect(after.resume).toBe(true);
   expect(after.docs).toEqual({});
+});
+
+test("ws-me data flow: messages by id, as the socket sends them, a private one missing for others", async () => {
+  const { book } = fixture();
+  const a = book.addMessage("main", email, "a").id;
+  const b = book.addMessage("e1", other, "b").id;
+  const got = book.messagesByIds("abcdef", [b, a, 999_999, a], email);
+  expect(got.messages.map((m) => m.text)).toEqual(["a", "b"]);
+  expect(got.missing).toEqual([999_999]);
+  // Over 100 ids: the first 100 only.
+  expect(
+    book.messagesByIds(
+      "abcdef",
+      Array.from({ length: 150 }, (_, i) => i + 1),
+      email,
+    ).missing.length,
+  ).toBe(98);
+});
+
+test("ws-me data flow: a new, edited, reacted or deleted message pokes the members with its id (no content)", async () => {
+  const { book, run, pokes } = fixture();
+  const id = book.addMessage("main", email, "hello").id;
+  await run({ t: "msg.edit", id, text: "hello 2" });
+  await run({ t: "msg.delete", id });
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  const rooms = pokes
+    .filter((p) => p.event.t === "room" && p.who === other)
+    .map((p) => p.event);
+  expect(rooms).toEqual([
+    { t: "room", book: "abcdef", ids: [id], kind: "new" },
+    { t: "room", book: "abcdef", ids: [id], kind: "edit" },
+    { t: "room", book: "abcdef", ids: [id], kind: "delete" },
+  ]);
+  expect(JSON.stringify(rooms)).not.toContain("hello");
+  // Nobody without the flag is poked with room events.
+  expect(pokes.filter((p) => p.event.t === "room" && p.who !== other)).toEqual(
+    [],
+  );
+});
+
+test("content API messages.list over the real Book: cursors both ways, edges, empty pages, private rows", async () => {
+  const { book } = fixture();
+  const { handleContentRpc } = await import("../src/contentRpc");
+  const ids = Array.from(
+    { length: 5 },
+    (_, i) => book.addMessage("e1", email, `m${i}`).id,
+  );
+  book.addMessage("main", email, "elsewhere");
+  const ports = {
+    isMember: async () => true,
+    byIds: async (_room: string, want: number[]) =>
+      book.messagesByIds("abcdef", want, email),
+    page: async (
+      _room: string,
+      q: { thread: string; before?: number; after?: number; limit: number },
+    ) => book.roomMessages("abcdef", q, email),
+    eventsSince: async (seq: number) => ({ events: [], seq, reset: false }),
+  };
+  const list = async (params: Record<string, unknown>) => {
+    const out = JSON.parse(
+      (await handleContentRpc(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "messages.list",
+          params: { room: "abcdef", thread: "e1", ...params },
+        }),
+        ports,
+      ))!,
+    );
+    return out.result as {
+      items: { id: number; text: string }[];
+      nextCursor: string | null;
+      hasMore: boolean;
+    };
+  };
+  const texts = (r: { items: { text: string }[] }) =>
+    r.items.map((m) => m.text);
+  // Newest first page, in id order; walk back to the start.
+  const p1 = await list({ limit: 2 });
+  expect([texts(p1), p1.hasMore]).toEqual([["m3", "m4"], true]);
+  const p2 = await list({ limit: 2, cursor: p1.nextCursor });
+  expect([texts(p2), p2.hasMore]).toEqual([["m1", "m2"], true]);
+  const p3 = await list({ limit: 2, cursor: p2.nextCursor });
+  expect([texts(p3), p3.hasMore]).toEqual([["m0"], false]);
+  const p4 = await list({ limit: 2, cursor: p3.nextCursor });
+  // Past the start: empty, and the cursor stays where it was.
+  expect([texts(p4), p4.hasMore, p4.nextCursor]).toEqual([
+    [],
+    false,
+    p3.nextCursor,
+  ]);
+  // Forward from the oldest, then catch up from the newest: nothing new until a message comes.
+  const f1 = await list({ direction: "after", limit: 3 });
+  expect([texts(f1), f1.hasMore]).toEqual([["m0", "m1", "m2"], true]);
+  const f2 = await list({
+    direction: "after",
+    limit: 3,
+    cursor: f1.nextCursor,
+  });
+  expect([texts(f2), f2.hasMore]).toEqual([["m3", "m4"], false]);
+  const f3 = await list({ direction: "after", cursor: f2.nextCursor });
+  expect([texts(f3), f3.nextCursor]).toEqual([[], f2.nextCursor]);
+  book.addMessage("e1", email, "m5");
+  expect(
+    texts(await list({ direction: "after", cursor: f2.nextCursor })),
+  ).toEqual(["m5"]);
+  // An empty thread: no items, no cursor.
+  expect(await list({ thread: "nothing" })).toEqual({
+    items: [],
+    acks: [],
+    nextCursor: null,
+    hasMore: false,
+  } as never);
+  expect(ids).toHaveLength(5);
 });

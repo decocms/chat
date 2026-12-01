@@ -88,6 +88,7 @@ export type Env = {
   ISSUES_ROOM?: string;
   AGENT_STREAK_OFF?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
+  DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
   CF_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;
   MODEL_FAST: string;
@@ -511,7 +512,8 @@ app.use("*", async (c, next) => {
   }
   c.set("email", email);
   await next();
-  if (c.req.method !== "GET" && c.req.path.startsWith("/api/") && !isAppDocumentNavigation(c.req.raw) && c.res.status < 400) c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }));
+  // POST /api/rpc only reads (the content API): it changes nothing the app shows.
+  if (c.req.method !== "GET" && c.req.path.startsWith("/api/") && c.req.path !== "/api/rpc" && !isAppDocumentNavigation(c.req.raw) && c.res.status < 400) c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }));
 });
 
 
@@ -642,13 +644,16 @@ app.get("/yjs/:name", async (c) => {
 });
 
 // The app's own channel (one per person): "something you see changed, fetch it once" instead of polling.
-app.get("/ws-me", async (c) => {
+// /realtime; /ws-me is its old name, kept for tabs and apps that still use it.
+const appSocket = async (c: Context<Ctx>) => {
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
   // x-person: the DO learns whose it is, so it can tell that person's DM contacts when the app opens or closes.
   const req = new Request(c.req.raw);
   req.headers.set("x-person", c.get("email"));
   return c.env.PEOPLE.get(c.env.PEOPLE.idFromName(c.get("email"))).fetch(req);
-});
+};
+app.get("/realtime", appSocket);
+app.get("/ws-me", appSocket);
 app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);

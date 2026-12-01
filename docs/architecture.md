@@ -45,7 +45,8 @@ Rules:
 
 ## Real-time messages
 
-- The browser opens one WebSocket to the room (`/ws/:id` → `Book`) and one to the person (`/ws-me` → `Person`).
+- The browser opens one WebSocket to the room (`/ws/:id` → `Book`) and one to the person (`/realtime` → `Person`; `/ws-me` is its old name and stays for old clients).
+- The ws-me data flow (a test, on for each person in `src/flags.ts`): the app opens no `/ws/:id`. `/realtime` sends `{ t: "room", book, ids, kind, seq }` and the app reads the content with the content API (`POST /api/rpc`). Read [content-rpc.md](content-rpc.md).
 - The Durable Objects use WebSocket hibernation. An idle socket costs nothing.
 - The app does not poll. When a value changes, the server sends a "poke" to the `Person`. The open tabs then fetch again one time.
 - Send only the data that changed. A large snapshot to each tab is a known problem.

@@ -17,7 +17,16 @@ export type PersonalNotice =
       name?: string;
       avatar?: number | null;
     }
-  | ({ kind: "presence" } & PresenceUpdate);
+  | ({ kind: "presence" } & PresenceUpdate)
+  /** The ws-me data flow (web/features/ws-me-dataflow): messages of a room changed, or a catch-up gap. */
+  | ({ kind: "room" } & RoomNotice)
+  | { kind: "resync"; seq: number };
+export type RoomNotice = {
+  book: string;
+  ids: number[];
+  change: "new" | "edit" | "delete";
+  seq?: number;
+};
 export function decodePersonalNotice(raw: unknown): PersonalNotice | null {
   const event = parsePersonEvent(raw);
   return event?.t === "me"
@@ -28,16 +37,26 @@ export function decodePersonalNotice(raw: unknown): PersonalNotice | null {
         ? { kind: "alert", book: event.book }
         : event?.t === "presence"
           ? { kind: "presence", people: event.people, all: event.all === 1 }
-          : event?.t === "ring"
+          : event?.t === "room"
             ? {
-                kind: "ring",
+                kind: "room",
                 book: event.book,
-                from: event.from,
-                until: event.until,
-                name: event.name,
-                avatar: event.avatar,
+                ids: event.ids,
+                change: event.kind,
+                seq: event.seq,
               }
-            : null;
+            : event?.t === "resync"
+              ? { kind: "resync", seq: event.seq }
+              : event?.t === "ring"
+                ? {
+                    kind: "ring",
+                    book: event.book,
+                    from: event.from,
+                    until: event.until,
+                    name: event.name,
+                    avatar: event.avatar,
+                  }
+                : null;
 }
 type PersonalSocket = Pick<
   WebSocket,
@@ -56,6 +75,9 @@ export function createPersonalConnection(options: {
   ) => void;
   /** A DM contact opened or closed the app (src/person.ts). */
   onPresence?: (update: PresenceUpdate) => void;
+  /** The ws-me data flow: a room's messages changed / a catch-up gap (only with the flag on). */
+  onRoom?: (notice: RoomNotice) => void;
+  onResync?: (seq: number) => void;
   onVisible: () => void;
   onConnected?: () => void;
   onDisconnected?: () => void;
@@ -113,7 +135,11 @@ export function createPersonalConnection(options: {
       else if (notice.kind === "ring") {
         const { kind: _kind, ...ring } = notice;
         options.onRing?.(ring);
-      } else options.onPresence?.({ people: notice.people, all: notice.all });
+      } else if (notice.kind === "room") {
+        const { kind: _kind, ...room } = notice;
+        options.onRoom?.(room);
+      } else if (notice.kind === "resync") options.onResync?.(notice.seq);
+      else options.onPresence?.({ people: notice.people, all: notice.all });
     };
     current.onclose = () => {
       if (!active || socket !== current) return;
