@@ -85,7 +85,10 @@
     line ??
       (status
         ? (roomStatus(room, seen, waits, now, lang)[0] ?? note)
-        : undefined),
+        : // A DM shows the other person's email: names and photos can be anyone's (Gui #7256).
+          dm && !dm.self && dm.name !== dm.email
+          ? dm.email
+          : undefined),
   );
 </script>
 
