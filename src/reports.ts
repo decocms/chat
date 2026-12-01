@@ -281,8 +281,11 @@ async function wsStateLine(env: Env, start: number, end: number) {
 async function agentCallLine(env: Env, start: number, end: number) {
   const r = await env.DB.prepare(`SELECT json_extract(dims, '$.tool') AS tool, json_extract(dims, '$.client') AS client, count(*) AS n FROM events WHERE name = 'agent_call' AND ts >= ? AND ts < ? GROUP BY tool, client ORDER BY n DESC LIMIT 6`).bind(start, end).all<{ tool: string; client: string; n: number }>();
   const total = await env.DB.prepare(`SELECT count(*) AS n FROM events WHERE name = 'agent_call' AND ts >= ? AND ts < ?`).bind(start, end).first<{ n: number }>();
-  if (!total?.n) return "";
-  return `\n- Chamadas de tool dos Claudes (últimas 24h, sem as escutas wait_for_messages/claude_rooms): **${total.n}** · ${r.results.map((x) => `${x.tool}/${x.client || "?"} ${x.n}`).join(" · ")}`;
+  // Over the per-person /mcp cap (src/agent.ts MCP_LIMIT): one row a minute per person, so n ≈ minutes limited.
+  const limited = await env.DB.prepare(`SELECT user, json_extract(dims, '$.tool') AS tool, json_extract(dims, '$.cli') AS cli, count(*) AS n FROM events WHERE name = 'mcp_limited' AND ts >= ? AND ts < ? GROUP BY user ORDER BY n DESC LIMIT 5`).bind(start, end).all<{ user: string; tool: string | null; cli: string | null; n: number }>();
+  const cap = limited.results.length ? `\n- Acima do limite de /mcp (minutos limitados, por pessoa): ${limited.results.map((x) => `${x.user} ${x.n} min (${x.tool || "?"}, CLI ${x.cli || "?"})`).join(" · ")}` : "";
+  if (!total?.n) return cap;
+  return `\n- Chamadas de tool dos Claudes (últimas 24h, sem as escutas wait_for_messages/claude_rooms): **${total.n}** · ${r.results.map((x) => `${x.tool}/${x.client || "?"} ${x.n}`).join(" · ")}${cap}`;
 }
 
 export async function productReport(env: Env, now = Date.now()) {

@@ -3482,6 +3482,25 @@ export async function handleAgentMcp(
   if (!body) return rpcError(null, -32600, "Invalid Request", 400);
   if (body.id === undefined) return new Response(null, { status: 202 });
   const p = body.params ?? {};
+  // Per person: a listener stuck in a loop on one machine made 56k /mcp calls an hour (Dec 2026, epic fd428278), each
+  // one several D1 queries. Over the cap the call fails; the CLI's loops sleep 15s on an error, so a runaway slows
+  // down by itself. Recorded once a minute per person, so the product report says whose and what.
+  if (!(await env.MCP_LIMIT.limit({ key: props.email })).success) {
+    if (due(`limited:${props.email}`))
+      ctx.waitUntil(
+        track(env, "mcp_limited", {
+          user: props.email,
+          dims: {
+            method: body.method,
+            tool: body.method === "tools/call" ? String(p.name ?? "") : "",
+            client: props.client,
+            ua: (request.headers.get("user-agent") ?? "").slice(0, 60),
+            cli: (request.headers.get("x-deco-chat-cli") ?? "").slice(0, 20),
+          },
+        }),
+      );
+    return rpcError(body.id ?? null, -32000, "Too many deco.chat calls from your account this minute: wait a few seconds and try again.", 429);
+  }
   const origin = new URL(request.url).origin;
   // The agent = this MCP session (Mcp-Session-Id, issued at initialize and owned by this person); clients that
   // don't keep sessions fall back to one agent per person and client.
