@@ -429,6 +429,54 @@ describe("the composer becomes the request", () => {
     expect(h.sent).toHaveLength(1);
     expect(askShown(h.target)).toBe(false);
     expect(h.q("[data-composer-reply]")).not.toBeNull();
+    expect(h.q<HTMLTextAreaElement>("[data-composer] textarea")?.value).toBe(
+      "CIRCULEI15",
+    );
+    press("Escape", h.q("[data-composer] textarea"));
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+  });
+
+  test("a send that fails after you typed again keeps the composer, with the reply put back", async () => {
+    let fail = () => {};
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+      () =>
+        new Promise<CommandOutcome>((resolve) => {
+          fail = () => resolve({ ok: false, error: "offline" });
+        }),
+    );
+    await settle();
+    press("3", document.body);
+    await settle();
+    await typeAndSend(h.target, "CIRCULEI15");
+    const field = h.q<HTMLTextAreaElement>("[data-composer] textarea")!;
+    field.value = "e mais isto";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    await settle();
+    fail();
+    await settle();
+    expect(askShown(h.target)).toBe(false);
+    expect(h.q("[data-composer-reply]")).not.toBeNull();
+    press("Escape", field);
+    await settle();
+    expect(askShown(h.target)).toBe(true);
+  });
+
+  test("after an unconfirmed send the composer keeps the reply; Esc still goes back to the request", async () => {
+    const h = renderComposer(
+      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+      async () => {
+        throw new Error("network");
+      },
+    );
+    await settle();
+    press("3", document.body);
+    await settle();
+    await typeAndSend(h.target, "CIRCULEI15");
+    expect(askShown(h.target)).toBe(false);
+    expect(h.q("[data-composer-reply]")).not.toBeNull();
     press("Escape", h.q("[data-composer] textarea"));
     await settle();
     expect(askShown(h.target)).toBe(true);
@@ -443,6 +491,9 @@ describe("the composer becomes the request", () => {
     expect(group.querySelectorAll("[data-ask-option]")).toHaveLength(2);
     const other = h.q("[data-ask-option='2']")!;
     expect(group.contains(other)).toBe(false);
+    // Right after the options, in the same column.
+    expect(group.nextElementSibling).toBe(other);
+    expect(other.parentElement).toBe(group.parentElement);
     expect(other.getAttribute("role")).toBeNull();
   });
 
