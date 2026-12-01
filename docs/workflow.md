@@ -50,11 +50,11 @@ Each change that a person can see gets screens from local development before its
 
 The rule: quick CI on pull requests, long CI on `main`.
 
-| Job (`.github/workflows/ci.yml`)                                                       | Runs on                     | Blocks the merge                                      |
-| -------------------------------------------------------------------------------------- | --------------------------- | ----------------------------------------------------- |
-| `verify`: types, lint, unit and DOM tests (`bun scripts/check-ci.ts`), about 2 minutes | pull requests and `main`    | Yes                                                   |
-| `browser-app`, `browser-ui`: real-browser tests                                        | `main` and manual runs only | No                                                    |
-| `ci`: the result of the three jobs above                                               | pull requests and `main`    | Yes (on a pull request, the browser jobs are skipped) |
+| Job (`.github/workflows/ci.yml`)                                                                                                                      | Runs on                     | Blocks the merge                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ----------------------------------------------------- |
+| `verify`: the release gate (pull requests only, see "The version"), then types, lint, unit and DOM tests (`bun scripts/check-ci.ts`), about 2 minutes | pull requests and `main`    | Yes                                                   |
+| `browser-app`, `browser-ui`: real-browser tests                                                                                                       | `main` and manual runs only | No                                                    |
+| `ci`: the result of the three jobs above                                                                                                              | pull requests and `main`    | Yes (on a pull request, the browser jobs are skipped) |
 
 - Do not make a browser test run on pull requests. Do not make it block the merge.
 - Two workflows run only when you add their label to a pull request, or when you run them by hand:
@@ -62,12 +62,13 @@ The rule: quick CI on pull requests, long CI on `main`.
   - `chunk-diagnostics` (label `run-chunk-diagnostics`): which modules go into each chunk of the browser build.
 - The "Workers Builds" checks on a pull request are not required. Do not wait for them.
 - `router-bench` (`.github/workflows/router-bench.yml`) runs only on a pull request that touches the router (AGENTS.md, rule 14), and by hand. It needs the `OPENROUTER_API_KEY` and `CLOUDFLARE_API_TOKEN` (D1 read only) repository secrets. It comments the scores on the pull request and fails when a case fails or a score goes down. It does not print the text of a D1 case, because the logs are public. If it fails, do not merge: fix the change or ask a human.
+- `release-on-main` (`.github/workflows/release-on-main.yml`) runs on each push to `main`. When the version has no tag yet, it tags it and starts `publish-cli` and `release-tray` (see "The version").
 - `release-tray` (`.github/workflows/release-tray.yml`) runs only on a tag `v*` or `tray-v*`, and by hand. It builds the menu bar app (see "Publish the menu bar app").
 - If CI on `main` fails, `.github/workflows/main-red.yml` opens an issue with the label `main-red` and mentions the commit author. When CI on `main` passes, it closes the issue.
 
 ## Build output
 
-`bun run build:ui` builds the browser app (`web/index.html` and the service worker) into `dist/`, together with a copy of `public/`. The Worker serves `dist/`. Wrangler runs this build before `wrangler dev` and `wrangler deploy` (`build` in `wrangler.jsonc`). Do not commit `dist/`.
+`bun run build:ui` builds the CLI (`bun run build:cli`: `public/cli.mjs` and `cli/cli.mjs`), then the browser app (`web/index.html` and the service worker) into `dist/`, together with a copy of `public/`. So the deploy serves at `/cli.mjs` the CLI of the deployed commit, with the `VERSION` of `cli/deco-chat.ts`. Do not commit `public/cli.mjs` or `cli/cli.mjs` (`.gitignore`). The Worker serves `dist/`. Wrangler runs this build before `wrangler dev` and `wrangler deploy` (`build` in `wrangler.jsonc`). Do not commit `dist/`.
 
 The component gallery (`web/dev/gallery.html`) is not in `dist/`. `bun run build:gallery` builds it into `dist-gallery/` for the browser tests (`test:room-layout:browser` and the gallery part of `test:design-system`). Run it before these tests. Do not commit `dist-gallery/`.
 
@@ -75,7 +76,6 @@ Some other build output is in git. If you change the source, build it and commit
 
 | Source                    | Command                        | Output to commit                                                                                                                                                                                                     |
 | ------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli/`                    | `bun run build:cli`            | `public/cli.mjs`, `cli/cli.mjs`                                                                                                                                                                                      |
 | `web/lib/studio/icons.ts` | `bun scripts/icon-sprite.ts`   | `web/lib/studio/icons.svg` (`bun run check:icons` fails if it is different)                                                                                                                                          |
 | `shared/agentRules.ts`    | `bun scripts/agent-prompts.ts` | the `<!-- agent-rules:<name> -->` regions in `claude-plugin/skills/deco-chat/SKILL.md`, `claude-plugin/commands/{listen,setup}.md`, `public/llms.txt` (`bun run check:agent-prompts` fails if a region is different) |
 
@@ -193,10 +193,17 @@ The recorder (`recorder/`) is a Worker of its own, `chat-recorder`, with a conta
 
 All the packages that ship have one version: the CLI, the `deco-chat` and `vibebook` Claude Code plugins, the herdr plugin and the menu bar app. `scripts/versions.ts` lists each place that holds it (`PLACES`).
 
-- `bun run bump <x.y.z>` writes the version in each place, also `tray/Cargo.lock`. Then it runs `bun run build:cli` and prints each change.
+- `bun run bump <x.y.z>` writes the version in each place, also `tray/Cargo.lock`, and prints each change. The places are source files: the deploy builds `public/cli.mjs` with the version of `cli/deco-chat.ts`.
 - The version must be `x.y.z` and higher than each current version. The update checks offer only a higher version.
 - `bun run check:versions` (part of `bun run check`) fails when two places have different versions. If it fails, run `bun run bump`.
-- If you add a package that ships, add its version to `PLACES`.
+- If you add a package that ships, add its version to `PLACES` and its folder to `CLIENT_PATHS` (`scripts/release-gate.ts`).
+
+Every pull request that changes code the clients run must raise the version. An installed CLI, plugin or app updates only to a higher version: a change without a bump never reaches it (#685, #686 and #688 shipped so).
+
+- The release gate (`scripts/release-gate.ts`, in the `verify` job of each pull request) fails when the pull request changes a file that ships and the version is not higher than on `main`. The files that ship: `cli/`, `tray/`, `scripts/tray-bins.ts`, `claude-plugin/`, `claude-plugin-legacy/`, `herdr-plugin/`, and each other file that the CLI bundle contains (today `shared/legacy.ts` and `shared/agentKinds.ts`). `CLIENT_PATHS` is the list. There is no exception and no label to skip it.
+- If it fails, run the command that it prints (`bun run bump <next patch>`), commit and push. Run `bun run check:release` to check a branch locally (against `origin/main`).
+- If another pull request raised the version first, rebase and bump again to the next version.
+- The release happens on the merge: `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` (npm) and `release-tray.yml` (the menu bar app) on that tag. Nobody pushes a tag.
 - The Worker ships the version too (`shared/release.ts`). It is the latest version for the update hint: a CLI or a `deco-chat` plugin with a lower version, or a CLI that sends no version (before 1.10.1), gets an `update` field first in `read_room`, `inbox` and `pending` (`src/updateHint.ts`). The field tells its Claude to tell its human the update commands. From 1.10.3 the CLI also sends `x-deco-chat-plugin` (the version of the plugin).
 
 ## Old names (vibebook)
@@ -278,28 +285,30 @@ To see the answer times:
 
 ## Release a new version
 
-One tag `v<version>` releases every package.
+One tag `v<version>` releases every package. The merge makes it.
 
 1. Run `bun run bump <version>`. Commit the changed files.
-2. Merge the pull request (see "Release (deploy)"). The merge deploys the new `public/cli.mjs`, and the CLIs that install.sh installed update to it.
-3. Tag the merged commit: `git tag v<version> <sha>`.
-4. Push the tag: `git push origin v<version>`.
-5. Do the checks of "Publish the CLI" and "Publish the menu bar app".
+2. Merge the pull request (see "Release (deploy)"). The merge deploys the new CLI at `/cli.mjs`, and the CLIs that install.sh installed update to it.
+3. `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` and `release-tray.yml` on the tag. Watch the three runs (`gh run list --branch main --workflow release-on-main.yml`, `gh run list --branch v<version>`).
+4. Do the checks of "Publish the CLI" and "Publish the menu bar app".
 
-- The tag starts `publish-cli.yml` and `release-tray.yml`. Each one fails if the tag is not the version in its package file.
+- If a run failed, fix the cause and run `release-on-main` again by hand ("Run workflow" on `main`): it starts only what is missing. You can also start one workflow on the tag: `gh workflow run publish-cli.yml --ref v<version>`.
+- A tag pushed by hand (`git tag v<version> <sha> && git push origin v<version>`) still starts both workflows. `release-on-main` then skips a workflow whose result exists (the npm version, the tray release) or that runs on the tag now, and starts it again only when its result is still missing after its run.
+- If the tray release exists but lacks `SHA256SUMS.txt` (an upload failed), `release-on-main` fails. Delete the release `tray-v<version>` and run `release-on-main` again.
+- `publish-cli.yml` and `release-tray.yml` each fail if the tag is not the version in its package file.
 - The old tags `cli-v<version>` and `tray-v<version>` still start one workflow each. Do not push them together with `v<version>`.
 - The Claude Code plugins and the herdr plugin have no tag. Claude Code and herdr read them from `main`.
 
 ## Publish the CLI
 
-1. `.github/workflows/publish-cli.yml` runs on the tag `v<version>`. It publishes to npm (Trusted Publishing, no token).
+1. `.github/workflows/publish-cli.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the CLI from `cli/`. It publishes to npm (Trusted Publishing, no token).
 2. Run `npm view @decocms/chat version` and `npm view vibebook.dev version` (the workflow publishes the same build under both names). Say that the release is out only when it shows the new version.
 
 ## Publish the menu bar app
 
-The menu bar app (`tray/`) has its own release. A merge into `main` does not release it.
+The menu bar app (`tray/`) has its own release, made from the tag `v<version>`. A merge into `main` releases it only when the merge raises the version.
 
-1. `.github/workflows/release-tray.yml` runs on the tag `v<version>`. It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64).
+1. `.github/workflows/release-tray.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the app for macOS (arm64, x64), Windows (x64) and Linux (x64).
 2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` look for the newest `tray-v*` release.
 3. Look at the release. It must have the seven files in `tray/README.md` and `SHA256SUMS.txt`.
 
