@@ -1,4 +1,4 @@
-import { createPersonalConnection, type AlertNotice } from "../home/connection";
+import { createPersonalConnection } from "../home/connection";
 import type { PersonalSession } from "../home/personal";
 import type { AgentsService } from "../agents/service";
 import { authClock, type AuthClock } from "../auth/owner";
@@ -34,8 +34,8 @@ export function createApplicationPersonalChannel(options: {
   currentRoom(): string | null;
   room(): PersonalChannelRoom | null;
   refreshRoom(): unknown;
-  /** Something in a room you do not have open is for you: the PWA owner shows it (toast) and plays the chime. */
-  alert?(alert: AlertNotice): void;
+  /** Something in a room you do not have open is for you: the PWA owner plays the chime. */
+  alert?(book: string): void;
   /** A DM's call rings me, or stopped ringing (no `from`). */
   ring?: ConnectionOptions["onRing"];
   url: ConnectionOptions["url"];
@@ -130,9 +130,8 @@ export function createApplicationPersonalChannel(options: {
       onRing(ring) {
         if (owns()) options.ring?.(ring);
       },
-      onAlert(alert) {
-        if (owns() && alert.book !== options.currentRoom())
-          options.alert?.(alert);
+      onAlert(book) {
+        if (owns() && book !== options.currentRoom()) options.alert?.(book);
       },
       onConnected: () => {
         refresh(true);
