@@ -9,6 +9,7 @@
 //   builds (about 10 minutes after the merge), this is the one before it.
 // The answer is cached at the edge for 5 minutes.
 import { RELEASE } from "../shared/release";
+import { AppRelease } from "../shared/schemas";
 
 export const TRAY_REPO = "decocms/chat";
 
@@ -23,12 +24,7 @@ export const TRAY_ASSETS = [
   "linux-x86_64.deb",
 ] as const;
 
-export type TrayLatest = {
-  version: string;
-  tag: string;
-  /** The download link of each file, by the name after `deco.chat-`. */
-  assets: Record<string, string>;
-};
+export type TrayLatest = AppRelease;
 
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
@@ -64,4 +60,19 @@ export async function trayLatest(fetcher: typeof fetch, release: string = RELEAS
   ]);
   const version = own && marked ? (newer(marked, own) ? marked : own) : own || marked;
   return version ? trayRelease(version, repo) : null;
+}
+
+/** trayLatest through the edge cache (5 minutes), for /api/tray/latest and the download page. A miss (GitHub did not
+ *  answer) is cached for 30 seconds, so a GitHub outage does not get two requests per visit. */
+export async function cachedTrayLatest(origin: string, release: string = RELEASE): Promise<TrayLatest | null> {
+  const key = new Request(`${origin}/api/tray/latest?release=${release}`);
+  const miss = new Request(`${key.url}&miss=1`);
+  const hit = await caches.default.match(key);
+  const cached = hit ? AppRelease.safeParse(await hit.json().catch(() => null)) : null;
+  if (cached?.success) return cached.data;
+  if (await caches.default.match(miss)) return null;
+  const latest = await trayLatest(fetch, release);
+  if (latest) await caches.default.put(key, Response.json(latest, { headers: { "cache-control": "public, max-age=300" } }));
+  else await caches.default.put(miss, new Response("miss", { headers: { "cache-control": "public, max-age=30" } }));
+  return latest;
 }

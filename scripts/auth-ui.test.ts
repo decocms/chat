@@ -69,6 +69,7 @@ test("the consent page's sign-out form returns to the login with its next", asyn
             email: null,
           }),
           profile: async () => null,
+          appLatest: async () => null,
         }),
       );
       await next();
@@ -99,6 +100,7 @@ function authFixture(over: Partial<AuthServices> = {}) {
         ? { state: "ask", title: "Room", email: "a@x.dev" }
         : { state: "missing", title: null, email: null },
     profile: async () => null,
+    appLatest: async () => null,
     ...over,
   };
   const app = new Hono<AuthCtx>()
@@ -140,6 +142,25 @@ test("a room link's context for the access page", async () => {
       await client.auth.room[":id"].$get({ param: { id: "zzz999" } })
     ).json(),
   ).toEqual({ state: "missing", title: null, email: null });
+});
+
+test("the download page's release: 200 with the files, 503 when GitHub did not answer", async () => {
+  const release = {
+    version: "1.10.15",
+    tag: "tray-v1.10.15",
+    assets: {
+      "windows-x86_64.msi":
+        "https://github.com/decocms/chat/releases/download/tray-v1.10.15/deco.chat-windows-x86_64.msi",
+    },
+  };
+  const ok = await authFixture({
+    appLatest: async () => release,
+  }).client.auth.app.$get();
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toEqual(release);
+  const miss = await authFixture().client.auth.app.$get();
+  expect(miss.status).toBe(503);
+  expect(miss.headers.get("cache-control")).toBe("no-store");
 });
 
 test("logout answers JSON to the app; logout-all reports a signed-out caller", async () => {
