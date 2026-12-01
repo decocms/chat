@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { PushPayload, notificationTarget } from "./payload";
+import { PushPayload, notificationTarget, pushSilent } from "./payload";
 declare const self: ServiceWorkerGlobalScope;
 self.addEventListener("install", () => {
   void self.skipWaiting();
@@ -16,16 +16,25 @@ self.addEventListener("push", (event) => {
   }
   const parsed = PushPayload.safeParse(input),
     data = parsed.success ? parsed.data : {};
-  const options = {
-    body: data.body || "",
-    icon: "/icon-192.png",
-    badge: "/icon-192.png",
-    tag: data.tag || "deco-chat",
-    renotify: true,
-    data: { url: notificationTarget(data.url, self.location.origin) },
-  } satisfies NotificationOptions & { renotify: boolean };
   event.waitUntil(
-    self.registration.showNotification(data.title || "deco.chat", options),
+    (async () => {
+      const windows = await self.clients
+        .matchAll({ type: "window", includeUncontrolled: true })
+        .catch(() => []);
+      const options = {
+        body: data.body || "",
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        tag: data.tag || "deco-chat",
+        renotify: true,
+        silent: pushSilent(data.silent, windows),
+        data: { url: notificationTarget(data.url, self.location.origin) },
+      } satisfies NotificationOptions & { renotify: boolean };
+      await self.registration.showNotification(
+        data.title || "deco.chat",
+        options,
+      );
+    })(),
   );
 });
 self.addEventListener("notificationclick", (event) => {

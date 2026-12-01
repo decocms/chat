@@ -988,6 +988,7 @@ const EN: Readonly<Record<string, string>> = {
   "Sair da call": "Leave call",
   "{name} está ligando": "{name} is calling",
   "Ligando…": "Calling…",
+  "Abrir a mensagem": "Open the message",
   "Ligando para você…": "Calling you…",
   Atender: "Answer",
   "{name} iniciou uma call.": "{name} started a call.",

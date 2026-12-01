@@ -100,7 +100,7 @@ import type { DocumentPane } from "../documents/types";
 import { createRoomApi } from "../../app/transport";
 import {
   notificationFrom,
-  notificationTitle,
+  notificationSender,
 } from "../../../shared/notificationTitle";
 import {
   roomMessages,
@@ -1586,12 +1586,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         selected(),
         (handle) => roomMention(canonical, me(), handle),
         (message) =>
-          notificationTitle({
+          notificationSender({
             from: notificationFrom(message),
             name: name(message.author),
-            room: canonical.book.dm ? null : canonical.book.title,
             en: lang === "en",
           }),
+        canonical.book.dm ? null : canonical.book.title,
+        (thread) =>
+          thread === "main"
+            ? null
+            : (canonical.epics.find((epic) => epic.id === thread)?.title ??
+              null),
       );
       project(
         viewport.pinned() ||

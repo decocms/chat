@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--notify] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2053,6 +2053,7 @@ try {
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
+  if (flag("notify")) await notifyScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -4743,4 +4744,91 @@ async function dmUnreadScreens(
   if (!count) throw new Error("dmunread: the rail's DM has no red number");
   if (dot && !flag("before"))
     throw new Error("dmunread: the DM row still has the left dot");
+}
+
+/**
+ * Where a sound comes from (--notify, a team member, Dec 2026): the test email looks at the main thread of the test
+ * room at 1440 px. A colleague (dev_as) writes in another thread of that room, then in their DM. Each one shows the
+ * toast in the corner, "<room> · <thread>" over "<sender>: <text>" (saved whole and as the corner), and a click on the
+ * DM's toast opens the DM. Then the same thread toast at 390 px. The run fails if a toast does not show, has other
+ * words, or the click goes elsewhere.
+ */
+async function notifyScreens(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  shots: string[],
+  room: string,
+) {
+  const { email } = (await me.clone().json()) as { email: string };
+  const bia = `bia@${email.split("@")[1]}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${bia}', 'Bia de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${bia}')`}`.quiet();
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error("notify: SESSION_SECRET is not in .dev.vars");
+  const dm = await dmId({ SESSION_SECRET: secret } as never, email, bia);
+  const thread = (Date.now() >>> 0).toString(16).padStart(8, "0");
+  const other = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+  const writer = await other.newPage();
+  await writer.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(writer, room, [
+    { t: "epic", title: "Lançamento", id: thread },
+  ]);
+  const toastOf = async (page: Page, file: string, title: string, body: string) => {
+    const toast = page.locator("[data-notification-toast]");
+    await toast.waitFor({ timeout: 10_000 });
+    const text = (await toast.locator("[data-notification-open]").innerText())
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text !== `${title} ${body}`)
+      throw new Error(`notify: the toast says "${text}", not "${title}" / "${body}"`);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    const box = (await toast.boundingBox())!;
+    const width = page.viewportSize()!.width;
+    await page.screenshot({
+      path: join(out, `${file}-corner.png`),
+      clip: { x: Math.max(0, width - 420), y: 0, width: Math.min(420, width), height: box.y + box.height + 16 },
+    });
+    shots.push(`${file}.png`, `${file}-corner.png`);
+    return toast;
+  };
+  for (const [width, phone] of [
+    [1440, false],
+    [390, true],
+  ] as const) {
+    const desk = await browser.newContext({
+      viewport: { width, height: phone ? 844 : 900 },
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
+    const page = await desk.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await page.bringToFront();
+    await page.waitForTimeout(600);
+    const line = `Pode revisar o texto do lançamento? (${width})`;
+    await writer.goto(`${base}/b/${room}?t=${thread}`, { waitUntil: "networkidle" });
+    await page.bringToFront();
+    await send(writer, line);
+    await toastOf(page, `notify-thread-${width}`, "Sala de teste · Lançamento", `Bia de Teste: ${line}`);
+    if (!phone) {
+      await page.locator("[data-notification-close]").click();
+      await writer.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+      await page.bringToFront();
+      await send(writer, "Oi! Tem um minuto?");
+      const toast = await toastOf(page, "notify-dm-1440", "Bia de Teste", "Bia de Teste: Oi! Tem um minuto?");
+      await toast.locator("[data-notification-open]").click();
+      await page.waitForURL(
+        (url) => url.pathname === `/b/${dm}` && /^#m\d+$/.test(url.hash),
+        { timeout: 10_000 },
+      );
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, "notify-dm-open-1440.png") });
+      shots.push("notify-dm-open-1440.png");
+    }
+    await desk.close();
+  }
+  await other.close();
 }

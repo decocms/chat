@@ -10,9 +10,19 @@ export const PersonEventSchemas = {
   }),
   agents: z.object({ t: z.literal("agents"), book: z.string() }),
   focus: z.object({ t: z.literal("focus"), book: z.string() }),
-  /** Something in a room you do not have open is for you (a DM, a mention, your agent asks): the app plays the
-   *  chime, the same one a message in the open room plays. Sent with the web push (src/book.ts notify). */
-  alert: z.object({ t: z.literal("alert"), book: z.string() }),
+  /** Something in a room you do not have open is for you (a DM, a mention, your agent asks), sent with the web push
+   *  (src/book.ts notify). The app shows it while you look at it: `title` "<room> · <thread>", `body` "<sender>: <text>",
+   *  `url` the message, `msg` its id (one tab handles it), `sound: 1` when a person (or your own Claude's question)
+   *  wants you; an agent's or @vibe's line shows without sound. An alert with no title plays nothing. */
+  alert: z.object({
+    t: z.literal("alert"),
+    book: z.string(),
+    title: z.optional(z.string()),
+    body: z.optional(z.string()),
+    url: z.optional(z.string()),
+    msg: z.optional(z.number()),
+    sound: z.optional(z.union([z.literal(0), z.literal(1)])),
+  }),
   /** A DM's call rings you (src/book.ts ringStart): `from` calls until `until`. Without `from`, it stopped ringing
    *  (declined, answered, hung up, or the time ran out). */
   ring: z.object({

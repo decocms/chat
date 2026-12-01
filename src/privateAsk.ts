@@ -5,8 +5,9 @@
 // number, listener or mail moves for them (PO, Nov 2026: paths and commands of one person's terminal were in
 // everyone's timeline). The client hides them too (web/features/chat/privacy.ts) for rooms cached before this.
 
+import { ASK_OPENER } from "../shared/askOpener";
 /** What the plugin's hooks post when a Claude stops at a question (permission.sh, question.sh). */
-export const ASK_OPENER = /^(⏸ Seu Claude (pede permissão|quer seguir)|❓ Seu Claude pergunta)/;
+export { ASK_OPENER };
 
 /** The SQL twin of isAsk, for rows of `messages` (alias-free column names). */
 const ASK_SQL = (t: string) =>

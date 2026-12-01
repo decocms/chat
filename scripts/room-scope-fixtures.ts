@@ -49,6 +49,11 @@ function fixturePwa(): PwaService {
     install: async () => {},
     notify() {},
     alert() {},
+    ring() {},
+    toast: writable(null),
+    setOpen() {},
+    openToast() {},
+    dismissToast() {},
     beforeLogout: async () => ({ local: true, settled: true, confirmed: true }),
     dispose() {},
   };
