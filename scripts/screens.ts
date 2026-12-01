@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2052,6 +2052,7 @@ try {
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
+  if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -4629,4 +4630,60 @@ async function receiptsScreens(
   await crop(desk, "receipts-only-people-crop.png");
   await desk.mouse.move(0, 0);
   await desk.context().close();
+}
+
+/**
+ * A DM with a new message (--dmunread, Gimenes): a colleague (dev_as) who shares the test room writes to the test
+ * email, which then opens its own DM ("Você") at 1440 px: the whole page and the corner with the rail and the DM list.
+ * The rail's DM avatar keeps its red number; Bia's row in the list has no dot on its left. The run fails if the
+ * number does not show, or (without --before) if the dot does.
+ */
+async function dmUnreadScreens(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  shots: string[],
+  room: string,
+) {
+  const { email, dm: self } = (await me.clone().json()) as {
+    email: string;
+    dm: string;
+  };
+  const bia = `bia@${email.split("@")[1]}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${bia}', 'Bia de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${bia}')`}`.quiet();
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error("dmunread: SESSION_SECRET is not in .dev.vars");
+  const dm = await dmId({ SESSION_SECRET: secret } as never, email, bia);
+  const other = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+  const writer = await other.newPage();
+  await writer.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+  await send(writer, "Oi! Mensagem de teste na DM.");
+  await other.close();
+  const desk = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
+  const page = await desk.newPage();
+  // The DM list is the sidebar of a DM: your own ("Você"), so Bia's row is not the selected one.
+  await page.goto(`${base}/b/${self}`, { waitUntil: "networkidle" });
+  const row = page.locator(`[data-dm="${dm}"]`).first();
+  await row.waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "dm-unread-1440.png") });
+  await page.screenshot({
+    path: join(out, "dm-unread-corner.png"),
+    clip: { x: 0, y: 0, width: 345, height: 250 },
+  });
+  shots.push("dm-unread-1440.png", "dm-unread-corner.png");
+  const count = await page
+    .locator(`[data-rail-dm="${dm}"] [data-rail-dm-count]`)
+    .count();
+  const dot = await row.locator('[data-room-badge^="unread"]').count();
+  await desk.close();
+  if (!count) throw new Error("dmunread: the rail's DM has no red number");
+  if (dot && !flag("before"))
+    throw new Error("dmunread: the DM row still has the left dot");
 }
