@@ -183,6 +183,11 @@ const pt = {
   rowListening: "ouvindo",
   rowOpening: "abrindo…",
   rowOff: "desligado",
+  rowClosing: "encerrando…",
+  removeLate:
+    "@{name} saiu da lista, mas {machine} não confirmou que encerrou o processo.",
+  removeOffline:
+    "@{name} removido. {machine} está offline: o processo é encerrado quando ele voltar.",
   rowSession: "sessão",
   rowCloud: "Na nuvem",
   rowFailed: "não abriu",
@@ -387,6 +392,11 @@ const en: Record<RoomAgentCopyKey, string> = {
   rowListening: "listening",
   rowOpening: "opening…",
   rowOff: "off",
+  rowClosing: "stopping…",
+  removeLate:
+    "@{name} left the list, but {machine} did not confirm that its process ended.",
+  removeOffline:
+    "@{name} removed. {machine} is offline: its process ends when it is back.",
   rowSession: "session",
   rowCloud: "In the cloud",
   rowFailed: "did not open",

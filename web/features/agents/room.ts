@@ -198,10 +198,10 @@ export function createRoomAgentSession(
     } else if (
       attached &&
       clock.now() - openingRead >= 10_000 &&
-      openingAgent(value.data, clock.now())
+      (openingAgent(value.data, clock.now()) || !!value.data?.removing?.length)
     ) {
-      // One of your agents in its opening stages (shared/agentStage.ts): read again every 10 s, so a stage the push
-      // did not bring still shows. Only for the first STAGE_READS ms after its switch.
+      // One of your agents in its opening stages (shared/agentStage.ts), or removed and not killed yet: read again every
+      // 10 s, so a stage the push did not bring still shows. Only for the first STAGE_READS ms after its switch.
       openingRead = clock.now();
       void refresh();
     }
@@ -545,20 +545,38 @@ export function createRoomAgentSession(
     async renameAgent(id: string, name: string): Promise<number | null> {
       return agentCall(() => api.renameAgent(roomId, id, name));
     },
-    /** Removed: its row leaves the list at once (the server's read confirms it). */
+    /** Removed: its row leaves "your agents" at once. A runner's agent on a machine that is online stays as "encerrando…"
+     *  (`removing`) until its runner reports it killed (src/desiredState.ts); the server's read confirms either. */
     async removeAgent(id: string): Promise<number | null> {
-      state.update((value) =>
-        value.data
-          ? {
-              ...value,
-              data: {
-                ...value.data,
-                callable: undefined,
-                mine: value.data.mine?.filter((p) => p.id !== id),
+      const at = clock.now();
+      state.update((value) => {
+        if (!value.data) return value;
+        const p = value.data.mine?.find((x) => x.id === id);
+        const removing = p?.managed
+          ? [
+              ...(value.data.removing ?? []).filter((x) => x.id !== id),
+              {
+                id,
+                name: p.name,
+                kind: p.kind,
+                machine: p.machine,
+                machine_name: p.machine_name,
+                online: p.online,
+                removed_at: at,
+                server_now: at,
               },
-            }
-          : value,
-      );
+            ]
+          : value.data.removing;
+        return {
+          ...value,
+          data: {
+            ...value.data,
+            callable: undefined,
+            mine: value.data.mine?.filter((x) => x.id !== id),
+            removing,
+          },
+        };
+      });
       return agentCall(() => api.removeAgent(roomId, id));
     },
     reviewToggle() {

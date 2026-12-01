@@ -1,6 +1,6 @@
 [package]
 name = "deco-chat-tray"
-version = "1.10.10"
+version = "1.10.11"
 edition = "2021"
 description = "The deco.chat menu bar app: a shell that draws the menu that `deco-chat tray` sends"
 license = "MIT"

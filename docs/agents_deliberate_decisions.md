@@ -3889,3 +3889,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-01 · fix/trash-kill · The trash kills the agent's process tree; the switch still closes gently
+
+- Agent: claude-opus-5-5
+- Context: The product owner asked that the trash in "Seus agents" kill the agent's processes with SIGKILL, and that the row show a loading state until they are gone. Switching an agent off must keep `/exit` (the conversation is kept).
+- Decision: The server tells the runner why an agent left: a `kill` list next to the desired list, made from the removed agent rows (`agents.end_reason = 'removed'`, no new column), for 10 minutes or until the runner reports `killed` (then `end_reason = 'killed'`). The runner reads the terminal's pids from `hc get` (`pid`, `foreground.pid`), reads the whole process table once, and sends SIGKILL to the tree, parents first; then `hc kill`. The app keeps the row as "encerrando…" from `removing` in the agents answer, for 30 s at most; an offline computer ends the wait at once. Only for a runner of 1.10.11 or newer: with an older runner the row leaves at once, as before. A session opened by hand is never killed (the runner never touches it).
+- Other options: a per-agent `kill: true` entry in the desired list (an older runner would read it as desired and open the agent); a new column for the kill state (a schema change for one flag); kill the process group (a Claude's MCP servers can start their own groups).
+- Risk: low. A process that left the tree before the kill (a detached child that init adopted) is not found. A machine that comes back after 10 minutes closes the removed agent the gentle way.
+- Undo: revert the commit; the `kill` field is ignored by older clients.
+- Status: open
+

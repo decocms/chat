@@ -5,7 +5,7 @@ import type { PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, markMachineDown, type HubSocket } from "./agentPresence";
-import { applyRunnerReport, desiredFor, parseReport } from "./desiredState";
+import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -104,14 +104,15 @@ export class Person extends DurableObject<Env> {
     for (const [machine, sockets] of byMachine) await this.sendDesired(email, machine, sockets);
   }
   private async sendDesired(email: string, machine: string, sockets: WebSocket[]) {
-    let agents;
+    let agents, kill;
     try {
-      agents = await desiredFor(this.env.DB, email, machine);
+      [agents, kill] = await Promise.all([desiredFor(this.env.DB, email, machine), killFor(this.env.DB, email, machine)]);
     } catch (e) {
       console.error("desired", String(e));
       return;
     }
-    const event = { t: "desired", machine, agents, at: Date.now() } satisfies PersonEvent;
+    // kill: the removed agents whose process tree the runner kills at once (an older hub or runner ignores it).
+    const event = { t: "desired", machine, agents, kill, at: Date.now() } satisfies PersonEvent;
     for (const ws of sockets)
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? encodeCall(event) : JSON.stringify(event)); } catch {}
   }
