@@ -40,13 +40,13 @@ export class Person extends DurableObject<Env> {
       const [client, server] = Object.values(new WebSocketPair());
       const app = isAppSocketPath(url.pathname);
       const machine = app ? null : req.headers.get("x-hub-machine");
-      this.ctx.acceptWebSocket(server, app ? [socketWire(url), APP] : [socketWire(url), ...(machine ? [`${MACHINE_TAG}${machine}`, `at:${Date.now()}`] : [])]);
       if (app) {
+        await this.openAppSocket(server, url);
         await this.appOpened(server, req.headers.get("x-person"));
-        const since = url.searchParams.get("since");
-        if (since !== null && /^\d{1,15}$/.test(since)) await this.catchUp(server, Number(since));
+      } else {
+        this.ctx.acceptWebSocket(server, [socketWire(url), ...(machine ? [`${MACHINE_TAG}${machine}`, `at:${Date.now()}`] : [])]);
+        if (machine) await this.rememberEmail(req.headers.get("x-person"));
       }
-      else if (machine) await this.rememberEmail(req.headers.get("x-person"));
       return new Response(null, { status: 101, webSocket: client });
     }
     const path = new URL(req.url).pathname;
@@ -74,8 +74,8 @@ export class Person extends DurableObject<Env> {
     }
     let msg = await req.text();
     // A room's message event (the ws-me data flow): numbered, kept for /ws-me?since=, and sent to the app only.
-    const room = msg.includes('"t":"room"');
-    if (room) msg = await this.logRoomEvent(msg);
+    const room = msg.includes('"t":"room"') || msg.startsWith('{"t":"live"');
+    if (msg.includes('"t":"room"') && !msg.startsWith('{"t":"live"')) msg = await this.logRoomEvent(msg);
     // A change of the person's agents (a switch, an agent added, renamed or removed, a listener): each machine's hub
     // gets its desired list again (src/desiredState.ts), so its runner opens and closes what the server says.
     if (msg.includes('"t":"agents"')) this.ctx.waitUntil(this.pushDesired());
@@ -100,13 +100,22 @@ export class Person extends DurableObject<Env> {
     if (old > 0) await this.ctx.storage.delete(logKey(old));
     return JSON.stringify(event);
   }
-  /** /ws-me?since=<seq>: the events after it, in order; a seq the log no longer has (or a seq from the future, after
-   *  a reset) gets {t:"resync"}: the app reads its rooms again over HTTP. */
-  private async catchUp(ws: WebSocket, since: number) {
-    const after = await this.eventsAfter(since);
-    const send = (event: PersonEvent) => { try { ws.send(encodeCall(event)); } catch {} };
-    if (after.reset) return send({ t: "resync", seq: after.seq });
-    for (const event of after.events) send(event);
+  /** An app socket opens. The catch-up goes first, and nothing else runs in between: the log read, the accept and its
+   *  sends are one step, so a room event that comes now lands after them, never between or twice (the app also drops
+   *  a seq it has). Without since: {t:"seq"}, where the log is now. */
+  async openAppSocket(server: WebSocket, url: URL) {
+    const since = url.searchParams.get("since");
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const after = since !== null && /^\d{1,15}$/.test(since) ? await this.eventsAfter(Number(since)) : null;
+      const seq = (await this.ctx.storage.get<number>("seq")) ?? 0;
+      this.ctx.acceptWebSocket(server, [socketWire(url), APP]);
+      const send = (event: PersonEvent) => { try { server.send(encodeCall(event)); } catch {} };
+      // The old name (/ws-me) is the app without the data flow: it gets none of this.
+      if (url.pathname !== "/realtime") return;
+      if (!after) send({ t: "seq", seq });
+      else if (after.reset) send({ t: "resync", seq: after.seq });
+      else for (const event of after.events) send(event);
+    });
   }
   /** The log after `since` (also the content API's events.since). reset: the log no longer has them all, or `since`
    *  is from the future (a reset DO). */

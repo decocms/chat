@@ -5,6 +5,7 @@ import * as z from "zod/mini";
 import { JSONRPC, RpcErrorCode } from "./jsonRpc";
 import { AckSchema, MessageSchema } from "./room";
 import { PersonEventSchemas } from "./person";
+import { RoomCommandSchema } from "./commands";
 
 /** The most ids one messages.getMany takes, and the biggest page of messages.list. */
 export const CONTENT_MAX_IDS = 100;
@@ -19,6 +20,8 @@ export const ContentErrorCode = {
   NOT_FOUND: -32002,
   /** The cursor is not one this server made, or is for another thread. data: { cursor } */
   BAD_CURSOR: -32003,
+  /** The room turned the command down (the same reasons as on the room socket). data: { room, command } */
+  REFUSED: RpcErrorCode.REFUSED,
 } as const;
 
 const room = z.string().check(z.regex(/^[a-z0-9]{6,40}$/));
@@ -104,6 +107,43 @@ export const ContentMethods = {
       seq: z.number(),
       reset: z.boolean(),
     }),
+  },
+  /** The room as you open it: the room socket's `state` event (the same as GET /api/books/:id/room). With resume
+   *  (the room you have: newest message id, its clock, epics hash, change log rev) only what changed comes. */
+  "room.get": {
+    params: z.object({
+      room,
+      thread: z._default(thread, "main"),
+      resume: z.optional(
+        z.object({
+          since: z.int().check(z.positive()),
+          at: z.number().check(z.positive()),
+          eh: z.optional(
+            z.string().check(z.maxLength(64), z.regex(/^[\w-]*$/)),
+          ),
+          rev: z.int().check(z.nonnegative()),
+        }),
+      ),
+    }),
+    /** A `state` room event (shared/events.ts); the client checks it with isRoomEventValue and keeps it as sent. */
+    result: z.unknown(),
+  },
+  /** One room command (shared/commands.ts), as the room socket runs it: messages (with reply_to, files, invites),
+   *  edits, deletes, reactions, polls, doc, tasks, threads, files, the call. `events`: what the socket would have sent
+   *  to your tab alone (files, doc, versions, history, a repeated send). A refusal is -32000 with the reason. */
+  "room.command": {
+    params: z.object({ room, command: RoomCommandSchema }),
+    result: z.object({ events: z.array(z.unknown()) }),
+  },
+  /** Your app shows this room (thread), or left it (here: false). Send it every 30 s while the room is open: the room
+   *  counts you as online, reads what arrives in that thread for you, and sends you its live events over /realtime. */
+  "room.here": {
+    params: z.object({
+      room,
+      thread: z._default(thread, "main"),
+      here: z._default(z.boolean(), true),
+    }),
+    result: z.object({ online: z.array(z.string()) }),
   },
 } as const;
 export type ContentMethod = keyof typeof ContentMethods;

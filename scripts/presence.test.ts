@@ -125,6 +125,8 @@ function fakePerson(contacts: string[] = []) {
   const waits: Promise<unknown>[] = [];
   const person = Object.create(Person.prototype);
   person.ctx = {
+    // An app socket's open runs its catch-up step alone (src/person.ts openAppSocket).
+    blockConcurrencyWhile: async (fn: () => Promise<unknown>) => fn(),
     acceptWebSocket: (
       ws: { tags: string[]; sent: string[] },
       tags: string[],

@@ -38,6 +38,24 @@ function ports(over: Partial<ContentPorts> = {}) {
       seq: 3,
       reset: seq > 3,
     }),
+    roomState: async (room, q) => (
+      calls.push(`state:${room}:${JSON.stringify(q)}`),
+      { t: "state", me: "a@x.com" }
+    ),
+    command: async (room, command) => {
+      calls.push(`command:${room}:${command.t}`);
+      return command.t === "msg.delete"
+        ? { ok: false, error: "only its author can delete a message" }
+        : {
+            ok: true,
+            events:
+              command.t === "files.get" ? [{ t: "files", files: [] }] : [],
+          };
+    },
+    here: async (room, thread, here) => (
+      calls.push(`here:${room}:${thread}:${here}`),
+      { online: here ? ["a@x.com"] : [] }
+    ),
     ...over,
   };
   return { p, calls };
@@ -131,6 +149,151 @@ test("unknown method -32601, invalid params -32602 with the issues; a request ke
   expect((await rpc(call("messages.get", { room: "room01" }))).error.code).toBe(
     -32602,
   );
+});
+
+test("a read sent as a notification is not run; room.command and room.here are", async () => {
+  let reads = 0;
+  const { p, calls } = ports({
+    byIds: async () => (reads++, { messages: [], acks: [], missing: [] }),
+  });
+  expect(
+    await rpc(
+      {
+        jsonrpc: "2.0",
+        method: "messages.getMany",
+        params: { room: "room01", ids: [1] },
+      },
+      p,
+    ),
+  ).toBe(null);
+  expect(reads).toBe(0);
+  expect(
+    await rpc(
+      [
+        {
+          jsonrpc: "2.0",
+          method: "room.here",
+          params: { room: "room01", thread: "e1" },
+        },
+        {
+          jsonrpc: "2.0",
+          method: "room.command",
+          params: {
+            room: "room01",
+            command: { t: "thread.open", thread: "e1" },
+          },
+        },
+      ],
+      p,
+    ),
+  ).toBe(null);
+  expect(calls.filter((c) => !c.startsWith("member:")).sort()).toEqual([
+    "command:room01:thread.open",
+    "here:room01:e1:true",
+  ]);
+});
+
+test("room.get: the state event as the Book sends it (extra keys kept), with the client's merge flags and resume", async () => {
+  const { p, calls } = ports();
+  expect((await rpc(call("room.get", { room: "room01" }), p)).result).toEqual({
+    t: "state",
+    me: "a@x.com",
+  });
+  await rpc(
+    call("room.get", {
+      room: "room01",
+      thread: "e1",
+      resume: { since: 5, at: 9, rev: 2 },
+    }),
+    p,
+  );
+  expect(calls.filter((c) => c.startsWith("state:"))).toEqual([
+    'state:room01:{"t":"main","ed":"1","fp":"1"}',
+    'state:room01:{"t":"e1","ed":"1","fp":"1","since":5,"at":9,"rev":2}',
+  ]);
+  expect(
+    (await rpc(call("room.get", { room: "room01", resume: { since: 5 } }), p))
+      .error.code,
+  ).toBe(-32602);
+  expect((await rpc(call("room.get", { room: "notmine" }), p)).error.code).toBe(
+    -32001,
+  );
+});
+
+test("room.command: the room socket's commands, validated; a refusal is -32000 with the reason; tab events come back", async () => {
+  const { p } = ports();
+  expect(
+    (
+      await rpc(
+        call("room.command", { room: "room01", command: { t: "files.get" } }),
+        p,
+      )
+    ).result,
+  ).toEqual({ events: [{ t: "files", files: [] }] });
+  expect(
+    (
+      await rpc(
+        call("room.command", {
+          room: "room01",
+          command: {
+            t: "msg",
+            thread: "main",
+            text: "oi",
+            reply_to: 3,
+            invite: ["b@x.com"],
+            client_id: "abcdefgh12",
+          },
+        }),
+        p,
+      )
+    ).result,
+  ).toEqual({ events: [] });
+  expect(
+    (
+      await rpc(
+        call("room.command", {
+          room: "room01",
+          command: { t: "msg.delete", id: 4 },
+        }),
+        p,
+      )
+    ).error,
+  ).toEqual({
+    code: -32000,
+    message: "only its author can delete a message",
+    data: { room: "room01", command: "msg.delete" },
+  });
+  for (const command of [
+    { t: "nope" },
+    { t: "msg" },
+    { t: "msg.edit", id: "x", text: "y" },
+    null,
+  ])
+    expect(
+      (await rpc(call("room.command", { room: "room01", command }), p)).error
+        .code,
+    ).toBe(-32602);
+  expect(
+    (
+      await rpc(
+        call("room.command", { room: "notmine", command: { t: "files.get" } }),
+        p,
+      )
+    ).error.code,
+  ).toBe(-32001);
+});
+
+test("room.here: you are here (or left), members only", async () => {
+  const { p } = ports();
+  expect((await rpc(call("room.here", { room: "room01" }), p)).result).toEqual({
+    online: ["a@x.com"],
+  });
+  expect(
+    (await rpc(call("room.here", { room: "room01", here: false }), p)).result,
+  ).toEqual({ online: [] });
+  expect(
+    (await rpc(call("room.here", { room: "notmine" }), p)).error.code,
+  ).toBe(-32001);
 });
 
 test("notifications get no answer (even when they fail); a batch of notifications only is no body", async () => {

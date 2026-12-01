@@ -32,8 +32,8 @@ import type { ContentRpcClient } from "../../../shared/contentRpc";
 import {
   createDataflowHub,
   createHttpRoomConnection,
+  createDataflowApi,
   dataflowOverride,
-  readByIds,
   rememberDataflow,
   rememberedDataflow,
 } from "../ws-me-dataflow/dataflow";
@@ -172,26 +172,22 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     browser.shellVersion === "development",
   );
   const dataflowOn = () => {
-    if (!options.contentRpc || !options.messagesApi) return false;
+    if (!options.contentRpc) return false;
     if (dataflowDev) return dataflowDev === "on";
     const me = get(personal.state).me;
     return me
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
-  const dataflowApi =
-    options.contentRpc && options.messagesApi
-      ? {
-          byIds: (roomId: string, ids: readonly number[]) =>
-            readByIds(options.contentRpc!, roomId, ids),
-          post: options.messagesApi.post,
-        }
-      : null;
+  const dataflowApi = options.contentRpc
+    ? createDataflowApi(options.contentRpc)
+    : null;
   const dataflow = dataflowApi
     ? createDataflowHub({
         api: dataflowApi,
         cache: options.roomCache,
         account: () => get(personal.state).me?.email ?? null,
+        storage: browser.storage,
       })
     : null;
   let dataflowKnown: boolean | null = null;
@@ -221,13 +217,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             ...connectionOptions,
             hub: dataflow,
             api: dataflowApi,
-            roomOf: (url) => {
-              const parsed = new URL(url);
-              return {
-                roomId: decodeURIComponent(parsed.pathname.split("/")[2] ?? ""),
-                lite: parsed.searchParams.get("lite") === "1",
-              };
-            },
           })
         : (options.roomConnection ?? createRoomConnection)(connectionOptions),
     ...(options.roomCache
@@ -460,7 +449,19 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     roomEvent: (notice) => {
       if (dataflow && dataflowOn()) dataflow.receive(notice);
     },
-    resync: (seq) => dataflow?.resync(seq),
+    resync: (seq) => {
+      if (dataflow && dataflowOn()) dataflow.resync(seq);
+    },
+    seq: (seq) => {
+      if (dataflow && dataflowOn()) dataflow.position(seq);
+    },
+    live: (book, event) => {
+      if (dataflow && dataflowOn()) dataflow.live(book, event);
+    },
+    // Back on screen: what /realtime may have missed while the tab slept, over HTTP (events.since).
+    onScreen: () => {
+      if (dataflow && dataflowOn()) void dataflow.catchUp();
+    },
     visible: browser.visible,
     listenVisibility: browser.listenVisibility,
   });

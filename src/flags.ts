@@ -9,8 +9,17 @@ export type FlagEnv = { DATAFLOW_WSME?: string };
 
 /** Is the ws-me data flow on for this person? */
 export function dataflowOn(env: FlagEnv, email: string) {
-  const list = env.DATAFLOW_WSME?.trim() ? env.DATAFLOW_WSME.split(",").map((x) => x.trim().toLowerCase()) : DATAFLOW_WSME;
-  return list.includes(email.trim().toLowerCase());
+  return dataflowPeople(env).has(email.trim().toLowerCase());
+}
+let parsed: { raw: string | undefined; set: Set<string> } | null = null;
+/** The people with the flag on (built once per value of the var). Empty = nobody: callers skip all the work. */
+export function dataflowPeople(env: FlagEnv): ReadonlySet<string> {
+  if (parsed?.raw !== env.DATAFLOW_WSME || !parsed)
+    parsed = {
+      raw: env.DATAFLOW_WSME,
+      set: new Set((env.DATAFLOW_WSME?.trim() ? env.DATAFLOW_WSME.split(",") : DATAFLOW_WSME).map((x) => x.trim().toLowerCase()).filter(Boolean)),
+    };
+  return parsed.set;
 }
 /** The flags the app reads from /api/me. */
 export function flagsFor(env: FlagEnv, email: string) {

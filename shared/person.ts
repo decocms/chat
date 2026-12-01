@@ -30,18 +30,29 @@ export const PersonEventSchemas = {
     name: z.optional(z.string()),
     avatar: z.optional(z.nullable(z.number())),
   }),
-  /** Messages of a room changed (the ws-me data flow, web/features/ws-me-dataflow): new, edited (text, reactions,
-   *  choices, card, thread) or deleted. Content-free: the app reads them with GET /api/books/:id/messages?ids=.
-   *  seq: this person's event number (src/person.ts), for /ws-me?since=<seq> catch-up. */
+  /** A room changed (the ws-me data flow, docs/content-rpc.md). new / edit / delete: these messages (text,
+   *  reactions, choices, card, thread, deleted); the app reads them with messages.getMany. state: something that is
+   *  not a message (`what`: the room event's kind, e.g. epicsPatch, files, members, doc, poll); the app reads the
+   *  room with room.get. Content-free. seq: this person's event number (src/person.ts), for /realtime?since=. */
   room: z.object({
     t: z.literal("room"),
     book: z.string(),
     ids: z.array(z.number()),
-    kind: z.enum(["new", "edit", "delete"]),
+    kind: z.enum(["new", "edit", "delete", "state"]),
+    what: z.optional(z.string()),
     seq: z.optional(z.number()),
   }),
-  /** /ws-me?since=<seq> asked for events older than the log keeps: read the rooms again over HTTP, then go on from seq. */
+  /** /realtime?since=<seq> asked for events older than the log keeps: read the rooms again, then go on from seq. */
   resync: z.object({ t: z.literal("resync"), seq: z.number() }),
+  /** The first event of a /realtime socket opened without since: where this person's log is now. */
+  seq: z.object({ t: z.literal("seq"), seq: z.number() }),
+  /** A room event, as the room socket sends it, for an app that has the room open over HTTP (room.here): typing,
+   *  streaming, online, the call, and the room's changes that are not messages. Not logged, no seq. */
+  live: z.object({
+    t: z.literal("live"),
+    book: z.string(),
+    event: z.unknown(),
+  }),
   /** A machine's desired agents (src/desiredState.ts), for its CLI hub only: the full list, each time. */
   desired: z.object({
     t: z.literal("desired"),
@@ -69,6 +80,8 @@ export const PersonEventSchema = z.discriminatedUnion("t", [
   PersonEventSchemas.desired,
   PersonEventSchemas.room,
   PersonEventSchemas.resync,
+  PersonEventSchemas.seq,
+  PersonEventSchemas.live,
 ]);
 export type PersonEvent = z.infer<typeof PersonEventSchema>;
 /** Accept raw WebSocket event.data only: a JSON-RPC notification, method = t (shared/jsonRpc.ts). Binary, non-JSON

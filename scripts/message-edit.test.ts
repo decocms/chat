@@ -49,7 +49,10 @@ function fixture() {
     },
   };
   const frames: string[] = [];
-  const pokes: { who: string; event: { t: string } & Record<string, unknown> }[] = [];
+  const pokes: {
+    who: string;
+    event: { t: string } & Record<string, unknown>;
+  }[] = [];
   const ws = { readyState: 1, send: (frame: string) => frames.push(frame) };
   // D1 is a fake; the values bound to each statement are kept, so a test can see what was written.
   const d1: { query: string; values: unknown[] }[] = [];
@@ -770,6 +773,9 @@ test("content API messages.list over the real Book: cursors both ways, edges, em
       q: { thread: string; before?: number; after?: number; limit: number },
     ) => book.roomMessages("abcdef", q, email),
     eventsSince: async (seq: number) => ({ events: [], seq, reset: false }),
+    roomState: async () => null,
+    command: async () => ({ ok: true as const, events: [] }),
+    here: async () => ({ online: [] }),
   };
   const list = async (params: Record<string, unknown>) => {
     const out = JSON.parse(
@@ -828,4 +834,116 @@ test("content API messages.list over the real Book: cursors both ways, edges, em
     hasMore: false,
   } as never);
   expect(ids).toHaveLength(5);
+});
+
+test("room.command over HTTP: a reply, a refusal, a tab-only answer; thread.open marks you here", async () => {
+  const { book } = fixture();
+  const first = book.addMessage("main", other, "pergunta").id;
+  const sent = await book.httpCommand("abcdef", email, {
+    t: "msg",
+    thread: "main",
+    text: "resposta",
+    reply_to: first,
+    client_id: "abcdefgh12",
+  });
+  expect(sent).toEqual({ ok: true, events: [] });
+  const reply = book.messagesByIds("abcdef", [first + 1], email).messages[0];
+  expect(reply).toMatchObject({
+    text: "resposta",
+    reply_to: first,
+    author: email,
+  });
+  // A retry of the same send: the same message, back to this tab only.
+  const again = await book.httpCommand("abcdef", email, {
+    t: "msg",
+    thread: "main",
+    text: "resposta",
+    reply_to: first,
+    client_id: "abcdefgh12",
+  });
+  expect(again).toMatchObject({
+    ok: true,
+    events: [{ t: "msg", m: { id: first + 1 } }],
+  });
+  expect(
+    await book.httpCommand("abcdef", email, { t: "msg.delete", id: first }),
+  ).toMatchObject({ ok: false });
+  expect(await book.httpCommand("abcdef", email, { t: "files.get" })).toEqual({
+    ok: true,
+    events: [{ t: "files", files: [] }],
+  });
+  expect(
+    await book.httpCommand("abcdef", other, {
+      t: "thread.open",
+      thread: "main",
+    }),
+  ).toEqual({ ok: true, events: [] });
+  expect(book.online()).toContain(other);
+});
+
+test("room.here: online and live events over /realtime for the flagged HTTP viewer; lasting changes are logged for flagged members", async () => {
+  const { book, pokes } = fixture();
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  expect(book.roomHere("abcdef", other, "main", true).online).toContain(other);
+  await settle();
+  pokes.length = 0;
+  book.broadcast({ t: "typing", id: 1, mode: "writing" });
+  book.broadcast({ t: "meta", title: "Nova" } as never);
+  await settle();
+  expect(pokes.filter((p) => p.who === other).map((p) => p.event)).toEqual([
+    {
+      t: "live",
+      book: "abcdef",
+      event: { t: "typing", id: 1, mode: "writing" },
+    },
+    { t: "live", book: "abcdef", event: { t: "meta", title: "Nova" } },
+    { t: "room", book: "abcdef", ids: [], kind: "state", what: "meta" },
+  ]);
+  // Message events never go live: they go by id.
+  pokes.length = 0;
+  book.addMessage("main", email, "oi");
+  await settle();
+  expect(pokes.filter((p) => p.event.t === "live")).toEqual([]);
+  // Nobody without the flag gets any of it (they keep only the old {t:"me"} poke).
+  expect(pokes.filter((p) => p.who !== other && p.event.t !== "me")).toEqual(
+    [],
+  );
+  // Left: no more live events, and not online.
+  expect(book.roomHere("abcdef", other, "main", false).online).not.toContain(
+    other,
+  );
+  pokes.length = 0;
+  book.broadcast({ t: "typing", id: 1, mode: "writing" });
+  await settle();
+  expect(pokes.filter((p) => p.event.t === "live")).toEqual([]);
+});
+
+test("messages.list after-direction on an empty thread gives the tail cursor (id 0), to poll from", async () => {
+  const { book } = fixture();
+  const { handleContentRpc } = await import("../src/contentRpc");
+  const { decodeCursor } = await import("../shared/contentRpc");
+  const ports = {
+    isMember: async () => true,
+    byIds: async () => ({ messages: [], acks: [], missing: [] }),
+    page: async (
+      _r: string,
+      q: { thread: string; before?: number; after?: number; limit: number },
+    ) => book.roomMessages("abcdef", q, email),
+    eventsSince: async (seq: number) => ({ events: [], seq, reset: false }),
+    roomState: async () => null,
+    command: async () => ({ ok: true as const, events: [] }),
+    here: async () => ({ online: [] }),
+  };
+  const out = JSON.parse(
+    (await handleContentRpc(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "messages.list",
+        params: { room: "abcdef", thread: "e9", direction: "after" },
+      }),
+      ports,
+    ))!,
+  );
+  expect(decodeCursor(out.result.nextCursor)).toEqual({ thread: "e9", id: 0 });
 });

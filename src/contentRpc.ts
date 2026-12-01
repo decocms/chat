@@ -1,5 +1,6 @@
 // POST /api/rpc: the content API's JSON-RPC 2.0 endpoint (shared/contentRpc.ts is the method table; docs/content-rpc.md).
-// Pure: the Worker gives it the signed-in person's ports. Every method is a read, so a retry is always safe.
+// Pure: the Worker gives it the signed-in person's ports. The reads (messages.*, events.since, room.get) are safe to
+// retry; room.command is as safe as the same command on the room socket (a message send carries its client_id).
 import { JSONRPC, RpcErrorCode, RpcId } from "../shared/jsonRpc";
 import {
   CONTENT_MAX_BATCH,
@@ -15,6 +16,7 @@ import {
 } from "../shared/contentRpc";
 import type { Message, Ack } from "../shared/room";
 import type { PersonEvent } from "../shared/person";
+import type { RoomCommand } from "../shared/commands";
 
 export type ContentPorts = {
   isMember(room: string): Promise<boolean>;
@@ -24,6 +26,12 @@ export type ContentPorts = {
   page(room: string, q: { thread: string; before?: number; after?: number; limit: number }): Promise<{ messages: Message[]; acks: Ack[]; more: boolean }>;
   /** The Person DO's room event log after seq. */
   eventsSince(seq: number): Promise<{ events: Extract<PersonEvent, { t: "room" }>[]; seq: number; reset: boolean }>;
+  /** Book.roomState: the room's `state` event (resume = the room the app has). */
+  roomState(room: string, q: { t: string; since?: number; at?: number; eh?: string; rev?: number; ed: "1"; fp: "1" }): Promise<unknown>;
+  /** Book.httpCommand: one room command, as the socket runs it. */
+  command(room: string, command: RoomCommand): Promise<{ ok: true; events: unknown[] } | { ok: false; error: string }>;
+  /** Book.roomHere: the app shows the room (or left it). */
+  here(room: string, thread: string, here: boolean): Promise<{ online: string[] }>;
 };
 
 type Handlers = { [M in ContentMethod]: (p: ContentParsedParams<M>, ports: ContentPorts) => Promise<ContentResult<M>> };
@@ -58,16 +66,34 @@ const handlers: Handlers = {
     return {
       items: page.messages,
       acks: page.acks,
-      nextCursor: edge ? encodeCursor(p.thread, edge.id) : (p.cursor ?? null),
+      // "after" with nothing yet: the tail (id 0), so the client can poll for what comes. "before" past the start: null.
+      nextCursor: edge ? encodeCursor(p.thread, edge.id) : (p.cursor ?? (after ? encodeCursor(p.thread, 0) : null)),
       hasMore: page.more,
     };
   },
   async "events.since"(p, ports) {
     return ports.eventsSince(p.seq);
   },
+  async "room.get"(p, ports) {
+    if (!(await ports.isMember(p.room))) throw forbidden(p.room);
+    // ed/fp: this client merges epics and files patches by id (Book.epicsDelta, Book.filesSince).
+    return ports.roomState(p.room, { t: p.thread, ed: "1", fp: "1", ...(p.resume ?? {}) });
+  },
+  async "room.command"(p, ports) {
+    if (!(await ports.isMember(p.room))) throw forbidden(p.room);
+    const out = await ports.command(p.room, p.command);
+    if (!out.ok) throw new ContentRpcError(ContentErrorCode.REFUSED, out.error, { room: p.room, command: p.command.t });
+    return { events: out.events };
+  },
+  async "room.here"(p, ports) {
+    if (!(await ports.isMember(p.room))) throw forbidden(p.room);
+    return ports.here(p.room, p.thread, p.here);
+  },
 };
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** The methods that change something: they run when sent as a notification too. */
+const ACTS = new Set<ContentMethod>(["room.command", "room.here"]);
 type Response = { jsonrpc: typeof JSONRPC; id: RpcId | null; result?: unknown; error?: ContentError };
 const fail = (id: RpcId | null, code: number, message: string, data?: unknown): Response => ({ jsonrpc: JSONRPC, id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
 
@@ -85,6 +111,8 @@ async function one(call: unknown, ports: ContentPorts, onError: (e: unknown) => 
   const parsed = ContentMethods[method].params.safeParse(call.params ?? {});
   if (!parsed.success)
     return notification ? null : fail(id, RpcErrorCode.INVALID_PARAMS, "invalid params", { issues: parsed.error.issues.map((i) => ({ path: i.path.map(String), message: i.message })) });
+  // A read sent as a notification has no one to answer: it is not run. room.command and room.here are.
+  if (notification && !ACTS.has(method)) return null;
   try {
     const result = await (handlers[method] as (p: unknown, ports: ContentPorts) => Promise<unknown>)(parsed.data, ports);
     return notification ? null : { jsonrpc: JSONRPC, id, result };

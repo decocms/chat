@@ -1,4 +1,4 @@
-import { flagsFor } from "./flags";
+import { dataflowOn, flagsFor } from "./flags";
 import type { ContentPorts } from "./contentRpc";
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
 import { readTweet } from "./tweets";
@@ -199,6 +199,7 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     humanPost: (roomId, text, thread, clientId, extra) => bookStub(env, roomId).humanPost(roomId, email, text, thread, en, { clientId, ...extra }),
     roomMessages: (roomId, query) => bookStub(env, roomId).roomMessages(roomId, query, email),
     content: {
+      enabled: dataflowOn(env, email),
       isMember: (roomId) => isMember(env.DB, roomId, email),
       byIds: (roomId, ids) => bookStub(env, roomId).messagesByIds(roomId, ids, email),
       page: (roomId, q) => bookStub(env, roomId).roomMessages(roomId, q, email),
@@ -206,6 +207,13 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
         const r = await env.PEOPLE.get(env.PEOPLE.idFromName(email)).fetch(`https://person/events?since=${seq}`);
         if (!r.ok) throw Error(`person events ${r.status}`);
         return (await r.json()) as Awaited<ReturnType<ContentPorts["eventsSince"]>>;
+      },
+      roomState: (roomId, q) => bookStub(env, roomId).roomState(roomId, email, q),
+      command: (roomId, command) => bookStub(env, roomId).httpCommand(roomId, email, command),
+      here: async (roomId, thread, here) => {
+        // As a room socket's open (src/index.ts /ws/:id): when you last opened the room, and your /api/me is stale.
+        if (here) ctx.waitUntil(env.DB.prepare(`UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`).bind(Date.now(), roomId, email).run().then(() => poke(env, [email], { t: "me" })));
+        return bookStub(env, roomId).roomHere(roomId, email, thread, here);
       },
     },
     roomState: (roomId, query) => bookStub(env, roomId).roomState(roomId, email, query),

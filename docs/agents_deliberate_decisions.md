@@ -4180,6 +4180,9 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The `Person` keeps the newest 200 room events (`e:<seq>`). An older `since` gets `{ t: "resync" }` (or `reset: true` from `events.since`).
   - Under the flag, the open room uses an HTTP connection with the same surface as the room socket. It reads the snapshot with `GET /api/books/:id/room` (as a light socket does) and sends a message with `POST /api/books/:id/post`.
   - Only the flagged app uses `/realtime`. The other apps keep `/ws-me` without change.
+  - Room commands over HTTP: one method, `room.command`, runs the room socket's own command code (`Book.httpCommand`), not one method for each command. The events for "this tab" come back in the answer.
+  - Ephemeral and non-message events: the room socket's event goes as it is over `/realtime` (`{ t: "live" }`), only to the flagged people who have the room open (`room.here`, a 30 s heartbeat, 75 s life). A lasting change is also a logged `kind: "state"` event, and the app reads the room again with `room.get`.
+  - `/realtime` is not added to `run_worker_first`: the assets have no not-found fallback, so a path with no asset already goes to the Worker. `wrangler.jsonc` is not changed.
 - Other options: a flags table in D1 (a migration for one person); REST routes for each read (Gimenes asked for JSON-RPC); events for each person with no flag filter (each message then writes to every member's Person DO).
 - Risk: low. Without the flag, nothing changes. Under the flag, some room features do not work yet (see the pull request).
 - Undo: remove `gimenes@deco.cx` from `DATAFLOW_WSME`, or revert the commit.
