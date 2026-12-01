@@ -13,6 +13,7 @@ import {
   machineKinds,
 } from "../shared/agentKinds";
 import { freeName } from "../shared/agentNames";
+import { agentListens } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
@@ -92,18 +93,17 @@ export async function ensurePersonas(
 
 /** A runner's rooms (claude_rooms): the rooms where one of the machine's agents has a seat (room_agents). A room is
  *  on when the seat of one of them is on: the one the runner runs (?4 persona), else the ones of its kind (?5), else
- *  all of them (an older runner). listening: a process of the agent that the runner runs (?7: its persona_id, or the
- *  session its seat holds) waited on the room since ?1, the same rule as the app's "ouvindo" for that agent
- *  (GET /api/books/:id/agents, personas). ?7 = '' (an older runner that runs no known agent): any of the person's
- *  agents. Before, a main runner got "listening" from any agent of the person, also one on another computer: its own
- *  agent stayed "abrindo…" in the app and the runner never saw the room as deaf (room f94aedb83899, Dec 2026).
+ *  all of them (an older runner). listening: the live session of the room's agent that the runner runs (?7) waited
+ *  on the room since ?1, the same rule as the app's "ouvindo" (GET /api/books/:id/agents, personas). Only that agent's
+ *  own session counts (src/agentEntity.ts agentListens), never another process of the person. ?7 = '' (an older
+ *  runner that runs no known agent): any agent of the person in the room.
  *  ?6 = 1: the main runner (it runs the main agent of its kind; the machine's other agents have their own runners).
  *  Binds (since, email, machine, persona or '', kind or '', main 0 or 1, listening agent or ''). */
 export const MACHINE_ROOMS_SQL = `SELECT b.id, b.title,
     EXISTS (SELECT 1 FROM room_agents ra JOIN agent_personas p ON p.id = ra.persona_id
       WHERE ra.book_id = b.id AND p.machine_id = ?3 AND (?4 = '' OR p.id = ?4) AND (?5 = '' OR p.kind = ?5) AND (?6 = 0 OR p.main = 1) AND ra.on_ = 1) AS claude_on,
-    EXISTS (SELECT 1 FROM agents a WHERE a.email = m.email AND a.listening_at > ?1 AND (a.listen_room = b.id OR a.listen_room IS NULL)
-      AND (?7 = '' OR a.persona_id = ?7 OR a.id IN (SELECT agent_id FROM room_agents WHERE book_id = b.id AND persona_id = ?7))) AS listening
+    EXISTS (SELECT 1 FROM room_agents la JOIN agents le ON le.id = la.agent_id
+      WHERE la.book_id = b.id AND la.email = m.email AND (?7 = '' OR la.persona_id = ?7) AND ${agentListens("le", "b.id", "?1")}) AS listening
   FROM members m JOIN books b ON b.id = m.book_id
   WHERE m.email = ?2 AND m.archived_at IS NULL
     AND EXISTS (SELECT 1 FROM room_agents ra JOIN agent_personas p ON p.id = ra.persona_id WHERE p.machine_id = ?3 AND ra.book_id = b.id)
@@ -160,7 +160,9 @@ export async function createPersona(
   return p;
 }
 
-/** Rename one of the person's agents. Its processes take the new @ at their next call (src/agentNames.ts). */
+/** Rename one of the person's agents: an explicit rename by its person, the only way a name changes. Its seat in each
+ *  room takes the new name; a name that another agent of the person has in one of those rooms is refused. Its
+ *  processes take the new @ at their next call (src/agentNames.ts). */
 export async function renamePersona(
   db: Db,
   email: string,
@@ -175,18 +177,19 @@ export async function renamePersona(
     return { error: "not your agent", status: 404 };
   if (mine.some((x) => x.name === name && x.id !== id))
     return { error: "you already have an agent with this name", status: 409 };
+  const clash = await db
+    .prepare(
+      `SELECT 1 AS x FROM room_agents ra WHERE ra.persona_id = ?1 AND EXISTS
+         (SELECT 1 FROM room_agents o WHERE o.email = ra.email AND o.book_id = ra.book_id AND o.name = ?2 AND o.id != ra.id) LIMIT 1`,
+    )
+    .bind(id, name)
+    .first();
+  if (clash) return { error: "you already have an agent with this name in one of its rooms", status: 409 };
   await db
     .prepare(`UPDATE agent_personas SET name = ? WHERE id = ? AND email = ?`)
     .bind(name, id, email)
     .run();
-  // Its seats take the new name in each room where it is free (the seat is the key; the name is its label there).
-  await db
-    .prepare(
-      `UPDATE room_agents SET name = ?1 WHERE persona_id = ?2 AND NOT EXISTS
-         (SELECT 1 FROM room_agents x WHERE x.email = room_agents.email AND x.book_id = room_agents.book_id AND x.name = ?1)`,
-    )
-    .bind(name, id)
-    .run();
+  await db.prepare(`UPDATE room_agents SET name = ?1 WHERE persona_id = ?2`).bind(name, id).run();
   return { ok: true };
 }
 
@@ -203,6 +206,7 @@ export async function deletePersona(
     .run();
   if (!r.meta.changes) return { error: "not your agent", status: 404 };
   await db.batch([
+    db.prepare(`DELETE FROM agents WHERE id IN (SELECT agent_id FROM room_agents WHERE persona_id = ?) AND id LIKE 'a!_%' ESCAPE '!'`).bind(id),
     db.prepare(`DELETE FROM room_agents WHERE persona_id = ?`).bind(id),
     db
       .prepare(`UPDATE agents SET persona_id = NULL WHERE persona_id = ?`)

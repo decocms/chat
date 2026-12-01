@@ -1,6 +1,7 @@
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows } from "../shared/callable";
 import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
+import { agentListens } from "./agentEntity";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "./personas";
 
@@ -1046,22 +1047,16 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
     // Its switch: its seat (none = on, src/delivery.ts).
     svc.sqlAll(`SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`, id),
-    // Your agents (src/personas.ts), one row each, with its seats here (room_agents: its name here, its switch; none =
-    // off) and whether a seat's session (or a process of it) listens to this room. An agent can have more than one
-    // seat in a room (one per process: bugmac, bugmac-2), so the seats are read in subqueries, not joined: a join gave
-    // the agent twice, and the footer's keyed list threw on the duplicate id and did not render (Dec 2026).
+    // Your agents (src/personas.ts), one row each, with its agent here (room_agents, one per runner group and room:
+    // room_agents_persona): its name here, its switch (none = off), its opening stages, and whether that agent's own
+    // live session listens to this room (src/agentEntity.ts agentListens). No other process of the person counts.
     svc.sqlAll(
-      `SELECT p.id, CASE WHEN EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id AND ra.name = p.name) THEN p.name
-           ELSE coalesce((SELECT ra.name FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id
-             ORDER BY ra.on_ DESC, coalesce(ra.lease_at, ra.bound_at, 0) DESC LIMIT 1), p.name) END AS name,
+      `SELECT p.id, coalesce(ra.name, p.name) AS name,
          p.kind, p.machine_id, x.name AS machine_name, x.seen_at, coalesce(x.runner_acks, 0) AS acks,
-         coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id), 0) AS on_,
-         (SELECT max(ra.switched_at) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id) AS switched_at,
-         (SELECT max(ra.runner_at) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id) AS runner_at,
-         (SELECT max(ra.started_at) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id) AS started_at,
-         EXISTS (SELECT 1 FROM agents a WHERE (a.persona_id = p.id OR a.id IN (SELECT ra.agent_id FROM room_agents ra WHERE ra.book_id = ?1 AND ra.persona_id = p.id))
-           AND a.listening_at > ?3 AND (a.listen_room = ?1 OR a.listen_room IS NULL)) AS listening
+         coalesce(ra.on_, 0) AS on_, ra.switched_at, ra.runner_at, ra.started_at,
+         (e.id IS NOT NULL AND ${agentListens("e", "?1", "?3")}) AS listening
        FROM agent_personas p JOIN members m ON m.email = p.email AND m.book_id = ?1
+       LEFT JOIN room_agents ra ON ra.book_id = ?1 AND ra.persona_id = p.id LEFT JOIN agents e ON e.id = ra.agent_id
        LEFT JOIN machines x ON x.id = p.machine_id
        WHERE p.email = ?2 ORDER BY p.created_at`,
       id,

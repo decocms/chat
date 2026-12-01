@@ -3747,3 +3747,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. An old plugin text still names a Primary until the plugin is updated, but no agent is told it is one.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-01 · feat/agents-single-entity · The agent entity lives in `agents` beside connections
+
+- Agent: claude-opus-5-5
+- Context: The owner asked to refactor `agents` into the stable agent (one per `room_agents` row, 1:1, FK) instead of a new `sessions` table. Today `agents` rows (`s_…`) are MCP connections, and read cursors (`agent_reads`), context, `listening_at`, receipts and upload links are keyed by them.
+- Decision:
+  - An agent is an `agents` row with an `a_` id and the new columns (kind, folder, conn_id, claude_session_id, epoch, state, cli_version, nonce…). The `s_`/`c_` rows stay as connections; an agent's `conn_id` points at the one that runs it now.
+  - `room_agents.agent_id` points at the agent. The FK is enforced by the code and the unique index `room_agents_agent_one`, not by a DDL `REFERENCES`: SQLite adds a foreign key only with a table rebuild, which is the later PR that drops the old tables.
+  - An older CLI (or an MCP client) sends no folder. Its session takes a folder-less agent of its (room, machine, kind) only when that agent's session has not called for 12 minutes; else it gets a new agent. So it never evicts a Claude that works, but a /clear in an older CLI still makes a new name. The minimum version gate (PR C) retires these CLIs.
+  - Of two sessions that claim one agent at once, the first claim that lands wins; the other is superseded at once (no retry).
+  - Agents of a person's runner group (`agent_personas`, `persona_id`) keep that group in this PR: the runner still runs one group. Its rename (`PATCH /api/personas/:id`) is the explicit rename; it is refused when the new name is taken by another agent of the person in one of its rooms.
+- Other options: move connections to a new table (every cursor and receipt changes key); a DDL foreign key now (table rebuild in the same deploy as the data move); retry a lost claim (both sessions could end up "won").
+- Risk: medium. Every read of `room_agents.agent_id` changed meaning; the tests cover the router, delivery, the app's list and the runner's rooms.
+- Undo: revert the pull request. The data stays valid for the old code only for rows it did not touch: the old code reads `room_agents.agent_id` as a connection, so a revert also needs `UPDATE room_agents SET agent_id = (SELECT conn_id FROM agents WHERE id = room_agents.agent_id)` and `DROP INDEX room_agents_agent_one`.

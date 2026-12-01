@@ -1,35 +1,21 @@
-// Room agents (msg 7268). One row = one agent of a person in a room: where it runs (machine, session, agent id), its
-// @name there, its kind, role and agent (persona), its delivery switch (on_), and its claim (epoch, lease_at, bound_at,
-// seat_nonce, prev_agent_id). Its id is the key; the name is only a label for the app and the @mention.
+// Room agents (msg 7268; owner, Dec 2026: one entity = one agent). One row = one agent of a person in a room: its @name
+// there (unique per person and room), its kind, role and runner group (persona_id), its switch (on_) and its opening
+// stages (switched_at, runner_at, started_at). agent_id points at the agent (`agents`, id `a_…`, one per row): where it
+// runs and its current session live there (src/agentEntity.ts).
 //
-// PR 5: this table is the only source of truth for a person's agents in a room. Delivery (src/delivery.ts seatOn),
-// the names, the router's address and every view of the app (GET /api/books/:id/agents) read it, and every switch of
-// the app writes on_ here (src/seatSwitch.ts). persona_rooms, machine_rooms, agent_rooms.delivery/.name and
-// members.claude_on are no longer read or written (their data stays until a person confirms the drop).
+// This table is the only source of truth for a person's agents in a room. Delivery (src/delivery.ts seatOn), the names
+// (src/agentNames.ts selfIn), the router's address (seatsOf) and every view of the app (GET /api/books/:id/agents) read
+// it, and every switch of the app writes on_ here (src/seatSwitch.ts).
 //
-// PR 2: the row is the agent's name. selfIn (src/agentNames.ts) reads the agent's row (its seat) and gives that name;
-// a new session gets a free name with the claim below.
+// Columns from before the agent entity (session_id, prev_agent_id, epoch, lease_at, bound_at, seat_nonce) are not read
+// or written any more: AGENTS_ENTITY moved them to the agent's row.
 //
-// PR 3: there is no Primary. Each message goes to the seats of its address (src/router-rule.ts address, seatsOf
-// below): the @name, the agent it replies to, the thread's owner, else every live seat of the person.
-//
-// PR 4: when the address is every live seat (ambiguous), the first `ack doing` claims the message (claims, in the
-// room's DO, src/book.ts agentAckClaim): the other seats get claimed: false and stand down.
-//
-// The claim: a seat is (email, room, name), unique. An agent takes the seat it wants with one UPDATE that succeeds only
-// when the seat is free, stale (lease older than SEAT_LEASE) or already its own; `changes = 1` = it won. A new seat is
-// an INSERT … ON CONFLICT DO NOTHING. Two agents that want the same seat at the same time: one wins, the other gets the
-// next free name (claude-2). One session is one row per room ((book_id, session_id) and (book_id, agent_id) unique).
-// One agent (persona) is one row per room ((book_id, persona_id) unique, room_agents_persona): a second process of
-// the agent takes that seat when it is free or stale, else it gets the agent's name and no seat (claimSeat).
-//
-// The seat survives a new session: the runner gives each Claude it opens DECO_CHAT_SEAT=<row id>:<nonce> (sent as
-// x-deco-chat-seat). /clear keeps the process and its env, so the new session presents the seat and binds the same row
-// (same name, epoch + 1). `--take @name` (take_seat) does the same by name. The session that lost the row is
-// prev_agent_id: its next call says `evicted` and its listen ends. The runner asks the server for the seat's session
-// (claude_rooms, runnerSeats) and reopens it with --resume, so it no longer looks for a pid.
+// The runner gives each Claude it opens the agent's token (DECO_CHAT_AGENT=<agent id>:<nonce>; an older runner gives
+// DECO_CHAT_SEAT=<row id>:<nonce>, still accepted). /clear keeps the process and its env, so the new session binds the
+// same agent (same name, epoch + 1). The runner asks the server for the agent's last session (claude_rooms,
+// runnerSeats) and reopens it with --resume.
 
-import { NAME_KEEP, freeName } from "../shared/agentNames";
+import { AGENT_ID, AGENTS_CONN_INDEX, createRoomAgent, newNonce } from "./agentEntity";
 import { LEGACY_DELIVERS, MACHINE_FRESH, legacyJoins } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 
@@ -54,10 +40,6 @@ export const ROOM_AGENTS_ALTERS = [
   `ALTER TABLE room_agents ADD COLUMN runner_at INTEGER`,
   `ALTER TABLE room_agents ADD COLUMN started_at INTEGER`,
 ];
-
-/** A seat held by an agent that has not called for this long can be taken. The same as a kept name today (NAME_KEEP),
- *  so the claim agrees with the names that selfIn gives. */
-export const SEAT_LEASE = NAME_KEEP;
 
 /** A UUID v4 in SQL (the backfill makes rows in bulk). */
 const UUID_SQL = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`;
@@ -146,125 +128,27 @@ export const ROOM_AGENTS_ONE_PER_PERSONA = [
 /** How far back ROOM_AGENTS_SWITCHES looks: a computer (as the app lists them), a session with no computer. */
 export const ROOM_AGENTS_SWITCHES_SEEN = { machine: 14 * 86400_000, session: 30 * 86400_000 };
 
-/** What an agent claims: its seat `name` in room `book`, and what the row says about it. */
-export type SeatClaim = {
-  email: string;
-  book: string;
-  name: string;
-  agent: string;
-  /** The raw Claude Code / Codex session id (x-deco-chat-session), when the CLI sent one. */
-  session: string | null;
-  persona: string | null;
-  machine: string | null;
-  kind: string;
-  role: string | null;
-  on: number;
-};
-
-/** Binds: ?1 email, ?2 room, ?3 name, ?4 agent, ?5 session, ?6 persona, ?7 now, ?8 oldest live lease, ?9 machine,
- *  ?10 kind, ?11 role, ?12 on, ?13 a new id. A statement gets the binds up to the highest one that it uses. */
-const binds = (c: SeatClaim, now: number) => [c.email, c.book, c.name, c.agent, c.session, c.persona, now, now - SEAT_LEASE, c.machine, c.kind, c.role, c.on, crypto.randomUUID()];
-const bind = (db: D1Database, sql: string, all: unknown[]) =>
-  db.prepare(sql).bind(...all.slice(0, Math.max(0, ...[...sql.matchAll(/\?(\d+)/g)].map((m) => Number(m[1])))));
-
-/** Rows of this agent: its agent id, or its session. */
-const MINE = `(agent_id IS ?4 OR (?5 IS NOT NULL AND session_id = ?5))`;
-/** Seat `x` can be taken by this agent: it is its own, it has no process or its lease is old; and an agent's seat
- *  (persona_id) only by a process of that agent. */
-const claimable = (x: string) =>
-  `(${x}agent_id IS ?4 OR (?5 IS NOT NULL AND ${x}session_id = ?5) OR ${x}agent_id IS NULL OR coalesce(${x}lease_at, 0) < ?8)
-   AND (${x}persona_id IS NULL OR ${x}persona_id IS ?6)`;
-const SEAT_FREE = `EXISTS (SELECT 1 FROM room_agents x WHERE x.email = ?1 AND x.book_id = ?2 AND x.name = ?3 AND ${claimable("x.")})`;
-/** A claim does not change the seat's switch (on_): the seat is the key, and its switch is the person's choice. ?12
- *  (on) is only the switch of a new seat. */
-const REFRESH = `machine_id = ?9, kind = ?10, role = ?11, persona_id = ?6, lease_at = ?7`;
-
-/** When the wanted seat can be taken, this agent's other rows in the room go (a row of an agent stays, without its
- *  process), so the claim does not break the one-row-per-session rule. Then the claim itself. */
-const CLAIM = [
-  `DELETE FROM room_agents WHERE email = ?1 AND book_id = ?2 AND name != ?3 AND persona_id IS NULL AND ${MINE} AND ${SEAT_FREE}`,
-  `UPDATE room_agents SET agent_id = NULL, session_id = NULL, lease_at = NULL
-   WHERE email = ?1 AND book_id = ?2 AND name != ?3 AND persona_id IS NOT NULL AND ${MINE} AND ${SEAT_FREE}`,
-  `UPDATE room_agents SET epoch = epoch + (agent_id IS NOT ?4), bound_at = CASE WHEN agent_id IS ?4 THEN bound_at ELSE ?7 END,
-     session_id = CASE WHEN agent_id IS ?4 THEN coalesce(?5, session_id) ELSE ?5 END, agent_id = ?4, ${REFRESH}
-   WHERE email = ?1 AND book_id = ?2 AND name = ?3 AND ${claimable("")}`,
+/** The move to the agent entity (schema_v k = AGENTS_ENTITY_KEY, owner Dec 2026), after every migration above. Every
+ *  room_agents row (none is deleted) gets its agent: a row of `agents` with the id `a_` + the row's id without dashes
+ *  (so it is the same on a second run), its machine, kind, role and runner group, and the session that the row held
+ *  (its connection, raw session id, epoch, nonce, the connection that lost it). Then room_agents.agent_id points at it
+ *  and is unique. A row whose agent_id is already an `a_` id is skipped, so it can run again with no change. Names are
+ *  not touched: (person, room, name) was unique before (room_agents_name), so there is no duplicate to resolve. */
+export const AGENTS_ENTITY_KEY = "agents_entity";
+const ENTITY_ID = `'a_' || replace(ra.id, '-', '')`;
+const NOT_ENTITY = (x: string) => `(${x}agent_id IS NULL OR ${x}agent_id NOT LIKE 'a!_%' ESCAPE '!')`;
+export const AGENTS_ENTITY = [
+  AGENTS_CONN_INDEX,
+  `INSERT INTO agents (id, email, client, created_at, kind, machine_id, role, persona_id, conn_id, prev_conn_id, claude_session_id, epoch, state, started_at, nonce)
+   SELECT ${ENTITY_ID}, ra.email, coalesce(ra.kind, 'claude'), coalesce(ra.bound_at, ra.lease_at, ?1), coalesce(ra.kind, 'claude'), ra.machine_id, ra.role, ra.persona_id,
+     ra.agent_id, ra.prev_agent_id, ra.session_id, coalesce(ra.epoch, 0), CASE WHEN ra.agent_id IS NULL THEN 'idle' ELSE 'live' END, ra.bound_at, ra.seat_nonce
+   FROM room_agents ra WHERE ${NOT_ENTITY("ra.")}
+   ON CONFLICT(id) DO NOTHING`,
+  `UPDATE room_agents SET agent_id = 'a_' || replace(id, '-', '') WHERE ${NOT_ENTITY("")}`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_agent_one ON room_agents (agent_id)`,
 ];
-/** The seat does not exist: this agent's row (if any) takes the name. */
-const RENAME = `UPDATE room_agents SET name = ?3, agent_id = ?4, session_id = coalesce(?5, session_id), ${REFRESH}
-  WHERE id = (SELECT id FROM room_agents WHERE email = ?1 AND book_id = ?2 AND ${MINE} ORDER BY session_id IS ?5 DESC LIMIT 1)
-    AND NOT EXISTS (SELECT 1 FROM room_agents x WHERE x.email = ?1 AND x.book_id = ?2 AND x.name = ?3)`;
-/** The seat does not exist and this agent has no row: a new one. Any unique conflict (the name, the session, the
- *  agent) = no row. */
-const INSERT = `INSERT INTO room_agents (id, email, book_id, machine_id, session_id, agent_id, name, kind, role, persona_id, on_, epoch, lease_at, bound_at)
-  SELECT ?13, ?1, ?2, ?9, ?5, ?4, ?3, ?10, ?11, ?6, ?12, 0, ?7, ?7
-  WHERE NOT EXISTS (SELECT 1 FROM room_agents WHERE email = ?1 AND book_id = ?2 AND ${MINE})
-  ON CONFLICT DO NOTHING`;
-/** The seat is someone else's: this agent keeps the row that it has, with its lease renewed. */
-const KEEP = `UPDATE room_agents SET ${REFRESH}, session_id = coalesce(?5, session_id) WHERE email = ?1 AND book_id = ?2 AND ${MINE} RETURNING name`;
 
-const changes = (r: unknown) => (r as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0;
-
-/** Claims seat `c.name` for the agent. `won`: it holds that seat now. Else it has another seat: the row that it had,
- *  or a new one with the next free name (never one of `avoid`: the names of the person's other agents). */
-export async function claimSeat(db: D1Database, c: SeatClaim, now = Date.now(), avoid: string[] = []): Promise<{ name: string; won: boolean }> {
-  const all = binds(c, now);
-  // A process of an agent (persona) whose agent has a seat in the room: only that seat, never a second one
-  // (room_agents_persona). It takes it when it is its own, has no process or its lease is old (the session that held
-  // it is evicted, as with --take); while another process of the agent holds it live, it gets no seat (only --take or
-  // its runner's DECO_CHAT_SEAT move a live seat, #686).
-  const held = c.persona ? await personaSeat(db, c, all) : null;
-  if (held) return held;
-  const done = await db.batch(CLAIM.map((q) => bind(db, q, all))).catch((e) => {
-    if (c.persona) return null; // Another process of the agent made its seat meanwhile (room_agents_persona).
-    throw e;
-  });
-  if (!done) return (await personaSeat(db, c, all)) ?? { name: c.name, won: false };
-  if (changes(done[2]) === 1) return { name: c.name, won: true };
-  if (changes(await bind(db, RENAME, all).run().catch(() => null)) === 1) return { name: c.name, won: true };
-  if (changes(await bind(db, INSERT, all).run()) === 1) return { name: c.name, won: true };
-  const kept = await bind(db, KEEP, all)
-    .first<{ name: string }>()
-    .catch(() => null);
-  if (kept) return { name: kept.name, won: false };
-  if (c.persona) {
-    const now2 = await personaSeat(db, c, all);
-    if (now2) return now2;
-  }
-  // A new seat with the next free name: claude-2 for claude, boss-2 for boss.
-  const base = c.name.replace(/-\d+$/, "");
-  for (let i = 0; i < 8; i++) {
-    const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ?`).bind(c.email, c.book).all<{ name: string }>()).results.map((r) => r.name);
-    const name = freeName(base, [...taken, ...avoid]);
-    const next = binds({ ...c, name }, now);
-    if (changes(await bind(db, INSERT, next).run()) === 1) return { name, won: false };
-    if (c.persona) {
-      const raced = await personaSeat(db, c, all);
-      if (raced) return raced;
-    }
-  }
-  throw new Error("room_agents: no free seat");
-}
-
-/** The agent's (c.persona) seat in the room, for claimSeat: null when it has none. Its own seat, or one it could take
- *  (no process, old lease), is bound to this process and gets the name `c.name` when that is free; a seat that another
- *  process of the agent holds live is left as it is (won: false, the agent's name, no seat for this process). */
-async function personaSeat(db: D1Database, c: SeatClaim, all: unknown[]): Promise<{ name: string; won: boolean } | null> {
-  const row = await db
-    .prepare(`SELECT id, name FROM room_agents WHERE book_id = ? AND email = ? AND persona_id = ?`)
-    .bind(c.book, c.email, c.persona)
-    .first<{ id: string; name: string }>();
-  if (!row) return null;
-  const done = await bindRow(db, [...all, row.id, null], `t.persona_id IS ?6 AND ${claimable("t.")}`);
-  if (changes(done[2]) !== 1) return { name: row.name, won: false };
-  if (c.name && c.name !== row.name) {
-    const r = await db
-      .prepare(`UPDATE room_agents SET name = ?1 WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM room_agents x WHERE x.email = ?3 AND x.book_id = ?4 AND x.name = ?1)`)
-      .bind(c.name, row.id, c.email, c.book)
-      .run();
-    if (changes(r) === 1) return { name: c.name, won: true };
-  }
-  return { name: row.name, won: row.name === c.name };
-}
+// ---- the session headers ----
 
 /** The raw session id that the CLI sends (x-deco-chat-session): Claude Code's CLAUDE_CODE_SESSION_ID or Codex's
  *  CODEX_THREAD_ID. Kept only when it is the session of this agent (agent id = s_ + sha256 of "<client>:<session>",
@@ -287,194 +171,60 @@ export async function sessionOf(raw: string | null, agent: string): Promise<stri
   return null;
 }
 
-// ---- PR 2: the seat is the name ----
-
-/** The seat that a runner gives the agent it opens (DECO_CHAT_SEAT, sent as x-deco-chat-seat): `<row id>:<nonce>`. */
+/** The agent that a runner gives the Claude it opens: DECO_CHAT_AGENT=<agent id>:<nonce>, sent as x-deco-chat-agent. An
+ *  older runner gives DECO_CHAT_SEAT=<room row id>:<nonce> (x-deco-chat-seat): the same agent. */
+export const AGENT_HEADER = "x-deco-chat-agent";
 export const SEAT_HEADER = "x-deco-chat-seat";
+/** The folder of a session opened by hand, as 32 hex of a hash (the CLI never sends the path): its agent's key. */
+export const FOLDER_HEADER = "x-deco-chat-folder";
 export type Seat = { id: string; nonce: string };
 export function seatOf(raw: string | null | undefined): Seat | null {
-  const m = raw?.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([a-f0-9]{32})$/);
+  const m = raw?.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|a_[a-f0-9]{32}):([a-f0-9]{32})$/);
   return m ? { id: m[1], nonce: m[2] } : null;
 }
-const newNonce = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const folderOf = (raw: string | null | undefined) => (raw && /^[a-f0-9]{32}$/.test(raw) ? raw : null);
 
-/** Bind row ?14 to this agent, in one D1 batch: first this agent's other rows in the room go (a row of an agent stays,
- *  without its process), then the row takes the agent's id and session. Another agent that held it becomes
- *  prev_agent_id (its next call says evicted) and epoch goes up. `cond`: what the row must also match (as `t.`), checked
- *  in every statement, so the batch does all or nothing. Binds as SeatClaim plus ?14 row id, ?15 nonce. */
-function bindRow(db: D1Database, all: unknown[], cond: string) {
-  const target = `EXISTS (SELECT 1 FROM room_agents t WHERE t.id = ?14 AND t.email = ?1 AND t.book_id = ?2 AND ${cond})`;
-  return db.batch([
-    bind(db, `DELETE FROM room_agents WHERE email = ?1 AND book_id = ?2 AND id != ?14 AND persona_id IS NULL AND ${MINE} AND ${target}`, all),
-    bind(db, `UPDATE room_agents SET agent_id = NULL, session_id = NULL, lease_at = NULL
-      WHERE email = ?1 AND book_id = ?2 AND id != ?14 AND persona_id IS NOT NULL AND ${MINE} AND ${target}`, all),
-    bind(db, `UPDATE room_agents SET prev_agent_id = CASE WHEN agent_id IS ?4 OR agent_id IS NULL THEN prev_agent_id ELSE agent_id END,
-        epoch = epoch + (agent_id IS NOT ?4), bound_at = CASE WHEN agent_id IS ?4 THEN bound_at ELSE ?7 END,
-        session_id = CASE WHEN agent_id IS ?4 THEN coalesce(?5, session_id) ELSE ?5 END, agent_id = ?4,
-        machine_id = coalesce(?9, machine_id), lease_at = ?7
-      WHERE id = ?14 AND ${target}`, all),
-  ]);
-}
-const rowBinds = (c: SeatClaim, now: number, id: string, nonce: string | null) => [...binds(c, now), id, nonce];
-
-/** seat id → its room (a row never moves), and agent|seat → when this isolate last tried to bind it. */
-const seatRoom = new Map<string, string>();
-const seatTried = new Map<string, number>();
-
-/** A session that presents its seat (x-deco-chat-seat) binds that row when the seat is in this room, the nonce is
- *  right and this session did not lose it to a newer one (prev_agent_id). Returns the row's agent (persona) when it
- *  bound it now, else null (already bound, another room, refused). */
-export async function rebindSeat(db: D1Database, c: SeatClaim, seat: Seat, now = Date.now()): Promise<{ persona: string | null } | null> {
-  const known = seatRoom.get(seat.id);
-  if (known !== undefined && known !== c.book) return null;
-  const key = `${c.agent}|${seat.id}|${c.session ?? ""}`;
-  if (now - (seatTried.get(key) ?? 0) < 60_000) return null;
-  if (seatTried.size > 20_000) seatTried.clear();
-  seatTried.set(key, now);
-  const row = await db
-    .prepare(`SELECT book_id, persona_id, agent_id, session_id FROM room_agents WHERE id = ? AND email = ? AND seat_nonce = ?`)
-    .bind(seat.id, c.email, seat.nonce)
-    .first<{ book_id: string; persona_id: string | null; agent_id: string | null; session_id: string | null }>();
-  if (seatRoom.size > 20_000) seatRoom.clear();
-  seatRoom.set(seat.id, row?.book_id ?? "");
-  if (!row || row.book_id !== c.book) return null;
-  if (row.agent_id === c.agent && (!c.session || row.session_id === c.session)) return null;
-  const done = await bindRow(db, rowBinds(c, now, seat.id, seat.nonce), `t.seat_nonce = ?15 AND (t.agent_id IS ?4 OR t.prev_agent_id IS NOT ?4)`);
-  return changes(done[2]) === 1 ? { persona: row.persona_id } : null;
-}
-
-/** `--take @name` (take_seat): this agent takes its person's seat `c.name` in the room even while another session
- *  holds it. That session gets `evicted` at its next call. No such seat: a normal claim. */
-export async function takeSeat(db: D1Database, c: SeatClaim, now = Date.now()): Promise<{ name: string; won: boolean; persona: string | null }> {
-  const row = await db
-    .prepare(`SELECT id, persona_id FROM room_agents WHERE email = ? AND book_id = ? AND name = ?`)
-    .bind(c.email, c.book, c.name)
-    .first<{ id: string; persona_id: string | null }>();
-  if (!row) return { ...(await claimSeat(db, c, now)), persona: c.persona };
-  const done = await bindRow(db, rowBinds(c, now, row.id, null), `t.name = ?3`);
-  return changes(done[2]) === 1 ? { name: c.name, won: true, persona: row.persona_id } : { ...(await claimSeat(db, c, now)), persona: c.persona };
-}
-
-/** agent|room|name → when this isolate last tried to move the agent to the name it wants (a role or an agent's name
- *  that another live session holds): at most once a minute. */
-const wantTried = new Map<string, number>();
-
-/** This agent's seat in the room, as its name. Its row when it has one (renamed to `want`, its agent's name or role,
- *  when that changed and is free). None: `evicted` when another session took its row (prev_agent_id), else a new
- *  seat with `want` or the first free name of its kind, never one of `avoid` (the person's other agents' names). */
-export async function seatName(
-  db: D1Database,
-  c: SeatClaim & { want: string | null; base: string; avoid: string[] },
-  now = Date.now(),
-): Promise<{ name: string; evicted: boolean }> {
-  const all = binds(c, now);
-  const mine = await bind(db, `SELECT id, name, persona_id, session_id, machine_id FROM room_agents WHERE email = ?1 AND book_id = ?2 AND ${MINE} ORDER BY session_id IS ?5 DESC LIMIT 1`, all).first<{
-    id: string;
-    name: string;
-    persona_id: string | null;
-    session_id: string | null;
-    machine_id: string | null;
-  }>();
-  if (mine) {
-    // A name that one of the person's agents took meanwhile (an agent made or renamed to it) is given again.
-    const want = c.want ?? (!mine.persona_id && c.avoid.includes(mine.name) ? freeName(c.base, c.avoid) : null);
-    const key = `${c.agent}|${c.book}|${want}`;
-    if (want && mine.name !== want && now - (wantTried.get(key) ?? 0) > 60_000) {
-      if (wantTried.size > 20_000) wantTried.clear();
-      wantTried.set(key, now);
-      // An agent's row keeps its id (the runner's seat): only its name changes, when the new one is free.
-      if (mine.persona_id) {
-        const r = await db
-          .prepare(`UPDATE room_agents SET name = ?1 WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM room_agents x WHERE x.email = ?3 AND x.book_id = ?4 AND x.name = ?1)`)
-          .bind(want, mine.id, c.email, c.book)
-          .run();
-        if (changes(r) === 1) return { name: want, evicted: false };
-      } else return { name: (await claimSeat(db, { ...c, name: want }, now, c.avoid)).name, evicted: false };
-    }
-    if ((c.session && mine.session_id !== c.session) || (c.machine && mine.machine_id !== c.machine))
-      await db
-        .prepare(`UPDATE room_agents SET session_id = coalesce(?, session_id), machine_id = coalesce(?, machine_id), lease_at = ? WHERE id = ?`)
-        .bind(c.session, c.machine, now, mine.id)
-        .run()
-        .catch((e) => console.error("room_agents refresh", String(e)));
-    return { name: mine.name, evicted: false };
-  }
-  const lost = await db
-    .prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND prev_agent_id = ? LIMIT 1`)
-    .bind(c.email, c.book, c.agent)
-    .first<{ name: string }>();
-  if (lost) return { name: lost.name, evicted: true };
-  // A session opened by hand on a computer whose switch made a free seat there (src/seatSwitch.ts machine, mine): it takes
-  // that seat, with its switch, before a new name.
-  const free =
-    !c.want && c.machine
-      ? await db
-          .prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND machine_id = ? AND kind = ? AND agent_id IS NULL AND persona_id IS NULL ORDER BY name LIMIT 1`)
-          .bind(c.email, c.book, c.machine, c.kind)
-          .first<{ name: string }>()
-      : null;
-  return { name: (await claimSeat(db, { ...c, name: c.want ?? free?.name ?? freeName(c.base, c.avoid) }, now, c.avoid)).name, evicted: false };
-}
-
-/** The room where this agent lost its seat to another session (prev_agent_id) and holds no other: its listen ends. */
-export async function evictedIn(db: D1Database, me: { agent: string; email: string }, book: string): Promise<string | null> {
-  const r = await db
-    .prepare(
-      `SELECT name FROM room_agents WHERE email = ?1 AND book_id = ?2 AND prev_agent_id = ?3
-         AND NOT EXISTS (SELECT 1 FROM room_agents x WHERE x.book_id = ?2 AND x.agent_id = ?3) LIMIT 1`,
-    )
-    .bind(me.email, book, me.agent)
-    .first<{ name: string }>();
-  return r?.name ?? null;
-}
-
-/** The seats of a runner's agent (claude_rooms): for each room, the row of that agent there, made when the room is on
- *  and it has none (its name, else the first free one), with a nonce. The runner opens its process with
- *  DECO_CHAT_SEAT=<id>:<nonce> and resumes `session`, the last session that held the seat. */
+/** The agents of a runner's group (claude_rooms): for each room, the agent of that group there, made when the room is
+ *  on and it has none (its name, else the first free one), with a token. The runner opens its process with
+ *  DECO_CHAT_AGENT=<agent>:<nonce> (an older one: DECO_CHAT_SEAT=<row id>:<nonce>) and resumes `session`, the agent's
+ *  last session. */
 export async function runnerSeats(
   db: D1Database,
   email: string,
   machine: string,
   persona: { id: string; name: string; kind: string },
   rooms: { id: string; on: boolean }[],
-): Promise<Map<string, { seat: string; session: string | null; name: string }>> {
+): Promise<Map<string, { seat: string; agent: string; session: string | null; name: string }>> {
   const read = async () =>
     (
       await db
-        .prepare(`SELECT id, book_id, seat_nonce, session_id, name FROM room_agents WHERE email = ? AND persona_id = ? ORDER BY lease_at DESC`)
+        .prepare(
+          `SELECT ra.id, ra.book_id, e.id AS agent, e.nonce, e.claude_session_id AS session, ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id
+           WHERE ra.email = ? AND ra.persona_id = ? ORDER BY e.started_at DESC`,
+        )
         .bind(email, persona.id)
-        .all<{ id: string; book_id: string; seat_nonce: string | null; session_id: string | null; name: string }>()
+        .all<{ id: string; book_id: string; agent: string; nonce: string | null; session: string | null; name: string }>()
     ).results;
   let rows = await read();
-  const ins = `INSERT INTO room_agents (id, email, book_id, machine_id, name, kind, persona_id, on_, epoch, seat_nonce) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?) ON CONFLICT DO NOTHING`;
-  const missing = () => rooms.filter((r) => r.on && !rows.some((x) => x.book_id === r.id)).slice(0, 50);
-  for (let pass = 0; pass < 2 && missing().length; pass++) {
-    const books = missing().map((r) => r.id);
-    // The second pass: the agent's name is taken in the room (an older seat): the first free one of its name.
-    const taken = pass
-      ? (
-          await db
-            .prepare(`SELECT book_id, name FROM room_agents WHERE email = ? AND book_id IN (${books.map(() => "?").join(",")})`)
-            .bind(email, ...books)
-            .all<{ book_id: string; name: string }>()
-        ).results
-      : [];
-    await db.batch(
-      books.map((b) =>
-        db
-          .prepare(ins)
-          .bind(crypto.randomUUID(), email, b, machine, pass ? freeName(persona.name, taken.filter((t) => t.book_id === b).map((t) => t.name)) : persona.name, persona.kind, persona.id, newNonce()),
-      ),
-    );
-    rows = await read();
-  }
-  const noNonce = rows.filter((r) => !r.seat_nonce);
-  if (noNonce.length) {
-    await db.batch(noNonce.map((r) => db.prepare(`UPDATE room_agents SET seat_nonce = ? WHERE id = ? AND seat_nonce IS NULL`).bind(newNonce(), r.id)));
-    rows = await read();
-  }
-  const out = new Map<string, { seat: string; session: string | null; name: string }>();
-  for (const r of rows) if (r.seat_nonce && !out.has(r.book_id)) out.set(r.book_id, { seat: `${r.id}:${r.seat_nonce}`, session: r.session_id, name: r.name });
+  const missing = rooms.filter((r) => r.on && !rows.some((x) => x.book_id === r.id)).slice(0, 50);
+  for (const r of missing)
+    await createRoomAgent(db, {
+      email,
+      book: r.id,
+      name: persona.name,
+      kind: persona.kind,
+      machine,
+      persona: persona.id,
+      on: true,
+      nonce: true,
+      existing: async () => db.prepare(`SELECT 1 AS x FROM room_agents WHERE book_id = ? AND persona_id = ?`).bind(r.id, persona.id).first() as never,
+    }).catch((e) => console.error("room_agents runner agent", String(e)));
+  const noNonce = (await read()).filter((r) => !r.nonce && AGENT_ID.test(r.agent));
+  if (noNonce.length) await db.batch(noNonce.map((r) => db.prepare(`UPDATE agents SET nonce = ? WHERE id = ? AND nonce IS NULL`).bind(newNonce(), r.agent)));
+  rows = await read();
+  const out = new Map<string, { seat: string; agent: string; session: string | null; name: string }>();
+  for (const r of rows)
+    if (r.nonce && !out.has(r.book_id)) out.set(r.book_id, { seat: `${r.id}:${r.nonce}`, agent: `${r.agent}:${r.nonce}`, session: r.session, name: r.name });
   return out;
 }
 
@@ -490,13 +240,15 @@ export const SEAT_ONLINE = 12 * 60_000;
  *  MACHINE_FRESH reopens its session, src/agent.ts claude_rooms). A sandbox's row is not a seat here: it is a handle
  *  (src/book.ts ownHandles). */
 export async function seatsOf(db: D1Database, email: string, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null })[]> {
+  // agent: the connection that runs the seat's agent now (the router compares it with the caller). online: that
+  // session is live and called within SEAT_ONLINE, not only to another room.
   const rows = (
     await db
       .prepare(
-        `SELECT ra.id, ra.name, ra.role, ra.kind, ra.agent_id AS agent, ra.on_,
-           (ag.id IS NOT NULL AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online,
+        `SELECT ra.id, ra.name, ra.role, ra.kind, e.conn_id AS agent, ra.on_,
+           (ag.id IS NOT NULL AND e.state = 'live' AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online,
            (ra.persona_id IS NOT NULL AND coalesce(mc.seen_at, 0) > ?4) AS resumes
-         FROM room_agents ra LEFT JOIN agents ag ON ag.id = ra.agent_id LEFT JOIN machines mc ON mc.id = ra.machine_id
+         FROM room_agents ra LEFT JOIN agents e ON e.id = ra.agent_id LEFT JOIN agents ag ON ag.id = e.conn_id LEFT JOIN machines mc ON mc.id = coalesce(e.machine_id, ra.machine_id)
          WHERE ra.email = ?1 AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
       )
       .bind(email, book, now - SEAT_ONLINE, now - MACHINE_FRESH)

@@ -6,6 +6,7 @@
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { ROOM_AGENTS_SCHEMA, seatsOf } from "../src/roomAgents";
+import { entityColumns, toEntities } from "./agentEntityFixture";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -52,6 +53,7 @@ function fixture() {
     ...ROOM_AGENTS_SCHEMA,
   ])
     db.run(q);
+  entityColumns(db);
   db.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [MAC, ROOM]);
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
@@ -83,6 +85,7 @@ function fixture() {
     const agent = `s_${name}`;
     db.run(`INSERT INTO agents (id, email, client, machine_id, seen_at) VALUES (?, ?, 'claude-code', ?, ?)`, [agent, ME, on ? MAC : null, online ? now : now - 3600e3]);
     db.run(`INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES (?, ?, ?, ?, ?, 'claude', ?)`, [`id-${name}`, ME, ROOM, agent, name, on ? 1 : 0]);
+    toEntities(db);
   };
   let ts = now - 60_000;
   const post = (thread: string, author: string, text: string, o: { agent?: string; reply?: number } = {}) => {
