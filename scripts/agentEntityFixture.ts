@@ -3,10 +3,11 @@
 // agent_id = its connection: each such row gets its agent (`a_` + the row id), live on that connection.
 import type { Database } from "bun:sqlite";
 import { AGENT_ENTITY_ALTERS } from "../src/agentEntity";
+import { ROOM_AGENTS_ALTERS } from "../src/roomAgents";
 
-/** The agent columns, and the columns of the real table that a test's short `agents` table may lack. */
+/** The agent columns, the switch's off reason (room_agents, when the test made it), and the columns of the real table that a test's short `agents` table may lack. */
 export function entityColumns(sqlite: Database) {
-  for (const q of [...AGENT_ENTITY_ALTERS, `ALTER TABLE agents ADD COLUMN created_at INTEGER`, `ALTER TABLE agents ADD COLUMN model TEXT`])
+  for (const q of [...AGENT_ENTITY_ALTERS, ...ROOM_AGENTS_ALTERS, `ALTER TABLE agents ADD COLUMN created_at INTEGER`, `ALTER TABLE agents ADD COLUMN model TEXT`])
     try {
       sqlite.run(q);
     } catch {}

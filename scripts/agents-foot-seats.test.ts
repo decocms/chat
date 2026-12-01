@@ -10,6 +10,7 @@ import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
 import { entityColumns, toEntities } from "./agentEntityFixture";
 import { AgentsResult } from "../shared/schemas";
 import { callableRows } from "../shared/callable";
+import { settleSwitches } from "../src/switchSettle";
 
 const ME = "me@test.local",
   ROOM = "roomaaaaaaaa",
@@ -49,10 +50,25 @@ function world() {
   );
   toEntities(sqlite);
   sqlite.run(`UPDATE agents SET managed = 1 WHERE id LIKE 'a_%'`);
+  const db = {
+    prepare: (sql: string) => {
+      let args: unknown[] = [];
+      const st = {
+        bind: (...values: unknown[]) => ((args = values), st),
+        all: async () => ({ results: sqlite.query(sql).all(...(args as never[])) }),
+        run: async () => ({ meta: { changes: sqlite.query(sql).run(...(args as never[])).changes } }),
+      };
+      return st;
+    },
+  };
   const svc = {
     listenFresh: 12 * 60_000,
     sqlAll: async (sql: string, ...values: unknown[]) =>
       sqlite.query(sql).all(...(values as never[])),
+    seats: {
+      settle: (book: string, downSince: (machine: string) => number | null) =>
+        settleSwitches(db, { email: ME, book }, Date.now(), { downSince }),
+    },
   } as unknown as ApiServices;
   const app = new Hono<ApiCtx>()
     .use("*", async (c, next) => {
@@ -117,4 +133,13 @@ test("the callable list has one row per agent even when the server sends an agen
     ME,
   );
   expect(rows.map((row) => row.name)).toEqual(["bugmac"]);
+});
+
+test("the list never shows on and not listening: an agent whose Claude ran and exited is off, with the reason", async () => {
+  const { sqlite, app } = world();
+  sqlite.run(`UPDATE agents SET listening_at = NULL WHERE id = 's_1'`);
+  sqlite.run(`UPDATE agents SET state = 'ended' WHERE conn_id = 's_1'`);
+  const data = AgentsResult.parse(await (await app.request(`/api/books/${ROOM}/agents`)).json());
+  expect(data.mine?.[0]).toMatchObject({ name: "bugmac", on: false, listening: false, off_reason: "ended" });
+  expect(data.claude_on).toBe(false);
 });

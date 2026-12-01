@@ -15,7 +15,8 @@ import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDmWith } from "./dm";
 import { findSecret } from "./secrets";
-import { corporateDomain, isDmId, MUTUAL } from "../shared/dm";
+import { isDmId, MUTUAL } from "../shared/dm";
+import { orgDomain, orgDomainsOf } from "./orgDomains";
 import { answerInvite, befriend, bookStub, invitesFor, joinRoom, createBook, FILE_TYPES, inbox, inviteMember, isMember, maxBytes, searchRooms, sizeError, setRoomIcon, storeFile, typesError, waitsFor } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
@@ -33,6 +34,7 @@ import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
 import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
 import { seatSwitch } from "./seatSwitch";
+import { settleSwitches } from "./switchSettle";
 import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
 import type { HubSocket } from "./agentPresence";
@@ -70,7 +72,8 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
   }
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
   // people from your rooms. Free providers (gmail.com…) have none (Gimenes #5006).
-  const domain = corporateDomain(email);
+  const domain = await orgDomain(db, email);
+  const domains = domain ? JSON.stringify(await orgDomainsOf(db, domain)) : null;
   // One round trip's worth: the reads run together.
   const [books, friends, requests, sent, invites, people, me, waits, colleagues, folders] = await Promise.all([
     db.prepare(
@@ -115,8 +118,8 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
     db.prepare(`SELECT name, avatar, lang, read_receipts, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`).bind(email).first<Record<string, unknown>>(),
     waitsFor(db, email),
     domain
-      ? db.prepare(`SELECT email, name, avatar FROM users WHERE email LIKE '%@' || ?2 AND email != ?1 ORDER BY coalesce(name, email) LIMIT 200`)
-          .bind(email, domain).all<{ email: string; name: string | null; avatar: number | null }>().then((r) => r.results)
+      ? db.prepare(`SELECT u.email, u.name, u.avatar FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`)
+          .bind(email, domains).all<{ email: string; name: string | null; avatar: number | null }>().then((r) => r.results)
       : Promise.resolve([]),
     railFolders(db, email),
   ]);
@@ -230,6 +233,12 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       mine: (book, on, every) => seatSwitch.mine(env.DB, email, book, on, every),
       machine: (book, machine, on, sandboxName) => seatSwitch.machine(env.DB, email, machine, book, on, sandboxName),
       agent: (book, agent, on) => seatSwitch.agent(env.DB, email, agent, book, on),
+      settle: async (book, downSince) => {
+        const n = await settleSwitches(env.DB, { email, book }, Date.now(), { downSince });
+        // The machines' runners get their desired list again (the Person DO pushes it on this poke), and the apps read again.
+        if (n) ctx.waitUntil(poke(env, [email], { t: "agents", book }));
+        return n;
+      },
     },
     search: async (q) => {
       if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success) return false;

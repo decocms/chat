@@ -850,6 +850,55 @@ describe("room panels", () => {
       }
     }
   }, 30_000);
+  test("a DM row in the sidebar has no left new-messages dot (the rail's RailDm number says it); a room row keeps it, and both keep their red number (Gimenes)", async () => {
+    const RoomLink = (
+      await import("../web/features/app-navigation/RoomLink.svelte")
+    ).default;
+    const room = {
+      id: "dm1",
+      title: null,
+      last_human_id: 5,
+      last_agent_id: 0,
+      read_id: 0,
+    } as never;
+    const dm = {
+      email: "bia@test.com",
+      name: "Bia",
+      room,
+      self: false,
+    };
+    for (const isDm of [true, false]) {
+      const target = document.createElement("div");
+      document.body.append(target);
+      const instance = flushSync(() =>
+        mount(RoomLink, {
+          target,
+          props: {
+            room,
+            dm: isDm ? dm : undefined,
+            seen: 0,
+            waits: [{ ref: "m1" }],
+            now: 0,
+            lang: "en",
+            onnavigate: () => {},
+          },
+        }),
+      );
+      try {
+        const label = isDm ? "dm" : "room";
+        expect(
+          target.querySelector("[data-wait-badge] [data-count]")?.textContent,
+          label,
+        ).toBe("1");
+        const dot = target.querySelector('[data-room-badge="unread-human"]');
+        if (isDm) expect(dot, label).toBeNull();
+        else expect(dot, label).not.toBeNull();
+      } finally {
+        await unmount(instance);
+        target.remove();
+      }
+    }
+  }, 30_000);
   test("a rail room without an icon draws the marble its title makes; with an icon it shows the icon", async () => {
     const RailRoom = (
       await import("../web/features/app-navigation/RailRoom.svelte")
@@ -8979,104 +9028,6 @@ describe("account", () => {
 });
 
 describe("agent settings and sandbox ownership", () => {
-  test("an agent opened by hand whose session ended says caiu and has no switch; a runner's agent and a live session keep theirs", async () => {
-    const { default: Harness } = await import("./agent-rows-harness.svelte");
-    const machine = "m_" + "a".repeat(32);
-    const R = "a_" + "4".repeat(32),
-      H = "a_" + "5".repeat(32),
-      D = "a_" + "6".repeat(32);
-    const row = (
-      id: string,
-      name: string,
-      o: {
-        managed: boolean;
-        on: boolean;
-        listening: boolean;
-        bound?: boolean;
-        dropped?: boolean;
-      },
-    ) => ({
-      id,
-      name,
-      kind: "claude" as const,
-      machine,
-      machine_name: "Mac de teste",
-      online: true,
-      process: null,
-      ...o,
-    });
-    const data = writable<AgentsResult>({
-      claude_on: true,
-      sandboxes: [],
-      agents: [],
-      machines: [],
-      mine: [
-        row(R, "runner", { managed: true, on: false, listening: false }),
-        row(H, "hand", {
-          managed: false,
-          on: false,
-          listening: false,
-          bound: true,
-        }),
-        row(D, "gone", {
-          managed: false,
-          on: true,
-          listening: false,
-          dropped: true,
-        }),
-      ],
-    });
-    const switched: unknown[] = [];
-    const removed: string[] = [];
-    const owner = {
-      account: "me@test",
-      state: writable({ now: Date.now() }),
-      current: () => true,
-      delivery: async (target: unknown, on: boolean) => {
-        switched.push({ target, on });
-      },
-      renameAgent: async () => null,
-      removeAgent: async (id: string) => {
-        removed.push(id);
-        return null;
-      },
-    };
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const instance = flushSync(() =>
-      mount(Harness, { target, props: { owner: owner as never, data } }),
-    );
-    try {
-      const at = (id: string) => target.querySelector(`[data-agent="${id}"]`)!;
-      // The runner's agent and the live session opened by hand: a switch that turns them on.
-      expect(at(R).querySelector("[role=switch]")).not.toBeNull();
-      const live = at(H).querySelector<HTMLButtonElement>("[role=switch]")!;
-      expect(live).not.toBeNull();
-      // Dropped: it says so, it is off (even with on_ saved), and there is no switch to turn it on.
-      const gone = at(D);
-      expect(gone.getAttribute("data-agent-dropped")).toBe("true");
-      expect(gone.getAttribute("data-agent-on")).toBe("false");
-      expect(gone.textContent).toContain("caiu · abra de novo no terminal");
-      expect(gone.querySelector("[role=switch]")).toBeNull();
-      expect(
-        target
-          .querySelector(`[data-agent-row-wrap="${D}"]`)!
-          .getAttribute("data-agent-stage"),
-      ).toBe("dropped");
-      // It can still be removed.
-      gone
-        .querySelector<HTMLButtonElement>(`[data-agent-remove="${D}"]`)!
-        .click();
-      await tick();
-      expect(removed).toEqual([D]);
-      live.click();
-      flushSync();
-      expect(switched).toEqual([{ target: { agent: H }, on: true }]);
-    } finally {
-      unmount(instance);
-      target.remove();
-    }
-  });
   test("trash: the removed agent's row says encerrando… until its runner reports it killed, then leaves; late and offline say so; a failed kill stays with its reason", async () => {
     const { default: Harness } = await import("./agent-rows-harness.svelte");
     const now = Date.now();

@@ -212,7 +212,7 @@
   /** Your agents in their opening stages (shared/agentStage.ts): "abrindo". One that failed is not counted. */
   const openingCount = $derived(
     (data?.mine ?? []).filter((p) =>
-      ["sending", "opening", "starting"].includes(
+      ["sending", "opening", "starting", "waiting"].includes(
         agentStage(p, $view.now).stage,
       ),
     ).length,
@@ -264,8 +264,7 @@
     ><span class="truncate text-sm font-medium">{rowTitle}</span><span
       class={cn(
         "truncate text-xs",
-        // Down: its dot is the warning colour; the words stay readable (the warning colour fails AA as small text).
-        foot === "down" ? "text-foreground" : "text-muted-foreground",
+        foot === "down" ? "text-warning" : "text-muted-foreground",
       )}>{rowSub}</span
     ></span
   >{/snippet}

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -610,12 +610,27 @@ try {
             ],
             mine: [
               {
-                ...own("a_claude", "claude", "claude", "a", "MacBook de Ana", true),
+                ...own(
+                  "a_claude",
+                  "claude",
+                  "claude",
+                  "a",
+                  "MacBook de Ana",
+                  true,
+                ),
                 process: "s_" + "1".repeat(32),
               },
               own("a_codex", "codex", "codex", "a", "MacBook de Ana", false),
               {
-                ...own("a_hand", "claude-2", "claude", "b", "Mac mini", true, false),
+                ...own(
+                  "a_hand",
+                  "claude-2",
+                  "claude",
+                  "b",
+                  "Mac mini",
+                  true,
+                  false,
+                ),
                 process: "s_" + "3".repeat(32),
               },
               ...(added ? [added] : []),
@@ -709,10 +724,11 @@ try {
     }
   }
   if (flag("agent-stages")) {
-    // The opening stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage
-    // in "Seus agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, and the errors (the runner did
-    // not answer, the Claude did not take its agent, the Claude did not start to listen, the CLI is too old, the machine
-    // is offline). The room's agents answer is faked here (test data only).
+    // The stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage in "Seus
+    // agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, trabalhando, esperando a sessão,
+    // reconectando, and the errors (the runner did not answer, the Claude did not take its agent, the Claude did not
+    // start to listen, the CLI is too old, the machine is offline), each shown with its switch off, a switch the server
+    // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
       [390, 844, "390"],
@@ -785,6 +801,35 @@ try {
           box,
           "dev-box",
         ),
+        // On and not listening does not stay (Gimenes, Dec 2026, src/switchSettle.ts): it works, it waits for its
+        // session or its machine with a time limit, or the server turned it off with the reason.
+        row("a_working", "trabalhando", {
+          switched_at: now - 3600_000,
+          started_at: now - 3590_000,
+          working: true,
+          bound: true,
+        }),
+        row("a_waiting", "esperando", {
+          switched_at: now - 10_000,
+          managed: false,
+        }),
+        row("a_reconnecting", "reconectando", {
+          switched_at: now - 3600_000,
+          started_at: now - 3590_000,
+          down_at: now - 30_000,
+          online: false,
+        }),
+        row("a_ended", "caiu", {
+          switched_at: now - 3600_000,
+          on: false,
+          off_reason: "ended",
+        }),
+        row("a_session", "sem-sessao", {
+          switched_at: now - 3600_000,
+          on: false,
+          managed: false,
+          off_reason: "session",
+        }),
       ];
       await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
         const response = await route.fetch();
@@ -864,7 +909,26 @@ try {
         a_listen: "failed",
         a_cli: "failed",
         a_offline: "failed",
+        a_working: "working",
+        a_waiting: "waiting",
+        a_reconnecting: "reconnecting",
+        a_ended: "off",
+        a_session: "off",
       } as const;
+      // A session opened by hand that fell has no switch: only remove (owner, msg 7481).
+      if (
+        (await foot
+          .locator(
+            '[data-agent-row-wrap="a_session"][data-agent-down] [data-agent-remove]',
+          )
+          .count()) !== 1 ||
+        (await foot
+          .locator('[data-agent-row-wrap="a_session"] [role="switch"]')
+          .count()) !== 0
+      )
+        throw new Error(
+          "agent-stages: a_session (opened by hand, down) must show remove and no switch",
+        );
       for (const [pid, stage] of Object.entries(want)) {
         const got = await foot
           .locator(`[data-agent-row-wrap="${pid}"]`)
@@ -875,6 +939,13 @@ try {
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
+      // The end of the list: working, waiting, reconnecting, a switch the server turned off, and a fallen session
+      // opened by hand (no switch).
+      await foot
+        .locator('[data-agent-row-wrap="a_session"]')
+        .scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
+      shots.push(`agent-stages-end-${tag}.png`);
       await context.close();
     }
   }
@@ -902,7 +973,12 @@ try {
       const ids = { reviewer: "a_reviewer", keeper: "a_keeper", far: "a_far" };
       let phase: "running" | "closing" | "killed" | "offline" = "running";
       let removedAt = 0;
-      const row = (aid: string, name: string, machine = mac, online = true) => ({
+      const row = (
+        aid: string,
+        name: string,
+        machine = mac,
+        online = true,
+      ) => ({
         id: aid,
         name,
         kind: "claude",
@@ -931,9 +1007,31 @@ try {
         ];
         const removing =
           phase === "closing"
-            ? [{ id: ids.reviewer, name: "reviewer", kind: "claude", machine: mac, machine_name: "Mac de teste", online: true, removed_at: removedAt, server_now: now }]
+            ? [
+                {
+                  id: ids.reviewer,
+                  name: "reviewer",
+                  kind: "claude",
+                  machine: mac,
+                  machine_name: "Mac de teste",
+                  online: true,
+                  removed_at: removedAt,
+                  server_now: now,
+                },
+              ]
             : phase === "offline"
-              ? [{ id: ids.far, name: "far", kind: "claude", machine: box, machine_name: "dev-box", online: false, removed_at: removedAt, server_now: now }]
+              ? [
+                  {
+                    id: ids.far,
+                    name: "far",
+                    kind: "claude",
+                    machine: box,
+                    machine_name: "dev-box",
+                    online: false,
+                    removed_at: removedAt,
+                    server_now: now,
+                  },
+                ]
               : [];
         await route.fulfill({
           response,
@@ -961,8 +1059,24 @@ try {
                 name: p.name,
               })),
             machines: [
-              { id: mac, name: "Mac de teste", kind: "herdr-app", online: true, seen_at: now, on: true, kinds: { claude: "2.1.4" } },
-              { id: box, name: "dev-box", kind: "herdr", online: false, seen_at: now - 86400_000, on: true, kinds: { claude: "2.1.4" } },
+              {
+                id: mac,
+                name: "Mac de teste",
+                kind: "herdr-app",
+                online: true,
+                seen_at: now,
+                on: true,
+                kinds: { claude: "2.1.4" },
+              },
+              {
+                id: box,
+                name: "dev-box",
+                kind: "herdr",
+                online: false,
+                seen_at: now - 86400_000,
+                on: true,
+                kinds: { claude: "2.1.4" },
+              },
             ],
             mine,
             removing,
@@ -997,7 +1111,9 @@ try {
       assert.ok(await closing.locator("[role=switch]").isDisabled());
       await page.mouse.move(0, 0);
       await page.waitForTimeout(450);
-      await page.screenshot({ path: join(out, `agent-remove-closing-${tag}.png`) });
+      await page.screenshot({
+        path: join(out, `agent-remove-closing-${tag}.png`),
+      });
       shots.push(`agent-remove-closing-${tag}.png`);
       // 2. The runner reported it killed: the next read no longer lists it, and the row leaves.
       phase = "killed";
@@ -1005,7 +1121,9 @@ try {
       await closing.waitFor({ state: "detached", timeout: 15_000 });
       assert.equal(await foot.locator("[data-agent-remove-notice]").count(), 0);
       await page.waitForTimeout(300);
-      await page.screenshot({ path: join(out, `agent-remove-killed-${tag}.png`) });
+      await page.screenshot({
+        path: join(out, `agent-remove-killed-${tag}.png`),
+      });
       shots.push(`agent-remove-killed-${tag}.png`);
       // 3. A computer that is offline: no spinner that never ends; the row leaves and the list says why.
       phase = "offline";
@@ -1019,7 +1137,9 @@ try {
         .waitFor({ state: "detached" });
       await page.mouse.move(0, 0);
       await page.waitForTimeout(300);
-      await page.screenshot({ path: join(out, `agent-remove-offline-${tag}.png`) });
+      await page.screenshot({
+        path: join(out, `agent-remove-offline-${tag}.png`),
+      });
       shots.push(`agent-remove-offline-${tag}.png`);
       await context.close();
     }
@@ -1066,9 +1186,7 @@ try {
       await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
       await foot.locator("[data-agent-summary]").click();
       await foot.locator(`[data-agent="${entity}"]`).first().waitFor();
-      const rows = await foot
-        .locator(`[data-agent="${entity}"]`)
-        .count();
+      const rows = await foot.locator(`[data-agent="${entity}"]`).count();
       if (rows !== 1 || errors.some((e) => e.includes("each_key_duplicate")))
         throw new Error(
           `agent-seats: an agent with two processes must be one row (${rows} rows, errors: ${errors.join("; ")})`,
@@ -1934,6 +2052,7 @@ try {
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
+  if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -2985,7 +3104,8 @@ async function topbarScreens(
   await phoneContext.close();
 }
 
-/** --choices: the person's Claude asks with choices (exactly what claude-plugin/hooks/question.sh posts), and the person
+/** --choices: an agent asks the room with choices (not with the opener of claude-plugin/hooks/question.sh: those
+ * questions are in the composer, see --composer-ask), and the person
  * picks "Outro…". Nothing is sent yet, so the screen must say to type and send the answer (a person read the filled ✓
  * as answered, and their Claude waited forever). The test agent connects with OAuth as the dev email (like
  * scripts/agent-check.ts). The run fails if the line does not show, if the click alone answers, or if the typed answer
@@ -3687,10 +3807,12 @@ async function choicesScreens(
 /**
  * "The composer becomes the request" (--composer-ask, PO variant E): a test agent posts permission and question asks as
  * the plugin's hooks do. At 1440 px (Portuguese) and 390 px (English) it saves the request in the composer, "Outra
- * coisa…" with typed text, Esc / Conversar (the composer with the pill), the slider of three asks, Revisar, and the
- * thread after the answers (compact lines). A second test person opens the same room and sees none of it. The run fails
- * if the request is in the thread body, if an answer does not reach `permission_wait`, if a compact line is missing, or
- * if the other person sees an ask or a line.
+ * coisa…" with typed text, Esc / Conversar (the composer with the pill), a typed answer sent as a deny, the slider of
+ * three asks, Revisar, and the thread after the answers (compact lines). Then a delivered thread (all tasks done) asks
+ * to mark it done: 1440 px marks it with Enter, 390 px taps "Ainda não" and reloads. A second test person opens a room
+ * where asks still wait and the answered room, and sees none of it. The run fails if the request is in the thread
+ * body, if an answer does not reach `permission_wait`, if a compact line is missing, if "Marcar feito" does not mark
+ * the thread, if "Ainda não" comes back, or if the other person sees an ask or a line.
  */
 async function composerAskScreens(
   browser: import("playwright").Browser,
@@ -3779,6 +3901,30 @@ async function composerAskScreens(
     if (await page.locator("[data-composer-ask]").count())
       throw new Error("composer-ask: the request stayed after its answer");
     await shot(page, `composer-ask-approved-${width}`);
+    // "Outra coisa…" sent: a typed answer to a permission is a deny ("Negar: <text>"), never an approval.
+    const deny = await room();
+    const denied = await post(deny, PERMISSION, ["Aprovar", "Negar"]);
+    await page.goto(`${base}/b/${deny}`, { waitUntil: "networkidle" });
+    await page.locator(`[data-composer-ask] [data-ask="${denied}"]`).waitFor();
+    await page.locator('[data-ask-option="2"]').click();
+    await page
+      .locator("[data-ask-other-box]")
+      .fill("ok, mas num tema de preview");
+    await page.locator("[data-ask-other-send]").click();
+    const verdict = await tool("permission_wait", {
+      room_id: deny,
+      message_id: denied,
+      timeout_seconds: 8,
+    });
+    if (
+      verdict.decision !== "deny" ||
+      verdict.text !== "Negar: ok, mas num tema de preview"
+    )
+      throw new Error(
+        `composer-ask: the typed answer gave ${JSON.stringify(verdict)}, not a deny`,
+      );
+    await page.locator('[data-ask-line="denied"]').waitFor();
+    await shot(page, `composer-ask-denied-${width}`);
     // Three asks: the slider, an answer moves on, Revisar, Enviar tudo, the compact lines.
     const two = await room();
     const ids = [
@@ -3802,6 +3948,64 @@ async function composerAskScreens(
     await answered(two, ids[2]!, "Aprovar");
     await page.locator("[data-ask-line]").nth(2).waitFor();
     await shot(page, `composer-ask-sent-${width}`);
+    // A delivered thread (every task done), still open: the composer asks to mark it done. 1440 px marks it with
+    // Enter; 390 px taps "Ainda não", and the request stays away after a reload.
+    const three = await room();
+    const { epic_id } = (await tool("start_thread", {
+      room_id: three,
+      title: en ? "Black Friday coupon" : "Cupom de Black Friday",
+      why: en
+        ? "The coupon and its banner for Black Friday."
+        : "O cupom e o banner da Black Friday.",
+      tasks: en
+        ? ["Create the coupon", "Show the banner"]
+        : ["Criar o cupom", "Mostrar o banner"],
+    })) as { epic_id: string };
+    const read = async () =>
+      (
+        (await tool("read_room", { room_id: three, all: true })) as {
+          epics: { id: string; done?: boolean; tasks: { id: string }[] }[];
+        }
+      ).epics.find((epic) => epic.id === epic_id);
+    for (const task of (await read())?.tasks ?? [])
+      await tool("set_task_status", {
+        room_id: three,
+        task_id: task.id,
+        status: "done",
+      });
+    await page.goto(`${base}/b/${three}?t=${epic_id}`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator(`[data-ask-mark-done="${epic_id}"]`).waitFor();
+    await shot(page, `composer-ask-mark-done-${width}`);
+    if (touch) await page.locator("[data-ask-chat]").click();
+    else await page.keyboard.press("Escape");
+    await page.locator("[data-ask-pill]").waitFor();
+    await shot(page, `composer-ask-mark-done-chat-${width}`);
+    await page.locator("[data-ask-pill]").click();
+    await page.locator('[data-ask-option="0"]').waitFor();
+    if (touch) {
+      await page.locator('[data-ask-option="1"]').click();
+      await page.locator("[data-ask-mark-done]").waitFor({ state: "detached" });
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator("[data-composer]").first().waitFor();
+      await page.waitForTimeout(500);
+      if (await page.locator("[data-ask-mark-done]").count())
+        throw new Error("composer-ask: Ainda não did not stay dismissed");
+      if ((await read())?.done)
+        throw new Error("composer-ask: Ainda não marked the thread done");
+      await shot(page, `composer-ask-not-yet-${width}`);
+    } else {
+      await page.locator('[data-ask-option="0"]').focus();
+      await page.keyboard.press("Enter");
+      await page.locator("[data-ask-mark-done]").waitFor({ state: "detached" });
+      for (let i = 0; i < 20 && !(await read())?.done; i++)
+        await page.waitForTimeout(250);
+      if (!(await read())?.done)
+        throw new Error("composer-ask: Marcar feito did not mark the thread");
+      await page.locator('[data-epic-status="done"]').first().waitFor();
+      await shot(page, `composer-ask-marked-${width}`);
+    }
     return two;
   };
   const desk = await browser.newContext({
@@ -3811,28 +4015,37 @@ async function composerAskScreens(
   await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
   const shared = await flow(await desk.newPage(), 1440, false, false);
   await desk.close();
-  // Bruno, in the same room: none of the asks, none of the lines (they are private to the test email).
+  // A room where the asks still wait, for the other person's check before any answer.
+  const waiting = await room();
+  await post(waiting, QUESTION, ["BLACK15", "LOJA15"]);
+  await post(waiting, PERMISSION, ["Aprovar", "Negar"]);
+  // Bruno, in the same rooms: none of the asks, none of the lines (they are private to the test email).
   const other = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
   });
   await other.addCookies([{ name: "dev_as", value: bruno, url: base }]);
   const seen = await other.newPage();
-  await seen.goto(`${base}/b/${shared}`, { waitUntil: "networkidle" });
-  await seen.locator("[data-composer]").first().waitFor();
-  if (
-    (await seen
-      .locator("[data-ask-line], [data-composer-ask], [data-ask-pill]")
-      .count()) ||
-    (await seen
-      .locator("[data-chat-timeline]")
-      .getByText(/Seu Claude (pede|pergunta|quer)|shopify theme push/)
-      .count())
-  ) {
-    await seen.screenshot({ path: join(out, "composer-ask-leak.png") });
-    throw new Error("composer-ask: another person sees an ask");
+  for (const [room_id, file] of [
+    [waiting, "composer-ask-other-person-waiting-1440"],
+    [shared, "composer-ask-other-person-1440"],
+  ] as const) {
+    await seen.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    await seen.locator("[data-composer]").first().waitFor();
+    if (
+      (await seen
+        .locator("[data-ask-line], [data-composer-ask], [data-ask-pill]")
+        .count()) ||
+      (await seen
+        .locator("[data-chat-timeline]")
+        .getByText(/Seu Claude (pede|pergunta|quer)|shopify theme push/)
+        .count())
+    ) {
+      await seen.screenshot({ path: join(out, `${file}-leak.png`) });
+      throw new Error(`composer-ask: another person sees an ask (${file})`);
+    }
+    await shot(seen, file);
   }
-  await shot(seen, "composer-ask-other-person-1440");
   await other.close();
   const phone = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -4476,4 +4689,60 @@ async function receiptsScreens(
   await crop(desk, "receipts-only-people-crop.png");
   await desk.mouse.move(0, 0);
   await desk.context().close();
+}
+
+/**
+ * A DM with a new message (--dmunread, Gimenes): a colleague (dev_as) who shares the test room writes to the test
+ * email, which then opens its own DM ("Você") at 1440 px: the whole page and the corner with the rail and the DM list.
+ * The rail's DM avatar keeps its red number; Bia's row in the list has no dot on its left. The run fails if the
+ * number does not show, or (without --before) if the dot does.
+ */
+async function dmUnreadScreens(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  shots: string[],
+  room: string,
+) {
+  const { email, dm: self } = (await me.clone().json()) as {
+    email: string;
+    dm: string;
+  };
+  const bia = `bia@${email.split("@")[1]}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${bia}', 'Bia de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${bia}')`}`.quiet();
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error("dmunread: SESSION_SECRET is not in .dev.vars");
+  const dm = await dmId({ SESSION_SECRET: secret } as never, email, bia);
+  const other = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+  const writer = await other.newPage();
+  await writer.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+  await send(writer, "Oi! Mensagem de teste na DM.");
+  await other.close();
+  const desk = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
+  const page = await desk.newPage();
+  // The DM list is the sidebar of a DM: your own ("Você"), so Bia's row is not the selected one.
+  await page.goto(`${base}/b/${self}`, { waitUntil: "networkidle" });
+  const row = page.locator(`[data-dm="${dm}"]`).first();
+  await row.waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "dm-unread-1440.png") });
+  await page.screenshot({
+    path: join(out, "dm-unread-corner.png"),
+    clip: { x: 0, y: 0, width: 345, height: 250 },
+  });
+  shots.push("dm-unread-1440.png", "dm-unread-corner.png");
+  const count = await page
+    .locator(`[data-rail-dm="${dm}"] [data-rail-dm-count]`)
+    .count();
+  const dot = await row.locator('[data-room-badge^="unread"]').count();
+  await desk.close();
+  if (!count) throw new Error("dmunread: the rail's DM has no red number");
+  if (dot && !flag("before"))
+    throw new Error("dmunread: the DM row still has the left dot");
 }

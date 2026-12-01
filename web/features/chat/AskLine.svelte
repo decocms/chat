@@ -41,7 +41,9 @@
     >{done.state === "approved"
       ? vb.t("Aprovado")
       : done.state === "denied"
-        ? vb.t("Negado")
+        ? done.label
+          ? `${vb.t("Negado")}: ${done.label}`
+          : vb.t("Negado")
         : done.state === "terminal"
           ? vb.t("foi pro terminal")
           : done.label}</span

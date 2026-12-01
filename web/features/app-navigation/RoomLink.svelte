@@ -75,6 +75,7 @@
         },
   );
   // The phone's chat list draws unread as WhatsApp does, at the row's end (ChatRowEnd), not on the avatar.
+  // A DM row has no left dot either: a DM with news already shows its red number in the rail (RailDm), two signals for one (Gimenes).
   // The sidebar's rows are small (like a room's epics); the phone's lists keep the big avatar, its home's the biggest.
   const AVATAR = {
     sidebar: "xs",
@@ -112,7 +113,7 @@
       {presence}
       {lang}
       surface={variant === "sidebar" ? "sidebar" : "background"}
-      unread={selected || variant === "chats" ? null : unread(room, seen)}
+      unread={selected || dm || variant === "chats" ? null : unread(room, seen)}
       busy={(room.busy_until ?? 0) > now}
       {waits}
       call={callText(room, lang) || null}

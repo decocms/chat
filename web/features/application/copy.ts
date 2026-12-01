@@ -327,6 +327,14 @@ const EN: Readonly<Record<string, string>> = {
   Próxima: "Next",
   "1–9 escolhe · ←/→ muda de pedido · Esc conversar":
     "1–9 picks · ←/→ switches request · Esc chat",
+  // The mark-done request in the composer (a delivered thread, still open).
+  "Isso foi entregue. Marcar a thread como feita?":
+    "This was delivered. Mark the thread as done?",
+  "Isso foi entregue": "This was delivered",
+  "Marcar a thread como feita": "Mark the thread as done",
+  "Ainda não": "Not yet",
+  "1–2 escolhe · Enter confirma · Esc conversar":
+    "1–2 picks · Enter confirms · Esc chat",
   "1–9 escolhe · Enter confirma · Esc conversar":
     "1–9 picks · Enter confirms · Esc chat",
   Plano: "Plan",
@@ -685,8 +693,6 @@ const EN: Readonly<Record<string, string>> = {
   "Mencionar sala": "Mention a room",
   "Criar votação": "Create poll",
   "Mensagem…": "Message…",
-  "Marcar como concluída": "Mark as done",
-  "{action} (Tab)": "{action} (Tab)",
   "Redimensionar documento": "Resize doc",
   Arquivos: "Files",
   Decisões: "Decisions",

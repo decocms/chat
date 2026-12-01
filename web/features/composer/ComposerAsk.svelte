@@ -18,6 +18,8 @@
    * focused one (↑/↓ move) picks. The last one, "Outra coisa…", opens a box whose text is the answer. Esc (or
    * "Conversar") gives the composer back. Several questions are a slider: ←/→ move, an answer goes to the next one, and
    * "Revisar" shows every answer before "Enviar tudo". One question alone is sent at once (no confirmation, #718).
+   * With no question waiting, `markDone` (a delivered thread, still open) asks to mark the thread done with the same
+   * keys: 1 / Enter "Marcar feito" (the status pill's `epic.status`), 2 "Ainda não", Esc conversar.
    */
   let {
     asks,
@@ -28,6 +30,9 @@
     onchat,
     onsent,
     onsend,
+    markDone,
+    onmarked,
+    ondismiss,
   }: {
     asks: readonly Message[];
     room: Room;
@@ -40,6 +45,12 @@
     onsent: (ids: number[]) => void;
     /** The composer's own send hook (the room asks for notifications on the first send). */
     onsend?: () => void;
+    /** A delivered thread, still open: with no question waiting, the request asks to mark it done. */
+    markDone?: string;
+    /** The room marked the thread done: the composer drops the request now, before the room's update. */
+    onmarked?: () => void;
+    /** "Ainda não": the composer does not ask again in this thread. */
+    ondismiss?: () => void;
   } = $props();
   const uid = $props.id();
   let root = $state<HTMLElement | null>(null),
@@ -59,6 +70,8 @@
     active = false;
   });
   const open = $derived(asks);
+  /** The mark-done request: a delivered thread and no question of your Claude waiting. */
+  const doneMode = $derived(!open.length && !!markDone);
   const slider = $derived(open.length > 1);
   const reviewing = $derived(slider && currentId === "review");
   const current = $derived(
@@ -69,7 +82,7 @@
   const view = $derived(current ? askView(current) : undefined);
   const choices = $derived(current ? askChoices(current) : undefined);
   /** The options and "Outra coisa…" last. */
-  const count = $derived((choices?.options.length ?? 0) + 1);
+  const count = $derived(doneMode ? 2 : (choices?.options.length ?? 0) + 1);
   const answeredAll = $derived(open.every((ask) => ask.id in answers));
   const someAnswered = $derived(open.some((ask) => ask.id in answers));
   // A question answered elsewhere (the terminal, the user center) leaves the slider with its kept answer.
@@ -104,9 +117,13 @@
     );
   };
   const labelOf = (index: number) =>
-    index < (choices?.options.length ?? 0)
-      ? (choices?.options[index] ?? "")
-      : vb.t("Outra coisa…");
+    doneMode
+      ? index === 0
+        ? vb.t("Marcar feito")
+        : vb.t("Ainda não")
+      : index < (choices?.options.length ?? 0)
+        ? (choices?.options[index] ?? "")
+        : vb.t("Outra coisa…");
 
   function canFocus() {
     if (!active || !root?.isConnected) return false;
@@ -223,7 +240,36 @@
       ),
     );
   }
+  /** "Marcar feito": the same command as the status pill's "Marcar feito" (EpicActions, Book.setEpicStatus). */
+  async function markThreadDone() {
+    const id = markDone;
+    if (!id || sending) return;
+    sending = true;
+    failed = "";
+    const result = await request({
+      t: "epic.status",
+      id,
+      status: "done",
+    }).catch((error: unknown) => ({
+      ok: false as const,
+      error: error instanceof Error ? error.message : "failed",
+    }));
+    if (!active) return;
+    sending = false;
+    if (!result.ok) {
+      failed = vb.t("Não deu pra enviar. Tente de novo.");
+      return;
+    }
+    onmarked?.();
+  }
   function choose(index: number) {
+    if (doneMode) {
+      if (sending || index < 0 || index >= count) return;
+      focusAt = index;
+      if (index === 0) void markThreadDone();
+      else ondismiss?.();
+      return;
+    }
     const ask = current;
     if (!ask || !choices || sending || index < 0 || index >= count) return;
     focusAt = index;
@@ -302,7 +348,8 @@
     const key = event.key;
     if (key === "Escape") {
       event.preventDefault();
-      onchat();
+      // While answers go out the request stays: leaving it would stop a multi-answer send halfway.
+      if (!sending) onchat();
       return;
     }
     if (slider && (key === "ArrowLeft" || key === "ArrowRight")) {
@@ -344,11 +391,51 @@
   }
 </script>
 
+{#snippet option(
+  index: number,
+  role: "radio" | "checkbox" | undefined,
+  on: boolean,
+  muted: boolean,
+  edited: boolean,
+)}<button
+    type="button"
+    {role}
+    aria-checked={role ? on : undefined}
+    data-ask-option={index}
+    tabindex={focusAt === index ? 0 : -1}
+    disabled={sending}
+    onfocus={() => (focusAt = index)}
+    onclick={() => choose(index)}
+    class={cn(
+      "group flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-left font-sans text-sm text-foreground transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:opacity-60 md:min-h-9",
+      on
+        ? "border-primary bg-primary/10"
+        : "border-transparent bg-background hover:border-border",
+      focusAt === index && "border-border",
+    )}
+    ><span
+      aria-hidden="true"
+      class={cn(
+        "flex size-5 shrink-0 items-center justify-center rounded-md border border-border text-xs tabular-nums",
+        on
+          ? "border-primary bg-primary text-primary-foreground"
+          : "text-muted-foreground",
+      )}
+      >{#if on}<Icon icon="check" size={12} />{:else if index < 9}{index +
+          1}{/if}</span
+    ><span
+      class={cn("min-w-0 flex-1 break-words", muted && "text-muted-foreground")}
+      >{labelOf(index)}</span
+    >{#if edited}<Icon icon="pencil-01" size={14} />{/if}</button
+  >{/snippet}
+
 <svelte:window onkeydown={keydown} />
 <section
   bind:this={root}
   data-composer-ask
-  aria-label={vb.t("Pedido do seu Claude")}
+  aria-label={doneMode
+    ? vb.t("Marcar a thread como feita")
+    : vb.t("Pedido do seu Claude")}
   class={cn(
     "relative flex shrink-0 flex-col bg-background font-sans text-sm text-foreground",
     COMPOSER_FRAME,
@@ -401,7 +488,57 @@
         >
       </div>{/if}
 
-    {#if reviewing}<div data-ask-review class="flex min-w-0 flex-col gap-2">
+    {#if doneMode}<div
+        data-ask-mark-done={markDone}
+        role="group"
+        aria-labelledby="{uid}-title"
+        class="flex min-w-0 flex-col gap-3"
+      >
+        <div class="flex min-w-0 items-start gap-2">
+          <span
+            aria-hidden="true"
+            class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-background text-success"
+            ><Icon icon="check-circle" size={14} /></span
+          >
+          <p id="{uid}-title" class="m-0 min-w-0 flex-1 font-medium leading-6">
+            {vb.t("Isso foi entregue. Marcar a thread como feita?")}
+          </p>
+        </div>
+        <div
+          role="radiogroup"
+          aria-labelledby="{uid}-title"
+          data-ask-options
+          class="flex min-w-0 flex-col gap-1"
+        >
+          {@render option(0, "radio", false, false, false)}{@render option(
+            1,
+            "radio",
+            false,
+            true,
+            false,
+          )}
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={sending}
+            data-ask-chat
+            onclick={onchat}
+            ><Icon icon="message-circle-01" size={14} />{vb.t(
+              "Conversar",
+            )}</Button
+          ><small
+            aria-hidden="true"
+            class="hidden text-xs text-muted-foreground md:inline"
+            >{vb.t("1–2 escolhe · Enter confirma · Esc conversar")}</small
+          >
+        </div>
+      </div>
+    {:else if reviewing}<div
+        data-ask-review
+        class="flex min-w-0 flex-col gap-2"
+      >
         <p class="m-0 font-medium">{vb.t("Revise suas respostas")}</p>
         <ol class="m-0 flex list-none flex-col gap-1 p-0">
           {#each open as ask (ask.id)}<li>
@@ -428,7 +565,11 @@
         <div class="flex flex-wrap items-center justify-end gap-2">
           {#if !answeredAll}<small class="mr-auto text-muted-foreground"
               >{vb.t("Só as respondidas vão agora.")}</small
-            >{/if}<Button variant="ghost" size="sm" onclick={onchat}
+            >{/if}<Button
+            variant="ghost"
+            size="sm"
+            disabled={sending}
+            onclick={onchat}
             ><Icon icon="message-circle-01" size={14} />{vb.t(
               "Conversar",
             )}</Button
@@ -526,55 +667,28 @@
             class="flex min-w-0 flex-col gap-1"
           >
             {#each Array.from({ length: count }, (_, i) => i) as index (index)}{@const other =
-                index === choices.options.length}{@const on =
-                !other &&
-                (choices.multi
-                  ? (picked[current.id] ?? []).includes(index)
-                  : answers[current.id] === choices.options[index])}<button
-                type="button"
-                role={choices.multi && !other
+                index === choices.options.length}{@render option(
+                index,
+                choices.multi && !other
                   ? "checkbox"
                   : other
                     ? undefined
-                    : "radio"}
-                aria-checked={other ? undefined : on}
-                data-ask-option={index}
-                tabindex={focusAt === index ? 0 : -1}
-                disabled={sending}
-                onfocus={() => (focusAt = index)}
-                onclick={() => choose(index)}
-                class={cn(
-                  "group flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-left font-sans text-sm text-foreground transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:opacity-60 md:min-h-9",
-                  on
-                    ? "border-primary bg-primary/10"
-                    : "border-transparent bg-background hover:border-border",
-                  focusAt === index && "border-border",
-                )}
-                ><span
-                  aria-hidden="true"
-                  class={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded-md border border-border text-xs tabular-nums",
-                    on
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "text-muted-foreground",
-                  )}
-                  >{#if on}<Icon
-                      icon="check"
-                      size={12}
-                    />{:else if index < 9}{index + 1}{/if}</span
-                ><span
-                  class={cn(
-                    "min-w-0 flex-1 break-words",
-                    other && "text-muted-foreground",
-                  )}>{labelOf(index)}</span
-                >{#if other && typed[current.id]?.trim()}<Icon
-                    icon="pencil-01"
-                    size={14}
-                  />{/if}</button
-              >{/each}
+                    : "radio",
+                !other &&
+                  (choices.multi
+                    ? (picked[current.id] ?? []).includes(index)
+                    : answers[current.id] === choices.options[index]),
+                other,
+                other && !!typed[current.id]?.trim(),
+              )}{/each}
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="ghost" size="sm" data-ask-chat onclick={onchat}
+            <Button
+              variant="ghost"
+              size="sm"
+              data-ask-chat
+              disabled={sending}
+              onclick={onchat}
               ><Icon icon="message-circle-01" size={14} />{vb.t(
                 "Conversar",
               )}</Button

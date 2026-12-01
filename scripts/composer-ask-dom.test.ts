@@ -17,6 +17,7 @@ import {
   askDone,
   askView,
   composerAsks,
+  offersMarkDone,
   threadBody,
 } from "../web/features/composer/asks";
 
@@ -175,7 +176,11 @@ function press(
   );
   flushSync();
 }
-function renderComposer(room: Room) {
+function renderComposer(
+  room: Room,
+  respond: () => Promise<CommandOutcome> = async () => ({ ok: true }),
+  thread = "main",
+) {
   const sent: RoomCommand[] = [];
   const drafts = createComposerDrafts();
   cleanups.push(() => drafts.dispose());
@@ -185,12 +190,12 @@ function renderComposer(room: Room) {
   document.body.append(target);
   const props: ComposerProps = {
     room,
-    thread: "main",
+    thread,
     vb,
     drafts,
     request: async (command: RoomCommand): Promise<CommandOutcome> => {
       sent.push(command);
-      return { ok: true };
+      return respond();
     },
     upload: async () => {
       throw new Error("no uploads here");
@@ -250,6 +255,39 @@ describe("the model", () => {
         "D",
       ),
     ).toBe("A · C · D");
+  });
+
+  test("any answer to a permission that the hook does not read as an approval is a deny; a typed reason shows", () => {
+    const room = roomWith([
+      ask(1, PERMISSION, ["Aprovar", "Negar"]),
+      reply(2, 1, "Negar: num tema de preview"),
+      ask(3, PERMISSION, ["Aprovar", "Negar"]),
+      reply(4, 3, "talvez depois"),
+      ask(5, PERMISSION, ["Aprovar", "Negar"]),
+      reply(6, 5, "ok"),
+      ask(7, PERMISSION, ["Aprovar", "Negar"]),
+      reply(8, 7, "Negar"),
+    ]);
+    const at = (id: number) => room.messages.find((m) => m.id === id)!;
+    expect(askDone(room, at(1))).toMatchObject({
+      state: "denied",
+      label: "num tema de preview",
+    });
+    expect(askDone(room, at(3))).toMatchObject({
+      state: "denied",
+      label: "talvez depois",
+    });
+    expect(askDone(room, at(5))?.state).toBe("approved");
+    expect(askDone(room, at(7))).toMatchObject({ state: "denied", label: "" });
+  });
+
+  test("only the answer that the compact line says leaves the body; a second reply to the question stays", () => {
+    const room = roomWith([
+      ask(1, QUESTION, ["BLACK15", "LOJA15"]),
+      reply(2, 1, "BLACK15"),
+      reply(3, 1, "e põe no banner também"),
+    ]);
+    expect(threadBody(room, room.messages).map((m) => m.id)).toEqual([1, 3]);
   });
 });
 
@@ -440,6 +478,38 @@ describe("the composer becomes the request", () => {
     expect(h.q("[data-composer-ask]")).toBeNull();
   });
 
+  test("Esc while the answers go out does not leave the request halfway", async () => {
+    let release = () => {};
+    const h = renderComposer(
+      roomWith([
+        ask(10, QUESTION, ["BLACK15", "LOJA15"]),
+        ask(12, PERMISSION, ["Aprovar", "Negar"]),
+      ]),
+      () =>
+        new Promise<CommandOutcome>((resolve) => {
+          release = () => resolve({ ok: true });
+        }),
+    );
+    await settle();
+    press("1", document.body);
+    await settle();
+    press("1", document.body);
+    await settle();
+    h.q<HTMLButtonElement>("[data-ask-send-all]")!.click();
+    await settle();
+    press("Escape", document.body);
+    await settle();
+    expect(h.q("[data-composer-ask]")).not.toBeNull();
+    for (let i = 0; i < 2; i++) {
+      release();
+      await settle();
+    }
+    expect(h.texts()).toEqual([
+      [10, "BLACK15"],
+      [12, "Aprovar"],
+    ]);
+  });
+
   test("a question answered elsewhere leaves the slider", async () => {
     const both = roomWith([
       ask(10, QUESTION, ["BLACK15", "LOJA15"]),
@@ -516,5 +586,131 @@ describe("the thread body", () => {
     expect(h.target.querySelector("[data-chat-message='14']")).toBeNull();
     // No "só você vê" badge: the line is only yours anyway.
     expect(h.target.textContent).not.toContain("só você");
+  });
+});
+
+describe("the composer asks to mark a delivered thread done", () => {
+  // Each test has its own thread: "Ainda não" is kept for the tab's session.
+  const delivered = (
+    thread: string,
+    extra: { done?: boolean; open?: boolean; messages?: Message[] } = {},
+  ): Room => ({
+    ...roomWith(extra.messages ?? []),
+    epics: [
+      {
+        id: thread,
+        title: "Cupom de Black Friday",
+        done: extra.done ?? false,
+        tasks: [
+          {
+            id: `${thread}-a`,
+            title: "Criar o cupom",
+            done: true,
+            status: "done",
+          },
+          {
+            id: `${thread}-b`,
+            title: "Mostrar o banner",
+            done: !extra.open,
+            status: extra.open ? "doing" : "done",
+          },
+        ],
+      },
+    ],
+  });
+
+  test("a delivered open thread shows the request; Enter marks it done with the status pill's command", async () => {
+    const h = renderComposer(delivered("t-enter"), undefined, "t-enter");
+    await settle();
+    expect(h.q("[data-ask-mark-done]")).not.toBeNull();
+    expect(composerHidden(h.target)).toBe(true);
+    expect(h.q("[data-composer-ask]")?.textContent).toContain(
+      "Isso foi entregue. Marcar a thread como feita?",
+    );
+    const options = [...h.target.querySelectorAll("[data-ask-option]")].map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(options).toEqual(["1Marcar feito", "2Ainda não"]);
+    // The old ghost hint ("Marcar como concluída (Tab)") is gone.
+    expect(
+      h.q<HTMLTextAreaElement>("[data-composer] textarea")?.placeholder,
+    ).toBe("Mensagem…");
+    h.q("[data-ask-option='0']")!.focus();
+    press("Enter");
+    await settle();
+    expect(h.sent).toEqual([
+      { t: "epic.status", id: "t-enter", status: "done" },
+    ]);
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    // The room confirms: the thread is done, nothing asks again.
+    h.update(delivered("t-enter", { done: true }));
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(h.q("[data-ask-pill]")).toBeNull();
+  });
+
+  test("Ainda não dismisses it for the thread, also after the composer mounts again", async () => {
+    const h = renderComposer(delivered("t-later"), undefined, "t-later");
+    await settle();
+    press("2", document.body);
+    await settle();
+    expect(h.sent).toHaveLength(0);
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(h.q("[data-ask-pill]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    const again = renderComposer(delivered("t-later"), undefined, "t-later");
+    await settle();
+    expect(again.q("[data-composer-ask]")).toBeNull();
+    // Another delivered thread still asks.
+    const other = renderComposer(delivered("t-other"), undefined, "t-other");
+    await settle();
+    expect(other.q("[data-ask-mark-done]")).not.toBeNull();
+  });
+
+  test("Esc gives the composer back with a pill that opens the request again", async () => {
+    const h = renderComposer(delivered("t-esc"), undefined, "t-esc");
+    await settle();
+    press("Escape", document.body);
+    await settle();
+    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(h.target)).toBe(false);
+    expect(h.q("[data-ask-pill]")?.textContent).toContain("Isso foi entregue");
+    expect(h.sent).toHaveLength(0);
+    h.q("[data-ask-pill]")!.click();
+    await settle();
+    expect(h.q("[data-ask-mark-done]")).not.toBeNull();
+  });
+
+  test("not on a done thread, an open one, the main thread, or while your Claude's question waits", async () => {
+    expect(offersMarkDone(delivered("t-x"), "t-x")).toBe(true);
+    expect(offersMarkDone(delivered("t-x", { done: true }), "t-x")).toBe(false);
+    expect(offersMarkDone(delivered("t-x", { open: true }), "t-x")).toBe(false);
+    expect(offersMarkDone(delivered("t-x"), "main")).toBe(false);
+    expect(
+      offersMarkDone({ ...delivered("t-x"), members: ["you@test"] }, "t-x"),
+    ).toBe(false);
+    const done = renderComposer(
+      delivered("t-done", { done: true }),
+      undefined,
+      "t-done",
+    );
+    await settle();
+    expect(done.q("[data-composer-ask]")).toBeNull();
+    expect(composerHidden(done.target)).toBe(false);
+    // A question of your Claude goes first; the mark-done request waits until it is answered.
+    const question = {
+      ...ask(20, QUESTION, ["BLACK15", "LOJA15"]),
+      thread: "t-wait",
+    };
+    const room = delivered("t-wait", { messages: [question] });
+    const h = renderComposer(room, undefined, "t-wait");
+    await settle();
+    expect(h.q("[data-ask='20']")).not.toBeNull();
+    expect(h.q("[data-ask-mark-done]")).toBeNull();
+    press("1", document.body);
+    await settle();
+    expect(h.texts()).toEqual([[20, "BLACK15"]]);
+    expect(h.q("[data-ask-mark-done]")).not.toBeNull();
   });
 });

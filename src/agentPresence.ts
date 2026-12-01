@@ -22,6 +22,12 @@ export function machineDown(sockets: HubSocket[], machine: string, now: number):
   return mine.every((s) => now - Math.max(s.pongAt ?? 0, s.openedAt ?? 0) > DOWN_AFTER);
 }
 
+/** Since when the machine is down (its last answer to a ping, or when its socket opened), or null when it is not. */
+export function machineDownSince(sockets: HubSocket[], machine: string, now: number): number | null {
+  if (!machineDown(sockets, machine, now)) return null;
+  return Math.max(0, ...sockets.filter((s) => s.machine === machine).map((s) => Math.max(s.pongAt ?? 0, s.openedAt ?? 0))) || now;
+}
+
 /** The part of D1 used here (also type-checked without the Workers types, for the tests). */
 type Stmt = { bind(...values: unknown[]): Stmt; run(): Promise<{ meta: { changes: number } }> };
 type Db = { prepare(sql: string): Stmt };

@@ -74,6 +74,7 @@ import {
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
 import { roomAgentNames, threadWorkers } from "../chat/model";
+import { rosterRoom } from "../../../shared/callable";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
 import { holdForward, takeForward } from "../forward/pending";
@@ -800,6 +801,27 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         })
         .reply(target, draft?.text);
   }
+  /** An ack or receipt of an agent that the room's roster does not have (a removed agent's "doing", a name no agent
+   *  has): the app does not show it, and says so once per agent and message in the console. */
+  const offRoster = new Set<string>();
+  function reportOffRoster(row: {
+    email: string;
+    name?: string | null;
+    status?: string;
+  }) {
+    const key = `${scope.roomId}|${row.email}|${row.name}|${row.status ?? "receipt"}`;
+    if (offRoster.has(key)) return;
+    offRoster.add(key);
+    console.error(
+      "agent not in the room's roster: not shown",
+      JSON.stringify({
+        room: scope.roomId,
+        email: row.email,
+        name: row.name,
+        status: row.status ?? "receipt",
+      }),
+    );
+  }
   function syncAgent() {
     const next = services.syncAgents();
     if (next === agent) return;
@@ -971,8 +993,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     try {
       do {
         projectAgain = false;
+        // The room as the app shows it: only the acks and receipts of agents in the room's roster (shared/callable.ts
+        // rosterRoom). Every view below (the chat, its footers, the thread's "working", the sidebar) reads this.
         const snapshot = frame(),
-          value = snapshot?.room;
+          value =
+            snapshot?.room &&
+            rosterRoom(
+              snapshot.room,
+              agent ? get(agent.state).data?.roster : undefined,
+              reportOffRoster,
+            );
         if (!snapshot || !value) break;
         const thread = snapshot.thread,
           owned = () => forThread(thread),

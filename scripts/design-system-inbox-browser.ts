@@ -227,12 +227,15 @@ export async function auditDesignSystemInbox(
       page.getByRole("dialog", { name: "Inbox", exact: true }),
     ).toHaveCount(0);
     await expect(roomInbox.locator("[data-room-inbox-chat]")).toBeVisible();
+    // One row per thread (#701): the ask and the mention of `main` are one row that shows the newest, with its count.
+    const mainRow = roomInbox
+      .locator("[data-room-inbox-message]")
+      .filter({ hasText: "Controlled Inbox mention" });
+    await expect(mainRow).toHaveCount(1);
+    await expect(mainRow.locator("[data-inbox-count]")).toContainText("2");
     await expect(
       roomInbox.getByText(initial.text, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      roomInbox.getByText("Controlled Inbox mention", { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     // Reviews are rows of the list; your tasks are behind their chip.
     await expect(
       roomInbox

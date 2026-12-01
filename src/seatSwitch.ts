@@ -43,25 +43,21 @@ export async function ensureSeat(
   return made?.room_agent_id ?? (await mine().first<{ id: string }>())?.id ?? null;
 }
 
-/** An agent that a session opened by hand (not managed) and whose session ended: no runner opens it, only its person
- *  in a terminal, so no switch turns it on (Gimenes, Dec 2026: switch on ⇔ listening). One whose machine went offline
- *  (down) keeps its session and comes back with it: not dropped. A sandbox's row follows its sandbox and is not one.
- *  SQL on `agents` (alias `e`). */
-export const DROPPED_SQL = (e: string) => `(coalesce(${e}.managed, 0) = 0 AND NOT (coalesce(${e}.state, '') IN ('live', 'down') AND ${e}.conn_id IS NOT NULL))`;
-const NOT_DROPPED = `NOT (coalesce(kind, '') != 'sandbox' AND agent_id IN (SELECT e.id FROM agents e WHERE ${DROPPED_SQL("e")}))`;
-
 /** Turn the room rows that `where` picks on or off (binds after ?2: `binds`). On: each one that was off starts its
- *  opening stages again and gets a new launch (token and epoch); an agent opened by hand whose session ended is left
- *  as it is (DROPPED_SQL). Returns how many rows matched. */
+ *  opening stages again and gets a new launch (token and epoch). Its person's switch clears the server's off reason
+ *  (settleSwitches): off by hand stays off. Returns how many rows matched. */
 async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, now = Date.now()): Promise<number> {
-  const where = on ? `(${where0}) AND ${NOT_DROPPED}` : where0;
+  // On: only an agent that a runner opens, or one opened by hand whose session lives (owner, msg 7481: "o switch on só
+  // funciona para managed"). A session opened by hand that is down cannot be turned on: it is reopened in its terminal.
+  const where = on ? `(${where0}) AND agent_id IN (SELECT id FROM agents WHERE ${CAN_TURN_ON})` : where0;
   const turned = on
     ? (await db.prepare(`SELECT agent_id FROM room_agents WHERE (${where}) AND on_ = 0`).bind(1, now, ...binds).all<{ agent_id: string }>()).results.map((r) => r.agent_id)
     : [];
   const r = await db
     .prepare(
       `UPDATE room_agents SET on_ = ?1, switched_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN ?2 ELSE switched_at END,
-         runner_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE runner_at END, started_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE started_at END
+         runner_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE runner_at END, started_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE started_at END,
+         off_reason = NULL, off_at = NULL
        WHERE ${where}`,
     )
     .bind(on ? 1 : 0, now, ...binds)
@@ -69,8 +65,6 @@ async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, n
   if (turned.length) await relaunch(db, turned);
   return r.meta.changes;
 }
-
-const has = async (db: SeatDb, where: string, ...binds: unknown[]) => !!(await db.prepare(`SELECT 1 FROM room_agents WHERE ${where} LIMIT 1`).bind(...binds).first());
 
 /** A new launch of these agents (managed ones only): a new token and the next epoch. The runner reopens them. */
 export async function relaunch(db: SeatDb, agents: string[]): Promise<void> {
@@ -83,32 +77,37 @@ export async function relaunch(db: SeatDb, agents: string[]): Promise<void> {
   }
 }
 
+/** The SQL condition on `agents` for an agent that a switch may turn on: a runner opens it (managed), or it was opened by
+ *  hand and its session lives (the sandbox's agents follow their sandbox, never refused here). */
+export const CAN_TURN_ON = `coalesce(managed, 0) = 1 OR (state = 'live' AND conn_id IS NOT NULL) OR coalesce(kind, '') = 'sandbox'`;
+
 /** The delivery switches of the app and of switch_claude: each writes room_agents.on_ (and its opening stages). */
 export const seatSwitch = {
-  /** One agent of the person in the room, by its id (`a_…`): false = not theirs; "dropped" = on for an agent opened by
-   *  hand whose session ended (DROPPED_SQL): only a new session in a terminal brings it back. */
-  async row(db: SeatDb, email: string, agent: string, book: string, on: boolean): Promise<boolean | "dropped"> {
-    if ((await flip(db, `agent_id = ?3 AND email = ?4 AND book_id = ?5 AND coalesce(kind, '') != 'sandbox'`, [agent, email, book], on)) > 0) return true;
-    return on && (await has(db, `agent_id = ? AND email = ? AND book_id = ? AND coalesce(kind, '') != 'sandbox'`, agent, email, book)) ? "dropped" : false;
+  /** One agent of the person in the room, by its id (`a_…`): false = not theirs; "down" = opened by hand and its session
+   *  does not run (it cannot be turned on: its person reopens it in its terminal, or removes it). */
+  async row(db: SeatDb, email: string, agent: string, book: string, on: boolean): Promise<boolean | "down"> {
+    const where = `agent_id = ?3 AND email = ?4 AND book_id = ?5 AND coalesce(kind, '') != 'sandbox'`;
+    if ((await flip(db, where, [agent, email, book], on)) > 0) return true;
+    if (!on) return false;
+    const mine = await db.prepare(`SELECT 1 AS x FROM room_agents WHERE agent_id = ? AND email = ? AND book_id = ?`).bind(agent, email, book).first();
+    return mine ? "down" : false;
   },
   /** A computer (or a sandbox, `sb_<id>`) of the person in the room: every agent on it. On with none: a new agent of
    *  that computer (claude), which its runner opens. A sandbox with no row yet gets one (its name), so its switch is kept. */
   async machine(db: SeatDb, email: string, machine: string, book: string, on: boolean, sandboxName?: string): Promise<void> {
     const n = await flip(db, `book_id = ?3 AND email = ?4 AND machine_id = ?5`, [book, email, machine], on);
-    if (n || !on || (await has(db, `book_id = ? AND email = ? AND machine_id = ?`, book, email, machine))) return;
+    if (n || !on) return;
     if (sandboxName !== undefined) await ensureSeat(db, { email, book, name: sandboxName || "sandbox", kind: "sandbox", machine, on });
     else await ensureSeat(db, { email, book, name: "claude", kind: "claude", machine, managed: true, on: true });
   },
   /** One session (a connection id) of the person in the room: the agent it runs there, made when it has none (its first
    *  free name). A sandbox's session follows its sandbox ("sandbox"). */
-  async agent(db: SeatDb, email: string, agent: string, book: string, on: boolean): Promise<boolean | "sandbox" | "dropped"> {
+  async agent(db: SeatDb, email: string, agent: string, book: string, on: boolean): Promise<boolean | "sandbox" | "down"> {
     if (agent.startsWith("a_")) return seatSwitch.row(db, email, agent, book, on);
     const ag = await db.prepare(`SELECT client, machine_id, role FROM agents WHERE id = ? AND email = ?`).bind(agent, email).first<{ client: string | null; machine_id: string | null; role: string | null }>();
     if (!ag) return false;
     if (ag.machine_id?.startsWith("sb_")) return "sandbox";
     const n = await flip(db, `book_id = ?3 AND email = ?4 AND agent_id IN (SELECT id FROM agents WHERE conn_id = ?5)`, [book, email, agent], on);
-    // Its agent here is one opened by hand whose session ended (it keeps its conn_id): not made again, not turned on.
-    if (!n && on && (await has(db, `book_id = ? AND email = ? AND agent_id IN (SELECT e.id FROM agents e WHERE e.conn_id = ? AND ${DROPPED_SQL("e")})`, book, email, agent))) return "dropped";
     if (!n) await ensureSeat(db, { email, book, name: ag.role || baseName(ag.client), kind: baseName(ag.client), machine: ag.machine_id, agent, role: ag.role, on });
     return true;
   },
@@ -117,8 +116,7 @@ export const seatSwitch = {
    *  runner checked in last, which that runner opens. */
   async mine(db: SeatDb, email: string, book: string, on: boolean, every = false): Promise<void> {
     const n = await flip(db, `book_id = ?3 AND email = ?4 AND (?5 = 1 OR coalesce(kind, '') != 'sandbox')`, [book, email, every ? 1 : 0], on);
-    // Only dropped agents here (opened by hand, their sessions ended): none is made in their place.
-    if (n || !on || (await has(db, `book_id = ? AND email = ? AND (? = 1 OR coalesce(kind, '') != 'sandbox')`, book, email, every ? 1 : 0))) return;
+    if (n || !on) return;
     const m = await db
       .prepare(`SELECT id FROM machines WHERE email = ? AND seen_at > ? AND coalesce(kind, '') != 'cli' ORDER BY seen_at DESC LIMIT 1`)
       .bind(email, Date.now() - 14 * 86400_000)

@@ -1,7 +1,7 @@
 // The opening stages of an agent in a room (shared/agentStage.ts, owner Dec 2026): sent → the runner acked → its
 // Claude started → listening, each with a time limit and the reason when it fails.
 import { expect, test } from "bun:test";
-import { STAGE_WAIT, agentStage, type StageInput } from "../shared/agentStage";
+import { STAGE_WAIT, agentStage, switchShown, type StageInput } from "../shared/agentStage";
 
 const T = 1_800_000_000_000;
 const base: StageInput = { on: true, online: true, listening: false, managed: true, switched_at: T };
@@ -26,17 +26,30 @@ test("the machine offline, or its CLI too old for the desired list, fail at once
   expect(agentStage({ ...base, cli_old: true }, T + 1)).toEqual({ stage: "failed", reason: "cli" });
 });
 
-test("a session opened by hand (not managed) has no stages: it listens or it idles", () => {
-  expect(agentStage({ ...base, managed: false }, T + 10 * 60_000)).toEqual({ stage: "idle" });
-  expect(agentStage({ ...base, managed: false, online: false }, T)).toEqual({ stage: "idle" });
-  expect(agentStage({ ...base, managed: false, listening: true }, T)).toEqual({ stage: "listening" });
+test("a session opened by hand (not managed): it listens or works, else it waits for its session, then fails", () => {
+  const hand = { ...base, managed: false };
+  expect(agentStage({ ...hand, listening: true }, T)).toEqual({ stage: "listening" });
+  expect(agentStage({ ...hand, working: true }, T + 3600_000)).toEqual({ stage: "working" });
+  expect(agentStage(hand, T + 1_000)).toEqual({ stage: "waiting" });
+  expect(agentStage({ ...hand, online: false }, T + 1_000)).toEqual({ stage: "waiting" });
+  expect(agentStage(hand, T + STAGE_WAIT.waiting + 1)).toEqual({ stage: "failed", reason: "session" });
+  // It ran in this turn on and went quiet, or its Claude exited: it fell.
+  expect(agentStage({ ...hand, ran: true }, T + STAGE_WAIT.waiting + 1)).toEqual({ stage: "failed", reason: "ended" });
+  expect(agentStage({ ...hand, ran: true, ended: true }, T + 1_000)).toEqual({ stage: "failed", reason: "ended" });
 });
 
-test("a session opened by hand whose session ended dropped, on or off: no switch opens it again", () => {
-  expect(agentStage({ ...base, managed: false, dropped: true }, T)).toEqual({ stage: "dropped" });
-  expect(agentStage({ ...base, managed: false, dropped: true, on: false }, T)).toEqual({ stage: "dropped" });
-  // A runner's agent is never dropped: its runner opens it again.
-  expect(agentStage({ ...base, dropped: true, on: false }, T)).toEqual({ stage: "off" });
+test("on and not listening does not stay: working holds, a dropped hub reconnects for a while, a Claude that ran and exited fails", () => {
+  const running = { ...base, runner_at: T, started_at: T, bound: true };
+  expect(agentStage({ ...running, working: true }, T + 3600_000)).toEqual({ stage: "working" });
+  expect(agentStage({ ...running, ran: true, ended: true }, T + 1_000)).toEqual({ stage: "failed", reason: "ended" });
+  // An older session of the agent that exits after the switch (ran is false) does not fail the new launch.
+  expect(agentStage({ ...running, ended: true }, T + 1_000)).toEqual({ stage: "starting" });
+  expect(agentStage({ ...running, online: false, down_at: T + 1_000 }, T + 60_000)).toEqual({ stage: "reconnecting" });
+  expect(agentStage({ ...running, online: false, down_at: T + 1_000 }, T + 1_000 + STAGE_WAIT.reconnecting + 1)).toEqual({ stage: "failed", reason: "offline" });
+  // The app shows the switch on only while it holds.
+  expect(switchShown(agentStage(running, T + 1_000))).toBe(true);
+  expect(switchShown(agentStage({ ...running, ran: true, ended: true }, T + 1_000))).toBe(false);
+  expect(switchShown(agentStage({ ...running, on: false }, T))).toBe(false);
 });
 
 test("stages from an earlier turn on do not count; off and listening win", () => {

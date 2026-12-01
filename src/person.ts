@@ -6,6 +6,7 @@ import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, markMachineDown, type HubSocket } from "./agentPresence";
 import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
+import { settleSwitches } from "./switchSettle";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -84,7 +85,12 @@ export class Person extends DurableObject<Env> {
     const email = await this.ctx.storage.get<string>("email");
     if (!email) return;
     if (msg?.t === "sessions") {
-      if (await applyLiveSessions(this.env.DB, email, machine, msg.ids).catch(() => 0)) await this.pokeAgents();
+      // A Claude that exited ends its agent; a switch whose agent ran and ended goes off (src/switchSettle.ts), and the
+      // machine's runner gets its desired list without it.
+      if (await applyLiveSessions(this.env.DB, email, machine, msg.ids).catch(() => 0)) {
+        await this.pokeAgents();
+        await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
+      }
     } else if (msg?.t === "desired?") await this.sendDesired(email, machine, [ws]);
     else if (msg?.t === "runner") {
       const report = parseReport(msg.report);
@@ -109,6 +115,8 @@ export class Person extends DurableObject<Env> {
   private async sendDesired(email: string, machine: string, sockets: WebSocket[]) {
     let agents, kill;
     try {
+      // First the switches of this machine whose agent does not listen past its time limit go off (src/switchSettle.ts).
+      if (await settleSwitches(this.env.DB, { email, machine }).catch((e) => (console.error("settle", String(e)), 0))) await this.pokeAgents();
       [agents, kill] = await Promise.all([desiredFor(this.env.DB, email, machine), killFor(this.env.DB, email, machine)]);
     } catch (e) {
       console.error("desired", String(e));

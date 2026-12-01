@@ -1931,7 +1931,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: One `ContextMenu` per row (like the pins); keep the dialog and add a menu beside it; send the person to the room and open its People panel for "Invite people".
 - Risk: low. The same mutations as the dialog, from a different surface.
 - Undo: Revert this commit.
-  ||||||| parent of 7a68e433 (feat(cli): Codex wakes from the room through codex queue; the plugin works in Codex; herdr installs the plugin (1.7.9))
 
 ### 2026-11-25 · viktor/codex-setup · Codex listens through codex queue
 
@@ -2270,7 +2269,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Not storing the ask as a message (a side table): the answer flow, closeAsk and the app's buttons all build on the message row, a bigger change for the same result. Reusing `for_who`: it means a reminder for one person, and other readers rely on that.
 - Risk: low. A read that forgets the filter shows the ask to others again (the client still hides it).
 - Undo: Revert this commit; the column stays and is ignored.
-  ||||||| parent of 538950aa (feat(agents): plug a deco Studio agent into a room)
 
 ### 2026-11-25 · feat/studio-sandbox-agents · Studio agents: how a room reaches deco Studio
 
@@ -3620,7 +3618,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `LEGACY_PLUGIN_DIR` (`shared/legacy.ts`) is now the literal `claude-plugin-legacy`, used by `scripts/versions.ts` and `scripts/guidelines-check.ts`.
 - Other options: Keep `.vibebook` beside `.deco-chat` for CLIs older than 1.7.0 (the request was to remove it). Name the folder `claude-plugin-vibebook-stub` (it still has the old name).
 - Risk: low. A CLI older than 1.7.0 run in this repo does not find the room by itself.
-||||||| parent of 8fcaece4 (feat(call): hold music from deco.records when you are alone in a call)
 
 ### 2026-12-01 · feat/call-hold-music · hold music from deco.records when you are alone in a call
 
@@ -3798,7 +3795,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Until the var is raised, older CLIs still bind with the coarse folder-less rule.
 - Undo: set `MIN_CLI_VERSION` lower, or revert.
 
-
 ### 2026-12-01 · feat/tray-owns-cli · One CLI on macOS: remove, do not reorder
 
 - Agent: claude-opus-5-5
@@ -3903,16 +3899,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-12-01 · feat/composer-ask · The details of the request in the composer
 
 - Agent: claude-opus-5-5
-- Context: The PO selected variant E ("the composer becomes the request") and gave its main behavior. Some details were not specified.
+- Context: The PO selected variant E ("the composer becomes the request") and gave its main behavior. Some details were not specified. In this entry, a "request" is a permission, a plan or a question of your own Claude that waits on you.
 - Decision:
-  - New components `ComposerAsk` (the request) and `AskLine` (the compact line in the thread). No existing component shows numbered options with keys, a slider and a review step. `PermissionAsk` and `ChoicesView` stay for the cases that they still show (choices of an agent for the room, a room cached before `private_to`).
-  - One question alone is sent on the pick, with no confirmation (#718). In a slider, each answer is kept on the client and the slider goes to the next question. Nothing is sent before "Enviar tudo". "Enviar tudo" sends only the answered questions, in thread order.
-  - In the "Outra coisa…" box, Esc goes back to the options (as "voltar pro pedido") and keeps the text. Esc in the options is "conversar".
-  - In a multi-select, 1–9 and Enter toggle an option, and a button ("Enviar", or "Próxima" in a slider) sends the picked options, joined with " · " (as `ChoicesView`).
-  - The compact line is "<answer> · <subject> · <time>". The subject is the tool or the question's header, else "Permissão", "Plano" or "Pergunta". Without it, many "Aprovado" lines in one thread do not say what each one approved.
-  - The thread body does not show your own answer to your Claude's question (also a question's answer, not only a permission's), because the compact line says it.
-  - After "Conversar", the composer stays the normal composer until no question waits. A question that arrives later, when none waited, takes the composer's place again (the draft is kept).
-  - Questions without the hooks' opener ("⏸ Seu Claude…", "❓ Seu Claude…") are not in the composer. They are not private, so other people see them in the thread.
+  - New components `ComposerAsk` (the request in the composer) and `AskLine` (the compact line in the thread). No existing component shows numbered options with keys, a slider and a review step. `PermissionAsk` and `ChoicesView` stay for their cases: the choices of an agent for the room, and a room cached before `private_to`.
+  - One request alone is sent on the pick, with no confirmation (#718).
+  - In a slider, the client keeps each answer and goes to the next request. Nothing is sent before "Enviar tudo". "Enviar tudo" sends only the answered requests, in thread order.
+  - In the "Outra coisa…" box, Esc goes back to the options (as "voltar pro pedido") and keeps the text. Esc in the options is "Conversar".
+  - While the answers go out, Esc and "Conversar" do nothing. If they did, the send could stop halfway.
+  - In a multi-select, 1–9 and Enter toggle an option. A button ("Enviar", or "Próxima" in a slider) sends the picked options, joined with " · " (as `ChoicesView`).
+  - The compact line is "<answer> · <subject> · <time>". The subject is the tool or the request's header. Else it is "Permissão", "Plano" or "Pergunta". Without a subject, many "Aprovado" lines in one thread do not say what each one approved.
+  - The thread body does not show your first answer to a request, because the compact line says it. A second reply to the same request stays in the body.
+  - The chat window counts only the rows that the body shows. A jump to a hidden answer goes to the compact line of its request.
+  - After "Conversar", the composer stays the normal composer until no request waits. A request that arrives later, when none waited, takes the composer's place again (the draft is kept).
+  - While you select messages to forward, the bar takes the composer's place and the request does not show. It comes back when the selection ends. A request is private, so you cannot forward it.
+  - Messages without the hooks' opener ("⏸ Seu Claude…", "❓ Seu Claude…") are not requests. They are not private, so other people see them in the thread.
 - Other options: send each slider answer at once (no review step, against the spec); keep the answer messages in the thread (each answer shows two times); show only "Aprovado · 15:36" (the line does not say what it approved).
 - Risk: low
 - Undo: revert the commit.
@@ -3921,11 +3921,11 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-12-01 · feat/composer-ask · A typed answer to a permission stays a deny
 
 - Agent: claude-opus-5-5
-- Context: "Outra coisa…" sends the typed text as the answer. For a permission, `permission_wait` (src/agent.ts) reads any text that is not an approval as "deny", and `claude-plugin/hooks/permission.sh` gives Claude Code only the decision, not the text.
-- Decision: Keep the server and the plugin as they are (the spec says a client change). On a permission or a plan, the composer sends the typed text as "Negar: <text>", so a text that starts with "ok" or "sim" is not read as an approval. Claude does not read the text. The box says so ("Numa permissão, conta como Negar"). The compact line in the thread shows the text.
+- Context: "Outra coisa…" sends the typed text as the answer. For a permission, `permission_wait` (src/agent.ts) reads any text that is not an approval as "deny". `claude-plugin/hooks/permission.sh` gives Claude Code only the decision, not the text.
+- Decision: Keep the server and the plugin as they are (the spec says a client change). On a permission or a plan, the composer sends the typed text as "Negar: <text>". Thus a text that starts with "ok" or "sim" is not read as an approval. Claude does not read the text. The box says so ("Numa permissão, conta como Negar"). The compact line shows "Negado: <text>". It marks as a deny each answer that `permission_wait` does not read as an approval.
 - Other options: send the text as the deny `message` of the PermissionRequest hook (a plugin change and a new plugin version).
-- Risk: low
-- Undo: not applicable (no change).
+- Risk: low. A person can expect Claude to read the typed text.
+- Undo: revert the "Negar: " prefix in `ComposerAsk.svelte` (`submitTyped`).
 - Status: open
 
 ### 2026-12-01 · feat/composer-ask · No new track event for the request
@@ -3946,4 +3946,38 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: refuse `post` too (breaks a Claude that reports into a room it does not listen to); keep making agents but only on `listen` (still a name the app did not make).
 - Risk: medium. A person who opened Claude by hand in a repo with `.deco-chat` and had no agent there before now gets "não vinculada" and must add the agent in the app or run `listen --take @name`.
 - Undo: restore step 5 (`createRoomAgent`) in `bindAgent` (`src/agentEntity.ts`).
+- Status: open
+
+### 2026-12-01 · fix/ui-agent-roster · The app shows an agent's ack or "visto" only when the room's roster has that agent
+
+- Agent: claude-opus-5-5
+- Context: Gimenes saw `claude-4` "working" under a message in room f94aedb83899, but the room had no `claude-4`: he had removed it, and its "doing" ack stayed in the room. The owner's rule: every mention of an agent in the app goes through the one list of the room's agents; an agent that is not in it is an error, reported and not shown.
+- Decision: `GET /api/books/:id/agents` returns `roster`, every agent of every member in the room (their room rows and the sandboxes). `rosterRoom` (`shared/callable.ts`, next to `callableRows`, the module that lists the room's agents) drops the acks and receipts whose @name is not in it and reports each one once (`console.error`). The room scope (`web/features/room-scope/controller.ts`) reads the room through it, so the chat footers, the thread's "working" and the sidebar get the same room. Acks and receipts with no @name (the router, older rows) name no agent and stay. Before the roster loads, the room shows as it is.
+- Other options: a filter in each view (several copies of one rule); dismiss a removed agent's acks on the server (fixes only removals, not other names that no agent has).
+- Risk: low. A stale ack of a removed agent no longer shows; a message signed by an old agent name keeps its signature.
+- Undo: remove the `rosterRoom` call in `web/features/room-scope/controller.ts`.
+- Status: open
+
+### 2026-12-01 · fix/switch-means-listening · The server turns a switch off when its agent does not listen
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (thread 75b8cef8): "o switcher on e o agent não ouvindo é um estado impossível". The switch (`room_agents.on_`) changed only on a click, and "ouvindo" came from the agent's session, so the list showed on and "não está ouvindo" (in production about 1,300 rows were on and not listening, most of them sessions opened by hand that never ran). Later (msg 7481): "o switch on só funciona para managed".
+- Decision: on means "I want it to listen". While on, an agent listens, works (its live session called in the last 12 minutes, or its runner's hub says its Claude lives), or is in a stage with a time limit (sending, opening, starting, waiting for its session, reconnecting after its hub dropped: 7 minutes). Past the limit the server writes `on_ = 0` with `off_reason` and `off_at` (`src/switchSettle.ts`), when the app reads the room's agents, when a machine's desired list is built, and when the hub reports that a Claude exited. A runner's agent that is off leaves the desired list (its runner closes it); on again is a new launch. A session opened by hand can be turned on only while its session lives; when it fell, the row says "caiu: reabra no terminal" with no switch, only remove, and its session turns the switch on again when it binds or calls again (only a switch that the server turned off, never one its person turned off).
+- Other options: derive the switch only in the app (the server, the router and the runner still see on); flip `on_` without a time limit (a laptop that sleeps a minute loses all its agents); keep the runner's auto-reopen of a Claude that exited (the switch stays on while nothing listens).
+- Risk: medium. A Claude that works for more than 12 minutes with no deco.chat call and no hub (an older CLI, an MCP client) shows off until its next call; a runner's Claude that exits is not reopened until its person turns it on.
+- Undo: remove the `settleSwitches` calls (`src/api.ts`, `src/person.ts`, `src/agent.ts`) and `CAN_TURN_ON` in `src/seatSwitch.ts`.
+
+### 2026-12-01 · feat/composer-mark-done · The mark-done request in the composer
+
+- Agent: claude-opus-5-5
+- Context: The owner expected the 6th case of variant E ("marcar feito") as buttons in the composer. A delivered thread showed only the ghost placeholder "Marcar como concluída (Tab)". Some details were not specified.
+- Decision:
+  - "Marcar feito" sends `epic.status` with `done`, the command of the status pill's "Marcar feito" (`EpicActions`, `Book.setEpicStatus`). It does not send the "Marcar como concluída" message: that puts a message in the thread that other people see, and the spec says that they see nothing new. The server still takes the exact phrase from a person who types it.
+  - The request reuses `ComposerAsk` (a `markDone` mode: the same option buttons, keys, Esc and pill). It is not a tab of the slider: it waits until no question of your Claude waits in the thread, then it shows. This is the simpler option, and a question of your Claude often comes before the thread is done.
+  - "Ainda não" is kept per account, room and thread in `sessionStorage` (and in memory when storage is blocked). A new tab asks again.
+  - It shows to each member who looks at a delivered open thread, as the ghost placeholder did. It is local to that person: nothing is posted.
+  - The ghost placeholder and the Tab shortcut that wrote the phrase are removed. With the request, Tab had no use.
+- Other options: send the "Marcar como concluída" message (the old Tab path, visible to others); add mark-done as the last tab of the slider; keep "Ainda não" in `localStorage` (it never asks again in that thread).
+- Risk: low
+- Undo: revert the commit.
 - Status: open
