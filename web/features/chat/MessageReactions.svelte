@@ -18,23 +18,36 @@
   let {
     message,
     me,
-    motion = () => undefined,
+    motions,
+    left,
+    onleft = () => {},
     actions,
     vb,
   }: {
     message: ChatMessage;
     me: string;
-    /** A chip that pops in or whose count moves, after the message was drawn (arrivals.ts). */
-    motion?: (emoji: string) => ChipMotion | undefined;
+    /** The chips that pop in, whose count moves or that leave, after the message was drawn (arrivals.ts). */
+    motions?: ReadonlyMap<string, ChipMotion>;
+    /** The leaving chips that already folded away (`leaveKey`), kept by Message: its row goes with the last one. */
+    left?: ReadonlySet<string>;
+    onleft?: (key: string) => void;
     actions: ChatActions;
     vb: ChatBridge;
   } = $props();
   // The emoji popover. While it is open the row stays as it was (the quick ones too): the pointer is in the popover,
   // not on the message, and nothing under it moves or disappears.
   let open = $state(false);
-  const all = $derived(
-    Object.entries(message.reactions ?? {}).filter(([, who]) => who.length),
-  );
+  const motion = (emoji: string) => motions?.get(emoji);
+  // The chips, and in its old place each chip whose last reaction just left: it rolls to 0, then folds away.
+  const all = $derived.by(() => {
+    const chips = Object.entries(message.reactions ?? {}).filter(
+      ([, who]) => who.length,
+    );
+    for (const [emoji, move] of motions ?? [])
+      if (move.gone && !left?.has(leaveKey(emoji, move)))
+        chips.splice(Math.min(move.at, chips.length), 0, [emoji, []]);
+    return chips;
+  });
   const nameOf = (w: string) =>
     w === me
       ? vb.t("você")
@@ -66,28 +79,41 @@
   // pops from 0 to 115% and settles; its slot opens from 0 width, so the 🙂 button next to it slides over. A count
   // that goes up bumps the chip (two names of one keyframe, so each bump starts again); one that goes down does not.
   // Reduced motion: the new chip fades in for 140 ms, nothing bumps, a count swaps.
+  // A pop has no `from`: it is a new chip (also one that comes back after it left).
   const chipClass = (move: ChipMotion | undefined) =>
     !move
       ? ""
-      : move.seq
-        ? move.up
+      : move.from === undefined
+        ? "animate-reaction-pop motion-reduce:animate-reaction-fade"
+        : move.up
           ? move.seq % 2
             ? "animate-reaction-bump motion-reduce:animate-none"
             : "animate-reaction-bump-again motion-reduce:animate-none"
-          : ""
-        : move.pop
-          ? "animate-reaction-pop motion-reduce:animate-reaction-fade"
           : "";
   const emojiClass = (move: ChipMotion | undefined) =>
     !move
       ? ""
-      : move.seq
-        ? move.up
+      : move.from === undefined
+        ? "animate-reaction-wobble motion-reduce:animate-none"
+        : move.up
           ? "animate-reaction-emoji-bump motion-reduce:animate-none"
-          : ""
-        : move.pop
-          ? "animate-reaction-wobble motion-reduce:animate-none"
           : "";
+  // The slot of a new chip clips the chip sideways while it opens (`overflow-x-clip`), so the chip does not paint over
+  // the 🙂 button next to it; it grows from its left edge. After the opening the slot clips nothing (a focus ring).
+  // A leaving chip's slot fades and closes after the roll to 0, and then the chip is removed (`onleft`).
+  const slotClass = (move: ChipMotion | undefined, opened: boolean) =>
+    !move
+      ? ""
+      : move.gone
+        ? "pointer-events-none animate-reaction-slot-close overflow-x-clip motion-reduce:hidden"
+        : move.from === undefined
+          ? [
+              "animate-reaction-slot motion-reduce:animate-none",
+              !opened && "overflow-x-clip motion-reduce:overflow-x-visible",
+            ]
+          : "";
+  const leaveKey = (emoji: string, move: ChipMotion) => `${emoji}:${move.seq}`;
+  const opened = new SvelteSet<string>();
   // The number rolls: the new one comes in from below (up) or from above (down); the old one leaves the other way and
   // is gone after its roll, so the chip keeps the width of the number it shows.
   const countClass = (move: ChipMotion | undefined) =>
@@ -118,10 +144,16 @@
        slot: a grid of one column that opens from 0 width when the chip pops in, so the button next to it slides. -->
     <span
       data-reaction-slot
+      data-reaction-leaving={move?.gone || undefined}
       class={[
         "inline-grid grid-cols-[minmax(0,1fr)]",
-        move?.pop && "animate-reaction-slot motion-reduce:animate-none",
+        slotClass(move, opened.has(roll)),
       ]}
+      onanimationend={(event) => {
+        if (event.target !== event.currentTarget || !move) return;
+        if (move.gone) onleft(leaveKey(emoji, move));
+        else opened.add(roll);
+      }}
       ><span class="min-w-0"
         ><Tooltip>
           <TooltipTrigger>
@@ -131,7 +163,7 @@
                 aria-label={`${emoji} ${who(list)}`}
                 aria-pressed={own}
                 data-reaction-arrive={move?.pop || undefined}
-                data-reaction-count={move?.seq
+                data-reaction-count={move && move.from !== undefined
                   ? move.up
                     ? "up"
                     : "down"
@@ -141,6 +173,7 @@
                   own
                     ? OWN_REACTION
                     : "border-transparent bg-muted hover:border-border",
+                  move && move.from === undefined && "origin-left",
                   chipClass(move),
                 ]}
                 onclick={() => react(emoji)}

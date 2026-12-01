@@ -740,6 +740,9 @@
   --animate-reaction-pop: reaction-pop 340ms var(--vb-ease-out-cubic) both;
   --animate-reaction-wobble: reaction-wobble 480ms ease-out both;
   --animate-reaction-slot: reaction-slot 300ms var(--vb-ease-out-quint) both;
+  /* The last reaction of an emoji left: after its number rolls to 0, the chip fades and its slot closes. */
+  --animate-reaction-slot-close: reaction-slot-close 260ms
+    var(--vb-ease-out-quint) 200ms both;
   /* A chip whose count goes up: a small bump of the chip and of its emoji. Two names of the same keyframes, so that
      the next bump of the same chip starts again (a new animation-name restarts an animation). */
   --animate-reaction-bump: reaction-bump 260ms var(--vb-ease-out-cubic);
@@ -975,6 +978,17 @@
   }
   to {
     grid-template-columns: 1fr;
+  }
+}
+
+@keyframes reaction-slot-close {
+  from {
+    grid-template-columns: 1fr;
+    opacity: 1;
+  }
+  to {
+    grid-template-columns: 0fr;
+    opacity: 0;
   }
 }
 

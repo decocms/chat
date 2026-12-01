@@ -1812,6 +1812,12 @@ describe("chat", () => {
             "[data-message-reactions] button[aria-pressed]",
           ),
         ].find((node) => node.textContent!.includes(emoji))!;
+      // The classes of the number that comes in (not the old one that leaves).
+      const incoming = (target: HTMLElement, emoji: string) => [
+        ...chip(target, emoji).querySelector(
+          "[data-reaction-number] > span:not([data-reaction-old])",
+        )!.classList,
+      ];
       const state = (target: HTMLElement, emoji: string) => {
         const node = chip(target, emoji);
         return {
@@ -1893,6 +1899,12 @@ describe("chat", () => {
           "[data-reaction-old]",
         )!;
         expect([...old.classList]).toContain("animate-count-out-up");
+        expect(incoming(h.target, "👍")).toEqual([
+          "col-start-1",
+          "row-start-1",
+          "animate-count-in-up",
+          "motion-reduce:animate-none",
+        ]);
         // Reduced motion: the old number is hidden, the new one does not roll (it swaps).
         expect([...old.classList]).toContain("motion-reduce:hidden");
         expect(chip(h.target, "👍").getAttribute("data-reaction-count")).toBe(
@@ -1917,6 +1929,8 @@ describe("chat", () => {
         expect(now.classes).toEqual([]);
         expect(now.emoji).toEqual([]);
         expect([now.old, now.number]).toEqual(["3", "2"]);
+        expect(incoming(h.target, "👍")).toContain("animate-count-in-down");
+        expect(incoming(h.target, "👍")).not.toContain("animate-count-in-up");
         expect(chip(h.target, "👍").getAttribute("data-reaction-count")).toBe(
           "down",
         );
@@ -1937,6 +1951,68 @@ describe("chat", () => {
           "animate-reaction-pop",
           "motion-reduce:animate-reaction-fade",
         ]);
+        expect(incoming(h.target, "👍")).toContain("animate-count-in-late");
+      });
+      test("the last reaction leaving rolls the number down to 0, then the chip folds away", () => {
+        const h = renderChat(
+          reacted({ "👍": ["ana@test"], "🎉": ["you@test", "bia@test"] }),
+        );
+        h.update(reacted({ "🎉": ["you@test", "bia@test"] }));
+        // Still there, in its place (first), with 0 rolling in from above and 1 leaving below.
+        const chips = () =>
+          [
+            ...h.target.querySelectorAll<HTMLElement>(
+              "[data-message-reactions] button[aria-pressed]",
+            ),
+          ].map(
+            (node) => node.querySelector("[data-reaction-emoji]")!.textContent,
+          );
+        expect(chips()).toEqual(["👍", "🎉"]);
+        const now = state(h.target, "👍");
+        expect([now.old, now.number, now.classes]).toEqual(["1", "0", []]);
+        expect(incoming(h.target, "👍")).toContain("animate-count-in-down");
+        const slot = chip(h.target, "👍").closest<HTMLElement>(
+          "[data-reaction-slot]",
+        )!;
+        expect(slot.hasAttribute("data-reaction-leaving")).toBe(true);
+        expect([...slot.classList]).toEqual(
+          expect.arrayContaining([
+            "animate-reaction-slot-close",
+            "pointer-events-none",
+            "motion-reduce:hidden",
+          ]),
+        );
+        // The fold ends: the chip is gone.
+        slot.dispatchEvent(new window.Event("animationend"));
+        flushSync();
+        expect(chips()).toEqual(["🎉"]);
+        // The message's last reaction leaving: its whole row stays until the chip folds, then goes.
+        h.update(reacted({}));
+        expect(chips()).toEqual(["🎉"]);
+        expect(h.target.querySelector("[data-reaction-row]")).not.toBeNull();
+        chip(h.target, "🎉")
+          .closest("[data-reaction-slot]")!
+          .dispatchEvent(new window.Event("animationend"));
+        flushSync();
+        expect(h.target.querySelector("[data-message-reactions]")).toBeNull();
+      });
+      test("a new chip's slot clips it while it opens, so it does not paint over the 🙂 button", () => {
+        const h = renderChat(reacted({ "👍": ["ana@test"] }));
+        h.update(reacted({ "👍": ["ana@test"], "🎉": ["bia@test"] }));
+        const slot = chip(h.target, "🎉").closest<HTMLElement>(
+          "[data-reaction-slot]",
+        )!;
+        expect([...slot.classList]).toContain("overflow-x-clip");
+        expect([...chip(h.target, "🎉").classList]).toContain("origin-left");
+        slot.dispatchEvent(new window.Event("animationend"));
+        flushSync();
+        // Opened: it clips nothing (a focus ring stays whole).
+        expect([...slot.classList]).not.toContain("overflow-x-clip");
+        expect(
+          [
+            ...chip(h.target, "👍").closest("[data-reaction-slot]")!.classList,
+          ].some((name) => name.includes("overflow")),
+        ).toBe(false);
       });
     });
   });

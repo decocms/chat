@@ -1476,6 +1476,16 @@ try {
     await page.waitForTimeout(500);
     if ((await count()) !== "1")
       throw new Error(`popin: the count is ${await count()} after your -1`);
+    // Bruno takes his back too, the last one: the number rolls to 0, then the chip folds away.
+    const leaving = opens("[data-reaction-leaving]");
+    await commands(brunoPage, popRoom, [{ t: "react", id, emoji: "🎉" }]);
+    await leaving;
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: join(out, "popin-leave-mid-1440.png") });
+    shots.push("popin-leave-mid-1440.png");
+    await page
+      .locator("[data-reaction-leaving]")
+      .waitFor({ state: "detached" });
     await brunoContext.close();
     // A reload draws the room again: nothing pops in.
     await page.reload({ waitUntil: "networkidle" });
@@ -1502,7 +1512,7 @@ try {
     }
     // A short chat sits at the foot, next to the composer (Gimenes, as in WhatsApp): the space is above it. A new
     // message comes in at the bottom and the others move up. Desktop and phone, light and dark, with a video of each
-    // light run. A link to the first message still lands on it.
+    // light run. A link to a message of a long chat still lands on it.
     const { id: shortRoom } = await post("/api/books", {
       title: "Conversa curta",
     });
@@ -1580,18 +1590,51 @@ try {
         await view.screenshot({ path: join(out, `anchor-after-${tag}.png`) });
         shots.push(`anchor-after-${tag}.png`);
         if (!phone && scheme === "light") {
-          // A link to the first message: the message shows (the chat does not scroll, it is all in view).
-          const target = await view
-            .locator("[data-chat-message]", { hasText: "Criei a sala" })
-            .first()
-            .evaluate((node) => node.closest("[id^=m]")?.id ?? node.id);
-          await view.goto(`${base}/b/${shortRoom}#${target}`, {
+          // A link to a message in a chat that overflows (the column scroller must not break the jump): the chat
+          // scrolls to it and centers it, not the bottom. A room of its own, so the short room stays short.
+          const { id: longRoom } = await post("/api/books", {
+            title: "Conversa longa",
+          });
+          for (let i = 1; i <= 40; i++)
+            await post(`/api/books/${longRoom}/post`, {
+              text: `Mensagem ${i} de uma conversa que enche o chat.`,
+              thread: "main",
+            });
+          await view.goto(`${base}/b/${longRoom}`, {
             waitUntil: "networkidle",
           });
-          await view.waitForTimeout(1200);
-          if (!(await view.locator(`#${target}`).isVisible()))
+          const target = await view
+            .locator("[data-chat-message]", {
+              hasText: "Mensagem 15 de uma conversa",
+            })
+            .first()
+            .evaluate((node) => node.closest("[id^=m]")?.id ?? node.id);
+          await view.goto(`${base}/b/${longRoom}#${target}`, {
+            waitUntil: "networkidle",
+          });
+          await view.waitForTimeout(1500);
+          const landed = await view
+            .locator("[data-room-chat]")
+            .evaluate((node, id) => {
+              const message = node.querySelector(`#${id}`)!;
+              const frame = node.getBoundingClientRect(),
+                box = message.getBoundingClientRect();
+              return {
+                overflow: node.scrollHeight - node.clientHeight,
+                fromBottom:
+                  node.scrollHeight - node.scrollTop - node.clientHeight,
+                offset: Math.round(
+                  box.top + box.height / 2 - (frame.top + frame.height / 2),
+                ),
+              };
+            }, target);
+          if (
+            landed.overflow < 400 ||
+            landed.fromBottom < 100 ||
+            Math.abs(landed.offset) > 48
+          )
             throw new Error(
-              "anchor: the link to the first message does not show it",
+              `anchor: the link does not land on the message: ${JSON.stringify(landed)}`,
             );
           await view.screenshot({ path: join(out, `anchor-link-${tag}.png`) });
           shots.push(`anchor-link-${tag}.png`);

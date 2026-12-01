@@ -56,6 +56,7 @@
   import { forwardSelection, startForward } from "../forward/selection";
   import { forwardable } from "../forward/model";
   import type { ChipMotion } from "./arrivals";
+  import { SvelteSet } from "svelte/reactivity";
   let {
     message: m,
     previous,
@@ -215,8 +216,13 @@
   const reactable = $derived(
     !origin && kind !== "issue" && kind !== "notice" && kind !== "reminder",
   );
+  // A chip whose last reaction just left stays until it folds away (MessageReactions), and its row with it.
+  const left = new SvelteSet<string>();
   const reacted = $derived(
-    Object.values(m.reactions ?? {}).some((who) => who.length),
+    Object.values(m.reactions ?? {}).some((who) => who.length) ||
+      [...(chipMotion ?? [])].some(
+        ([emoji, move]) => move.gone && !left.has(`${emoji}:${move.seq}`),
+      ),
   );
   // Only the faces of who saw it (and the agents that passed) under the message: no chips, no "doing / done" line.
   // They sit under the message, right-aligned, in the gap to the next message, instead of taking a row (Valls).
@@ -675,7 +681,9 @@
           {#if reactable && reacted}<MessageReactions
               message={m}
               me={room.me}
-              motion={(emoji) => chipMotion?.get(emoji)}
+              motions={chipMotion}
+              {left}
+              onleft={(key) => left.add(key)}
               {actions}
               {vb}
             />{/if}

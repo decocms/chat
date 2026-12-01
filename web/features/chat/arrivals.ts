@@ -58,6 +58,10 @@ export type ChipMotion = {
   from?: number;
   up?: boolean;
   seq: number;
+  /** The last reaction of this emoji left: the chip stays while its number rolls down to 0, then folds away. */
+  gone?: boolean;
+  /** Where the chip was among the message's chips: a chip that leaves keeps its place while it folds. */
+  at: number;
 };
 /**
  * The reaction chips that move, by message id and emoji. A chip of the copy from IndexedDB, of the first draw or of a
@@ -68,7 +72,7 @@ export function createChipArrivals() {
   let scope: string | null = null;
   const known = new Map<
     number,
-    Map<string, { count: number; motion?: ChipMotion }>
+    Map<string, { count: number; at: number; motion?: ChipMotion }>
   >();
   return {
     see(
@@ -91,37 +95,67 @@ export function createChipArrivals() {
           known.set(
             row.id,
             new Map(
-              counts.map(([emoji, who]) => [emoji, { count: who.length }]),
+              counts.map(([emoji, who], at) => [
+                emoji,
+                { count: who.length, at },
+              ]),
             ),
           );
           continue;
         }
         const present = new Set(counts.map(([emoji]) => emoji));
-        // A chip that left: if its emoji comes back, it pops in again.
-        for (const emoji of seen.keys())
-          if (!present.has(emoji)) seen.delete(emoji);
-        for (const [emoji, who] of counts) {
+        // The last reaction of an emoji left: its number rolls down to 0 before the chip folds away.
+        for (const [emoji, before] of seen)
+          if (!present.has(emoji) && before.count > 0)
+            seen.set(emoji, {
+              count: 0,
+              at: before.at,
+              motion: {
+                pop: false,
+                from: before.count,
+                up: false,
+                gone: true,
+                seq: (before.motion?.seq ?? 0) + 1,
+                at: before.at,
+              },
+            });
+        counts.forEach(([emoji, who], at) => {
           const count = who.length,
             before = seen.get(emoji);
-          if (!before)
-            seen.set(emoji, { count, motion: { pop: true, seq: 0 } });
+          // New, or back after it left: it pops in (a new seq, so its parts start again).
+          if (!before || before.count === 0)
+            seen.set(emoji, {
+              count,
+              at,
+              motion: {
+                pop: true,
+                seq: before?.motion ? before.motion.seq + 1 : 0,
+                at,
+              },
+            });
           else if (before.count !== count)
             seen.set(emoji, {
               count,
+              at,
               motion: {
                 pop: before.motion?.pop ?? false,
                 from: before.count,
                 up: count > before.count,
                 seq: (before.motion?.seq ?? 0) + 1,
+                at,
               },
             });
-          const motion = seen.get(emoji)?.motion;
+          else if (before.at !== at) {
+            before.at = at;
+            if (before.motion) before.motion = { ...before.motion, at };
+          }
+        });
+        for (const [emoji, { motion }] of seen)
           if (motion) {
             const chips = moving.get(row.id) ?? new Map<string, ChipMotion>();
             chips.set(emoji, motion);
             moving.set(row.id, chips);
           }
-        }
       }
       return moving;
     },
