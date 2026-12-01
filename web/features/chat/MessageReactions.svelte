@@ -12,27 +12,42 @@
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { OWN_REACTION } from "./reactions";
+  import type { ChipMotion } from "./arrivals";
   let {
     message,
     me,
-    fresh = () => false,
+    motions,
+    left,
+    onleft = () => {},
     actions,
     vb,
   }: {
     message: ChatMessage;
     me: string;
-    /** A chip that pops in: its emoji came after the message was drawn (arrivals.ts). */
-    fresh?: (emoji: string) => boolean;
+    /** The chips that pop in, whose count moves or that leave, after the message was drawn (arrivals.ts). */
+    motions?: ReadonlyMap<string, ChipMotion>;
+    /** The leaving chips that already folded away (`leaveKey`), kept by Message: its row goes with the last one. */
+    left?: ReadonlySet<string>;
+    onleft?: (key: string) => void;
     actions: ChatActions;
     vb: ChatBridge;
   } = $props();
   // The emoji popover. While it is open the row stays as it was (the quick ones too): the pointer is in the popover,
   // not on the message, and nothing under it moves or disappears.
   let open = $state(false);
-  const all = $derived(
-    Object.entries(message.reactions ?? {}).filter(([, who]) => who.length),
-  );
+  const motion = (emoji: string) => motions?.get(emoji);
+  // The chips, and in its old place each chip whose last reaction just left: it rolls to 0, then folds away.
+  const all = $derived.by(() => {
+    const chips = Object.entries(message.reactions ?? {}).filter(
+      ([, who]) => who.length,
+    );
+    for (const [emoji, move] of motions ?? [])
+      if (move.gone && !left?.has(leaveKey(emoji, move)))
+        chips.splice(Math.min(move.at, chips.length), 0, [emoji, []]);
+    return chips;
+  });
   const nameOf = (w: string) =>
     w === me
       ? vb.t("você")
@@ -60,6 +75,57 @@
   /** Shown while the mouse is on the message (or focus is in it), or while the emoji popover is open. */
   const HOVER_ONLY =
     "invisible opacity-0 transition-[opacity,visibility] duration-150 pointer-fine:group-hover:visible pointer-fine:group-hover:opacity-100 pointer-fine:group-has-focus-visible:visible pointer-fine:group-has-focus-visible:opacity-100 in-data-[picking]:visible in-data-[picking]:opacity-100 motion-reduce:transition-none";
+  // The motion of a chip (Gimenes, "R2"). CSS only: each class names a keyframe of web/styles/tailwind.css. A new chip
+  // pops from 0 to 115% and settles; its slot opens from 0 width, so the 🙂 button next to it slides over. A count
+  // that goes up bumps the chip (two names of one keyframe, so each bump starts again); one that goes down does not.
+  // Reduced motion: the new chip fades in for 140 ms, nothing bumps, a count swaps.
+  // A pop has no `from`: it is a new chip (also one that comes back after it left).
+  const chipClass = (move: ChipMotion | undefined) =>
+    !move
+      ? ""
+      : move.from === undefined
+        ? "animate-reaction-pop motion-reduce:animate-reaction-fade"
+        : move.up
+          ? move.seq % 2
+            ? "animate-reaction-bump motion-reduce:animate-none"
+            : "animate-reaction-bump-again motion-reduce:animate-none"
+          : "";
+  const emojiClass = (move: ChipMotion | undefined) =>
+    !move
+      ? ""
+      : move.from === undefined
+        ? "animate-reaction-wobble motion-reduce:animate-none"
+        : move.up
+          ? "animate-reaction-emoji-bump motion-reduce:animate-none"
+          : "";
+  // The slot of a new chip clips the chip sideways while it opens (`overflow-x-clip`), so the chip does not paint over
+  // the 🙂 button next to it; it grows from its left edge. After the opening the slot clips nothing (a focus ring).
+  // A leaving chip's slot fades and closes after the roll to 0, and then the chip is removed (`onleft`). With reduced
+  // motion it only fades for 140 ms: an animation still, so its animationend removes it.
+  const slotClass = (move: ChipMotion | undefined, opened: boolean) =>
+    !move
+      ? ""
+      : move.gone
+        ? "pointer-events-none animate-reaction-slot-close overflow-x-clip motion-reduce:animate-reaction-fade-out"
+        : move.from === undefined
+          ? [
+              "animate-reaction-slot motion-reduce:animate-none",
+              !opened && "overflow-x-clip motion-reduce:overflow-x-visible",
+            ]
+          : "";
+  const leaveKey = (emoji: string, move: ChipMotion) => `${emoji}:${move.seq}`;
+  const opened = new SvelteSet<string>();
+  // The number rolls: the new one comes in from below (up) or from above (down); the old one leaves the other way and
+  // is gone after its roll, so the chip keeps the width of the number it shows.
+  const countClass = (move: ChipMotion | undefined) =>
+    !move
+      ? ""
+      : move.from === undefined
+        ? "animate-count-in-late motion-reduce:animate-none"
+        : move.up
+          ? "animate-count-in-up motion-reduce:animate-none"
+          : "animate-count-in-down motion-reduce:animate-none";
+  const rolled = new SvelteSet<string>();
   function react(emoji: string) {
     void actions.request({ t: "react", id: message.id, emoji });
   }
@@ -72,41 +138,93 @@
   data-picking={open || undefined}
   class="flex flex-wrap items-center gap-1"
 >
-  {#each all as [emoji, list] (emoji)}<Tooltip>
-      <TooltipTrigger>
-        {#snippet child({ props })}<button
-            {...props}
-            type="button"
-            aria-label={`${emoji} ${who(list)}`}
-            aria-pressed={list.includes(me)}
-            data-reaction-arrive={fresh(emoji) || undefined}
-            class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-solid px-2 text-base leading-none transition-colors {list.includes(
-              me,
-            )
-              ? OWN_REACTION
-              : 'border-transparent bg-muted hover:border-border'} {fresh(emoji)
-              ? 'animate-row-arrive motion-reduce:animate-none'
-              : ''}"
-            onclick={() => react(emoji)}
-            >{emoji}
-            <b
-              class="text-xs tabular-nums {list.includes(me)
-                ? 'font-semibold text-brand-purple-text'
-                : 'font-medium text-muted-foreground'}">{list.length}</b
-            ></button
-          >{/snippet}
-      </TooltipTrigger>
-      <!-- Who reacted, on hover (and focus): the emoji big, then the names. -->
-      <TooltipContent
-        side="top"
-        sideOffset={6}
-        data-reaction-who={emoji}
-        class="flex max-w-64 items-center gap-2.5 py-2 text-left"
-        ><span aria-hidden="true" class="text-2xl leading-none">{emoji}</span
-        ><span class="min-w-0 font-normal leading-4">{reacted(list)}</span
-        ></TooltipContent
-      >
-    </Tooltip>{/each}
+  {#each all as [emoji, list] (emoji)}{@const move = motion(emoji)}{@const own =
+      list.includes(
+        me,
+      )}{@const roll = `${emoji}:${move?.seq}`}<!-- The chip's
+       slot: a grid of one column that opens from 0 width when the chip pops in, so the button next to it slides. -->
+    <span
+      data-reaction-slot
+      data-reaction-leaving={move?.gone || undefined}
+      class={[
+        "inline-grid grid-cols-[minmax(0,1fr)]",
+        slotClass(move, opened.has(roll)),
+      ]}
+      onanimationend={(event) => {
+        if (event.target !== event.currentTarget || !move) return;
+        if (move.gone) onleft(leaveKey(emoji, move));
+        else opened.add(roll);
+      }}
+      ><span class="min-w-0"
+        ><Tooltip>
+          <TooltipTrigger>
+            {#snippet child({ props })}<button
+                {...props}
+                type="button"
+                aria-label={`${emoji} ${who(list)}`}
+                aria-pressed={own}
+                data-reaction-arrive={move?.pop || undefined}
+                data-reaction-count={move && move.from !== undefined
+                  ? move.up
+                    ? "up"
+                    : "down"
+                  : undefined}
+                class={[
+                  "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-solid px-2 text-base leading-none transition-colors",
+                  own
+                    ? OWN_REACTION
+                    : "border-transparent bg-muted hover:border-border",
+                  move && move.from === undefined && "origin-left",
+                  chipClass(move),
+                ]}
+                disabled={move?.gone || undefined}
+                onclick={() => {
+                  // A leaving chip reacts no more (also not from the keyboard while it folds).
+                  if (!move?.gone) react(emoji);
+                }}
+                >{#key move?.seq}<span
+                    data-reaction-emoji
+                    class={["inline-block", emojiClass(move)]}>{emoji}</span
+                  >{/key}<b
+                  data-reaction-number
+                  class={[
+                    "inline-grid overflow-hidden text-xs tabular-nums",
+                    own
+                      ? "font-semibold text-brand-purple-text"
+                      : "font-medium text-muted-foreground",
+                  ]}
+                  >{#key move?.seq}{#if move?.from !== undefined && !rolled.has(roll)}<span
+                        aria-hidden="true"
+                        data-reaction-old
+                        class={[
+                          "col-start-1 row-start-1 motion-reduce:hidden",
+                          move.up
+                            ? "animate-count-out-up"
+                            : "animate-count-out-down",
+                        ]}
+                        onanimationend={() => rolled.add(roll)}
+                        >{move.from}</span
+                      >{/if}<span
+                      class={["col-start-1 row-start-1", countClass(move)]}
+                      >{list.length}</span
+                    >{/key}</b
+                ></button
+              >{/snippet}
+          </TooltipTrigger>
+          <!-- Who reacted, on hover (and focus): the emoji big, then the names. -->
+          <TooltipContent
+            side="top"
+            sideOffset={6}
+            data-reaction-who={emoji}
+            class="flex max-w-64 items-center gap-2.5 py-2 text-left"
+            ><span aria-hidden="true" class="text-2xl leading-none"
+              >{emoji}</span
+            ><span class="min-w-0 font-normal leading-4">{reacted(list)}</span
+            ></TooltipContent
+          >
+        </Tooltip></span
+      ></span
+    >{/each}
   <!-- Every other emoji, in a popover next to this button (like Discord's and Slack's "add reaction"). Only on hover,
        also when the message has chips (Gimenes #5477); phones react from the long press. -->
   <EmojiPicker
