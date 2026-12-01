@@ -4202,3 +4202,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The Windows and Linux packages were built only in chat-desktop's CI with stand-in binaries, and the Linux window was drawn once under Xvfb; nobody ran them on a real desktop yet. On Linux the app has no HTML room apps (no webview); on Windows and Linux no notifications, no attachment picker, no single instance (chat-desktop's `AGENTS.md`, "Known limits"). The first release needs decocms/chat-desktop#5 merged (else `package.sh` is missing and the Windows and Linux jobs fail; no release is made).
 - Undo: restore `tray/` from the previous commit and the previous `release-tray.yml`, `scripts/versions.ts`, `scripts/release-gate.ts` and `scripts/tray-bins.ts`.
 - Status: open
+
+### 2026-12-01 · feat/download-page · A download page for the deco.chat app (/download)
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) asked for a page that helps people download the desktop app ("ajudar os users a baixar o desktop"). People without a terminal had only a raw Apple Silicon `.dmg` link (macOS) or the GitHub releases (Windows).
+- Decision:
+  - `/download` is an auth page (the app shell with `vb-page` `download`, like `/u/:handle`): public, rendered by `web/features/download/DownloadPage.svelte` in `AuthFrame`. A new feature folder, because no page showed files for each system. It is the only auth page without `robots: noindex`, so search engines can find it.
+  - The release comes from a new typed public route, `GET /auth/app` (`authApi`), with the same edge cache as `/api/tray/latest` (`cachedTrayLatest`). The browser calls only typed RPC, and `/api/tray/latest` is not in `authApi`.
+  - The system and the chip come from the user agent and, in Chromium, from `navigator.userAgentData` (`architecture`). Safari and Firefox on a Mac do not tell the chip, so the page shows both `.dmg` files and says how to find the chip. A phone gets no main button and the full list.
+  - A failed read of the release (503) is cached for 30 seconds (it was not cached), so a GitHub outage does not cost two GitHub requests for each visit.
+  - The web's "Instale o app" row links to `/download` (macOS and Linux: the download icon; Windows: Baixar). The agents' `app_hint`, `README.md`, `docs/app.md` and `public/llms.txt` name the page.
+- Other options: put the release in the page's HTML on the server (the page waits for GitHub on a cache miss); a static page in `public/` (no Tailwind tokens, no theme, no languages); link the `.dmg` and `.msi` directly from the row (no Intel, no first-start steps).
+- Risk: low. The first-start steps describe macOS 15, Windows SmartScreen and a glibc 2.35 Linux; they can become wrong when the app gets a paid signature. The CLI's Windows update still opens the GitHub release page (a change in `cli/` needs a version bump).
+- Undo: revert the commit.
+- Status: open

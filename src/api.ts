@@ -63,6 +63,7 @@ import {
   AgentLimits,
   type AgentsResult,
   type ProfileResult,
+  type AppRelease,
   ProfileSettingsBody,
   ReadReceiptsBody,
   AutoApproveBody,
@@ -376,6 +377,8 @@ export interface AuthServices {
   roomAccess(roomId: string): Promise<AccessContext>;
   /** A profile by handle (anyone, when public) or by email (someone you share a room with); null = not yours to see. */
   profile(who: string): Promise<ProfileResult | null>;
+  /** The newest deco.chat app release (src/trayLatest.ts, edge cached), for the download page; null = GitHub did not answer. */
+  appLatest(): Promise<AppRelease | null>;
 }
 export type AuthFail = { error: string; status: 400 | 401 | 403 | 429 | 502 };
 export type AuthCtx = { Variables: { auth: AuthServices } };
@@ -1502,6 +1505,13 @@ export const authApi = new Hono<AuthCtx>()
   .get("/auth/profile/:who", async (c) => {
     const p = await c.get("auth").profile(c.req.param("who"));
     return p ? c.json(p satisfies ProfileResult, 200) : c.json({ error: "not found" } satisfies ErrorBody, 404);
+  })
+  // The download page (/download): the newest app release. Public, like /api/tray/latest, which setup.sh reads.
+  .get("/auth/app", async (c) => {
+    const r = await c.get("auth").appLatest();
+    return r
+      ? c.json(r satisfies AppRelease, 200, { "cache-control": "public, max-age=300" })
+      : c.json({ error: "could not read the newest release of the app" } satisfies ErrorBody, 503, { "cache-control": "no-store" });
   })
   .post("/auth/logout", async (c) => {
     const auth = c.get("auth");

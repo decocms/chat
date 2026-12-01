@@ -10,13 +10,13 @@
    * (`installed` false; null = not known yet, no row). On macOS and Linux,
    * Copiar copies the one line that installs it (setup.sh). Then the button
    * reads Copiado and the row says where to paste it, short enough to show in
-   * full (Gimenes #5920). On Windows, Baixar opens the releases, where the .msi
-   * is. × hides it on this browser for 14 days. The row goes away by itself
+   * full (Gimenes #5920). On Windows, Baixar opens the download page
+   * (/download). × hides it on this browser for 14 days. The row goes away by itself
    * when the app's runner checks in (the next read of /api/me/app).
    * macOS (Dec 2026): the app is the desktop client (decocms/chat-desktop) and
-   * the menu bar app in one, so the row says so in one line, and next to
-   * Copiar a download icon gets the newest .dmg (Apple Silicon) for people
-   * who won't open a terminal.
+   * the menu bar app in one, so the row says so in one line. Next to Copiar
+   * (macOS and Linux) a download icon opens /download, which picks the file
+   * for this computer, for people who won't open a terminal.
    */
   let {
     installed,
@@ -29,9 +29,8 @@
   } = $props();
   const KEY = "vb.appOffer.hidden",
     HIDE = 14 * 864e5;
-  const RELEASES = "https://github.com/decocms/chat/releases";
-  /** The newest release's .dmg (release-tray.yml names it; GitHub's "Latest" is a tray-v release). */
-  const DMG = `${RELEASES}/latest/download/deco.chat-macos-aarch64.dmg`;
+  /** The download page (web/features/download): the right file for this computer, and the first-open steps. */
+  const DOWNLOAD = "/download";
   const en = $derived(lang === "en");
   const windows = /^win|windows/i.test(
     navigator.platform || navigator.userAgent,
@@ -111,16 +110,13 @@
         onclick={(event) => {
           if (event.currentTarget.isConnected) hide();
         }}><Icon icon="x" /></IconButton
-      >{/if}{#if mac && copied !== "ok"}<IconButton
-        label={en ? "Download for Mac (.dmg)" : "Baixar para Mac (.dmg)"}
+      >{/if}{#if !windows && copied !== "ok"}<IconButton
+        label={en ? "Download the app" : "Baixar o app"}
         size="icon-xs"
-        href={DMG}
-        rel="noopener noreferrer"><Icon icon="download-01" /></IconButton
-      >{/if}{#if windows}<Button
-        size="xs"
-        href={RELEASES}
-        target="_blank"
-        rel="noopener noreferrer">{en ? "Download" : "Baixar"}</Button
+        href={DOWNLOAD}
+        target="_blank"><Icon icon="download-01" /></IconButton
+      >{/if}{#if windows}<Button size="xs" href={DOWNLOAD} target="_blank"
+        >{en ? "Download" : "Baixar"}</Button
       >{:else}<Button
         size="xs"
         onclick={(event) => {

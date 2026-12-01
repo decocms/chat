@@ -1025,6 +1025,14 @@ export const LoginContext = z.object({
   error: z.nullable(z.literal("studio")),
 });
 export type LoginContext = z.infer<typeof LoginContext>;
+/** The newest deco.chat app release (GET /api/tray/latest and the download page's /auth/app; src/trayLatest.ts). */
+export const AppRelease = z.object({
+  version: z.string(),
+  tag: z.string(),
+  /** The download link of each file, by the name after `deco.chat-` (docs/app.md, "Release"). */
+  assets: z.record(z.string(), z.string()),
+});
+export type AppRelease = z.infer<typeof AppRelease>;
 export const LoginContextQuery = z.object({
   next: z.optional(z.string()),
   error: z.optional(z.string()),

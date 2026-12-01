@@ -8,6 +8,7 @@
   import ConsentPage from "./ConsentPage.svelte";
   import ConnectionErrorPage from "./ConnectionErrorPage.svelte";
   import ProfilePage from "../profile/ProfilePage.svelte";
+  import DownloadPage from "../download/DownloadPage.svelte";
   import { fileTargetFromURL } from "../file-viewer/model";
   let {
     metadata,
@@ -64,6 +65,10 @@
   {:else if metadata.page === "profile"}<ProfilePage
       handle={decodeURIComponent(url.pathname.split("/")[2] ?? "")}
       lang={metadata.lang}
+    />
+  {:else if metadata.page === "download"}<DownloadPage
+      lang={metadata.lang}
+      origin={url.origin}
     />
   {:else if metadata.page === "connection-error"}<ConnectionErrorPage
       lang={metadata.lang}
