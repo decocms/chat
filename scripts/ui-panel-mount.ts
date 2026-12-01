@@ -14,6 +14,7 @@ import DocumentPanel from "../web/features/documents/DocumentPanel.svelte";
 import AppsPanel from "../web/features/apps/AppsPanel.svelte";
 import AgentSettings from "../web/features/agents/AgentSettings.svelte";
 import AgentAddWizard from "../web/features/agents/AgentAddWizard.svelte";
+import AgentFoot from "../web/features/agents/AgentFoot.svelte";
 import SuggestionPreview from "../web/features/room-sidebar/SuggestionPreview.svelte";
 import RoomBarTitle from "../web/features/room-shell/RoomBarTitle.svelte";
 import ReadReceiptsSetting from "../web/features/account/ReadReceiptsSetting.svelte";
@@ -30,6 +31,7 @@ const fixtures = {
   apps: AppsPanel,
   agentSettings: AgentSettings,
   agentWizard: AgentAddWizard,
+  agentFoot: AgentFoot,
   suggestionPreview: SuggestionPreview,
   roomBarTitle: RoomBarTitle,
   readReceipts: ReadReceiptsSetting,

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -1926,6 +1926,7 @@ try {
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
+  if (flag("composer-ask")) await composerAskScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
@@ -3529,6 +3530,8 @@ async function codeCopyScreens(
   await phone.close();
 }
 
+// Choices in the thread (ChoicesView) are an agent's choices for the room. A question of your own Claude's hooks
+// ("❓ Seu Claude pergunta") is in the composer instead (--composer-ask), so these posts do not use that opener.
 async function choicesScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -3544,7 +3547,7 @@ async function choicesScreens(
     await tool.switchOn(room_id);
     const { id } = (await tool("post", {
       room_id,
-      text: "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?\n\n- **BLACK15**: Curto e fácil de digitar.\n- **LOJA15**: Com o nome da loja.",
+      text: "**Código**\nQual vai ser o código do cupom?\n\n- **BLACK15**: Curto e fácil de digitar.\n- **LOJA15**: Com o nome da loja.",
       choices: ["BLACK15", "LOJA15"],
     })) as { id: number };
     await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
@@ -3589,7 +3592,7 @@ async function choicesScreens(
     await tool.switchOn(room_id);
     await tool("post", {
       room_id,
-      text: "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?",
+      text: "**Código**\nQual vai ser o código do cupom?",
       choices: ["BLACK15", "LOJA15"],
     });
     await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
@@ -3624,7 +3627,7 @@ async function choicesScreens(
     await tool.switchOn(room_id);
     await tool("post", {
       room_id,
-      text: "❓ Seu Claude pergunta · **Plano**\nQual caminho seguimos?",
+      text: "**Plano**\nQual caminho seguimos?",
       choices: [longOption, unbroken, "Esperar"],
     });
     await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
@@ -3682,6 +3685,170 @@ async function choicesScreens(
 }
 
 /**
+ * "The composer becomes the request" (--composer-ask, PO variant E): a test agent posts permission and question asks as
+ * the plugin's hooks do. At 1440 px (Portuguese) and 390 px (English) it saves the request in the composer, "Outra
+ * coisa…" with typed text, Esc / Conversar (the composer with the pill), the slider of three asks, Revisar, and the
+ * thread after the answers (compact lines). A second test person opens the same room and sees none of it. The run fails
+ * if the request is in the thread body, if an answer does not reach `permission_wait`, if a compact line is missing, or
+ * if the other person sees an ask or a line.
+ */
+async function composerAskScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = "bruno@example.test";
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const PERMISSION =
+    "⏸ Seu Claude pede permissão: **Bash** · Publica o tema no Shopify\n`shopify theme push --live`\n\nSó vale a resposta da sua conta logada aqui.";
+  const QUESTION =
+    "❓ Seu Claude pergunta · **Código**\nQual vai ser o código do cupom?\n\n- **BLACK15**: Curto e fácil de digitar.\n- **LOJA15**: Com o nome da loja.";
+  const PLAN =
+    "⏸ Seu Claude quer seguir com este plano:\n\n## Cupom de Black Friday\n\n1. Criar o cupom no Shopify.\n2. Mostrar o banner na home.\n3. Avisar a lista de e-mails.";
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
+  };
+  const room = async () => {
+    const { room_id } = (await tool("create_room", {
+      title: "Loja Circulei",
+    })) as { room_id: string };
+    await tool.switchOn(room_id);
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room_id}', '${bruno}')`}`.quiet();
+    return room_id;
+  };
+  const post = async (room_id: string, text: string, choices: string[]) =>
+    (
+      (await tool("post", { room_id, text, choices })) as {
+        id: number;
+      }
+    ).id;
+  const answered = async (room_id: string, id: number, want: string) => {
+    const answer = await tool("permission_wait", {
+      room_id,
+      message_id: id,
+      timeout_seconds: 8,
+    });
+    if (answer.text !== want)
+      throw new Error(
+        `composer-ask: ${id} got ${JSON.stringify(answer)}, not ${want}`,
+      );
+  };
+  const notInBody = async (page: Page, id: number) => {
+    if (await page.locator(`[data-chat-message="${id}"]`).count())
+      throw new Error(`composer-ask: the ask ${id} is in the thread body`);
+  };
+  const flow = async (
+    page: Page,
+    width: number,
+    en: boolean,
+    touch: boolean,
+  ) => {
+    // One permission: the request, "Outra coisa…", Esc / Conversar with the pill, then 1 (or a tap) approves.
+    const one = await room();
+    const permission = await post(one, PERMISSION, ["Aprovar", "Negar"]);
+    await page.goto(`${base}/b/${one}`, { waitUntil: "networkidle" });
+    await page
+      .locator(`[data-composer-ask] [data-ask="${permission}"]`)
+      .waitFor();
+    await notInBody(page, permission);
+    await shot(page, `composer-ask-permission-${width}`);
+    await page.locator('[data-ask-option="2"]').click();
+    await page
+      .locator("[data-ask-other-box]")
+      .fill(
+        en
+          ? "Push to a preview theme first, not live."
+          : "Publica primeiro num tema de preview, não no ar.",
+      );
+    await shot(page, `composer-ask-other-${width}`);
+    await page.locator("[data-ask-back]").click();
+    if (touch) await page.locator("[data-ask-chat]").click();
+    else await page.keyboard.press("Escape");
+    await page.locator("[data-ask-pill]").waitFor();
+    await shot(page, `composer-ask-chat-${width}`);
+    await page.locator("[data-ask-pill]").click();
+    await page.locator('[data-ask-option="0"]').waitFor();
+    if (touch) await page.locator('[data-ask-option="0"]').click();
+    else await page.keyboard.press("1");
+    await answered(one, permission, "Aprovar");
+    await page.locator('[data-ask-line="approved"]').waitFor();
+    if (await page.locator("[data-composer-ask]").count())
+      throw new Error("composer-ask: the request stayed after its answer");
+    await shot(page, `composer-ask-approved-${width}`);
+    // Three asks: the slider, an answer moves on, Revisar, Enviar tudo, the compact lines.
+    const two = await room();
+    const ids = [
+      await post(two, QUESTION, ["BLACK15", "LOJA15"]),
+      await post(two, PERMISSION, ["Aprovar", "Negar"]),
+      await post(two, PLAN, ["Aprovar", "Negar"]),
+    ];
+    await page.goto(`${base}/b/${two}`, { waitUntil: "networkidle" });
+    await page.locator("[data-ask-tabs]").waitFor();
+    for (const id of ids) await notInBody(page, id);
+    await shot(page, `composer-ask-slider-${width}`);
+    for (const option of ["1", "0", "0"]) {
+      await page.locator(`[data-ask-option="${option}"]`).click();
+      await page.waitForTimeout(200);
+    }
+    await page.locator("[data-ask-review]").waitFor();
+    await shot(page, `composer-ask-review-${width}`);
+    await page.locator("[data-ask-send-all]").click();
+    await answered(two, ids[0]!, "LOJA15");
+    await answered(two, ids[1]!, "Aprovar");
+    await answered(two, ids[2]!, "Aprovar");
+    await page.locator("[data-ask-line]").nth(2).waitFor();
+    await shot(page, `composer-ask-sent-${width}`);
+    return two;
+  };
+  const desk = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
+  const shared = await flow(await desk.newPage(), 1440, false, false);
+  await desk.close();
+  // Bruno, in the same room: none of the asks, none of the lines (they are private to the test email).
+  const other = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await other.addCookies([{ name: "dev_as", value: bruno, url: base }]);
+  const seen = await other.newPage();
+  await seen.goto(`${base}/b/${shared}`, { waitUntil: "networkidle" });
+  await seen.locator("[data-composer]").first().waitFor();
+  if (
+    (await seen
+      .locator("[data-ask-line], [data-composer-ask], [data-ask-pill]")
+      .count()) ||
+    (await seen
+      .locator("[data-chat-timeline]")
+      .getByText(/Seu Claude (pede|pergunta|quer)|shopify theme push/)
+      .count())
+  ) {
+    await seen.screenshot({ path: join(out, "composer-ask-leak.png") });
+    throw new Error("composer-ask: another person sees an ask");
+  }
+  await shot(seen, "composer-ask-other-person-1440");
+  await other.close();
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "en-US",
+    isMobile: true,
+    hasTouch: true,
+  });
+  await phone.addCookies([
+    { name: "dev_as", value: email, url: base },
+    { name: "vb_lang", value: "en", url: base },
+  ]);
+  await flow(await phone.newPage(), 390, true, true);
+  await phone.close();
+}
+
+/**
  * Your agent waiting on you, in the user center (--ask, Gimenes #6617, #6719): a question with its own options shows
  * only "Responder", which opens it in its room. A permission question shows Aprovar and Detalhes; Aprovar answers it
  * there: permission_wait gets "Aprovar" and the row goes. The phone's Chats list shows the same row in its box.
@@ -3713,7 +3880,7 @@ async function askScreens(
   await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
   const page = await desk.newPage();
   await page.goto(`${base}/`, { waitUntil: "networkidle" });
-  // "Responder" opens the question in its room; there a pick fills the reply box (ChoicesView) and Enter sends it.
+  // "Responder" opens the question in its room; there the composer is the request (ComposerAsk) and a pick sends it.
   const answerInRoom = async (row: Locator, option: string) => {
     const home = page.url();
     await row.getByRole("button", { name: "Responder" }).click();
@@ -3722,11 +3889,11 @@ async function askScreens(
       waitUntil: "commit",
     });
     await page
-      .locator('[data-choices] [role="radio"]:visible', { hasText: option })
+      .locator("[data-composer-ask] [data-ask-option]:visible", {
+        hasText: option,
+      })
       .first()
       .click();
-    await page.waitForTimeout(300);
-    await page.keyboard.press("Enter");
     await page.waitForTimeout(800);
   };
   // Questions left by an earlier run come first (the oldest shows): answer them, so the row shows this run's.

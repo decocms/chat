@@ -162,6 +162,7 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
 2. A filter for a part of the list stays at the top of the view. Example: the Inbox chips (Pedidos, Revisões, Menções).
 3. An action on the selected items stays in a bar above the list. That bar shows only when you select an item.
    - In the chat, the bar of the selected messages ("Encaminhar", `ForwardBar`) takes the composer's place. A bar above the chat covers or moves the messages, because the chat keeps its scroll at the bottom. Its "Copiar" ends selection mode and the room notice says "Copiado".
+   - A question of your own Claude that waits on you in this thread (⏸ permission or plan, ❓ question: `composerAsks` in `composer/asks.ts`) also takes the composer's place (`ComposerAsk`, PO variant E). It shows the question and numbered options: a click, 1–9, or Enter on the focused option (↑/↓ move) picks. The last option, "Outra coisa…", opens a text box; "voltar pro pedido" goes back and keeps the text. Esc or "Conversar" gives the composer back, with the request as a pill above it. Two or more questions are a slider (←/→, a tab each, "Revisar", then "Enviar tudo"). The thread body does not show a question that waits. An answered question is one compact line (`AskLine`: "Aprovado · Bash · 15:36"). The question and its answer are private to you (`src/privateAsk.ts`), so the line has no "só você vê" badge.
 4. The close button of a view stays in the view.
 
 ## Lists

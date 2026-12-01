@@ -16,6 +16,8 @@
 // - One machine per agent: a session on another machine is refused ("this agent runs on <machine>; move it in the UI").
 // - A session opened by hand (no agent token from the runner) binds the agent of its (room, machine, folder). /clear
 //   or a new Claude in the same folder comes back to the same agent and name.
+// - A session is never given a new agent (Gimenes, Dec 2026: the backend is authoritative). With no agent of its token,
+//   its folder or an explicit --take, it is not linked (não vinculada): no @name, no "ouvindo", no delivery.
 
 import { freeName } from "../shared/agentNames";
 
@@ -244,9 +246,10 @@ async function bindTo(db: AgentDb, a: AgentRow, c: Conn, now: number, explicit =
   return won ? { row } : { row, superseded: true };
 }
 
-/** The agent of this connection in room `book` (see the top of this file). `take`: the person's agent with that name in
+/** The agent of this connection in room `book` (see the top of this file), null when it has none (not linked: no agent
+ *  is made for it). `take`: the person's agent with that name in
  *  the room, from whoever runs it. Throws AgentRefused for an agent of another machine. */
-export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Bound> {
+export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Bound | null> {
   if (opts.take) {
     const a = await rowWhere(db, `ra.email = ? AND ra.book_id = ? AND ra.name = ?`, c.email, book, opts.take);
     if (a) {
@@ -299,28 +302,16 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
       return bindTo(db, { ...free, folder: c.folder }, c, now);
     }
   }
-  // 5. A new agent: the only place where a name is made.
-  const made = await createRoomAgent(
-    db,
-    {
-      email: c.email,
-      book,
-      name: c.role || c.kind,
-      kind: c.kind,
-      machine: c.machine,
-      folder: c.folder,
-      role: c.role,
-      on: c.on,
-      conn: c.conn,
-      session: c.session,
-      cli: c.cli,
-      existing: () => rowWhere(db, `ra.email = ? AND ra.book_id = ? AND e.conn_id = ?`, c.email, book, c.conn),
-    },
-    now,
-  );
-  if (!made) throw new Error("room_agents: no free name");
-  return { row: made };
+  // 5. No agent: the session is not linked (Gimenes, Dec 2026: "the backend is authoritative"). It gets no agent, no
+  //    @name and does not listen here: only an agent made in the app (agentAdmin, a switch) or an explicit --take links
+  //    it. Before, a session opened by hand (the SessionStart hook of a repo with .deco-chat, or any room tool called
+  //    from another folder) got a new agent with the first free name (`claude`, `claude-2`) here.
+  return null;
 }
+
+/** The words for a session that no agent of the room runs (bindAgent returned null). */
+export const unlinkedWords = (cli = "deco-chat") =>
+  `this session is not linked to an agent in this room (não vinculada): it has no @name and does not listen here. To link it, add the agent in the room's agents list in the app (the deco.chat app opens it), or run \`${cli} listen --take @name\` here to run an agent that the room already lists.`;
 
 /** The words for a Claude opened with the token of an older launch of its agent. */
 export const staleTokenWords = (name: string) =>

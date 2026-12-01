@@ -3900,3 +3900,50 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit; the `kill` field is ignored by older clients.
 - Status: open
 
+### 2026-12-01 · feat/composer-ask · The details of the request in the composer
+
+- Agent: claude-opus-5-5
+- Context: The PO selected variant E ("the composer becomes the request") and gave its main behavior. Some details were not specified.
+- Decision:
+  - New components `ComposerAsk` (the request) and `AskLine` (the compact line in the thread). No existing component shows numbered options with keys, a slider and a review step. `PermissionAsk` and `ChoicesView` stay for the cases that they still show (choices of an agent for the room, a room cached before `private_to`).
+  - One question alone is sent on the pick, with no confirmation (#718). In a slider, each answer is kept on the client and the slider goes to the next question. Nothing is sent before "Enviar tudo". "Enviar tudo" sends only the answered questions, in thread order.
+  - In the "Outra coisa…" box, Esc goes back to the options (as "voltar pro pedido") and keeps the text. Esc in the options is "conversar".
+  - In a multi-select, 1–9 and Enter toggle an option, and a button ("Enviar", or "Próxima" in a slider) sends the picked options, joined with " · " (as `ChoicesView`).
+  - The compact line is "<answer> · <subject> · <time>". The subject is the tool or the question's header, else "Permissão", "Plano" or "Pergunta". Without it, many "Aprovado" lines in one thread do not say what each one approved.
+  - The thread body does not show your own answer to your Claude's question (also a question's answer, not only a permission's), because the compact line says it.
+  - After "Conversar", the composer stays the normal composer until no question waits. A question that arrives later, when none waited, takes the composer's place again (the draft is kept).
+  - Questions without the hooks' opener ("⏸ Seu Claude…", "❓ Seu Claude…") are not in the composer. They are not private, so other people see them in the thread.
+- Other options: send each slider answer at once (no review step, against the spec); keep the answer messages in the thread (each answer shows two times); show only "Aprovado · 15:36" (the line does not say what it approved).
+- Risk: low
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-01 · feat/composer-ask · A typed answer to a permission stays a deny
+
+- Agent: claude-opus-5-5
+- Context: "Outra coisa…" sends the typed text as the answer. For a permission, `permission_wait` (src/agent.ts) reads any text that is not an approval as "deny", and `claude-plugin/hooks/permission.sh` gives Claude Code only the decision, not the text.
+- Decision: Keep the server and the plugin as they are (the spec says a client change). On a permission or a plan, the composer sends the typed text as "Negar: <text>", so a text that starts with "ok" or "sim" is not read as an approval. Claude does not read the text. The box says so ("Numa permissão, conta como Negar"). The compact line in the thread shows the text.
+- Other options: send the text as the deny `message` of the PermissionRequest hook (a plugin change and a new plugin version).
+- Risk: low
+- Undo: not applicable (no change).
+- Status: open
+
+### 2026-12-01 · feat/composer-ask · No new track event for the request
+
+- Agent: claude-opus-5-5
+- Context: AGENTS.md rule 9 asks for a `track()` event from each new surface. The browser has no track path: events come from the server when it gets a command. The spec says to keep the answer path and to change only the client.
+- Decision: Add no event. An answer from the composer is the same `msg` command as before, so the server still tracks it (`message`, and `terminal_answered` when the hook reads it).
+- Other options: add a `via` field to the `msg` command and a dimension on `message` (a protocol and server change).
+- Risk: low. We cannot tell an answer from the composer from an answer from the user center.
+- Undo: not applicable (no change).
+- Status: open
+
+### 2026-12-01 · fix/ui-agent-authoritative · A session with no agent of its own is not linked: no agent, no name
+
+- Agent: claude-opus-5-5
+- Context: Gimenes made @bugmac in the app in room f94aedb83899, and a `claude` appeared and started listening. It was a Claude opened by hand in `~/Projects/vibebook-product` days before (CLI 1.10.9): when a message woke its listen, `bindAgent` (step 5) made it a new agent with the first free name. Then `claude-2` appeared the same way, from a session in another folder that only called `post` there. The owner's rule: the backend is authoritative, and a session without an agent made in the app is "não vinculada".
+- Decision: `bindAgent` never makes an agent: with no agent of its token, of its folder, or of an explicit `--take`, it returns null. A session that is not linked in a room: `wait_for_messages` returns `unlinked` (the CLI's listen prints how to link it and stops), the wait loop does not wake it for that room and does not move its cursor, `read_room` says `you_are.unlinked` and sends no "visto" receipt, `ack` refuses it, `post` works with no @name. Existing agents of a folder (made by hand before) still bind, and no agent is renamed.
+- Other options: refuse `post` too (breaks a Claude that reports into a room it does not listen to); keep making agents but only on `listen` (still a name the app did not make).
+- Risk: medium. A person who opened Claude by hand in a repo with `.deco-chat` and had no agent there before now gets "não vinculada" and must add the agent in the app or run `listen --take @name`.
+- Undo: restore step 5 (`createRoomAgent`) in `bindAgent` (`src/agentEntity.ts`).
+- Status: open

@@ -5,7 +5,7 @@
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
-import { AgentRefused, removedIn } from "../src/agentEntity";
+import { AgentRefused, createRoomAgent, removedIn } from "../src/agentEntity";
 import { offIn } from "../src/delivery";
 import { AGENTS_MANAGED, KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
@@ -78,6 +78,10 @@ function world() {
   };
   return { sqlite, db: d1(sqlite), conn };
 }
+/** An agent of a Claude opened by hand in `folder` on MAC (made before sessions stopped getting agents): sessions there bind it. */
+const handAgent = (w: { db: D1Database }, name: string, folder = FOLDER) =>
+  createRoomAgent(w.db as never, { email: ME, book: ROOM, name, kind: "claude", machine: MAC, folder, on: true, exact: true });
+
 const call = (agent: string, o: { token?: string; folder?: string } = {}) => ({
   agent,
   email: ME,
@@ -116,8 +120,9 @@ test("the desired list leaves out: another machine's agents, sessions opened by 
   await add(w, { machine: PC, name: "pc-claude" });
   expect((await desiredFor(w.db as never, ME, PC)).map((d) => d.name)).toEqual(["pc-claude"]);
   // A Claude opened by hand on MAC (standalone): it runs, but it is never in the list.
+  await handAgent(w, "claude-2");
   w.conn("s_hand");
-  expect((await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM)).name).toBe("claude-2");
+  expect((await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM))?.name).toBe("claude-2");
   // Off.
   const off = await add(w, { name: "off-one" });
   await seatSwitch.row(w.db as never, ME, off.id, ROOM, false);
@@ -145,7 +150,7 @@ test("switching an agent on starts a new launch: epoch + 1 and a new token; the 
   const a = await add(w);
   const [first] = await desiredFor(w.db as never, ME, MAC);
   w.conn("s_1");
-  expect((await selfIn(w.db, call("s_1", { token: first.token }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_1", { token: first.token }), ROOM))?.name).toBe("claude");
   await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
   expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
   await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
@@ -158,7 +163,7 @@ test("switching an agent on starts a new launch: epoch + 1 and a new token; the 
   await expect(refused).rejects.toBeInstanceOf(AgentRefused);
   // The new launch binds.
   w.conn("s_2");
-  expect((await selfIn(w.db, call("s_2", { token: second.token }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_2", { token: second.token }), ROOM))?.name).toBe("claude");
 });
 
 test("an agent opened by hand whose session ended (dropped) is never switched on: not by its row, its machine or Ligar Claude", async () => {
@@ -215,7 +220,7 @@ test("the launch token binds before the switch is read: a runner's Claude is nev
   // Unmanaged seats come first, so the fallback does not pick the runner's agent either way.
   expect(await offIn(w.db as never, "s_run", ROOM)).not.toBeNull();
   // The tools bind the token first (src/agent.ts bindToken): then the connection runs its own agent, which is on.
-  expect((await selfIn(w.db, call("s_run", { token: d.token }), ROOM)).name).toBe("bugmachine");
+  expect((await selfIn(w.db, call("s_run", { token: d.token }), ROOM))?.name).toBe("bugmachine");
   expect(await offIn(w.db as never, "s_run", ROOM)).toBeNull();
 });
 
@@ -232,7 +237,7 @@ test("delete while it runs: it leaves the desired list, its Claude is told it wa
   const a = await add(w, { name: "reviewer" });
   const [d] = await desiredFor(w.db as never, ME, MAC);
   w.conn("s_rv");
-  expect((await selfIn(w.db, call("s_rv", { token: d.token }), ROOM)).name).toBe("reviewer");
+  expect((await selfIn(w.db, call("s_rv", { token: d.token }), ROOM))?.name).toBe("reviewer");
   expect(await removeAgent(w.db as never, ME, ROOM, a.id)).toEqual({ ok: true });
   expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
   expect(await removedIn(w.db as never, { agent: "s_rv", email: ME }, ROOM)).toBe("reviewer");
@@ -251,8 +256,9 @@ test("delete while its machine is offline: it is gone from the list the machine 
 
 test("delete a session opened by hand (standalone): its next call is refused with 'removed', and it ends its listen", async () => {
   const w = world();
+  await handAgent(w, "claude");
   w.conn("s_hand");
-  const self = await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM);
+  const self = (await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM))!;
   const id = (w.sqlite.query(`SELECT agent_id FROM room_agents WHERE name = ?`).get(self.name) as { agent_id: string }).agent_id;
   expect(await removeAgent(w.db as never, ME, ROOM, id)).toEqual({ ok: true });
   expect(await removedIn(w.db as never, { agent: "s_hand", email: ME }, ROOM)).toBe(self.name);
@@ -264,9 +270,9 @@ test("rename while it runs: the running session reads its new name; no restart (
   const a = await add(w);
   const [d] = await desiredFor(w.db as never, ME, MAC);
   w.conn("s_1");
-  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM)).name).toBe("claude");
+  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM))?.name).toBe("claude");
   expect(await renameAgent(w.db as never, ME, ROOM, a.id, "@Reviewer")).toEqual({ ok: true, name: "reviewer" });
-  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM)).name).toBe("reviewer");
+  expect((await selfIn(w.db, call("s_1", { token: d.token }), ROOM))?.name).toBe("reviewer");
   const [after] = await desiredFor(w.db as never, ME, MAC);
   expect([after.name, after.token, after.epoch]).toEqual(["reviewer", d.token, d.epoch]);
 });
@@ -354,9 +360,10 @@ test("the kill list: switched off is not in it (the gentle close), and a removal
   expect(await killFor(w.db as never, ME, MAC, t0 + KILL_WINDOW - 1)).toHaveLength(1);
   expect(await killFor(w.db as never, ME, MAC, t0 + KILL_WINDOW + 1)).toEqual([]);
   // A session opened by hand is not the runner's: never in the list.
+  await handAgent(w, "claude");
   w.conn("s_hand");
   const self = await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM);
-  const hand = (w.sqlite.query(`SELECT agent_id FROM room_agents WHERE name = ?`).get(self.name) as { agent_id: string }).agent_id;
+  const hand = (w.sqlite.query(`SELECT agent_id FROM room_agents WHERE name = ?`).get(self!.name) as { agent_id: string }).agent_id;
   await removeAgent(w.db as never, ME, ROOM, hand, t0);
   expect((await killFor(w.db as never, ME, MAC, t0)).map((k) => k.agent_id)).toEqual([gone.id]);
 });
@@ -372,6 +379,7 @@ test("parseReport drops anything odd; reconciles() says which runner takes the d
 
 test("the one-time move: the agents of the old runner groups become managed, with their machine and kind", async () => {
   const w = world();
+  await handAgent(w, "claude");
   w.conn("s_1");
   await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM);
   w.sqlite.run(`UPDATE room_agents SET persona_id = 'p_1', machine_id = ?, kind = 'claude'`, [MAC]);
@@ -406,9 +414,9 @@ test("kill_failed: the reason is kept for the app, the runner retries for KILL_R
   const reason = "pid 300 (claude) still running after SIGKILL";
   const failed = parseReport({ v: "1.10.11", agents: [{ agent_id: a.id, epoch: 1, state: "kill_failed", error: reason }] })!;
   expect(failed.agents[0]).toMatchObject({ state: "kill_failed", error: reason });
-  expect(await applyRunnerReport(w.db as never, ME, MAC, failed)).toBe(true);
+  expect(await applyRunnerReport(w.db as never, ME, MAC, failed, t0)).toBe(true);
   // The same error again changes nothing (no new poke to the app).
-  expect(await applyRunnerReport(w.db as never, ME, MAC, failed)).toBe(false);
+  expect(await applyRunnerReport(w.db as never, ME, MAC, failed, t0)).toBe(false);
   expect(w.sqlite.query(`SELECT end_reason, end_error FROM agents WHERE id = ?`).get(a.id)).toEqual({ end_reason: "kill_failed", end_error: reason });
   // Still in the kill list past KILL_WINDOW (the runner tries again), until KILL_RETRY.
   expect((await killFor(w.db as never, ME, MAC, t0 + KILL_WINDOW + 1)).map((k) => k.agent_id)).toEqual([a.id]);

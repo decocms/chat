@@ -1588,8 +1588,8 @@ describe("chat", () => {
     active.push(view);
     return {
       target,
-      update(next: Room, vb = props.vb) {
-        view.update({ ...props, room: next, list: next.messages, vb });
+      update(next: Room, vb = props.vb, more: Partial<ChatProps> = {}) {
+        view.update({ ...props, room: next, list: next.messages, vb, ...more });
       },
     };
   }
@@ -2152,7 +2152,11 @@ describe("chat", () => {
     const room = { ...fixture(), messages: [q] };
     const sent: RoomCommand[] = [];
     let resolve!: (result: CommandOutcome) => void;
+    // A waiting permission is in the composer now (composer-ask-dom.test.ts); the thread body leaves it out. Its
+    // buttons still show where a thread starts from it (the origin above the thread).
     const { target, update } = renderChat(room, {
+      origin: q,
+      list: [],
       actions: {
         request: (command) => {
           sent.push(command);
@@ -2173,7 +2177,7 @@ describe("chat", () => {
     await tick();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(sent[0]).toMatchObject({ t: "msg", text: "Aprovar", reply_to: 51 });
-    update({ ...room, messages: [] });
+    update({ ...room, messages: [] }, undefined, { origin: null });
     resolve({ ok: false, error: "late permission failure" });
     await tick();
     flushSync();
@@ -2190,6 +2194,8 @@ describe("chat", () => {
     const { target } = renderChat(
       { ...fixture(), messages: [q] },
       {
+        origin: q,
+        list: [],
         actions: {
           request: async (command) => {
             sent.push(command);
@@ -9594,6 +9600,47 @@ test("denied agent metadata can recover through explicit read-only retry", async
   expect(owner.current()).toBe(true);
   expect(target.textContent).toContain("Recovered agent");
 }, 30_000);
+test("Seus agents with no agent yet: no accordion, one button (Conectar) that opens the wizard", async () => {
+  const owner = {
+    account: "me@test",
+    roomId: "room1",
+    current: () => true,
+    state: writable({
+      data: { sandboxes: [], agents: [], machines: [], mine: [] },
+      now: 0,
+      askedAt: 0,
+      hasAgent: false,
+    }),
+  } as unknown as ComponentProps<
+    typeof import("../web/features/agents/AgentFoot.svelte").default
+  >["owner"];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mountView("agentFoot", target, {
+    owner,
+    lang: "pt",
+    origin: "https://chat.decocms.com",
+    onopen: () => {},
+  });
+  active.push(view);
+  flushSync();
+  await tick();
+  const foot = target.querySelector('[data-agent-foot="setup"]');
+  expect(foot).not.toBeNull();
+  expect(foot?.textContent).toContain("não conectado");
+  // No accordion: no trigger, no panel, no second "Adicionar agent".
+  expect(target.querySelector("[data-agent-summary]")).toBeNull();
+  expect(target.querySelector("[data-agent-panel]")).toBeNull();
+  expect(target.querySelector("[data-agent-new]")).toBeNull();
+  expect(target.querySelector("[aria-expanded]")).toBeNull();
+  const buttons = [...target.querySelectorAll("button")];
+  expect(buttons.map((b) => b.textContent?.trim())).toEqual(["Conectar"]);
+  expect(document.body.querySelector("[data-agent-wizard]")).toBeNull();
+  buttons[0]!.click();
+  flushSync();
+  await tick();
+  expect(document.body.querySelector("[data-agent-wizard]")).not.toBeNull();
+});
 test("Adicionar agent: usable computers first, disabled ones at the end, back and forth, then add", async () => {
   const machine = (
     id: string,
