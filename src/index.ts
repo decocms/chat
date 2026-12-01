@@ -36,7 +36,7 @@ export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
 import { AGENTS_DEFAULT_OFF, AGENTS_DEFAULT_OFF_KEY, AGENTS_DEFAULT_OFF_SEEN } from "./delivery";
-import { ROOM_AGENTS_ALTERS, ROOM_AGENTS_BACKFILL, ROOM_AGENTS_BACKFILL_KEY, ROOM_AGENTS_SCHEMA, ROOM_AGENTS_SWITCHES, ROOM_AGENTS_SWITCHES_KEY, ROOM_AGENTS_SWITCHES_SEEN } from "./roomAgents";
+import { ROOM_AGENTS_ALTERS, ROOM_AGENTS_BACKFILL, ROOM_AGENTS_BACKFILL_KEY, ROOM_AGENTS_ONE_PER_PERSONA, ROOM_AGENTS_ONE_PER_PERSONA_KEY, ROOM_AGENTS_SCHEMA, ROOM_AGENTS_SWITCHES, ROOM_AGENTS_SWITCHES_KEY, ROOM_AGENTS_SWITCHES_SEEN } from "./roomAgents";
 import { NAME_KEEP } from "../shared/agentNames";
 export { DocRoom } from "./docroom";
 
@@ -222,6 +222,8 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
   { k: ROOM_AGENTS_BACKFILL_KEY, run: (db) => ROOM_AGENTS_BACKFILL.map((q) => (q.includes("?1") ? db.prepare(q).bind(Date.now() - NAME_KEEP) : db.prepare(q))) },
   // After the backfill (msg 7268 PR 5): the switches on that have no seat to follow get a free seat. Then nothing reads the old tables.
   { k: ROOM_AGENTS_SWITCHES_KEY, run: (db) => [...ROOM_AGENTS_SWITCHES.machines.map((q) => db.prepare(q).bind(Date.now() - ROOM_AGENTS_SWITCHES_SEEN.machine)), ...ROOM_AGENTS_SWITCHES.sessions.map((q) => db.prepare(q).bind(Date.now() - ROOM_AGENTS_SWITCHES_SEEN.session))] },
+  // After the switches: an agent's second seat in a room merges into its first, then one seat per agent and room is unique.
+  { k: ROOM_AGENTS_ONE_PER_PERSONA_KEY, run: (db) => ROOM_AGENTS_ONE_PER_PERSONA.map((q) => db.prepare(q)) },
 ];
 const runOnce = async (db: D1Database) => {
   for (const o of ONCE) {

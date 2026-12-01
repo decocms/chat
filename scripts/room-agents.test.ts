@@ -9,6 +9,7 @@ import {
   claimSeat,
   evictedIn,
   ROOM_AGENTS_BACKFILL,
+  ROOM_AGENTS_ONE_PER_PERSONA,
   ROOM_AGENTS_SCHEMA,
   SEAT_LEASE,
   type SeatClaim,
@@ -73,6 +74,7 @@ function world() {
     `CREATE TABLE agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
     `CREATE UNIQUE INDEX agent_personas_name ON agent_personas (email, name)`,
     `CREATE TABLE persona_rooms (persona_id TEXT, book_id TEXT, on_ INTEGER, PRIMARY KEY (persona_id, book_id))`,
+    `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, decision TEXT, to_ids TEXT, PRIMARY KEY (book_id, msg_id, email))`,
     ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
@@ -345,4 +347,53 @@ test("two terminals: claude and claude-2, stable for days, and a hand-opened Cla
   // In ROOM_B, where the person has an agent named claude, a hand-opened Claude is claude-2.
   w.sqlite.run(`INSERT INTO agent_personas VALUES (?, ?, 'claude', ?, 'claude', 1, 1)`, [P_MAIN, ME, MAC]);
   expect((await selfIn(w.db, session("s_t1", "sess-t1"), ROOM_B)).name).toBe("claude-2");
+});
+
+test("two processes of one agent in a room: one seat, the second gets no row; a stale seat moves", async () => {
+  const w = world();
+  w.sqlite.run(ROOM_AGENTS_ONE_PER_PERSONA.at(-1)!);
+  w.sqlite.run(`INSERT INTO agent_personas VALUES ('p_bug', ?, 'bugmac', ?, 'claude', 0, 1)`, [ME, MAC]);
+  w.agent("s_p1", "claude-code", MAC, "p_bug");
+  w.agent("s_p2", "claude-code", MAC, "p_bug");
+  const t0 = Date.now();
+  expect((await selfIn(w.db, { agent: "s_p1", email: ME, client: "claude-code" }, ROOM, t0)).name).toBe("bugmac");
+  // Before: the second process got bugmac-2 with the same persona_id. Now: the agent's name, and no second row.
+  expect((await selfIn(w.db, { agent: "s_p2", email: ME, client: "claude-code" }, ROOM, t0 + 1000)).name).toBe("bugmac");
+  expect(await claimSeat(w.db, claim({ name: "bugmac", agent: "s_p2", persona: "p_bug" }), t0 + 2000)).toEqual({ name: "bugmac", won: false });
+  expect(w.seats().map((r) => [r.name, r.agent_id])).toEqual([["bugmac", "s_p1"]]);
+  // The first process goes quiet: the second takes the one seat (epoch + 1), and the first is evicted.
+  const later = t0 + SEAT_LEASE + 5000;
+  expect((await selfIn(w.db, { agent: "s_p2", email: ME, client: "claude-code" }, ROOM, later)).name).toBe("bugmac");
+  expect(w.seats().map((r) => [r.name, r.agent_id, r.epoch])).toEqual([["bugmac", "s_p2", 1]]);
+  expect(await evictedIn(w.db, { agent: "s_p1", email: ME }, ROOM)).toBe("bugmac");
+  // The unique index: a second row of the agent in the room cannot be made.
+  expect(() =>
+    w.sqlite.run(`INSERT INTO room_agents (id, email, book_id, name, persona_id) VALUES ('x', ?, ?, 'bugmac-2', 'p_bug')`, [ME, ROOM]),
+  ).toThrow();
+});
+
+test("the merge keeps the freshest seat of an agent, its switch on, repoints router_log, and runs again with no change", () => {
+  const w = world();
+  w.sqlite.run(`INSERT INTO agent_personas VALUES ('p_bug', ?, 'bugmac', ?, 'claude', 0, 1)`, [ME, MAC]);
+  const ins = `INSERT INTO room_agents (id, email, book_id, agent_id, name, persona_id, on_, lease_at, bound_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  w.sqlite.run(ins, ["11111111-0000-4000-8000-000000000001", ME, ROOM, "s_p1", "bugmac", "p_bug", 0, 100, 10]);
+  w.sqlite.run(ins, ["11111111-0000-4000-8000-000000000002", ME, ROOM, "s_p2", "bugmac-2", "p_bug", 1, 200, 20]);
+  w.sqlite.run(ins, ["11111111-0000-4000-8000-000000000003", ME, ROOM_B, "s_p1", "bugmac", "p_bug", 0, 100, 10]);
+  w.sqlite.run(ins, ["11111111-0000-4000-8000-000000000004", ME, ROOM, "s_h", "claude", null, 1, 100, 10]);
+  w.sqlite.run(`INSERT INTO router_log VALUES (?, 1, ?, 'wake', ?)`, [ROOM, ME, `["11111111-0000-4000-8000-000000000001","11111111-0000-4000-8000-000000000004"]`]);
+  const run = () => w.sqlite.transaction(() => ROOM_AGENTS_ONE_PER_PERSONA.forEach((q) => w.sqlite.run(q)))();
+  run();
+  const after = () => w.sqlite.query(`SELECT id, book_id, name, on_ FROM room_agents ORDER BY id`).all();
+  expect(after()).toEqual([
+    { id: "11111111-0000-4000-8000-000000000002", book_id: ROOM, name: "bugmac-2", on_: 1 },
+    { id: "11111111-0000-4000-8000-000000000003", book_id: ROOM_B, name: "bugmac", on_: 0 },
+    { id: "11111111-0000-4000-8000-000000000004", book_id: ROOM, name: "claude", on_: 1 },
+  ]);
+  expect((w.sqlite.query(`SELECT to_ids FROM router_log`).get() as { to_ids: string }).to_ids).toBe(
+    `["11111111-0000-4000-8000-000000000002","11111111-0000-4000-8000-000000000004"]`,
+  );
+  const once = JSON.stringify(after());
+  run();
+  expect(JSON.stringify(after())).toBe(once);
+  expect(w.sqlite.query(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'room_agents_persona'`).get()).toEqual({ name: "room_agents_persona" });
 });

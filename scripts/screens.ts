@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -647,6 +647,65 @@ try {
       await page.clock.fastForward(61_000);
       await foot.locator('[data-agent-row-error="p_new"]').waitFor();
       await shot("error");
+      await context.close();
+    }
+  }
+  if (flag("agent-seats")) {
+    // An agent with two seats in the room (two processes of it: bugmac and bugmac-2, room_agents) is one row in "Seus
+    // agents": the server's list sent it twice and the footer did not render (#693). Real rows in local D1, no fakes.
+    const me = (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email;
+    const now = Date.now(),
+      mac = "m_" + "e".repeat(32),
+      persona = "p_" + "e".repeat(32);
+    const seats = [
+      ["s_" + "e1".repeat(16), "ra_seat_e1", "bugmac"],
+      ["s_" + "e2".repeat(16), "ra_seat_e2", "bugmac-2"],
+    ] as const;
+    await $`bunx wrangler d1 execute chat --local --command ${[
+      `INSERT OR IGNORE INTO machines (id, email, name, kind, seen_at, created_at) VALUES ('${mac}', '${me}', 'Mac de teste', 'herdr-app', ${now}, ${now})`,
+      `INSERT OR IGNORE INTO agent_personas (id, email, name, machine_id, kind, created_at) VALUES ('${persona}', '${me}', 'bugmac', '${mac}', 'claude', ${now})`,
+      ...seats.flatMap(([agent, seat, name]) => [
+        `INSERT OR REPLACE INTO agents (id, email, client, machine_id, persona_id, listening_at, listen_room, seen_at) VALUES ('${agent}', '${me}', 'claude-code', '${mac}', '${persona}', ${now}, '${room}', ${now})`,
+        `INSERT OR REPLACE INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, persona_id, on_, lease_at) VALUES ('${seat}', '${me}', '${room}', '${mac}', '${agent}', '${name}', 'claude', '${persona}', 1, ${now})`,
+      ]),
+    ].join("; ")}`.quiet();
+    for (const [width, height, tag] of [
+      [1440, 900, "1440"],
+      [390, 844, "390"],
+    ] as const) {
+      const phone = width < 900;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      if (phone) {
+        await page.locator("[data-room-bar] [data-phone-more]").click();
+        await page.locator('[data-phone-more-item="agents"]').click();
+      }
+      const foot = page.locator(
+        phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
+      );
+      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+      await foot.locator("[data-agent-summary]").click();
+      await foot.locator(`[data-agent-persona="${persona}"]`).first().waitFor();
+      const rows = await foot
+        .locator(`[data-agent-persona="${persona}"]`)
+        .count();
+      if (rows !== 1 || errors.some((e) => e.includes("each_key_duplicate")))
+        throw new Error(
+          `agent-seats: an agent with two seats must be one row (${rows} rows, errors: ${errors.join("; ")})`,
+        );
+      await page.waitForTimeout(450);
+      await page.screenshot({
+        path: join(out, `agent-seats-expanded-${tag}.png`),
+      });
+      shots.push(`agent-seats-expanded-${tag}.png`);
       await context.close();
     }
   }

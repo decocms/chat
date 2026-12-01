@@ -19,7 +19,15 @@ const sandboxMachine = (id: string) => `sb_${id}`;
 export function callableRows(data: Input, me: string): CallableAgent[] {
   const rows: CallableAgent[] = [];
   const add = (row: CallableAgent) => {
-    if (row.name && !rows.some((r) => r.name === row.name)) rows.push(row);
+    // One row per name, and per id: the app's lists key their rows by id, and a duplicate id throws there.
+    if (
+      row.name &&
+      !rows.some(
+        (r) =>
+          r.name === row.name || (r.source === row.source && r.id === row.id),
+      )
+    )
+      rows.push(row);
   };
   const mine = data.agents.filter((a) => a.email === me && !!a.id);
   const live = (pick: (a: (typeof mine)[number]) => boolean) =>

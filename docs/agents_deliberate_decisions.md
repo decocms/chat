@@ -3696,4 +3696,29 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a collapsed section inside the DM list (it needs the archived DMs in `/api/me`, which every list reads); unarchive only for the receiver, or only on a message of a person.
 - Risk: low
 - Undo: revert the pull request. The data stays valid: `archived_at` is the same column that rooms use.
+
+### 2026-12-01 · fix/agents-foot · one row per agent with two seats
+
+- Agent: Claude Opus 5.5
+- Context: After #693, `GET /api/books/:id/agents` joined `room_agents` on the agent (persona). An agent with two seats in a room (two processes of it, for example `bugmac` and `bugmac-2`) came back twice in `personas`. The footer's keyed list threw `each_key_duplicate`, and "Seus agents" did not show in that room. The fix must give one name and one switch for the agent.
+- Decision:
+  - The agent's name in the room is its own name when one of its seats has that name. Else it is the name of its seat that is on, with the newest lease.
+  - The agent is on when one of its seats is on. It listens when the process of one of its seats (or a process of the agent) listens to the room.
+  - `shared/callable.ts` also skips a second row with the same source and id, so a duplicate from the server cannot break the list again.
+- Other options: Show one row per seat (the list is keyed by the agent's id, and the switch is per agent). Pick the oldest seat's name.
+- Risk: low. A person with two seats of one agent sees one row. The second process's @name (`bugmac-2`) is not in the list.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-01 · fix/agents-foot · one seat per agent and room, in the schema
+
+- Agent: Claude Opus 5.5
+- Context: The product owner's rule: (person, agent, room) → exactly one machine and session. In production, 5 rooms had two `room_agents` rows of one agent (`bugmac` and `bugmac-2`, `claude` and `claude-4`). Cause: a second process of the agent called in a room where the agent's seat was live. `claimSeat` could not take the seat, so its last step inserted a new seat with the next free name and the same `persona_id`.
+- Decision:
+  - A unique index `room_agents_persona` on `(book_id, persona_id) WHERE persona_id IS NOT NULL`.
+  - A process of an agent claims only the agent's seat in the room. It takes the seat when the seat is its own, has no process, or has an old lease (`SEAT_LEASE`). The session that held it is evicted, as with `--take`. While another process of the agent holds the seat live, the claim is refused: the process gets the agent's name and no seat (no delivery in that room). Only `--take` and the runner's `DECO_CHAT_SEAT` move a live seat (#686).
+  - A one-time migration (`room_agents_one_per_persona`) merges the duplicates before it makes the index. It keeps the seat with the newest lease (then the one with the agent's name, then the newest bind), sets its switch to on when one of the group was on, points `router_log.to_ids` at it, and deletes the other seats. The product owner approved this change to production data.
+- Other options: The second process takes the live seat (the two processes evict each other in a loop). The second process gets its own seat (this breaks the rule).
+- Risk: medium. It deletes 5 rows in production. A process that held a deleted seat has no seat after the migration until the other process goes quiet.
+- Undo: Revert the commit and drop the index `room_agents_persona`. The deleted rows do not come back; the next call of each process makes its seat again.
 - Status: open
