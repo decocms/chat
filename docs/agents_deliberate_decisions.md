@@ -3722,3 +3722,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. It deletes 5 rows in production. A process that held a deleted seat has no seat after the migration until the other process goes quiet.
 - Undo: Revert the commit and drop the index `room_agents_persona`. The deleted rows do not come back; the next call of each process makes its seat again.
 - Status: open
+
+### 2026-12-01 · fix/inbox-one-per-thread · one Inbox row per thread
+
+- Agent: Claude Opus 5.5
+- Context: Cecilia (deco.chat thread 1866b58b) saw three Inbox items in her DM, all from one thread. Each message of her own agent makes an `m<msg>` wait (`ownAgentWait`), and the Inbox showed one row for each wait. She asked for one item for each thread.
+- Decision:
+  - The web app groups the asks (`m`), the answers to your Home requests (`r`) and the held @mentions of a thread into one row (`roomInboxModel`). The row shows the newest message and the count. Resolve on the row resolves all of them.
+  - Your Claude's questions (`a`, `b`) and your tasks in review (`t`) stay one row each: each one has its own buttons or its own approval.
+  - The Inbox number (rail, DM list) counts the rows (`inboxCount`). The red number of a room or a thread (`waitCount`) still counts the messages, like unread messages.
+  - The server is not changed: the waits stay one per message, so a reply in the thread still clears only the asks before it (`answeredHere`).
+- Other options: Keep only the newest own-agent wait for each thread on the server (it does not fix asks of other people in the same thread, and it does not fix the rows that are in D1 now). Group only the waits of your own agent.
+- Risk: low. In a busy main thread, many asks from different people become one row; the person opens the thread to see all of them.
+- Undo: Revert the commit.
+- Status: open

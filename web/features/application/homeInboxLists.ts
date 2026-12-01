@@ -54,6 +54,8 @@ export type HomeInboxCard = {
   choices?: Choices | null;
   /** thread: an open thread you own (e<epic>): its state and how far its tasks went. */
   open?: ThreadWait;
+  /** A thread's messages as one card: how many (roomInboxModel). */
+  count?: number;
 };
 /** The tabs in order; the labels are the application copy's keys. */
 export const HOME_INBOX_TABS: readonly { id: HomeInboxTab; label: string }[] = [
@@ -81,15 +83,11 @@ export function homeInboxLists({
   lang: "pt" | "en";
   t: (pt: string, vars?: CopyVars) => string;
 }): Record<HomeInboxTab, HomeInboxCard[]> {
-  const model = roomInboxModel(data, "", true);
+  // The model leaves out what you resolved (waits, held @mentions); an open task leaves by its own key below.
+  const model = roomInboxModel(data, "", true, hiddenKeys);
   const hidden = new Set(hiddenKeys);
   const visible = (wait?: Wait) =>
     !wait || !hidden.has(`${wait.book_id}/${wait.ref}`);
-  /** A held @mention (no wait) and an open task leave the list the same way, by their own key. */
-  const shownMessage = (message: RoomInboxMessage) =>
-    visible(message.wait) &&
-    (!message.mention ||
-      !hidden.has(`${message.mention.book_id}/d${message.mention.msg_id}`));
   const summaries = new Map((me?.books ?? []).map((room) => [room.id, room]));
   const roomName = (book: string, room: string) =>
     roomLabel(me, book, room, lang);
@@ -108,6 +106,7 @@ export function homeInboxLists({
     wait: message.wait,
     message,
     summary: summaries.get(message.book),
+    count: message.count,
     choices:
       message.kind === "claude" && message.wait?.ref.startsWith("a")
         ? choicesOf(message.wait.about)
@@ -150,7 +149,7 @@ export function homeInboxLists({
   // Pra você: asks and mentions, answers to your Home requests, your Claude's
   // questions and your tasks in review, in one feed.
   const feed = [
-    ...model.messages.filter(shownMessage).map(fromMessage),
+    ...model.messages.map(fromMessage),
     ...model.oks.filter(visible).map((wait): HomeInboxCard => ({
       key: `w:${wait.book_id}:${wait.ref}`,
       kind: "review",

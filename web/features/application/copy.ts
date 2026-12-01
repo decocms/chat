@@ -263,6 +263,7 @@ const EN: Readonly<Record<string, string>> = {
   "Nada novo nas suas salas.": "Nothing new in your rooms.",
   "1 nova": "1 new",
   "{n} novas": "{n} new",
+  "{n} mensagens": "{n} messages",
   "Ver todas ({n})": "See all ({n})",
   "Mais ações": "More actions",
   "Reagir com 👍": "React with 👍",

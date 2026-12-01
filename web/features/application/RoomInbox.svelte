@@ -68,7 +68,12 @@
   };
   type Filter = "all" | Kind;
   const model = $derived(
-    roomInboxModel($inbox.data, opening.roomId ?? "", $inbox.all),
+    roomInboxModel(
+      $inbox.data,
+      opening.roomId ?? "",
+      $inbox.all,
+      $inbox.hidden,
+    ),
   );
   const hidden = $derived(new Set($inbox.hidden));
   const waitKey = (wait: Wait) => `${wait.book_id}/${wait.ref}`;
@@ -302,8 +307,9 @@
   }
   function resolve(rows: Item[]) {
     if (!current()) return;
+    // A thread's row resolves every ask in it.
     const waits = rows.flatMap((row) =>
-      row.kind === "ask" && row.wait ? [row.wait] : [],
+      row.kind === "ask" ? (row.message?.waits ?? []) : [],
     );
     if (!waits.length) return;
     const index = order.findIndex((row) => row.key === cursor);
@@ -597,7 +603,13 @@
                             ><span
                               class="min-w-0 truncate text-xs text-muted-foreground"
                               >{row.where}</span
-                            >{#if row.ts}<span
+                            >{#if (row.message?.count ?? 1) > 1}<span
+                                data-inbox-count
+                                class="text-xs text-muted-foreground tabular-nums"
+                                >{t("{n} mensagens", {
+                                  n: row.message?.count ?? 1,
+                                })}</span
+                              >{/if}{#if row.ts}<span
                                 class="text-xs text-muted-foreground tabular-nums"
                                 >{when(row.ts)}</span
                               >{/if}{#if row.task?.due}<Badge
