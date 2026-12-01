@@ -830,12 +830,16 @@ function roleHeaders(agent) {
   }
   return /^[a-z0-9][a-z0-9_-]{0,30}$/.test(r) ? { "x-deco-chat-role": r } : {};
 }
+function sessionHeaders() {
+  const sid = process.env.CLAUDE_CODE_SESSION_ID?.match(/^[\w-]{8,80}$/)?.[0] ?? codexThread();
+  return sid ? { "x-deco-chat-session": sid } : {};
+}
 var rpcId = 0;
 async function rpc(method, params, agent) {
   const s = await session();
   const r = await fetch(`${s.origin}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...cliLegacyHeaders() },
+    headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, "mcp-session-id": agent, ...myContext(), ...machineHeaders(), ...roleHeaders(agent), ...sessionHeaders(), ...cliLegacyHeaders() },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params })
   });
   if (r.status === 401)

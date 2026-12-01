@@ -3515,3 +3515,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The add and switch calls are the same as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-01 · feat/room-agents-shadow · room_agents seats in shadow mode
+
+- Agent: Claude Opus 5.5
+- Context: Design for msg 7268 (agents in a room: the name follows the session, no Primary), PR 1 of 5: make `room_agents`, backfill it, send `x-deco-chat-session`, and write the seat in `selfIn` with an atomic claim, with no visible change. The design did not give these details.
+- Decision:
+  - The code is in a new file, `src/roomAgents.ts` (schema, backfill, `claimSeat`, `sessionOf`). No existing file holds a table of seats; `src/agentNames.ts` only calls `claimSeat`.
+  - A third unique index, `(book_id, agent_id)` where `agent_id` is not NULL, next to `(book_id, session_id)` and `(email, book_id, name)`. An agent without a session (a plain terminal, Claude.ai) then also has one row per room, and the backfill can run again with no change.
+  - A seat can be taken when it is the caller's own (same agent id or session), has no process, or its lease is older than `SEAT_LEASE`. `SEAT_LEASE` is `NAME_KEEP` (3 days) for now, so the claim agrees with the names that `selfIn` gives today. A seat of an agent (`persona_id`) can be taken only by a process of that agent.
+  - The claim is one `UPDATE` (`changes = 1` = won), in one D1 batch with the removal of the caller's other rows in the room (only when the wanted seat can be taken). A new seat is `INSERT … ON CONFLICT DO NOTHING`. A caller that loses keeps its own row, else gets the next free name (`claude-2`, `boss-2`). In shadow mode that name can differ from the name that `selfIn` returns: nothing reads it yet.
+  - `epoch` goes up when another agent id takes a seat (not when only the session is added to a row).
+  - `selfIn` writes the seat at most once a minute per agent, room, name, session and switch, in each isolate, and a failed write is only logged. Without this, each `wait_for_messages` would write to D1 for each room.
+  - The server keeps `x-deco-chat-session` only when `s_` + sha256(`claude-code:<id>` or `codex:<id>`) is the agent's id. A caller then cannot take the seat of another session with its id.
+  - Backfill (once, `schema_v` key `room_agents_backfill`): each name in `agent_rooms` of an agent seen within `NAME_KEEP`, in a room of its person, with `on_` = `DELIVERS` (the switch that works today: `persona_rooms`, `agent_rooms.delivery`, `machine_rooms`). `members.claude_on` is not read again: `CLAUDE_SWITCH` and `AGENTS_DEFAULT_OFF` already wrote it into those rows. Then each `persona_rooms` row with no seat gets a seat with no process. A name conflict keeps an agent's process first, then the newest call. Agents with a switch but no name in a room get their seat at their next call.
+  - The CLI version is not bumped. An older CLI sends no session; its seat is found by agent id.
+- Other options: Keep the claim in `src/agentNames.ts`. No `(book_id, agent_id)` index (duplicate rows for an agent without a session). Write the seat on each call. Trust the session header as sent. A short lease (12 min, `LISTEN_FRESH`), which would give seats that disagree with today's names.
+- Risk: low. Nothing reads `room_agents`. The cost is one D1 batch a minute for each listening agent and room, and a one-time backfill at deploy.
+- Undo: Revert the commit. The table stays in D1 with no reader; drop it only with a human's yes (production data).
+- Status: open
