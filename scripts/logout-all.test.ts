@@ -8,7 +8,7 @@ import type { Env } from "../src/index";
 const ORIGIN = "https://deco-chat.test";
 type Grant = { id: string; scope: string[] };
 
-function fixture(grants: Grant[], pageSize = 100) {
+function fixture(grants: Grant[], pageSize = 100, failRevoke?: string) {
   const email = `${crypto.randomUUID()}@example.com`;
   const writes: { query: string; values: unknown[] }[] = [];
   const revoked: string[] = [];
@@ -41,6 +41,7 @@ function fixture(grants: Grant[], pageSize = 100) {
       },
       async revokeGrant(id: string, user: string) {
         expect(user).toBe(email);
+        if (id === failRevoke) throw new Error("KV down");
         revoked.push(id);
       },
     },
@@ -51,14 +52,21 @@ function fixture(grants: Grant[], pageSize = 100) {
       await next();
     })
     .route("/", authApi);
-  const ctx = { waitUntil: (p: Promise<unknown>) => void p.catch(() => {}), passThroughOnException() {}, props: {} };
+  const pending: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {}, props: {} };
+  // The logout_all event (src/track.ts writes it after the response): its dims, once the queued work settles.
+  const event = async () => {
+    await Promise.all(pending);
+    const row = writes.find((w) => w.query.startsWith("INSERT INTO events") && w.values[0] === "logout_all");
+    return row ? { user: row.values[4], dims: JSON.parse(String(row.values[5])) } : null;
+  };
   const cookie = async () => {
     const payload = Buffer.from(JSON.stringify({ email, iat: Date.now() - 1_000 })).toString("base64url");
     return `vb_session=${payload}.${await hmac(env.SESSION_SECRET, payload)}`;
   };
   const post = (headers: Record<string, string>) => app.request(`${ORIGIN}/auth/logout-all`, { method: "POST", headers }, env, ctx);
   const sessionAfter = () => writes.filter((w) => w.query.includes("session_after"));
-  return { email, env, post, cookie, revoked, listed, sessionAfter };
+  return { email, env, post, cookie, revoked, listed, sessionAfter, event };
 }
 
 const grants: Grant[] = [
@@ -76,6 +84,7 @@ test("a native app's person token signs out everywhere and revokes only the pers
   expect(h.sessionAfter()).toHaveLength(1);
   expect(h.sessionAfter()[0]!.values[1]).toBe(h.email);
   expect(h.revoked).toEqual(["phone", "desktop"]);
+  expect(await h.event()).toEqual({ user: h.email, dims: { apps: 2 } });
 });
 
 test("the browser's cookie on the same origin also revokes the native apps", async () => {
@@ -111,4 +120,15 @@ test("it reads every page of grants", async () => {
   expect((await h.post({ authorization: "Bearer person-token" })).status).toBe(200);
   expect(h.listed).toEqual([undefined, "3", "6"]);
   expect(h.revoked).toEqual(["g0", "g2", "g4", "g6"]);
+  expect((await h.event())?.dims).toEqual({ apps: 4 });
+});
+
+test("if a revocation fails, the browsers stay signed in and the person can try again", async () => {
+  const h = fixture(grants, 100, "desktop");
+  const res = await h.post({ cookie: await h.cookie(), origin: ORIGIN });
+  expect(res.status).toBe(502);
+  expect(await res.json()).toEqual({ error: "revoke failed" });
+  expect(res.headers.get("set-cookie")).toBeNull();
+  expect(h.sessionAfter()).toHaveLength(0);
+  expect(await h.event()).toBeNull();
 });

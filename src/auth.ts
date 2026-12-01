@@ -157,10 +157,17 @@ export function authServices<E extends { Bindings: Env }>(c: Context<E>, deps: P
     async logoutAll() {
       const email = (await sessionEmail(c)) ?? (await personTokenEmail(c));
       if (!email) return fail("unauthenticated", 401);
+      // The apps first: if the OAuth store fails, the browsers stay signed in and the person can press again.
+      let apps: number;
+      try {
+        apps = await revokePersonGrants(c.env, email);
+      } catch (e) {
+        console.error("logout-all revoke", String(e));
+        return fail("revoke failed", 502);
+      }
       await c.env.DB.prepare(`UPDATE users SET session_after = ? WHERE email = ?`).bind(Date.now(), email).run();
       afterSeen.delete(email);
       deleteCookie(c, COOKIE, { path: "/" });
-      const apps = await revokePersonGrants(c.env, email);
       c.executionCtx.waitUntil(track(c.env, "logout_all", { user: email, dims: { apps } }));
       return OK;
     },
