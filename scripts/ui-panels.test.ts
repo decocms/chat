@@ -8467,22 +8467,15 @@ describe("room sidebar header and suggestion ownership", () => {
               ? "done"
               : node.getAttribute("data-orientation"),
       ),
-    ).toEqual(["status", "done"]);
+    ).toEqual(["status"]);
     expect(
       target.querySelector("[data-thread-title]")?.nextElementSibling,
     ).toBe(target.querySelector("[data-epic-bar-actions]"));
   });
-  test("desktop thread bar: Marcar feito marks the epic done in one click, without the menu (Gui #6983)", async () => {
-    const commands: RoomCommand[] = [];
-    const { target } = barTitle(fixture(), { thread: "e" }, async (command) => {
-      commands.push(command);
-      return { ok: true };
-    });
-    const button = target.querySelector<HTMLElement>("[data-epic-done]")!;
-    expect(button.textContent?.trim()).toBe("Marcar feito");
-    button.click();
-    await tick();
-    expect(commands).toEqual([{ t: "epic.status", id: "e", status: "done" }]);
+  test("desktop thread bar: no separate Marcar feito button, only the status pill (Gimenes, thread 3fc92ba9)", () => {
+    const { target } = barTitle(fixture(), { thread: "e" });
+    expect(target.querySelector("[data-epic-done]")).toBeNull();
+    expect(target.querySelector("[data-epic-status]")).not.toBeNull();
   });
   test("desktop thread bar: the status menu lists the 4 states (Gimenes #3989), Feito sends epic.status and the pill follows the server; detached pills cannot write", async () => {
     const room = fixture(),

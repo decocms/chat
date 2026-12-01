@@ -179,6 +179,43 @@ export function offersMarkDone(room: Room, thread: string): boolean {
   );
 }
 
+/** An agent's question with options in this thread that nobody answered and nobody closed (Gimenes, thread 44d5661f):
+ *  while it waits, the thread is not finished, so the composer stays the normal one and does not ask to mark it done. */
+export const pendingAgentQuestion = (room: Room, thread: string) =>
+  room.messages.some(
+    (message) =>
+      message.thread === thread &&
+      !message.deleted &&
+      message.kind === "agent" &&
+      !!choicesOf(message.choices) &&
+      !choicesOf(message.choices)?.closed &&
+      !answerOf(room, message),
+  );
+
+/** Who posted it: a person, or one agent (its human's account and its own @name). */
+const poster = (message: Message) =>
+  message.kind === "agent"
+    ? `agent:${message.author}:${message.agent_name ?? ""}`
+    : `person:${message.author}`;
+
+/** High confidence that the thread is finished (Gimenes, thread 3fc92ba9): an agent posted its delivery (`done: true`,
+ *  tag "done") and nobody else posted after it. A later post by anyone else undoes it; the next delivery arms it again.
+ *  Only then does the mark-done request open expanded; otherwise it starts collapsed (the composer's pill). */
+export function threadLaunched(room: Room, thread: string): boolean {
+  if (thread === "main" || !room.members.includes(room.me)) return false;
+  const epic = room.epics.find((item) => item.id === thread);
+  if (!epic || epic.done || pendingAgentQuestion(room, thread)) return false;
+  let marker: string | null = null;
+  for (const message of room.messages
+    .filter((item) => item.thread === thread && !item.deleted)
+    .sort((a, b) => a.id - b.id)) {
+    if (message.kind === "agent" && message.tag === "done")
+      marker = poster(message);
+    else if (marker && poster(message) !== marker) marker = null;
+  }
+  return marker !== null;
+}
+
 // "Ainda não" on the mark-done request: it does not ask again in this thread for this tab's session.
 const DISMISSED = "deco-chat:mark-done-dismissed";
 const dismissedHere = new Set<string>();
