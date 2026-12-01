@@ -56,11 +56,19 @@ export async function browserFixtures(context: BrowserContext, base: string) {
   return ["Google CSS isolated", "local runner: no active rooms/directory"];
 }
 
-/** On desktop, the Agents pane opens only from an agent's row: false when the room has no agent yet. */
+/** The sidebar foot's control that opens the Agents pane on desktop (see openRoomPane). */
+const DESKTOP_AGENTS_OPENER =
+  "[data-agent-footer] [data-agent-row] button, [data-agent-footer] > button";
+/** On desktop, the Agents pane opens only from an agent's row: false when the room has no agent yet, and false when
+ *  "Seus agents" opens in place at the foot (#681: its accordion, no pane to open). */
 export async function desktopAgentsPane(page: Page) {
-  return !(await page
-    .locator('[data-agent-footer] [data-agent-foot="setup"]')
-    .isVisible());
+  if (
+    await page
+      .locator('[data-agent-footer] [data-agent-foot="setup"]')
+      .isVisible()
+  )
+    return false;
+  return (await page.locator(DESKTOP_AGENTS_OPENER).count()) > 0;
 }
 
 /** Actual document controls. Never click an already-selected phone tab: that closes its history-owned sheet. */
@@ -105,13 +113,7 @@ export async function openRoomPane(
     // sidebar. With no agent the foot has only setup options (the cloud one
     // links to /settings), so callers skip the pane: see desktopAgentsPane.
     const button =
-      pane === "agents"
-        ? page
-            .locator(
-              "[data-agent-footer] [data-agent-row] button, [data-agent-footer] > button",
-            )
-            .first()
-        : null;
+      pane === "agents" ? page.locator(DESKTOP_AGENTS_OPENER).first() : null;
     if (
       (await layout.getAttribute("data-pane")) !== pane ||
       !(await page.locator(content[pane]).isVisible())
