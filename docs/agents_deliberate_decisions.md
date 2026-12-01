@@ -3595,3 +3595,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only messages with an ambiguous address to 2 or more live agents of one person change. The web app needs no change: it already shows one line per agent name.
 - Undo: Revert the commit. The `claims` table stays in each room's DO with no reader.
 - Status: open
+
+### 2026-12-01 · chore/rename-vibebook-files · no file or folder in the repo has the old name
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked that no file or folder of the repo is named "vibebook". Two were: the room link `.vibebook` and the stub plugin folder `claude-plugin-vibebook/`.
+- Decision:
+  - `.vibebook` becomes `.deco-chat` (same `room_id`). No `.vibebook` copy stays. A CLI from 1.7.0 (2026-11-18) still finds this repo's room from the `chat.decocms.com/b/<id>` link in `README.md` and `AGENTS.md`. A CLI older than 1.7.0 reads only `.vibebook` and `vibebook.dev/b/<id>` links, so it finds no room in this repo; it still works with `--room` or a room id in the call. The CLI updates itself (install.sh) or warns once a day (npm), so few such CLIs should remain.
+  - The stub folder becomes `claude-plugin-legacy/`, and the marketplace entry `vibebook` points to it. The plugin name `vibebook` stays in `plugin.json` and `marketplace.json`: Claude Code keys an install by the plugin name, not by its folder, so an installed stub updates from the new folder.
+  - `LEGACY_PLUGIN_DIR` (`shared/legacy.ts`) is now the literal `claude-plugin-legacy`, used by `scripts/versions.ts` and `scripts/guidelines-check.ts`.
+- Other options: Keep `.vibebook` beside `.deco-chat` for CLIs older than 1.7.0 (the request was to remove it). Name the folder `claude-plugin-vibebook-stub` (it still has the old name).
+- Risk: low. A CLI older than 1.7.0 run in this repo does not find the room by itself.
+- Undo: Revert the commit.
+- Status: open

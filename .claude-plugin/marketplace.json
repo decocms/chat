@@ -29,7 +29,7 @@
     },
     {
       "name": "vibebook",
-      "source": "./claude-plugin-vibebook",
+      "source": "./claude-plugin-legacy",
       "description": "The old name of the deco-chat plugin. It installs the deco-chat plugin and keeps /vibebook:listen and /vibebook:setup working; it has no other hooks. Install deco-chat instead.",
       "author": {
         "name": "deco.chat",
