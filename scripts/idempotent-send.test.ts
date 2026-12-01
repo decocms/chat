@@ -322,7 +322,9 @@ test("a retry with a client_id matches after 10 s too", async () => {
 
 test("a retry after closeAsk or move_message returns the first message, not a conflict", async () => {
   const f = fixture();
-  f.db.exec(`INSERT INTO epics (id, title, ts) VALUES ('e1', 'Epic', 1)`);
+  f.db.exec(
+    `INSERT INTO messages (thread, author, text, ts) VALUES ('main', 'ai', 'Epic', 1); INSERT INTO epics (id, title, ts, from_msg) VALUES ('e1', 'Epic', 1, last_insert_rowid())`,
+  ); // + its origin line in main
   const key = `agent-1:${id1}`;
   const ask = await f.book.agentPost(
     room,
@@ -369,7 +371,7 @@ test("a retry after closeAsk or move_message returns the first message, not a co
   expect(
     await f.send({ thread: "main", text: "move isso", client_id: id2 }),
   ).toEqual({ ok: true });
-  expect(f.rows()).toHaveLength(2);
+  expect(f.rows()).toHaveLength(3);
 });
 
 test("two agents of one person with the same client_id make two messages", async () => {

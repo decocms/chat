@@ -494,11 +494,9 @@ test("a resume with ed=1 sends only the changed threads and their order; without
   const { book, db, frames } = fixture();
   const first = book.addMessage("main", email, "oi").id;
   for (const id of ["e1", "e2", "e3"])
-    db.query(`INSERT INTO epics (id, title, ts) VALUES (?, ?, ?)`).run(
-      id,
-      id,
-      Date.now(),
-    );
+    db.query(
+      `INSERT INTO epics (id, title, ts, from_msg) VALUES (?, ?, ?, ?)`,
+    ).run(id, id, Date.now(), first);
   const before = JSON.parse(
     JSON.stringify(
       await book.roomState("abcdef", email, { t: "main", ed: "1" }),

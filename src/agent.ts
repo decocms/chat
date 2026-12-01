@@ -1182,7 +1182,7 @@ export const TOOLS = [
         backlog: {
           type: "boolean",
           description:
-            "true = an epic to keep for later, not work you're taking now (e.g. organizing a backlog): no owner unless you pass one, tasks unowned, no ack on the request, no message in the main thread, so the room doesn't show you working on it",
+            "true = an epic to keep for later, not work you're taking now (e.g. organizing a backlog): no owner unless you pass one, tasks unowned, no ack on the request, so the room doesn't show you working on it (it still starts from a line in main: no thread is without a message)",
         },
       },
       required: ["room_id", "title", "why"],
