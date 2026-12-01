@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import { uploadsApi as api, type ApiCtx, type ApiServices } from "../src/api";
-import { ROOM_AGENTS_PERSONA_INDEX, ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
+import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
 import { entityColumns, toEntities } from "./agentEntityFixture";
 import { AgentsResult } from "../shared/schemas";
 import { callableRows } from "../shared/callable";
@@ -27,7 +27,6 @@ function world() {
     `CREATE TABLE sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, state TEXT, run_s INTEGER, rate REAL, disk_rate REAL, checked_at INTEGER, created_at INTEGER)`,
     `CREATE TABLE agent_personas (id TEXT PRIMARY KEY, email TEXT, name TEXT, machine_id TEXT, kind TEXT, main INTEGER, created_at INTEGER)`,
     ...ROOM_AGENTS_SCHEMA,
-    ROOM_AGENTS_PERSONA_INDEX,
   ])
     sqlite.run(q);
   entityColumns(sqlite);

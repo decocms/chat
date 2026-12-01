@@ -130,8 +130,8 @@ export async function createRoomAgent(
       .run();
     const r = await db
       .prepare(
-        `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, epoch, switched_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?) ON CONFLICT DO NOTHING`,
+        `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       )
       .bind(raId, s.email, s.book, s.machine, id, freeName(s.name, taken), s.kind, s.role ?? null, s.persona ?? null, s.on ? 1 : 0, s.on ? now : null)
       .run();

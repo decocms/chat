@@ -8,7 +8,7 @@
 // The floor is the worker var MIN_CLI_VERSION when set (raise it there once the new CLI is out), else MIN_CLI.
 
 /** The default floor. */
-export const MIN_CLI = "1.10.4";
+export const MIN_CLI = "1.10.8";
 
 /** x.y.z → numbers; anything else → null. */
 const parts = (v: string | null | undefined) => {
