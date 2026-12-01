@@ -103,9 +103,9 @@ function fixture(
     removeToken: async () => ({ ok: true }),
     removeStudio: async () => ({ ok: true }),
     studioProjects: async () => ({ projects: [] }),
-    addPersona: async () => ({ ok: true as const }),
-    renamePersona: async () => ({ ok: true as const }),
-    removePersona: async () => ({ ok: true as const }),
+    addAgent: async () => ({ ok: true as const }),
+    renameAgent: async () => ({ ok: true as const }),
+    removeAgent: async () => ({ ok: true as const }),
   };
   const visits = createRoomVisits(null);
   const services = createApplicationServices({

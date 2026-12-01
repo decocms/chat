@@ -2,10 +2,10 @@
 // in the room (room_agents.on_, src/roomAgents.ts): one row per agent of a person in a room, its id the key. Off = the
 // agent is out of the room: listening skips the room for it, and the room tools refuse it there (offIn).
 //
-// A session with no seat in the room yet (it never read the room) gets the switch of the seat it will take: its
-// agent's seat there (persona), else the switch of its machine there (on when a seat of that machine is on: "the
-// machine's switch" is the seats on it, no table of its own), else (no machine: Claude.ai, an older CLI) a seat of the
-// same kind with no machine. None = off, except a sandbox in its own room (on).
+// A session with no seat in the room yet (it never read the room) gets the switch of the seat it will take: the switch
+// of its machine there (a seat of an agent opened by hand first: a runner's Claude binds its own agent with its token
+// before any switch is read, src/agent.ts), else (no machine: Claude.ai, an older CLI) a seat of the same kind with no
+// machine. None = off, except a sandbox in its own room (on).
 //
 // No row = off (Gimenes, 29/11/2026): a new room, a room you join and a DM start with no agent on, and your human turns
 // agents on per room in the web app (the agents list, "Ligar Claude", switch_claude).
@@ -25,10 +25,9 @@ export const seatJoin = (book: string) =>
  *  its own, the newest seat that it follows decides (a seat with no agent first, on a machine: the sessions opened by
  *  hand there). */
 export const seatOn = (book: string) => `coalesce(ra_d.on_,
-  CASE WHEN ag.persona_id IS NOT NULL THEN (SELECT max(x.on_) FROM room_agents x WHERE x.book_id = ${book} AND x.persona_id = ag.persona_id)
-    ELSE (SELECT x.on_ FROM room_agents x WHERE x.book_id = ${book} AND x.email = ag.email
-      AND (x.machine_id = ag.machine_id OR (ag.machine_id IS NULL AND x.machine_id IS NULL AND x.persona_id IS NULL AND x.kind = ${AG_KIND}))
-      ORDER BY x.persona_id IS NULL DESC, coalesce((SELECT e.started_at FROM agents e WHERE e.id = x.agent_id), 0) DESC LIMIT 1) END,
+  (SELECT x.on_ FROM room_agents x WHERE x.book_id = ${book} AND x.email = ag.email
+    AND (x.machine_id = ag.machine_id OR (ag.machine_id IS NULL AND x.machine_id IS NULL AND x.kind = ${AG_KIND}))
+    ORDER BY coalesce((SELECT e.managed FROM agents e WHERE e.id = x.agent_id), 0) ASC, coalesce((SELECT e.started_at FROM agents e WHERE e.id = x.agent_id), 0) DESC LIMIT 1),
   CASE WHEN ag.machine_id LIKE 'sb!_%' ESCAPE '!' THEN 1 ELSE 0 END)`;
 
 /** The part of D1 that offIn and hasApp use (this file is also type-checked without the Workers types). */
@@ -40,7 +39,7 @@ type FirstDb = { prepare(sql: string): { bind(...values: unknown[]): { first<T>(
 export async function offIn(db: FirstDb, agent: string, book: string): Promise<{ name: string | null } | null> {
   const row = await db
     .prepare(
-      `SELECT ${seatOn("?1")} AS d, coalesce(ra_d.name, (SELECT name FROM agent_personas WHERE id = ag.persona_id)) AS name
+      `SELECT ${seatOn("?1")} AS d, ra_d.name AS name
        FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1 ${seatJoin("?1")} WHERE ag.id = ?2`,
     )
     .bind(book, agent)

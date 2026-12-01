@@ -1,0 +1,184 @@
+// The desired state of each machine (owner, Dec 2026: "the source of truth is on the server; the CLI only accepts what
+// the server asks"). The server owns the exact list of agents that must run on a machine: every agent of the machine
+// that its person turned on in a room and that a runner opens (`agents.managed = 1`: an agent added in the app for that
+// machine, never a session opened by hand). It is computed from `agents` and `room_agents` only.
+//
+// The machine's runner (one per machine, `deco-chat watch` → `deco-chat herdr --core`, cli/reconcile.ts) gets the list:
+// - pushed over its hub's WebSocket by the Person DO (src/person.ts): a full snapshot when the socket opens, and again
+//   after each change of the person's agents ({t:"agents"} poke),
+// - and in the answer of its check-in (claude_rooms `desired`), the HTTP fallback with the same list.
+// It opens a Claude for each desired agent that has no live terminal tagged with its id and epoch, closes the terminals
+// of agents that are no longer desired, and reports what runs ({t:"runner"} on the socket, or claude_rooms `report`).
+//
+// Each entry carries the agent's launch token (`<agent id>:<nonce>`, DECO_CHAT_AGENT_ID) and its launch epoch. A switch
+// that turns an agent on, and "retry", give it a new nonce and epoch + 1 (src/seatSwitch.ts): the runner reopens a
+// terminal of an older epoch, and a Claude with an older token can no longer bind the agent (src/agentEntity.ts).
+
+import { agentListens } from "./agentEntity";
+import { cliTooOld } from "./minCli";
+
+/** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
+type Stmt = {
+  bind(...values: unknown[]): Stmt;
+  first<T = unknown>(): Promise<T | null>;
+  all<T = unknown>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta: { changes: number } }>;
+};
+export type DesiredDb = { prepare(sql: string): Stmt; batch(statements: Stmt[]): Promise<unknown> };
+
+/** The first runner that reconciles the desired list. An older runner gets no room to open (claude_rooms) and the app
+ *  says "CLI too old" for its agents. */
+export const DESIRED_CLI = "1.10.10";
+/** The kinds a runner opens. */
+export const RUNNER_KINDS = ["claude", "codex"] as const;
+
+/** One agent that must run on a machine. */
+export type DesiredAgent = {
+  agent_id: string;
+  room_id: string;
+  /** The room's title, for the runner's log and its folder name. */
+  title: string;
+  /** Its @name in the room (a rename changes it; the runner does not restart the agent for it). */
+  name: string;
+  kind: (typeof RUNNER_KINDS)[number];
+  /** The machine that runs it. */
+  machine: string;
+  /** DECO_CHAT_AGENT_ID: `<agent id>:<nonce>`. */
+  token: string;
+  /** The launch epoch: a terminal opened with an older one is reopened. */
+  epoch: number;
+  /** The agent's last Claude session, to resume (`claude --resume`). */
+  session: string | null;
+  /** Its own session waits on its room now: a free Claude that does not is asked to listen again. */
+  listening: boolean;
+};
+
+type Row = {
+  agent_id: string;
+  room_id: string;
+  title: string | null;
+  name: string;
+  kind: string | null;
+  machine: string;
+  nonce: string | null;
+  epoch: number | null;
+  session: string | null;
+  listening: number | null;
+};
+
+/** How recent a listener's call must be to count (src/person.ts LISTEN_FRESH; that file needs the Workers runtime). */
+const LISTEN_FRESH = 12 * 60_000;
+
+/** The desired agents of `machine` (binds: email, machine, listening since). Rooms that the person archived are left out, as before. */
+export const DESIRED_SQL = `SELECT e.id AS agent_id, ra.book_id AS room_id, b.title, ra.name, coalesce(e.kind, ra.kind) AS kind,
+    coalesce(e.machine_id, ra.machine_id) AS machine, e.nonce, coalesce(e.launch_epoch, 0) AS epoch, e.claude_session_id AS session,
+    ${agentListens("e", "ra.book_id", "?3")} AS listening
+  FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN books b ON b.id = ra.book_id
+    JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email
+  WHERE ra.email = ?1 AND coalesce(e.machine_id, ra.machine_id) = ?2 AND ra.on_ = 1 AND e.managed = 1
+    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
+  ORDER BY ra.book_id, e.id`;
+
+/** The rows as the runner gets them: only runner kinds, only this machine, only with a token. Pure (tested). */
+export function desiredFromRows(rows: Row[], machine: string): DesiredAgent[] {
+  return rows.flatMap((r) => {
+    if (r.machine !== machine || !r.nonce || !(RUNNER_KINDS as readonly string[]).includes(r.kind ?? "")) return [];
+    return [
+      {
+        agent_id: r.agent_id,
+        room_id: r.room_id,
+        title: r.title ?? r.room_id,
+        name: r.name,
+        kind: r.kind as DesiredAgent["kind"],
+        machine,
+        token: `${r.agent_id}:${r.nonce}`,
+        epoch: r.epoch ?? 0,
+        session: r.session,
+        listening: !!r.listening,
+      },
+    ];
+  });
+}
+
+/** A new launch token (the part after ':'), in SQL: `lower(hex(randomblob(16)))`. */
+export const NEW_NONCE_SQL = `lower(hex(randomblob(16)))`;
+
+/** The desired list of a machine. An agent with no token yet gets one first. */
+export async function desiredFor(db: DesiredDb, email: string, machine: string, now = Date.now()): Promise<DesiredAgent[]> {
+  const read = async () => (await db.prepare(DESIRED_SQL).bind(email, machine, now - LISTEN_FRESH).all<Row>()).results;
+  let rows = await read();
+  const missing = rows.filter((r) => !r.nonce);
+  if (missing.length) {
+    await db.batch(missing.map((r) => db.prepare(`UPDATE agents SET nonce = ${NEW_NONCE_SQL} WHERE id = ? AND nonce IS NULL`).bind(r.agent_id)));
+    rows = await read();
+  }
+  return desiredFromRows(rows, machine);
+}
+
+/** A runner's report of one agent: the terminal it runs in, and the epoch it was opened with. state: `opening` (the
+ *  terminal was started), `running` (the agent's process runs there), `closing`, `failed` (it could not open). */
+export type RunnerAgentReport = { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "closing" | "failed"; error?: string };
+export type RunnerReport = { v: string; agents: RunnerAgentReport[] };
+
+const AGENT = /^a_[a-f0-9]{32}$/;
+/** The report as the server takes it (from the socket or claude_rooms): anything odd is dropped. */
+export function parseReport(raw: unknown): RunnerReport | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const v = typeof o.v === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(o.v) ? o.v : "";
+  if (!v || !Array.isArray(o.agents)) return null;
+  const agents = o.agents.slice(0, 100).flatMap((x): RunnerAgentReport[] => {
+    if (!x || typeof x !== "object") return [];
+    const a = x as Record<string, unknown>;
+    const state = a.state === "opening" || a.state === "running" || a.state === "closing" || a.state === "failed" ? a.state : null;
+    if (typeof a.agent_id !== "string" || !AGENT.test(a.agent_id) || !state) return [];
+    return [
+      {
+        agent_id: a.agent_id,
+        epoch: Number.isInteger(a.epoch) ? Number(a.epoch) : 0,
+        state,
+        ...(typeof a.terminal === "string" ? { terminal: a.terminal.slice(0, 40) } : {}),
+        ...(typeof a.error === "string" ? { error: a.error.slice(0, 200) } : {}),
+      },
+    ];
+  });
+  return { v, agents };
+}
+
+/** Apply a runner's report: its version on the machine, the runner's ack of each desired agent it has (runner_at), and
+ *  the start of its process (started_at) for the agent's current epoch only. Returns whether a stage changed. */
+export async function applyRunnerReport(db: DesiredDb, email: string, machine: string, report: RunnerReport, now = Date.now()): Promise<boolean> {
+  const writes: Stmt[] = [
+    db.prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1 WHERE id = ?2 AND email = ?3`).bind(report.v, machine, email),
+  ];
+  for (const a of report.agents) {
+    // Only the agent's current epoch on this machine: a report about an older launch changes nothing.
+    const mine = `agent_id = ?2 AND email = ?3 AND on_ = 1 AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(launch_epoch, 0) = ?4 AND coalesce(machine_id, ?5) = ?5)`;
+    writes.push(db.prepare(`UPDATE room_agents SET runner_at = ?1 WHERE ${mine} AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`).bind(now, a.agent_id, email, a.epoch, machine));
+    // opening: a terminal it just opened (also a reopen after its Claude exited): the start is now. running: a terminal
+    // it opened before (a report after a restart of the runner): the start only when none is known for this switch.
+    if (a.state === "running" || a.state === "opening")
+      writes.push(
+        db
+          .prepare(
+            `UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine}${a.state === "opening" ? "" : " AND (started_at IS NULL OR started_at < coalesce(switched_at, 0))"}`,
+          )
+          .bind(now, a.agent_id, email, a.epoch, machine),
+      );
+  }
+  const done = (await db.batch(writes)) as { meta?: { changes?: number } }[];
+  return done.some((x, i) => i > 0 && !!x?.meta?.changes);
+}
+
+/** A runner of this version reconciles the desired list (an older one gets no room to open). */
+export const reconciles = (v: string | null | undefined) => !!v && !cliTooOld(v, DESIRED_CLI);
+
+/** One time (schema_v k = AGENTS_MANAGED_KEY): the agents of the runner groups (room_agents.persona_id, Nov 2026) are
+ *  the agents their machine's runner opens. Their machine and kind move to the agent row. */
+export const AGENTS_MANAGED_KEY = "agents_managed";
+export const AGENTS_MANAGED = [
+  `UPDATE agents SET managed = 1, launch_epoch = coalesce(launch_epoch, 0),
+     machine_id = coalesce(machine_id, (SELECT ra.machine_id FROM room_agents ra WHERE ra.agent_id = agents.id)),
+     kind = coalesce(kind, (SELECT ra.kind FROM room_agents ra WHERE ra.agent_id = agents.id))
+   WHERE id IN (SELECT agent_id FROM room_agents WHERE persona_id IS NOT NULL)`,
+];

@@ -164,9 +164,9 @@ try {
     shots.push("hover-1440.png");
   }
   if (flag("rename")) {
-    // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. A machine that is on but offline
-    // shows the command that starts its runner (faked agents answer, test data only); a profile without a plan
-    // reading names `deco-chat statusline`.
+    // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. An agent that is on, on a machine
+    // that is offline, shows the command that starts its runner (faked agents answer, test data only); a profile
+    // without a plan reading names `deco-chat statusline`.
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -179,7 +179,20 @@ try {
           ...data,
           callable: undefined,
           agents: [],
-          personas: [],
+          mine: [
+            {
+              id: "a_offline",
+              name: "claude",
+              kind: "claude",
+              machine: "m_" + "b".repeat(32),
+              machine_name: "bugmac",
+              managed: true,
+              online: false,
+              on: true,
+              listening: false,
+              switched_at: Date.now() - 3 * 3600_000,
+            },
+          ],
           machines: [
             {
               id: "m_" + "b".repeat(32),
@@ -198,9 +211,9 @@ try {
     await page.locator("[data-agent-summary]").first().click();
     const fix = page.locator("[data-agent-cli-down]");
     await fix.waitFor();
-    if (!(await fix.innerText()).includes("deco-chat herdr"))
+    if (!(await fix.innerText()).includes("deco-chat watch"))
       throw new Error(
-        "rename: the offline machine does not show deco-chat herdr",
+        "rename: the offline machine does not show deco-chat watch",
       );
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-offline-1440.png") });
@@ -293,7 +306,7 @@ try {
       ).email;
       const now = Date.now();
       const machine = "m_" + "a".repeat(32);
-      const agent = (id: string, name: string, persona: string | null) => ({
+      const agent = (id: string, name: string, of: string | null) => ({
         email: me,
         who: "claude-opus-5-5",
         repo: null,
@@ -304,7 +317,7 @@ try {
         id,
         client: "claude-code",
         machine,
-        persona,
+        agent: of,
         delivery: true,
         room: null,
         role: null,
@@ -317,11 +330,10 @@ try {
           // The rows are rebuilt from the lists below (shared/callable.ts), not the server's.
           callable: undefined,
           agents: [
-            agent("s_" + "1".repeat(32), "claude", "p_main"),
-            agent("s_" + "2".repeat(32), "claude-3", null),
-            // A hand session switched off here: the list shows it grey, the @ list does not offer it.
+            agent("s_" + "1".repeat(32), "claude", "a_main"),
+            agent("s_" + "2".repeat(32), "claude-3", "a_hand3"),
             {
-              ...agent("s_" + "4".repeat(32), "claude-4", null),
+              ...agent("s_" + "4".repeat(32), "claude-4", "a_hand4"),
               delivery: false,
             },
           ],
@@ -336,16 +348,43 @@ try {
               kinds: { claude: "2.1.332" },
             },
           ],
-          personas: [
+          // Every agent of yours here, each with rename and remove: the runner's (managed) and the ones a session
+          // opened by hand. A hand session switched off here: the list shows it grey, the @ list does not offer it.
+          mine: [
             {
-              id: "p_main",
+              id: "a_main",
               name: "claude",
               kind: "claude",
               machine,
               machine_name: "bugmac",
+              managed: true,
               online: true,
               on: true,
               listening: true,
+              process: "s_" + "1".repeat(32),
+            },
+            {
+              id: "a_hand3",
+              name: "claude-3",
+              kind: "claude",
+              machine,
+              machine_name: "bugmac",
+              managed: false,
+              online: true,
+              on: true,
+              listening: true,
+              process: "s_" + "2".repeat(32),
+            },
+            {
+              id: "a_hand4",
+              name: "claude-4",
+              kind: "claude",
+              machine,
+              machine_name: "bugmac",
+              managed: false,
+              online: true,
+              on: false,
+              listening: false,
             },
           ],
         },
@@ -353,12 +392,12 @@ try {
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await page.locator("[data-agent-summary]").first().click();
-    await page.locator("[data-agent-session]").first().waitFor();
+    await page.locator('[data-agent="a_hand3"]').first().waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "agents-1440.png") });
     shots.push("agents-1440.png");
     // Rename and remove show on hover, no ⋮ (Gimenes #6487).
-    await page.locator("[data-agent-persona]").first().hover();
+    await page.locator('[data-agent="a_hand3"]').first().hover();
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "agents-hover-1440.png") });
     shots.push("agents-hover-1440.png");
@@ -394,7 +433,7 @@ try {
               id: "s_" + "2".repeat(32),
               client: "claude-code",
               machine,
-              persona: null,
+              agent: "a_hand3",
               delivery: true,
               room: null,
               role: null,
@@ -411,22 +450,46 @@ try {
               id: "s_" + "4".repeat(32),
               client: "claude-code",
               machine,
-              persona: null,
+              agent: "a_hand4",
               delivery: false,
               room: null,
               role: null,
               name: "claude-4",
             },
           ],
-          personas: [
+          mine: [
             {
-              id: "p_main",
+              id: "a_main",
               name: "claude",
               kind: "claude",
               machine,
               machine_name: "bugmac",
+              managed: true,
               online: true,
               on: true,
+              listening: false,
+            },
+            {
+              id: "a_hand3",
+              name: "claude-3",
+              kind: "claude",
+              machine,
+              machine_name: "bugmac",
+              managed: false,
+              online: true,
+              on: true,
+              listening: true,
+              process: "s_" + "2".repeat(32),
+            },
+            {
+              id: "a_hand4",
+              name: "claude-4",
+              kind: "claude",
+              machine,
+              machine_name: "bugmac",
+              managed: false,
+              online: true,
+              on: false,
               listening: false,
             },
           ],
@@ -486,24 +549,26 @@ try {
         on: true,
         kinds,
       });
-      const persona = (
-        pid: string,
+      const own = (
+        aid: string,
         name: string,
         kind: string,
         c: string,
         machineName: string,
         listening: boolean,
+        managed = true,
       ) => ({
-        id: pid,
+        id: aid,
         name,
         kind,
         machine: id(c),
         machine_name: machineName,
+        managed,
         online: true,
         on: true,
         listening,
       });
-      const proc = (sid: string, name: string, persona: string | null) => ({
+      const proc = (sid: string, name: string, of: string | null) => ({
         email: me,
         who: "claude-opus-5-5",
         repo: null,
@@ -514,13 +579,13 @@ try {
         id: sid,
         client: "claude-code",
         machine: id("b"),
-        persona,
+        agent: of,
         delivery: true,
         room: null,
         role: null,
         name,
       });
-      let added: ReturnType<typeof persona> | null = null;
+      let added: ReturnType<typeof own> | null = null;
       await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
         const response = await route.fetch();
         const data = (await response.json()) as Record<string, unknown>;
@@ -531,8 +596,8 @@ try {
             claude_on: true,
             callable: undefined,
             agents: [
-              proc("s_" + "1".repeat(32), "claude", "p_claude"),
-              proc("s_" + "3".repeat(32), "claude-2", null),
+              proc("s_" + "1".repeat(32), "claude", "a_claude"),
+              proc("s_" + "3".repeat(32), "claude-2", "a_hand"),
             ],
             machines: [
               machine("d", "dev-box", false, { codex: "0.68.2" }),
@@ -543,37 +608,30 @@ try {
               machine("c", "Mac Studio", true, {}),
               machine("b", "Mac mini", true, { claude: "2.0.9" }),
             ],
-            personas: [
-              persona(
-                "p_claude",
-                "claude",
-                "claude",
-                "a",
-                "MacBook de Ana",
-                true,
-              ),
-              persona(
-                "p_codex",
-                "codex",
-                "codex",
-                "a",
-                "MacBook de Ana",
-                false,
-              ),
+            mine: [
+              {
+                ...own("a_claude", "claude", "claude", "a", "MacBook de Ana", true),
+                process: "s_" + "1".repeat(32),
+              },
+              own("a_codex", "codex", "codex", "a", "MacBook de Ana", false),
+              {
+                ...own("a_hand", "claude-2", "claude", "b", "Mac mini", true, false),
+                process: "s_" + "3".repeat(32),
+              },
               ...(added ? [added] : []),
             ],
           },
         });
       });
-      await page.route(/\/api\/personas$/, async (route) => {
+      await page.route(/\/api\/books\/[^/]+\/room-agents$/, async (route) => {
         const body = route.request().postDataJSON() as {
           name: string;
           kind: string;
           machine: string;
         };
-        added = persona("p_new", body.name, body.kind, "b", "Mac mini", false);
+        added = own("a_new", body.name, body.kind, "b", "Mac mini", false);
         await route.fulfill({
-          json: { ok: true, id: "p_new", name: body.name },
+          json: { ok: true, id: "a_new", name: body.name },
         });
       });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
@@ -592,9 +650,9 @@ try {
       await foot.locator("[data-agent-summary]").waitFor();
       await shot("collapsed");
       await foot.locator("[data-agent-summary]").click();
-      await foot.locator('[data-agent-persona="p_codex"]').waitFor();
+      await foot.locator('[data-agent="a_codex"]').waitFor();
       await shot("expanded");
-      await foot.locator("[data-agent-persona-new]").click();
+      await foot.locator("[data-agent-new]").click();
       const wizard = page.locator("[data-agent-wizard]");
       await wizard.locator("[data-agent-wizard-machines]").waitFor();
       const states = await wizard
@@ -642,19 +700,19 @@ try {
         .click();
       await wizard.locator("[data-agent-add-save]").click();
       await wizard.waitFor({ state: "detached" });
-      await foot.locator('[data-agent-persona="p_new"]').waitFor();
+      await foot.locator('[data-agent="a_new"]').waitFor();
       await shot("added");
       await page.clock.fastForward(61_000);
-      await foot.locator('[data-agent-row-error="p_new"]').waitFor();
+      await foot.locator('[data-agent-row-error="a_new"]').waitFor();
       await shot("error");
       await context.close();
     }
   }
   if (flag("agent-stages")) {
     // The opening stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage
-    // in "Seus agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, and the three errors (the
-    // runner did not answer, the Claude did not start to listen, the machine is offline). The room's agents answer is
-    // faked here (test data only).
+    // in "Seus agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, and the errors (the runner did
+    // not answer, the Claude did not take its agent, the Claude did not start to listen, the CLI is too old, the machine
+    // is offline). The room's agents answer is faked here (test data only).
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
       [390, 844, "390"],
@@ -669,48 +727,59 @@ try {
       const now = Date.now();
       const mac = "m_" + "a".repeat(32),
         box = "m_" + "d".repeat(32);
-      const persona = (
-        pid: string,
+      const row = (
+        aid: string,
         name: string,
         stage: Record<string, unknown>,
         machine = mac,
         machineName = "Mac de teste",
       ) => ({
-        id: pid,
+        id: aid,
         name,
         kind: "claude",
         machine,
         machine_name: machineName,
+        managed: true,
         online: true,
         on: true,
         listening: false,
-        acks: true,
         server_now: now,
         ...stage,
       });
-      const personas = [
-        persona("p_sending", "enviando", { switched_at: now - 2_000 }),
-        persona("p_opening", "abrindo", {
+      const mine = [
+        row("a_sending", "enviando", { switched_at: now - 2_000 }),
+        row("a_opening", "abrindo", {
           switched_at: now - 6_000,
           runner_at: now - 4_000,
         }),
-        persona("p_starting", "iniciando", {
+        row("a_starting", "iniciando", {
           switched_at: now - 20_000,
           runner_at: now - 18_000,
           started_at: now - 15_000,
         }),
-        persona("p_listening", "ouvindo", {
+        row("a_listening", "ouvindo", {
           switched_at: now - 60_000,
           listening: true,
+          process: "s_" + "7".repeat(32),
         }),
-        persona("p_runner", "sem-runner", { switched_at: now - 120_000 }),
-        persona("p_listen", "sem-ouvir", {
+        row("a_runner", "sem-runner", { switched_at: now - 120_000 }),
+        row("a_bind", "sem-token", {
           switched_at: now - 600_000,
           runner_at: now - 590_000,
           started_at: now - 580_000,
         }),
-        persona(
-          "p_offline",
+        row("a_listen", "sem-ouvir", {
+          switched_at: now - 600_000,
+          runner_at: now - 590_000,
+          started_at: now - 580_000,
+          bound: true,
+        }),
+        row("a_cli", "cli-antiga", {
+          switched_at: now - 30_000,
+          cli_old: true,
+        }),
+        row(
+          "a_offline",
           "desligada",
           { switched_at: now - 30_000, online: false },
           box,
@@ -743,7 +812,7 @@ try {
                 id: "s_" + "7".repeat(32),
                 client: "claude-code",
                 machine: mac,
-                persona: "p_listening",
+                agent: "a_listening",
                 delivery: true,
                 room: null,
                 role: null,
@@ -770,7 +839,7 @@ try {
                 kinds: { claude: "2.1.4" },
               },
             ],
-            personas,
+            mine,
           },
         });
       });
@@ -784,15 +853,17 @@ try {
       );
       await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
       await foot.locator("[data-agent-summary]").click();
-      await foot.locator('[data-agent-persona="p_offline"]').first().waitFor();
+      await foot.locator('[data-agent="a_offline"]').first().waitFor();
       const want = {
-        p_sending: "sending",
-        p_opening: "opening",
-        p_starting: "starting",
-        p_listening: "listening",
-        p_runner: "failed",
-        p_listen: "failed",
-        p_offline: "failed",
+        a_sending: "sending",
+        a_opening: "opening",
+        a_starting: "starting",
+        a_listening: "listening",
+        a_runner: "failed",
+        a_bind: "failed",
+        a_listen: "failed",
+        a_cli: "failed",
+        a_offline: "failed",
       } as const;
       for (const [pid, stage] of Object.entries(want)) {
         const got = await foot
@@ -815,18 +886,16 @@ try {
     ).email;
     const now = Date.now(),
       mac = "m_" + "e".repeat(32),
-      persona = "p_" + "e".repeat(32),
       entity = "a_" + "e".repeat(32);
     const procs = ["s_" + "e1".repeat(16), "s_" + "e2".repeat(16)];
     await $`bunx wrangler d1 execute chat --local --command ${[
       `INSERT OR IGNORE INTO machines (id, email, name, kind, seen_at, created_at) VALUES ('${mac}', '${me}', 'Mac de teste', 'herdr-app', ${now}, ${now})`,
-      `INSERT OR IGNORE INTO agent_personas (id, email, name, machine_id, kind, created_at) VALUES ('${persona}', '${me}', 'bugmac', '${mac}', 'claude', ${now})`,
       ...procs.map(
         (agent) =>
-          `INSERT OR REPLACE INTO agents (id, email, client, machine_id, persona_id, listening_at, listen_room, seen_at) VALUES ('${agent}', '${me}', 'claude-code', '${mac}', '${persona}', ${now}, '${room}', ${now})`,
+          `INSERT OR REPLACE INTO agents (id, email, client, machine_id, listening_at, listen_room, seen_at) VALUES ('${agent}', '${me}', 'claude-code', '${mac}', ${now}, '${room}', ${now})`,
       ),
-      `INSERT OR REPLACE INTO agents (id, email, client, created_at, kind, machine_id, persona_id, conn_id, epoch, state, started_at) VALUES ('${entity}', '${me}', 'claude', ${now}, 'claude', '${mac}', '${persona}', '${procs[0]}', 1, 'live', ${now})`,
-      `INSERT OR REPLACE INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, persona_id, on_) VALUES ('ra_seat_e1', '${me}', '${room}', '${mac}', '${entity}', 'bugmac', 'claude', '${persona}', 1)`,
+      `INSERT OR REPLACE INTO agents (id, email, client, created_at, kind, machine_id, managed, launch_epoch, conn_id, epoch, state, started_at) VALUES ('${entity}', '${me}', 'claude', ${now}, 'claude', '${mac}', 1, 1, '${procs[0]}', 1, 'live', ${now})`,
+      `INSERT OR REPLACE INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, on_) VALUES ('ra_seat_e1', '${me}', '${room}', '${mac}', '${entity}', 'bugmac', 'claude', 1)`,
     ].join("; ")}`.quiet();
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
@@ -850,9 +919,9 @@ try {
       );
       await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
       await foot.locator("[data-agent-summary]").click();
-      await foot.locator(`[data-agent-persona="${persona}"]`).first().waitFor();
+      await foot.locator(`[data-agent="${entity}"]`).first().waitFor();
       const rows = await foot
-        .locator(`[data-agent-persona="${persona}"]`)
+        .locator(`[data-agent="${entity}"]`)
         .count();
       if (rows !== 1 || errors.some((e) => e.includes("each_key_duplicate")))
         throw new Error(

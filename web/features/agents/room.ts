@@ -127,7 +127,7 @@ export function createRoomAgentSession(
   const current = () => scoped() && !denied;
   const mutable = () => current() && (options.allowMutation?.() ?? true);
   /** One change to your agents, then the room's agents are read again. The error's status, or null. */
-  async function personaCall(
+  async function agentCall(
     run: () => Promise<unknown>,
   ): Promise<number | null> {
     if (!mutable()) return 0;
@@ -161,8 +161,8 @@ export function createRoomAgentSession(
   let openingRead = 0;
   /** Up to when after its switch an agent's opening stages are read again (they end in an error by then). */
   const STAGE_READS = 5 * 60_000;
-  const openingPersona = (data: AgentsResult | null | undefined, now: number) =>
-    (data?.personas ?? []).some((p) => {
+  const openingAgent = (data: AgentsResult | null | undefined, now: number) =>
+    (data?.mine ?? []).some((p) => {
       const s = agentStage(p, now).stage;
       return (
         (s === "sending" || s === "opening" || s === "starting") &&
@@ -198,7 +198,7 @@ export function createRoomAgentSession(
     } else if (
       attached &&
       clock.now() - openingRead >= 10_000 &&
-      openingPersona(value.data, clock.now())
+      openingAgent(value.data, clock.now())
     ) {
       // One of your agents in its opening stages (shared/agentStage.ts): read again every 10 s, so a stage the push
       // did not bring still shows. Only for the first STAGE_READS ms after its switch.
@@ -469,19 +469,12 @@ export function createRoomAgentSession(
      * switch back).
      */
     async delivery(
-      target:
-        | { persona: string }
-        | { machine: string }
-        | { agent: string }
-        | { all: true },
+      target: { machine: string } | { agent: string } | { all: true },
       on: boolean,
     ) {
       const before = get(state);
       if (!mutable() || !before.data) return;
-      const hit = (
-        id: string | undefined,
-        key: "persona" | "machine" | "agent",
-      ) =>
+      const hit = (id: string | undefined, key: "machine" | "agent") =>
         "all" in target ||
         (key in target && (target as Record<string, string>)[key] === id);
       state.update((value) =>
@@ -499,8 +492,8 @@ export function createRoomAgentSession(
                 ),
                 // Turned on: its opening stages start again here (shared/agentStage.ts), "Enviando…" until the
                 // refetch brings the server's.
-                personas: value.data.personas?.map((p) =>
-                  hit(p.id, "persona") || hit(p.machine, "machine")
+                mine: value.data.mine?.map((p) =>
+                  hit(p.id, "agent") || hit(p.machine ?? undefined, "machine")
                     ? on
                       ? {
                           ...p,
@@ -537,22 +530,36 @@ export function createRoomAgentSession(
       if (attached && current()) await refresh(true);
     },
     /**
-     * Your agents (src/personas.ts): add one (on in this room), rename it, remove it. The room's agents are read
-     * again after each. Returns the server's error status (400 bad name or kind, 404 not yours, 409 name taken), or
-     * null when it worked.
+     * Your agents in this room (src/agentAdmin.ts): add one (on, for a machine), rename it, remove it. Every agent of
+     * yours here can be renamed and removed: the runner's and the ones a session opened by hand. The room's agents are
+     * read again after each. Returns the server's error status (400 bad name or kind, 404 not yours, 409 name taken),
+     * or null when it worked.
      */
-    async addPersona(input: {
+    async addAgent(input: {
       machine: string;
       kind: string;
       name?: string;
     }): Promise<number | null> {
-      return personaCall(() => api.addPersona({ ...input, book: roomId }));
+      return agentCall(() => api.addAgent(roomId, input));
     },
-    async renamePersona(id: string, name: string): Promise<number | null> {
-      return personaCall(() => api.renamePersona(id, name));
+    async renameAgent(id: string, name: string): Promise<number | null> {
+      return agentCall(() => api.renameAgent(roomId, id, name));
     },
-    async removePersona(id: string): Promise<number | null> {
-      return personaCall(() => api.removePersona(id));
+    /** Removed: its row leaves the list at once (the server's read confirms it). */
+    async removeAgent(id: string): Promise<number | null> {
+      state.update((value) =>
+        value.data
+          ? {
+              ...value,
+              data: {
+                ...value.data,
+                callable: undefined,
+                mine: value.data.mine?.filter((p) => p.id !== id),
+              },
+            }
+          : value,
+      );
+      return agentCall(() => api.removeAgent(roomId, id));
     },
     reviewToggle() {
       if (!active || get(state).togglePhase !== "unconfirmed") return;

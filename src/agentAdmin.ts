@@ -1,0 +1,92 @@
+// Your agents in a room, as the app changes them (owner, Dec 2026): add one for a machine, rename it, remove it. An agent
+// lives in one room (src/agentEntity.ts): these act on that one agent. Every agent of the list can be renamed and removed,
+// the ones a runner opens (managed) and the ones a session opened by hand (standalone), while they run or while their
+// machine is offline. The machine applies it through its desired list (src/desiredState.ts): a removed agent leaves the
+// list and its runner closes its terminal; its Claude is refused at its next call ("@name was removed"). A renamed agent
+// keeps running: its next read_room says its new name (you_are).
+
+import { isKind, machineKinds } from "../shared/agentKinds";
+import { freeName } from "../shared/agentNames";
+import { createRoomAgent, type AgentDb } from "./agentEntity";
+
+type Stmt = {
+  bind(...values: unknown[]): Stmt;
+  first<T = unknown>(): Promise<T | null>;
+  all<T = unknown>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta: { changes: number } }>;
+};
+export type AdminDb = { prepare(sql: string): Stmt; batch(statements: Stmt[]): Promise<unknown> };
+
+/** An agent's name: its @ in the room. Lowercase, starts with a letter, up to 24 characters. */
+export const AGENT_NAME = /^[a-z][a-z0-9-]{0,23}$/;
+export type AdminError = { error: string; status: 400 | 404 | 409 };
+
+const nameError = { error: "a name is lowercase letters, digits and -", status: 400 } as const;
+const takenError = { error: "you already have an agent with this name in this room", status: 409 } as const;
+const notYours = { error: "not your agent", status: 404 } as const;
+
+/** Add an agent in a room for one of your machines: a kind that machine has (machines.kinds; an older CLI sent none,
+ *  then only claude) and a name free for you in the room (none = the kind, then kind-2…). It is on: the machine's runner
+ *  opens it. */
+export async function addAgent(
+  db: AdminDb,
+  email: string,
+  input: { book: string; machine: string; kind: string; name?: string },
+): Promise<{ id: string; name: string } | AdminError> {
+  const m = await db.prepare(`SELECT kinds FROM machines WHERE id = ? AND email = ?`).bind(input.machine, email).first<{ kinds: string | null }>();
+  if (!m) return { error: "not your machine", status: 404 };
+  if (!isKind(input.kind)) return { error: "unknown kind", status: 400 };
+  let kinds: ReturnType<typeof machineKinds> = null;
+  try {
+    kinds = m.kinds ? machineKinds(JSON.parse(m.kinds)) : null;
+  } catch {}
+  if (!(kinds ? input.kind in kinds : input.kind === "claude")) return { error: "that machine does not have this agent", status: 400 };
+  const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ?`).bind(email, input.book).all<{ name: string }>()).results.map((r) => r.name);
+  const asked = (input.name ?? "").trim().toLowerCase();
+  const name = asked || freeName(input.kind, taken);
+  if (!AGENT_NAME.test(name)) return nameError;
+  if (taken.includes(name)) return takenError;
+  const made = await createRoomAgent(db as unknown as AgentDb, { email, book: input.book, name, kind: input.kind, machine: input.machine, on: true, managed: true, exact: true });
+  if (!made) return takenError;
+  return { id: made.id, name: made.name };
+}
+
+/** One of your agents in the room, by its id (`a_…`). Not a sandbox's (its sandbox names and removes it). */
+const agentIn = (db: AdminDb, email: string, book: string, id: string) =>
+  db
+    .prepare(`SELECT ra.id AS row_id, ra.name, ra.kind FROM room_agents ra WHERE ra.agent_id = ? AND ra.email = ? AND ra.book_id = ? AND coalesce(ra.kind, '') != 'sandbox'`)
+    .bind(id, email, book)
+    .first<{ row_id: string; name: string; kind: string | null }>();
+
+/** Rename one of your agents in the room: the name must be free for you there. Its process keeps running and reads the
+ *  new name at its next call (read_room's you_are). Also while it runs or its machine is offline. */
+export async function renameAgent(db: AdminDb, email: string, book: string, id: string, raw: string): Promise<{ ok: true; name: string } | AdminError> {
+  const name = raw.trim().toLowerCase().replace(/^@/, "");
+  if (!AGENT_NAME.test(name)) return nameError;
+  const a = await agentIn(db, email, book, id);
+  if (!a) return notYours;
+  if (a.name === name) return { ok: true, name };
+  const clash = await db.prepare(`SELECT 1 AS x FROM room_agents WHERE email = ? AND book_id = ? AND name = ? AND id != ?`).bind(email, book, name, a.row_id).first();
+  if (clash) return takenError;
+  try {
+    await db.prepare(`UPDATE room_agents SET name = ? WHERE id = ?`).bind(name, a.row_id).run();
+  } catch {
+    return takenError; // the unique index (room_agents_name) lost a race
+  }
+  return { ok: true, name };
+}
+
+/** Remove one of your agents from the room. Its agent row stays as `removed` with its room and last name, so the Claude
+ *  that runs it is told so and stops (src/agentEntity.ts removedIn); its room row goes, so it leaves the app's list and
+ *  its machine's desired list at once (the runner closes its terminal). Also while it runs or its machine is offline. */
+export async function removeAgent(db: AdminDb, email: string, book: string, id: string, now = Date.now()): Promise<{ ok: true } | AdminError> {
+  const a = await agentIn(db, email, book, id);
+  if (!a) return notYours;
+  await db.batch([
+    db
+      .prepare(`UPDATE agents SET state = 'removed', ended_at = ?1, end_reason = 'removed', book_id = ?2, name = ?3 WHERE id = ?4 AND email = ?5`)
+      .bind(now, book, a.name, id, email),
+    db.prepare(`DELETE FROM room_agents WHERE id = ?`).bind(a.row_id),
+  ]);
+  return { ok: true };
+}

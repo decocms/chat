@@ -16,7 +16,7 @@ export const connectPrompt = (origin: string, roomId?: string) =>
  *  answer from an older server (or a test) gets the same rows from the same function. */
 export const callableOf = (
   data: Pick<AgentsResult, "sandboxes" | "agents"> &
-    Partial<Pick<AgentsResult, "personas" | "machines" | "callable">>,
+    Partial<Pick<AgentsResult, "mine" | "machines" | "callable">>,
   me: string,
 ) => data.callable ?? callableRows(data, me);
 /** The composer's @ list: every row that is on, so `@claude` shows even when only its claude-3 process listens. A row
@@ -125,10 +125,10 @@ export function agentPresence(
   /** The row a process is of: its agent, its sandbox, or itself (a session opened by hand). */
   const rowOf = (agent: (typeof mine)[number]) =>
     rows.find((row) =>
-      agent.persona
-        ? row.source === "agent" && row.id === agent.persona
-        : agent.machine?.startsWith("sb_")
-          ? row.source === "sandbox" && row.machine === agent.machine
+      agent.machine?.startsWith("sb_")
+        ? row.source === "sandbox" && row.machine === agent.machine
+        : agent.agent
+          ? row.source === "agent" && row.id === agent.agent
           : row.process === agent.id,
     );
   // A session opened by hand that is working is no row (the list has only the ones that listen): its own switch says.
@@ -136,7 +136,7 @@ export function agentPresence(
     const row = rowOf(agent);
     return row
       ? row.on
-      : !agent.persona &&
+      : !agent.agent &&
           !agent.machine?.startsWith("sb_") &&
           agent.delivery !== false;
   };

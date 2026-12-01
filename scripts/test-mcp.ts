@@ -144,7 +144,7 @@ const OwnSessions = z.object({
     z.object({
       id: z.optional(z.string()),
       machine: z.optional(z.nullable(z.string())),
-      persona: z.optional(z.nullable(z.string())),
+      agent: z.optional(z.nullable(z.string())),
       delivery: z.optional(z.boolean()),
     }),
   ),
@@ -172,7 +172,7 @@ export async function switchOn(
       await http.get(`/api/books/${room}/agents`),
     );
     const off = agents.filter(
-      (a) => a.id && !a.machine && !a.persona && a.delivery === false,
+      (a) => a.id && !a.machine && !a.agent && a.delivery === false,
     );
     for (const a of off)
       await http.post(`/api/books/${room}/delivery`, { agent: a.id, on: true });

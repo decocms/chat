@@ -1,6 +1,6 @@
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
-import { ensurePersonas, isKind, MACHINE_ROOMS_SQL, PERSONA_ID, promoteMain } from "./personas";
+import { applyRunnerReport, desiredFor, DESIRED_CLI, parseReport, reconciles } from "./desiredState";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
@@ -11,8 +11,8 @@ import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { selfIn } from "./agentNames";
-import { AGENT_HEADER, FOLDER_HEADER, SEAT_HEADER, SESSION_HEADER, folderOf, runnerSeats, seatOf, sessionOf, type Seat } from "./roomAgents";
-import { evictedIn, removedIn, removedWords } from "./agentEntity";
+import { AGENT_HEADER, FOLDER_HEADER, SEAT_HEADER, SESSION_HEADER, folderOf, seatOf, sessionOf, type Seat } from "./roomAgents";
+import { AgentRefused, evictedIn, removedIn, removedWords } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
 import {
@@ -252,25 +252,27 @@ export const TOOLS = [
   {
     name: "claude_rooms",
     description:
-      'The rooms where your human switched "Meu Claude" on or off in the deco.chat app, for a local runner (deco-chat herdr) that keeps one Claude Code per room open, in the order your human gave their rooms. on: true = they want a Claude in that room now. The runner passes its machine ({id, name, kind}) and the agent ids of the Claudes it runs: on is then that machine\'s switch, and seat ({seat, session, name}) is the seat of the agent it runs in that room: open it with DECO_CHAT_SEAT=<seat> and resume session.',
+      "The check-in of a machine's runner (deco-chat watch / deco-chat herdr --core). It answers `desired`: the exact list of agents that must run on this machine ({agent_id, room_id, title, name, kind, token, epoch, session}, src/desiredState.ts). The runner opens each one with DECO_CHAT_AGENT_ID=<token> in its env, closes the terminals of agents that are not in the list, and sends what runs in `report`. The same list comes over the hub's socket when it changes.",
     inputSchema: {
       type: "object",
       properties: {
         machine: {
           type: "object",
           description:
-            "the runner's machine: id (m_ + 32 hex), name, kind herdr | herdr-app | app (the runner inside the deco.chat menu bar app), and kinds: the agent CLIs found on it with their versions ({claude, codex, agy, opencode}: version)",
+            "the runner's machine: id (m_ + 32 hex), name, kind herdr | app, and kinds: the agent CLIs found on it with their versions ({claude, codex, agy, opencode}: version)",
         },
         agents: {
           type: "array",
           items: { type: "string" },
-          description: "agent ids (s_…) of the Claudes this runner opened",
+          description: "the connection ids (s_…) of the Claudes this runner opened",
         },
-        acks: {
+        report: {
           type: "object",
           description:
-            "a runner that reports its progress (the app's opening stages): send it on every call, so the seats on that it gets are marked as received; started: the seat row ids (the part of DECO_CHAT_SEAT before ':') for which it opened, restarted or woke a process since its last call",
+            "what runs: {v: the CLI version, agents: [{agent_id, epoch, terminal, state: opening | running | closing | failed, error}]}",
         },
+        acks: { type: "object", description: "sent by a runner before 1.10.10; ignored" },
+        persona: { type: "string", description: "sent by a runner before 1.10.10; ignored" },
       },
     },
   },
@@ -1514,6 +1516,17 @@ async function call(
     throw new Error(
       `${name} isn't available to a sandbox's agent (its login is limited to room ${me.room})`,
     );
+  /** Bind the agent of the runner's token in the room, once a minute per connection and room. A refusal (a stale
+   *  token, a removed agent, another machine) is the tool's error. */
+  const bindToken = async (id: string) => {
+    if (!me.seat || me.sandbox || !due(`bind:${me.agent}:${id}:${me.seat.nonce}`, 60_000)) return;
+    try {
+      await selfIn(db, me, id);
+    } catch (e) {
+      lastWrite.delete(`bind:${me.agent}:${id}:${me.seat.nonce}`);
+      throw e;
+    }
+  };
   const room = async () => {
     const id = str(a.room_id) || me.room || "";
     if (me.room && id !== me.room)
@@ -1522,6 +1535,10 @@ async function call(
       throw new Error(
         `room not found or you're not a member: ${id || "(empty)"}. Call inbox for the list.`,
       );
+    // A Claude its runner opened binds its agent first, with the launch token (src/agentEntity.ts bindAgent): its
+    // switch is that agent's. Before, the switch was read before the bind, from another agent of the machine (an off
+    // @claude), and the runner's Claude was told "switched off" and never bound (room dm5326…, Dec 2026).
+    await bindToken(id);
     // Switched off here (src/delivery.ts): out of the room, for every room tool but the ones that turn it on.
     if (!OFF_OK.has(name)) {
       const off = await offIn(db, me.agent, id);
@@ -1565,6 +1582,15 @@ async function call(
           name: `@${lost}`,
           error: `another session of your human took @${lost} in this room (a newer session, or --take); this one stops listening here`,
         };
+      // The runner's Claude binds its agent before it waits, so its switch and its wakes are its agent's.
+      if (only) {
+        try {
+          await bindToken(only);
+        } catch (e) {
+          if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
+          throw e;
+        }
+      }
       ctx.waitUntil(markListening(env, me.agent, me.email, only));
       const deadline = Date.now() + timeout * 1000;
       const routed = await routerOn(db, me.email);
@@ -1937,202 +1963,56 @@ async function call(
       return { you_are: { name: `@${self.name}` }, took: self.name === want };
     }
     case "claude_rooms": {
-      // A runner that sends its machine checks in (machines.seen_at) and gets, per room, the switch of the seats of
-      // that machine's agents (room_agents; none = off); the Claudes it runs (agent ids) become that machine's agents.
+      // A machine's runner checks in (machines.seen_at, its kinds) and gets the machine's desired agents
+      // (src/desiredState.ts): the server says what runs there, the runner only does it.
       const mc = recordValue(a.machine) ? a.machine : null;
       const mid =
         mc && typeof mc.id === "string" && MACHINE_ID.test(mc.id)
           ? await ownMachine(db, mc.id, me.email)
           : "";
-      let machine = "",
-        persona = "",
-        runKind: AgentKind | null = null,
-        mainOnly = 0;
-      if (mid) {
-        const name =
-          (typeof mc!.name === "string" ? mc!.name : "")
-            .replace(/[\p{Cc}]/gu, "")
-            .trim()
-            .slice(0, 40) || "computer";
-        const kind = mc!.kind === "herdr-app" || mc!.kind === "app" ? mc!.kind : "herdr";
-        const before = await db
-          .prepare(`SELECT email, seen_at FROM machines WHERE id = ?`)
-          .bind(mid)
-          .first<{ email: string; seen_at: number | null }>();
-        if (!before || before.email === me.email) {
-          machine = mid;
-          await db
-            .prepare(
-              `INSERT INTO machines (id, email, name, kind, seen_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-               ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind, seen_at = excluded.seen_at WHERE machines.email = excluded.email`,
-            )
-            .bind(mid, me.email, name, kind, Date.now())
-            .run();
-          // The agent kinds this machine has (shared/agentKinds.ts): "Adicionar agent" offers only these. An older
-          // CLI sends none, and the machine keeps what it had.
-          const kinds = machineKinds(mc!.kinds);
-          if (kinds)
-            await db
-              .prepare(`UPDATE machines SET kinds = ? WHERE id = ? AND email = ?`)
-              .bind(JSON.stringify(kinds), mid, me.email)
-              .run();
-          appCheckedIn(me.email);
-          const ids = (Array.isArray(a.agents) ? a.agents : [])
-            .filter(
-              (x): x is string =>
-                typeof x === "string" && /^s_[a-f0-9]{32}$/.test(x),
-            )
-            .slice(0, 50);
-          // The person's agents on this machine (src/personas.ts). A runner that runs one agent says which (persona);
-          // else it says its kind (machine.agent), and an older one says nothing: its Claudes' client tells.
-          const personas = await db
-            .prepare(`SELECT id, kind FROM agent_personas WHERE machine_id = ? AND email = ?`)
-            .bind(mid, me.email)
-            .all<{ id: string; kind: string }>();
-          const own =
-            typeof a.persona === "string" && PERSONA_ID.test(a.persona)
-              ? personas.results.find((p) => p.id === a.persona)
-              : undefined;
-          if (own) persona = own.id;
-          else if (typeof a.persona === "string" && a.persona)
-            // A runner of an agent that is gone (removed, or not this machine's): every room is off for it, never
-            // the rooms of its kind. Its main runner stops it at its next pass.
-            persona = "gone";
-          else {
-            runKind = isKind(mc!.agent) ? mc!.agent : null;
-            mainOnly = runKind && mc!.main === true ? 1 : 0;
-            const kind =
-              runKind ??
-              (ids.length &&
-              (
-                await db
-                  .prepare(
-                    `SELECT 1 FROM agents WHERE email = ? AND client LIKE '%codex%' AND id IN (${ids.map(() => "?").join(",")}) LIMIT 1`,
-                  )
-                  .bind(me.email, ...ids)
-                  .first()
-              )
-                ? "codex"
-                : "claude");
-            // A runner from step 4 on (it says its kind) starts one runner per agent: it makes an agent only on a
-            // machine with none, so an agent the person removed does not come back.
-            if (!runKind || !personas.results.length)
-              await ensurePersonas(db, me.email, mid, kind);
-            // The main runner runs the main agent of its kind: one is main whenever the machine has one of that kind.
-            else if (mainOnly) await promoteMain(db, me.email, mid, runKind);
-          }
-          // The Claudes it reports run on this machine. Which agent each one runs is not guessed here: a Claude binds
-          // its agent with the token the runner gave it (src/agentEntity.ts bindAgent).
-          if (ids.length && persona !== "gone")
-            await db
-              .prepare(`UPDATE agents SET machine_id = ?1 WHERE email = ?2 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})`)
-              .bind(mid, me.email, ...ids)
-              .run();
-          // Back online (or new): the person's open Agents views refetch.
-          if (
-            !before ||
-            !before.seen_at ||
-            Date.now() - before.seen_at > MACHINE_FRESH
-          )
-            ctx.waitUntil(poke(env, [me.email], { t: "me" }));
-        }
-      }
-      // A machine: each room is on when one of its agents is on there (src/personas.ts): the one this runner runs
-      // (persona), else the ones of its kind, else all of them (an older runner). listening: that agent, or any of the
-      // person's, waited on the room lately.
-      if (machine) {
-        const agents = (
-          await db
-            .prepare(`SELECT id, name, kind, main FROM agent_personas WHERE machine_id = ? AND email = ? ORDER BY created_at`)
-            .bind(machine, me.email)
-            .all<{ id: string; name: string; kind: string; main: number }>()
-        ).results;
-        // The agent this runner runs: its seat in each room (src/roomAgents.ts), which it opens with DECO_CHAT_SEAT
-        // and the seat's last session, and the agent whose process "listening" is about (MACHINE_ROOMS_SQL ?7).
-        const runs =
-          persona && persona !== "gone"
-            ? agents.find((x) => x.id === persona)
-            : runKind
-              ? agents.filter((x) => x.kind === runKind).sort((x, y) => y.main - x.main)[0]
-              : undefined;
-        const r = await db
-          .prepare(MACHINE_ROOMS_SQL)
-          .bind(Date.now() - LISTEN_FRESH, me.email, machine, persona, persona ? "" : (runKind ?? ""), mainOnly, persona || runs?.id || "")
-          .all<{ id: string; title: string; claude_on: number; listening: number }>();
-        const seats = runs
-          ? await runnerSeats(db, me.email, machine, runs, r.results.map((b) => ({ id: b.id, on: !!b.claude_on }))).catch(
-              (e) => (console.error("room_agents seats", String(e)), null),
-            )
-          : null;
-        // The runner's ack (a runner that sends `acks`, shared/agentStage.ts): it got each seat that is on and its
-        // agent does not listen in yet (runner_at, "Abrindo na <máquina>…"), and it opened or woke a process for the
-        // seats in acks.started ("Iniciando o Claude…"). Only the seats of the agent it runs; the app refetches.
-        const acks = recordValue(a.acks) ? a.acks : null;
-        if (acks && seats) {
-          const now = Date.now();
-          const started = new Set(
-            (Array.isArray(acks.started) ? acks.started : []).filter((x): x is string => typeof x === "string" && /^[0-9a-f-]{36}$/.test(x)).slice(0, 50),
-          );
-          const ids = (want: (b: { id: string; claude_on: number; listening: number }) => boolean) =>
-            r.results.filter(want).flatMap((b) => {
-              const id = seats.get(b.id)?.seat.split(":")[0];
-              return id ? [id] : [];
-            });
-          const got = ids((b) => !!b.claude_on && !b.listening);
-          const woke = ids(() => true).filter((id) => started.has(id));
-          const writes = [
-            db.prepare(`UPDATE machines SET runner_acks = 1 WHERE id = ? AND email = ? AND runner_acks IS NOT 1`).bind(machine, me.email),
-            ...got.map((id) =>
-              db
-                .prepare(`UPDATE room_agents SET runner_at = ?1 WHERE id = ?2 AND email = ?3 AND on_ = 1 AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`)
-                .bind(now, id, me.email),
-            ),
-            ...woke.map((id) => db.prepare(`UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE id = ?2 AND email = ?3 AND on_ = 1`).bind(now, id, me.email)),
-          ];
-          const done = await db.batch(writes).catch((e) => (console.error("room_agents acks", String(e)), []));
-          if (done.some((x, i) => i > 0 && (x as { meta?: { changes?: number } }).meta?.changes))
-            ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
-        }
-        return {
-          rooms: r.results.map((b) => ({
-            room_id: b.id,
-            title: b.title,
-            url: `${origin}/b/${b.id}`,
-            on: !!b.claude_on,
-            listening: !!b.listening,
-            ...(seats?.has(b.id) ? { seat: seats.get(b.id) } : {}),
-          })),
-          // This machine's agents, for a runner that opens one process per agent.
-          agents,
-        };
-      }
-      const r = await db
+      if (!mid) return { desired: [], rooms: [], agents: [] };
+      const name =
+        (typeof mc!.name === "string" ? mc!.name : "")
+          .replace(/[\p{Cc}]/gu, "")
+          .trim()
+          .slice(0, 40) || "computer";
+      const before = await db
+        .prepare(`SELECT email, seen_at FROM machines WHERE id = ?`)
+        .bind(mid)
+        .first<{ email: string; seen_at: number | null }>();
+      if (before && before.email !== me.email) return { desired: [], rooms: [], agents: [] };
+      await db
         .prepare(
-          // No machine (an older runner): the rooms where the person has a seat, on when one of their seats is on.
-          // listening = one of this person's agents waited on this room (or on all rooms) lately (LISTEN_FRESH), so the
-          // runner can tell a Claude whose listener died from one that's fine.
-          `SELECT b.id, b.title, (SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = b.id AND ra.email = m.email) AS claude_on,
-             EXISTS (SELECT 1 FROM agents a WHERE a.email = m.email AND a.listening_at > ?1 AND (a.listen_room = b.id OR a.listen_room IS NULL)) AS listening
-           FROM members m JOIN books b ON b.id = m.book_id
-           WHERE m.email = ?2 AND m.archived_at IS NULL AND EXISTS (SELECT 1 FROM room_agents ra WHERE ra.book_id = b.id AND ra.email = m.email)
-           ORDER BY m.position IS NULL, m.position, b.created_at`,
+          `INSERT INTO machines (id, email, name, kind, seen_at, created_at) VALUES (?1, ?2, ?3, 'herdr', ?4, ?4)
+           ON CONFLICT(id) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at WHERE machines.email = excluded.email`,
         )
-        .bind(Date.now() - LISTEN_FRESH, me.email)
-        .all<{
-          id: string;
-          title: string;
-          claude_on: number;
-          listening: number;
-        }>();
-      return {
-        rooms: r.results.map((b) => ({
-          room_id: b.id,
-          title: b.title,
-          url: `${origin}/b/${b.id}`,
-          on: !!b.claude_on,
-          listening: !!b.listening,
-        })),
-      };
+        .bind(mid, me.email, name, Date.now())
+        .run();
+      // The runner's version: an older runner (it does not reconcile) makes the app say "CLI too old".
+      if (me.cli) await db.prepare(`UPDATE machines SET runner_v = ? WHERE id = ? AND email = ?`).bind(me.cli, mid, me.email).run();
+      // The agent kinds this machine has (shared/agentKinds.ts): "Adicionar agent" offers only these.
+      const kinds = machineKinds(mc!.kinds);
+      if (kinds) await db.prepare(`UPDATE machines SET kinds = ? WHERE id = ? AND email = ?`).bind(JSON.stringify(kinds), mid, me.email).run();
+      appCheckedIn(me.email);
+      // The Claudes it reports run on this machine. Which agent each one runs is not guessed here: a Claude binds
+      // its agent with the token the runner gave it (src/agentEntity.ts bindAgent).
+      const ids = (Array.isArray(a.agents) ? a.agents : []).filter((x): x is string => typeof x === "string" && /^s_[a-f0-9]{32}$/.test(x)).slice(0, 50);
+      if (ids.length)
+        await db
+          .prepare(`UPDATE agents SET machine_id = ?1 WHERE email = ?2 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})`)
+          .bind(mid, me.email, ...ids)
+          .run();
+      // What runs (the HTTP fallback of the hub's {t:"runner"}).
+      const report = parseReport(a.report);
+      if (report && (await applyRunnerReport(db, me.email, mid, report).catch((e) => (console.error("runner report", String(e)), false))))
+        ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
+      // Back online (or new): the person's open Agents views refetch.
+      if (!before || !before.seen_at || Date.now() - before.seen_at > MACHINE_FRESH) ctx.waitUntil(poke(env, [me.email], { t: "me" }));
+      // A runner before the desired list gets nothing to open (it would act on its own cached seats, Dec 2026): `rooms`
+      // and `agents` are empty, so it opens nothing and stops its agents' runners. The app says "CLI too old".
+      if (!reconciles(me.cli))
+        return { desired: [], rooms: [], agents: [], update: `this runner is older than ${DESIRED_CLI}: run deco-chat update and restart it (deco-chat watch)` };
+      return { desired: await desiredFor(db, me.email, mid), rooms: [], agents: [] };
     }
     case "switch_claude": {
       const id = await room();

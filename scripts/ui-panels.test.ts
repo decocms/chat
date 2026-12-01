@@ -7564,6 +7564,60 @@ describe("composer ownership and interactions", () => {
     target.querySelector<HTMLTextAreaElement>("textarea")!.dispatchEvent(paste);
     expect(uploads).toBe(1);
   }, 30_000);
+  test("a file dropped or pasted in the Home's workspace (no room layout, no <main>) attaches", async () => {
+    let uploads = 0;
+    const drafts = createComposerDrafts();
+    peopleCleanups.push(() => drafts.dispose());
+    const workspace = document.createElement("section"),
+      chat = document.createElement("div"),
+      slot = document.createElement("div");
+    workspace.dataset.taskWorkspace = "";
+    workspace.append(chat, slot);
+    document.body.append(workspace);
+    active.push(
+      mountView("composer", slot, {
+        room: fixture(),
+        thread: "main",
+        vb: chatBridge,
+        drafts,
+        request: async () => ({ ok: false, error: "offline" }),
+        upload: async () => {
+          uploads++;
+          return attachment();
+        },
+        navigate: () => {},
+      }),
+    );
+    flushSync();
+    const file = () => {
+      const transfer = new window.DataTransfer();
+      transfer.items.add(
+        new window.File([new Uint8Array([1])], "note.txt", {
+          type: "text/plain",
+        }),
+      );
+      return transfer;
+    };
+    // A browser's drag lists "Files" in its types (happy-dom lists the MIME types).
+    const dragged = () => ({ types: ["Files"], files: file().files });
+    const over = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(over, "dataTransfer", { value: dragged() });
+    chat.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: dragged() });
+    chat.dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    await tick();
+    expect(uploads).toBe(1);
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: file() });
+    workspace.querySelector("textarea")!.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    await tick();
+    expect(uploads).toBe(2);
+    workspace.remove();
+  }, 30_000);
   test("poll creation keeps form until ACK plus same-thread authoritative poll message", async () => {
     const room = fixture(),
       sent: RoomCommand[] = [];
@@ -8606,23 +8660,25 @@ describe("collapsed sidebar and typed presence", () => {
       },
       presence: {
         // Your rows under you are your agents in the room's list (shared/callable.ts).
-        personas: [
+        mine: [
           {
-            id: "p1",
+            id: "e1",
             name: "codex",
             kind: "codex",
             machine: "m1",
             machine_name: "Mac",
+            managed: true,
             online: true,
             on: true,
             listening: true,
+            process: "a1",
           },
         ],
         agents: [
           {
             id: "a1",
             name: "codex",
-            persona: "p1",
+            agent: "e1",
             email: room.me,
             who: "Codex",
             repo: null,
@@ -9273,7 +9329,7 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     roomId: "room1",
     current: () => true,
     toggle: async () => {},
-    addPersona: async (input: {
+    addAgent: async (input: {
       machine: string;
       kind: string;
       name?: string;
@@ -9301,13 +9357,14 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
         machine("mini", "Mac mini", true, { claude: "2.0.9" }),
         machine("old", "Old Mac", true),
       ],
-      personas: [
+      mine: [
         {
-          id: "p1",
+          id: "e1",
           name: "claude",
           kind: "claude",
           machine: "mini",
           machine_name: "Mac mini",
+          managed: true,
           online: true,
           on: true,
           listening: true,
@@ -9379,7 +9436,7 @@ test("Adicionar agent: usable computers first, disabled ones at the end, back an
     '[data-agent-wizard-machine="mini"] [data-agent-wizard-kind="claude"]',
   )!.click();
   await settle();
-  $<HTMLFormElement>("[data-agent-persona-add]")!.requestSubmit();
+  $<HTMLFormElement>("[data-agent-add]")!.requestSubmit();
   for (let i = 0; i < 5 && !added.length; i++) await settle();
   expect(calls).toEqual([
     { machine: "mini", kind: "claude", name: "claude-2" },

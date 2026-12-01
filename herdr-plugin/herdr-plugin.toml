@@ -1,28 +1,19 @@
 id = "deco-chat"
 name = "deco-chat"
-version = "1.10.9"
+version = "1.10.10"
 min_herdr_version = "0.9.0"
-description = "Your deco.chat rooms as herdr workspaces: one Claude Code per room, in the room's folder, listening. Switch it on or off from the room's ✻ button on chat.decocms.com."
+description = "Retired: deco.chat's runner now runs in herdr-core (deco-chat watch, or the deco.chat app). Remove this plugin: herdr plugin uninstall deco-chat"
 platforms = ["linux", "macos"]
 
 # Installs the deco-chat CLI (~/.deco-chat) when it is missing. Login stays yours: run `deco-chat login` once.
 [[build]]
 command = ["sh", "install-cli.sh"]
 
-# When herdr starts: open the runner tab (skipped if a runner is already going).
-[[startup]]
-command = ["sh", "start.sh"]
-
-# The runner: `deco-chat herdr`, keeping one workspace per room that has Claude switched on.
-[[panes]]
-id = "runner"
-title = "deco-chat"
-placement = "tab"
-command = ["sh", "runner.sh"]
-
+# Retired (Dec 2026): the runner tab and its start hook are gone. `deco-chat watch` (the deco.chat app, or
+# deco-chat.service) is the only runner; it runs the agents in herdr-core terminals.
 [[actions]]
 id = "start"
-title = "deco.chat: start the room runner"
+title = "deco.chat: how to run the room runner now"
 contexts = ["workspace"]
 command = ["sh", "start.sh"]
 
