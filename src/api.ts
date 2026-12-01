@@ -1,11 +1,12 @@
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
-import { callableRows } from "../shared/callable";
+import { callableRows, rosterOf } from "../shared/callable";
 import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
-import { agentListens } from "./agentEntity";
-import { machineDown, type HubSocket } from "./agentPresence";
+import { agentListens, agentWorking } from "./agentEntity";
+import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { isKind } from "../shared/agentKinds";
 import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
+import { AGENT_STAGE_REASONS } from "../shared/agentStage";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
 const kindsOf = (raw: unknown) => {
@@ -241,7 +242,10 @@ export interface ApiServices {
     /** Every seat on one of your computers or sandboxes (`sandboxName` for a sandbox: it gets a seat if it has none). */
     machine(book: string, machine: string, on: boolean, sandboxName?: string): Promise<void>;
     /** One session's seat; false = not your session; "sandbox" = a sandbox's session (it follows its sandbox). */
-    agent(book: string, agent: string, on: boolean): Promise<boolean | "sandbox">;
+    agent(book: string, agent: string, on: boolean): Promise<boolean | "sandbox" | "down">;
+    /** Turn off your switches here whose agent does not listen and is past its time limit (src/switchSettle.ts), with
+     *  the reason; pokes your runners and apps when any changed. `downSince`: when a machine's hub stopped answering. */
+    settle?(book: string, downSince: (machine: string) => number | null): Promise<number>;
   };
   /** Wake the person's listeners for this room (their CLI hub waits on {t:"me", book}). */
   pokeListeners(roomId: string): void;
@@ -719,6 +723,8 @@ export const roomApi = accountApi
     } else if (agent) {
       const done = await svc.seats.agent(id, agent, on);
       if (done === "sandbox") return c.json({ error: "this agent follows its sandbox's switch" } satisfies ErrorBody, 400);
+      // Opened by hand and down: only its terminal brings it back (owner, msg 7481); the app offers remove instead.
+      if (done === "down") return c.json({ error: svc.en ? "this agent was opened by hand and is not running: reopen it in its terminal, or remove it" : "este agent foi aberto à mão e não está rodando: reabra no terminal, ou remova" } satisfies ErrorBody, 409);
       if (!done) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
     } else return c.json({ error: "say which: machine, agent or all" } satisfies ErrorBody, 400);
     svc.pokeAgents(id);
@@ -1015,7 +1021,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   const svc = c.get("svc"), id = c.req.param("id"), now = Date.now();
   // In parallel; your own members row is also the membership check.
   const me0 = c.get("email");
-  const [rows, machines, mine, sbx, own, removing] = await Promise.all([
+  // Your CLI hubs (a machine whose pings stopped is down), then the switches of yours here whose agent does not listen
+  // and is past its time limit go off with their reason (src/switchSettle.ts): the list never shows on and not listening.
+  const hubs: HubSocket[] = await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []);
+  await svc.seats?.settle?.(id, (m) => machineDownSince(hubs, m, now)).catch((e) => console.error("settle", String(e)));
+  const [rows, machines, mine, sbx, own, removing, roster] = await Promise.all([
     // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
     // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
     // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
@@ -1057,7 +1067,8 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     svc.sqlAll(
       `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
-         (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening
+         (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
+         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
@@ -1078,8 +1089,10 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       now - 60_000,
       now - KILL_RETRY,
     ),
+    // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
+    // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
+    svc.sqlAll(`SELECT ra.email, ra.name FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1`, id),
   ]);
-  const hubs: HubSocket[] = own.length || removing.length ? await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []) : [];
   const me=zm.object({claude_on:zm.optional(zm.unknown())}).safeParse(mine[0]);
   if(!me.success)return c.json(forbidden,403);
   const scalar=me.data.claude_on;
@@ -1126,12 +1139,14 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       }),
     ],
     mine: own.flatMap((row) => {
-      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; bound: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null };
+      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; working: number; bound: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null; state: string | null; bound_at: number | null; ended_at: number | null; off_reason: string | null };
       if (!isKind(p.kind)) return [];
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
       // already made its agent down in D1 (listening is then 0).
       const down = !!p.machine_id && machineDown(hubs, p.machine_id, now);
+      const downSince = p.machine_id ? machineDownSince(hubs, p.machine_id, now) : null;
       const managed = p.managed === 1;
+      const reason = AGENT_STAGE_REASONS.find((r) => r === p.off_reason);
       return [
         {
           id: p.id,
@@ -1143,10 +1158,18 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH,
           on: p.on_ === 1,
           listening: !down && p.listening === 1,
+          working: !down && p.working === 1,
           bound: p.bound === 1,
           process: p.conn_id,
-          // Its opening stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages.
-          ...(managed ? { cli_old: !reconciles(p.runner_v), acks: true, switched_at: p.switched_at ?? null, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null, server_now: now } : {}),
+          // Its stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages. The same inputs as
+          // the server's settleSwitches (src/switchSettle.ts), which turned a failed one off before this read.
+          ran: !!p.bound_at && p.bound_at >= (p.switched_at ?? 0),
+          ended: p.state === "ended" || (p.state === "idle" && !!p.ended_at),
+          down_at: p.state === "down" ? (p.ended_at ?? now) : downSince,
+          switched_at: p.switched_at ?? null,
+          server_now: now,
+          ...(reason && p.on_ !== 1 ? { off_reason: reason } : {}),
+          ...(managed ? { cli_old: !reconciles(p.runner_v), acks: true, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null } : {}),
         },
       ];
     }),
@@ -1161,6 +1184,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   });
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
   out.callable = callableRows(out, me0);
+  out.roster = rosterOf(roster, out.sandboxes);
   return c.json(out, 200);
 });
 

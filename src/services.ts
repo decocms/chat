@@ -33,6 +33,7 @@ import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
 import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
 import { seatSwitch } from "./seatSwitch";
+import { settleSwitches } from "./switchSettle";
 import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
 import type { HubSocket } from "./agentPresence";
@@ -230,6 +231,12 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       mine: (book, on, every) => seatSwitch.mine(env.DB, email, book, on, every),
       machine: (book, machine, on, sandboxName) => seatSwitch.machine(env.DB, email, machine, book, on, sandboxName),
       agent: (book, agent, on) => seatSwitch.agent(env.DB, email, agent, book, on),
+      settle: async (book, downSince) => {
+        const n = await settleSwitches(env.DB, { email, book }, Date.now(), { downSince });
+        // The machines' runners get their desired list again (the Person DO pushes it on this poke), and the apps read again.
+        if (n) ctx.waitUntil(poke(env, [email], { t: "agents", book }));
+        return n;
+      },
     },
     search: async (q) => {
       if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success) return false;

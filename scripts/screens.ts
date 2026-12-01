@@ -724,10 +724,11 @@ try {
     }
   }
   if (flag("agent-stages")) {
-    // The opening stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage
-    // in "Seus agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, and the errors (the runner did
-    // not answer, the Claude did not take its agent, the Claude did not start to listen, the CLI is too old, the machine
-    // is offline). The room's agents answer is faked here (test data only).
+    // The stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage in "Seus
+    // agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, trabalhando, esperando a sessão,
+    // reconectando, and the errors (the runner did not answer, the Claude did not take its agent, the Claude did not
+    // start to listen, the CLI is too old, the machine is offline), each shown with its switch off, a switch the server
+    // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
       [390, 844, "390"],
@@ -800,6 +801,35 @@ try {
           box,
           "dev-box",
         ),
+        // On and not listening does not stay (Gimenes, Dec 2026, src/switchSettle.ts): it works, it waits for its
+        // session or its machine with a time limit, or the server turned it off with the reason.
+        row("a_working", "trabalhando", {
+          switched_at: now - 3600_000,
+          started_at: now - 3590_000,
+          working: true,
+          bound: true,
+        }),
+        row("a_waiting", "esperando", {
+          switched_at: now - 10_000,
+          managed: false,
+        }),
+        row("a_reconnecting", "reconectando", {
+          switched_at: now - 3600_000,
+          started_at: now - 3590_000,
+          down_at: now - 30_000,
+          online: false,
+        }),
+        row("a_ended", "caiu", {
+          switched_at: now - 3600_000,
+          on: false,
+          off_reason: "ended",
+        }),
+        row("a_session", "sem-sessao", {
+          switched_at: now - 3600_000,
+          on: false,
+          managed: false,
+          off_reason: "session",
+        }),
       ];
       await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
         const response = await route.fetch();
@@ -879,7 +909,26 @@ try {
         a_listen: "failed",
         a_cli: "failed",
         a_offline: "failed",
+        a_working: "working",
+        a_waiting: "waiting",
+        a_reconnecting: "reconnecting",
+        a_ended: "off",
+        a_session: "off",
       } as const;
+      // A session opened by hand that fell has no switch: only remove (owner, msg 7481).
+      if (
+        (await foot
+          .locator(
+            '[data-agent-row-wrap="a_session"][data-agent-down] [data-agent-remove]',
+          )
+          .count()) !== 1 ||
+        (await foot
+          .locator('[data-agent-row-wrap="a_session"] [role="switch"]')
+          .count()) !== 0
+      )
+        throw new Error(
+          "agent-stages: a_session (opened by hand, down) must show remove and no switch",
+        );
       for (const [pid, stage] of Object.entries(want)) {
         const got = await foot
           .locator(`[data-agent-row-wrap="${pid}"]`)
@@ -890,6 +939,13 @@ try {
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
+      // The end of the list: working, waiting, reconnecting, a switch the server turned off, and a fallen session
+      // opened by hand (no switch).
+      await foot
+        .locator('[data-agent-row-wrap="a_session"]')
+        .scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
+      shots.push(`agent-stages-end-${tag}.png`);
       await context.close();
     }
   }

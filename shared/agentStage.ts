@@ -1,4 +1,4 @@
-// The opening stages of an agent turned on in a room (product owner, Dec 2026), shown on its row in "Seus agents". The
+// The stages of an agent turned on in a room (product owner, Dec 2026), shown on its row in "Seus agents". The
 // server owns the desired state of each machine (src/desiredState.ts); the stages say how far the machine got:
 //   1. sending:   the switch is saved (room_agents.switched_at): the agent is in its machine's desired list, and the
 //                 machine's runner has not reported it yet.
@@ -7,11 +7,44 @@
 //   4. listening: the agent's own session waits on the room.
 // Each stage has a time limit; past it the row says why: the machine is offline, its CLI is too old to take the desired
 // list, the runner did not report the agent, its Claude did not bind the agent (its launch token), or it bound and did
-// not start to listen. An agent that a session opened by hand runs (not managed) has no stages: it listens or it idles.
+// not start to listen.
+//
+// On and not listening is not a state that stays (Gimenes, Dec 2026: "o switcher on e o agent não ouvindo é um estado
+// impossível"). The switch means "I want it to listen"; the row shows one of these while it is on:
+//   - listening, or working: its own live session called in the last LISTEN_FRESH (it works on a message and is not in
+//     a wait now);
+//   - sending, opening, starting (an agent that a runner opens), or waiting (a session opened by hand: the app waits for
+//     that session to call), each until its time limit;
+//   - reconnecting: its machine's hub dropped (a laptop that sleeps), until STAGE_WAIT.reconnecting.
+// Any other case is "failed": the server turns the switch off and keeps the reason (room_agents.off_reason,
+// src/seatSwitch.ts settleSwitches), and the app shows the switch off with that reason. Turning it on again is a new
+// launch: the runner opens the agent again (managed), or the app waits for its session again (opened by hand).
 
 export type AgentStage =
-  "off" | "idle" | "sending" | "opening" | "starting" | "listening" | "failed";
-export type AgentStageReason = "offline" | "cli" | "runner" | "bind" | "listen";
+  | "off"
+  | "sending"
+  | "opening"
+  | "starting"
+  | "waiting"
+  | "reconnecting"
+  | "working"
+  | "listening"
+  | "failed";
+/** Why an agent that was on did not listen (or stopped): its switch went off with this reason.
+ *  offline: its machine is offline. cli: its runner is too old. runner: the runner did not report it. bind: its Claude
+ *  did not take its agent. listen: it took it and did not start to listen. ended: its session listened (or ran) after
+ *  the switch and then stopped (its Claude exited or went quiet). session: an agent opened by hand with no session. */
+export type AgentStageReason =
+  "offline" | "cli" | "runner" | "bind" | "listen" | "ended" | "session";
+export const AGENT_STAGE_REASONS = [
+  "offline",
+  "cli",
+  "runner",
+  "bind",
+  "listen",
+  "ended",
+  "session",
+] as const satisfies readonly AgentStageReason[];
 
 /** How long each stage may take before it is an error. */
 export const STAGE_WAIT = {
@@ -22,18 +55,31 @@ export const STAGE_WAIT = {
   /** The terminal opened → its Claude binds the agent and listens. A Claude that resumes a long conversation can take a
    *  while. */
   starting: 120_000,
+  /** A session opened by hand, switched on with no live session: the time it has to call (a Claude that is open and
+   *  waits for its switch listens at once; else its person opens it again). */
+  waiting: 120_000,
+  /** Its machine's hub dropped (the socket closed, or no pong): the time it has to come back. Same as MACHINE_FRESH. */
+  reconnecting: 7 * 60_000,
 } as const;
 
 export type StageInput = {
   on: boolean;
   online: boolean;
   listening: boolean;
+  /** Its own live session called in the last LISTEN_FRESH (it works and is not in a wait now). */
+  working?: boolean;
   /** Its machine's runner opens it. Default true. */
   managed?: boolean;
   /** A live session runs it. */
   bound?: boolean;
   /** Its machine's runner is older than the desired list. */
   cli_old?: boolean;
+  /** A session bound it after the switch (it ran in this turn on). */
+  ran?: boolean;
+  /** Its session ended (its Claude exited, went quiet, or moved to another agent); never set for one that never ran. */
+  ended?: boolean;
+  /** Since when its machine's hub is down (the socket closed, or it stopped answering pings), when it is. */
+  down_at?: number | null;
   switched_at?: number | null;
   runner_at?: number | null;
   started_at?: number | null;
@@ -41,24 +87,37 @@ export type StageInput = {
   server_now?: number;
 };
 
-/** The stage of one agent in one room at `now` (the app's clock). */
+/** The stage of one agent in one room at `now` (the app's clock, or the server's). */
 export function agentStage(
   p: StageInput,
   now: number,
 ): { stage: AgentStage; reason?: AgentStageReason } {
   if (!p.on) return { stage: "off" };
   if (p.listening) return { stage: "listening" };
-  if (p.managed === false) return { stage: "idle" };
+  if (p.working) return { stage: "working" };
+  const age = (t: number) => Math.max(now - t, (p.server_now ?? 0) - t);
+  if (p.down_at && age(p.down_at) <= STAGE_WAIT.reconnecting)
+    return { stage: "reconnecting" };
+  // Its session stopped: it fell (caiu). For a runner's agent only a session of this turn on counts (an older one that
+  // exits after a new launch does not fail it); a session opened by hand has no launch, any of its sessions counts.
+  if (p.ended && (p.ran || p.managed === false))
+    return { stage: "failed", reason: "ended" };
+  const sw = p.switched_at ?? 0;
+  if (p.managed === false)
+    return sw && age(sw) <= STAGE_WAIT.waiting
+      ? { stage: "waiting" }
+      : { stage: "failed", reason: p.ran ? "ended" : "session" };
   if (!p.online) return { stage: "failed", reason: "offline" };
   if (p.cli_old) return { stage: "failed", reason: "cli" };
-  const age = (t: number) => Math.max(now - t, (p.server_now ?? 0) - t);
-  const sw = p.switched_at ?? 0;
   // A stage counts only for the switch's latest turn on (the server clears them then, this also covers a stale read).
   const started = p.started_at && p.started_at >= sw ? p.started_at : null;
   const got = p.runner_at && p.runner_at >= sw ? p.runner_at : null;
   if (started)
     return age(started) > STAGE_WAIT.starting
-      ? { stage: "failed", reason: p.bound ? "listen" : "bind" }
+      ? {
+          stage: "failed",
+          reason: p.bound ? "listen" : p.ran ? "ended" : "bind",
+        }
       : { stage: "starting" };
   if (got)
     return age(got) > STAGE_WAIT.opening
@@ -68,3 +127,17 @@ export function agentStage(
     ? { stage: "failed", reason: "runner" }
     : { stage: "sending" };
 }
+
+/** The stages that wait for the agent (each has a time limit). */
+export const STAGE_PENDING: readonly AgentStage[] = [
+  "sending",
+  "opening",
+  "starting",
+  "waiting",
+  "reconnecting",
+];
+
+/** The switch as the app shows it: on only while the agent listens, works or is in a stage with a time limit. A failed
+ *  stage shows off at once, also before the server wrote it (it does at its next read). */
+export const switchShown = (s: { stage: AgentStage }) =>
+  s.stage !== "off" && s.stage !== "failed";
