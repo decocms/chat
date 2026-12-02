@@ -33,9 +33,10 @@ const task = (status: "todo" | "done") => ({
   due: null,
 });
 
-test("flag: only gimenes@deco.cx gets sidebarInbox", () => {
+test("flag: only the listed people get sidebarInbox", () => {
   expect(flagsFor({}, ME).sidebarInbox).toBe(true);
   expect(flagsFor({}, "Gimenes@Deco.cx ").sidebarInbox).toBe(true);
+  expect(flagsFor({}, "leandro@deco.cx").sidebarInbox).toBe(true);
   expect("sidebarInbox" in flagsFor({}, "zip@deco.cx")).toBe(false);
   expect(flagsFor({}, "zip@deco.cx").dataflow).toBe("wsme");
 });
