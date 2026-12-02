@@ -325,3 +325,50 @@ export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
 /** The thread's next open task: the first not done, in its order. */
 export const nextTask = (epic: Pick<Epic, "tasks">) =>
   epic.tasks.find((task) => !task.done && task.status !== "done") ?? null;
+
+/** The chips shown (v7): "Pra você" and "Done" only when they have threads, "Todas" always. A chip that went away
+ *  hands its place to "Pra você", then "Todas". */
+export function inboxChips(
+  counts: { you: number; all: number; done: number },
+  selected: InboxFilter,
+): { chips: InboxFilter[]; selected: InboxFilter } {
+  const chips: InboxFilter[] = [
+    ...(counts.you ? (["you"] as const) : []),
+    "all",
+    ...(counts.done ? (["done"] as const) : []),
+  ];
+  return {
+    chips,
+    selected: chips.includes(selected)
+      ? selected
+      : chips.includes("you")
+        ? "you"
+        : "all",
+  };
+}
+/** The search's words in a line, marked (accents and case ignored, like roomSearch's matchesQuery). */
+export function markParts(value: string, query: string) {
+  const fold = (s: string) =>
+    s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const words = fold(query)
+    .split(/\s+/)
+    .filter((w) => w.length > 1);
+  if (!words.length) return [{ text: value, hit: false }];
+  // Fold keeps one char per char only when no accent: map folded positions back through the per-char fold.
+  const folded = [...value].map((c) => fold(c));
+  const flat = folded.join("");
+  const hit = new Array<boolean>(flat.length).fill(false);
+  for (const word of words)
+    for (let i = flat.indexOf(word); i >= 0; i = flat.indexOf(word, i + 1))
+      hit.fill(true, i, i + word.length);
+  const parts: { text: string; hit: boolean }[] = [];
+  let at = 0;
+  [...value].forEach((char, index) => {
+    const on = folded[index]!.length > 0 && hit[at]!;
+    at += folded[index]!.length;
+    const last = parts[parts.length - 1];
+    if (last && last.hit === on) last.text += char;
+    else parts.push({ text: char, hit: on });
+  });
+  return parts;
+}

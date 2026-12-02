@@ -54,7 +54,10 @@
     agentsOnline = 0,
     onstartcall,
     onstartcallplain,
+    noSearch = false,
   }: {
+    /** The inbox (flag sidebarInbox) holds the room's search: the bar has none. */
+    noSearch?: boolean;
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
     layout: RoomLayoutController;
@@ -422,7 +425,9 @@
       data-header-title
       class="hidden min-w-0 flex-1 basis-0 md:flex md:min-w-24"
     >
-      {#if searchInTitle}{@render search("h-8 w-full max-w-80 px-2.5")}{/if}
+      {#if searchInTitle && !noSearch}{@render search(
+          "h-8 w-full max-w-80 px-2.5",
+        )}{/if}
       <RoomBarTitle
         room={header.room}
         thread={header.thread}
@@ -443,7 +448,7 @@
           />{/if}
       </div>{/if}
     <!-- A DM has the search too (Gimenes #4326), at the bar's end: the person's name keeps the title's place. -->
-    {#if !searchInTitle}{@render search(
+    {#if !searchInTitle && !noSearch}{@render search(
         [
           "mr-1 h-8 px-2.5 transition-[width] duration-150",
           searching.person ? "w-64" : "w-44 focus-within:w-60",

@@ -28,6 +28,8 @@
     thread,
     friends = [],
     inbox = false,
+    search,
+    onjump,
     vb,
     send,
     request,
@@ -239,6 +241,9 @@
             {thread}
             {vb}
             onopen={open}
+            {search}
+            {onjump}
+            {pinned}
           />{:else}<EpicTree
             {room}
             {thread}
@@ -298,7 +303,18 @@
         >
       </div>{/snippet}
     <!-- Pinned under the threads, on a phone too (Gimenes #6117). People & agents is a pane beside the chat. A DM has neither. -->
-    {#if !dm}<div class="contents">
+    {#snippet pinned()}<PinnedItems
+        {room}
+        session={pins}
+        {send}
+        {request}
+        onopenfile={onopenpinfile}
+        onopenapp={onopenpinapp}
+        activeApp={activePinApp}
+        t={vb.t}
+      />{/snippet}
+    <!-- With the inbox the pinned items are its pin button's section, at the top of the list. -->
+    {#if !dm && !inbox}<div class="contents">
         <PinnedItems
           {room}
           session={pins}

@@ -500,6 +500,13 @@
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
         inbox={sidebarInbox($personal.me)}
+        search={(filter, signal) =>
+          services.personal.api.roomSearch(
+            $view!.sidebar.room.id,
+            filter,
+            signal,
+          )}
+        onjump={(id, thread) => $view?.chat?.actions.navigate(id, thread)}
         hideSheetHandle
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
@@ -557,6 +564,7 @@
         {layout}
         {current}
         {back}
+        noSearch={sidebarInbox($personal.me)}
         tabs={$view.toolbar}
         viewControls={callReady && !callIdle ? callControls : undefined}
         agentsOnline={$view.sidebar.presence?.agents.filter(

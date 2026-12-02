@@ -32,6 +32,7 @@ for (const name of [
   "requestAnimationFrame",
   "cancelAnimationFrame",
   "matchMedia",
+  "localStorage",
 ]) {
   const value =
     name === "window" ? environment : Reflect.get(environment, name);
@@ -43,6 +44,7 @@ for (const name of [
         "requestAnimationFrame",
         "cancelAnimationFrame",
         "matchMedia",
+  "localStorage",
       ].includes(name)
         ? value.bind(environment)
         : value,
@@ -219,4 +221,153 @@ test("the flag is known before /api/me from the last answer", async () => {
   expect(sidebarInbox(null, store)).toBe(true); // a reload, /api/me not here yet: the inbox, never the old list
   expect(sidebarInbox({ flags: {} }, store)).toBe(false);
   expect(sidebarInbox(null, store)).toBe(false);
+});
+
+const epic = (
+  id: string,
+  title: string,
+  over: Record<string, unknown> = {},
+) => ({
+  id,
+  title,
+  tasks: [],
+  owner: ME,
+  from_msg: null,
+  parent: null,
+  status: null,
+  prod: null,
+  created: 1,
+  last: 2,
+  ...over,
+});
+const message = (
+  id: number,
+  thread: string,
+  text: string,
+  author = "ana@deco.cx",
+) => ({ id, thread, author, ts: id, text }) as Room["messages"][number];
+const chipKeys = (target: Element) =>
+  [...target.querySelectorAll("[data-inbox-chip]")].map((el) =>
+    el.getAttribute("data-inbox-chip"),
+  );
+
+test("v7: a new room shows only Todas and one muted line", () => {
+  const view = render(baseRoom({ at: 1 }));
+  expect(chipKeys(view.target)).toEqual(["all"]);
+  expect(
+    view.target.querySelector("[data-inbox-empty]")?.textContent?.trim(),
+  ).toBe("Nenhuma conversa ainda");
+  view.done();
+});
+
+test("v7: Pra você hidden with no threads for me, Done hidden with none done; falls back to Todas", () => {
+  const view = render(
+    baseRoom({
+      at: 1,
+      epics: [epic("a", "Alpha") as Room["epics"][number]],
+      messages: [message(1, "a", "oi")],
+    }),
+  );
+  expect(chipKeys(view.target)).toEqual(["all"]);
+  expect(
+    view.target
+      .querySelector("[data-inbox-chip][aria-selected=true]")
+      ?.getAttribute("data-inbox-chip"),
+  ).toBe("all");
+  expect(view.target.querySelectorAll("[data-inbox-row]").length).toBe(1);
+  view.done();
+  const mine = render(
+    baseRoom({
+      at: 1,
+      epics: [
+        epic("a", "Alpha"),
+        epic("d", "Delta", { done: true }),
+      ] as Room["epics"],
+      messages: [message(1, "a", "oi", ME)],
+    }),
+  );
+  expect(chipKeys(mine.target)).toEqual(["you", "all", "done"]);
+  mine.done();
+});
+
+test("v7: search opens with /, lists thread and message hits inline, Esc closes; no results says so", async () => {
+  const view = render(
+    baseRoom({
+      at: 1,
+      epics: [
+        epic("a", "Migração do banco"),
+        epic("b", "Landing"),
+      ] as Room["epics"],
+      messages: [message(1, "b", "o banco caiu ontem")],
+    }),
+  );
+  document.body.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "/", bubbles: true }),
+  );
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "/" }));
+  flushSync();
+  const input = view.target.querySelector<HTMLInputElement>(
+    "[data-inbox-search-input]",
+  )!;
+  expect(input).toBeTruthy();
+  expect(view.target.querySelector("[data-inbox-chip]")).toBeNull();
+  input.value = "banco";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+  expect(
+    [...view.target.querySelectorAll("[data-inbox-hit-thread]")].map((el) =>
+      el.getAttribute("data-inbox-hit-thread"),
+    ),
+  ).toEqual(["a"]);
+  const hit = view.target.querySelector("[data-inbox-hit-message]")!;
+  expect(hit.textContent).toContain("mensagem em");
+  expect(hit.textContent).toContain("Landing");
+  expect(
+    view.target.querySelector("[data-inbox-hit-thread] mark")?.textContent,
+  ).toBe("banco");
+  input.value = "zzzz";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+  expect(
+    view.target.querySelector("[data-inbox-search-empty]")?.textContent,
+  ).toContain("Nada para “zzzz”");
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  flushSync();
+  expect(view.target.querySelector("[data-inbox-search-input]")).toBeNull();
+  view.done();
+});
+
+test("v7: the pin button shows the pinned items at the top, remembered per room", async () => {
+  const { createRawSnippet } = await import("svelte");
+  const pinned = createRawSnippet(() => ({
+    render: () => "<div data-test-pins>Fixados</div>",
+  }));
+  localStorage.removeItem("vb:inboxPins:r");
+  const mountIt = () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const app = mount(InboxList, {
+      target,
+      props: {
+        room: baseRoom({ at: 1 }),
+        thread: "main",
+        vb,
+        onopen: () => {},
+        pinned,
+      },
+    });
+    flushSync();
+    return { target, app };
+  };
+  const first = mountIt();
+  expect(first.target.querySelector("[data-test-pins]")).toBeNull();
+  first.target.querySelector<HTMLButtonElement>("[data-inbox-pins]")!.click();
+  flushSync();
+  expect(first.target.querySelector("[data-test-pins]")).toBeTruthy();
+  unmount(first.app);
+  const again = mountIt();
+  expect(again.target.querySelector("[data-test-pins]")).toBeTruthy();
+  unmount(again.app);
 });

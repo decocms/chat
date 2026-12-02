@@ -6,7 +6,9 @@ import {
   forYou,
   dmInbox,
   inboxDiff,
+  inboxChips,
   inboxLoading,
+  markParts,
   keepForYou,
   nextTask,
   waitKinds,
@@ -310,4 +312,32 @@ test("DM preview: an agent's line falls back to @agent (no name in /api/me)", ()
       null,
     ).preview?.who,
   ).toEqual({ kind: "agent", name: "agent" });
+});
+
+test("v7 chips: you and done only with threads, all always; the selection falls back to you, then all", () => {
+  expect(inboxChips({ you: 2, all: 5, done: 1 }, "done")).toEqual({
+    chips: ["you", "all", "done"],
+    selected: "done",
+  });
+  expect(inboxChips({ you: 2, all: 5, done: 0 }, "done")).toEqual({
+    chips: ["you", "all"],
+    selected: "you",
+  });
+  expect(inboxChips({ you: 0, all: 5, done: 1 }, "you")).toEqual({
+    chips: ["all", "done"],
+    selected: "all",
+  });
+  expect(inboxChips({ you: 0, all: 0, done: 0 }, "you")).toEqual({
+    chips: ["all"],
+    selected: "all",
+  });
+});
+
+test("search marks: words found accent- and case-blind", () => {
+  expect(markParts("Migração do Banco", "migracao banco")).toEqual([
+    { text: "Migração", hit: true },
+    { text: " do ", hit: false },
+    { text: "Banco", hit: true },
+  ]);
+  expect(markParts("abc", "x")).toEqual([{ text: "abc", hit: false }]);
 });

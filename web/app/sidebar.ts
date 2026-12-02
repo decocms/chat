@@ -51,6 +51,15 @@ export type SidebarProps = {
   friends?: string[];
   /** The flag sidebarInbox (src/flags.ts): the threads as an in-room inbox (InboxList) in place of the tabs and tree. */
   inbox?: boolean;
+  /** With the inbox: the room's message search for its inline results (the top bar's, GET /api/books/:id/search). */
+  search?: (
+    filter: import("../features/chat/roomSearch").SearchFilter & {
+      before?: number;
+    },
+    signal: AbortSignal,
+  ) => Promise<import("../../shared/schemas").RoomSearchResult>;
+  /** With the inbox: open a message the search found, in its thread. */
+  onjump?: (id: number, thread: string) => void;
   vb: SidebarBridge;
   send: SendRoomCommand;
   request: RequestRoomCommand;
