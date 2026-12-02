@@ -26,11 +26,23 @@ export const LEGACY_KINDS = {
   app_key: "an MCP app sent the vibebook/compose or vibebook/reference key",
   embed_global: "an HTML embed read window.vibebook",
   route_ws_room:
-    "the deprecated room socket /ws/:id was opened (dim v: web room, web call, web peek, cli <major.minor>, or cli old)",
+    "the deprecated room socket /ws/:id was opened (dim v: room, call, peek, cli <major.minor>, or cli old; dim client: LEGACY_CLIENTS)",
   route_ws_me:
-    "the deprecated /ws-me (the old name of /realtime) was opened (dim v: web, cli <major.minor>, or cli old)",
+    "the deprecated /ws-me (the old name of /realtime) was opened (dim v: none, cli <major.minor>, or cli old; dim client: LEGACY_CLIENTS)",
 } as const;
 export type LegacyKind = keyof typeof LEGACY_KINDS;
+
+/** The dim `client` of the route_* kinds: who opened the route, from its User-Agent (src/legacy.ts legacyClient).
+ *  Rows before Dec 2026 have no client, and their v says "web room", "web call", "web peek" or "web" for any client. */
+export const LEGACY_CLIENTS = [
+  "web",
+  "ios",
+  "android",
+  "desktop",
+  "cli",
+  "other",
+] as const;
+export type LegacyClient = (typeof LEGACY_CLIENTS)[number];
 
 /** The kinds that only the browser sees: it reports them with POST /api/legacy. */
 export const LEGACY_CLIENT_KINDS = [

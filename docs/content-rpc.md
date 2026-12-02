@@ -246,13 +246,26 @@ These routes stay for old clients and the kill switch. Do not add new uses. The 
   - The Home's look at one item (`?peek=1`): only when the data flow is off. The task workspace uses `room.get` and `room.here` with `peek`. The Inbox's actions and the user center's answers send one `room.command` (`sendRoomCommandOnceHttp`). They go back to a short `?peek=1` socket only when `/api/rpc` answers 404.
 - `/ws-me` (the old name of `/realtime`): only when the data flow is off. Tabs of an older app also open it. It gets no room events.
 
-Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the client (`web room`, `web call`, `web peek`, `web`, `cli <major.minor>`, or `cli old`), the person as a keyed hash (`visitor`, HMAC with `SESSION_SECRET`), at most once a day per person, client and route (one D1 write per new key and isolate). To see who still uses them, per week:
+Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the variant (`room`, `call` or `peek` on `/ws/:id`, none on `/ws-me`) or, for a CLI, `cli <major.minor>` or `cli old`, dim `client` = who opened it, the person as a keyed hash (`visitor`, HMAC with `SESSION_SECRET`), at most once a day per person, route, `v` and `client` (one D1 write per new key and isolate).
+
+`client` comes from the request (`legacyClient` in `src/legacy.ts`). The raw User-Agent is never stored:
+
+| `client`  | How the Worker knows it                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `web`     | a browser's User-Agent (`Mozilla/5.0 ...`), also a phone's browser and the installed app (PWA)                                  |
+| `ios`     | URLSession's default User-Agent (`<app>/<build> CFNetwork/... Darwin/...`): the iOS app (decocms/chat-ios) sets none of its own |
+| `android` | OkHttp's default User-Agent (`okhttp/<version>`): the Android app (decocms/chat-android) sets none of its own                   |
+| `desktop` | no User-Agent: the desktop app's sockets (decocms/chat-desktop, tungstenite) send none                                          |
+| `cli`     | a CLI header (`x-deco-chat-cli`, `x-deco-chat-machine`, or the old header names), or a Bun, Node or Deno User-Agent             |
+| `other`   | anything else                                                                                                                   |
+
+A client can name itself with the header `x-deco-chat-client` (one of the values above). It wins over the User-Agent. Rows from before this dim have no `client`, and their `v` is `web room`, `web call`, `web peek` or `web` for every client. To see who still uses them, per week:
 
 ```sh
 bun scripts/legacy-report.ts --weeks 4
 ```
 
-Remove a route only after its kind has no people for some weeks and the kill switch (`DATAFLOW_WSME=off`) no longer falls back to it. Until all tabs of older apps are reloaded, `web room`, `web call`, `web peek` and `/ws-me` still come from them.
+Remove a route only after its kind has no people for some weeks and the kill switch (`DATAFLOW_WSME=off`) no longer falls back to it. Until all tabs of older apps are reloaded, client `web` still comes from them. The phone apps (`ios`, `android`) and the desktop app (`desktop`) still open `/ws/:id` and `/ws-me` until they move to `/realtime` and `/api/rpc`.
 
 ## Limits
 

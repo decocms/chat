@@ -2,11 +2,11 @@
 // (shared/legacy.ts). A listener calls every ≤50 s, so the event can never be one row per request:
 // - per isolate, a key that was recorded today is skipped without a D1 call;
 // - in D1, the insert happens only when no row for the same kind, person, dims and day is there.
-// Only low-cardinality dims (kind, v). The person is the `user` column, as in every other event.
-import { CLI_FALLBACKS, LEGACY_CLI_MIN, LEGACY_EVENT, OLD_CLI, OLD_EMBED_GLOBAL, OLD_HEADER_PREFIX, OLD_HOST, OLD_NAME, OLD_NPM_PACKAGE, OLD_UI_PREFIX, type LegacyKind } from "../shared/legacy";
+// Only low-cardinality dims (kind, v, client). The person is the `user` column, as in every other event.
+import { CLI_FALLBACKS, LEGACY_CLI_MIN, LEGACY_CLIENTS, LEGACY_EVENT, OLD_CLI, OLD_EMBED_GLOBAL, OLD_HEADER_PREFIX, OLD_HOST, OLD_NAME, OLD_NPM_PACKAGE, OLD_UI_PREFIX, type LegacyClient, type LegacyKind } from "../shared/legacy";
 import type { Env } from "./index";
 
-export type LegacyUse = { kind: LegacyKind; v?: string };
+export type LegacyUse = { kind: LegacyKind; v?: string; client?: LegacyClient };
 export type LegacyWho = { user?: string | null; visitor?: string | null };
 
 const seen = new Set<string>();
@@ -24,10 +24,11 @@ export async function recordLegacy(env: Pick<Env, "DB">, use: LegacyUse, who: Le
     seen.clear();
     seenDay = day;
   }
-  const key = `${use.kind}|${use.v ?? ""}|${id}`;
+  const key = `${use.kind}|${use.v ?? ""}|${use.client ?? ""}|${id}`;
   if (seen.has(key)) return;
   seen.add(key);
-  const dims = JSON.stringify(use.v ? { kind: use.kind, v: use.v } : { kind: use.kind });
+  // Always in this order: the D1 check compares the JSON text.
+  const dims = JSON.stringify({ kind: use.kind, ...(use.v ? { v: use.v } : {}), ...(use.client ? { client: use.client } : {}) });
   try {
     await env.DB.prepare(
       `INSERT INTO events (name, visitor, user, dims, ts) SELECT ?1, ?2, ?3, ?4, ?5
@@ -136,17 +137,40 @@ export const SANDBOX_CLIENTS = [SANDBOX_CLIENT, "vibebook sandbox"] as const;
 const OLD_CLIENT_NAMES: Record<string, string> = { "deco-chat CLI": "vibebook CLI", [SANDBOX_CLIENT]: "vibebook sandbox" };
 export const agentIdClient = (client: string) => OLD_CLIENT_NAMES[client] ?? client;
 
+/** The coarse client of a request, for the deprecated routes (never the raw User-Agent):
+ *  - `cli`: a CLI header (x-deco-chat-cli, x-deco-chat-machine, x-vibebook-*), or a Bun, Node or Deno User-Agent;
+ *  - `android`: OkHttp's default User-Agent (`okhttp/5.x`): decocms/chat-android sets none of its own;
+ *  - `ios`: URLSession's default (`<app>/<build> CFNetwork/x Darwin/y`): decocms/chat-ios sets none of its own;
+ *  - `web`: a browser (`Mozilla/5.0 ...`), also a phone's browser or the installed PWA;
+ *  - `desktop`: no User-Agent at all: decocms/chat-desktop's sockets (tungstenite) send none;
+ *  - `other`: anything else.
+ *  A client can say what it is with `x-deco-chat-client` (one of LEGACY_CLIENTS); it wins over the User-Agent. */
+export function legacyClient(headers: Headers): LegacyClient {
+  const said = headers.get("x-deco-chat-client")?.trim().toLowerCase();
+  if (said && (LEGACY_CLIENTS as readonly string[]).includes(said)) return said as LegacyClient;
+  if (headers.has("x-deco-chat-cli") || cliClient(headers)) return "cli";
+  const ua = headers.get("user-agent")?.trim() ?? "";
+  if (!ua) return "desktop";
+  if (/^okhttp\//i.test(ua)) return "android";
+  if (/^Mozilla\//.test(ua)) return "web";
+  if (/\bCFNetwork\/|\bDarwin\//.test(ua)) return "ios";
+  if (/^(Bun|node|Deno|undici)\b/i.test(ua)) return "cli";
+  return "other";
+}
+
 /** The deprecated routes (docs/content-rpc.md, "The old routes"): who opened one, at most once a day per person,
- *  client and route. v: the client (web room / web call / web peek / web, cli <major.minor>, or cli old). The person is a hash
- *  (visitor), not the email. Never throws. */
-export async function recordOldRoute(env: Pick<Env, "DB" | "SESSION_SECRET">, kind: "route_ws_room" | "route_ws_me", request: Request, email: string, web: string) {
+ *  route, v and client. v: the route's variant (`room`, `call` or `peek` on /ws/:id, none on /ws-me), or for a CLI
+ *  its version (`cli <major.minor>`, or `cli old`). client: legacyClient. The person is a hash (visitor), not the
+ *  email. Never throws. */
+export async function recordOldRoute(env: Pick<Env, "DB" | "SESSION_SECRET">, kind: "route_ws_room" | "route_ws_me", request: Request, email: string, variant?: "room" | "call" | "peek") {
   // The CLI's major.minor only (the header is the caller's: a full version would make a row per forged value).
   const cli = request.headers.get("x-deco-chat-cli")?.match(/^(\d{1,2})\.(\d{1,3})\.\d{1,4}$/);
-  const v = cli ? `cli ${cli[1]}.${cli[2]}` : cliClient(request.headers) ? "cli old" : web;
+  const v = cli ? `cli ${cli[1]}.${cli[2]}` : cliClient(request.headers) ? "cli old" : variant;
+  const client = legacyClient(request.headers);
   if (!env.SESSION_SECRET) return;
   // Keyed with the Worker's secret: the hash of a known address can't be computed outside.
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`old-route:${email.toLowerCase()}`));
   const visitor = [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  await recordLegacy(env, { kind, v }, { visitor });
+  await recordLegacy(env, { kind, v, client }, { visitor });
 }

@@ -685,7 +685,7 @@ const appSocket = async (c: Context<Ctx>) => {
 };
 app.get("/realtime", appSocket);
 app.get("/ws-me", async (c) => {
-  if (c.req.header("upgrade") === "websocket") c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_me", c.req.raw, c.get("email"), "web"));
+  if (c.req.header("upgrade") === "websocket") c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_me", c.req.raw, c.get("email")));
   return appSocket(c);
 });
 app.get("/ws/:id", async (c) => {
@@ -693,7 +693,7 @@ app.get("/ws/:id", async (c) => {
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
   // Not a member: maybe your DM, opened for the first time (src/dm.ts).
   if (!(await isMember(c.env.DB, id, c.get("email"))) && !(await openDm(c.env, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_room", c.req.raw, c.get("email"), c.req.query("call") === "1" ? "web call" : c.req.query("peek") === "1" ? "web peek" : "web room"));
+  c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_room", c.req.raw, c.get("email"), c.req.query("call") === "1" ? "call" : c.req.query("peek") === "1" ? "peek" : "room"));
   // When you last opened the room: the phone home lists rooms by it.
   // When you last opened the room (the phone home's order) and what you've read: your cached /api/me is stale now.
   // The call's own socket (Book.isCallSocket) is not the person opening the room.
