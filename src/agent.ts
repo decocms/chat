@@ -3376,6 +3376,19 @@ const agentRole = new Map<string, string | null>();
 /** agent|machine → when this isolate last recorded that agent's machine (x-deco-chat-machine). */
 const machineSeen = new Map<string, number>();
 const lastWrite = new Map<string, number>();
+// The same cap counted in this isolate: the rate limit binding let 330 calls in 3 seconds through in production (Dec
+// 2026), while a client's keep-alive connection lands on the same isolate, so a local count catches a runaway at once.
+const MCP_CAP = 300;
+const capCount = new Map<string, { at: number; n: number }>();
+export function overLocalCap(key: string, now = Date.now()) {
+  const c = capCount.get(key);
+  if (!c || now - c.at >= 60_000) {
+    if (capCount.size > 5000) capCount.clear();
+    capCount.set(key, { at: now, n: 1 });
+    return false;
+  }
+  return ++c.n > MCP_CAP;
+}
 const POLL_TOOLS = new Set(["wait_for_messages", "claude_rooms"]);
 const due = (key: string, ms = 60_000) => {
   const now = Date.now();
@@ -3485,7 +3498,7 @@ export async function handleAgentMcp(
   // Per person: a listener stuck in a loop on one machine made 56k /mcp calls an hour (Dec 2026, epic fd428278), each
   // one several D1 queries. Over the cap the call fails; the CLI's loops sleep 15s on an error, so a runaway slows
   // down by itself. Recorded once a minute per person, so the product report says whose and what.
-  if (!(await env.MCP_LIMIT.limit({ key: props.email })).success) {
+  if (overLocalCap(props.email) || !(await env.MCP_LIMIT.limit({ key: props.email })).success) {
     if (due(`limited:${props.email}`))
       ctx.waitUntil(
         track(env, "mcp_limited", {
