@@ -311,6 +311,8 @@ export type DataflowHub = ReturnType<typeof createDataflowHub>;
 
 /** room.here's heartbeat: the room counts this tab as here for 75 s. */
 export const HERE_EVERY_MS = 30_000;
+/** A state notice this soon after a live event of its kind is that event's log entry: the change is applied. */
+export const LIVE_COVERS_MS = 5_000;
 
 /** The open room without its socket: the same surface as createRoomConnection. It reads the room (room.get, resumed
  *  from the room the session has), then applies, in order and only after that read, each /realtime event for this
@@ -335,6 +337,8 @@ export function createHttpRoomConnection(
     tries = 0,
     live = false,
     stop = () => {};
+  // The kinds of the live events that came last, and when: a state change that came live is applied already.
+  const seenLive = new Map<string, number>();
   // Everything that reaches the session goes through this chain: a read that started later lands later, so an
   // older read never overwrites a newer one, and nothing lands before the room's first read.
   let chain: Promise<void> = Promise.resolve();
@@ -383,8 +387,11 @@ export function createHttpRoomConnection(
       stop = options.hub.listen(roomId, {
         notice(notice) {
           if (notice.change === "state") {
-            // A lasting change that is not a message: the live event usually has it already; read the room again
-            // anyway (resumed: only what changed), once for a burst.
+            // A lasting change that is not a message. Its live event came first (the Book queues it before the
+            // logged one): it is applied, so no read. Else (the tab was away) read the room again (resumed: only
+            // what changed), once for a burst.
+            const at = notice.what ? seenLive.get(notice.what) : undefined;
+            if (at !== undefined && Date.now() - at < LIVE_COVERS_MS) return;
             if (reread === undefined)
               reread = schedule(() => {
                 reread = undefined;
@@ -400,6 +407,7 @@ export function createHttpRoomConnection(
           });
         },
         live(event) {
+          seenLive.set(event.t, Date.now());
           enqueue(() => {
             if (!disposed && live) options.onEvent(event);
           });

@@ -33,7 +33,7 @@ function cursor(rows: Record<string, unknown>[], written: number) {
     [Symbol.iterator]: () => rows[Symbol.iterator](),
   };
 }
-function fixture() {
+function fixture(flags = "other@example.test") {
   const db = new Database(":memory:");
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
@@ -53,6 +53,7 @@ function fixture() {
     who: string;
     event: { t: string } & Record<string, unknown>;
   }[] = [];
+  const calls: { who: string; batch: boolean }[] = [];
   const ws = { readyState: 1, send: (frame: string) => frames.push(frame) };
   // D1 is a fake; the values bound to each statement are kept, so a test can see what was written.
   const d1: { query: string; values: unknown[] }[] = [];
@@ -80,13 +81,17 @@ function fixture() {
     {
       DB: { prepare: statement, batch: async () => [] },
       // The ws-me data flow is on for `other` only (src/flags.ts).
-      DATAFLOW_WSME: "other@example.test",
+      DATAFLOW_WSME: flags,
       // The members' Person DOs: what each one was poked with (the ws-me data flow's room events).
       PEOPLE: {
         idFromName: (who: string) => who,
         get: (who: string) => ({
           fetch: async (_url: string, init: { body: string }) => {
-            pokes.push({ who, event: JSON.parse(init.body) });
+            // The data flow's outbox comes as an array (one call): each event is kept, and the call counted.
+            calls.push({ who, batch: init.body.startsWith("[") });
+            const body = JSON.parse(init.body) as unknown;
+            for (const event of Array.isArray(body) ? body : [body])
+              pokes.push({ who, event });
             return new Response(null, { status: 204 });
           },
         }),
@@ -119,7 +124,7 @@ function fixture() {
       ? { ok: false as const, error: reply.error.message }
       : { ok: true as const };
   };
-  return { book, run, db, frames, d1, pokes };
+  return { book, run, db, frames, d1, pokes, calls };
 }
 const row = (db: Database, id: number) =>
   db
@@ -739,6 +744,7 @@ test("ws-me data flow: a new, edited, reacted or deleted message pokes the membe
   const id = book.addMessage("main", email, "hello").id;
   await run({ t: "msg.edit", id, text: "hello 2" });
   await run({ t: "msg.delete", id });
+  await book.flushDataflow();
   await Promise.resolve();
   await new Promise((r) => setTimeout(r, 0));
   const rooms = pokes
@@ -883,7 +889,7 @@ test("room.command over HTTP: a reply, a refusal, a tab-only answer; thread.open
 
 test("room.here: online and live events over /realtime for the flagged HTTP viewer; lasting changes are logged for flagged members", async () => {
   const { book, pokes } = fixture();
-  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const settle = () => book.flushDataflow();
   expect(book.roomHere("abcdef", other, "main", true).online).toContain(other);
   await settle();
   pokes.length = 0;
@@ -946,4 +952,58 @@ test("messages.list after-direction on an empty thread gives the tail cursor (id
     ))!,
   );
   expect(decodeCursor(out.result.nextCursor)).toEqual({ thread: "e9", id: 0 });
+});
+
+/** One burst in a room of 20 members where 5 have it open: a person's message, an agent's two acks, 10 live updates
+ *  (typing/streaming), the agent's reply, and a lasting change (the title). */
+test("data flow outbox: one Person call per person per burst; messages merged by id, live values coalesced", async () => {
+  const people = Array.from({ length: 20 }, (_, i) => `p${i}@example.test`);
+  const { book, pokes, calls } = fixture(people.join(","));
+  book.members = async () => people;
+  for (const who of people.slice(0, 5)) book.roomHere("abcdef", who, "main", true);
+  await book.flushDataflow();
+  pokes.length = 0;
+  calls.length = 0;
+  const first = book.addMessage("main", people[0]!, "oi").id;
+  book.broadcast({ t: "ackRows", acks: [] });
+  for (let i = 0; i < 10; i++) book.broadcast({ t: "delta", id: 1, text: "x".repeat(i + 1) });
+  book.broadcast({ t: "ackRows", acks: [] });
+  const second = book.addMessage("main", people[1]!, "resposta", { kind: "agent" }).id;
+  book.broadcast({ t: "meta", title: "Nova" } as never);
+  await book.flushDataflow();
+  const flow = calls.filter((c) => c.batch);
+  // Before the outbox (#753): 125 Person calls and 60 logged events for this burst.
+  expect(flow).toHaveLength(20);
+  expect(pokes.filter((p) => p.event.t === "room")).toHaveLength(40);
+  const flowEvent = (p: { event: { t: string } }) => p.event.t === "room" || p.event.t === "live";
+  const viewer = pokes.filter((p) => p.who === people[2] && flowEvent(p)).map((p) => p.event);
+  // The members' events wait for the members read (once per DO life), so they land after the viewers' live ones.
+  expect(viewer).toEqual([
+    { t: "live", book: "abcdef", event: { t: "ackRows", acks: [] } },
+    // Ten streaming chunks of message 1: only the newest text.
+    { t: "live", book: "abcdef", event: { t: "delta", id: 1, text: "x".repeat(10) } },
+    { t: "live", book: "abcdef", event: { t: "ackRows", acks: [] } },
+    { t: "live", book: "abcdef", event: { t: "meta", title: "Nova" } },
+    { t: "room", book: "abcdef", ids: [first, second], kind: "new" },
+    // The logged state change comes after its live event, so the open room does not read itself again.
+    { t: "room", book: "abcdef", ids: [], kind: "state", what: "meta" },
+  ]);
+  // A member without the room open gets only the logged events.
+  expect(pokes.filter((p) => p.who === people[10] && flowEvent(p)).map((p) => p.event.t)).toEqual(["room", "room"]);
+});
+
+test("data flow flag: everyone by default, off for all, or a list", async () => {
+  const { dataflowOn, dataflowPeople } = await import("../src/flags");
+  expect(dataflowOn({}, "anyone@example.test")).toBe(true);
+  expect(dataflowOn({ DATAFLOW_WSME: " " }, "anyone@example.test")).toBe(true);
+  expect(dataflowPeople({ DATAFLOW_WSME: "off" }).on).toBe(false);
+  expect(dataflowOn({ DATAFLOW_WSME: "OFF" }, "gimenes@deco.cx")).toBe(false);
+  expect(dataflowOn({ DATAFLOW_WSME: "a@x.test, B@x.test" }, "b@x.test")).toBe(true);
+  expect(dataflowOn({ DATAFLOW_WSME: "a@x.test" }, "c@x.test")).toBe(false);
+});
+
+test("room.here: only the open costs a D1 write and an /api/me poke; the heartbeat does not", () => {
+  const { book } = fixture();
+  const open = (here = true): boolean => book.roomHere("abcdef", other, "main", here).opened;
+  expect([open(), open(), open(false), open()]).toEqual([true, false, false, true]);
 });

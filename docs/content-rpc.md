@@ -1,11 +1,11 @@
 # Content API (`POST /api/rpc`) and the ws-me data flow
 
-This document describes the content API and the ws-me data flow. The data flow is a test. It is on only for the people in `src/flags.ts`.
+This document describes the content API and the ws-me data flow (the realtime data flow). It is on for everyone (Gimenes, 2026-12-01). The Worker var `DATAFLOW_WSME` turns it off for all, or limits it to a list (see "The flag").
 
 ## The data flow
 
 1. The app opens one socket for each person: `/realtime` (`Person` DO). The old name `/ws-me` stays for old clients.
-2. When a message of a room changes, the `Book` sends a content-free event to the `Person` of each member that has the flag:
+2. When a message of a room changes, the `Book` sends a content-free event to the `Person` of each member that has the flag. The events go through the room's outbox (see "Cost"):
 
    ```json
    {
@@ -48,7 +48,10 @@ This document describes the content API and the ws-me data flow. The data flow i
 
 ### The flag
 
-- The server decides: `src/flags.ts` (`DATAFLOW_WSME`). The Worker var `DATAFLOW_WSME` (emails, comma-separated) replaces the list when it is set.
+- The server decides: `src/flags.ts`. The Worker var `DATAFLOW_WSME`:
+  - not set or empty: on for everyone (the default);
+  - `off`: off for everyone (the kill switch). The app goes back to `/ws/:id` and `/ws-me`, and `/api/rpc` answers 404;
+  - emails, comma-separated: on only for these people.
 - The app reads `flags.dataflow === "wsme"` from `/api/me`. It keeps the last answer in localStorage, so the first room after a reload takes the same path.
 - Only in development (`bun run dev`): `?dataflow=wsme` turns it on and `?dataflow=off` turns it off for this browser.
 
@@ -60,7 +63,7 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 - A batch (an array) has 1 to 20 calls. The calls run in parallel. The answers come in an array, one for each call that has an `id`.
 - A notification (no `id`) gets no answer. A request with only notifications gets HTTP 204. A read sent as a notification is not run. `room.command` and `room.here` are run.
 - The body is at most 64 KB, counted in bytes (HTTP 413). An empty body is a parse error (HTTP 400).
-- Until the rollout, only the people with the flag have the endpoint. The others get HTTP 404.
+- Every signed-in person has the endpoint, unless the flag is off for them (HTTP 404). Each call still checks that you are a member of the room.
 - The reads (`messages.*`, `room.get`, `events.since`) are safe to retry. `room.command` is as safe as the same command on the room socket: a message send carries its `client_id`, and a retry gets the first message back.
 - Each answer has `Cache-Control: private, no-store`.
 - One `Book` answers each call from one consistent snapshot of the room (a Durable Object runs one call at a time). Two calls in a batch can see different snapshots.
@@ -201,8 +204,44 @@ Catch-up over HTTP:
 }
 ```
 
-## Limits of the test
+## Cost
+
+The `Book` does not call a `Person` for each event. It has an outbox: for each person, the events of the next 150 ms (`DATAFLOW_FLUSH_MS`), sent in one call (a JSON array, `pokeBatch` in `src/person.ts`). In the outbox:
+
+- Message events of one kind for one room become one event with all the ids (one log entry).
+- The same lasting change (`state`, same `what`) is sent once, after the live events queued before it.
+- A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, and `typing` and `delta` for one message) replaces the older one. Ten streaming chunks of one message are one event.
+- Live events are never logged.
+
+The open room skips its read again when a `state` event comes less than 5 s after a live event of the same kind (`LIVE_COVERS_MS`): it has the change already.
+
+`room.here` writes `members.opened_at` and pokes `{t:"me"}` only when the room opens, not on each heartbeat.
+
+One burst in a room of 20 members where 5 have it open (a message, two acks, ten streaming chunks, the agent's reply, a new title; `scripts/message-edit.test.ts`):
+
+|                          | Before the outbox | With the outbox |
+| ------------------------ | ----------------- | --------------- |
+| `Person` calls           | 125               | 20              |
+| Events written to logs   | 60                | 40              |
+| Live events to the 5 tabs | 65                | 20              |
+
+## The old routes (deprecated)
+
+These routes stay for old clients, the kill switch and the call. Do not add new uses:
+
+- `/ws/:id` (the room socket): the app when the flag is off, the call (`?call=1`, its media signalling), and the Home Inbox and task workspace look at one item (`?peek=1`).
+- `/ws-me` (the old name of `/realtime`): the app when the flag is off, and tabs of an older app. It gets no room events.
+
+Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the client (`web room`, `web call`, `web peek`, `web`, or `cli <version>`), the person as a hash (`visitor`), at most once a day per person, client and route (one D1 write per new key and isolate). To see who still uses them, per week:
+
+```sh
+bun scripts/legacy-report.ts --weeks 4
+```
+
+A route can go when its kind has no people for some weeks, except the uses that are part of the app now (`web call`, `web peek`).
+
+## Limits
 
 - The call keeps its own socket (`/ws/:id?call=1`) while you are in a call: the media signalling needs it. The call's events also come live.
 - The live events go only to the people with the flag who have the room open (`room.here`). A tab that stops its heartbeat stops being here after 75 seconds; the room tells the others when its online list changes next.
-- `room.here` and the live events cost one `Person` call for each event and each viewer. That is acceptable for a few people, not for everyone.
+- A member's `Person` still gets one call per burst for each room event, also when their app is closed: its log is what a socket that comes back reads.

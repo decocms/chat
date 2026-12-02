@@ -27,7 +27,7 @@ import { assetLinks } from "./androidLinks";
 import { avatarEmail, profileFor } from "./profile";
 import { bookStub, createBook, setRoomIcon, docRoomName, docRoomStub, FILE_TYPES, fileHeaders, inviteMember, isMember, maxBytes, searchRooms, sizeError, TYPES_ERROR, storeFile, waitsFor } from "./rooms";
 import { requestContext, track, visitorHash } from "./track";
-import { isOldHost, recordLegacy } from "./legacy";
+import { isOldHost, recordLegacy, recordOldRoute } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
@@ -643,7 +643,9 @@ app.get("/yjs/:name", async (c) => {
 });
 
 // The app's own channel (one per person): "something you see changed, fetch it once" instead of polling.
-// /realtime; /ws-me is its old name, kept for tabs and apps that still use it.
+// /realtime; /ws-me is its old name. Deprecated (docs/content-rpc.md, "The old routes"): kept for older tabs and
+// for the app when the data flow is off (DATAFLOW_WSME=off). /ws/:id below is deprecated for the open room too: the
+// call (?call=1) and the Home look at one item (?peek=1) still use it. Do not add new uses.
 const appSocket = async (c: Context<Ctx>) => {
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
   // x-person: the DO learns whose it is, so it can tell that person's DM contacts when the app opens or closes.
@@ -652,10 +654,14 @@ const appSocket = async (c: Context<Ctx>) => {
   return c.env.PEOPLE.get(c.env.PEOPLE.idFromName(c.get("email"))).fetch(req);
 };
 app.get("/realtime", appSocket);
-app.get("/ws-me", appSocket);
+app.get("/ws-me", async (c) => {
+  if (c.req.header("upgrade") === "websocket") c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_me", c.req.raw, c.get("email"), "web"));
+  return appSocket(c);
+});
 app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
+  c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_room", c.req.raw, c.get("email"), c.req.query("call") === "1" ? "web call" : c.req.query("peek") === "1" ? "web peek" : "web room"));
   // Not a member: maybe your DM, opened for the first time (src/dm.ts).
   if (!(await isMember(c.env.DB, id, c.get("email"))) && !(await openDm(c.env, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
   // When you last opened the room: the phone home lists rooms by it.

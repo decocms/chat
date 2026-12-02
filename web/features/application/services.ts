@@ -202,6 +202,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     // keeps its connection until the next room opens.
     if (!first && !dataflowDev) browser.enqueue(() => channel.restart());
   });
+  // The room socket /ws/:id is deprecated (docs/content-rpc.md, "The old routes"): only when the data flow is off. Its
+  // url also tells the HTTP connection which room, thread and resume it is for.
   const root = createRootRoomSession({
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
@@ -440,6 +442,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     ring: ringNotice,
     // The data flow's socket is /realtime (the new name of /ws-me), with ?since= to catch up after a drop.
     url: () => {
+      // /ws-me is deprecated: only when the data flow is off.
       if (!dataflow || !dataflowOn()) return browser.socketUrl("/ws-me");
       const seq = dataflow.seq();
       return browser.socketUrl(

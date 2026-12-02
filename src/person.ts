@@ -72,8 +72,20 @@ export class Person extends DurableObject<Env> {
         ? new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen) } })
         : new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
     }
-    let msg = await req.text();
-    // A room's message event (the ws-me data flow): numbered, kept for /ws-me?since=, and sent to the app only.
+    const body = await req.text();
+    // A Book's data flow outbox (pokeBatch): its events, in order, in one call.
+    if (body.startsWith("[")) {
+      let events: unknown[] = [];
+      try { events = JSON.parse(body) as unknown[]; } catch {}
+      for (const event of events) if (event && typeof event === "object") await this.deliver(JSON.stringify(event));
+    } else await this.deliver(body);
+    return new Response(null, { status: 204 });
+  }
+  /** One poke: logged when it is a room event, then sent to the sockets. */
+  private async deliver(raw: string) {
+    let msg = raw;
+    // A room's message event (the ws-me data flow): numbered, kept for /realtime?since=, and sent to the app only.
+    // A live event is neither numbered nor kept.
     const room = msg.includes('"t":"room"') || msg.startsWith('{"t":"live"');
     if (msg.includes('"t":"room"') && !msg.startsWith('{"t":"live"')) msg = await this.logRoomEvent(msg);
     // A change of the person's agents (a switch, an agent added, renamed or removed, a listener): each machine's hub
@@ -86,7 +98,6 @@ export class Person extends DurableObject<Env> {
     let rpc: string | undefined;
     for (const ws of this.ctx.getWebSockets(room ? APP : undefined))
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? (rpc ??= encodeCall(JSON.parse(msg) as PersonEvent)) : msg); } catch {}
-    return new Response(null, { status: 204 });
   }
   /** The ws-me data flow's log: the newest ROOM_LOG room events, `e:<seq>`, so a socket that comes back with
    *  ?since=<seq> gets what it missed. The answer is the event with its seq. */
@@ -292,6 +303,14 @@ export function poke(env: Env, emails: Iterable<string>, msg: PersonEvent) {
       env.PEOPLE.get(env.PEOPLE.idFromName(e.toLowerCase())).fetch("https://person/poke", { method: "POST", body }).catch(() => {}),
     ),
   );
+}
+/** A Book's data flow outbox for one person: its events, in order, in one Person call (src/book.ts enqueue). */
+export function pokeBatch(env: Env, email: string, events: PersonEvent[]) {
+  if (!events.length) return Promise.resolve();
+  // Fire and forget: a failed call (or a missing binding) never breaks the room.
+  return Promise.resolve()
+    .then(() => env.PEOPLE.get(env.PEOPLE.idFromName(email.toLowerCase())).fetch("https://person/poke", { method: "POST", body: JSON.stringify(events) }))
+    .then(() => {}, () => {});
 }
 /** Everyone in a room. */
 export async function pokeRoom(env: Env, bookId: string, msg: PersonEvent) {

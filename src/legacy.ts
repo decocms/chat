@@ -135,3 +135,14 @@ export const SANDBOX_CLIENTS = [SANDBOX_CLIENT, "vibebook sandbox"] as const;
  *  sandbox registers the new client name; the id keeps the old one, so the agent and its read cursor stay the same. */
 const OLD_CLIENT_NAMES: Record<string, string> = { "deco-chat CLI": "vibebook CLI", [SANDBOX_CLIENT]: "vibebook sandbox" };
 export const agentIdClient = (client: string) => OLD_CLIENT_NAMES[client] ?? client;
+
+/** The deprecated routes (docs/content-rpc.md, "The old routes"): who opened one, at most once a day per person,
+ *  client and route. v: the client (web room / web call / web peek / web, or cli <version>). The person is a hash
+ *  (visitor), not the email. Never throws. */
+export async function recordOldRoute(env: Pick<Env, "DB">, kind: "route_ws_room" | "route_ws_me", request: Request, email: string, web: string) {
+  const cli = request.headers.get("x-deco-chat-cli")?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0];
+  const v = cli ? `cli ${cli}` : cliClient(request.headers) ? "cli old" : web;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`old-route:${email.toLowerCase()}`));
+  const visitor = [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  await recordLegacy(env, { kind, v }, { visitor });
+}

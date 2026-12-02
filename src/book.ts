@@ -6,6 +6,11 @@ const HTTP_HERE_MS = 75_000;
 const MESSAGE_EVENTS = new Set<string>(["msg", "msgEdit", "reactions", "moved", "closed", "msgCard"]);
 /** Lasting changes that are not messages: logged for every flagged member, so an app that was away reads again. */
 const STATE_EVENTS = new Set<string>(["epics", "epicsPatch", "docNotes", "meta", "suggestions", "requests", "members", "files", "fileAdd", "reminders", "decisions", "pins", "poll", "conns", "doc"]);
+/** Live events that carry the whole value (the newest one replaces an older one still waiting in the outbox). typing
+ *  and delta are per message id. */
+const LATEST_WINS = new Set<string>(["online", "receipts", "call", "members", "files", "pins", "reminders", "decisions", "suggestions", "requests", "conns", "docNotes", "typing", "delta"]);
+/** The data flow's outbox waits this long, then sends each person one Person call with everything for them. */
+export const DATAFLOW_FLUSH_MS = 150;
 import "server-only";
 import { caughtMessage } from "./providerMetadata";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
@@ -40,7 +45,7 @@ const REPEAT_SCAN_ROWS = 50;
 /** How recent an agent's "doing" ack must be to count as the request of a thread it opens without from_message_id. */
 const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
-import { poke } from "./person";
+import { poke, pokeBatch } from "./person";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
@@ -164,6 +169,26 @@ const hash = (t: string) => { let h = 5381; for (let i = 0; i < t.length; i++) h
 
 // One Durable Object per room: doc, chat threads (main + one per epic), epics/tasks, live sockets.
 
+/** Put an event in one person's outbox (Book.enqueue). Mutates `box`. */
+export function coalesce(box: PersonEvent[], event: PersonEvent) {
+  if (event.t === "room") {
+    // Not sent yet: the same kind for the same room becomes one event with all the ids (a state change once).
+    const same = box.find((e): e is typeof event => e.t === "room" && e.book === event.book && e.kind === event.kind && (event.kind !== "state" || e.what === event.what));
+    if (same) {
+      for (const id of event.ids) if (!same.ids.includes(id)) same.ids.push(id);
+      // A state change goes after the live events queued since, as it came (the app skips its read then).
+      if (event.kind === "state") box.push(...box.splice(box.indexOf(same), 1));
+      return;
+    }
+  } else if (event.t === "live") {
+    const e = event.event as { t?: string; id?: unknown; epic?: unknown };
+    if (e.t && LATEST_WINS.has(e.t)) {
+      const at = box.findIndex((o) => o.t === "live" && o.book === event.book && (o.event as typeof e).t === e.t && (o.event as typeof e).id === e.id);
+      if (at >= 0) box.splice(at, 1);
+    }
+  }
+  box.push(event);
+}
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
   receiptsT: ReturnType<typeof setTimeout> | 0 = 0; // a coalesced receipts push is pending (receipt())
@@ -2165,25 +2190,61 @@ export class Book extends DurableObject<Env> {
     return { messages, acks: this.acksList(messages.map((m) => m.id)), missing: want.filter((x) => !found.has(x)) };
   }
   /** The ws-me data flow: tell the members' Person DOs (or the private message's owner) which messages changed. They
-   *  number and log it for /ws-me?since= (src/person.ts). Content-free: the app reads the messages over HTTP. */
+   *  number and log it for /realtime?since= (src/person.ts). Content-free: the app reads the messages over HTTP. */
   roomEvent(kind: "new" | "edit" | "delete", id: number, privateTo?: string | null) {
     // Nobody has the flag (src/flags.ts): no read, no poke.
-    if (!dataflowPeople(this.env).size) return;
+    if (!dataflowPeople(this.env).on) return;
     const book = this.get("book_id");
     if (!book) return;
     const event = { t: "room" as const, book, ids: [id], kind };
     const to = privateTo !== undefined ? privateTo : this.sql.exec<{ p: string | null }>(`SELECT private_to AS p FROM messages WHERE id = ?`, id).toArray()[0]?.p;
     this.pokeFlagged(to ? [to] : null, event);
   }
-  /** Poke the people with the flag on: these, or the room's members. Only they get the data flow's events. */
+  /** Queue an event for the people with the flag on: these, or the room's members. Only they get the data flow. */
   private pokeFlagged(to: string[] | null, event: PersonEvent) {
-    const flagged = dataflowPeople(this.env);
-    if (!flagged.size) return;
+    const flow = dataflowPeople(this.env);
+    if (!flow.on) return;
     // The room's flagged members, read once per DO life (membersChanged forgets it): a room with none pokes nobody
-    // and reads D1 once.
-    const who = to ? Promise.resolve(to.filter((e) => flagged.has(e.toLowerCase()))) : (this.flaggedMembers ??= this.members().then((m) => m.filter((e) => flagged.has(e.toLowerCase()))));
-    this.ctx.waitUntil(who.then((on) => (on.length ? poke(this.env, on, event) : undefined)).catch(() => { this.flaggedMembers = null; }));
+    // and reads D1 once. The order of the events is kept: the outbox is filled in the order they come.
+    const who = to ? to.filter((e) => flow.has(e)) : null;
+    if (who) return this.enqueue(who, event);
+    const members = (this.flaggedMembers ??= this.members().then((m) => m.filter((e) => flow.has(e))));
+    // A members read that is still running would put this event after the next one: wait for it, in order.
+    this.outboxReady = this.outboxReady.then(() => members).then((on) => this.enqueue(on, event)).catch(() => { this.flaggedMembers = null; });
+    this.ctx.waitUntil(this.outboxReady);
   }
+  /** The outbox (one per room): for each person, the events of the next flush. A burst (a message with its acks,
+   *  streaming, typing, the online list) costs each person one Person call every DATAFLOW_FLUSH_MS, not one per
+   *  event: message events of one kind are merged into one (ids), a repeated state change is sent once, and a live
+   *  event that carries the whole value replaces the older one. */
+  private enqueue(to: string[], event: PersonEvent) {
+    if (!to.length) return;
+    for (const email of to) {
+      const key = email.toLowerCase();
+      const box = this.outbox.get(key) ?? [];
+      this.outbox.set(key, box);
+      coalesce(box, event);
+    }
+    if (this.outboxTimer) return;
+    let done = () => {};
+    this.ctx.waitUntil(new Promise<void>((r) => (done = r)));
+    this.outboxTimer = setTimeout(() => {
+      this.outboxTimer = null;
+      void this.flushDataflow().finally(done);
+    }, DATAFLOW_FLUSH_MS);
+  }
+  /** Send the outbox now: one Person call per person (tests call it instead of waiting). */
+  async flushDataflow() {
+    await this.outboxReady;
+    if (this.outboxTimer) clearTimeout(this.outboxTimer);
+    this.outboxTimer = null;
+    const box = [...this.outbox];
+    this.outbox.clear();
+    await Promise.all(box.map(([email, events]) => pokeBatch(this.env, email, events)));
+  }
+  private outbox = new Map<string, PersonEvent[]>();
+  private outboxTimer: ReturnType<typeof setTimeout> | null = null;
+  private outboxReady: Promise<unknown> = Promise.resolve();
   private flaggedMembers: Promise<string[]> | null = null;
   // ---- the data flow's viewers: the room open over HTTP, without a socket (POST /api/rpc room.here) ----
   /** Who has this room open over HTTP, and on which thread, until when (a heartbeat every 30 s keeps it). In the DO's
@@ -2201,11 +2262,12 @@ export class Book extends DurableObject<Env> {
   }
   private hereCache: Record<string, { thread: string; until: number }> | null = null;
   /** room.here: this person's app shows the room (thread), or left it (here = false). Online and reads follow, as
-   *  for a socket. The answer is who is online. */
+   *  for a socket. The answer is who is online, and whether this opened the room (the heartbeat repeats it). */
   roomHere(bookId: string, email: string, thread: string, here: boolean) {
     this.bind(bookId);
     const before = this.online().join(",");
     const all = this.httpHere();
+    const opened: boolean = here && !all[email];
     if (here && this.knownThread(thread)) all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
     else delete all[email];
     this.set("http_here", JSON.stringify(all));
@@ -2213,7 +2275,8 @@ export class Book extends DurableObject<Env> {
     if (here && this.knownThread(thread)) this.readThread(email, thread);
     const online = this.online();
     if (online.join(",") !== before) this.broadcast({ t: "online", online });
-    return { online };
+    // opened: not here a moment ago (a heartbeat is not an open).
+    return { online, opened };
   }
   /** room.command: one room command over HTTP, as the socket runs it. The events the socket would have sent to this
    *  tab alone (files, doc, history, a repeat) come back in `events`. thread.open is room.here's thread. */
@@ -2235,10 +2298,11 @@ export class Book extends DurableObject<Env> {
    *  lasting change (threads, tasks, files, people, doc, title, polls…) is a logged {t:"room", kind:"state"} for every
    *  member with the flag, so an app that was away reads the room again. Message events go by id (roomEvent). */
   private dataflowBroadcast(data: RoomEvent, only?: string) {
-    if (!dataflowPeople(this.env).size || MESSAGE_EVENTS.has(data.t)) return;
+    const flow = dataflowPeople(this.env);
+    if (!flow.on || MESSAGE_EVENTS.has(data.t)) return;
     const book = this.get("book_id");
     if (!book) return;
-    const here = Object.keys(this.httpHere()).filter((e) => (!only || e === only) && dataflowOn(this.env, e));
+    const here = Object.keys(this.httpHere()).filter((e) => (!only || e === only) && flow.has(e));
     if (here.length) this.pokeFlagged(here, { t: "live", book, event: data });
     if (STATE_EVENTS.has(data.t)) this.pokeFlagged(only ? [only] : null, { t: "room", book, ids: [], kind: "state", what: data.t });
   }

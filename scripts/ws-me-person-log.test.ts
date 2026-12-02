@@ -182,3 +182,24 @@ test("a live event goes to the app sockets only and is not logged", async () => 
   expect(f.hub.sent).toEqual([]);
   expect([...f.data.keys()].filter((k) => k.startsWith("e:"))).toEqual([]);
 });
+
+test("a Book's outbox (an array, one call): each event in order; room events numbered and logged, live ones not", async () => {
+  const f = fixture();
+  await f.person.fetch(
+    new Request("https://person/poke", {
+      method: "POST",
+      body: JSON.stringify([
+        { t: "live", book: "r1", event: { t: "typing", id: 1, mode: "w" } },
+        { t: "room", book: "r1", ids: [1, 2], kind: "new" },
+        { t: "room", book: "r1", ids: [], kind: "state", what: "meta" },
+      ]),
+    }),
+  );
+  expect(f.events(f.app)).toEqual([
+    { t: "live", book: "r1", event: { t: "typing", id: 1, mode: "w" } },
+    { t: "room", book: "r1", ids: [1, 2], kind: "new", seq: 1 },
+    { t: "room", book: "r1", ids: [], kind: "state", what: "meta", seq: 2 },
+  ]);
+  expect([...f.data.keys()].filter((k) => k.startsWith("e:"))).toHaveLength(2);
+  expect(f.hub.sent).toEqual([]);
+});

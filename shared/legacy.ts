@@ -24,6 +24,10 @@ export const LEGACY_KINDS = {
   app_tool: "a room app or an embed called a vibebook_* room tool",
   app_key: "an MCP app sent the vibebook/compose or vibebook/reference key",
   embed_global: "an HTML embed read window.vibebook",
+  route_ws_room:
+    "the deprecated room socket /ws/:id was opened (dim v: web room, web call, web peek, or cli <version>)",
+  route_ws_me:
+    "the deprecated /ws-me (the old name of /realtime) was opened (dim v: web, or cli <version>)",
 } as const;
 export type LegacyKind = keyof typeof LEGACY_KINDS;
 
