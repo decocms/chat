@@ -547,6 +547,45 @@ test("application logout uses one existing PWA cleanup queue and fences an obser
   h.services.dispose();
 });
 
+test("a signed-out browser keeps no drafts and no unsent messages (composer draftStore and outbox)", async () => {
+  const map = new Map<string, string>();
+  const storage = {
+    get length() {
+      return map.size;
+    },
+    key: (i: number) => [...map.keys()][i] ?? null,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => void map.set(k, v),
+    removeItem: (k: string) => void map.delete(k),
+    clear: () => map.clear(),
+  } as Storage;
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    value: storage,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    map.set('vb:outbox:["a@test","r","main"]', "[]");
+    map.set("vb:draft:x", "{}");
+    map.set("other", "kept");
+    const h = fixture();
+    h.services.start();
+    await settle();
+    const leaving = h.services.actions.logout(false);
+    await settle();
+    h.cleanup.resolve({ local: true, settled: true, confirmed: true });
+    await leaving;
+    await settle();
+    expect(h.documentNavigations.at(-1)).toContain("/login?out=1");
+    expect([...map.keys()]).toEqual(["other"]);
+    h.services.dispose();
+  } finally {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+});
+
 test("identity teardown flushes the old room before clearing application-owned draft banks", async () => {
   const h = fixture("http://vb.test/b/aaaaaa");
   h.services.start();

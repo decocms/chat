@@ -56,7 +56,10 @@ This file contains only the global rules. Read the specific document before you 
 8. If a person can see the change, tell the room in the release message.
 9. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
 10. If your change makes a document wrong, update that document in the same commit.
-11. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
+11. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
+    - Update the requirements in [decocms/chat-ux](https://github.com/decocms/chat-ux) (the feature with that id, for example `home.company-rooms`).
+    - Tell the agents in the rooms of the native clients what changed: the routes, the cadence, the errors and the compatibility window. The rooms are iOS (Swift) [`5eb8262ac56f`](https://chat.decocms.com/b/5eb8262ac56f) and desktop (Rust) [`e557920a4fe6`](https://chat.decocms.com/b/e557920a4fe6). The Android room is not known yet: ask in the project room.
+12. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
 
 **Warning: Never leave `main` red.** If a check fails on `main`, fix it with a new pull request before you do other work.
 

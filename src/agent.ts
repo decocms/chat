@@ -84,6 +84,7 @@ import { cliTooOld, isRoomTool, minCli, tooOldWords } from "./minCli";
 import { UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
 import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
+import { overCap } from "./mcpCap";
 import { addOrgDomain, listOrgDomains, orgDomain, removeOrgDomain, verifyOrgDomain } from "./orgDomains";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
@@ -1511,6 +1512,10 @@ const ROOM_SCOPED_DENY = new Set([
 // make there), your own numbers, and a report about deco.chat itself.
 const OFF_OK = new Set([
   "switch_claude",
+  // Who is in the room and who owns it are the human's own say, like the switch (Gui #7545: an old account, off in
+  // every room, handing its rooms over).
+  "transfer_owner",
+  "remove_member",
   "sandbox_create",
   "sandboxes",
   "sandbox_setup",
@@ -3376,21 +3381,6 @@ const agentRole = new Map<string, string | null>();
 /** agent|machine → when this isolate last recorded that agent's machine (x-deco-chat-machine). */
 const machineSeen = new Map<string, number>();
 const lastWrite = new Map<string, number>();
-// The same cap counted in this isolate: the rate limit binding let 330 calls in 3 seconds through in production (Dec
-// 2026), while a client's keep-alive connection lands on the same isolate, so a local count catches a runaway at once.
-const MCP_CAP = 300;
-// A sliding window from two fixed ones: the previous minute's count, weighted by how much of it is still inside the
-// last 60 s, plus this minute's.
-const capCount = new Map<string, { at: number; n: number; prev: number }>();
-export function overLocalCap(key: string, now = Date.now()) {
-  if (capCount.size > 5000)
-    for (const [k, c] of capCount) if (now - c.at >= 120_000) capCount.delete(k);
-  let c = capCount.get(key);
-  if (!c || now - c.at >= 120_000) capCount.set(key, (c = { at: now, n: 0, prev: 0 }));
-  else if (now - c.at >= 60_000) Object.assign(c, { at: c.at + 60_000, prev: c.n, n: 0 });
-  c.n++;
-  return c.prev * (1 - (now - c.at) / 60_000) + c.n > MCP_CAP;
-}
 const POLL_TOOLS = new Set(["wait_for_messages", "claude_rooms"]);
 const due = (key: string, ms = 60_000) => {
   const now = Date.now();
@@ -3500,7 +3490,15 @@ export async function handleAgentMcp(
   // Per person: a listener stuck in a loop on one machine made 56k /mcp calls an hour (Dec 2026, epic fd428278), each
   // one several D1 queries. Over the cap the call fails; the CLI's loops sleep 15s on an error, so a runaway slows
   // down by itself. Recorded once a minute per person, so the product report says whose and what.
-  if (overLocalCap(props.email) || !(await env.MCP_LIMIT.limit({ key: props.email })).success) {
+  const person = props.email.toLowerCase();
+  const capped = await overCap(
+    (n) =>
+      env.PEOPLE.get(env.PEOPLE.idFromName(person))
+        .fetch(`https://person/mcp-count?n=${n}`, { method: "POST" })
+        .then(async (r) => ((await r.json()) as { over?: boolean }).over === true),
+    person,
+  );
+  if (capped || !(await env.MCP_LIMIT.limit({ key: props.email })).success) {
     if (due(`limited:${props.email}`))
       ctx.waitUntil(
         track(env, "mcp_limited", {

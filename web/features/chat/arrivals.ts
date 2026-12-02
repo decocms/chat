@@ -7,16 +7,26 @@
  * - a folded row that takes one more message (its first message was drawn before),
  * - a batch of more than ARRIVAL_BATCH new rows at once (a catch-up after a reconnect, not a live append),
  * - the rows of the first live draw after the copy from IndexedDB (the messages since that copy was saved).
+ * A row is known by its `key` (its id when it has none): your unsent message and the room's copy that replaces it
+ * share a key (composer/outbox.ts), so the copy does not pop in again.
  * Pure bookkeeping, no state of Svelte: see() gives the same answer when it is called again with the same rows.
  */
 export const ARRIVAL_BATCH = 3;
-export type ArrivalRow = { id: number; group?: readonly { id: number }[] };
+export type ArrivalRow = {
+  id: number;
+  key?: string | number;
+  group?: readonly { id: number }[];
+};
 const first = (row: ArrivalRow) => row.group?.[0]?.id ?? row.id;
+const keyOf = (row: ArrivalRow) => row.key ?? row.id;
 export function createArrivals() {
   let scope: string | null = null,
     newest = -Infinity,
     wasLive = false;
-  const fresh = new Set<number>();
+  const fresh = new Set<string | number>();
+  // The keys of the last draw: a row drawn before under the same key (your unsent message, then the room's copy of
+  // it) does not arrive again, also when it was drawn without motion (restored after a reload).
+  let drawn = new Set<string | number>();
   return {
     /**
      * The ids of `rows` that arrived after the first draw of `key`. `motion` false: none, and none later. `live`
@@ -26,23 +36,26 @@ export function createArrivals() {
       key: string,
       rows: readonly ArrivalRow[],
       { motion = true, live = true }: { motion?: boolean; live?: boolean } = {},
-    ): ReadonlySet<number> {
+    ): ReadonlySet<string | number> {
       const top = rows.reduce((value, row) => Math.max(value, first(row)), -1),
         settled = wasLive;
       wasLive = live;
+      const before = drawn;
+      drawn = new Set(rows.map(keyOf));
       if (key !== scope) {
         scope = key;
         newest = top;
         fresh.clear();
         return new Set();
       }
-      const added = rows.filter((row) => first(row) > newest);
+      const added = rows.filter(
+        (row) => first(row) > newest && !before.has(keyOf(row)),
+      );
       if (motion && live && settled && added.length <= ARRIVAL_BATCH)
-        for (const row of added) fresh.add(row.id);
+        for (const row of added) fresh.add(keyOf(row));
       newest = Math.max(newest, top);
       if (!motion) fresh.clear();
-      const shown = new Set(rows.map((row) => row.id));
-      for (const id of fresh) if (!shown.has(id)) fresh.delete(id);
+      for (const id of fresh) if (!drawn.has(id)) fresh.delete(id);
       return new Set(fresh);
     },
   };

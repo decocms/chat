@@ -41,6 +41,10 @@ import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
+import guideMd from "../docs/guide.md";
+import { guideRoom, parseGuide } from "./guide";
+// Parsed once per isolate: the guide is part of this deploy.
+const GUIDE = parseGuide(guideMd);
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -63,6 +67,8 @@ export type Env = {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   AGENT_LIMIT: RateLimit;
+  /** Hashed IP prefixes refused on /mcp (comma-separated, src/index.ts), for a runaway machine. */
+  MCP_BLOCK?: string;
   /** /mcp JSON-RPC requests (POST with an id) per person (src/agent.ts handleAgentMcp). */
   MCP_LIMIT: RateLimit;
   EMAIL: SendEmail;
@@ -223,7 +229,7 @@ const SCHEMA = [
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
-const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE machines ADD COLUMN runner_acks INTEGER`, `ALTER TABLE machines ADD COLUMN runner_v TEXT`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`, `ALTER TABLE users ADD COLUMN read_receipts INTEGER`, `ALTER TABLE users ADD COLUMN auto_approve INTEGER`, ...AGENT_ENTITY_ALTERS, `ALTER TABLE router_log ADD COLUMN to_ids TEXT`, `ALTER TABLE router_log ADD COLUMN to_names TEXT`, `ALTER TABLE router_log ADD COLUMN to_by TEXT`, ...ROOM_AGENTS_ALTERS];
+const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE machines ADD COLUMN runner_acks INTEGER`, `ALTER TABLE machines ADD COLUMN runner_v TEXT`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`, `ALTER TABLE books ADD COLUMN guide TEXT`, `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`, `ALTER TABLE users ADD COLUMN read_receipts INTEGER`, `ALTER TABLE users ADD COLUMN auto_approve INTEGER`, ...AGENT_ENTITY_ALTERS, `ALTER TABLE router_log ADD COLUMN to_ids TEXT`, `ALTER TABLE router_log ADD COLUMN to_names TEXT`, `ALTER TABLE router_log ADD COLUMN to_by TEXT`, ...ROOM_AGENTS_ALTERS];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA, ...alters, ...ONCE.map((o) => o.k)].join(";")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return String(h); };
 // Data migrations that run once (their schema_v row says done), after the schema. Each one and its row are one batch
@@ -350,6 +356,12 @@ app.get("/", async (c) => {
 app.get("/archived", async (c) => {
   const email = await identify(c);
   return email ? pageview(c, await shell(c), email) : c.redirect(`/login?next=${encodeURIComponent("/archived")}`);
+});
+// The guide (src/guide.ts, the ? on the rail): your own "deco.chat docs" room, brought up to this deploy's guide.
+app.get("/guide", async (c) => {
+  const email = await identify(c);
+  if (!email) return c.redirect(`/login?next=${encodeURIComponent("/guide")}`);
+  return c.redirect(`/b/${await guideRoom(c.env, email, GUIDE)}`);
 });
 // Settings: your profile, agents, cloud agents, this device.
 app.get("/settings", async (c) => {
@@ -684,7 +696,7 @@ const appHandler: ExportedHandler<Env> = {
 };
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
     // Plain http (scanners, mostly) made the OAuth provider throw (its resource URL must be https): every Worker
     // exception in Nov 2026 was one of these. Send them to https, and drop "//..." paths (no route starts that way).
@@ -693,6 +705,19 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     if (url.pathname.startsWith("//")) return new Response("not found", { status: 404 });
+    // A machine whose /mcp calls run away (Gui #7799: one IPv6 /64 made ~1100 calls a minute for hours): refused here,
+    // before auth, D1 or the DO. MCP_BLOCK = comma-separated sha256 (first 16 hex) of the IPv6 /64 ("a:b:c:d") or the
+    // IPv4 address, so this public repo never carries anyone's IP. Remove one once that machine is fixed.
+    if (url.pathname === "/mcp" && env.MCP_BLOCK) {
+      const ip = request.headers.get("cf-connecting-ip") ?? "";
+      const key = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+      if (ip && env.MCP_BLOCK.split(",").some((h) => h.trim() === hash))
+        return Response.json(
+          { jsonrpc: "2.0", id: null, error: { code: -32000, message: "This computer made too many deco.chat calls (a listen loop): update the CLI (deco-chat update) and restart it. Ask the deco.chat team to unblock it." } },
+          { status: 429, headers: { "retry-after": "600" } },
+        );
+    }
     if (isOldHost(url.hostname)) ctx.waitUntil(visitorHash(env, request).then((visitor) => recordLegacy(env, { kind: "host" }, { visitor })));
     if (url.pathname === "/mcp" && isAdminMcp(request, env)) return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
