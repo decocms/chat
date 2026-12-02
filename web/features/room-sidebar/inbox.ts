@@ -34,8 +34,8 @@ export type InboxRow = {
   at: number;
   progress: { done: number; total: number; width: number };
   signal: InboxSignal;
-  /** The thread has messages the app has not loaded yet: the preview is still coming. */
-  pending: boolean;
+  /** Messages the thread has that the app has not loaded (0 when one is loaded): the preview says how many. */
+  unloaded: number;
   /** Why it is for you (empty: it isn't), in this order. */
   why: InboxReason[];
 };
@@ -49,7 +49,10 @@ type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
   >;
 /** The room's threads are not here yet (a room shown before its first state): the list is a skeleton, never empty. */
 export const inboxLoading = (room: RoomPart) =>
-  !room.epics.length && room.at == null && room.rev == null;
+  !room.epics.length &&
+  !room.messages.length &&
+  room.at == null &&
+  room.rev == null;
 
 const MENTION = /(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu;
 /** Does this text @mention me (my @handle, or my email's local part)? */
@@ -193,7 +196,9 @@ export function inboxRows(
     return {
       ...row,
       signal: inboxSignal(row),
-      pending: !last && (room.counts?.[epic.id] ?? 0) > 0,
+      // Its messages are not loaded (a done thread, or one the room open did not send): the row shows what the epic
+      // has and how many replies, never a skeleton that waits for a fetch that may never come.
+      unloaded: last ? 0 : (room.counts?.[epic.id] ?? 0),
     };
   });
 }

@@ -177,14 +177,37 @@ test("avatar: the thread's creator, stable while others reply", () => {
   expect(rows[1]!.creator).toEqual({ author: "gui@deco.cx", agent: null });
 });
 
-test("loading: no threads before the first state; a row whose messages are not loaded is pending", () => {
+test("loading ends: no threads before the first state; a thread whose messages never load (done, not sent) is not pending", () => {
   expect(inboxLoading({ me: ME, epics: [], messages: [] })).toBe(true);
   expect(inboxLoading({ me: ME, epics: [], messages: [], at: 1 })).toBe(false);
   const rows = inboxRows(
     { me: ME, epics: [epic("q")], messages: [], counts: { q: 3 } },
     () => false,
   );
-  expect(rows[0]!.pending).toBe(true);
+  expect(rows[0]!.unloaded).toBe(3);
+  expect("pending" in rows[0]!).toBe(false);
+  const done = inboxRows(
+    {
+      me: ME,
+      epics: [epic("d", { done: true, last: 5 })],
+      messages: [],
+      counts: { d: 2 },
+    },
+    () => false,
+  );
+  expect(
+    inboxView(done, "done").rows.map((r) => [r.epic.id, r.unloaded, r.at]),
+  ).toEqual([["d", 2, 5]]);
+  const loaded = inboxRows(
+    {
+      me: ME,
+      epics: [epic("q")],
+      messages: [msg("q", ME, "oi")],
+      counts: { q: 3 },
+    },
+    () => false,
+  );
+  expect(loaded[0]!.unloaded).toBe(0);
 });
 
 test("DM rows: who wrote last, one signal (mention > need > unread > agent dot)", () => {

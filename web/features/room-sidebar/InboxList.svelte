@@ -223,7 +223,6 @@
               strong={!!row.unread}
               muted={row.done}
               done={row.done}
-              pending={row.pending}
               preview={row.last
                 ? {
                     text: row.last.text,
@@ -237,7 +236,15 @@
                           }
                         : { kind: "person", name: vb.name(row.last.author) },
                   }
-                : null}
+                : row.unloaded
+                  ? {
+                      text:
+                        row.unloaded === 1
+                          ? vb.t("1 resposta")
+                          : vb.t("{n} respostas", { n: row.unloaded }),
+                      who: null,
+                    }
+                  : null}
               signal={row.signal}
               progress={{ value: row.progress.width, color: look.text }}
               {tip}
