@@ -26,8 +26,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.24" */
-const VERSION = "1.10.24";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.25" */
+const VERSION = "1.10.25";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1893,7 +1893,11 @@ async function hub() {
         const m = hubNotice(String(e.data));
         if (!m) return;
         // to: the agents a new message is for (an older server sends none: every listener of the room wakes).
-        if (m.t === "me" && typeof m.book === "string" && m.book) wake.bump(m.book, Array.isArray(m.to) ? m.to.filter((x): x is string => typeof x === "string") : undefined);
+        const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
+        // hold: the router still decides this message's wake set ({t:"wake"} follows); now = the @mentioned agents.
+        if (m.t === "me" && typeof m.book === "string" && m.book && typeof m.hold === "number") wake.hold(m.book, m.hold, ids(m.now) ?? []);
+        else if (m.t === "me" && typeof m.book === "string" && m.book) wake.bump(m.book, ids(m.to));
+        if (m.t === "wake" && typeof m.book === "string" && typeof m.of === "number") wake.release(m.book, m.of, ids(m.to));
         if (m.t === "agents") wake.bumpAgents();
         if (m.t === "desired" && Array.isArray(m.agents)) {
           desired = { gen: desired.gen + 1, agents: m.agents, kill: Array.isArray(m.kill) ? m.kill : [] };

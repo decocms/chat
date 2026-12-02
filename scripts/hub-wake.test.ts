@@ -65,3 +65,51 @@ test("the herdr runner's channel is apart", () => {
   expect([runner.woke, l.woke]).toEqual([true, true]);
   expect(w.seen("agents")).toBe(w.agentsGen);
 });
+
+test("wakeSet: router ∪ mentions; the router never drops a mentioned agent; null router = all", async () => {
+  const { wakeSet } = await import("../src/router-rule");
+  expect(wakeSet([], [A])).toEqual([A]);
+  expect(wakeSet([B], [A])).toEqual([A, B]);
+  expect(wakeSet([A, B], [A])).toEqual([A, B]);
+  expect(wakeSet([], [])).toEqual([]);
+  expect(wakeSet(null, [A])).toBe(null);
+});
+
+function manual() {
+  const timers: (() => void)[] = [];
+  return {
+    timers,
+    schedule: (fn: () => void) => {
+      timers.push(fn);
+      return { cancel: () => timers.splice(timers.indexOf(fn), 1) };
+    },
+  };
+}
+
+test("hold: the mentioned agents and anonymous listeners wake now; the rest wait for the router's set", () => {
+  const t = manual();
+  const w = hubWake(t.schedule);
+  const a = waiting(w, "r1", A),
+    b = waiting(w, "r1", B),
+    anon = waiting(w, "r1");
+  w.hold("r1", 9, [A]);
+  expect([a.woke, b.woke, anon.woke]).toEqual([true, false, true]);
+  w.release("r1", 9, [A, B]);
+  expect(b.woke).toBe(true);
+  expect(t.timers).toHaveLength(0);
+});
+
+test("hold: the router said nobody else; no set before the deadline wakes all; a late set is dropped", () => {
+  const t = manual();
+  const w = hubWake(t.schedule);
+  const b = waiting(w, "r1", B);
+  w.hold("r1", 1, []);
+  w.release("r1", 1, []);
+  expect(b.woke).toBe(false);
+  w.hold("r1", 2, []);
+  t.timers[0]();
+  expect(b.woke).toBe(true);
+  const b2 = waiting(w, "r1", B);
+  w.release("r1", 2, [B]);
+  expect(b2.woke).toBe(false);
+});

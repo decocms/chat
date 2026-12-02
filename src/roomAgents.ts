@@ -111,7 +111,7 @@ export async function seatsOf(db: D1Database, email: string, book: string, now =
   return (await seatRows(db, book, now, email)).map(({ email: _e, agent_id: _a, ...s }) => s);
 }
 /** Every person's seats in the room (seatsOf for all of them, one query), with each seat's agent id (the `a_` id a
- *  listener's wait_for_messages names): src/book.ts wakeTargets reads them to address a new message's listener wake. */
+ *  listener's wait_for_messages names): src/book.ts wakePlan reads them to address a new message's listener wake. */
 export async function roomSeats(db: D1Database, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null; email: string; agent_id: string })[]> {
   return seatRows(db, book, now);
 }
