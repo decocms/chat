@@ -232,7 +232,7 @@ export function dmInbox(
     last_agent?: number | null;
   },
   me: string,
-  peerName: string,
+  _peerName: string,
   waits: readonly { ref: string }[],
   unread: number | "dot" | null,
 ) {
@@ -246,15 +246,8 @@ export function dmInbox(
         ? { kind: "agent", name: "vibe" }
         : by === me
           ? { kind: "you" }
-          : {
-              kind: "person",
-              name: (
-                room.last_by_name ||
-                peerName ||
-                by.split("@")[0] ||
-                ""
-              ).split(" ")[0]!,
-            };
+          : // A DM's other person is implied: their line is the text alone.
+            null;
   const signal: InboxSignal = waits.some((wait) => wait.ref.startsWith("m"))
     ? { kind: "mention" }
     : waits.length

@@ -225,7 +225,7 @@ test("DM rows: who wrote last, one signal (mention > need > unread > agent dot)"
       3,
     ),
   ).toEqual({
-    preview: { text: "valeu", who: { kind: "person", name: "Zip" } },
+    preview: { text: "valeu", who: null },
     signal: { kind: "unread", n: 3 },
   });
   expect(
