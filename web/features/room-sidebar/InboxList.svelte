@@ -102,8 +102,8 @@
               ><AgentMark
                 via={agentVia(row.creator.agent)}
                 tint
-                size="sm"
-                class="text-base"
+                size="base"
+                class="size-8 text-base max-md:size-10 max-md:text-lg"
               /><PersonAvatar
                 size="xs"
                 email={row.creator.author}
@@ -140,12 +140,14 @@
                         class="mr-1 tracking-[-3px] text-muted-foreground"
                         aria-hidden="true">✓✓</span
                       >{vb.t("Você")}:{" "}
-                    {:else if agent}<span
-                        class="mr-1 inline-block size-2.5 rounded-[3px] bg-warning align-[-1px]"
-                        aria-hidden="true"
-                      ></span>{row.last.agent_name ||
-                        row.last.via ||
-                        "agent"}:{" "}
+                    {:else if agent}<!-- The chat's agent mark, tinted by provider (AgentMark), in small. --><span
+                        class="mr-1 inline-flex align-[-2px]"
+                        ><AgentMark
+                          via={agentVia(row.last)}
+                          tint
+                          size="3xs"
+                        /></span
+                      >{row.last.agent_name || row.last.via || "agent"}:{" "}
                     {:else}<b class="font-medium text-foreground"
                         >{vb.name(row.last.author)}:</b
                       >{" "}
@@ -175,7 +177,7 @@
               value={row.progress.width * 100}
               max="100"
               class={cn(
-                "mt-1 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
+                "mt-1 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-transparent [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
                 look.text,
               )}
             ></progress>
