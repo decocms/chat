@@ -9,10 +9,21 @@
   import { epicStatusLook } from "./model";
   import InboxRow from "./InboxRow.svelte";
   import InboxSkeleton from "./InboxSkeleton.svelte";
-  import { untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import type { RoomSearchResult } from "../../../shared/schemas";
+  import {
+    matchesQuery,
+    matchesSearch,
+    mergeHits,
+    searchActive,
+    type SearchFilter,
+  } from "../chat/roomSearch";
   import {
     inboxDiff,
+    inboxChips,
     inboxLoading,
+    markParts,
     keepForYou,
     nextTask,
     waitKinds,
@@ -27,29 +38,153 @@
     thread,
     vb,
     onopen,
+    search,
+    onjump,
+    pinned,
   }: {
     room: Room;
     thread: string;
     vb: SidebarBridge;
     onopen: (id: string) => void;
+    /** The room's message search, the one the top bar used (GET /api/books/:id/search): the inline results' history. */
+    search?: (
+      filter: SearchFilter & { before?: number },
+      signal: AbortSignal,
+    ) => Promise<RoomSearchResult>;
+    /** Open a message hit in its thread. */
+    onjump?: (id: number, thread: string) => void;
+    /** The room's pinned items (PinnedItems), drawn at the top while the pin button is on. */
+    pinned?: Snippet;
   } = $props();
   let filter = $state<InboxFilter>("you");
   // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
   let keptRoom = "";
   let kept = new Set<string>();
-  const view = $derived.by(() => {
+  const allRows = $derived.by(() => {
     if (keptRoom !== room.id) {
       keptRoom = room.id;
       kept = new Set();
     }
-    return inboxView(
-      keepForYou(
-        inboxRows(room, (id) => vb.waitsIn(id).length > 0),
-        kept,
-      ),
-      filter,
+    return keepForYou(
+      inboxRows(room, (id) => vb.waitsIn(id).length > 0),
+      kept,
     );
   });
+  // v7: "Pra você" and "Done" show only with threads; a chip that went away hands over to "Pra você", then "Todas".
+  const chipState = $derived(
+    inboxChips(inboxView(allRows, "all").counts, filter),
+  );
+  const active = $derived(chipState.selected);
+  const view = $derived(inboxView(allRows, active));
+
+  // The pinned items at the top, on or off per room (this browser).
+  const pinsKey = $derived(`vb:inboxPins:${room.id}`);
+  let pinsOpen = $state(false);
+  $effect(() => {
+    const key = pinsKey;
+    untrack(() => {
+      try {
+        pinsOpen = localStorage.getItem(key) === "1";
+      } catch {
+        pinsOpen = false;
+      }
+    });
+  });
+  function togglePins() {
+    pinsOpen = !pinsOpen;
+    try {
+      localStorage.setItem(pinsKey, pinsOpen ? "1" : "0");
+    } catch {
+      /* Disabled storage: the toggle lasts this page. */
+    }
+  }
+
+  // Search (v7): the magnifier (or /) opens a field over the bar; results inline, threads then messages.
+  let searching = $state(false),
+    query = $state(""),
+    field = $state<HTMLInputElement | null>(null);
+  type Hit = {
+    id: number;
+    thread: string;
+    author: string;
+    ts: number;
+    text: string;
+    kind?: string | null;
+  };
+  let remote = $state<Hit[]>([]),
+    searchLoading = $state(false);
+  const threadHits = $derived(
+    searching && searchActive({ text: query, person: "" })
+      ? allRows
+          .filter((row) => matchesQuery(row.epic.title, query))
+          .sort((a, b) => b.at - a.at)
+      : [],
+  );
+  const messageHits = $derived.by(() => {
+    if (!searching || !searchActive({ text: query, person: "" })) return [];
+    const local = room.messages.filter((m) =>
+      matchesSearch(m, { text: query, person: "" }),
+    );
+    return mergeHits(local, remote, false).slice(0, 30);
+  });
+  $effect(() => {
+    const q = query.trim(),
+      on = searching;
+    remote = [];
+    if (!on || !search || !searchActive({ text: q, person: "" })) {
+      searchLoading = false;
+      return;
+    }
+    searchLoading = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      search({ text: q, person: "" }, controller.signal).then(
+        (result) => {
+          if (controller.signal.aborted) return;
+          searchLoading = false;
+          remote = result.messages.map((m) => ({
+            id: m.id,
+            thread: m.thread,
+            author: m.author,
+            ts: m.ts,
+            text: m.snippet,
+            kind: m.by_agent ? "agent" : null,
+          }));
+        },
+        () => {
+          if (!controller.signal.aborted) searchLoading = false;
+        },
+      );
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+  function openSearch() {
+    searching = true;
+    tick().then(() => field?.focus());
+  }
+  function closeSearch() {
+    searching = false;
+    query = "";
+  }
+  function onwindowkey(event: KeyboardEvent) {
+    if (event.key !== "/" || searching || event.metaKey || event.ctrlKey)
+      return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest(
+        "input, textarea, select, [contenteditable=true], [contenteditable='']",
+      )
+    )
+      return;
+    event.preventDefault();
+    openSearch();
+  }
+  const threadName = (id: string) =>
+    room.epics.find((epic) => epic.id === id)?.title ??
+    (id === "main" ? room.book.title : id);
   const loading = $derived(inboxLoading(room));
   const REASON = {
     need: "precisa de você",
@@ -125,7 +260,7 @@
   } | null = null;
   $effect(() => {
     const rows = view.rows,
-      key = filter,
+      key = active,
       id = room.id;
     if (loading) return;
     untrack(() => {
@@ -163,29 +298,163 @@
   ] as const);
 </script>
 
+<svelte:window onkeydown={onwindowkey} />
+{#snippet marked(
+  text: string,
+)}{#each markParts(text, query) as part, index (index)}{#if part.hit}<mark
+        class="rounded-[3px] bg-warning/20 px-px text-inherit">{part.text}</mark
+      >{:else}{part.text}{/if}{/each}{/snippet}
 <div data-sidebar-inbox class="-mx-2 flex min-w-0 flex-col max-md:min-h-0">
-  <div class="flex gap-1.5 px-3 pb-2" role="tablist">
-    {#each chips as [key, label] (key)}<button
-        type="button"
-        role="tab"
-        aria-selected={filter === key}
-        data-inbox-chip={key}
-        class={cn(
-          "cursor-pointer rounded-full border border-sidebar-border px-2.5 py-0.5 text-xs",
-          filter === key
-            ? "bg-foreground text-background"
-            : "bg-muted text-foreground hover:bg-accent",
-        )}
-        onclick={() => (filter = key)}
-        >{label}{#if loading}<!-- Inline in the chip (a button holds no div): Skeleton's look on a span. --><span
-            data-slot="skeleton"
-            class="ml-1 inline-block h-2.5 w-3 animate-pulse rounded-md bg-secondary-hover align-middle motion-reduce:[animation-duration:0.01ms] motion-reduce:[animation-iteration-count:1]"
-          ></span>{:else}<span class="ml-1 opacity-60">{view.counts[key]}</span
-          >{/if}</button
-      >{/each}
+  <div class="relative flex h-8 items-center gap-1.5 px-3 pb-2">
+    {#if searching}<!-- The search over the whole bar (chips and buttons hidden): Esc or × closes it. -->
+      <div
+        data-inbox-search
+        class="flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-full border border-input bg-card pr-1 pl-2.5"
+      >
+        <Icon
+          icon="search-md"
+          size={14}
+          class="shrink-0 text-muted-foreground"
+        />
+        <input
+          bind:this={field}
+          bind:value={query}
+          data-inbox-search-input
+          placeholder={vb.t("Buscar threads e mensagens")}
+          autocomplete="off"
+          class="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-foreground outline-none"
+          onkeydown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              closeSearch();
+            }
+          }}
+        />
+        <button
+          type="button"
+          aria-label={vb.t("Fechar busca")}
+          class="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent"
+          onclick={closeSearch}><Icon icon="x" size={12} /></button
+        >
+      </div>{:else}<div class="flex min-w-0 gap-1.5" role="tablist">
+        {#each chips.filter(([key]) => loading || chipState.chips.includes(key)) as [key, label] (key)}<button
+            type="button"
+            role="tab"
+            aria-selected={active === key}
+            data-inbox-chip={key}
+            class={cn(
+              "cursor-pointer rounded-full border border-sidebar-border px-2.5 py-0.5 text-xs",
+              active === key
+                ? "bg-foreground text-background"
+                : "bg-muted text-foreground hover:bg-accent",
+            )}
+            onclick={() => (filter = key)}
+            >{label}{#if loading}<!-- Inline in the chip (a button holds no div): Skeleton's look on a span. --><span
+                data-slot="skeleton"
+                class="ml-1 inline-block h-2.5 w-3 animate-pulse rounded-md bg-secondary-hover align-middle motion-reduce:[animation-duration:0.01ms] motion-reduce:[animation-iteration-count:1]"
+              ></span>{:else}<span class="ml-1 opacity-60"
+                >{view.counts[key]}</span
+              >{/if}</button
+          >{/each}
+      </div>
+      <div class="ml-auto flex gap-0.5">
+        <button
+          type="button"
+          data-inbox-search-open
+          title={vb.t("Buscar (/)")}
+          aria-label={vb.t("Buscar")}
+          class="grid size-[26px] cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+          onclick={openSearch}><Icon icon="search-md" size={15} /></button
+        >{#if pinned}<button
+            type="button"
+            data-inbox-pins
+            title={vb.t("Fixados")}
+            aria-label={vb.t("Mostrar fixados")}
+            aria-pressed={pinsOpen}
+            class={cn(
+              "grid size-[26px] cursor-pointer place-items-center rounded-lg border-0",
+              pinsOpen
+                ? "bg-foreground text-background"
+                : "bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+            )}
+            onclick={togglePins}><Icon icon="pin-02" size={15} /></button
+          >{/if}
+      </div>{/if}
   </div>
+  {#if pinsOpen && pinned && !searching}<div
+      data-inbox-pinned
+      class="mx-2 mb-1.5 border-b border-sidebar-border px-1 pb-1.5"
+    >
+      {@render pinned()}
+    </div>{/if}
   <div class="flex min-w-0 flex-col max-md:min-h-0 max-md:overflow-y-auto">
-    {#if loading}<InboxSkeleton />{:else}
+    {#if searching}{#if !searchActive({ text: query, person: "" })}<p
+          class="px-3 py-6 text-center text-[13px] text-muted-foreground"
+        >
+          {vb.t("Busque por título de thread ou texto de mensagem.")}
+        </p>{:else if !threadHits.length && !messageHits.length}{#if searchLoading}<InboxSkeleton
+            rows={3}
+          />{:else}<p
+            data-inbox-search-empty
+            class="px-3 py-6 text-center text-[13px] text-muted-foreground"
+          >
+            {vb.t("Nada para “{q}”", { q: query.trim() })}
+          </p>{/if}{:else}{#if threadHits.length}<div
+            class="flex items-center px-3 pt-2 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+          >
+            {vb.t("Threads")}<span class="ml-auto font-normal normal-case"
+              >{threadHits.length}</span
+            >
+          </div>
+          {#each threadHits as row (row.epic.id)}<button
+              type="button"
+              data-inbox-hit-thread={row.epic.id}
+              aria-current={thread === row.epic.id ? "page" : undefined}
+              class={cn(
+                "relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 py-2 text-left font-sans text-[13px] text-sidebar-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70",
+                thread === row.epic.id && "before:bg-sidebar-accent",
+              )}
+              onclick={() => onopen(row.epic.id)}
+              ><span class="relative min-w-0 flex-1 truncate font-medium"
+                >{@render marked(row.epic.title)}</span
+              ><span class="relative shrink-0 text-[11px] text-muted-foreground"
+                >{row.at ? vb.ago(row.at) : ""}</span
+              ></button
+            >{/each}{/if}{#if messageHits.length}<div
+            class="flex items-center px-3 pt-2 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+          >
+            {vb.t("Mensagens")}<span class="ml-auto font-normal normal-case"
+              >{messageHits.length}</span
+            >
+          </div>
+          {#each messageHits as hit (hit.id)}<button
+              type="button"
+              data-inbox-hit-message={hit.id}
+              class="relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2 text-left font-sans text-sidebar-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70"
+              onclick={() =>
+                onjump ? onjump(hit.id, hit.thread) : onopen(hit.thread)}
+              ><span
+                class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"
+                ><Icon icon="message-circle-01" size={15} /></span
+              ><span class="relative flex min-w-0 flex-1 flex-col gap-0.5"
+                ><span class="flex min-w-0 items-center gap-1.5"
+                  ><span class="min-w-0 flex-1 truncate text-[12.5px]"
+                    ><b class="font-medium"
+                      >{hit.author === room.me && hit.kind !== "agent"
+                        ? vb.t("Você")
+                        : vb.name(hit.author)}:</b
+                    >{" "}{@render marked(hit.text)}</span
+                  ><span class="shrink-0 text-[11px] text-muted-foreground"
+                    >{vb.ago(hit.ts)}</span
+                  ></span
+                ><span class="truncate text-[11px] text-muted-foreground"
+                  >{vb.t("mensagem em")}
+                  <b class="font-medium text-foreground"
+                    >{threadName(hit.thread)}</b
+                  ></span
+                ></span
+              ></button
+            >{/each}{/if}{/if}{:else if loading}<InboxSkeleton />{:else}
       {#each shown as row (row.epic.id)}
         {@const look = epicStatusLook(row.status)}
         {@const tip = tipLines(row)}
@@ -269,10 +538,15 @@
           </div>
         </div>
       {:else}
-        <p class="px-3 py-6 text-center text-[13px] text-muted-foreground">
-          {filter === "you"
-            ? vb.t("Nada pra você agora.")
-            : vb.t("Nenhuma thread aqui.")}
+        <p
+          data-inbox-empty
+          class="px-3 py-6 text-center text-[13px] text-muted-foreground"
+        >
+          {!room.epics.length
+            ? vb.t("Nenhuma conversa ainda")
+            : active === "you"
+              ? vb.t("Nada pra você agora.")
+              : vb.t("Nenhuma thread aqui.")}
         </p>
       {/each}{/if}
   </div>
