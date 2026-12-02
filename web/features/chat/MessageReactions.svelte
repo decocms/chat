@@ -14,9 +14,11 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { OWN_REACTION } from "./reactions";
+  import { optimisticReactions } from "./optimisticReactions";
   import type { ChipMotion } from "./arrivals";
   let {
     message,
+    roomId,
     me,
     motions,
     left,
@@ -25,6 +27,7 @@
     vb,
   }: {
     message: ChatMessage;
+    roomId: string;
     me: string;
     /** The chips that pop in, whose count moves or that leave, after the message was drawn (arrivals.ts). */
     motions?: ReadonlyMap<string, ChipMotion>;
@@ -126,9 +129,13 @@
           ? "animate-count-in-up motion-reduce:animate-none"
           : "animate-count-in-down motion-reduce:animate-none";
   const rolled = new SvelteSet<string>();
+  // At once (optimisticReactions.ts): the chip moves now; a refusal puts it back and shakes it.
   function react(emoji: string) {
-    void actions.request({ t: "react", id: message.id, emoji });
+    optimisticReactions.toggle(roomId, message, emoji, me, actions.request);
   }
+  const shaking = (emoji: string) =>
+    $optimisticReactions.failed?.key ===
+    optimisticReactions.key(roomId, message.id, emoji);
 </script>
 
 <!-- The chips (yours highlighted, who reacted on hover), then a button that opens the emoji popover. The hover-only
@@ -176,7 +183,10 @@
                     : "border-transparent bg-muted hover:border-border",
                   move && move.from === undefined && "origin-left",
                   chipClass(move),
+                  shaking(emoji) &&
+                    "animate-reaction-shake motion-reduce:animate-none",
                 ]}
+                data-reaction-failed={shaking(emoji) || undefined}
                 disabled={move?.gone || undefined}
                 onclick={() => {
                   // A leaving chip reacts no more (also not from the keyboard while it folds).

@@ -12,6 +12,7 @@ import type { CommandOutcome, RoomCommand } from "../shared/commands";
 import type { Message } from "../shared/room";
 import type { ComposerProps } from "../web/features/composer/types";
 import { createComposerDrafts } from "../web/features/composer/drafts";
+import { get } from "svelte/store";
 import {
   answerText,
   askDone,
@@ -217,6 +218,7 @@ function renderComposer(
   return {
     target,
     sent,
+    drafts,
     update(next: Room) {
       view.update({ ...props, room: next });
     },
@@ -545,69 +547,60 @@ describe("the composer becomes the request", () => {
     expect(h.texts()).toEqual([[10, "Negar: ok, mas num tema de preview"]]);
   });
 
-  test("after a failed send the composer keeps the reply; Esc then goes back to the request", async () => {
+  test("a failed answer waits in the thread as Não enviada and keeps its question away; Apagar brings it back", async () => {
+    for (const respond of [
+      async (): Promise<CommandOutcome> => ({ ok: false, error: "offline" }),
+      async (): Promise<CommandOutcome> => {
+        throw new Error("network");
+      },
+    ]) {
+      const h = renderComposer(
+        roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
+        respond,
+      );
+      await settle();
+      press("3", document.body);
+      await settle();
+      await typeAndSend(h.target, "CIRCULEI15");
+      expect(h.sent).toHaveLength(1);
+      // The box is free for the next message; the answer is in the thread (the outbox), not back in the box.
+      expect(askShown(h.target)).toBe(false);
+      expect(composerHidden(h.target)).toBe(false);
+      expect(h.q("[data-composer-reply]")).toBeNull();
+      expect(h.q<HTMLTextAreaElement>("[data-composer] textarea")?.value).toBe(
+        "",
+      );
+      const entry = h.drafts.entry({
+        account: "me@test",
+        roomId: "r",
+        thread: "main",
+      });
+      const [item] = get(entry.outbox);
+      expect(item).toMatchObject({ status: "failed", replyId: 10 });
+      entry.discard(item.clientId);
+      await settle();
+      expect(askShown(h.target)).toBe(true);
+      for (const view of active.splice(0)) view.destroy();
+      document.body.innerHTML = "";
+    }
+  });
+
+  test("an answer the room refuses for good comes back to the box with its reply; Outra coisa… shows it again", async () => {
     const h = renderComposer(
       roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
-      async () => ({ ok: false, error: "offline" }),
+      async () => ({ ok: false, error: "blocked: secret" }),
     );
     await settle();
     press("3", document.body);
     await settle();
     await typeAndSend(h.target, "CIRCULEI15");
-    expect(h.sent).toHaveLength(1);
-    expect(askShown(h.target)).toBe(false);
+    expect(askShown(h.target)).toBe(true);
+    press("3", document.body);
+    await settle();
     expect(h.q("[data-composer-reply]")).not.toBeNull();
     expect(h.q<HTMLTextAreaElement>("[data-composer] textarea")?.value).toBe(
       "CIRCULEI15",
     );
-    press("Escape", h.q("[data-composer] textarea"));
-    await settle();
-    expect(askShown(h.target)).toBe(true);
-  });
-
-  test("a send that fails after you typed again keeps the composer, with the reply put back", async () => {
-    let fail = () => {};
-    const h = renderComposer(
-      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
-      () =>
-        new Promise<CommandOutcome>((resolve) => {
-          fail = () => resolve({ ok: false, error: "offline" });
-        }),
-    );
-    await settle();
-    press("3", document.body);
-    await settle();
-    await typeAndSend(h.target, "CIRCULEI15");
-    const field = h.q<HTMLTextAreaElement>("[data-composer] textarea")!;
-    field.value = "e mais isto";
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    flushSync();
-    await settle();
-    fail();
-    await settle();
-    expect(askShown(h.target)).toBe(false);
-    expect(h.q("[data-composer-reply]")).not.toBeNull();
-    press("Escape", field);
-    await settle();
-    expect(askShown(h.target)).toBe(true);
-  });
-
-  test("after an unconfirmed send the composer keeps the reply; Esc still goes back to the request", async () => {
-    const h = renderComposer(
-      roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
-      async () => {
-        throw new Error("network");
-      },
-    );
-    await settle();
-    press("3", document.body);
-    await settle();
-    await typeAndSend(h.target, "CIRCULEI15");
-    expect(askShown(h.target)).toBe(false);
-    expect(h.q("[data-composer-reply]")).not.toBeNull();
-    press("Escape", h.q("[data-composer] textarea"));
-    await settle();
-    expect(askShown(h.target)).toBe(true);
   });
 
   test("Outra coisa… is an action after the radiogroup, not one of its radios", async () => {

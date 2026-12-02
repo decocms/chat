@@ -9,7 +9,7 @@ import {
 import { roomHasThread } from "../../../shared/call";
 import { visibleMessage } from "../chat/privacy";
 import { askReplyText } from "./asks";
-import { get, writable, type Writable } from "svelte/store";
+import { get, writable, type Readable, type Writable } from "svelte/store";
 import type { Room, Message, Attachment, Poll } from "../../../shared/room";
 import type { CommandOutcome } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
@@ -23,11 +23,16 @@ import {
   matchingMessage,
   maxMessageId,
   normalizeFile,
-  payloadKey,
   withChoice,
-  type MessageSnapshot,
   type PendingAttachment,
 } from "./model";
+import {
+  connectionError,
+  memoryOutbox,
+  unretryable,
+  type OutboxItem,
+  type OutboxStore,
+} from "./outbox";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -41,9 +46,7 @@ export type ComposerState = {
   replyId?: number;
   attachments: PendingAttachment[];
   revision: number;
-  phase: ComposerPhase;
   error: string;
-  candidate?: number;
   notice: string;
   poll: PollDraft;
   pollPhase: ComposerPhase;
@@ -77,7 +80,6 @@ const blank = (): ComposerState => ({
   quotes: [],
   attachments: [],
   revision: 0,
-  phase: "idle",
   error: "",
   notice: "",
   poll: blankPoll(),
@@ -98,30 +100,11 @@ const defaultClock: ComposerClock = {
 };
 export const COMPOSER_CONFIRMATION_TIMEOUT = 10_000;
 export const MAX_COMPOSER_DRAFTS = 64;
-// These msg Refused paths all precede addMessage; other errors may follow a durable write.
-/** The draft still holds what was sent (the same text, reply and files), even if its revision moved. */
-const sameDraft = (s: ComposerState, sent: MessageSnapshot) =>
-  payloadKey({
-    text: composedText(s),
-    replyId: s.replyId,
-    fileIds: s.attachments.flatMap((item) => (item.meta ? [item.meta.id] : [])),
-  }) === payloadKey(sent);
-export const definiteMessageFailure = (error: string) =>
-  error === "offline" ||
-  error === "invalid command" ||
-  error === "empty message" ||
-  error === "unknown thread" ||
-  // The room refused this client_id for another text: nothing was stored. A resend gets a new id.
-  error === "idempotency conflict" ||
-  error.startsWith("blocked:");
-type MessageOperation = {
-  token: symbol;
-  snapshot: MessageSnapshot;
-  ack: boolean;
-  timer?: unknown;
-  /** What the box held when it was sent (it empties at once): put back if the send fails or you keep it. */
-  restore: Pick<ComposerState, "text" | "quotes" | "replyId" | "attachments">;
-};
+/** What the box held when a message left it (it empties at once): put back if the room refuses that text. */
+type Restore = Pick<
+  ComposerState,
+  "text" | "quotes" | "replyId" | "attachments"
+>;
 type PollOperation = {
   token: symbol;
   form: PollDraft;
@@ -134,7 +117,14 @@ export interface ComposerEntry {
   scope: ComposerScope;
   state: Writable<ComposerState>;
   available(): boolean;
-  sync(room: Room, request: RequestRoomCommand, upload: ComposerUpload): void;
+  /** `live`: the room's socket is live (not the copy from IndexedDB). A change to live retries, once, the unsent
+   *  messages that were sending at a reload or failed on the connection. Left out: the liveness does not change. */
+  sync(
+    room: Room,
+    request: RequestRoomCommand,
+    upload: ComposerUpload,
+    live?: boolean,
+  ): void;
   edit(text: string): void;
   /** Adds an app's quote (the same text once), up to MAX_COMPOSER_QUOTES. */
   quote(quote: ComposerQuote): void;
@@ -150,9 +140,15 @@ export interface ComposerEntry {
   uploading(id: number, controller: AbortController): void;
   uploaded(id: number, meta: Attachment): void;
   uploadError(id: number, error: string): void;
-  /** `invite`: people of your company the text @mentions who are not in the room (src/mentionInvite.ts). */
+  /** `invite`: people of your company the text @mentions who are not in the room (src/mentionInvite.ts). The box
+   *  empties at once and the message waits in the outbox (outbox.ts) until the room's copy arrives. */
   submit(o?: { invite?: readonly string[] }): Promise<void>;
-  review(keep: boolean): void;
+  /** Your unsent messages of this thread (composer/outbox.ts), oldest first. */
+  outbox: Readable<readonly OutboxItem[]>;
+  /** Sends a failed message again with the same client_id (a new one only after "idempotency conflict"). */
+  retry(clientId: string): void;
+  /** Removes a failed message from this device. */
+  discard(clientId: string): void;
   editPoll(patch: Partial<Omit<PollDraft, "revision">>): void;
   createPoll(): Promise<void>;
   reviewPoll(): void;
@@ -171,6 +167,7 @@ const memoryOnly: DraftStore = {
 export function createComposerDrafts(
   clock = defaultClock,
   store: DraftStore = memoryOnly,
+  outboxStore: OutboxStore = memoryOutbox,
 ) {
   let active = true,
     epoch = 0,
@@ -253,6 +250,7 @@ export function createComposerDrafts(
   function makeEntry(
     inputScope: ComposerScope,
     storageAvailable = true,
+    saved: readonly OutboxItem[] = [],
   ): ComposerEntry {
     const scope = Object.freeze({ ...inputScope });
     const state = writable<ComposerState>(
@@ -266,11 +264,23 @@ export function createComposerDrafts(
       focusToken: symbol | undefined;
     // The option text that the last click on an agent's option put in the box (see withChoice).
     let choice = "";
-    let operation: MessageOperation | undefined,
-      pollOperation: PollOperation | undefined;
-    // The unconfirmed send the person kept (review(true)): sending the same draft again reuses its client_id, so the
-    // room answers with that message if it got there (docs/architecture.md, "One send, one message").
-    let kept: MessageSnapshot | undefined;
+    let pollOperation: PollOperation | undefined;
+    // The unsent messages (outbox.ts). A message that was sending at a reload is sending again once the room is live
+    // (one automatic retry); one that already used it is a failure to retry by hand.
+    const outbox = writable<OutboxItem[]>(
+      saved.map((item) =>
+        item.status === "sending" && item.retried
+          ? { ...item, status: "failed", error: "unconfirmed" }
+          : item,
+      ),
+    );
+    // The send in flight of each unsent message: `ack` once the room answered ok, `timer` the wait for its copy.
+    const sends = new Map<
+      string,
+      { token: symbol; ack: boolean; timer?: unknown }
+    >();
+    const restores = new Map<string, Restore>();
+    let live = false;
     const uploadOwners = new Map<number, AbortController>();
     const valid = () =>
       storageAvailable &&
@@ -283,44 +293,47 @@ export function createComposerDrafts(
     const cancel = (op: { timer?: unknown } | undefined) => {
       if (op?.timer !== undefined) clock.cancel(op.timer);
     };
-    const ownMessage = (op: MessageOperation) =>
-      alive && active && operation?.token === op.token;
     const ownPoll = (op: PollOperation) =>
       alive && active && pollOperation?.token === op.token;
+    const patch = (clientId: string, change: Partial<OutboxItem>) =>
+      outbox.update((list) =>
+        list.map((item) =>
+          item.clientId === clientId ? { ...item, ...change } : item,
+        ),
+      );
+    function forget(clientId: string) {
+      cancel(sends.get(clientId));
+      sends.delete(clientId);
+      restores.delete(clientId);
+    }
+    /** The room's copy of an unsent message: by its client_id at once (also before the room's answer); by its
+     *  content only after an ok answer, for a message without an id (an older server). */
+    function echoOf(item: OutboxItem) {
+      if (!room) return undefined;
+      const me = room.me;
+      const byId = room.messages.find(
+        (message) =>
+          message.client_id === item.clientId &&
+          message.author === me &&
+          message.kind !== "agent",
+      );
+      if (byId || !sends.get(item.clientId)?.ack) return byId;
+      return matchingMessage(room, item.thread, {
+        text: item.text,
+        fileIds: item.files.map((file) => file.id),
+        replyId: item.replyId,
+        baseline: item.baseline,
+        revision: 0,
+      });
+    }
     function settleMessage() {
-      const op = operation;
-      if (!op || !room) return;
-      const candidate = matchingMessage(room, scope.thread, op.snapshot);
-      state.update((s) =>
-        s.candidate === candidate?.id ? s : { ...s, candidate: candidate?.id },
-      );
-      if (!op.ack || !candidate) return;
-      cancel(op);
-      operation = undefined;
-      state.update((s) =>
-        s.revision === op.snapshot.revision || sameDraft(s, op.snapshot)
-          ? {
-              ...s,
-              text: "",
-              quotes: [],
-              replyId: undefined,
-              attachments: s.attachments.filter(
-                (item) => item.phase === "error",
-              ),
-              revision: s.revision + 1,
-              phase: "idle",
-              error: "",
-              candidate: undefined,
-              notice: "sent",
-            }
-          : {
-              ...s,
-              phase: "idle",
-              error: "",
-              candidate: undefined,
-              notice: "sent-edited",
-            },
-      );
+      const echoed = get(outbox).filter((item) => echoOf(item));
+      if (!echoed.length) return;
+      const ids = new Set(echoed.map((item) => item.clientId));
+      for (const id of ids) forget(id);
+      outbox.update((list) => list.filter((item) => !ids.has(item.clientId)));
+      // A plain send needs no line under the chat (its row says it): "Enviado" is for screen readers only.
+      state.update((s) => (s.notice ? s : { ...s, notice: "sent" }));
     }
     function pollCandidate(op: PollOperation): Poll | undefined {
       return Object.values(room?.polls || {}).find(
@@ -361,38 +374,97 @@ export function createComposerDrafts(
         notice: "poll-created",
       }));
     }
-    /** The sent text, reply and files back in the box, unless you already typed something new there. */
-    function putBack(s: ComposerState, op: MessageOperation): ComposerState {
-      if (
-        s.revision !== op.snapshot.revision ||
-        s.text.trim() ||
-        s.quotes.length
-      )
-        return s;
-      return {
+    /** A text the room refused for good (blocked, invalid): back in the box to be changed, when the box is empty. */
+    function putBack(item: OutboxItem, error: string) {
+      const s = get(state);
+      if (s.text.trim() || s.quotes.length || s.replyId !== undefined)
+        return false;
+      const restore: Restore = restores.get(item.clientId) ?? {
+        text: item.text,
+        quotes: [],
+        replyId: item.replyId,
+        attachments: item.files.map((meta) => ({
+          id: ++nextAttachment,
+          name: meta.name,
+          type: meta.type,
+          size: meta.size,
+          meta,
+          phase: "ready",
+        })),
+      };
+      state.update((s) => ({
         ...s,
-        text: op.restore.text,
-        quotes: op.restore.quotes,
-        replyId: op.restore.replyId,
+        text: restore.text,
+        quotes: restore.quotes,
+        replyId: restore.replyId,
         attachments: [
-          ...op.restore.attachments,
+          ...restore.attachments,
           ...s.attachments.filter(
-            (item) => !op.restore.attachments.some((a) => a.id === item.id),
+            (one) => !restore.attachments.some((a) => a.id === one.id),
           ),
         ],
         revision: s.revision + 1,
-      };
+        error,
+        notice: "",
+      }));
+      return true;
     }
-    function uncertain(op: MessageOperation, error: string) {
-      if (ownMessage(op)) {
-        cancel(op);
-        op.timer = undefined;
-        // Not sure it arrived: the text is back in the box, with the question whether it went (review).
-        state.update((s) => ({
-          ...putBack(s, op),
-          phase: "unconfirmed",
-          error,
-        }));
+    function fail(clientId: string, error: string) {
+      const item = get(outbox).find((one) => one.clientId === clientId);
+      if (!item) return;
+      if (unretryable(error) && putBack(item, error)) {
+        forget(clientId);
+        outbox.update((list) =>
+          list.filter((one) => one.clientId !== clientId),
+        );
+        return;
+      }
+      forget(clientId);
+      patch(clientId, { status: "failed", error });
+    }
+    /** Sends an unsent message (again) with its client_id: the room answers a retry with the first copy. */
+    async function deliver(clientId: string) {
+      const item = get(outbox).find((one) => one.clientId === clientId);
+      if (!item || !alive || !active) return;
+      cancel(sends.get(clientId));
+      const op: { token: symbol; ack: boolean; timer?: unknown } = {
+        token: Symbol(),
+        ack: false,
+      };
+      sends.set(clientId, op);
+      if (item.status !== "sending" || item.error)
+        patch(clientId, { status: "sending", error: undefined });
+      const own = () =>
+        alive && active && sends.get(clientId)?.token === op.token;
+      const send = request;
+      if (!send) {
+        fail(clientId, "offline");
+        return;
+      }
+      try {
+        const result = await send({
+          t: "msg",
+          thread: item.thread,
+          text: item.text,
+          files: item.files.map((file) => file.id),
+          reply_to: item.replyId,
+          client_id: clientId,
+          ...(item.invite?.length ? { invite: [...item.invite] } : {}),
+        });
+        if (!own()) return;
+        if (!result.ok) {
+          fail(clientId, result.error);
+          return;
+        }
+        op.ack = true;
+        settleMessage();
+        if (own())
+          op.timer = clock.schedule(() => {
+            if (own()) fail(clientId, "unconfirmed");
+          }, COMPOSER_CONFIRMATION_TIMEOUT);
+      } catch (error) {
+        if (own())
+          fail(clientId, error instanceof Error ? error.message : "failed");
       }
     }
     function uncertainPoll(op: PollOperation, error: string) {
@@ -414,6 +486,7 @@ export function createComposerDrafts(
         next: Room,
         nextRequest: RequestRoomCommand,
         nextUpload: ComposerUpload,
+        nextLive?: boolean,
       ) {
         if (!alive || !active) return;
         if (next.id !== scope.roomId || next.me !== scope.account) {
@@ -427,6 +500,20 @@ export function createComposerDrafts(
         upload = nextUpload;
         settleMessage();
         settlePoll();
+        if (nextLive === undefined) return;
+        const back = nextLive && !live;
+        live = nextLive;
+        if (!back || !valid()) return;
+        // Live again (a reload, a reconnect): what was sending, or failed on the connection, goes once more.
+        for (const item of get(outbox))
+          if (
+            !item.retried &&
+            !sends.has(item.clientId) &&
+            (item.status === "sending" || connectionError(item.error))
+          ) {
+            patch(item.clientId, { retried: true });
+            void deliver(item.clientId);
+          }
       },
       edit(text: string) {
         if (!storageAvailable || !alive || !active) return;
@@ -620,7 +707,7 @@ export function createComposerDrafts(
         }));
       },
       async submit(o?: { invite?: readonly string[] }) {
-        if (!valid() || !request || operation) return;
+        if (!valid() || !request) return;
         const draft = get(state),
           text = composedText(draft);
         if (
@@ -657,117 +744,68 @@ export function createComposerDrafts(
           state.update((s) => ({ ...s, error: "text-limit" }));
           return;
         }
-        const op: MessageOperation = {
-          token: Symbol(),
-          restore: {
-            text: draft.text,
-            quotes: draft.quotes,
-            replyId: draft.replyId,
-            attachments: draft.attachments,
-          },
-          snapshot: {
-            ...payload,
-            baseline: maxMessageId(room!),
-            // The box empties as the message leaves (the next revision): a message you send looks sent right away,
-            // even when the room takes a moment to confirm it (Valls #4167).
-            revision: draft.revision + 1,
-            clientId:
-              kept?.clientId && payloadKey(kept) === payloadKey(payload)
-                ? kept.clientId
-                : crypto.randomUUID(),
-          },
-          ack: false,
+        // Optimistic send (like Discord): the message is in the thread at once (outbox.ts) and the box is empty for
+        // the next one. Nothing waits on the room; its copy takes the place of the unsent row.
+        const clientId = crypto.randomUUID();
+        const item: OutboxItem = {
+          clientId,
+          thread: scope.thread,
+          text: payload.text,
+          files: draft.attachments.flatMap((one) =>
+            one.meta ? [one.meta] : [],
+          ),
+          replyId: reply?.id,
+          invite: o?.invite?.length ? [...o.invite] : undefined,
+          ts: Date.now(),
+          baseline: maxMessageId(room!),
+          status: "sending",
         };
-        operation = op;
-        kept = undefined;
+        restores.set(clientId, {
+          text: draft.text,
+          quotes: draft.quotes,
+          replyId: draft.replyId,
+          attachments: draft.attachments.filter((one) => one.phase !== "error"),
+        });
+        outbox.update((list) => [...list, item]);
         state.update((s) => ({
           ...s,
           text: "",
           quotes: [],
           replyId: undefined,
-          attachments: s.attachments.filter((item) => item.phase === "error"),
+          attachments: s.attachments.filter((one) => one.phase === "error"),
           revision: s.revision + 1,
-          phase: "pending",
           error: "",
-          candidate: undefined,
           notice: "",
         }));
-        try {
-          const result = await request({
-            t: "msg",
-            thread: scope.thread,
-            text: payload.text,
-            files: fileIds,
-            reply_to: reply?.id,
-            client_id: op.snapshot.clientId,
-            ...(o?.invite?.length ? { invite: [...o.invite] } : {}),
-          });
-          if (!ownMessage(op)) return;
-          if (!result.ok) {
-            if (definiteMessageFailure(result.error)) {
-              operation = undefined;
-              state.update((s) => ({
-                ...putBack(s, op),
-                phase: "error",
-                error: result.error,
-              }));
-            } else uncertain(op, result.error);
-            return;
-          }
-          op.ack = true;
-          settleMessage();
-          if (ownMessage(op))
-            op.timer = clock.schedule(
-              () => uncertain(op, "unconfirmed"),
-              COMPOSER_CONFIRMATION_TIMEOUT,
-            );
-        } catch (error) {
-          if (!ownMessage(op)) return;
-          if (
-            error instanceof TypeError &&
-            error.message === "Invalid room command"
-          ) {
-            operation = undefined;
-            state.update((s) => ({
-              ...putBack(s, op),
-              phase: "error",
-              error: error.message,
-            }));
-          } else
-            uncertain(op, error instanceof Error ? error.message : "failed");
-        }
+        await deliver(clientId);
       },
-      review(keep: boolean) {
-        if (!alive || !operation || get(state).phase !== "unconfirmed") return;
-        const snapshot = operation.snapshot,
-          restoreOf = operation;
-        cancel(operation);
-        operation = undefined;
-        // Kept: a resend of it is the same send. Discarded: the same text typed later is a new message.
-        kept = keep ? snapshot : undefined;
-        state.update((s) =>
-          !keep && s.revision === snapshot.revision
-            ? {
-                ...s,
-                text: "",
-                quotes: [],
-                replyId: undefined,
-                attachments: s.attachments.filter(
-                  (item) => item.phase === "error",
-                ),
-                revision: s.revision + 1,
-                phase: "idle",
-                error: "",
-                candidate: undefined,
-                notice: "reviewed-discarded",
-              }
-            : {
-                ...(keep ? putBack(s, restoreOf) : s),
-                phase: "idle",
-                error: "",
-                candidate: undefined,
-                notice: "reviewed-kept",
-              },
+      outbox: { subscribe: outbox.subscribe },
+      retry(clientId: string) {
+        if (!valid()) return;
+        const item = get(outbox).find((one) => one.clientId === clientId);
+        if (!item || item.status !== "failed") return;
+        // The room took this id for another text: a new id is a new send (nothing was stored under it).
+        let id = clientId;
+        if (item.error === "idempotency conflict") {
+          id = crypto.randomUUID();
+          const restore = restores.get(clientId);
+          forget(clientId);
+          if (restore) restores.set(id, restore);
+          outbox.update((list) =>
+            list.map((one) =>
+              one.clientId === clientId ? { ...one, clientId: id } : one,
+            ),
+          );
+        }
+        void deliver(id);
+      },
+      discard(clientId: string) {
+        if (!alive || !active) return;
+        const item = get(outbox).find((one) => one.clientId === clientId);
+        if (!item || item.status !== "failed") return;
+        forget(clientId);
+        outbox.update((list) =>
+          list.filter((one) => one.clientId !== clientId),
         );
       },
       editPoll(patch: Partial<Omit<PollDraft, "revision">>) {
@@ -851,11 +889,12 @@ export function createComposerDrafts(
       },
       dispose() {
         alive = false;
-        cancel(operation);
+        for (const op of sends.values()) cancel(op);
+        sends.clear();
+        restores.clear();
+        outbox.set([]);
         cancel(pollOperation);
-        operation = undefined;
         pollOperation = undefined;
-        kept = undefined;
         for (const controller of uploadOwners.values()) controller.abort();
         uploadOwners.clear();
         focus = undefined;
@@ -917,7 +956,7 @@ export function createComposerDrafts(
               !s.quotes.length &&
               !s.replyId &&
               !s.attachments.length &&
-              (s.phase === "idle" || s.phase === "error") &&
+              !get(candidate.outbox).length &&
               !s.poll.question &&
               !s.poll.options.some((value) => value) &&
               !s.poll.multi &&
@@ -931,7 +970,7 @@ export function createComposerDrafts(
             entries.delete(key(empty.scope));
           } else return makeEntry(scope, false);
         }
-        entry = makeEntry(scope);
+        entry = makeEntry(scope, true, outboxStore.read(id));
         entries.set(id, entry);
         const saved = store.read(id);
         if (
@@ -962,7 +1001,19 @@ export function createComposerDrafts(
             });
           else store.remove(id);
         });
-        subscriptions.set(id, unsubscribe);
+        // The unsent messages are kept too (outbox.ts): a reload draws them again and sends what was sending.
+        let first = true;
+        const unsubscribeOutbox = entry.outbox.subscribe((items) => {
+          if (first) {
+            first = false;
+            return;
+          }
+          outboxStore.write(id, items);
+        });
+        subscriptions.set(id, () => {
+          unsubscribe();
+          unsubscribeOutbox();
+        });
       }
       return entry;
     },

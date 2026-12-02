@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { visibleMessage, messageById } from "../chat/privacy";
+  import { visibleMessage } from "../chat/privacy";
   import { lastEditable } from "../chat/model";
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
@@ -113,15 +113,6 @@
         )
       : undefined,
   );
-  const candidateTarget = $derived.by(() => {
-    if (!$draft.candidate) return undefined;
-    const candidate = messageById(room, $draft.candidate);
-    if (candidate && visibleMessage(room, candidate)) return candidate.id;
-    const parent = candidate?.reply_to
-      ? messageById(room, candidate.reply_to)
-      : undefined;
-    return parent && visibleMessage(room, parent) ? parent.id : undefined;
-  });
   const mentions = $derived(
     !hidden && !mentionClosed
       ? mentionPicks(
@@ -165,9 +156,6 @@
     mentions?.items || places?.items || emojis?.items || [],
   );
   const selected = $derived(items.length ? pickAt % items.length : 0);
-  const busy = $derived(
-    $draft.phase === "pending" || $draft.phase === "unconfirmed",
-  );
   $effect(() => {
     if (hidden) {
       poll = false;
@@ -633,8 +621,6 @@
     placeholder={vb.t("Mensagem…")}
     disabled={!allowed || hidden}
     enabled={() => canInteract()}
-    {busy}
-    pending={$draft.phase === "pending"}
     ready={/\S/.test($draft.text) ||
       $draft.quotes.length > 0 ||
       $draft.attachments.length > 0}
@@ -758,38 +744,7 @@
       event.currentTarget.value = "";
     }}
   />
-  {#if $draft.phase === "unconfirmed"}<p
-      role="status"
-      class="m-0 text-xs text-muted-foreground"
-    >
-      {vb.t(
-        "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-      )}{#if candidateTarget}<Button
-          variant="link"
-          size="sm"
-          class="h-auto text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
-          onclick={(event) => {
-            if (canInteract(event) && candidateTarget)
-              navigate(candidateTarget);
-          }}>{vb.t("Ver mensagem correspondente")}</Button
-        >{/if}
-    </p>
-    <div class="flex flex-wrap gap-2">
-      <Button
-        size="sm"
-        variant="outline"
-        onclick={(event) => {
-          if (canInteract(event)) entry.review(true);
-        }}>{vb.t("Conferi a sala; manter rascunho")}</Button
-      ><Button
-        size="sm"
-        variant="ghost"
-        onclick={(event) => {
-          if (canInteract(event)) entry.review(false);
-        }}>{vb.t("Conferi a sala; descartar rascunho")}</Button
-      >
-    </div>
-  {:else if $draft.error}<p
+  {#if $draft.error}<p
       role="alert"
       class="m-0 break-words text-xs text-destructive"
     >
@@ -804,13 +759,9 @@
     >
       {$draft.notice === "sent"
         ? vb.t("Enviado")
-        : $draft.notice === "sent-edited"
-          ? vb.t("Enviado. Seu novo rascunho foi mantido.")
-          : $draft.notice === "poll-created"
-            ? vb.t("Votação criada")
-            : $draft.notice === "reviewed-discarded"
-              ? vb.t("Rascunho descartado")
-              : vb.t("Rascunho mantido")}
+        : $draft.notice === "poll-created"
+          ? vb.t("Votação criada")
+          : vb.t("Rascunho mantido")}
     </p>{/if}
   {#if dictating}<p
       role="status"

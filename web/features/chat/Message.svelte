@@ -40,6 +40,7 @@
   } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Button from "../../lib/studio/Button.svelte";
   import MessageActions from "./MessageActions.svelte";
   import MessageEditor from "./MessageEditor.svelte";
   import { editingMessage } from "./editing";
@@ -68,6 +69,9 @@
     footer,
     onpick,
     chipMotion,
+    onretry,
+    ondiscard,
+    quiet = false,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -81,11 +85,20 @@
     onpick?: (id: number, shift: boolean) => void;
     /** The reaction chips that pop in or whose count moves, by emoji (Chat.svelte, arrivals.ts). */
     chipMotion?: ReadonlyMap<string, ChipMotion>;
+    /** An unsent message of yours that failed (m.outgoing): send it again with the same client_id, or remove it. */
+    onretry?: (clientId: string) => void;
+    ondiscard?: (clientId: string) => void;
+    /** An unsent message right before another one that is sending: only the last says "enviando…". */
+    quiet?: boolean;
   } = $props();
+  // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
+  // enviada" when it failed. It has no actions, reactions or footer: it is not in the room yet.
+  const outgoing = $derived(m.outgoing);
   // Selection mode (forward, like WhatsApp): a column of checkboxes at the left, the message moves to the right, and a
   // click anywhere on the message picks it. Links, files and buttons in it do nothing meanwhile.
   const selecting = $derived(
     !origin &&
+      !outgoing &&
       $forwardSelection?.room === room.id &&
       $forwardSelection.thread === m.thread,
   );
@@ -110,10 +123,12 @@
   // of the message (rename it later). A thread from a message in main offers "Desfazer" for a few seconds.
   let threadBusy = false,
     threadError = $state("");
-  const threadable = $derived(!origin && canStartThread(room, m));
+  const threadable = $derived(!origin && !outgoing && canStartThread(room, m));
   // A message with a thread offers "Abrir thread" instead (Gimenes #5068).
-  const hasThread = $derived(origin ? undefined : threadFrom(room, m));
-  const editable = $derived(!origin && canEditMessage(room, m));
+  const hasThread = $derived(
+    origin || outgoing ? undefined : threadFrom(room, m),
+  );
+  const editable = $derived(!origin && !outgoing && canEditMessage(room, m));
   // Edited in place (like Discord): the text is a box until Enter or Esc; no toolbar meanwhile.
   const editing = $derived(
     editable &&
@@ -327,8 +342,9 @@
     t={vb.t}
   />{/snippet}
 <article
-  id={origin ? undefined : `m${m.id}`}
-  data-chat-message={m.id}
+  id={origin || outgoing ? undefined : `m${m.id}`}
+  data-chat-message={outgoing ? undefined : m.id}
+  data-outgoing={outgoing?.status}
   data-message-kind={kind}
   data-continuous={continuous || undefined}
   data-fire-hot={fireHot}
@@ -336,7 +352,7 @@
   data-editing={editing || undefined}
   use:highlight
   use:swipeMessage={{
-    enabled: !origin && !editing && !selecting,
+    enabled: !origin && !outgoing && !editing && !selecting,
     reply: () => {
       if (active) actions.reply(m.id);
     },
@@ -350,8 +366,8 @@
   }}
   bind:this={article}
   data-forward-pick={pickable ? (picked ? "on" : "off") : undefined}
-  onpointerenter={selecting ? undefined : showToolbar}
-  onfocusin={selecting ? undefined : showToolbar}
+  onpointerenter={selecting || outgoing ? undefined : showToolbar}
+  onfocusin={selecting || outgoing ? undefined : showToolbar}
   onclickcapture={pickClick}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
@@ -380,6 +396,10 @@
     flash || sheet || picked ? "bg-accent" : "",
     // While its text is a box, the message looks selected exactly like on hover, even with the mouse elsewhere.
     editing ? "bg-accent/55" : "",
+    // Unsent: the body fades while it goes; the room's copy (the same row) fades it back in.
+    "[&>*:not([data-outgoing-status])]:transition-opacity [&>*:not([data-outgoing-status])]:duration-200 motion-reduce:[&>*]:transition-none",
+    outgoing?.status === "sending" &&
+      "[&>*:not([data-outgoing-status])]:opacity-55",
     fireHot
       ? "after:pointer-events-none after:absolute after:inset-0 after:animate-pulse after:rounded-surface after:ring-2 after:ring-warning motion-reduce:after:animate-none"
       : "",
@@ -654,7 +674,7 @@
         >
           {threadError}
         </p>{/if}
-      {#if !origin && kind !== "issue" && kind !== "notice"}{#each kind === "reminder" ? group : [m] as source (source.id)}<ThreadCards
+      {#if !origin && !outgoing && kind !== "issue" && kind !== "notice"}{#each kind === "reminder" ? group : [m] as source (source.id)}<ThreadCards
             {room}
             messageId={source.id}
             {actions}
@@ -665,7 +685,7 @@
            hover adds nothing under a message and covers nothing below it. It pulls up over the body's 4px gap, inside
            the message. Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
-      {#if !origin && !editing && (footer || reacted)}<div
+      {#if !origin && !outgoing && !editing && (footer || reacted)}<div
           data-reaction-row={m.id}
           data-faces-only={facesOnly || undefined}
           class={[
@@ -680,6 +700,7 @@
                hover bar's 🙂 reacts first). -->
           {#if reactable && reacted}<MessageReactions
               message={m}
+              roomId={room.id}
               me={room.me}
               motions={chipMotion}
               {left}
@@ -693,7 +714,36 @@
         </div>{/if}
     </div>
   </div>
-  {#if editing || selecting}<!-- No toolbar while the text is a box, or while messages are picked. -->{:else if toolbar}<MessageActions
+  {#if outgoing?.status === "sending"}<!-- "enviando…" hangs in the gap under the message, right-aligned, as the faces of who saw it do:
+       it takes no height, so the room's copy (the same row) does not move anything when it takes its place. -->
+    {#if !quiet}<span
+        data-outgoing-status="sending"
+        role="status"
+        class="pointer-events-none absolute top-full right-3 flex h-6 items-center text-xs text-muted-foreground select-none"
+        >{vb.t("enviando…")}</span
+      >{/if}{:else if outgoing}<p
+      data-outgoing-status="failed"
+      role="alert"
+      class="m-0 flex min-h-6 flex-wrap items-center gap-x-1 pl-14 text-xs"
+    >
+      <span class="flex items-center gap-1 text-destructive"
+        ><Icon icon="alert-circle" size={12} />{vb.t("Não enviada")}</span
+      ><Button
+        variant="link"
+        size="sm"
+        data-outgoing-retry
+        class="h-auto px-1 text-xs"
+        onclick={() => onretry?.(outgoing.clientId)}
+        >{vb.t("Tentar de novo")}</Button
+      ><Button
+        variant="link"
+        size="sm"
+        data-outgoing-discard
+        class="h-auto px-1 text-xs text-muted-foreground"
+        onclick={() => ondiscard?.(outgoing.clientId)}>{vb.t("Apagar")}</Button
+      >
+    </p>{/if}
+  {#if editing || selecting || outgoing}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
       bind:this={actionController}
       bind:sheet
       floating

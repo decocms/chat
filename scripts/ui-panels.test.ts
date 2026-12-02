@@ -8236,7 +8236,7 @@ describe("composer ownership and interactions", () => {
     flushSync();
     expect(options()).toHaveLength(2);
   }, 30_000);
-  test("uncertain identical candidate retains draft and blocks duplicate until explicit local review", async () => {
+  test("a send that failed on the connection leaves the box empty and free; it waits in the thread, not in the box", async () => {
     const room = fixture(),
       sent: RoomCommand[] = [];
     let resolve!: (outcome: CommandOutcome) => void;
@@ -8248,9 +8248,20 @@ describe("composer ownership and interactions", () => {
     });
     edit(target, "same text");
     target.querySelector<HTMLButtonElement>("[data-composer-send]")!.click();
+    flushSync();
+    // Optimistic send: the box is empty at once and has no "pending" lock.
+    expect(target.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+      "",
+    );
+    expect(
+      target
+        .querySelector<HTMLButtonElement>("[data-composer-send]")
+        ?.getAttribute("aria-busy"),
+    ).toBeNull();
     resolve({ ok: false, error: "disconnected" });
     await tick();
     flushSync();
+    // Another message of the same text (no client_id) is not this send: nothing comes back to the box.
     update({
       ...room,
       messages: [
@@ -8258,19 +8269,9 @@ describe("composer ownership and interactions", () => {
       ],
     });
     expect(target.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-      "same text",
+      "",
     );
-    expect(
-      target.querySelector<HTMLButtonElement>("[data-composer-send]")?.disabled,
-    ).toBe(true);
-    expect(sent).toHaveLength(1);
-    Array.from(target.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.includes("Conferi a sala; manter"))!
-      .click();
-    flushSync();
-    expect(target.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-      "same text",
-    );
+    expect(target.textContent).not.toContain("Conferi a sala");
     expect(sent).toHaveLength(1);
   }, 30_000);
 

@@ -82,6 +82,8 @@ const EN: Readonly<Record<string, string>> = {
   "Esperando confirmação…": "Waiting for confirmation…",
   Remover: "Remove",
   "Tentar de novo": "Try again",
+  "enviando…": "sending…",
+  "Não enviada": "Not sent",
   sandbox: "sandbox",
   Apagar: "Delete",
   "Conferi a sala": "I checked the room",
@@ -129,13 +131,9 @@ const EN: Readonly<Record<string, string>> = {
   "A conta mudou; selecione o arquivo novamente.":
     "The account changed; select the file again.",
   Enviado: "Sent",
-  "Enviado. Seu novo rascunho foi mantido.": "Sent. Your new draft was kept.",
   "Votação criada": "Poll created",
   "Rascunho mantido": "Draft kept",
-  "Rascunho descartado": "Draft discarded",
   "Conferi a sala; manter rascunho": "I reviewed the room; keep draft",
-  "Conferi a sala; descartar rascunho": "I reviewed the room; discard draft",
-  "Ver mensagem correspondente": "View matching message",
   "Confira a votação na sala antes de tentar novamente.":
     "Check the poll in the room before trying again.",
   "A mensagem não está mais disponível.": "The message is no longer available.",
