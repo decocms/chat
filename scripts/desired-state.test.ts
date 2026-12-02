@@ -281,6 +281,24 @@ test("the runner's report: acked and started for the current launch only; an old
   expect(await applyRunnerReport(w.db as never, ME, PC, now)).toBe(false);
 });
 
+test("the runner's report: asking (a menu waits in the room) moves the start, running does not", async () => {
+  const w = world();
+  const a = await add(w);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const started = () => (w.sqlite.query(`SELECT started_at FROM room_agents WHERE agent_id = ?`).get(a.id) as { started_at: number }).started_at;
+  const report = (state: string) => parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state, terminal: "t1" }] })!;
+  const t0 = 5_000_000_000_000;
+  await applyRunnerReport(w.db as never, ME, MAC, report("opening"), t0);
+  await applyRunnerReport(w.db as never, ME, MAC, report("running"), t0 + 60_000);
+  expect(started()).toBe(t0);
+  await applyRunnerReport(w.db as never, ME, MAC, report("asking"), t0 + 110_000);
+  expect(started()).toBe(t0 + 110_000);
+  // An unknown state (a newer runner on an older server, or the reverse) is dropped, not taken as another.
+  expect(parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state: "dancing" }] })!.agents).toEqual([]);
+});
+
 test("delete (the trash): the removed agent is in its machine's kill list until its runner reports it killed", async () => {
   const w = world();
   const a = await add(w, { name: "reviewer" });

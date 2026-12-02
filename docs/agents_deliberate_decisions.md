@@ -4324,3 +4324,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Remove the `d.kind === "codex"` block at the top of `tend`.
 - Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · Report `asking` while a menu waits in the room
+
+- Agent: claude-opus-5-5
+- Context: The runner posts a menu's question in the room after 20 s, but the server turns the switch off 120 s after the terminal opened ("starting", shared/agentStage.ts). A person had about 100 s to answer.
+- Decision: While a question of the agent's terminal waits in the room, the runner reports the agent `asking` on each pass (at most `ASK_HOLD`, 10 min, from when the menu showed). The server takes `asking` like `opening`: the start (`room_agents.started_at`) is now. An older server drops the unknown state, as before.
+- Other options: A longer "starting" limit for everyone. Rejected: an agent that really failed would show on for longer. A new stage in the app ("waiting for your answer"). Not done here: the question in the room already says it.
+- Risk: low
+- Undo: Report `running` instead of `asking` in `runnerPass`, and remove `asking` from `STATES` in src/desiredState.ts.
+- Status: open

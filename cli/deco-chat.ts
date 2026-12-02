@@ -3,7 +3,7 @@
 // and `listen` for the room linked to this folder. Agents call it through Bash; the token never reaches them.
 // Built into public/cli.mjs (bun run build:cli); on npm as @decocms/chat (npm i -g @decocms/chat, command deco-chat and
 // its old name), or installed by https://chat.decocms.com/install.sh. The old names that it still uses: cli/legacy.ts.
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFile, execFileSync, execSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { createServer } from "node:http";
@@ -13,6 +13,7 @@ import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
 import { agentCallEnv } from "./agentEnv";
+import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { commandHelp, helpTopic, parseArgs } from "./args";
@@ -20,7 +21,7 @@ import { placement, type AppSpace } from "./appSpace";
 import { ownTerminal, reconcile, terminalName, type DesiredAgent, type KillAgent, type LiveTerminal } from "./reconcile";
 import { killTree, markerOf, orphanRoots, parseProcessTable, type KillDeps, type KillResult, type ProcessRow } from "./killTree";
 import {
-  addDecoChatCommand, CODEX_NOT_OPEN, CODEX_PLUGIN_LINE, cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
+  addDecoChatCommand, CODEX_NOT_OPEN, cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, movedMessage, movedOrigins,
   OLD_CLI, OLD_CODEX_RULE, OLD_CODEX_RULES, OLD_DIR, OLD_LISTEN_COMMAND, OLD_MARKETPLACE, OLD_NPM_PACKAGE, OLD_ROOM_FILE, oldEnvNames, oldPlugins,
   resolveHome, ROOM_FILES, ROOM_LINK, setEnvName, useBothEnvNames, type Fallback,
 } from "./legacy";
@@ -1024,6 +1025,11 @@ function sessionFor(d: DesiredAgent): { session?: string; fresh: boolean } {
 /** How long a terminal sits at a menu before the runner asks in the room: the hooks post theirs at once, so a menu still
  *  on the screen after this is one no hook saw. */
 const ASK_AFTER = 20_000;
+/** While a menu's question waits in the room, the runner reports the agent `asking`, so the server's "starting" limit
+ *  (2 min) does not turn its switch off before a person answers. For at most this long from when the menu showed. */
+const ASK_HOLD = 10 * 60_000;
+/** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
+const asking = (e: Tended | undefined) => !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
 /** Menus the plugin's hooks already bring to the room (PermissionRequest, AskUserQuestion, a plan): not asked twice. */
 const HOOKED_MENU = /Do you want to (proceed|make this edit|create|allow|run|fetch)|Would you like to proceed|Submit answers|☐ |☒ /;
 /** One pass of the room-question fallback for a runner terminal; true when `e` changed. */
@@ -1450,7 +1456,7 @@ async function checkIn(agent: string, tools: Tool[], report: RunnerReport, manag
     return null;
   }
 }
-type RunnerReport = { v: string; agents: { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "closing" | "failed" | "killed" | "kill_failed"; error?: string }[] };
+type RunnerReport = { v: string; agents: { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "asking" | "closing" | "failed" | "killed" | "kill_failed"; error?: string }[] };
 /** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
 const roomTerminal = new Map<string, string>();
 /** One pass: get the desired list, reconcile, report. */
@@ -1520,7 +1526,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
       if (spaces && t && !t.space) placeKept(a.agent, t, spaces);
       map[a.agent.agent_id] = a.terminal.address;
       roomTerminal.set(a.agent.room_id, a.terminal.address);
-      pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: "running" });
+      pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: asking(tended.get(a.terminal.address)) ? "asking" : "running" });
     }
   }
   // New spaces of the Herdr app: named after their room once the app shows them (about half a second); else next pass.
@@ -1552,12 +1558,13 @@ async function runnerPass(agent: string, tools: Tool[]) {
     for (const a of pending.agents) if (a.state === "killed") reportedKilled.add(a.agent_id);
 }
 let lastReport: RunnerReport = { v: VERSION, agents: [] };
-/** Tell the server what runs: over the hub's socket, else in a check-in. Only when it changed (an `opening` always). */
+/** Tell the server what runs: over the hub's socket, else in a check-in. Only when it changed (an `opening` or an
+ *  `asking` always: each one moves the agent's start). */
 /** True when the server got it (or already had it). A report that did not arrive is sent again on the next pass. */
 async function sendReport(port: number | null, agent: string, tools: Tool[], report: RunnerReport): Promise<boolean> {
-  lastReport = { v: report.v, agents: report.agents.map((a) => (a.state === "opening" ? { ...a, state: "running" as const } : a)) };
+  lastReport = { v: report.v, agents: report.agents.map((a) => (a.state === "opening" || a.state === "asking" ? { ...a, state: "running" as const } : a)) };
   const key = JSON.stringify(report.agents);
-  if (key === reportKey && !report.agents.some((a) => a.state === "opening")) return true;
+  if (key === reportKey && !report.agents.some((a) => a.state === "opening" || a.state === "asking")) return true;
   if (port)
     try {
       const r = await fetch(`http://127.0.0.1:${port}/report`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(report), signal: AbortSignal.timeout(5_000) });
@@ -1674,19 +1681,28 @@ function ensureCodex() {
   } catch (e) {
     log("warn", "codex", `could not write ~/.codex/rules/deco-chat.rules: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
   }
-  // The deco-chat plugin (skill and hooks) for Codex, from the same marketplace as Claude Code's. A Codex with the
-  // old plugin keeps it: the runner does not update Codex's copy to the stub, so both would run hooks.
-  try {
-    if (!CODEX_PLUGIN_LINE.test(execFileSync("codex", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 }))) {
-      try { execFileSync("codex", ["plugin", "marketplace", "add", "decocms/chat"], { stdio: "ignore", timeout: 120_000 }); } catch {} // already added
-      // Codex also keeps the old marketplace name on a machine that added it before Nov 2026.
-      try { execFileSync("codex", ["plugin", "add", `deco-chat@${MARKETPLACE}`], { stdio: "ignore", timeout: 120_000 }); }
-      catch { execFileSync("codex", ["plugin", "add", `deco-chat@${OLD_MARKETPLACE}`], { stdio: "ignore", timeout: 120_000 }); }
-      log("info", "codex", "installed the deco-chat plugin in Codex");
-    }
-  } catch (e) {
-    log("warn", "codex", `could not install the deco-chat plugin in Codex: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
-  }
+  // The deco-chat plugin (skill and hooks) for Codex, from the same marketplace as Claude Code's, in the background: the
+  // Codex opens now. The runner waited here for `codex plugin list` (66 s on a machine with the official Claude
+  // marketplace) before it opened the Codex, and the server turned the switch off at 45 s (deco-chat-product, 02/12).
+  // A Codex with the old plugin keeps it: the runner does not update Codex's copy to the stub, so both would run hooks.
+  void ensureCodexPlugin().catch((e) =>
+    log("warn", "codex", `could not install the deco-chat plugin in Codex: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`),
+  );
+}
+/** `codex <args>` without blocking the runner. */
+const codexAsync = (args: string[], timeout: number) =>
+  new Promise<string>((ok, fail) =>
+    execFile("codex", args, { encoding: "utf8", timeout, maxBuffer: 16 << 20 }, (e, out) => (e ? fail(e) : ok(out))),
+  );
+async function ensureCodexPlugin() {
+  // A Codex without `plugin list --json` (older than 0.172): install, `plugin add` of an installed plugin does no harm.
+  const has = await codexAsync(CODEX_INSTALLED_ARGS, 30_000).then(codexHasDecoChat).catch(() => false);
+  if (has) return;
+  log("info", "codex", "installing the deco-chat plugin in Codex in the background");
+  await codexAsync(["plugin", "marketplace", "add", "decocms/chat"], 120_000).catch(() => {}); // already added
+  // Codex also keeps the old marketplace name on a machine that added it before Nov 2026.
+  await codexAsync(["plugin", "add", `deco-chat@${MARKETPLACE}`], 120_000).catch(() => codexAsync(["plugin", "add", `deco-chat@${OLD_MARKETPLACE}`], 120_000));
+  log("info", "codex", "installed the deco-chat plugin in Codex");
 }
 /** The exit code of a runner whose CLI file changed: `deco-chat watch` starts the new one at once. */
 const RUNNER_UPDATED = 75;
