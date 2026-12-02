@@ -3479,8 +3479,12 @@ export async function handleAgentMcp(
     // The hub says its machine (x-deco-chat-machine): the socket is tagged with it, so its close and its pings tell
     // when the machine's agents are down (src/agentPresence.ts). Only a machine of this person.
     const sent = cliHeader(request, "machine") ?? "";
+    // The same per-person id as every other call (ownMachine): a computer first signed in by another account (an old
+    // login of the same person, Gui #8042) has a per-person machine for this email. With the raw id the hub socket got
+    // no machine tag, so its runner never got its desired list and every switch went off.
+    const mine = MACHINE_ID.test(sent) ? await ownMachine(env.DB, sent, props.email) : "";
     const machine =
-      MACHINE_ID.test(sent) && (await env.DB.prepare(`SELECT 1 AS x FROM machines WHERE id = ? AND email = ?`).bind(sent, props.email).first()) ? sent : "";
+      mine && (await env.DB.prepare(`SELECT 1 AS x FROM machines WHERE id = ? AND email = ?`).bind(mine, props.email).first()) ? mine : "";
     const headers = new Headers(request.headers);
     headers.set("x-person", props.email.toLowerCase());
     if (machine) headers.set("x-hub-machine", machine);
