@@ -8,6 +8,8 @@ import {
   inboxDiff,
   inboxLoading,
   keepForYou,
+  nextTask,
+  waitKinds,
   withLeaving,
   inboxOrder,
   inboxProgress,
@@ -247,4 +249,30 @@ test("for you is kept while loaded messages change (no flicker on select), until
   expect(keepForYou([row(false)], kept)[0]!.forYou).toBe(true); // its messages were dropped by a reload
   expect(keepForYou([row(false, true)], kept)[0]!.forYou).toBe(false);
   expect(keepForYou([row(false)], kept)[0]!.forYou).toBe(false);
+});
+
+test("tooltip facts: wait kinds, next task, reasons", () => {
+  expect(
+    waitKinds([
+      { ref: "m1" },
+      { ref: "m2" },
+      { ref: "t3" },
+      { ref: "e9" },
+      { ref: "b4" },
+    ]),
+  ).toEqual(["question", "review", "thread", "agent"]);
+  expect(
+    nextTask({
+      tasks: [
+        task("done"),
+        { ...task("todo"), title: "next" },
+      ] as Epic["tasks"],
+    })?.title,
+  ).toBe("next");
+  expect(nextTask({ tasks: [task("done")] as Epic["tasks"] })).toBeNull();
+  const rows = inboxRows(
+    { me: ME, epics: [epic("w")], messages: [msg("w", ME, "oi")] },
+    () => true,
+  );
+  expect(rows[0]!.why).toEqual(["need", "wrote"]);
 });
