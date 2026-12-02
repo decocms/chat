@@ -97,6 +97,21 @@ Rules:
 - If the browser blocks IndexedDB (a private window), rooms stay in memory only.
 - Memory keeps only the open room. Another room that you open again comes from IndexedDB. Without IndexedDB, memory keeps the 12 newest rooms.
 
+### The room replica
+
+A room replica is a copy of a room that a client builds from room events. The language-neutral specification, for the native clients too, is [replica.md](replica.md). The browser and the CLI use the same code for it, in `shared/replica/`. This code is isomorphic: it has no Svelte, no DOM and no `node:` imports.
+
+- `reduce.ts`: `reduceRoom`, the pure reducer (a room and one room event give the next room). `web/app/roomStore.ts` keeps only the Svelte store and calls it.
+- `sync.ts`: `readByIds` (`messages.getMany` over the content API) and `messageEvents`/`batchEvents` (a read as room events). The ws-me data flow uses them.
+- `storage.ts`: the `ReplicaStorage` interface (`load`, `save`, `drop`, `keep`, `clear`, scoped to the account that saved the room) and its rules: the newest 400 messages, no typing and edit history, 7 days of age, one batched write for each quiet second.
+
+There are two adapters:
+
+- Browser: `web/features/room-cache/store.ts`, IndexedDB `deco-room-cache` (see "Rooms saved in the browser").
+- CLI: `cli/replicaStore.ts`, one JSON file for each room in `~/.deco-chat/replica/` (or `$DECO_CHAT_HOME/replica/`). The folder is 0700 and each file is 0600. A write goes to a temporary file and then a rename replaces the room's file. A room id that is not hex-safe becomes `~` and its bytes in hex, so an id is never a path. The hub does not use it yet.
+
+`scripts/replica.test.ts` runs one contract against both adapters. The IndexedDB adapter runs on a small in-memory fake (`scripts/fake-indexeddb.ts`). The `fake-indexeddb` package was not added because it uses too much memory in the test runs.
+
 ### One send, one message
 
 A send can become "not confirmed" (a timeout, a dropped socket, a server error) after the `Book` stored it. A second send of it must not make a second message.

@@ -7,7 +7,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder | Contents |
 |---|---|
 | `src/` | The Worker and its Durable Objects. `index.ts` (routes, D1 schema), `book.ts` (room), `docroom.ts` (document), `person.ts` (person), `agent.ts` (agent tools at `/mcp`), `api.ts` (typed API routes), `auth.ts` and `connect.ts` (sign-in and OAuth). One file for each other subsystem, named after it. |
-| `shared/` | Code that the server and the browser both use: zod schemas, wire types, commands, events. No backend imports. |
+| `shared/` | Code that the server and the browser both use: zod schemas, wire types, commands, events. No backend imports. `shared/replica/` is the room replica that the browser and the CLI share. |
 | `packages/server-only/` | The `server-only` marker. The browser build stops if a module imports it. |
 
 ## Browser
@@ -41,7 +41,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder | Contents |
 |---|---|
 | `recorder/` | The call recorder: a Worker of its own (`src/index.ts`) and its container (`container/`), a browser that joins a call and sends the recording to Grain. |
-| `cli/` | The `deco-chat` CLI (`deco-chat.ts`), its old names and its folder move (`legacy.ts`), and its npm package. |
+| `cli/` | The `deco-chat` CLI (`deco-chat.ts`), its old names and its folder move (`legacy.ts`), its room replicas on disk (`replicaStore.ts`), and its npm package. |
 | `claude-plugin/` | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands. |
 | `claude-plugin-legacy/` | The stub that keeps the old plugin name `vibebook`: it installs the `deco-chat` plugin and points `/vibebook:listen` and `/vibebook:setup` to the new commands. |
 | `herdr-plugin/` | The herdr plugin. It opens one Claude Code for each room. |
