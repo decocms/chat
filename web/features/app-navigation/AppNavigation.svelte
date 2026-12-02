@@ -518,6 +518,12 @@
           controller.openSearch(event.currentTarget);
       }}
     />
+    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. -->
+    <RailButton
+      icon="book-open-01"
+      label={text("guide")}
+      onclick={() => window.location.assign("/guide")}
+    />
     <RailButton
       icon="plus"
       label={text("new")}
