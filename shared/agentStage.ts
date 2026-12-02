@@ -53,7 +53,8 @@ export const STAGE_WAIT = {
   /** The runner reported it → it opened the terminal. */
   opening: 60_000,
   /** The terminal opened → its Claude binds the agent and listens. A Claude that resumes a long conversation can take a
-   *  while. */
+   *  while. While its terminal waits at a menu whose question is in the room, the runner reports it `asking` and each
+   *  report starts this again (src/desiredState.ts), for at most ASK_HOLD (cli/deco-chat.ts). */
   starting: 120_000,
   /** A session opened by hand, switched on with no live session: the time it has to call (a Claude that is open and
    *  waits for its switch listens at once; else its person opens it again). */

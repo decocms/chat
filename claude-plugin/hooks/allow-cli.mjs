@@ -51,12 +51,24 @@ export function allowed(cmd) {
   return vb;
 }
 
+// Codex runs this hook too (codex plugin add deco-chat@deco-chat). Its input names a Codex rollout file, as in
+// session-start.sh. Codex refuses permissionDecision "allow" ("PreToolUse hook returned unsupported
+// permissionDecision:allow", on each deco-chat command), and it does not need it: the runner's
+// ~/.codex/rules/deco-chat.rules already runs the CLI without a prompt. So in Codex the hook says nothing.
+export const inCodex = (j) => /[\\/]rollout-[^\\/]*\.jsonl$/.test(String(j?.transcript_path ?? ""));
+
+/** The hook's output for its input, or null for no output (the normal permission flow). */
+export function decision(j) {
+  if (inCodex(j) || j?.tool_name !== "Bash" || !allowed(j.tool_input?.command)) return null;
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "deco-chat CLI call" } };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   let d = "";
   process.stdin.on("data", (c) => (d += c)).on("end", () => {
     let j = {};
     try { j = JSON.parse(d); } catch {}
-    if (j.tool_name !== "Bash" || !allowed(j.tool_input?.command)) return;
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "deco-chat CLI call" } }));
+    const out = decision(j);
+    if (out) process.stdout.write(JSON.stringify(out));
   });
 }

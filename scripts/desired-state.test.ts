@@ -1,3 +1,4 @@
+import { roomListenAt } from "../src/agentEntity";
 // The server side of the desired state (owner, Dec 2026): the desired list of each machine (src/desiredState.ts), the
 // launch token that binds an agent (src/agentEntity.ts), the runner's report (the opening stages), and rename and
 // delete of an agent in the app (src/agentAdmin.ts), while it runs and while its machine is offline. D1 is a bun:sqlite
@@ -281,6 +282,24 @@ test("the runner's report: acked and started for the current launch only; an old
   expect(await applyRunnerReport(w.db as never, ME, PC, now)).toBe(false);
 });
 
+test("the runner's report: asking (a menu waits in the room) moves the start, running does not", async () => {
+  const w = world();
+  const a = await add(w);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, false);
+  await seatSwitch.row(w.db as never, ME, a.id, ROOM, true);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const started = () => (w.sqlite.query(`SELECT started_at FROM room_agents WHERE agent_id = ?`).get(a.id) as { started_at: number }).started_at;
+  const report = (state: string) => parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state, terminal: "t1" }] })!;
+  const t0 = 5_000_000_000_000;
+  await applyRunnerReport(w.db as never, ME, MAC, report("opening"), t0);
+  await applyRunnerReport(w.db as never, ME, MAC, report("running"), t0 + 60_000);
+  expect(started()).toBe(t0);
+  await applyRunnerReport(w.db as never, ME, MAC, report("asking"), t0 + 110_000);
+  expect(started()).toBe(t0 + 110_000);
+  // An unknown state (a newer runner on an older server, or the reverse) is dropped, not taken as another.
+  expect(parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state: "dancing" }] })!.agents).toEqual([]);
+});
+
 test("delete (the trash): the removed agent is in its machine's kill list until its runner reports it killed", async () => {
   const w = world();
   const a = await add(w, { name: "reviewer" });
@@ -525,4 +544,12 @@ test("only an agent that a runner opens, or a session opened by hand that lives,
   expect(offRow(w, h.id)).toEqual({ on_: 1, off_reason: null });
   // Another person's agent id: not theirs.
   expect(await seatSwitch.row(w.db as never, OTHER, h.id, ROOM, true)).toBe(false);
+});
+
+test("two rooms keep independent listening heartbeats for the same session", () => {
+  const { sqlite } = world();
+  sqlite.run("INSERT INTO agents (id, listen_room, listening_at) VALUES ('s_1', 'second', 200)");
+  sqlite.run("INSERT INTO agent_listeners VALUES ('s_1', 'first', 100), ('s_1', 'second', 200)");
+  const at = (room: string) => sqlite.query<{ at: number }, [string]>(`SELECT ${roomListenAt("a", "?1")} AS at FROM agents a WHERE a.id = 's_1'`).get(room)?.at;
+  expect([at("first"), at("second"), at("other")]).toEqual([100, 200, 0]);
 });

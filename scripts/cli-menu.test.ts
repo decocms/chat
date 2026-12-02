@@ -24,7 +24,42 @@ test("the Claude in Chrome site question: the text between the rules, then its o
       "Allow all actions on localhost:8799 for this session",
       "Deny (esc)",
     ],
+    selected: 0,
   });
+});
+
+test("the Codex hooks review: its › cursor, the question above, the footer below (deco-chat-product, 01/12)", () => {
+  const screen = [
+    "",
+    "  Hooks need review",
+    "  12 hooks are new or changed.",
+    "  Hooks can run outside the sandbox after you trust them.",
+    "",
+    "› 1. Review hooks",
+    "  2. Trust all and continue",
+    "  3. Continue without trusting (hooks won't run)",
+    "",
+    "  enter confirm · esc skip",
+  ].join("\n");
+  expect(menuOf(screen)).toEqual({
+    question:
+      "Hooks need review 12 hooks are new or changed. Hooks can run outside the sandbox after you trust them.",
+    options: [
+      "Review hooks",
+      "Trust all and continue",
+      "Continue without trusting (hooks won't run)",
+    ],
+    selected: 0,
+  });
+});
+
+test("the selected option is the row with the cursor", () => {
+  const screen = ["Pick one", "  1. Alpha", "› 2. Beta", "  3. Gamma"].join("\n");
+  expect(menuOf(screen)?.selected).toBe(1);
+});
+
+test("the Codex composer (› and text) is not a menu", () => {
+  expect(menuOf("• Done.\n\n› Ask Codex to do anything\n\n  GPT · ~/Projects/chat")).toBeNull();
 });
 
 test("no menu, or a numbered list in the middle of a reply, is not a question", () => {

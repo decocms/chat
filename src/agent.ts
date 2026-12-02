@@ -1764,6 +1764,7 @@ async function call(
                 room_id: b.id,
                 title: b.title,
                 new_messages: b.n,
+                last_id: b.last_id + b.n,
                 url: `${origin}/b/${b.id}`,
               })),
               next: "call read_room on these rooms",

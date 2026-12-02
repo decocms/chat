@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import { uploadsApi as api, type ApiCtx, type ApiServices } from "../src/api";
+import { AGENT_LISTEN_SCHEMA } from "../src/agentEntity";
 import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
 import { entityColumns, toEntities } from "./agentEntityFixture";
 import { AgentsResult } from "../shared/schemas";
@@ -27,6 +28,7 @@ function world() {
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT)`,
     `CREATE TABLE sandboxes (id TEXT PRIMARY KEY, email TEXT, book_id TEXT, name TEXT, state TEXT, run_s INTEGER, rate REAL, disk_rate REAL, checked_at INTEGER, created_at INTEGER)`,
+    AGENT_LISTEN_SCHEMA,
     ...ROOM_AGENTS_SCHEMA,
   ])
     sqlite.run(q);
@@ -107,6 +109,18 @@ test("listening is the seat's own live session: another process of the agent doe
   sqlite.run(`UPDATE room_agents SET on_ = 0`);
   const off = AgentsResult.parse(await (await app.request(`/api/books/${ROOM}/agents`)).json());
   expect(off.mine?.[0]).toMatchObject({ on: false });
+});
+
+test("an active room heartbeat stays room-specific after another room stops", async () => {
+  const { sqlite, app } = world();
+  sqlite.run(`UPDATE agents SET listen_room = NULL, listening_at = NULL WHERE id = 's_1'`);
+  sqlite.run(`INSERT INTO agent_listeners (agent, book_id, listening_at) VALUES ('s_1', ?, ?)` , [ROOM, NOW]);
+  const data = AgentsResult.parse(await (await app.request(`/api/books/${ROOM}/agents`)).json());
+  expect(data.agents.find((agent) => agent.id === "s_1")).toMatchObject({
+    listening: true,
+    all_rooms: false,
+    room: "Room",
+  });
 });
 
 test("the callable list has one row per agent even when the server sends an agent twice", () => {
