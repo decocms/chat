@@ -26,6 +26,7 @@ import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { ARCHIVED_SQL } from "./archived";
+import { resolveStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
 // index.ts mounts this app after its auth middleware.
@@ -204,12 +205,17 @@ export interface ApiServices {
   /** One D1 statement / one statement run for several rows (a batch). */
   sql(query: string, ...binds: Bind[]): Promise<void>;
   sqlBatch(query: string, rows: Bind[][]): Promise<void>;
+  /** Several statements in one batch (nothing when the list is empty). */
+  sqlEach(statements: { query: string; binds: Bind[] }[]): Promise<void>;
   /** First-party analytics for the signed-in person (runs after the response). */
   track(name: string, dims?: Record<string, string | number | boolean | undefined>): void;
   /** The browser saw an old name (shared/legacy.ts): at most one event per kind, person and day. */
   legacy(kind: LegacyClientKind): void;
-  /** Tell the person's other tabs and devices to refetch /api/me (after the response). */
-  pokeMe(): void;
+  /** Tell the person's tabs and devices to refetch /api/me, and mark its cached copy stale. Await it before answering a
+   *  change the app reads back at once (it also runs after the response if not awaited). */
+  pokeMe(): Promise<void>;
+  /** Your ✓ on tasks in review (task ids; null = all of yours in the room): they stay cleared while still in review. */
+  reviewsDismissed(roomId: string, taskIds: string[] | null): Promise<void>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
   waitCleared(bookId: string, ref: string): void;
   vapidKey: string | null;
@@ -407,6 +413,12 @@ export function testPush(en: boolean, name: string | null) {
 }
 const ok = { ok: true as const } satisfies OkResult;
 const forbidden = { error: "forbidden" } satisfies ErrorBody;
+/** The tasks in review (t<task>) among what a ✓ cleared, told to their rooms so the board's next change keeps them out. */
+const reviewsDismissed = async (svc: ApiServices, items: readonly { book_id: string; ref: string }[]) => {
+  const rooms = new Map<string, string[]>();
+  for (const item of items) if (item.ref.startsWith("t")) rooms.set(item.book_id, [...(rooms.get(item.book_id) ?? []), item.ref.slice(1)]);
+  await Promise.all([...rooms].map(([room, ids]) => svc.reviewsDismissed(room, ids)));
+};
 const sfuDown = (error: unknown) => ({ error: (error instanceof Error ? error.message : String(error)).slice(0, 200) }) satisfies ErrorBody;
 
 const roomPosts = new Hono<ApiCtx>()
@@ -494,22 +506,23 @@ export const api = roomPosts
   })
   // ✓ on anything in the Inbox: "seen, nothing to do" (a wait, or a held @mention as d<message id>). A task in review
   // comes back when its room's board changes (Book.epicsChanged) while it is still in review.
+  // The answer waits for the poke: /api/me is cached in the Person DO until a {t:"me"} poke, and the app reads it again
+  // as soon as this answers; an answer before the poke served the old waits, and what you resolved came back (Valls, 2/12).
   .post("/api/waits/resolve", body(ResolveWaitBody), async (c) => {
-    const { book_id, ref } = c.req.valid("json"), svc = c.get("svc");
-    if (ref.startsWith("d")) await svc.sql(`DELETE FROM digest_items WHERE book_id = ? AND msg_id = ? AND email = ?`, book_id, Number(ref.slice(1)), c.get("email"));
-    else await svc.sql(`DELETE FROM waits WHERE book_id = ? AND ref = ? AND email = ?`, book_id, ref, c.get("email"));
-    svc.pokeMe(); // your other tabs and devices
-    if (!ref.startsWith("d")) svc.waitCleared(book_id, ref);
-    svc.track("wait_resolved", { book: book_id });
+    const item = c.req.valid("json"), svc = c.get("svc");
+    await svc.sqlEach(resolveStatements(c.get("email"), item));
+    await reviewsDismissed(svc, [item]);
+    await svc.pokeMe(); // this tab's next read, and your other tabs and devices
+    if (!item.ref.startsWith("d")) svc.waitCleared(item.book_id, item.ref);
+    svc.track("wait_resolved", { book: item.book_id });
     return c.json(ok, 200);
   })
   // "Resolve all" in the Inbox: many asks in one request, each scoped to the signed-in person.
   .post("/api/waits/resolve-many", body(ResolveWaitsBody), async (c) => {
     const { items } = c.req.valid("json"), svc = c.get("svc"), email = c.get("email");
-    const held = items.filter((item) => item.ref.startsWith("d")), waits = items.filter((item) => !item.ref.startsWith("d"));
-    if (waits.length) await svc.sqlBatch(`DELETE FROM waits WHERE book_id = ? AND ref = ? AND email = ?`, waits.map((item) => [item.book_id, item.ref, email]));
-    if (held.length) await svc.sqlBatch(`DELETE FROM digest_items WHERE book_id = ? AND msg_id = ? AND email = ?`, held.map((item) => [item.book_id, Number(item.ref.slice(1)), email]));
-    svc.pokeMe();
+    await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
+    await reviewsDismissed(svc, items);
+    await svc.pokeMe();
     svc.track("wait_resolved", { n: items.length, many: 1 });
     return c.json(ok, 200);
   })
@@ -518,7 +531,7 @@ export const api = roomPosts
     const svc = c.get("svc"), id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     if (!(await svc.threadDone(id, c.req.param("epic")))) return c.json({ error: "no open thread" } satisfies ErrorBody, 404);
-    svc.pokeMe();
+    await svc.pokeMe();
     return c.json(ok, 200);
   })
   // The rail's order, per person (drag a tile).
@@ -625,7 +638,10 @@ export const api = roomPosts
     // Like Discord's: marking the room read also clears what waited on you there (asks, reviews), so its number goes.
     // Your open threads (e<epic>) stay: reading is not closing them.
     await svc.sql(`DELETE FROM waits WHERE book_id = ? AND email = ? AND ref NOT LIKE 'e%'`, id, c.get("email"));
-    svc.pokeMe(); // your other tabs and devices
+    // The tasks in review you cleared stay cleared until they leave review (Book.dismissReviews), else the room's next
+    // board change wrote them again.
+    await svc.reviewsDismissed(id, null);
+    await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     svc.track("book_marked_read", { book: id });
     return c.json(ok, 200);
   });

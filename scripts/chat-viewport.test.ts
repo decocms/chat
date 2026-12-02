@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import type { Room, Message } from "../shared/room";
+import type { Room, RoomEvent, Message } from "../shared/room";
+import { reduceRoom } from "../shared/replica/reduce";
+import { REPLICA_MAX_MESSAGES, savedRoom } from "../shared/replica/storage";
 import type { RoomCommand } from "../shared/commands";
 import { createChatPresentation } from "../web/features/chat-viewport/presentation";
 import {
@@ -691,4 +693,122 @@ test("a quote not loaded in this thread pages back until it is found, then revea
   expect(h.highlighted).toEqual([10]);
   expect(h.commands).toHaveLength(2);
   h.view.dispose();
+});
+// A thread of a few old messages, all older than the newest messages a saved room keeps (the cut of savedRoom). The
+// server lists it in `full`, but a resume does not send its rows again: it drew as empty and no read ever went out.
+const cutRoom = (inThread: number) => {
+  const thread = (id: number): Message => ({ ...message(id), thread: "other" });
+  const old = Array.from({ length: inThread }, (_, index) => thread(index + 1));
+  const main = Array.from({ length: REPLICA_MAX_MESSAGES + 50 }, (_, index) =>
+    message(10 + index),
+  );
+  const state: Extract<RoomEvent, { t: "state" }> = {
+    ...room(0),
+    t: "state",
+    messages: [...old, ...main],
+    origins: [],
+    counts: { other: inThread, main: main.length },
+    countsAt: main.at(-1)!.id,
+    full: ["other"],
+    complete: false,
+    at: 1,
+    eh: "h",
+    rev: 5,
+    acks: [],
+  };
+  // What a resumed room.get answers with "main" open: main's window, and `full` and `counts` as for a whole state.
+  const resume: RoomEvent = {
+    ...state,
+    resume: true,
+    epicsSame: true,
+    epics: [],
+    messages: main.slice(-60),
+  };
+  return { old, state, resume, whole: reduceRoom(null, state, "aaaaaa")! };
+};
+function openThread(value: Room) {
+  const commands: RoomCommand[] = [];
+  const view = createChatViewport({
+    current: () => true,
+    send: (command) => (commands.push(command), true),
+    render() {},
+    selectThread() {},
+    notice() {},
+    schedule: () => 0,
+    cancel() {},
+  });
+  view.sync(value, "other", 1, true, true);
+  view.ensureFilled();
+  return { view, commands };
+}
+test("a small old thread cut from the saved room is read again after a resume, and its messages draw", () => {
+  const { old, resume, whole } = cutRoom(2);
+  expect(whole.full).toEqual(["other"]);
+  const saved = savedRoom(whole);
+  expect(saved.messages.some((m) => m.thread === "other")).toBe(false);
+  expect(saved.full).toEqual([]);
+  let value = reduceRoom(saved, resume, "aaaaaa")!;
+  expect(value.full).toEqual([]);
+  const { view, commands } = openThread(value);
+  expect(view.selection()).toMatchObject({ list: [], more: false });
+  expect(commands).toEqual([{ t: "older", thread: "other", before: 0 }]);
+  const page: Extract<RoomEvent, { t: "older" }> = {
+    t: "older",
+    thread: "other",
+    messages: old,
+    more: false,
+  };
+  value = reduceRoom(value, page, "aaaaaa")!;
+  view.sync(value, "other", 1, true);
+  view.older(page);
+  expect(view.selection().list.map((m) => m.id)).toEqual([1, 2]);
+  expect(view.selection().more).toBe(false);
+  view.loadOlder();
+  expect(commands).toHaveLength(1);
+  view.dispose();
+});
+test("a saved room from before the fix (the thread in full, its messages cut) heals on the next resume", () => {
+  const { resume, whole } = cutRoom(2);
+  // The row an older build wrote: the newest messages only, `full` as the server sent it.
+  const stale: Room = {
+    ...whole,
+    messages: whole.messages.slice(-REPLICA_MAX_MESSAGES),
+  };
+  expect(stale.full).toEqual(["other"]);
+  const value = reduceRoom(stale, resume, "aaaaaa")!;
+  expect(value.full).toEqual([]);
+  expect(value.counts?.other).toBe(2);
+  const { view, commands } = openThread(value);
+  expect(commands).toEqual([{ t: "older", thread: "other", before: 0 }]);
+  view.dispose();
+});
+test("a thread that lost only some messages to the cut shows the older line and reads before its oldest", () => {
+  const { resume, whole } = cutRoom(5);
+  // Three of the thread's five messages are in the cut; two stay.
+  const kept = [
+    ...whole.messages.filter((m) => m.thread === "other").slice(-2),
+    ...whole.messages
+      .filter((m) => m.thread === "main")
+      .slice(2 - REPLICA_MAX_MESSAGES),
+  ];
+  const saved = savedRoom({ ...whole, messages: kept });
+  expect(saved.full).toEqual(["other"]);
+  const stale: Room = { ...whole, messages: kept };
+  const value = reduceRoom(stale, resume, "aaaaaa")!;
+  expect(value.full).toEqual([]);
+  const { view, commands } = openThread(value);
+  expect(view.selection().list.map((m) => m.id)).toEqual([4, 5]);
+  expect(view.selection().more).toBe(true);
+  expect(commands).toEqual([{ t: "older", thread: "other", before: 4 }]);
+  view.dispose();
+});
+test("a resume keeps a thread in full while the room holds all of its messages", () => {
+  const { resume, whole } = cutRoom(2);
+  const value = reduceRoom(whole, resume, "aaaaaa")!;
+  expect(value.full).toEqual(["other"]);
+  const { view, commands } = openThread(value);
+  expect(view.selection().list.map((m) => m.id)).toEqual([1, 2]);
+  expect(view.selection().more).toBe(false);
+  expect(commands).toEqual([]);
+  view.dispose();
 });

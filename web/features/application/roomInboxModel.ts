@@ -205,3 +205,57 @@ export function inboxAsks(
     ),
   );
 }
+/** What a ✓ cleared: a wait, or a held @mention as d<message id>; with `thread`, the thread's older messages too
+ *  (the server's /api/waits/resolve, src/resolveWaits.ts). */
+export type InboxCleared = { book_id: string; ref: string; thread?: string };
+const clearedId = (ref: string) => {
+  const id = /^[mabrd]\d+$/.test(ref) ? Number(ref.slice(1)) : NaN;
+  return Number.isSafeInteger(id) ? id : undefined;
+};
+/** The Inbox's copy without what the server just cleared, as the server clears it: the app drops its hidden keys once
+ *  the server said ok, and a copy read before that brought the rows back (an ask's held @mention, an older message of
+ *  the thread) until the next read (Valls, 2/12). */
+export function pruneResolved(
+  data: InboxResult,
+  cleared: readonly InboxCleared[],
+): InboxResult {
+  if (!cleared.length) return data;
+  const exact = new Set(cleared.map((item) => `${item.book_id}/${item.ref}`));
+  // An ask (m<id>) takes its held @mention too.
+  for (const item of cleared)
+    if (item.ref.startsWith("m"))
+      exact.add(`${item.book_id}/d${item.ref.slice(1)}`);
+  const upto = new Map<string, number>();
+  for (const item of cleared) {
+    const id = clearedId(item.ref);
+    if (!item.thread || id === undefined || !/^[mrd]/.test(item.ref)) continue;
+    const key = `${item.book_id}/${item.thread}`;
+    upto.set(key, Math.max(upto.get(key) ?? 0, id));
+  }
+  const swept = (book: string, thread: string, id: number | undefined) =>
+    id !== undefined && id <= (upto.get(`${book}/${thread}`) ?? -1);
+  const waits = data.waits.filter(
+    (wait) =>
+      !exact.has(`${wait.book_id}/${wait.ref}`) &&
+      !(
+        /^[mr]/.test(wait.ref) &&
+        swept(wait.book_id, wait.thread, clearedId(wait.ref))
+      ),
+  );
+  const mentions = data.mentions.filter(
+    (mention) =>
+      !exact.has(`${mention.book_id}/d${mention.msg_id}`) &&
+      !swept(mention.book_id, mention.thread, mention.msg_id),
+  );
+  return waits.length === data.waits.length &&
+    mentions.length === data.mentions.length
+    ? data
+    : { ...data, waits, mentions };
+}
+/** The message an open Inbox item scrolls to: the one it opened on. A thread's row moves to its newest message as the
+ *  thread goes on (one row per thread), and following it scrolled the open thread back down to each new message while
+ *  you read up (França). Another item is another workspace (HomeDesk's {#key}), with its own. */
+export const openedFocus = (
+  opened: number | undefined,
+  next: number | undefined,
+) => opened ?? next;

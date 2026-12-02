@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createRoomStore, reduceRoom } from "../web/app/roomStore";
+import { wholeThreads } from "../shared/replica/reduce";
 import type {
   Ack,
   Attachment,
@@ -469,5 +470,54 @@ describe("epics delta on resume (Gimenes #6066)", () => {
         eh: "h4",
       }).eh,
     ).toBe("h4");
+  });
+});
+
+describe("the threads a room holds whole (full)", () => {
+  const inThread = (id: number, thread: string): Message => ({
+    ...message(id),
+    thread,
+  });
+  test("full keeps a thread only when the room holds as many of its messages as counts says", () => {
+    const held = {
+      messages: [inThread(1, "a"), inThread(2, "a"), inThread(3, "b")],
+      counts: { a: 2, b: 2, c: 1 },
+      countsAt: 3,
+    };
+    expect(wholeThreads({ ...held, full: ["a", "b", "c"] })).toEqual(["a"]);
+    // No count for the thread (or no counts at all): it cannot be checked, so it is not whole.
+    expect(wholeThreads({ ...held, full: ["a", "d"] })).toEqual(["a"]);
+    expect(wholeThreads({ messages: held.messages, full: ["a"] })).toEqual([]);
+    // A message newer than countsAt is not in the count: it does not stand in for an older one that is missing.
+    expect(
+      wholeThreads({
+        messages: [inThread(2, "a"), inThread(4, "a")],
+        counts: { a: 2 },
+        countsAt: 3,
+        full: ["a"],
+      }),
+    ).toEqual([]);
+    // A room with no full list keeps none.
+    expect(wholeThreads({ ...held })).toBeUndefined();
+    expect(wholeThreads({ ...held, full: [] })).toEqual([]);
+  });
+  test("a resume keeps in full only the threads whose messages the room has; a whole state keeps the server's list", () => {
+    const state = {
+      t: "state" as const,
+      ...room(),
+      messages: [inThread(1, "a"), inThread(2, "main")],
+      counts: { a: 1, b: 1, main: 1 },
+      countsAt: 2,
+      full: ["a", "b", "main"],
+    };
+    expect(reduceRoom(null, state, roomId)?.full).toEqual(["a", "b", "main"]);
+    const old = room({ messages: [inThread(1, "a")] });
+    expect(
+      reduceRoom(
+        old,
+        { ...state, messages: [inThread(2, "main")], resume: true },
+        roomId,
+      )?.full,
+    ).toEqual(["a", "main"]);
   });
 });

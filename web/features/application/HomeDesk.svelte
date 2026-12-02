@@ -34,6 +34,7 @@
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import {
     HOME_INBOX_TABS,
+    homeInboxCleared,
     homeInboxHandles,
     homeInboxLeave,
     homeInboxLists,
@@ -382,14 +383,9 @@
             );
         });
       }
-    // Everything else that waits on you leaves with Undo: a wait, or a held @mention.
-    const waits = cards.flatMap((card) =>
-      card.kind !== "room" && card.kind !== "task" && card.kind !== "thread"
-        ? (card.message?.waits ?? (card.wait ? [card.wait] : []))
-        : [],
-    );
-    // A thread's card resolves all its messages: its held @mentions too.
-    const mentions = cards.flatMap((card) => card.message?.mentions ?? []);
+    // Everything else that waits on you leaves with Undo: a wait, or a held @mention. A thread's row resolves all its
+    // items: its messages, its held @mentions and its tasks in review (homeInboxCleared).
+    const { waits, mentions } = homeInboxCleared(cards);
     if (!waits.length && !mentions.length) return;
     const leave = cards.filter(
       (card) =>
@@ -853,7 +849,9 @@
                   >{/if}{#if (row.count ?? 1) > 1}<span
                     data-inbox-count
                     class="shrink-0 text-xs text-muted-foreground tabular-nums"
-                    >· {t("{n} mensagens", { n: row.count ?? 1 })}</span
+                    >· {row.folded?.length
+                      ? t("{n} itens", { n: row.count ?? 1 })
+                      : t("{n} mensagens", { n: row.count ?? 1 })}</span
                   >{/if}
                 <span
                   class="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"

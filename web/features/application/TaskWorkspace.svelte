@@ -15,6 +15,7 @@
   import { externalFileURL, knownViewerFiles } from "../file-viewer/model";
   import { paneFocus } from "../room-layout/focus";
   import { itemArtifacts, type ItemArtifact } from "./itemArtifact";
+  import { openedFocus } from "./roomInboxModel";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { chatDateTime, chatTime } from "../chat/time";
   import { visibleChatMessages } from "../chat/privacy";
@@ -102,11 +103,17 @@
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return url.href;
   };
+  // The message this item opened on, kept while it is open: `focus` follows the thread's newest message (openedFocus).
+  let anchor = $state(untrack(() => focus));
+  $effect.pre(() => {
+    const next = focus;
+    untrack(() => (anchor = openedFocus(anchor, next)));
+  });
   const threadMessages = (value: Room) =>
     roomMessages(value).filter((message) => message.thread === selected);
   // The item's message is older than what the socket sent: read back until it shows (a few pages at most).
   function pullTowardFocus(value: Room) {
-    const target = untrack(() => focus);
+    const target = untrack(() => anchor);
     if (
       !target ||
       pulls >= 6 ||
@@ -301,7 +308,7 @@
   // The stretch around the ask: EXCERPT messages before and after it (with no asked message, the last 2×EXCERPT).
   const EXCERPT = 10;
   const range = $derived.by(() => {
-    const at = focus ? list.findIndex((message) => message.id === focus) : -1;
+    const at = anchor ? list.findIndex((message) => message.id === anchor) : -1;
     return at >= 0
       ? {
           from: Math.max(0, at - EXCERPT),
@@ -333,7 +340,7 @@
       ? itemArtifacts({
           messages: list,
           known: knownViewerFiles(room),
-          focus,
+          focus: anchor,
           doc,
           docName: t("Doc da thread"),
         })
@@ -349,7 +356,7 @@
   }
   const full = $derived(!!room && !!shown && $paneFocus);
   const askedMessage = $derived(
-    focus ? list.find((message) => message.id === focus) : undefined,
+    anchor ? list.find((message) => message.id === anchor) : undefined,
   );
   // The viewer follows the room and opens the shown file (a new version of it too).
   $effect(() => {
@@ -416,7 +423,7 @@
     return true;
   }
   $effect(() => {
-    const target = focus;
+    const target = anchor;
     list;
     if (!scroller || !room) return;
     void tick().then(() => {

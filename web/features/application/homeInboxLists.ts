@@ -54,8 +54,11 @@ export type HomeInboxCard = {
   choices?: Choices | null;
   /** thread: an open thread you own (e<epic>): its state and how far its tasks went. */
   open?: ThreadWait;
-  /** A thread's messages as one card: how many (roomInboxModel). */
+  /** A thread's messages as one card: how many (roomInboxModel); with `folded`, every item of the thread. */
   count?: number;
+  /** Pra você: the thread's other items under this one (its tasks in review, the thread ready to close). ✓ on the
+   *  row clears them too (homeInboxThreadRows). */
+  folded?: HomeInboxCard[];
 };
 /** The tabs in order; the labels are the application copy's keys. */
 export const HOME_INBOX_TABS: readonly { id: HomeInboxTab; label: string }[] = [
@@ -167,6 +170,7 @@ export function homeInboxLists({
     })),
     ...threads.filter((card) => card.open?.ready || card.open?.stale),
   ].sort(newest);
+  const foryou = homeInboxThreadRows(feed);
   // Menções: the held @mentions, and asks whose text @s you by name.
   const handles = homeInboxHandles(me);
   const atsMe = (text: string) =>
@@ -200,7 +204,75 @@ export function homeInboxLists({
         })),
     ),
   ];
-  return { foryou: feed, mentions, tasks };
+  return { foryou, mentions, tasks };
+}
+
+/** Which item of a thread leads its row: what was said (asks, mentions, answers), then your tasks in review, then the
+ *  thread itself (ready to close, or called about). */
+const LEAD: Partial<Record<HomeInboxKind, number>> = {
+  ask: 0,
+  mention: 0,
+  reply: 0,
+  review: 1,
+  thread: 2,
+};
+/**
+ * Pra você, one row per thread (Valls, 2/12: "muitos itens da mesma thread"). The messages of a thread were already one
+ * row (roomInboxModel), but each task in review and the thread ready to close were rows of their own, so a thread an
+ * agent finished showed its report, one row per task and the thread. Now they are one row: the lead item (LEAD), the
+ * count of everything, the rest in `folded`. Your Claude's questions (a/b) stay apart: each one is answered by its own
+ * buttons, now.
+ */
+export function homeInboxThreadRows(
+  feed: readonly HomeInboxCard[],
+): HomeInboxCard[] {
+  const groups = new Map<string, HomeInboxCard[]>();
+  const order: (HomeInboxCard | HomeInboxCard[])[] = [];
+  for (const card of feed) {
+    if (LEAD[card.kind] === undefined) {
+      order.push(card);
+      continue;
+    }
+    const key = `${card.book}/${card.thread || "main"}`;
+    const group = groups.get(key);
+    if (group) group.push(card);
+    else {
+      const fresh = [card];
+      groups.set(key, fresh);
+      order.push(fresh);
+    }
+  }
+  return order.map((entry) => {
+    if (!Array.isArray(entry)) return entry;
+    if (entry.length === 1) return entry[0]!;
+    // Stable order: the feed is newest first, so the lead is the newest of the best kind.
+    const [lead, ...rest] = [...entry].sort(
+      (left, right) => (LEAD[left.kind] ?? 0) - (LEAD[right.kind] ?? 0),
+    );
+    return {
+      ...lead!,
+      key: `th:${lead!.book}:${lead!.thread || "main"}`,
+      // The row sits where the thread's newest item is.
+      ts: Math.max(...entry.map((card) => card.ts)),
+      count: entry.reduce((sum, card) => sum + (card.count ?? 1), 0),
+      folded: rest,
+    };
+  });
+}
+/** What a ✓ on Pra você's rows clears: their waits (asks, answers, tasks in review) and held @mentions, the folded
+ *  items' too. An open thread is not cleared by ✓ (it is closed by Concluir). */
+export function homeInboxCleared(cards: readonly HomeInboxCard[]) {
+  const all = cards.flatMap((card) => [card, ...(card.folded ?? [])]);
+  const clears = (card: HomeInboxCard) =>
+    card.kind !== "room" && card.kind !== "task" && card.kind !== "thread";
+  return {
+    waits: all.flatMap((card) =>
+      clears(card)
+        ? (card.message?.waits ?? (card.wait ? [card.wait] : []))
+        : [],
+    ),
+    mentions: all.flatMap((card) => card.message?.mentions ?? []),
+  };
 }
 
 /** Your own Claude: a/b waits, and an answer posted by your agent (its author is you). */
