@@ -8,9 +8,16 @@ test("the window lets 300 calls in 60 s, refuses the 301st, also across a minute
   let over = false;
   for (let i = 0; i < 300; i++) ({ w, over } = slide(w, 1_000 + i, 1));
   expect(over).toBe(false);
-  expect(slide(w, 2_000, 1).over).toBe(true);
-  expect(slide(w, 61_100, 1).over).toBe(true);
-  expect(slide(w, 300_000, 1).over).toBe(false);
+  ({ w, over } = slide(w, 2_000, 1));
+  expect(over).toBe(true);
+  // Just past the minute the previous burst still counts almost whole.
+  ({ w, over } = slide(w, 61_100, 1));
+  expect(over).toBe(true);
+  expect(w.prev).toBe(301);
+  // Two minutes quiet: a fresh window.
+  ({ w, over } = slide(w, 300_000, 1));
+  expect(over).toBe(false);
+  expect(w.prev).toBe(0);
 });
 
 test("an isolate asks the DO every 5 calls and refuses for a minute once it says over", async () => {
@@ -26,5 +33,9 @@ test("an isolate asks the DO every 5 calls and refuses for a minute once it says
   expect(asked).toEqual([5, 5]);
   over = false;
   expect(await overCap(report, "a@x.com", 63_000)).toBe(false);
-  expect(await overCap(async () => { throw new Error("down"); }, "b@x.com", 1)).toBe(false);
+  // The DO down: the batch's report fails and the calls go through.
+  let threw = 0;
+  const down = async () => { threw++; throw new Error("down"); };
+  for (let i = 0; i < CAP_BATCH; i++) expect(await overCap(down, "b@x.com", 1)).toBe(false);
+  expect(threw).toBe(1);
 });
