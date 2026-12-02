@@ -544,9 +544,12 @@ test("a person's message carries its author and their agents' names, for the chi
     name: "g",
     agents: ["reviewer", "claude-3"],
   });
-  expect(
-    mentionAuthor({ author: "g@x.com", kind: "agent" }, vb),
-  ).toBeUndefined();
+  // An agent's message mentions its person's agents the same way (its @claude-3 is a chip, not plain text).
+  expect(mentionAuthor({ author: "g@x.com", kind: "agent" }, vb)).toEqual({
+    email: "g@x.com",
+    name: "g",
+    agents: ["reviewer", "claude-3"],
+  });
   expect(mentionAuthor({ author: "ai", kind: null }, vb)).toBeUndefined();
 });
 test("an agent that is not in the room's roster shows nowhere: no 'working' line, no thread worker, no face; it is reported once (room f94aedb83899, claude-4)", () => {

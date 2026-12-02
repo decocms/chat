@@ -508,13 +508,14 @@ export function messageAuthor(
       : vb.name(message.author);
 }
 
-/** Who wrote a person's message, for the chips of their agents in it (`@claude` is their own claude,
- *  src/agentNames.ts). Undefined for @vibe's and an agent's messages. */
+/** Who wrote a message, for the chips of their agents in it (`@claude` is their own claude, src/agentNames.ts). An
+ *  agent's message is its person's too: its `@bugmachine` is that person's agent (Gimenes, Dec 2026: an agent's
+ *  mentions showed as plain text). Undefined for @vibe's. */
 export function mentionAuthor(
   message: Pick<ChatMessage, "author" | "kind">,
   vb: Pick<ChatBridge, "name" | "agentNames">,
 ): RichAuthor | undefined {
-  if (message.author === "ai" || message.kind === "agent") return undefined;
+  if (message.author === "ai") return undefined;
   return {
     email: message.author,
     name: vb.name(message.author),
