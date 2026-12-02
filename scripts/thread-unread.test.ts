@@ -115,3 +115,17 @@ test("quiet lines, someone else's reminder and a Home Inbox peek leave a thread 
   await f.command(peek, { t: "thread.open", thread: "e2" });
   expect(f.book.unreadThreads(voce, "main")).toEqual(["e2"]);
 });
+
+test("room.here's open reads the room (human_reads), as a socket's open did; a heartbeat or a peek does not", async () => {
+  const f = fixture();
+  f.say("main", other, "oi");
+  const reads: [string[], number][] = [];
+  f.book.markRead = async (emails: string[], upto: number) => void reads.push([emails, upto]);
+  f.book.roomHere("room01", voce, "main", true, true);
+  expect(reads).toEqual([]);
+  f.book.roomHere("room01", voce, "main", false, true);
+  f.book.roomHere("room01", voce, "main", true);
+  f.book.roomHere("room01", voce, "main", true);
+  const last = f.book.sql.exec(`SELECT max(id) AS id FROM messages`).one().id as number;
+  expect(reads).toEqual([[[voce], last]]);
+});
