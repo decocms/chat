@@ -49,6 +49,8 @@ export type SidebarProps = {
     [collapsed: boolean, rows?: import("svelte").Snippet]
   >;
   friends?: string[];
+  /** The flag sidebarInbox (src/flags.ts): the threads as an in-room inbox (InboxList) in place of the tabs and tree. */
+  inbox?: boolean;
   vb: SidebarBridge;
   send: SendRoomCommand;
   request: RequestRoomCommand;

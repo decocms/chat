@@ -498,6 +498,7 @@
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
+        inbox={!!$personal.me?.flags?.sidebarInbox}
         hideSheetHandle
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}

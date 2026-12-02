@@ -20,8 +20,15 @@ export function dataflowPeople(env: FlagEnv): Dataflow {
   let flow = EVERYONE;
   if (raw === "off") flow = NOBODY;
   else if (raw) {
-    const set = new Set(raw.split(",").map((x) => x.trim()).filter((x) => x.includes("@")));
-    flow = set.size ? { on: true, has: (email) => set.has(email.trim().toLowerCase()) } : NOBODY;
+    const set = new Set(
+      raw
+        .split(",")
+        .map((x) => x.trim())
+        .filter((x) => x.includes("@")),
+    );
+    flow = set.size
+      ? { on: true, has: (email) => set.has(email.trim().toLowerCase()) }
+      : NOBODY;
   }
   parsed = { raw: env.DATAFLOW_WSME, flow };
   return flow;
@@ -30,7 +37,15 @@ export function dataflowPeople(env: FlagEnv): Dataflow {
 export function dataflowOn(env: FlagEnv, email: string) {
   return dataflowPeople(env).has(email);
 }
+/** The room sidebar as an in-room inbox (web/features/room-sidebar/inbox.ts): only Gimenes while it is tried. */
+const SIDEBAR_INBOX = new Set(["gimenes@deco.cx"]);
+export function sidebarInboxOn(email: string) {
+  return SIDEBAR_INBOX.has(email.trim().toLowerCase());
+}
 /** The flags the app reads from /api/me. */
 export function flagsFor(env: FlagEnv, email: string) {
-  return dataflowOn(env, email) ? { dataflow: "wsme" as const } : {};
+  return {
+    ...(dataflowOn(env, email) ? { dataflow: "wsme" as const } : {}),
+    ...(sidebarInboxOn(email) ? { sidebarInbox: true as const } : {}),
+  };
 }
