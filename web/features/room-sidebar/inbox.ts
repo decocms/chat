@@ -255,3 +255,44 @@ export type InboxPreviewWho =
   | { kind: "agent"; name: string; via?: string | null }
   | { kind: "person"; name: string }
   | null;
+
+/** The list as drawn while rows leave: the current rows, with each leaving row kept at the place it had. */
+export function withLeaving<T extends { epic: { id: string } }>(
+  rows: readonly T[],
+  leaving: ReadonlyMap<string, { row: T; index: number }>,
+) {
+  const out = rows.filter((row) => !leaving.has(row.epic.id));
+  for (const { row, index } of [...leaving.values()].sort(
+    (a, b) => a.index - b.index,
+  ))
+    out.splice(Math.min(index, out.length), 0, row);
+  return out;
+}
+/** What changed between two draws of the same filter: the ids that came in and the ones that went out. */
+export function inboxDiff(before: readonly string[], after: readonly string[]) {
+  const was = new Set(before),
+    now = new Set(after);
+  return {
+    entered: after.filter((id) => !was.has(id)),
+    left: before.filter((id) => !now.has(id)),
+  };
+}
+
+/** "For you" is worked out from the messages the app has loaded, and opening a thread can load or drop other threads'
+ *  messages: a thread that was for you stays for you in this room (until it is done), so selecting a row never makes
+ *  others leave and come back. `kept` holds the ids seen as for you; it is updated in place. */
+export function keepForYou<
+  T extends { epic: { id: string }; forYou: boolean; done: boolean },
+>(rows: readonly T[], kept: Set<string>): T[] {
+  return rows.map((row) => {
+    if (row.done) {
+      kept.delete(row.epic.id);
+      return row;
+    }
+    if (row.forYou) {
+      kept.add(row.epic.id);
+      return row;
+    }
+    return kept.has(row.epic.id) ? { ...row, forYou: true } : row;
+  });
+}

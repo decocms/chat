@@ -9,8 +9,13 @@
   import type { SidebarBridge } from "../../app/sidebar";
   import { epicStatusLook } from "./model";
   import InboxRow from "./InboxRow.svelte";
+  import { untrack } from "svelte";
   import {
+    inboxDiff,
     inboxLoading,
+    keepForYou,
+    withLeaving,
+    type InboxRow as InboxRowData,
     inboxRows,
     inboxView,
     type InboxFilter,
@@ -27,13 +32,70 @@
     onopen: (id: string) => void;
   } = $props();
   let filter = $state<InboxFilter>("you");
-  const view = $derived(
-    inboxView(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0),
+  // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
+  let keptRoom = "";
+  let kept = new Set<string>();
+  const view = $derived.by(() => {
+    if (keptRoom !== room.id) {
+      keptRoom = room.id;
+      kept = new Set();
+    }
+    return inboxView(
+      keepForYou(
+        inboxRows(room, (id) => vb.waitsIn(id).length > 0),
+        kept,
+      ),
       filter,
-    ),
-  );
+    );
+  });
   const loading = $derived(inboxLoading(room));
+  // Rows coming in and going out of the filter move as the agents list's rows (AgentRows.svelte): in with
+  // animate-row-arrive, out with the grid rows to 0 and a fade (200 ms). A reorder is not animated: the agents list has no move motion, and the style policy bans runtime transition styles (animate:flip). A new filter
+  // or the first draw does not animate; prefers-reduced-motion turns all of it off.
+  const LEAVE_MS = 200;
+  const reduced = () =>
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let leaving = $state(new Map<string, { row: InboxRowData; index: number }>());
+  let fresh = $state(new Set<string>());
+  let drawn: {
+    room: string;
+    filter: InboxFilter;
+    rows: InboxRowData[];
+  } | null = null;
+  $effect(() => {
+    const rows = view.rows,
+      key = filter,
+      id = room.id;
+    if (loading) return;
+    untrack(() => {
+      const before = drawn;
+      drawn = { room: id, filter: key, rows };
+      if (!before || before.filter !== key || before.room !== id) {
+        leaving = new Map();
+        fresh = new Set();
+        return;
+      }
+      const { entered, left } = inboxDiff(
+        before.rows.map((row) => row.epic.id),
+        rows.map((row) => row.epic.id),
+      );
+      if (entered.length) fresh = new Set(entered);
+      if (!left.length || reduced()) return;
+      const next = new Map(leaving);
+      for (const id of left) {
+        const index = before.rows.findIndex((row) => row.epic.id === id);
+        next.set(id, { row: before.rows[index]!, index });
+        setTimeout(() => {
+          const after = new Map(leaving);
+          after.delete(id);
+          leaving = after;
+        }, LEAVE_MS);
+      }
+      leaving = next;
+    });
+  });
+  const shown = $derived(withLeaving(view.rows, leaving));
   const chips = $derived([
     ["you", vb.t("Pra você")],
     ["all", vb.t("Todas")],
@@ -74,67 +136,84 @@
             <Skeleton class="mt-0.5 h-[2px] w-full" />
           </div>
         </div>{/each}{:else}
-      {#each view.rows as row (row.epic.id)}
+      {#each shown as row (row.epic.id)}
         {@const look = epicStatusLook(row.status)}
         {@const tip = row.progress.total
           ? `${look.label} · ${vb.t("{d}/{n} tarefas", { d: row.progress.done, n: row.progress.total })}`
           : look.label}
         {@const agent = row.last?.kind === "agent"}
         {@const youLast = !!row.last && row.last.author === room.me && !agent}
-        <InboxRow
-          data-inbox-row={row.epic.id}
-          selected={thread === row.epic.id}
-          title={row.epic.title}
-          time={row.at ? vb.ago(row.at) : null}
-          strong={!!row.unread}
-          muted={row.done}
-          done={row.done}
-          pending={row.pending}
-          preview={row.last
-            ? {
-                text: row.last.text,
-                who: youLast
-                  ? { kind: "you" }
-                  : agent
-                    ? {
-                        kind: "agent",
-                        name: row.last.agent_name || row.last.via || "agent",
-                        via: agentVia(row.last),
-                      }
-                    : { kind: "person", name: vb.name(row.last.author) },
-              }
-            : null}
-          signal={row.signal}
-          progress={{ value: row.progress.width, color: look.text }}
-          {tip}
-          labels={{
-            you: vb.t("Você"),
-            need: vb.t("precisa de você"),
-            mention: vb.t("você foi mencionado"),
-          }}
-          onopen={() => onopen(row.epic.id)}
+        {@const out = leaving.has(row.epic.id)}
+        <div
+          data-inbox-wrap={row.epic.id}
+          data-leaving={out || undefined}
+          class={cn(
+            "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+            out
+              ? "pointer-events-none grid-rows-[0fr] opacity-0"
+              : "grid-rows-[1fr] opacity-100",
+            fresh.has(row.epic.id) &&
+              "animate-row-arrive motion-reduce:animate-none",
+          )}
         >
-          {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
-              <span class="relative block size-8 max-md:size-10"
-                ><AgentMark
-                  via={agentVia(row.creator.agent)}
-                  tint
-                  size="base"
-                  class="size-8 text-base max-md:size-10 max-md:text-lg"
-                /><PersonAvatar
-                  size="xs"
-                  email={row.creator.author}
-                  version={vb.avatarVersion(row.creator.author)}
-                  class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
-                /></span
-              >{:else}<PersonAvatar
-                email={row.creator.author ?? undefined}
-                version={row.creator.author
-                  ? vb.avatarVersion(row.creator.author)
-                  : undefined}
-                class="size-8 max-md:size-10"
-              />{/if}{/snippet}
-        </InboxRow>
+          <div class="min-h-0 overflow-hidden">
+            <InboxRow
+              data-inbox-row={row.epic.id}
+              selected={thread === row.epic.id}
+              title={row.epic.title}
+              time={row.at ? vb.ago(row.at) : null}
+              strong={!!row.unread}
+              muted={row.done}
+              done={row.done}
+              pending={row.pending}
+              preview={row.last
+                ? {
+                    text: row.last.text,
+                    who: youLast
+                      ? { kind: "you" }
+                      : agent
+                        ? {
+                            kind: "agent",
+                            name:
+                              row.last.agent_name || row.last.via || "agent",
+                            via: agentVia(row.last),
+                          }
+                        : { kind: "person", name: vb.name(row.last.author) },
+                  }
+                : null}
+              signal={row.signal}
+              progress={{ value: row.progress.width, color: look.text }}
+              {tip}
+              labels={{
+                you: vb.t("Você"),
+                need: vb.t("precisa de você"),
+                mention: vb.t("você foi mencionado"),
+              }}
+              onopen={() => onopen(row.epic.id)}
+            >
+              {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
+                  <span class="relative block size-8 max-md:size-10"
+                    ><AgentMark
+                      via={agentVia(row.creator.agent)}
+                      tint
+                      size="base"
+                      class="size-8 text-base max-md:size-10 max-md:text-lg"
+                    /><PersonAvatar
+                      size="xs"
+                      email={row.creator.author}
+                      version={vb.avatarVersion(row.creator.author)}
+                      class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
+                    /></span
+                  >{:else}<PersonAvatar
+                    email={row.creator.author ?? undefined}
+                    version={row.creator.author
+                      ? vb.avatarVersion(row.creator.author)
+                      : undefined}
+                    class="size-8 max-md:size-10"
+                  />{/if}{/snippet}
+            </InboxRow>
+          </div>
+        </div>
       {:else}
         <p class="px-3 py-6 text-center text-[13px] text-muted-foreground">
           {filter === "you"
