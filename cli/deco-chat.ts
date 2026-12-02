@@ -12,6 +12,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
+import { agentCallEnv } from "./agentEnv";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { commandHelp, helpTopic, parseArgs } from "./args";
@@ -1029,7 +1030,7 @@ const HOOKED_MENU = /Do you want to (proceed|make this edit|create|allow|run|fet
 function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
   const call = (tool: string, args: Record<string, unknown>) => {
     try {
-      const env = { ...process.env, ...(e.session ? { CLAUDE_CODE_SESSION_ID: e.session } : {}), DECO_CHAT_ROOM: d.room_id, DECO_CHAT_AGENT_ID: d.token };
+      const env = agentCallEnv(process.env, { kind: d.kind, session: e.session ?? d.session, room: d.room_id, token: d.token });
       return JSON.parse(execFileSync(process.execPath, [...SELF, "call", tool, JSON.stringify({ room_id: d.room_id, ...args })], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, timeout: 30_000 }));
     } catch {
       return {};
