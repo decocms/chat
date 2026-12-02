@@ -21,6 +21,8 @@ const PART_S = 300;
 const ALONE_S = 15;
 /** Grain takes 3 hours in one file. */
 const MAX_S = 3 * 3600 - 120;
+/** The call is told how long it has been recorded every this many seconds. */
+const NOTICE_S = 40 * 60;
 const log = (...parts: unknown[]) => console.log(new Date().toISOString(), ...parts);
 
 /** In the page: mixes the voices, draws the frame (the screen, or who speaks) and records the two. `live`: the
@@ -433,6 +435,9 @@ async function record(job: Job) {
       const seen = await humans(page);
       blind = seen === null ? blind + 1 : 0;
       alone = seen === null ? alone : seen ? 0 : alone + 1;
+      // "Estamos gravando há 40 minutos", and again every 40 minutes.
+      if ((seconds + 1) % NOTICE_S === 0)
+        await fetch(`${origin}/api/calls/live`, { method: "POST", headers: { authorization: `Bearer ${process.env.RECORDER_SECRET}`, "content-type": "application/json" }, body: JSON.stringify({ room: job.room, notice: Math.round((seconds + 1) / 60) }) }).catch((error) => log("notice not posted:", String(error)));
     }
     if (blind >= ALONE_S) throw new Error("the call's screen stayed closed: the recorder could not see the call");
     const { names, marks } = await page.evaluate(() => (window as unknown as { recorderStop(): Promise<{ names: string[]; marks: [string, number][] }> }).recorderStop());

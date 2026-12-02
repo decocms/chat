@@ -5,7 +5,7 @@ import { joinsByItself, planTracks, withDtx } from "../web/features/call/session
 import { createStageNav } from "../web/features/call/stageNav";
 import { meetLink, meetMessage } from "../web/features/call/meet";
 import { egressFrom, monthDays, overScreenLimit, recordsRoom, usageMonth } from "../src/callBudget";
-import { CALL_THREAD, RING_MS, callLineText, isRecorder, isRecorderOf, isRoomMember, parseCallLine, recorderEmail } from "../shared/call";
+import { CALL_THREAD, RING_MS, callLineText, recordNoticeText, isRecorder, isRecorderOf, isRoomMember, parseCallLine, recorderEmail } from "../shared/call";
 import { encodeCall } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
 import { addMark, attribute, callLanguage, countWords, liveCut, liveLines, speakerOf, strayPart, type Turn } from "../recorder/container/attribute";
@@ -963,4 +963,9 @@ test("the call counts the others: not me in another tab, not the recorder (the h
   expect(get(call.state).others).toBe(1);
   call.setPeers([me], "me@x.test");
   expect(get(call.state).others).toBe(0);
+});
+
+test("the recording's time notice says the minutes in both languages", () => {
+  expect(recordNoticeText(40, false)).toBe("Estamos gravando há 40 minutos.");
+  expect(recordNoticeText(80, true)).toBe("We have been recording for 80 minutes.");
 });

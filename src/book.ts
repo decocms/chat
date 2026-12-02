@@ -66,7 +66,7 @@ import { decide, type Question } from "./jev";
 import { runRouterActions, waitQuestion, WAIT_PEOPLE_MAX, WAIT_THRESHOLD, type ActionMessage, type ActionRoom } from "./routerActions";
 import { track } from "./track";
 import { addCallUsage, callsOn, recorderOn, startRecorder } from "./calls";
-import { CALL_THREAD, RING_MS, callLineText, callMinutes, callRoster, isRecorder } from "../shared/call";
+import { CALL_THREAD, RING_MS, callLineText, callMinutes, callRoster, isRecorder, recordNoticeText } from "../shared/call";
 import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
@@ -1289,6 +1289,11 @@ export class Book extends DurableObject<Env> {
     }
     if (posted) this.ctx.waitUntil(track(this.env, "call_transcript", { dims: { book: bookId, lines: posted } }));
     return posted;
+  }
+  /** The recorder says how long it has been recording: a quiet line in the call's thread, for the people in the call. */
+  callRecordNotice(bookId: string, minutes: number) {
+    this.bind(bookId);
+    this.addMessage(this.callThread(), "ai", recordNoticeText(minutes, this.en), { quiet: true });
   }
   /** The recording did not start, or failed: the room is told, so that nobody counts on it. */
   callRecordFailed(bookId: string, reason: string) {
