@@ -19,7 +19,6 @@
     preview = null,
     pending = false,
     signal = null,
-    unread = 0,
     progress,
     tip,
     labels,
@@ -42,8 +41,6 @@
     /** The preview is still loading. */
     pending?: boolean;
     signal?: InboxSignal;
-    /** Unread messages beside the @ (WhatsApp: "@" and the count side by side). */
-    unread?: number;
     /** A thread's progress, 0..1, and its status text color (epicStatusLooks). */
     progress?: { value: number; color: string };
     /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
@@ -58,30 +55,34 @@
   const BADGE =
     "flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums";
   const ROW =
-    "group/row relative mx-1.5 flex min-h-16 min-w-0 cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring";
+    "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 border-b border-sidebar-border bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
 </script>
 
 {#snippet body()}
+  {#if selected}<span
+      aria-hidden="true"
+      class="absolute inset-y-2 left-1 z-[1] w-[3px] rounded-full bg-brand"
+    ></span>{/if}
   <span class="relative z-[1] shrink-0">{@render avatar()}</span>
-  <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-1">
+  <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
     <span class="flex min-w-0 items-center gap-1.5">
       <span
         class={cn(
-          "min-w-0 flex-1 truncate text-sm font-normal",
+          "min-w-0 flex-1 truncate text-[13px]",
+          strong ? "font-semibold" : "font-medium",
           muted && "text-muted-foreground",
         )}>{title}</span
       >
       {#if time}<span
           class={cn(
-            "shrink-0 text-xs tabular-nums",
-            // With unread messages the time takes the badge's color, as WhatsApp's.
-            strong ? "font-medium text-destructive" : "text-muted-foreground",
+            "shrink-0 text-[11px]",
+            strong ? "text-foreground" : "text-muted-foreground",
           )}>{time}</span
         >{/if}
     </span>
     <span class="flex min-w-0 items-center gap-1.5">
       {#if pending}<Skeleton class="h-3 w-3/4" />{:else}<span
-          class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground"
+          class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
           >{#if preview}{#if preview.who?.kind === "you"}<span
                 class="mr-1 tracking-[-3px] text-muted-foreground"
                 aria-hidden="true">✓✓</span
@@ -103,9 +104,7 @@
           data-inbox-signal="mention"
           title={labels.mention}
           class={BADGE}>@</span
-        >{#if unread > 0}<span data-inbox-signal="unread" class={BADGE}
-            >{unread > 99 ? "99+" : unread}</span
-          >{/if}{:else if signal?.kind === "unread"}<span
+        >{:else if signal?.kind === "unread"}<span
           data-inbox-signal="unread"
           class={BADGE}>{signal.n > 99 ? "99+" : signal.n}</span
         >{:else if signal?.kind === "dot"}<span
@@ -133,7 +132,10 @@
       {...props}
       {href}
       aria-current={selected ? "page" : undefined}
-      class={cn(ROW, selected && "bg-sidebar-accent")}
+      class={cn(
+        ROW,
+        selected && "before:bg-sidebar-accent hover:before:bg-sidebar-accent",
+      )}
       onclick={(event) => {
         if (
           event.button !== 0 ||
@@ -151,7 +153,10 @@
       {...props}
       type="button"
       aria-current={selected ? "page" : undefined}
-      class={cn(ROW, selected && "bg-sidebar-accent")}
+      class={cn(
+        ROW,
+        selected && "before:bg-sidebar-accent hover:before:bg-sidebar-accent",
+      )}
       onclick={(event) => {
         if (event.currentTarget.isConnected) onopen(event);
       }}>{@render body()}</button

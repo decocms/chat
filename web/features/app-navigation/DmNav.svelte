@@ -96,18 +96,14 @@
     use:roomMenuTrigger={(trigger, point) =>
       controller.openMenu(entry.room.id, trigger, point)}
   >
-    {#if inbox}{@const count =
-        current === entry.room.id
-          ? null
-          : unreadCount(
-              entry.room,
-              $personal.seen[entry.room.id] ?? 0,
-            )}{@const row = dmInbox(
+    {#if inbox}{@const row = dmInbox(
         entry.room,
         $personal.me?.email ?? "",
         entry.name,
         waits.get(entry.room.id) ?? [],
-        count,
+        current === entry.room.id
+          ? null
+          : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
       )}{@const title = entry.self
         ? homeText(lang, "you")
         : entry.name}<InboxItem
@@ -117,10 +113,9 @@
         time={entry.room.updated_at
           ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
           : null}
-        strong={!!count}
+        strong={!!row.signal}
         preview={row.preview}
         signal={row.signal}
-        unread={typeof count === "number" ? count : 0}
         labels={{
           you: homeText(lang, "you"),
           need: homeText(lang, "mentionsYou"),
@@ -129,7 +124,7 @@
         onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
       >
         {#snippet avatar()}<RoomAvatar
-            size="lg"
+            size="sm"
             {title}
             person={entry}
             presence={{
