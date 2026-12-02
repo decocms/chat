@@ -139,9 +139,12 @@ export function createAppNavigationSession(
     creator.close();
     close();
   });
-  // "Da sua empresa": read again each time /api/me changes (a room joined, opened or closed pokes it), never cached.
+  // "Da sua empresa": read again when your rooms change (a room joined or left), at most every 5 minutes otherwise, and
+  // when the list opens or the app regains focus. Not on every /api/me: that changes with every message, and this
+  // read followed it one for one (40k a day, Dec 2026, epic fd428278).
   const company = writable<readonly OrgRoom[]>([]);
-  let companyMe: unknown = null,
+  let companyKey = "",
+    companyKeyAt = 0,
     companyLoad: AbortController | null = null;
   function loadCompany(email: string): Promise<void> {
     const load = callbacks.orgRooms;
@@ -160,8 +163,11 @@ export function createAppNavigationSession(
       );
   }
   const stopCompany = personal.state.subscribe((value) => {
-    if (!callbacks.orgRooms || !value.me || value.me === companyMe) return;
-    companyMe = value.me;
+    if (!callbacks.orgRooms || !value.me) return;
+    const key = `${value.me.email}|${value.me.books.map((room) => room.id).sort().join(",")}`;
+    if (key === companyKey && Date.now() - companyKeyAt < 5 * 60_000) return;
+    companyKey = key;
+    companyKeyAt = Date.now();
     loadCompany(value.me.email);
   });
   /** Reads the company's rooms again (the "Salas da empresa" dialog, each time it opens, and the app regaining focus). */
