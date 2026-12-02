@@ -4329,3 +4329,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Remove the `installed` argument of `tabTitle` and the badge effect in `AppShell.svelte`.
 - Status: open
+
+### 2026-12-02 · fix/room-summary-language · Refuse a room summary in a foreign script
+
+- Agent: claude-fable-5-2
+- Context: The classify pass (`Book.classifyRoom`, `MODEL_CLASSIFY`) stored a Markdown document in Chinese as the summary of a room in Portuguese. The Book stored the model's `summary` field with no check.
+- Decision:
+  - `src/roomSummary.ts` checks the answer. The Book refuses an answer that is a document (headings, a list, a code block, more than two lines) or that is in a script the room's doc and messages do not use.
+  - The Book asks the model one more time after a refused answer, and tells it why. After a second refused answer it stores no summary. It clears the stored summary only if that one fails the same check.
+  - The check compares scripts (Latin, Han, Cyrillic and others), not languages. It does not catch English in a room in Portuguese. The prompt has the rule for that.
+  - The same check applies to the title. A folder in a foreign script is stored only if the room's people already use it.
+  - The model did not change.
+- Other options: A language detector (a dependency or one more model call for each pass). A different model for `MODEL_CLASSIFY` (a human decides a model change). Strip the Markdown marks and store the text (the text stays in the wrong language). A migration that clears the bad summaries (a change of production data, which a human decides).
+- Risk: low. A refused answer costs one more call of the cheap model. A room that mixes scripts keeps both.
+- Undo: Revert the commit.
+- Status: open

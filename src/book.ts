@@ -66,6 +66,7 @@ import { decide, type Question } from "./jev";
 import { runRouterActions, waitQuestion, WAIT_PEOPLE_MAX, WAIT_THRESHOLD, type ActionMessage, type ActionRoom } from "./routerActions";
 import { track } from "./track";
 import { addCallUsage, callsOn, recorderOn, startRecorder } from "./calls";
+import { classifyPrompt, foreignScript, plainLine, summaryProblem } from "./roomSummary";
 import { CALL_STALE_MS, CALL_THREAD, RING_MS, callLineText, callMinutes, callRoster, isRecorder, recordNoticeText, stalePeers } from "../shared/call";
 import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
@@ -4609,6 +4610,11 @@ export class Book extends DurableObject<Env> {
     if (this.isDm || fresh < (since ? CLASSIFY_MIN_NEW_MSGS : CLASSIFY_FIRST_MSGS)) return;
     const bookId = this.get("book_id");
     if (!bookId) return;
+    await this.classifyRoom(bookId);
+  }
+  /** The classify pass: one call of the cheap model (MODEL_CLASSIFY) for the room's title, folder and summary. Its
+   *  answer is stored only when it passes the checks of src/roomSummary.ts. */
+  async classifyRoom(bookId: string) {
     const folders = await this.env.DB.prepare(
       `SELECT DISTINCT b.folder FROM books b JOIN members m ON m.book_id = b.id
        WHERE m.email IN (SELECT email FROM members WHERE book_id = ?) AND b.folder IS NOT NULL`,
@@ -4616,37 +4622,49 @@ export class Book extends DurableObject<Env> {
       .bind(bookId)
       .all();
     const lastId = (this.sql.exec(`SELECT max(id) AS id FROM messages`).one().id as number) ?? 0;
-    const transcript = this.messages(undefined, 80)
-      .map((m) => `[${m.thread === "main" ? "principal" : m.thread}] ${m.author}: ${m.text}`)
-      .join("\n");
+    const recent = this.messages(undefined, 80);
+    const transcript = recent.map((m) => `[${m.thread === "main" ? "principal" : m.thread}] ${m.author}: ${m.text}`).join("\n");
+    const doc = (this.get("doc") ?? "").slice(0, 4000);
+    const used = folders.results.map((f) => String(f.folder));
+    // What the answer is compared with (src/roomSummary.ts): the room's own words, without the authors' emails.
+    const source = `${doc}\n${recent.map((m) => m.text).join("\n")}`;
     try {
-      const { output, usage } = await generateText({
-        model: this.model(this.env.MODEL_CLASSIFY, true),
-        output: Output.object({
-          schema: z.object({
-            title: z.string().describe("título curto e específico da sala, máx 6 palavras"),
-            folder: z.string().describe("pasta para organizar; reutilize uma pasta existente se fizer sentido"),
-            summary: z.string().describe("uma frase curta (máx 20 palavras) dizendo do que se trata e em que pé está; sem emails, sem 'o usuário'"),
+      // One more call when the answer is a document or is in a script that the room does not use. Then no more.
+      let output: { title: string; folder: string; summary: string } | undefined;
+      let problem: ReturnType<typeof summaryProblem> = null;
+      let cost = 0, calls = 0;
+      while (calls < 2) {
+        const r = await generateText({
+          model: this.model(this.env.MODEL_CLASSIFY, true),
+          output: Output.object({
+            schema: z.object({
+              title: z.string().describe("título curto e específico da sala, máx 6 palavras, texto puro"),
+              folder: z.string().describe("pasta para organizar; reutilize uma pasta existente se fizer sentido"),
+              summary: z.string().describe("uma frase curta (máx 20 palavras), texto puro em uma linha, no idioma da conversa, dizendo do que se trata e em que pé está; sem Markdown, sem emails, sem 'o usuário'"),
+            }),
           }),
-        }),
-        prompt: `Classifique esta sala (documento compartilhado com chat e épicos).
-Escreva título e resumo no idioma em que a conversa está${this.en ? " (esta sala é em inglês: na dúvida, inglês)" : ""}.
-Pastas que essas pessoas já usam: ${folders.results.map((f) => f.folder).join(", ") || "(nenhuma)"}
-Documento:
-${(this.get("doc") ?? "").slice(0, 4000)}
-
-Conversa:
-${transcript}`,
-      });
+          prompt: classifyPrompt({ doc, transcript, folders: used, en: this.en, again: problem }),
+        });
+        calls++;
+        cost += costOf(r.usage);
+        output = r.output;
+        problem = summaryProblem(output.summary, source);
+        if (!problem) break;
+      }
+      if (!output) return;
       this.set("classified_at_id", String(lastId));
-      this.ctx.waitUntil(track(this.env, "classify", { dims: { book: bookId, model: this.env.MODEL_CLASSIFY, ok: true, cost: +costOf(usage).toFixed(6) } }));
+      this.ctx.waitUntil(track(this.env, "classify", { dims: { book: bookId, model: this.env.MODEL_CLASSIFY, ok: true, cost: +cost.toFixed(6), calls, refused: problem ?? "" } }));
       // Rename only rooms still on the default name: a title someone chose (create_room, the home box, a rename) stays.
-      const current = await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`).bind(bookId).first<{ title: string }>();
-      const title = this.get("title_locked") || (current && current.title !== DEFAULT_TITLE && current.title !== LEGACY_DEFAULT_TITLE) ? undefined : output.title;
-      const summary = output.summary.replace(/\s+/g, " ").trim().slice(0, 180);
-      await this.touch({ title, folder: output.folder, summary });
+      const current = await this.env.DB.prepare(`SELECT title, summary FROM books WHERE id = ?`).bind(bookId).first<{ title: string; summary: string | null }>();
+      const title = this.get("title_locked") || (current && current.title !== DEFAULT_TITLE && current.title !== LEGACY_DEFAULT_TITLE) || summaryProblem(output.title, source) ? undefined : plainLine(output.title, 80);
+      // A folder in a script that the room does not use is kept only when these people already use it.
+      const folder = used.includes(output.folder) || !foreignScript(output.folder, source) ? output.folder : undefined;
+      // A refused answer is not stored. The stored summary stays, unless it has the same problem (one from before
+      // this check): then the room has no summary until a pass gives a good one.
+      const summary = problem ? (current?.summary && summaryProblem(current.summary, source) ? "" : undefined) : plainLine(output.summary);
+      await this.touch({ title, folder, summary });
       // No epic suggestions from here any more (Gui #3030): the Claudes open an epic per request, and suggest_thread stays theirs.
-      this.broadcast({ t: "meta", title, folder: output.folder, summary });
+      this.broadcast({ t: "meta", title, folder, summary });
     } catch (e) {
       // Negative cache: mark as classified anyway so a failing provider isn't retried every alarm.
       console.error("classify failed", String(e));
