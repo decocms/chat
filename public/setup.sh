@@ -8,7 +8,7 @@
 # macOS (Dec 2026): the app is the deco.chat desktop client (decocms/chat-desktop, a native window for the rooms) and
 # the menu bar app in one; same release files, same ~/Applications/deco.chat.app. At login it starts in the menu bar only.
 # macOS with the app (Dec 2026): the app's own binary is the deco-chat CLI. ~/.local/bin/deco-chat links to it, a bun
-# or npm install of the CLI is removed, and the CLI updates only with the app (the menu, or `deco-chat update`).
+# or npm install of the CLI is removed, and the CLI updates only with the app (the menu, or setup.sh again).
 set -e
 ORIGIN="${DECO_CHAT_ORIGIN:-${VIBEBOOK_ORIGIN:-https://chat.decocms.com}}"
 TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-decocms/chat}}"

@@ -4,9 +4,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cliUpdate, inApp, linkCli, notUpdated, ownerApp, PKG, setupCommand, updateSteps, userCli } from "../cli/cliUpdate";
+import { cliUpdate, inApp, installCommand, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "../cli/cliUpdate";
 import { OLD_CLI, OLD_NPM_PACKAGE } from "../shared/legacy";
 
+const O = "https://chat.decocms.com";
 const pm = (cmd: "bun" | "npm") => `/usr/local/bin/${cmd}`;
 const bunGlobal = (pkg: string) =>
   `/Users/ana/.bun/install/global/node_modules/${pkg}/cli/cli.mjs`;
@@ -15,7 +16,7 @@ const npmGlobal = (pkg: string) =>
 
 test("bun install: the exact version, without bun's manifest cache", () => {
   expect(
-    cliUpdate("/Users/ana/.bun/bin/deco-chat", bunGlobal(PKG), "1.10.5", pm),
+    cliUpdate("/Users/ana/.bun/bin/deco-chat", bunGlobal(PKG), "1.10.5", pm, O),
   ).toEqual([
     ["/usr/local/bin/bun", "add", "-g", "--no-cache", `${PKG}@1.10.5`],
   ]);
@@ -23,7 +24,7 @@ test("bun install: the exact version, without bun's manifest cache", () => {
 
 test("npm install: the exact version, with npm's cache checked online", () => {
   expect(
-    cliUpdate("/usr/local/bin/deco-chat", npmGlobal(PKG), "1.10.5", pm),
+    cliUpdate("/usr/local/bin/deco-chat", npmGlobal(PKG), "1.10.5", pm, O),
   ).toEqual([
     ["/usr/local/bin/npm", "i", "-g", "--prefer-online", `${PKG}@1.10.5`],
   ]);
@@ -36,28 +37,31 @@ test("the old package is removed first, by the package manager that installed it
       bunGlobal(OLD_NPM_PACKAGE),
       "1.10.5",
       pm,
+      O,
     ),
   ).toEqual([
     ["/usr/local/bin/bun", "remove", "-g", OLD_NPM_PACKAGE],
     ["/usr/local/bin/bun", "add", "-g", "--no-cache", `${PKG}@1.10.5`],
   ]);
   expect(
-    cliUpdate("/usr/local/bin/x", npmGlobal(OLD_NPM_PACKAGE), "1.10.5", pm),
+    cliUpdate("/usr/local/bin/x", npmGlobal(OLD_NPM_PACKAGE), "1.10.5", pm, O),
   ).toEqual([
     ["/usr/local/bin/npm", "rm", "-g", OLD_NPM_PACKAGE],
     ["/usr/local/bin/npm", "i", "-g", "--prefer-online", `${PKG}@1.10.5`],
   ]);
 });
 
-test("install.sh's own copy updates itself; no version, no package manager", () => {
+test("install.sh's own copy: install.sh again; no version, no package manager", () => {
   expect(
     cliUpdate(
       "/Users/ana/.deco-chat/bin/deco-chat",
       "/Users/ana/.deco-chat/cli.mjs",
       "1.10.5",
       pm,
+      O,
     ),
-  ).toEqual([["/Users/ana/.deco-chat/bin/deco-chat", "update"]]);
+  ).toEqual([["sh", "-c", installCommand(O)]]);
+  expect(installCommand(`${O}/`)).toContain(`curl -fsSL '${O}/install.sh'`);
 });
 
 test("no package manager found: no update; no version read: latest", () => {
@@ -67,10 +71,11 @@ test("no package manager found: no update; no version read: latest", () => {
       npmGlobal(PKG),
       "1.10.5",
       () => undefined,
+      O,
     ),
   ).toBeUndefined();
   expect(
-    cliUpdate("/usr/local/bin/deco-chat", npmGlobal(PKG), "", pm)?.[0]?.at(-1),
+    cliUpdate("/usr/local/bin/deco-chat", npmGlobal(PKG), "", pm, O)?.[0]?.at(-1),
   ).toBe(`${PKG}@latest`);
 });
 
@@ -81,6 +86,7 @@ test("Windows paths", () => {
       `C:\\Users\\ana\\AppData\\Roaming\\npm\\node_modules\\${PKG.replace("/", "\\")}\\cli\\cli.mjs`,
       "1.10.5",
       pm,
+      O,
     )?.[0]?.slice(1),
   ).toEqual(["i", "-g", "--prefer-online", `${PKG}@1.10.5`]);
 });
@@ -135,20 +141,7 @@ test("deco-chat before the old name, in any folder", () => {
   ).toBe("/Users/ana/.bun/bin/deco-chat");
 });
 
-test("update from a copy it cannot update: what it says", () => {
-  expect(notUpdated("file:///$bunfs/root/deco-chat")).toContain(
-    "vem com o app deco.chat",
-  );
-  expect(notUpdated(`file://${bunGlobal(PKG)}`)).toContain(
-    `bun add -g ${PKG}@latest`,
-  );
-  expect(notUpdated(`file://${npmGlobal(PKG)}`)).toContain(
-    `npm i -g ${PKG}@latest`,
-  );
-});
-
-test("update from a copy it cannot update exits 1", () => {
-  // From the repo (not install.sh's folder), as from npm or bun: nothing is updated.
+test("there is no update command: it prints the help, with the package-manager command, and exits 1", () => {
   const home = mkdtempSync(join(tmpdir(), "deco-chat-update-"));
   const r = spawnSync(
     process.execPath,
@@ -160,7 +153,8 @@ test("update from a copy it cannot update exits 1", () => {
     },
   );
   expect(r.status).toBe(1);
-  expect(r.stderr).toContain("Nada foi atualizado");
+  expect(r.stdout).toContain("npm i -g @decocms/chat@latest");
+  expect(r.stdout).not.toContain("deco-chat update");
 });
 
 // macOS: the app owns the CLI (its binary is deco-chat, through ~/.local/bin), and the menu updates only the app.

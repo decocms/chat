@@ -24,5 +24,5 @@ test("only the room tools are refused, so the machine can still check in and upd
   const of = (n: string) => TOOLS.find((t) => t.name === n)?.inputSchema.properties as Record<string, unknown> | undefined;
   for (const n of ["read_room", "post", "wait_for_messages", "ack"]) expect([n, isRoomTool(n, of(n))]).toEqual([n, true]);
   expect(isRoomTool("claude_rooms", of("claude_rooms"))).toBe(false);
-  expect(tooOldWords("1.10.3", "1.10.4")).toStartWith("atualize: deco-chat update");
+  expect(tooOldWords("1.10.3", "1.10.4")).toStartWith("atualize: npm i -g @decocms/chat@latest");
 });

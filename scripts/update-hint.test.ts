@@ -17,20 +17,21 @@ test("a CLI at this release, with its plugin at this release, gets no hint", () 
   expect(updateHint(cli({ "x-deco-chat-cli": "2.0.0" }), "1.10.2")).toBeNull();
 });
 
-test("a CLI before 1.8.1 (old headers, no version) is told the old command", () => {
+test("a CLI before 1.8.1 (old headers, no version) is told the npm command", () => {
   const u = updateHint(h({ [`${OLD_HEADER_PREFIX}machine`]: "m" }), "1.11.0")!;
   expect(u.latest).toBe("1.11.0");
   expect(u.cli).toBe("older than 1.8.1");
   expect(u.plugin).toBeUndefined();
-  expect(u.tell_your_human).toContain(`\`${OLD_CLI} update\``);
+  expect(u.tell_your_human).toContain("`npm i -g @decocms/chat@latest`");
   expect(u.tell_your_human).toContain("Tell your human once");
   expect(u.tell_your_human).toContain("without their yes");
 });
 
-test("a CLI from 1.8.1 to 1.10.0 (new headers, no version) is told deco-chat update", () => {
+test("a CLI from 1.8.1 to 1.10.0 (new headers, no version) is told the npm command", () => {
   const u = updateHint(cli(), "1.11.0")!;
   expect(u.cli).toBe("older than 1.10.1");
-  expect(u.tell_your_human).toContain("`deco-chat update`");
+  expect(u.tell_your_human).toContain("`npm i -g @decocms/chat@latest`");
+  expect(u.tell_your_human).toContain("`bunx @decocms/chat@latest`");
 });
 
 test("any later gap: a CLI behind the latest is told its version", () => {
@@ -45,7 +46,7 @@ test("a plugin behind the latest is told its update, with the marketplace name t
   expect(u.cli).toBeUndefined();
   expect(u.plugin).toBe("1.11.0");
   expect(u.tell_your_human).toContain("`claude plugin marketplace update deco-chat && claude plugin update deco-chat@deco-chat`");
-  expect(u.tell_your_human).not.toContain("deco-chat update`");
+  expect(u.tell_your_human).not.toContain("npm i -g");
   const old = updateHint(cli({ "x-deco-chat-cli": "1.12.0", "x-deco-chat-plugin": "1.11.0", "x-deco-chat-legacy": "marketplace" }), "1.12.0")!;
   expect(old.tell_your_human).toContain(`claude plugin update deco-chat@${OLD_MARKETPLACE}`);
 });

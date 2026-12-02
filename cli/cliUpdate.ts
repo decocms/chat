@@ -6,8 +6,8 @@ export const PKG = "@decocms/chat";
 /**
  * How to update the deco-chat CLI that the room Claudes use (not the one inside the app), as commands to run in order.
  * `real` is the real path of `bin`. npm (or bun) when it installed it (its real path is in @decocms/chat or the old
- * package), else its own `update` (install.sh's ~/.deco-chat/cli.mjs). The old package is removed first: both own the
- * old command. `pm` finds bun or npm; without it there is no update.
+ * package), else install.sh again from `origin` (install.sh's ~/.deco-chat/cli.mjs). The old package is removed first:
+ * both own the old command. `pm` finds bun or npm; without it there is no update.
  *
  * It installs `version`, the version that the menu read from the registry, not `@latest`, and without the package
  * manager's cache. Right after a release, bun resolved `@latest` from its manifest cache and installed the same
@@ -18,10 +18,11 @@ export function cliUpdate(
   real: string,
   version: string,
   pm: (cmd: "bun" | "npm") => string | undefined,
+  origin: string,
 ): string[][] | undefined {
   const path = real.replace(/\\/g, "/");
   const old = path.includes(`/node_modules/${OLD_NPM_PACKAGE}/`);
-  if (!old && !path.includes(`/node_modules/${PKG}/`)) return [[bin, "update"]];
+  if (!old && !path.includes(`/node_modules/${PKG}/`)) return [["sh", "-c", installCommand(origin)]];
   // The package manager that installed it: npm would install a second copy that PATH does not reach.
   const bun = path.includes("/.bun/install/global/");
   const cmd = pm(bun ? "bun" : "npm");
@@ -78,23 +79,6 @@ export function userCli(
 }
 
 /**
- * What `deco-chat update` says when it cannot update the copy that runs (`url` is its import.meta.url): the command to
- * type for a bun or npm install, or that the app's copy updates with the app. It then exits 1, so a caller (the menu)
- * sees that nothing was updated.
- */
-export function notUpdated(url: string): string {
-  const path = url.replace(/\\/g, "/");
-  if (inApp(path.replace(/^file:\/\//, ""), []))
-    return "Este deco-chat vem com o app deco.chat e se atualiza com o app (Procurar atualizações no menu). Nada foi atualizado.";
-  const old = path.includes(`/node_modules/${OLD_NPM_PACKAGE}/`);
-  const bun = path.includes("/.bun/install/global/");
-  const line = bun
-    ? `${old ? `bun remove -g ${OLD_NPM_PACKAGE} && ` : ""}bun add -g ${PKG}@latest`
-    : `${old ? `npm rm -g ${OLD_NPM_PACKAGE} && ` : ""}npm i -g ${PKG}@latest`;
-  return `Instalado pelo ${bun ? "bun" : "npm"}: rode ${line}. Nada foi atualizado.`;
-}
-
-/**
  * The macOS app that owns this CLI (owner, Dec 2026: "the tray talks only to its own binary, and updates with it"): the
  * bundle of `execPath` when it is deco.chat.app in ~/Applications (setup.sh) or /Applications (the .dmg), else "". A
  * compiled binary's execPath is its real path, also when it runs through a link (~/.local/bin/deco-chat). A dev build
@@ -145,5 +129,12 @@ export function updateSteps(o: { appOwnsCli: boolean; cliBehind: boolean; appBeh
  */
 export function setupCommand(origin: string): string {
   const url = `${origin.replace(/\/+$/, "")}/setup.sh`;
+  return `f=$(mktemp) && curl -fsSL '${url.replace(/'/g, "")}' -o "$f" && sh "$f"; c=$?; rm -f "$f"; exit $c`;
+}
+
+/** The shell command that updates install.sh's own copy of the CLI: install.sh again, from the server, saved to a file
+ *  first like setupCommand. */
+export function installCommand(origin: string): string {
+  const url = `${origin.replace(/\/+$/, "")}/install.sh`;
   return `f=$(mktemp) && curl -fsSL '${url.replace(/'/g, "")}' -o "$f" && sh "$f"; c=$?; rm -f "$f"; exit $c`;
 }
