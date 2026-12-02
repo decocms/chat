@@ -30,8 +30,13 @@ export type ContentPorts = {
   roomState(room: string, q: { t: string; since?: number; at?: number; eh?: string; rev?: number; ed: "1"; fp: "1" }): Promise<unknown>;
   /** Book.httpCommand: one room command, as the socket runs it. */
   command(room: string, command: RoomCommand): Promise<{ ok: true; events: unknown[] } | { ok: false; error: string }>;
-  /** Book.roomHere: the app shows the room (or left it). */
-  here(room: string, thread: string, here: boolean): Promise<{ online: string[] }>;
+  /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
+  here(room: string, thread: string, here: boolean, peek: boolean): Promise<{ online: string[] }>;
+  /** Book.callState: the room's `call` event. */
+  call(room: string): Promise<unknown>;
+  /** Not a member: your DM, opened for the first time (src/dm.ts openDm, as /ws/:id did). Only for room.get, and only
+   *  for the app (a CLI hub's grant has none). True when you are a member now. */
+  openDm?(room: string): Promise<boolean>;
 };
 
 type Handlers = { [M in ContentMethod]: (p: ContentParsedParams<M>, ports: ContentPorts) => Promise<ContentResult<M>> };
@@ -75,7 +80,7 @@ const handlers: Handlers = {
     return ports.eventsSince(p.seq);
   },
   async "room.get"(p, ports) {
-    if (!(await ports.isMember(p.room))) throw forbidden(p.room);
+    if (!(await ports.isMember(p.room)) && !(await ports.openDm?.(p.room))) throw forbidden(p.room);
     // ed/fp: this client merges epics and files patches by id (Book.epicsDelta, Book.filesSince).
     return ports.roomState(p.room, { t: p.thread, ed: "1", fp: "1", ...(p.resume ?? {}) });
   },
@@ -87,7 +92,11 @@ const handlers: Handlers = {
   },
   async "room.here"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
-    return ports.here(p.room, p.thread, p.here);
+    return ports.here(p.room, p.thread, p.here, p.peek ?? false);
+  },
+  async "call.get"(p, ports) {
+    if (!(await ports.isMember(p.room))) throw forbidden(p.room);
+    return ports.call(p.room);
   },
 };
 

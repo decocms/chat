@@ -2,6 +2,8 @@ import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
+/** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home. */
+type HttpHere = { thread: string; until: number; peek?: true };
 /** Events about one message: the data flow sends their ids (roomEvent), never the event. */
 const MESSAGE_EVENTS = new Set<string>(["msg", "msgEdit", "reactions", "moved", "closed", "msgCard"]);
 /** Lasting changes that are not messages: logged for every flagged member, so an app that was away reads again. */
@@ -1124,8 +1126,8 @@ export class Book extends DurableObject<Env> {
   online() {
     // The call's recorder has the room open, and is not a person.
     // Nor is the Home Inbox's look at an item (isPeekSocket): it does not read what arrives.
-    // The data flow's HTTP viewers (room.here) are here too.
-    return [...new Set([...this.sockets().filter((ws) => !this.isPeekSocket(ws)).map((ws) => this.ctx.getTags(ws)[0]), ...Object.keys(this.httpHere())])].filter((email) => !isRecorder(email));
+    // The data flow's HTTP viewers (room.here) are here too, except a look from the Home (room.here with peek).
+    return [...new Set([...this.sockets().filter((ws) => !this.isPeekSocket(ws)).map((ws) => this.ctx.getTags(ws)[0]), ...Object.entries(this.httpHere()).filter(([, v]) => !v.peek).map(([e]) => e)])].filter((email) => !isRecorder(email));
   }
   // ---- calls (src/calls.ts): who is in the room's call, and the tracks each one publishes ----
   callPeers(): CallPeer[] {
@@ -1133,8 +1135,10 @@ export class Book extends DurableObject<Env> {
     return parsed.success ? parsed.data : [];
   }
   private setCall(peers: CallPeer[]) {
+    // Who was in it hears the change too: a person taken out learns it (the call session's "dropped").
+    const before = this.callPeers().map((p) => p.email);
     this.set("call", JSON.stringify(peers));
-    this.broadcastCall();
+    this.broadcastCall(before);
     this.saveCallRoster(peers);
   }
   /** books.in_call for the members' rail and phone list (the green speaker on the room): who is in the call, written
@@ -1154,13 +1158,20 @@ export class Book extends DurableObject<Env> {
   private callEvent(): Extract<RoomEvent, { t: "call" }> {
     return { t: "call", noRecord: this.get("call_norec") === "1", call: this.callPeers(), thread: this.liveCallThread(), ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}), transcriptOff: this.transcriptOff };
   }
-  /** Every socket of the room hears it, the call's own sockets too (isCallSocket). So do the tabs that show the
-   *  room over HTTP (the data flow, room.here): they have no room socket, and the call's own socket feeds only the
-   *  call session, so without the live event the stage draws the roster of the room's last read. */
-  private broadcastCall() {
+  /** Every socket of the room hears it, the call's own sockets too (isCallSocket). With the data flow, it is a live
+   *  event over /realtime for the tabs that show the room (room.here: without it their stage draws the roster of the
+   *  room's last read) and for the people in the call (and `also`, who were in it) wherever they are in the app: the
+   *  app's call follows its call this way, without the call's own socket (web/features/call/hub.ts). */
+  private broadcastCall(also: string[] = []) {
     const event = this.callEvent();
     this.sendTo(this.sockets(undefined, true), event);
-    this.dataflowBroadcast(event);
+    this.dataflowBroadcast(event, undefined, [...event.call.map((p) => p.email), ...also].filter((e) => !isRecorder(e)));
+  }
+  /** call.get (POST /api/rpc): the room's call as its `call` event, for the app's call to check that it has the
+   *  newest one (a live event can be lost while /realtime is down). */
+  callState(bookId: string): Extract<RoomEvent, { t: "call" }> {
+    this.bind(bookId);
+    return this.callEvent();
   }
   /** A DM's call: who said yes or no to the recording, for this call only (Jonas, 2026-11-25: a DM has the notice,
    *  and is recorded only if both accept). A room's call is always recorded, with the notice on the stage. */
@@ -2392,24 +2403,35 @@ export class Book extends DurableObject<Env> {
   // ---- the data flow's viewers: the room open over HTTP, without a socket (POST /api/rpc room.here) ----
   /** Who has this room open over HTTP, and on which thread, until when (a heartbeat every 30 s keeps it). In the DO's
    *  meta, so a wake from hibernation keeps it. */
-  private httpHere(now = Date.now()): Record<string, { thread: string; until: number }> {
+  private httpHere(now = Date.now()): Record<string, HttpHere> {
     // Read from the meta once per DO life (roomHere is its only writer and keeps this copy): every broadcast asks.
     if (!this.hereCache) {
       try {
-        this.hereCache = JSON.parse(this.get("http_here") ?? "{}") as Record<string, { thread: string; until: number }>;
+        this.hereCache = JSON.parse(this.get("http_here") ?? "{}") as Record<string, HttpHere>;
       } catch {
         this.hereCache = {};
       }
     }
     return Object.fromEntries(Object.entries(this.hereCache).filter(([, v]) => v.until > now));
   }
-  private hereCache: Record<string, { thread: string; until: number }> | null = null;
+  private hereCache: Record<string, HttpHere> | null = null;
   /** room.here: this person's app shows the room (thread), or left it (here = false). Online and reads follow, as
-   *  for a socket. The answer is who is online, and whether this opened the room (the heartbeat repeats it). */
-  roomHere(bookId: string, email: string, thread: string, here: boolean) {
+   *  for a socket. The answer is who is online, and whether this opened the room (the heartbeat repeats it).
+   *  peek: a look from the Home (the Inbox's open item, as /ws/:id?peek=1 was): it gets the live events, and is not
+   *  online and reads nothing. It never replaces the room open in a tab of the same person. */
+  roomHere(bookId: string, email: string, thread: string, here: boolean, peek = false) {
     this.bind(bookId);
     const before = this.online().join(",");
     const all = this.httpHere();
+    if (peek) {
+      const was = all[email];
+      if (was && !was.peek) return { online: this.online(), opened: false };
+      if (here && this.knownThread(thread)) all[email] = { thread, until: Date.now() + HTTP_HERE_MS, peek: true };
+      else delete all[email];
+      this.set("http_here", JSON.stringify(all));
+      this.hereCache = all;
+      return { online: this.online(), opened: false };
+    }
     const opened: boolean = here && this.knownThread(thread) && !all[email];
     if (here && this.knownThread(thread)) all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
     else delete all[email];
@@ -2440,12 +2462,12 @@ export class Book extends DurableObject<Env> {
   /** A broadcast reaches the data flow too: the HTTP viewers get the event itself over /realtime ({t:"live"}), and a
    *  lasting change (threads, tasks, files, people, doc, title, polls…) is a logged {t:"room", kind:"state"} for every
    *  member with the flag, so an app that was away reads the room again. Message events go by id (roomEvent). */
-  private dataflowBroadcast(data: RoomEvent, only?: string) {
+  private dataflowBroadcast(data: RoomEvent, only?: string, also: string[] = []) {
     const flow = dataflowPeople(this.env);
     if (!flow.on || MESSAGE_EVENTS.has(data.t)) return;
     const book = this.get("book_id");
     if (!book) return;
-    const here = Object.keys(this.httpHere()).filter((e) => (!only || e === only) && flow.has(e));
+    const here = [...new Set([...Object.keys(this.httpHere()), ...also])].filter((e) => (!only || e === only) && flow.has(e));
     if (here.length) this.pokeFlagged(here, { t: "live", book, event: data });
     if (STATE_EVENTS.has(data.t)) this.pokeFlagged(only ? [only] : null, { t: "room", book, ids: [], kind: "state", what: data.t });
   }
@@ -2634,7 +2656,7 @@ export class Book extends DurableObject<Env> {
   readInThread(thread: string, id: number, author: string | null) {
     const here = [
       ...this.sockets().filter((ws) => !this.isPeekSocket(ws) && this.socketThread(ws) === thread).map((ws) => this.ctx.getTags(ws)[0]),
-      ...Object.entries(this.httpHere()).filter(([, v]) => v.thread === thread).map(([e]) => e),
+      ...Object.entries(this.httpHere()).filter(([, v]) => v.thread === thread && !v.peek).map(([e]) => e),
     ];
     for (const email of new Set([...here, ...(author ? [author] : [])])) this.readThread(email, thread, id);
   }

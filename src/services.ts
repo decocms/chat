@@ -15,7 +15,7 @@ import { MeBook, MeData, MeFolder, MeFriend, MeFriendRequest, MeInvite, MePerson
 import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
-import { canDm, dmIds, openDmWith } from "./dm";
+import { canDm, dmIds, openDm, openDmWith } from "./dm";
 import { findSecret } from "./secrets";
 import { isDmId, MUTUAL } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
@@ -213,13 +213,16 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       },
       roomState: (roomId, q) => bookStub(env, roomId).roomState(roomId, email, q),
       command: (roomId, command) => bookStub(env, roomId).httpCommand(roomId, email, command),
-      here: async (roomId, thread, here) => {
-        const out = await bookStub(env, roomId).roomHere(roomId, email, thread, here);
+      here: async (roomId, thread, here, peek) => {
+        const out = await bookStub(env, roomId).roomHere(roomId, email, thread, here, peek);
         // As a room socket's open (src/index.ts /ws/:id): when you last opened the room, and your /api/me is stale.
         // Only on the open: the heartbeat every 30 s cost a D1 write and a Person call each time.
         if (out.opened) ctx.waitUntil(env.DB.prepare(`UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`).bind(Date.now(), roomId, email).run().then(() => poke(env, [email], { t: "me" })));
         return { online: out.online };
       },
+      call: (roomId) => bookStub(env, roomId).callState(roomId),
+      // As /ws/:id: the first open of your DM makes it. Not for a CLI hub's grant (it only reads).
+      ...(opts.agentRpc ? {} : { openDm: (roomId: string) => openDm(env, roomId, email) }),
     },
     roomState: (roomId, query) => bookStub(env, roomId).roomState(roomId, email, query),
     linkTarget: (roomId, query) =>

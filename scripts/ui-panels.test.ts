@@ -11135,7 +11135,9 @@ const { default: CallControls } =
   await import("../web/features/call/CallControls.svelte");
 const { default: CallStage } =
   await import("../web/features/call/CallStage.svelte");
-const { createCallHub } = await import("../web/features/call/hub");
+const { createCallHub, setCallChannel, releaseCallChannel } =
+  await import("../web/features/call/hub");
+type CallChannel = import("../web/features/call/hub").CallChannel;
 const { incomingRing } = await import("../web/features/call/ring");
 describe("the call is the app's (web/features/call/hub.ts)", () => {
   // The microphone never answers here: the call stays "joining", which is enough to be the live call.
@@ -11190,6 +11192,51 @@ describe("the call is the app's (web/features/call/hub.ts)", () => {
       hub.release(room, call);
     }
     expect(opened).toEqual([]);
+  });
+
+  test("the live call follows its room over the data flow's channel, not /ws/:id?call=1 (#794)", () => {
+    noMicrophoneYet();
+    const asked: { room: string; inCall: boolean }[] = [],
+      sent: string[] = [];
+    let events: Parameters<CallChannel>[1] | null = null;
+    const mine: CallChannel = (room, heard, inCall) => {
+      events = heard;
+      asked.push({ room, inCall: inCall() });
+      return {
+        start: () => {},
+        dispose: () => {},
+        send: (command) => (sent.push(command.t), true),
+      };
+    };
+    setCallChannel(mine);
+    const OldSocket = globalThis.WebSocket;
+    const sockets: string[] = [];
+    globalThis.WebSocket = class {
+      constructor(url: string) {
+        sockets.push(url);
+      }
+    } as unknown as typeof WebSocket;
+    try {
+      const hub = createCallHub({
+        api: {
+          join: async () => "s-1",
+          leave: async () => {},
+          decline: async () => {},
+        } as unknown as CallApi,
+      });
+      hub.setMe("me@x.test");
+      const call = hub.session("room-a");
+      call.join();
+      expect(asked).toEqual([{ room: "room-a", inCall: false }]);
+      expect(sockets).toEqual([]);
+      // The room's word on the call reaches the session through the channel.
+      events!.onEvent({ t: "call", call: inTheCall });
+      expect(get(call.state).others).toBe(2);
+      call.leave();
+    } finally {
+      releaseCallChannel(mine);
+      globalThis.WebSocket = OldSocket;
+    }
   });
 
   test("only a click joins: the top bar's green phone joins the room's call that is on", async () => {

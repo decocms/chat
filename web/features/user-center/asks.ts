@@ -1,6 +1,6 @@
 import type { MeWait } from "../../../shared/schemas";
 import type { z } from "zod";
-import { sendRoomCommandOnce } from "../../app/roomReact";
+import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { client } from "../../lib/client/api";
 import { choicesOf } from "../chat-interactive/eligibility";
 import { readablePermissionText } from "../chat-interactive/permissionInput";
@@ -40,7 +40,11 @@ export const askLine = (wait: Wait) =>
  * Answer the question from the user center, as its buttons in the room do: a reply in its thread with the option.
  * The room clears the wait (src/book.ts addMessage). True when the room took it.
  */
-export function answerAsk(wait: Wait, value: string) {
+export function answerAsk(
+  wait: Wait,
+  value: string,
+  fetcher?: (input: string, init?: RequestInit) => Promise<Response>,
+) {
   const id = Number(wait.ref.slice(1));
   if (
     !/^a\d+$/.test(wait.ref) ||
@@ -48,17 +52,19 @@ export function answerAsk(wait: Wait, value: string) {
     !askOptions(wait).includes(value)
   )
     return Promise.resolve(false);
-  const path = `/ws/${encodeURIComponent(wait.book_id)}?t=${encodeURIComponent(wait.thread)}&peek=1&lite=1`;
-  const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  return sendRoomCommandOnce(url.href, {
-    t: "msg",
-    thread: wait.thread,
-    text: value,
-    files: [],
-    reply_to: id,
-    client_id: crypto.randomUUID(),
-  });
+  return sendRoomCommandOnceHttp(
+    wait.book_id,
+    wait.thread,
+    {
+      t: "msg",
+      thread: wait.thread,
+      text: value,
+      files: [],
+      reply_to: id,
+      client_id: crypto.randomUUID(),
+    },
+    fetcher ? { fetcher } : {},
+  );
 }
 
 /**
@@ -79,5 +85,5 @@ export async function approveAllAsk(
     )
     .then((response) => response.ok)
     .catch(() => false);
-  return on && (await answerAsk(wait, approve));
+  return on && (await answerAsk(wait, approve, fetcher));
 }

@@ -10,7 +10,9 @@ import {
   batchEvents,
   createDataflowApi,
   createDataflowHub,
+  createHttpCallChannel,
   createHttpRoomConnection,
+  createSwitchingRoomConnection,
   dataflowOverride,
   readByIds,
   rememberDataflow,
@@ -70,6 +72,11 @@ test("the flag: the server decides; the URL/localStorage override works only in 
   expect(dataflowOverride("https://a/b", s, true)).toBe("on");
   expect(dataflowOverride("https://a/b?dataflow=off", s, true)).toBe("off");
   expect(dataflowOverride("https://a/b", null, true)).toBe(null);
+  // Nothing kept (a first visit, a private window): on, the server's default. It used to be off, so the first room
+  // of such a load opened the deprecated /ws/:id.
+  expect(rememberedDataflow(s)).toBe(true);
+  expect(rememberedDataflow(null)).toBe(true);
+  rememberDataflow(s, false);
   expect(rememberedDataflow(s)).toBe(false);
   rememberDataflow(s, true);
   expect(rememberedDataflow(s)).toBe(true);
@@ -195,6 +202,7 @@ function server() {
   const store = new Map<number, Message>();
   const calls: string[] = [];
   let roomRead: (() => Promise<RoomStateEvent | null>) | null = null;
+  let callRead: (() => ReturnType<DataflowApi["call"]>) | null = null;
   const a: DataflowApi = {
     byIds: async (_room, ids) => (
       calls.push(`byIds:${ids}`),
@@ -216,8 +224,12 @@ function server() {
           ? { ok: false, error: "no" }
           : { ok: true, events: [] }
     ),
-    here: async (roomId, thread, here) =>
-      void calls.push(`here:${roomId}:${thread}:${here}`),
+    here: async (roomId, thread, here, peek) =>
+      void calls.push(`here:${roomId}:${thread}:${here}${peek ? ":peek" : ""}`),
+    call: async (roomId) => (
+      calls.push(`call:${roomId}`),
+      callRead ? callRead() : null
+    ),
     since: async () => null,
   };
   return {
@@ -225,6 +237,7 @@ function server() {
     store,
     calls,
     setRoomRead: (fn: typeof roomRead) => (roomRead = fn),
+    setCallRead: (fn: typeof callRead) => (callRead = fn),
   };
 }
 function open(srv: ReturnType<typeof server>, storage = memory()) {
@@ -500,4 +513,256 @@ test("a state change that came live just before is not read again; a replay with
   // The same kind again, with no live event before it (a replay after the socket came back): read.
   r.hub.receive({ book: "room01", ids: [], change: "state", what: "files", seq: 2 });
   expect(r.timers.filter((t) => t.ms === 500)).toHaveLength(1);
+});
+
+// ---- The web app off the deprecated sockets (#794): the open room's path, the Home's look, the call ----
+
+test("the open room's path is chosen when it starts, and moves at once when /api/me says otherwise", async () => {
+  const made: string[] = [];
+  let on = true;
+  const fake = (name: string) => ({
+    start: () => void made.push(`start:${name}`),
+    dispose: () => void made.push(`dispose:${name}`),
+    send: () => (made.push(`send:${name}`), true),
+    request: async () => ({ ok: true as const }),
+    resync: () => {},
+  });
+  const link = createSwitchingRoomConnection(
+    {
+      url: () => "wss://x/ws/room01?t=main",
+      onEvent: () => {},
+      onRemoved: () => {},
+      onUnavailable: () => {},
+    },
+    { on: () => on, make: (flow) => fake(flow ? "http" : "socket") },
+  );
+  // Not started: nothing is open, a command does not go anywhere.
+  expect(link.send({ t: "files.get" })).toBe(false);
+  expect(await link.request({ t: "files.get" })).toEqual({
+    ok: false,
+    error: "offline",
+  });
+  expect(link.path()).toBe(null);
+  // /api/me came while the room waited to start: it starts on what it says.
+  on = false;
+  link.start();
+  expect(made).toEqual(["start:socket"]);
+  // The answer moves it (the room it has stays: the new path resumes from it).
+  link.follow(true);
+  expect(made).toEqual(["start:socket", "dispose:socket", "start:http"]);
+  link.follow(true);
+  expect(link.path()).toBe(true);
+  link.send({ t: "files.get" });
+  link.dispose();
+  link.follow(false);
+  expect(made).toEqual([
+    "start:socket",
+    "dispose:socket",
+    "start:http",
+    "send:http",
+    "dispose:http",
+  ]);
+});
+
+test("a reload with nothing kept opens the first room over the data flow, not /ws/:id", async () => {
+  const srv = server();
+  const hub = createDataflowHub({ api: srv.a, account: () => me });
+  const sockets: string[] = [];
+  const kept = memory();
+  const session = createRootRoomSession({
+    url: (id, thread) => `wss://x/ws/${id}?t=${thread}`,
+    acceptIdentity: () => false,
+    onOpen: () => {},
+    onTransition: () => {},
+    onTerminal: () => {},
+    connection: (o) =>
+      createSwitchingRoomConnection(o, {
+        // What services does before /api/me: what was kept (here: nothing).
+        on: () => rememberedDataflow(kept),
+        make: (flow, linkOptions) =>
+          flow
+            ? createHttpRoomConnection({ ...linkOptions, hub, api: srv.a })
+            : {
+                start: () => void sockets.push(linkOptions.url("")),
+                dispose: () => {},
+                send: () => false,
+                request: async () => ({ ok: false, error: "offline" }),
+                resync: () => {},
+              },
+      }),
+  });
+  session.open("room01");
+  await flush();
+  expect(sockets).toEqual([]);
+  expect(srv.calls).toContain("room:room01:main:full");
+  session.dispose();
+});
+
+test("the Home's look at a room (peek): room.here with peek, live events come, thread.open is not sent", async () => {
+  const srv = server();
+  const hub = createDataflowHub({ api: srv.a, account: () => me });
+  const events: string[] = [];
+  const look = createHttpRoomConnection({
+    url: () => "wss://x/ws/room01?t=e7&peek=1",
+    onEvent: (event) => void events.push(event.t),
+    onRemoved: () => {},
+    onUnavailable: () => {},
+    hub,
+    api: srv.a,
+    peek: true,
+    schedule: () => 0,
+    cancel: () => {},
+  });
+  look.start();
+  await flush();
+  expect(srv.calls).toContain("here:room01:e7:true:peek");
+  hub.live("room01", { t: "typing", id: 3, mode: "writing" });
+  await flush();
+  expect(events).toEqual(["state", "typing"]);
+  expect(await look.request({ t: "thread.open", thread: "e8" })).toEqual({
+    ok: true,
+  });
+  expect(srv.calls).not.toContain("command:thread.open");
+  expect(await look.request({ t: "doc.get", epic: "e7" })).toEqual({
+    ok: true,
+  });
+  look.dispose();
+  await flush();
+  expect(srv.calls.at(-1)).toBe("here:room01:e8:false:peek");
+});
+
+test("the app's call over HTTP: live call events, commands in order, a read every 30 s only while in the call, never over a newer event", async () => {
+  const srv = server();
+  const hub = createDataflowHub({ api: srv.a, account: () => me });
+  const heard: unknown[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
+  let inCall = false,
+    removed = 0,
+    left = 0,
+    hide = () => {};
+  const call = (who: string[]) =>
+    ({
+      t: "call",
+      call: who.map((email) => ({ email, session: `s-${email}`, tracks: [] })),
+    }) as Extract<RoomEvent, { t: "call" }>;
+  const channel = createHttpCallChannel({
+    room: "room01",
+    hub,
+    api: srv.a,
+    onEvent: (event) =>
+      void heard.push(
+        event.t === "call" ? event.call.map((p) => p.email) : event.t,
+      ),
+    onRemoved: () => void removed++,
+    reading: () => inCall,
+    schedule: (fn, ms) => (timers.push({ fn, ms }), timers.length),
+    cancel: () => {},
+    listenHide: (fn) => ((hide = fn), () => (hide = () => {})),
+    leaveNow: () => void left++,
+  });
+  expect(channel.send({ t: "call.beat" })).toBe(false);
+  channel.start();
+  // The room's word on the call, live; the room's other live events are not the call's.
+  hub.live("room01", call([me]));
+  hub.live("room01", { t: "typing", id: 1, mode: "writing" });
+  hub.live("other1", call([]));
+  expect(heard).toEqual([[me]]);
+  // The commands go one after the other.
+  channel.send({ t: "call.mute", muted: true });
+  channel.send({ t: "call.beat" });
+  await flush();
+  expect(srv.calls.filter((c) => c.startsWith("command:"))).toEqual([
+    "command:call.mute",
+    "command:call.beat",
+  ]);
+  // Not in the call yet (joining): no read.
+  timers.at(-1)!.fn();
+  await flush();
+  expect(srv.calls).not.toContain("call:room01");
+  // In the call: the read is applied...
+  inCall = true;
+  srv.setCallRead(async () => call([me, "b@x.com"]));
+  timers.at(-1)!.fn();
+  await flush();
+  expect(heard.at(-1)).toEqual([me, "b@x.com"]);
+  expect(timers.at(-1)!.ms).toBe(30_000);
+  // ...but not when a live event came while it was in flight (the read is older).
+  const slow = deferred<Extract<RoomEvent, { t: "call" }>>();
+  srv.setCallRead(() => slow.promise);
+  timers.at(-1)!.fn();
+  hub.live("room01", call([me, "c@x.com"]));
+  slow.resolve(call([me]));
+  await flush();
+  expect(heard.at(-1)).toEqual([me, "c@x.com"]);
+  // A gap in /realtime reads it again at once.
+  srv.setCallRead(async () => call([me, "d@x.com"]));
+  hub.resync(50);
+  await flush();
+  expect(heard.at(-1)).toEqual([me, "d@x.com"]);
+  // Not a member any more: the call ends.
+  srv.setCallRead(async () => "gone");
+  hub.resync(51);
+  await flush();
+  expect(removed).toBe(1);
+  // The page goes away in the call: it says so (the call's socket used to close with the page).
+  hide();
+  expect(left).toBe(1);
+  channel.dispose();
+  hide();
+  hub.live("room01", call([]));
+  expect(left).toBe(1);
+  expect(heard.at(-1)).toEqual([me, "d@x.com"]);
+  expect(channel.send({ t: "call.beat" })).toBe(false);
+});
+
+test("watching a room's call does not make the room open: its messages still go to the background prefetch", async () => {
+  const saved = new Map<string, Room>();
+  saved.set("room02", {
+    ...state([msg(1)]),
+    id: "room02",
+    typing: {},
+  } as unknown as Room);
+  const cache: RoomCache = {
+    load: async (_a, id) => saved.get(id) ?? null,
+    save: (_a, room) => void saved.set(room.id, room),
+    drop: () => {},
+    keep: () => {},
+    clear: () => {},
+  };
+  const srv = server();
+  srv.store.set(2, msg(2));
+  const hub = createDataflowHub({ api: srv.a, cache, account: () => me });
+  const stop = hub.watch("room02", { live: () => {}, resync: () => {} });
+  hub.receive({ book: "room02", ids: [2], change: "new", seq: 1 });
+  await hub.settled();
+  expect(saved.get("room02")?.messages.map((m) => m.id)).toEqual([1, 2]);
+  stop();
+});
+
+test("createDataflowApi: call.get gives the call event; not a member is gone; room.here sends peek only for a look", async () => {
+  const bodies: { params: unknown }[] = [];
+  let answer: object = { result: { t: "call", call: [] } };
+  const client = createContentRpcClient(async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as {
+      id: number;
+      params: unknown;
+    }[];
+    bodies.push(body[0]);
+    return new Response(
+      JSON.stringify([{ jsonrpc: "2.0", id: body[0].id, ...answer }]),
+    );
+  });
+  const api = createDataflowApi(client);
+  expect(await api.call("room01")).toEqual({ t: "call", call: [] });
+  answer = { result: { t: "typing", id: 1, mode: "writing" } };
+  expect(await api.call("room01")).toBe(null);
+  answer = { error: { code: -32001, message: "not a member" } };
+  expect(await api.call("room01")).toBe("gone");
+  answer = { result: { online: [] } };
+  await api.here("room01", "main", true, true);
+  await api.here("room01", "main", true);
+  expect(bodies.slice(-2).map((b) => b.params)).toEqual([
+    { room: "room01", thread: "main", here: true, peek: true },
+    { room: "room01", thread: "main", here: true },
+  ]);
 });

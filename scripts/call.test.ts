@@ -972,6 +972,35 @@ test("the call's roster reaches a tab that shows the room over HTTP (the data fl
   expect(after.at(-1)?.event.call).toEqual([]);
 });
 
+test("the app's call without its socket: the call event goes live to the people in the call (and who just left) wherever they are; call.get reads it", async () => {
+  const r = callRoom();
+  // What each Person DO got as live `call` events (one call may carry a batch: an array).
+  const liveCalls = (to: string) =>
+    r.pokes
+      .filter((poke) => poke.to === to)
+      .flatMap((poke) => Object.values(poke as object))
+      .filter(
+        (e): e is { t: "live"; book: string; event: { t: string; call: { email: string }[] } } =>
+          !!e && typeof e === "object" && (e as { t?: string }).t === "live" && (e as { event?: { t?: string } }).event?.t === "call",
+      );
+  // Nobody has the room open over HTTP (room.here): Ana is in another room, Bia on the Home.
+  r.book.callJoin("abcdef", "ana@x.test", "s-ana", "https://x.test");
+  r.book.callJoin("abcdef", "bia@x.test", "s-bia", "https://x.test");
+  await r.book.flushDataflow();
+  expect(liveCalls("ana@x.test").at(-1)?.event.call.map((p) => p.email)).toEqual(["ana@x.test", "bia@x.test"]);
+  expect(liveCalls("bia@x.test").at(-1)?.book).toBe("abcdef");
+  // Bia is taken out (a hang-up, a ghost): she hears it too, so her call ends ("dropped").
+  r.pokes.length = 0;
+  r.book.callLeave("bia@x.test");
+  await r.book.flushDataflow();
+  expect(liveCalls("bia@x.test").at(-1)?.event.call.map((p) => p.email)).toEqual(["ana@x.test"]);
+  expect(liveCalls("ana@x.test").at(-1)?.event.call.map((p) => p.email)).toEqual(["ana@x.test"]);
+  // Nobody else (not in the call, not here) gets it.
+  expect(r.pokes.filter((poke) => poke.to !== "ana@x.test" && poke.to !== "bia@x.test")).toEqual([]);
+  // call.get: the same event.
+  expect(r.book.callState("abcdef")).toMatchObject({ t: "call", call: [{ email: "ana@x.test", session: "s-ana" }] });
+});
+
 test("the call counts the others: not me in another tab, not the recorder (the hold music plays at 0)", async () => {
   const { createCallSession } = await import("../web/features/call/session");
   const api = {

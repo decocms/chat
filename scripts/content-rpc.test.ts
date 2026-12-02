@@ -52,9 +52,13 @@ function ports(over: Partial<ContentPorts> = {}) {
               command.t === "files.get" ? [{ t: "files", files: [] }] : [],
           };
     },
-    here: async (room, thread, here) => (
-      calls.push(`here:${room}:${thread}:${here}`),
-      { online: here ? ["a@x.com"] : [] }
+    here: async (room, thread, here, peek) => (
+      calls.push(`here:${room}:${thread}:${here}${peek ? ":peek" : ""}`),
+      { online: here && !peek ? ["a@x.com"] : [] }
+    ),
+    call: async (room) => (
+      calls.push(`call:${room}`),
+      { t: "call", call: [] }
     ),
     ...over,
   };
@@ -293,6 +297,43 @@ test("room.here: you are here (or left), members only", async () => {
   ).toEqual({ online: [] });
   expect(
     (await rpc(call("room.here", { room: "notmine" }), p)).error.code,
+  ).toBe(-32001);
+});
+
+test("room.here with peek: a look from the Home (not online); call.get: the room's call event, members only", async () => {
+  const { p, calls } = ports();
+  expect(
+    (await rpc(call("room.here", { room: "room01", thread: "e7", peek: true }), p))
+      .result,
+  ).toEqual({ online: [] });
+  expect(calls).toContain("here:room01:e7:true:peek");
+  expect((await rpc(call("call.get", { room: "room01" }), p)).result).toEqual({
+    t: "call",
+    call: [],
+  });
+  expect((await rpc(call("call.get", { room: "notmine" }), p)).error.code).toBe(
+    -32001,
+  );
+  expect(calls.filter((c) => c.startsWith("call:"))).toEqual(["call:room01"]);
+});
+
+test("room.get opens your DM the first time (as /ws/:id did); other methods and a hub's grant do not", async () => {
+  const opened: string[] = [];
+  const { p } = ports({
+    openDm: async (room) => (opened.push(room), room === "notmine"),
+  });
+  // Not a member yet: the DM is made, and the room comes.
+  expect(
+    (await rpc(call("room.get", { room: "notmine" }), p)).result,
+  ).toMatchObject({ t: "state" });
+  expect(opened).toEqual(["notmine"]);
+  expect(
+    (await rpc(call("room.here", { room: "notmine" }), p)).error.code,
+  ).toBe(-32001);
+  expect(opened).toEqual(["notmine"]);
+  // Without the port (a CLI hub's grant has none): not a member.
+  expect(
+    (await rpc(call("room.get", { room: "notmine" }))).error.code,
   ).toBe(-32001);
 });
 

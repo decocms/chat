@@ -136,14 +136,23 @@ export const ContentMethods = {
     result: z.object({ events: z.array(z.unknown()) }),
   },
   /** Your app shows this room (thread), or left it (here: false). Send it every 30 s while the room is open: the room
-   *  counts you as online, reads what arrives in that thread for you, and sends you its live events over /realtime. */
+   *  counts you as online, reads what arrives in that thread for you, and sends you its live events over /realtime.
+   *  peek: only a look (the Home's open Inbox item): the live events come, and you are not online and read nothing. */
   "room.here": {
     params: z.object({
       room,
       thread: z._default(thread, "main"),
       here: z._default(z.boolean(), true),
+      peek: z.optional(z.boolean()),
     }),
     result: z.object({ online: z.array(z.string()) }),
+  },
+  /** The room's call now: the room socket's `call` event (who is in it, the ring, the call's thread). The app's call
+   *  reads it to check that it missed no live `call` event. */
+  "call.get": {
+    params: z.object({ room }),
+    /** A `call` room event (shared/events.ts); the client checks it with isRoomEventValue. */
+    result: z.unknown(),
   },
 } as const;
 export type ContentMethod = keyof typeof ContentMethods;
