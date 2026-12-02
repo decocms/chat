@@ -26,7 +26,7 @@ export function agentCallSession(
   desiredSession: string | null | undefined,
   desiredSessionHeldElsewhere = false,
 ): string | undefined {
-  if (terminalSession) return terminalSession;
   if (kind === "codex" && desiredSessionHeldElsewhere) return undefined;
-  return desiredSession ?? undefined;
+  // The server's session changes after /clear; the terminal's launch session does not.
+  return desiredSession ?? terminalSession ?? undefined;
 }

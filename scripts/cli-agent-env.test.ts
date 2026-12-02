@@ -32,5 +32,13 @@ test("a fresh Codex waits for its new thread instead of using a conflicting old 
   expect(agentCallSession("codex", undefined, "01b234bc-2891-7bb2-b6e7-90c886497d19", false))
     .toBe("01b234bc-2891-7bb2-b6e7-90c886497d19");
   expect(agentCallSession("codex", "01c234bc-2891-7bb2-b6e7-90c886497d19", old, true))
-    .toBe("01c234bc-2891-7bb2-b6e7-90c886497d19");
+    .toBeUndefined();
+});
+
+test("room calls follow the server's current session after /clear", () => {
+  const launched = "01a234bc-2891-7bb2-b6e7-90c886497d19";
+  const current = "01b234bc-2891-7bb2-b6e7-90c886497d19";
+  expect(agentCallSession("claude", launched, current)).toBe(current);
+  expect(agentCallSession("codex", launched, current)).toBe(current);
+  expect(agentCallSession("claude", launched, undefined)).toBe(launched);
 });
