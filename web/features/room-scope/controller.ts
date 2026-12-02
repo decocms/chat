@@ -19,7 +19,7 @@ import type {
   ApplicationRoomScope,
 } from "../application/types";
 import {
-  CHAT_WINDOW,
+  CHAT_WINDOW_DRAW,
   CHAT_WINDOW_PHONE,
   createChatViewport,
   type KeepChat,
@@ -250,7 +250,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   const clock = browser.clock;
   const viewport = createChatViewport({
     current,
-    size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW),
+    size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW_DRAW),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
