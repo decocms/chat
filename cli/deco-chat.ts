@@ -13,6 +13,7 @@ import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
+import { codexShellArgs, readCodexIncludeOnly } from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
@@ -698,22 +699,15 @@ const BYPASS = { claude: "--dangerously-skip-permissions", codex: "--dangerously
  *  waited there for an answer nobody could give (Gimenes #6125). With auto mode off for that session, the question does
  *  not come. Only these sessions: the person's own settings do not change. */
 const NO_AUTO_MODE = JSON.stringify({ permissions: { disableAutoMode: "disable" } });
-/** The agent's variables (DECO_CHAT_ROOM, DECO_CHAT_AGENT_ID) as Codex config: `-c shell_environment_policy.set.<name>`.
- *  Codex 0.172 runs a conversation opened without `-c` inside its shared app-server daemon, and its commands get the
- *  daemon's environment, not the terminal's: the launch token did not reach `deco-chat`, the session was not linked and
- *  the switch went off after its time limit. Set as config, the variables reach each command wherever the conversation
- *  runs (a conversation with `-c` also runs in the terminal's own process). */
-const codexEnv = (vars: Record<string, string>) =>
-  Object.entries(vars).flatMap(([k, v]) => ["-c", `shell_environment_policy.set.${k}=${JSON.stringify(v)}`]);
 /** The agent's arguments before the first prompt: the bypass flag, Claude's session settings, and the conversation to
  *  resume (`claude --resume <id>`, `codex resume <id>`; Codex takes its flags after the subcommand). `fresh`: a new
  *  Claude conversation with that id (`--session-id`), so the runner knows its session without looking for its pid.
- *  `vars`: the agent's variables, which Codex also gets as config (codexEnv). */
-const agentArgs = (kind: "claude" | "codex", session?: string, fresh = false, vars: Record<string, string> = {}) =>
+ *  `vars`: the agent's variables, which Codex also gets as shell config. */
+const agentArgs = (kind: "claude" | "codex", session?: string, fresh = false, vars: Record<string, string> = {}, includeOnly: string[] = []) =>
   kind === "codex"
     ? session
-      ? ["resume", BYPASS.codex, ...codexEnv(vars), session]
-      : [BYPASS.codex, ...codexEnv(vars)]
+      ? ["resume", BYPASS.codex, ...codexShellArgs(vars, includeOnly), session]
+      : [BYPASS.codex, ...codexShellArgs(vars, includeOnly)]
     : [BYPASS.claude, "--settings", NO_AUTO_MODE, ...(session ? [fresh ? "--session-id" : "--resume", session] : [])];
 /** What a running agent gets typed in to listen again. */
 const listenWords = (kind: "claude" | "codex") => (kind === "codex" ? CODEX_LISTEN_PROMPT() : LISTEN_PROMPT());
@@ -740,11 +734,11 @@ function acceptBypass() {
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
  *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat or its old name). Never throws. */
-function trustFolder(folder: string, kind: "claude" | "codex") {
+function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
   try {
-    if (linkedRoom(folder) === undefined) return;
+    if (linkedRoom(folder) === undefined) return false;
   } catch {
-    return;
+    return false;
   }
   if (kind === "claude") {
     acceptBypass();
@@ -755,21 +749,22 @@ function trustFolder(folder: string, kind: "claude" | "codex") {
       cfg.projects = projects;
       return true;
     });
-    return;
+    return true;
   }
   try {
-    const file = join(homedir(), ".codex", "config.toml");
+    const file = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml");
     const key = `[projects.${JSON.stringify(folder)}]`;
     const toml = existsSync(file) ? readFileSync(file, "utf8") : "";
-    if (toml.split("\n").some((line) => line.trim() === key)) return;
+    if (toml.split("\n").some((line) => line.trim() === key)) return false;
     mkdirSync(dirname(file), { recursive: true });
     appendFileSync(file, `${toml && !toml.endsWith("\n") ? "\n" : ""}\n${key}\ntrust_level = "trusted"\n`);
-  } catch {}
+    return true;
+  } catch { return false; }
 }
 /** The folder-trust question on an agent's screen. An agent opened before its folder was trusted (by an older runner,
  *  or by hand) waits there for an answer nobody gives, and its room says "Abrindo o Claude Code…" forever (Viktor
  *  #6404). The runner then trusts the folder and ends that agent; its next pass opens a new one, with the bypass flag,
- *  that does not ask. `--dangerously-skip-permissions` alone does not skip this question. */
+ *  that does not ask. An existing Codex trust decision is left for the user to handle. */
 const TRUST_QUESTION = /Yes, I trust this folder|Is this a project you created or one you trust|Do you trust the (files|contents) (in|of) this/;
 /** The first prompt of an agent the runner opens: the slash command when the Claude Code plugin is installed, else the same in words. */
 const listenTask = (kind: "claude" | "codex", room: string) => (kind === "codex" ? `${CODEX_LISTEN_PROMPT()} Sala: room_id=${room}.` : listenCommand() ? `${listenCommand()} ${room}` : `${LISTEN_PROMPT()} Sala: room_id=${room}.`);
@@ -1026,12 +1021,12 @@ const kindName = (kind: Kind) => (kind === "codex" ? "Codex" : "Claude");
 const coreFree = (t?: CoreTerminal) => !!t && (t.status === "idle" || t.status === "done");
 /** The argv of an agent's terminal, with its launch token and room in its env. An app opened from Finder has a short
  *  PATH, so on macOS and Linux the agent starts through the person's login shell (their PATH, as in a terminal). */
-function coreArgv(d: DesiredAgent, o: { session?: string; fresh: boolean }): string[] {
+function coreArgv(d: DesiredAgent, o: { session?: string; fresh: boolean }, includeOnly: string[]): string[] {
   const vars: Record<string, string> = {
     DECO_CHAT_ROOM: d.room_id,
     ...(/^a_[a-f0-9]{32}:[a-f0-9]{32}$/.test(d.token) ? { DECO_CHAT_AGENT_ID: d.token } : {}),
   };
-  const argv = [d.kind, ...agentArgs(d.kind, o.session, o.fresh, vars), listenTask(d.kind, d.room_id)];
+  const argv = [d.kind, ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly), listenTask(d.kind, d.room_id)];
   if (process.platform === "win32") return argv;
   const shell = process.env.SHELL || "/bin/zsh";
   // fish has no "$0"/"$@": the POSIX form ran `exec ""` (exit 127) (Viktor #6423). fish passes the extra arguments in $argv.
@@ -1289,7 +1284,7 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
 }
 let codexReady = false;
 /** Open a desired agent in a new terminal, with its launch token. True when it opened. */
-function openAgent(d: DesiredAgent, why: string, spaces: AppSpace[] | null): boolean {
+async function openAgent(d: DesiredAgent, why: string, spaces: AppSpace[] | null): Promise<boolean> {
   if (d.kind === "codex" && !codexReady) {
     codexReady = true;
     ensureCodex();
@@ -1298,13 +1293,19 @@ function openAgent(d: DesiredAgent, why: string, spaces: AppSpace[] | null): boo
   try {
     linkFolder(folder, d.room_id, d.kind);
     const o = sessionFor(d);
+    const includeOnly = d.kind === "codex"
+      ? await readCodexIncludeOnly(findAgent("codex") || "codex", folder).catch((error: Error) => {
+          log("warn", "reconcile", error.message, { room: d.room_id });
+          return [];
+        })
+      : [];
     // The Herdr app open: the terminal starts in its room's space there (cli/appSpace.ts).
     const p = spaces ? placement(d.title, realFolder(folder), null, spaces, newSpaceId) : null;
     const r = hc(
       "run", "--bg", "--name", terminalName(d.agent_id, d.epoch), "--cwd", folder,
       "--label", `deco-chat.agent=${d.agent_id}`, "--label", `deco-chat.epoch=${d.epoch}`, "--label", `deco-chat.room=${d.room_id}`,
       ...(p?.do === "place" ? ["--label", `herdr.space=${p.space}`] : []),
-      "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(d, o),
+      "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(d, o, includeOnly),
     );
     const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
@@ -1408,7 +1409,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       if (d.kind === "codex") {
         const screen = String(hc("read", t.address, "--lines", "30").text ?? "");
         if (TRUST_QUESTION.test(screen)) {
-          trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind);
+          if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) return;
           hc("kill", t.address);
           tended.delete(t.address);
           log("warn", "reconcile", `${label}: it waited at "trust this folder?"; trusted the folder and ended its terminal to open it again`, { room: d.room_id });
@@ -1432,7 +1433,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       e.blocked_since ??= Date.now();
       const screen = String(hc("read", t.address, "--lines", "25").text ?? "");
       if (TRUST_QUESTION.test(screen)) {
-        trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind);
+        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) return;
         hc("kill", t.address);
         tended.delete(t.address);
         log("warn", "reconcile", `${label}: it waited at "trust this folder?"; trusted the folder and ended its terminal to open it again`, { room: d.room_id });
@@ -1559,7 +1560,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
       await closeTerminal(a.terminal, `reopen: ${a.why}`, `@${a.agent.name} (${a.agent.title})`);
       pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: "closing" });
     } else if (a.do === "open") {
-      const ok = openAgent(a.agent, a.why, spaces);
+      const ok = await openAgent(a.agent, a.why, spaces);
       pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, state: ok ? "opening" : "failed", ...(ok ? {} : { error: lastError.get(a.agent.agent_id) }) });
     } else {
       tend(a.agent, a.terminal);

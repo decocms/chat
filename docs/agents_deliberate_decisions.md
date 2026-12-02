@@ -4499,7 +4499,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision: When Herdr does not know a terminal is Codex yet, `tend` reads its screen. A trust question uses the trust path, a menu goes to the room after `ASK_AFTER`, and the terminal stays open while the menu shows.
 - Other options: Open Codex with `--dangerously-bypass-hook-trust`. Rejected because it runs hooks nobody reviewed and needs a product decision.
 - Risk: low
-- Undo: Remove the `d.kind === "codex"` block at the top of `tend`.
+- Undo: Remove the Codex screen and menu handling inside `if (t.agent !== hcApp(d.kind))` in `tend`.
 - Status: open
 
 ### 2026-12-02 · fix/codex-runner-binding · Report asking while a Codex menu waits
