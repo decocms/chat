@@ -262,6 +262,21 @@ test("a deleted message's files leave the room for everyone but the owner (#4383
   expect(book.files().map((f) => f.id)).not.toContain(fid);
 });
 
+test("a message that is only a file names it for agents, and the next text message keeps its own (room 8614238b3cdf #120)", async () => {
+  const { book } = fixture();
+  const mp3 = { id: "e479181c835b4138", name: "Bruxão e Eu.mp3", type: "audio/mpeg", size: 6_084_391, author: email, ts: 1 };
+  const only = book.addMessage("main", email, "", { files: [mp3] }).id;
+  const said = book.addMessage("main", email, "tae o mp3 @owner").id;
+  const read = await book.agentRead("abcdef", 0, other);
+  const file = read.messages.find((m) => m.id === only)!;
+  expect(file.files).toEqual([expect.objectContaining({ id: mp3.id, type: "audio/mpeg", size: mp3.size })]);
+  expect(file.text).toContain("[attached Bruxão e Eu.mp3 (audio/mpeg, 6.1MB)");
+  expect(file.text).toContain("get_file");
+  const text = read.messages.find((m) => m.id === said)!;
+  expect(text.files).toBeUndefined();
+  expect(text.text).not.toContain("[attached");
+});
+
 test("an ask you reacted to before the router read it does not wait on you (Gimenes #4604)", async () => {
   const { book, run, d1 } = fixture();
   const ask = book.addMessage("main", owner, "posso subir hoje?").id;

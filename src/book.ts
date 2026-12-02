@@ -162,6 +162,11 @@ export const untrusted = (from: string, text: string) =>
 /** An agent's view of a reply: the replied message (fenced as data: it may be someone else's) on top of the reply's own text. */
 const withQuote = (q: { id: number; from: string; text: string } | undefined, text: string) =>
   q ? `↩ in reply to #${q.id}:\n${untrusted(q.from, q.text.replace(/\s+/g, " ").slice(0, 300) + (q.text.length > 300 ? "…" : ""))}\n\n${text}` : text;
+// A message that is only files (a person drops an MP3 and writes "tae o mp3" two minutes later, as its own message):
+// its text was empty, so an agent read an empty message and then a text with no files[], and said the file never came
+// (room 8614238b3cdf, msgs 120-122). The text names the files, so the attachment can't read as nothing.
+const attachedOnly = (files: { name: string; type: string; size: number }[] | undefined) =>
+  files?.length ? `[attached ${files.map((f) => `${f.name} (${f.type}, ${(f.size / 1e6).toFixed(1)}MB)`).join(", ")}: no text; get_file with its files[].id]` : "";
 const REMINDERS_MAX = 20; // per room
 const REMINDER_MIN_GAP_MS = 30 * 60_000; // each fire wakes a Claude: no more than twice an hour
 // Board lanes. `done` stays in sync with status = "done" so older readers keep working.
@@ -3027,7 +3032,7 @@ export class Book extends DurableObject<Env> {
         viewing: m.viewing ? ((f) => (f ? { id: f.id, name: f.name, type: f.type, url: `/api/books/${bookId}/files/${f.id}`, note: "the file open beside the chat when this was written: \"this\"/\"isso\" means it (get_file reads it)" } : undefined))(this.files().find((f) => f.id === m.viewing)) : undefined,
         // The replied message rides inside the text too, not only in reply_quote: a Sonnet read a bare "vc fez isso?"
         // (a reply to "Pode revisar o ledger?") and asked which "isso" (Nov 2026).
-        text: ((t: string) => (mine ? t : untrusted(who(m.author), t)))(withQuote(m.reply_to ? quoted.get(m.reply_to) : undefined, m.deleted ? "[message deleted]" : m.text || (m.poll ? `[poll ${m.poll}]` : ""))),
+        text: ((t: string) => (mine ? t : untrusted(who(m.author), t)))(withQuote(m.reply_to ? quoted.get(m.reply_to) : undefined, m.deleted ? "[message deleted]" : m.text || (m.poll ? `[poll ${m.poll}]` : "") || attachedOnly(m.files))),
         files: m.files?.length ? m.files.map((f) => ({ id: f.id, name: f.name, type: f.type, size: f.size, url: `/api/books/${bookId}/files/${f.id}` })) : undefined,
         // Emoji reactions (Gui #2724): emoji → who (names; "<name>'s Claude" for agents).
         reactions: m.reactions ? Object.fromEntries(Object.entries(m.reactions).map(([e, list]) => [e, list.map((w) => (w.endsWith("#agent") ? `${who(w.slice(0, -6))}'s Claude` : who(w)))])) : undefined,

@@ -627,7 +627,7 @@ export const TOOLS = [
   {
     name: "upload_file",
     description:
-      "Attach a file to a room (images, PDF, HTML, Markdown, .txt or .csv, up to 10MB; audio up to 50MB), optionally with a message. Pass HTML, Markdown, .txt and .csv as text; binary files as base64. HTML is shown sandboxed: it can't reach deco.chat or anyone's session, and opens beside the chat in your human's open tabs by itself (apps/<name>.html opens as a room app); no open_file or app_open needed. Never upload secrets.",
+      "Attach a file to a room (images, PDF, HTML, Markdown, .txt, .csv or audio, up to 10MB here; audio up to 50MB only through upload_link), optionally with a message. Pass HTML, Markdown, .txt and .csv as text; binary files as base64. HTML is shown sandboxed: it can't reach deco.chat or anyone's session, and opens beside the chat in your human's open tabs by itself (apps/<name>.html opens as a room app); no open_file or app_open needed. Never upload secrets.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2751,7 +2751,9 @@ async function call(
         body = new TextEncoder().encode(a.text).buffer as ArrayBuffer;
       else if (typeof a.base64 === "string" && a.base64) {
         if (a.base64.length > (MAX_FILE_BYTES * 4) / 3 + 4)
-          throw new Error("file larger than 10MB");
+          throw new Error(
+            "file larger than 10MB: upload_file takes up to 10MB; use upload_link for audio up to 50MB",
+          );
         const bin = atob(a.base64.replace(/\s+/g, ""));
         body = Uint8Array.from(bin, (ch) => ch.charCodeAt(0))
           .buffer as ArrayBuffer;
