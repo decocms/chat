@@ -1,21 +1,9 @@
-import { get, writable } from "svelte/store";
+import { writable } from "svelte/store";
 import type { Epic, Room, Suggestion } from "../../../shared/room";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import { attempt, createOverlay } from "../optimistic";
 import { suggestionIdentity } from "./model";
-type Command = Extract<
-  RoomCommand,
-  {
-    t:
-      | "epic"
-      | "epic.owner"
-      | "epic.order"
-      | "epic.done"
-      | "epic.del"
-      | "suggestion";
-  }
->;
 /** The changes drawn at once (optimistic): a thread's state, pin and title. */
 export type EpicEdit = Extract<
   RoomCommand,
@@ -33,11 +21,37 @@ const shows = (epic: Epic, patch: EpicPatch) =>
   (patch.status === undefined || epic.status === patch.status) &&
   (patch.pinned === undefined || !!epic.pinned === patch.pinned) &&
   (patch.title === undefined || epic.title === patch.title);
-export type MutationState = {
-  phase: "idle" | "pending" | "error" | "unconfirmed";
-  error: string;
-};
-export const ROOM_MUTATION_WAIT = 10_000;
+/** One change drawn over the room's copy until it confirms it. */
+type Draw =
+  | { kind: "edit"; id: string; patch: EpicPatch }
+  | { kind: "order"; ids: string[] }
+  | { kind: "suggestion"; index: number; accept: boolean; identity: string };
+/** The room's copy shows the drawn order (of the threads it still has). */
+function ordered(room: Room, ids: string[]) {
+  const wanted = new Set(ids),
+    actual = room.epics.filter((epic) => wanted.has(epic.id)).map((e) => e.id),
+    present = new Set(actual);
+  return (
+    JSON.stringify(actual) ===
+    JSON.stringify(ids.filter((id) => present.has(id)))
+  );
+}
+function confirmedBy(room: Room | undefined, draw: Draw) {
+  if (!room) return false;
+  if (draw.kind === "order") return ordered(room, draw.ids);
+  if (draw.kind === "suggestion")
+    return !room.suggestions.some(
+      (value) => suggestionIdentity(value) === draw.identity,
+    );
+  const epic = room.epics.find((item) => item.id === draw.id);
+  return !epic || shows(epic, draw.patch);
+}
+/** A refused change's error, shown until the next one. */
+export type MutationState = { phase: "idle" | "error"; error: string };
+/**
+ * A room's thread and suggestion changes, all optimistic (optimistic/index.ts): each is drawn at once; a refused one
+ * rolls back with its error, an answered (or lost) one stays until the room's copy shows it.
+ */
 export function createRoomMutations(
   account: string,
   roomId: string,
@@ -48,86 +62,49 @@ export function createRoomMutations(
   },
 ) {
   const state = writable<MutationState>({ phase: "idle", error: "" });
-  /** A thread's state, pin or title drawn at once (optimistic/index.ts): a refused change rolls back with its error,
-   *  an answered (or lost) one stays until the room's copy shows it. */
-  const edits = createOverlay<{ id: string; patch: EpicPatch }>({
-    clock,
-    confirmed: ({ id, patch }) => {
-      const epic = room?.epics.find((item) => item.id === id);
-      return !!epic && shows(epic, patch);
-    },
-  });
   let active = true,
     room: Room | undefined,
     request: RequestRoomCommand | undefined;
-  type Operation = {
-    token: symbol;
-    command: Command;
-    baseline: Set<string>;
-    suggestion?: Suggestion;
-    ack: boolean;
-    timer?: unknown;
-    resolve: (success: boolean) => void;
-  };
-  let operation: Operation | undefined;
-  function cancel() {
-    if (operation?.timer !== undefined) clock.cancel(operation.timer);
-    operation?.resolve(false);
-    operation = undefined;
-  }
-  const own = (op: Operation) => active && operation === op;
-  function matches(op: Operation) {
-    if (!room) return false;
-    const command = op.command;
-    if (command.t === "suggestion")
-      return (
-        !!op.suggestion &&
-        !room.suggestions.some(
-          (value) =>
-            suggestionIdentity(value) === suggestionIdentity(op.suggestion!),
-        )
-      );
-    if (command.t === "epic")
-      return room.epics.some(
-        (epic) =>
-          !op.baseline.has(epic.id) &&
-          epic.title === command.title.trim().slice(0, 200),
-      );
-    if (command.t === "epic.order") {
-      const ids = new Set(command.ids),
-        actual = room.epics
-          .filter((epic) => ids.has(epic.id))
-          .map((epic) => epic.id),
-        present = new Set(actual);
-      return (
-        JSON.stringify(actual) ===
-        JSON.stringify(command.ids.filter((id) => present.has(id)))
-      );
-    }
-    const epic = room.epics.find((epic) => epic.id === command.id);
-    if (command.t === "epic.del") return !epic;
-    if (!epic) return false;
-    if (command.t === "epic.owner") return (epic.owner ?? "") === command.owner;
-    return !!epic.done === (command.done !== false);
-  }
-  function settle() {
-    const op = operation;
-    if (!op?.ack || !matches(op)) return;
-    if (op.timer !== undefined) clock.cancel(op.timer);
-    operation = undefined;
+  const edits = createOverlay<Draw>({
+    clock,
+    confirmed: (draw) => confirmedBy(room, draw),
+  });
+  const latest = <K extends Draw["kind"]>(
+    kind: K,
+    match: (draw: Extract<Draw, { kind: K }>) => boolean = () => true,
+  ) =>
+    edits
+      .values()
+      .filter(
+        (draw): draw is Extract<Draw, { kind: K }> =>
+          draw.kind === kind && match(draw as Extract<Draw, { kind: K }>),
+      )
+      .pop();
+  async function send(command: RoomCommand, draw: Draw) {
+    if (!active || !room || !request) return false;
+    const go = request;
     state.set({ phase: "idle", error: "" });
-    op.resolve(true);
-  }
-  function uncertain(op: Operation, error: string) {
-    if (!own(op)) return;
-    if (op.timer !== undefined) clock.cancel(op.timer);
-    op.timer = undefined;
-    state.set({ phase: "unconfirmed", error });
+    const child = edits.add(draw);
+    const { outcome, answer, error } = await attempt(() => go(command));
+    child.settle(outcome);
+    if (outcome !== "refused") return true;
+    if (active)
+      state.set({
+        phase: "error",
+        error:
+          answer && !answer.ok
+            ? answer.error
+            : error instanceof Error
+              ? error.message
+              : "failed",
+      });
+    return false;
   }
   return {
     account,
     roomId,
     state,
+    edits,
     sync(next: Room, send: RequestRoomCommand) {
       if (!active) return;
       if (
@@ -135,7 +112,6 @@ export function createRoomMutations(
         next.me !== account ||
         !next.members.includes(account)
       ) {
-        cancel();
         edits.clear();
         room = undefined;
         request = undefined;
@@ -145,140 +121,60 @@ export function createRoomMutations(
       room = next;
       request = send;
       edits.sync();
-      const current = operation?.command;
-      if (
-        current &&
-        "id" in current &&
-        current.t !== "epic.del" &&
-        !next.epics.some((epic) => epic.id === current.id)
-      ) {
-        cancel();
-        state.set({ phase: "idle", error: "" });
-        return;
-      }
-      settle();
     },
-    suggestionIntent() {
-      const op = operation;
-      return op?.command.t === "suggestion" && op.suggestion
-        ? {
-            index: op.command.i,
-            accept: !!op.command.accept,
-            identity: suggestionIdentity(op.suggestion),
-          }
-        : null;
-    },
-    run(command: Command): Promise<boolean> {
-      if (!active || !room || !request || operation)
-        return Promise.resolve(false);
-      if (
-        command.t === "suggestion" &&
-        (!room.suggestions[command.i] ||
-          (command.expected &&
-            suggestionIdentity(command.expected) !==
-              suggestionIdentity(room.suggestions[command.i]!)))
-      )
-        return Promise.resolve(false);
-      if ("id" in command && !room.epics.some((epic) => epic.id === command.id))
-        return Promise.resolve(false);
-      const send = request;
-      return new Promise<boolean>((resolve) => {
-        const op: Operation = {
-          token: Symbol(),
-          command,
-          baseline: new Set(room!.epics.map((epic) => epic.id)),
-          suggestion:
-            command.t === "suggestion"
-              ? room!.suggestions[command.i]
-              : undefined,
-          ack: false,
-          resolve,
-        };
-        operation = op;
-        state.set({ phase: "pending", error: "" });
-        op.timer = clock.schedule(() => uncertain(op, "timeout"), 20_000);
-        void Promise.resolve()
-          .then(() => {
-            if (!own(op)) return { ok: false as const, error: "offline" };
-            if (
-              command.t === "suggestion" &&
-              (!room?.suggestions[command.i] ||
-                suggestionIdentity(room.suggestions[command.i]!) !==
-                  suggestionIdentity(op.suggestion!))
-            )
-              return { ok: false as const, error: "changed" };
-            return send(
-              command.t === "suggestion"
-                ? { ...command, expected: op.suggestion }
-                : command,
-            );
-          })
-          .then(
-            (result) => {
-              if (!own(op)) return;
-              if (!result.ok) {
-                if (
-                  result.error === "offline" ||
-                  result.error === "invalid command" ||
-                  result.error === "changed" ||
-                  result.error === "suggestion changed" ||
-                  result.error === "unknown epic"
-                ) {
-                  cancel();
-                  state.set({ phase: "error", error: result.error });
-                } else uncertain(op, result.error);
-                return;
-              }
-              op.ack = true;
-              if (op.timer !== undefined) clock.cancel(op.timer);
-              settle();
-              if (own(op))
-                op.timer = clock.schedule(
-                  () => uncertain(op, "unconfirmed"),
-                  ROOM_MUTATION_WAIT,
-                );
-            },
-            (error) =>
-              uncertain(op, error instanceof Error ? error.message : "failed"),
-          );
-      });
-    },
-    edits,
     /** The thread as drawn: the room's copy with the changes still in flight over it. */
     drawn(epic: Epic): Epic {
       let next = epic;
-      for (const { id, patch } of edits.values())
-        if (id === epic.id) next = { ...next, ...patch };
+      for (const draw of edits.values())
+        if (draw.kind === "edit" && draw.id === epic.id)
+          next = { ...next, ...draw.patch };
       return next;
     },
-    async edit(command: EpicEdit) {
-      if (!active || !room || !request) return false;
-      if (!room.epics.some((epic) => epic.id === command.id)) return false;
-      const send = request;
-      const draw = edits.add({ id: command.id, patch: patchOf(command) });
-      const { outcome, answer, error } = await attempt(() => send(command));
-      draw.settle(outcome);
-      if (outcome !== "refused") return true;
-      if (active)
-        state.set({
-          phase: "error",
-          error:
-            answer && !answer.ok
-              ? answer.error
-              : error instanceof Error
-                ? error.message
-                : "failed",
-        });
-      return false;
+    /** The threads in the order last dropped, until the room's copy shows it. */
+    arranged(epics: Epic[]): Epic[] {
+      const order = latest("order")?.ids;
+      if (!order) return epics;
+      const position = new Map(order.map((id, index) => [id, index]));
+      return [...epics].sort(
+        (a, b) =>
+          (position.get(a.id) ?? order.length) -
+          (position.get(b.id) ?? order.length),
+      );
     },
-    review() {
-      if (get(state).phase !== "unconfirmed") return;
-      cancel();
-      state.set({ phase: "idle", error: "" });
+    /** The suggestion just accepted or dismissed (drawn as answered until the room drops it). */
+    suggestionIntent(identity?: string) {
+      const draw = latest(
+        "suggestion",
+        (value) => identity === undefined || value.identity === identity,
+      );
+      return draw
+        ? { index: draw.index, accept: draw.accept, identity: draw.identity }
+        : null;
+    },
+    edit(command: EpicEdit) {
+      if (!room?.epics.some((epic) => epic.id === command.id))
+        return Promise.resolve(false);
+      return send(command, {
+        kind: "edit",
+        id: command.id,
+        patch: patchOf(command),
+      });
+    },
+    order(ids: string[]) {
+      return send({ t: "epic.order", ids }, { kind: "order", ids });
+    },
+    suggestion(index: number, accept: boolean, expected: Suggestion) {
+      const shown = room?.suggestions[index];
+      const identity = suggestionIdentity(expected);
+      if (!shown || suggestionIdentity(shown) !== identity)
+        return Promise.resolve(false);
+      return send(
+        { t: "suggestion", i: index, accept, expected: shown },
+        { kind: "suggestion", index, accept, identity },
+      );
     },
     dispose() {
       active = false;
-      cancel();
       edits.clear();
       room = undefined;
       request = undefined;

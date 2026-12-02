@@ -15,7 +15,6 @@
   let {
     epic,
     point,
-    busy,
     t,
     onclose,
     oncopy,
@@ -23,7 +22,6 @@
   }: {
     epic: Epic;
     point: MenuPoint;
-    busy: boolean;
     t: (text: string, vars?: Record<string, string | number>) => string;
     /** The menu closed (Escape, a click outside, or an item). */
     onclose: () => void;
@@ -74,7 +72,6 @@
     <DropdownMenuItem
       class={itemClass}
       data-thread-menu-status={epic.done ? "reopen" : "done"}
-      disabled={busy}
       onSelect={onstatus}
       >{#if epic.done}<Icon icon="refresh-cw-01" />{t(
           "Reabrir thread",
