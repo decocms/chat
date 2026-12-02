@@ -11,26 +11,22 @@ import {
   pollIdentity,
 } from "./model";
 import { answers, optimisticWaits } from "../waits/optimistic";
-import { attempt, CONFIRM_MS, systemClock, type Clock } from "../optimistic";
-export type InteractiveState = {
-  phase: "idle" | "pending" | "error" | "unconfirmed";
-  error: string;
-};
+import { clientClock, type ClientClock } from "../../lib/client/clock";
+import { createAction, type Phase } from "../optimistic";
+export type InteractiveState = { phase: Phase; error: string };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
 type Operation = {
-  token: symbol;
   kind: "reply" | "vote" | "close";
   option?: number;
   desired?: boolean;
   identity?: string;
-  timer?: unknown;
 };
 /** One mounted prompt/poll owns its command and canonical wait. ACKs never synthesize room data. */
 export function createInteractiveSession(
   roomId: string,
   messageId: number,
   changed: (state: InteractiveState) => void,
-  timer: Clock = systemClock,
+  timer: ClientClock = clientClock,
   kind: "card" | "permission" | "poll" = "card",
 ) {
   let owner: string | undefined;
@@ -44,10 +40,13 @@ export function createInteractiveSession(
     state = next;
     changed(next);
   };
+  const action = createAction(
+    (phase, error) => publish({ phase, error }),
+    timer,
+  );
   function clear(next = idleState()) {
-    if (operation?.timer !== undefined) timer.cancel(operation.timer);
     operation = undefined;
-    publish(next);
+    action.reset(next.phase, next.error);
   }
   function signature(m: Message) {
     return JSON.stringify([
@@ -116,8 +115,6 @@ export function createInteractiveSession(
     request: RequestRoomCommand,
   ) {
     operation = op;
-    publish({ phase: "pending", error: "" });
-    const owns = () => active && operation?.token === op.token;
     // An answer clears what waited on you for this message (its orange, its Inbox row) at once (waits/optimistic.ts).
     const hidden =
       op.kind === "reply"
@@ -127,31 +124,12 @@ export function createInteractiveSession(
               (wait.book_id === roomId && wait.ref === `a${messageId}`),
           )
         : undefined;
-    const { outcome, answer, error } = await attempt(() => request(command));
+    const { outcome, own } = await action.run(
+      () => request(command),
+      () => settled(op),
+    );
     hidden?.settle(outcome);
-    if (!owns()) return;
-    if (settled(op)) return clear();
-    if (outcome === "refused")
-      return clear({
-        phase: "error",
-        error: answer?.ok ? "" : (answer?.error ?? "failed"),
-      });
-    if (outcome === "lost")
-      return publish({
-        phase: "unconfirmed",
-        error:
-          answer && !answer.ok
-            ? answer.error
-            : error instanceof Error
-              ? error.message
-              : "failed",
-      });
-    op.timer = timer.schedule(() => {
-      if (owns()) {
-        op.timer = undefined;
-        publish({ phase: "unconfirmed", error: "unconfirmed" });
-      }
-    }, CONFIRM_MS);
+    if (own && outcome === "refused") operation = undefined;
   }
   return {
     sync,
@@ -189,7 +167,7 @@ export function createInteractiveSession(
           // One click = one answer: the room returns the first one if this send repeats.
           client_id: crypto.randomUUID(),
         },
-        { token: Symbol(), kind: "reply" },
+        { kind: "reply" },
         request,
       );
     },
@@ -211,7 +189,6 @@ export function createInteractiveSession(
       return run(
         { t: "vote", id: poll.id, opt: option },
         {
-          token: Symbol(),
           kind: "vote",
           identity: pollIdentity(poll),
           option,
@@ -233,13 +210,13 @@ export function createInteractiveSession(
         return Promise.resolve();
       return run(
         { t: "poll.close", id: poll.id },
-        { token: Symbol(), kind: "close", identity: pollIdentity(poll) },
+        { kind: "close", identity: pollIdentity(poll) },
         request,
       );
     },
     dispose() {
       active = false;
-      if (operation?.timer !== undefined) timer.cancel(operation.timer);
+      action.reset(null);
       operation = undefined;
       room = undefined;
       message = undefined;

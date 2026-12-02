@@ -13,13 +13,7 @@ import {
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { optimisticWaits } from "../waits/optimistic";
-import {
-  classify,
-  CONFIRM_MS,
-  transaction,
-  undo,
-  type Child,
-} from "../optimistic";
+import { classify, CONFIRM_MS, transaction, type Child } from "../optimistic";
 export function createRoomsSession(
   personal: PersonalSession,
   clock: AuthClock = authClock,
@@ -181,7 +175,10 @@ export function createRoomsSession(
           const before = get(personal.state).seen[id];
           personal.seen(id, upto);
           return [
-            undo(() => personal.unsee(id, upto, before)),
+            {
+              settle: (outcome) =>
+                outcome === "refused" && personal.unsee(id, upto, before),
+            },
             optimisticWaits.hide((wait) => wait.book_id === id),
           ];
         },

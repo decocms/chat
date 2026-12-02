@@ -1,13 +1,8 @@
 import { derived, writable } from "svelte/store";
+import { clientClock, type ClientClock } from "../../lib/client/clock";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ChatMessage } from "../../app/chatTypes";
-import {
-  attempt,
-  createOverlay,
-  systemClock,
-  transaction,
-  type Clock,
-} from "../optimistic";
+import { attempt, createOverlay, transaction } from "../optimistic";
 import {
   answers,
   optimisticWaits,
@@ -30,7 +25,7 @@ type Reaction = {
 };
 type Line = { base: boolean; inflight: Reaction | null; want: boolean };
 /** How long a refused chip shakes (its class stays on for this long). */
-export const REACTION_SHAKE_MS = 600;
+const REACTION_SHAKE_MS = 600;
 const keyOf = (roomId: string, id: number, emoji: string) =>
   `${roomId}\n${id}\n${emoji}`;
 const has = (
@@ -42,7 +37,7 @@ type Message = Pick<ChatMessage, "id" | "reactions" | "thread">;
 type Request = (command: RoomCommand) => Promise<CommandOutcome>;
 
 export function createOptimisticReactions(
-  clock: Clock = systemClock,
+  clock: ClientClock = clientClock,
   waits: Pick<OptimisticWaits, "hide"> = optimisticWaits,
 ) {
   /** The room's copy of each key's message, as the chat last drew it, and whose it is. */
@@ -189,6 +184,5 @@ export function createOptimisticReactions(
     },
   };
 }
-export type OptimisticReactions = ReturnType<typeof createOptimisticReactions>;
 /** The app's one overlay: every chat and toolbar of this tab shares it. */
 export const optimisticReactions = createOptimisticReactions();

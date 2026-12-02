@@ -17,7 +17,7 @@ import {
   idleState,
   type InteractiveState,
 } from "../web/features/chat-interactive/session";
-import type { Clock } from "../web/features/optimistic";
+import type { ClientClock as Clock } from "../web/lib/client/clock";
 import type { Room, Message, Poll } from "../shared/room";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
 const fixture = JSON.parse(

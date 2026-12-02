@@ -9,9 +9,9 @@ import {
   CONFIRM_MS,
   createOverlay,
   transaction,
-  undo,
-  type Clock,
+  createAction,
 } from "../web/features/optimistic";
+import type { ClientClock as Clock } from "../web/lib/client/clock";
 import {
   answers,
   createOptimisticWaits,
@@ -79,23 +79,51 @@ test("attempt: a send that throws before it starts is refused; one that rejects 
   expect((await attempt(async () => ({ ok: true }))).outcome).toBe("ok");
 });
 
-test("a transaction settles its children together, once; a late child takes the outcome", () => {
+test("a transaction settles its children together, once", () => {
   const time = manual();
   const a = createOverlay<string>({ clock: time.clock }),
     b = createOverlay<string>({ clock: time.clock });
-  let undone = 0;
-  const tx = transaction(
-    a.add("x"),
-    b.add("y"),
-    undo(() => undone++),
-  );
+  let settled = 0;
+  const tx = transaction(a.add("x"), b.add("y"), {
+    settle: () => void settled++,
+  });
   tx.settle("refused");
   tx.settle("ok");
   expect(a.values()).toEqual([]);
   expect(b.values()).toEqual([]);
-  expect(undone).toBe(1);
-  tx.add(a.add("z"));
-  expect(a.values()).toEqual([]);
+  expect(settled).toBe(1);
+});
+
+test("an action: refused is an error, lost stays busy and unconfirmed, ok waits for confirm or the backstop", async () => {
+  const time = manual();
+  const phases: string[] = [];
+  const action = createAction((phase) => phases.push(phase), time.clock);
+  await action.run(() => ({ ok: false, error: "blocked" }));
+  expect(action.busy()).toBe(false);
+  await action.run(() => ({ ok: false, error: "timeout" }));
+  expect(action.busy()).toBe(true);
+  action.reset();
+  await action.run(() => ({ ok: true }));
+  expect(action.busy()).toBe(true);
+  action.confirm();
+  await action.run(() => ({ ok: true }));
+  time.run();
+  expect(phases).toEqual([
+    "pending",
+    "error",
+    "pending",
+    "unconfirmed",
+    "idle",
+    "pending",
+    "idle",
+    "pending",
+    "unconfirmed",
+  ]);
+  await action.run(
+    () => ({ ok: true }),
+    () => true,
+  );
+  expect(action.busy()).toBe(false);
 });
 
 test("ok and lost keep until confirmed by the server's copy, with CONFIRM_MS as the backstop", () => {

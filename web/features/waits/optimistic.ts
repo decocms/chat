@@ -1,5 +1,6 @@
 import type { MeResult } from "../../../shared/schemas";
-import { createOverlay, noChild, type Child, type Clock } from "../optimistic";
+import type { ClientClock } from "../../lib/client/clock";
+import { createOverlay, type Child } from "../optimistic";
 type Wait = MeResult["waits"][number];
 /**
  * Optimistic waits: what waits on you (the orange message, the red number, the Inbox row) goes at once when you act
@@ -8,7 +9,7 @@ type Wait = MeResult["waits"][number];
  */
 const keyOf = (wait: Pick<Wait, "book_id" | "ref">) =>
   `${wait.book_id}/${wait.ref}`;
-export function createOptimisticWaits(clock?: Clock) {
+export function createOptimisticWaits(clock?: ClientClock) {
   const overlay = createOverlay<Set<string>>({ clock });
   let source: () => readonly Wait[] = () => [];
   return {
@@ -23,7 +24,7 @@ export function createOptimisticWaits(clock?: Clock) {
     /** Hides the waits that match now. Nothing matches: a child that does nothing. */
     hide(match: (wait: Wait) => boolean): Child {
       const keys = new Set(source().filter(match).map(keyOf));
-      return keys.size ? overlay.add(keys) : noChild;
+      return keys.size ? overlay.add(keys) : { settle() {} };
     },
     /** The waits as drawn: the server's copy without the hidden ones. */
     apply<T extends Pick<Wait, "book_id" | "ref">>(waits: readonly T[]): T[] {

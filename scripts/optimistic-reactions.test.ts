@@ -3,7 +3,8 @@
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import { createOptimisticReactions } from "../web/features/chat/optimisticReactions";
-import { CONFIRM_MS, type Clock } from "../web/features/optimistic";
+import { CONFIRM_MS } from "../web/features/optimistic";
+import type { ClientClock as Clock } from "../web/lib/client/clock";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
 
 const ME = "me@test";

@@ -10,9 +10,7 @@ import { clientClock, type ClientClock } from "../../lib/client/clock";
  * - the child ops of one action (a reaction and the wait it answers, a read and its waits) are one transaction, so
  *   they settle together.
  */
-export type Outcome = "ok" | "refused" | "lost";
-export type Clock = ClientClock;
-export const systemClock: Clock = clientClock;
+type Outcome = "ok" | "refused" | "lost";
 /** How long an answered (or lost) change stays drawn without the server's copy confirming it. */
 export const CONFIRM_MS = 10_000;
 /** Errors that say the answer was lost, not that the change was refused: it may have run. */
@@ -61,24 +59,11 @@ export async function attempt<A>(
 }
 /** One part of an action: settled with the action's outcome. */
 export type Child = { settle(outcome: Outcome): void };
-/** A child that does nothing (an action with nothing to hide). */
-export const noChild: Child = { settle() {} };
-/** A child that only undoes something when the action is refused (a local mark, like a room's read dot). */
-export const undo = (fn: () => void): Child => ({
-  settle: (outcome) => {
-    if (outcome === "refused") fn();
-  },
-});
 /** The child ops of one action, settled together (once). */
 export function transaction(...children: (Child | undefined)[]) {
   let settled: Outcome | null = null;
   const list = children.filter((child): child is Child => !!child);
   return {
-    add(child: Child) {
-      if (settled) child.settle(settled);
-      else list.push(child);
-      return child;
-    },
     settle(outcome: Outcome) {
       if (settled) return;
       settled = outcome;
@@ -86,16 +71,15 @@ export function transaction(...children: (Child | undefined)[]) {
     },
   };
 }
-export type Transaction = ReturnType<typeof transaction>;
 type Entry<V> = { value: V; acked: number | null; timer?: unknown };
 /**
  * Values drawn over the server's copy. `add` puts one in (a child op); a refused one goes, an answered (or lost) one
  * stays until `confirmed(value)` (the server's copy says the same) or a read marked after its answer (`sync(mark)`).
  */
 export function createOverlay<V>(
-  options: { clock?: Clock; confirmed?: (value: V) => boolean } = {},
+  options: { clock?: ClientClock; confirmed?: (value: V) => boolean } = {},
 ) {
-  const clock = options.clock ?? systemClock;
+  const clock = options.clock ?? clientClock;
   const entries = new Set<Entry<V>>();
   const version = writable(0);
   let sequence = 0;
@@ -150,4 +134,55 @@ export function createOverlay<V>(
     },
   };
 }
-export type Overlay<V> = ReturnType<typeof createOverlay<V>>;
+export type Phase = "idle" | "pending" | "error" | "unconfirmed";
+/**
+ * One action at a time with a phase on screen: `pending` while it goes; `refused` is an `error`; `lost` is
+ * `unconfirmed` (it may have run, so it stays busy until reviewed); `ok` stays busy until `confirm()` (the server's
+ * copy says it is done) or CONFIRM_MS, then `unconfirmed`.
+ */
+export function createAction(
+  publish: (phase: Phase, error: string) => void,
+  clock: ClientClock = clientClock,
+) {
+  let current: symbol | null = null,
+    timer: unknown;
+  /** Forget it (reviewed, settled, disposed); `null` publishes nothing. */
+  function reset(phase: Phase | null = "idle", error = "") {
+    current = null;
+    if (timer !== undefined) clock.cancel(timer);
+    timer = undefined;
+    if (phase) publish(phase, error);
+  }
+  return {
+    busy: () => current !== null,
+    /** Sends; `confirmed` says whether the server's copy already shows it. Returns the classified answer, `own`
+     *  false when the action was reset meanwhile. */
+    async run<A>(send: () => A | Promise<A>, confirmed = () => false) {
+      const me = Symbol();
+      current = me;
+      publish("pending", "");
+      const result = await attempt(send);
+      const own = current === me;
+      const { outcome, answer, error } = result;
+      const message =
+        answer && typeof answer === "object" && "error" in answer
+          ? String(answer.error)
+          : error instanceof Error
+            ? error.message
+            : "failed";
+      if (own && outcome === "refused") reset("error", message);
+      else if (own && outcome === "lost") publish("unconfirmed", message);
+      else if (own && confirmed()) reset();
+      else if (own)
+        timer = clock.schedule(() => {
+          if (current === me) publish("unconfirmed", "unconfirmed");
+        }, CONFIRM_MS);
+      return { ...result, own };
+    },
+    /** The server's copy shows it: done. */
+    confirm() {
+      if (current) reset();
+    },
+    reset,
+  };
+}

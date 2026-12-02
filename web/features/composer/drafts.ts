@@ -34,13 +34,8 @@ import {
   type OutboxStore,
 } from "./outbox";
 import { optimisticWaits } from "../waits/optimistic";
-import {
-  attempt,
-  classify,
-  CONFIRM_MS,
-  systemClock,
-  type Clock,
-} from "../optimistic";
+import { clientClock, type ClientClock } from "../../lib/client/clock";
+import { attempt, classify, CONFIRM_MS } from "../optimistic";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -164,7 +159,7 @@ const memoryOnly: DraftStore = {
  *  and the reply of each draft are also kept in `store` (localStorage in the app), so they come back after the person
  *  leaves the room or the thread, reloads, or closes the app (Gimenes #4172). */
 export function createComposerDrafts(
-  clock = systemClock,
+  clock = clientClock,
   store: DraftStore = memoryOnly,
   outboxStore: OutboxStore = memoryOutbox,
 ) {

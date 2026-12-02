@@ -1,4 +1,4 @@
-import { classify } from "../optimistic";
+import { createAction } from "../optimistic";
 import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { AgentGrantsResult } from "../../../shared/schemas";
@@ -51,10 +51,31 @@ export function createAgentAccountSession(
     watchers = 0,
     polls = 0,
     readTicket = 0,
-    mutation = 0,
     readPromise: Promise<void> | null = null,
     timer: unknown | null = null;
-  let pending: { ids: string[]; ack: boolean } | null = null;
+  /** The grants being revoked: they leave the canonical copy when it is done. */
+  let revoking: string[] = [];
+  const action = createAction(
+    (phase) =>
+      state.update((value) => ({
+        ...value,
+        phase,
+        error:
+          phase === "error"
+            ? "revoke-failed"
+            : phase === "unconfirmed"
+              ? "unconfirmed"
+              : "",
+      })),
+    clock,
+  );
+  const revoked = () => {
+    const grants = get(state).grants;
+    return (
+      !!grants &&
+      revoking.every((id) => !grants.agents.some((grant) => grant.id === id))
+    );
+  };
   const clearTimer = () => {
     if (timer !== null) clock.cancel(timer);
     timer = null;
@@ -66,25 +87,14 @@ export function createAgentAccountSession(
     readTicket++;
     reader.cancel();
     readPromise = null;
-    mutation++;
-    pending = null;
+    action.reset(null);
     writer.cancel();
     clearTimer();
     state.set({ ...blank(), readError: "read-failed" });
   }
   function settle() {
-    const grants = get(state).grants;
-    if (
-      !pending ||
-      !grants ||
-      !pending.ids.every(
-        (id) => !grants.agents.some((grant) => grant.id === id),
-      )
-    )
-      return;
     // Current canonical absence is sufficient to stop a repeated revoke; it does not claim who removed the grants.
-    pending = null;
-    state.update((value) => ({ ...value, phase: "idle", error: "" }));
+    if (action.busy() && revoked()) action.confirm();
   }
   function schedule() {
     clearTimer();
@@ -177,7 +187,7 @@ export function createAgentAccountSession(
         watchers = Math.max(0, watchers - 1);
         if (!watchers) {
           clearTimer();
-          if (!pending) {
+          if (!action.busy()) {
             readTicket++;
             reader.cancel();
             readPromise = null;
@@ -188,61 +198,44 @@ export function createAgentAccountSession(
     },
     async revoke(ids: readonly string[]) {
       const grants = get(state).grants;
-      if (!current() || pending || !grants || !ids.length) return;
+      if (!current() || action.busy() || !grants || !ids.length) return;
       const selected = [...new Set(ids)];
       if (
         !selected.every((id) => grants.agents.some((grant) => grant.id === id))
       )
         return;
-      const ticket = ++mutation,
-        op = { ids: selected, ack: false };
-      pending = op;
-      state.update((value) => ({ ...value, phase: "pending", error: "" }));
-      try {
-        await writer.run(
+      revoking = selected;
+      const { outcome, error, own } = await action.run(() =>
+        writer.run(
           (signal) => api.revoke(selected, signal),
           AGENT_REQUEST_TIMEOUT,
-        );
-        if (!active || ticket !== mutation || pending !== op) return;
-        op.ack = true;
-        options.onChanged?.();
-        await refresh(true);
-        if (active && pending === op)
-          state.update((value) => ({
-            ...value,
-            phase: "unconfirmed",
-            error: "canonical-unconfirmed",
-          }));
-      } catch (error) {
-        if (!active || ticket !== mutation || pending !== op) return;
-        if (agentsUnauthenticated(error)) {
-          deny();
-          options.onUnauthorized?.();
-          return;
-        }
-        const definite = classify(error) === "refused";
-        if (definite) pending = null;
+        ),
+      );
+      if (!active || !own) return;
+      if (agentsUnauthenticated(error)) {
+        deny();
+        options.onUnauthorized?.();
+        return;
+      }
+      if (outcome === "ok") options.onChanged?.();
+      if (outcome !== "refused") await refresh(outcome === "ok");
+      if (outcome === "ok" && action.busy())
         state.update((value) => ({
           ...value,
-          phase: definite ? "error" : "unconfirmed",
-          error: definite ? "revoke-failed" : "unconfirmed",
+          phase: "unconfirmed",
+          error: "canonical-unconfirmed",
         }));
-        if (!definite) await refresh();
-      }
     },
     review() {
       if (!active || get(state).phase !== "unconfirmed") return;
-      mutation++;
-      pending = null;
       writer.cancel();
-      state.update((value) => ({ ...value, phase: "idle", error: "" }));
+      action.reset();
     },
     dispose() {
       active = false;
       watchers = 0;
       readTicket++;
-      mutation++;
-      pending = null;
+      action.reset(null);
       clearTimer();
       reader.cancel();
       writer.cancel();
