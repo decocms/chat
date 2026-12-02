@@ -137,6 +137,7 @@ import {
   TINTS,
   TintBody,
   ForwardedBody,
+  FileSourceBody,
   RoomOrgBody,
   OrgRoomsSeenBody,
   type RoomOrgResult,
@@ -576,6 +577,13 @@ export const api = roomPosts
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const b = c.req.valid("json");
     svc.track("messages_forwarded", { book: id, n: b.n, files: b.files, to: b.to, thread: b.thread, range: b.range });
+    return c.json(ok, 200);
+  })
+  // "Renderizado | Código": a person switched the view of a Markdown file. The mode only, for the event.
+  .post("/api/books/:id/file-source", body(FileSourceBody), async (c) => {
+    const svc = c.get("svc"), id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    svc.track("file_source_mode", { book: id, mode: c.req.valid("json").mode });
     return c.json(ok, 200);
   })
   // "Aberta pra @<domain>" in People: a member opens the room to their company email domain, or closes it.

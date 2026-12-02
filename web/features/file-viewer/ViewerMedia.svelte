@@ -17,6 +17,7 @@
     onready,
     onerror,
     onclose,
+    fill = false,
     zoom = $bindable(),
   }: {
     content: ViewerContent;
@@ -24,6 +25,8 @@
     onready: () => void;
     onerror: () => void;
     onclose: () => void;
+    /** Beside the chat, an HTML page takes all the pane's height, not a fixed part of the window. */
+    fill?: boolean;
     /** Full-screen image (Gimenes #5961): the image fills its box and zooms. Bound, so the title bar has the buttons. */
     zoom?: ZoomView;
   } = $props();
@@ -187,7 +190,10 @@
     referrerpolicy="no-referrer"
     onload={onready}
     {onerror}
-    class="block h-[70dvh] w-full border-0 bg-background"
+    class={[
+      "block w-full border-0 bg-background",
+      fill ? "min-h-0 flex-1" : "h-[70dvh]",
+    ]}
   ></iframe>
 {:else if content.kind === "pdf"}
   <iframe

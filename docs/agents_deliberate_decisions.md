@@ -4413,3 +4413,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. `agentQueue` drops a request after 48 h. That drop now waits for the next change of the room, not for the next tick of the clock.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-02 · feat/file-preview-render-toggle · Renderizado or Código for Markdown files; HTML always drawn
+
+- Agent: claude-opus-5-5
+- Context: A person asked for a "Renderizado | Código" toggle in the file pane that keeps the last choice in the session. The first version gave it to HTML and Markdown. The requester then chose to keep it only for Markdown: an HTML file opens drawn, as before, with no code view. The pane already drew HTML (a frame with `sandbox="allow-scripts"`, under the file's sandbox CSP) and Markdown (`RichContent`), but had no way to see a Markdown file's source.
+- Decision:
+  - A segmented `ToggleGroup` (`SourceToggle`, in `web/features/file-viewer/`) in the title bar of the beside-chat pane and of the large viewer, only for Markdown. The labels are "Renderizado | Código" in Portuguese and "Preview | Code" in English. It is a small feature component because two title bars use it.
+  - HTML gets no toggle and is never shown as source, even when Código was the last choice. The source view shows the Markdown text the viewer already read, so there is no extra read.
+  - The choice is a store kept in `sessionStorage` (`deco-chat:file-source-mode`), so it lasts for the tab's session, not for good.
+  - Beside the chat, the HTML frame takes the pane's height (`flex-1`), not 70% of the window. The large viewer keeps its height.
+  - A switch sends the `track()` event `file_source_mode` with `book` and `mode` (`rendered` or `code`), through a typed route `POST /api/books/:id/file-source` (`FileSourceBody`), as the forward does (`messages_forwarded`, 2026-11-25). Members of the file's room only. The browser sends it only when the mode changes and ignores a failure. No file name or text leaves the browser.
+- Other options: a code view for HTML too (the first version; the requester dropped it). `localStorage` (the choice would last after the tab closes; the request said a session is enough). No event (against rule 9). A general client event route (more surface than one toggle needs).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

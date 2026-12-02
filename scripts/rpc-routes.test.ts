@@ -1007,6 +1007,32 @@ test("a ✓ answers once /api/me's cache is stale, takes the thread's older mess
   ).toBe(400);
 });
 
+test("Renderizado | Código sends the chosen mode only, from a member of the room", async () => {
+  const events: { name: string; dims?: Record<string, unknown> }[] = [];
+  const track: ApiServices["track"] = (name, dims) => {
+    events.push({ name, dims });
+  };
+  const f = fixture({ track });
+  expect(
+    (await f.json("/api/books/room/file-source", { mode: "code" })).status,
+  ).toBe(200);
+  expect(
+    (await f.json("/api/books/room/file-source", { mode: "rendered" })).status,
+  ).toBe(200);
+  expect(events).toEqual([
+    { name: "file_source_mode", dims: { book: "room", mode: "code" } },
+    { name: "file_source_mode", dims: { book: "room", mode: "rendered" } },
+  ]);
+  for (const bad of [{}, { mode: "source" }])
+    expect((await f.json("/api/books/room/file-source", bad)).status).toBe(400);
+  const outsider = fixture({ isMember: async () => false, track });
+  expect(
+    (await outsider.json("/api/books/room/file-source", { mode: "code" }))
+      .status,
+  ).toBe(403);
+  expect(events).toHaveLength(2);
+});
+
 test("a forward sends counts only, from a member of the room", async () => {
   const events: { name: string; dims?: Record<string, unknown> }[] = [];
   const track: ApiServices["track"] = (name, dims) => {
