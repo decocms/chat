@@ -1,12 +1,11 @@
 import { parseMcpRequest, mcpArguments } from "./mcpRequest";
 // Admin MCP: plain JSON-RPC over POST (same shape as holocard), bearer MCP_AUTH_TOKEN.
-// Each tool points at a ui://deco-chat/* MCP-App resource (the old prefix still reads, src/legacy.ts); deco studio renders the
+// Each tool points at a ui://deco-chat/* MCP-App resource; deco studio renders the
 // single-file bundle (mcp-app/, built into dist-mcp/) in a sandboxed iframe and
 // the app picks its view from the tool name.
 import bundledHtml from "../dist-mcp/index.html";
 import { adminOverview, DIMENSIONS, trafficOverview } from "./analytics";
 import type { Env } from "./index";
-import { newUiUri, recordLegacy } from "./legacy";
 import { LEGACY_MCP_NAME } from "../shared/legacy";
 
 const MCP_APP_MIME = "text/html;profile=mcp-app";
@@ -16,9 +15,6 @@ const RESOURCES = [
   { uri: "ui://deco-chat/admin", name: "Back office", description: "KPIs, atividade por dia, funil, uso da AI, pessoas e salas." },
   { uri: "ui://deco-chat/traffic", name: "Tráfego", description: "Page views com filtro cruzado: páginas, origens, países, navegador, rede." },
 ];
-
-/** The URI that a resources/read names: an old one reads its new one (src/legacy.ts). */
-const resourceUri = newUiUri;
 
 const TOOLS = [
   {
@@ -104,9 +100,7 @@ export async function handleMcp(request: Request, env: Env): Promise<Response> {
         result = { resources: RESOURCES.map((r) => ({ ...r, mimeType: MCP_APP_MIME })) };
         break;
       case "resources/read": {
-        if (!RESOURCES.some((r) => r.uri === resourceUri(p.uri))) throw new Error(`Unknown resource: ${p.uri}`);
-        // The admin MCP has one static token and no person: all its reads count as one "admin-mcp" visitor.
-        if (resourceUri(p.uri) !== p.uri) await recordLegacy(env, { kind: "ui_uri" }, { visitor: "admin-mcp" });
+        if (!RESOURCES.some((r) => r.uri === p.uri)) throw new Error(`Unknown resource: ${p.uri}`);
         result = { contents: [{ uri: p.uri, mimeType: MCP_APP_MIME, text: HTML }] };
         break;
       }

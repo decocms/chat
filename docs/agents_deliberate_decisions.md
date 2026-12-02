@@ -4556,3 +4556,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The worst case is a line that shows a newer version up to 4 hours late, as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-02 · chore/drop-unused-vibebook-paths · Drop ui_uri and host, keep cli_home
+
+- Agent: Claude Opus 5.5
+- Context: The owner asked to remove the three legacy paths with zero `legacy_use` hits in the report (`cli_home`, `ui_uri`, `host`).
+- Decision:
+  - Removed `ui_uri`: the admin MCP no longer reads `ui://vibebook/*` (`newUiUri`, `OLD_UI_PREFIX`).
+  - Removed `host`: the Worker no longer counts requests on vibebook.dev. `wrangler.jsonc` has no route for that host, so nothing reached the code. `isOldHost` stays: the reports leave vibebook.dev referrers out with it. `OWN_HOSTS` keeps vibebook.dev (SSRF guard and analytics).
+  - Kept `cli_home` and the `~/.vibebook` move (`resolveHome`). Its zero only says that no CLI from 1.10.1 stayed on the old folder after the move. The move itself still runs for every CLI that updates from before wave 2, and the report shows 27 people a week on CLIs before 1.8.1 (`cli_old`). Without it their update would start with an empty `~/.deco-chat` (no login, no agents). The hooks and the herdr plugin also read the `~/.vibebook` link.
+- Other options: Remove `cli_home` too (breaks the update of old CLIs). Remove only its event (keeps the code and loses the signal that the move failed).
+- Risk: low. An admin MCP host that cached the old URI from before Nov 2026 gets "Unknown resource" and lists again.
+- Undo: Revert the commit.
+- Status: open

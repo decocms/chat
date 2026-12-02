@@ -236,7 +236,6 @@ The old names that still work:
 | The headers `x-vibebook-<name>` and `X-Vibebook-Identity`                                                  | `x-deco-chat-<name>`, `X-Deco-Chat-Identity`                                   |
 | The plugin `vibebook` (`claude-plugin-legacy/`, a stub), the marketplace name `vibebook`                   | the plugin and the marketplace `deco-chat`                                     |
 | The room tools `vibebook_<x>`, `window.vibebook`, the app keys `vibebook/compose` and `vibebook/reference` | `deco_chat_<x>`, `window.decoChat`, `deco-chat/compose`, `deco-chat/reference` |
-| `ui://vibebook/*` (admin MCP)                                                                              | `ui://deco-chat/*`                                                             |
 
 This repository links its room with a `.deco-chat` file and the `chat.decocms.com/b/<id>` link in `README.md` and `AGENTS.md`. It has no `.vibebook` file: a CLI from 1.7.0 finds the room from the link. A CLI older than 1.7.0 finds no room here (it reads only `.vibebook` and `vibebook.dev/b/<id>` links).
 

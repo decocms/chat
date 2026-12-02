@@ -3,7 +3,7 @@
 // - per isolate, a key that was recorded today is skipped without a D1 call;
 // - in D1, the insert happens only when no row for the same kind, person, dims and day is there.
 // Only low-cardinality dims (kind, v, client). The person is the `user` column, as in every other event.
-import { CLI_FALLBACKS, LEGACY_CLI_MIN, LEGACY_CLIENTS, LEGACY_EVENT, OLD_CLI, OLD_EMBED_GLOBAL, OLD_HEADER_PREFIX, OLD_HOST, OLD_NAME, OLD_NPM_PACKAGE, OLD_UI_PREFIX, type LegacyClient, type LegacyKind } from "../shared/legacy";
+import { CLI_FALLBACKS, LEGACY_CLI_MIN, LEGACY_CLIENTS, LEGACY_EVENT, OLD_CLI, OLD_EMBED_GLOBAL, OLD_HEADER_PREFIX, OLD_HOST, OLD_NAME, OLD_NPM_PACKAGE, type LegacyClient, type LegacyKind } from "../shared/legacy";
 import type { Env } from "./index";
 
 export type LegacyUse = { kind: LegacyKind; v?: string; client?: LegacyClient };
@@ -83,11 +83,8 @@ export function legacyFromCli(headers: Headers): LegacyUse[] {
   return out;
 }
 
-/** A host of the old site. The Worker has no route for it today; this counts it if one is added or proxied. */
+/** A host of the old site. The Worker has no route for it; the reports leave its referrers out (src/reports.ts). */
 export const isOldHost = (host: string) => host === OLD_HOST || host.endsWith(`.${OLD_HOST}`);
-
-/** The admin MCP's old resource URIs (until Nov 2026): a host that kept them from an older tools/list still reads them. */
-export const newUiUri = (uri: unknown) => (typeof uri === "string" && uri.startsWith(OLD_UI_PREFIX) ? `ui://deco-chat/${uri.slice(OLD_UI_PREFIX.length)}` : uri);
 
 /** A 403 of an MCP server that refused the identity seal. Servers that check the old header name say "vibebook identity". */
 export const refusedIdentity = (text: string) => new RegExp(`(${OLD_NAME}|deco\\.chat) identity`, "i").test(text);
