@@ -37,7 +37,7 @@
 <nav
   data-settings-nav
   aria-label={settingsText(lang, "title")}
-  class="flex min-h-0 flex-col gap-3 font-sans"
+  class="flex min-h-0 flex-col gap-3 font-sans text-sm leading-5"
 >
   <SidebarHeader class="md:pr-2 md:pl-4"
     ><h2 class="m-0 min-w-0 flex-1 truncate text-sm font-semibold">

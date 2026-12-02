@@ -157,7 +157,12 @@
   aria-label={homeText(lang, "dms")}
   data-dm-nav
   use:keepRow
-  class={["flex min-h-0 flex-col gap-3 font-sans", inbox && "md:shrink-0"]}
+  class={[
+    // Its own type: the home's aside inherits the shell's leading-6 (24px), a DM's room sidebar leading-5 (20px).
+    // Inherited, every row was 4px taller at home, so Inbox ↔ Você moved the list (Gimenes).
+    "flex min-h-0 flex-col gap-3 font-sans text-sm leading-5",
+    inbox && "md:shrink-0",
+  ]}
 >
   <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
   <SidebarHeader class="md:pr-2 md:pl-4"
