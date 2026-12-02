@@ -36,7 +36,7 @@
 {#if chips}<div class="flex gap-1.5 px-3 pb-2" aria-hidden="true">
     {#each chips as label, index (label)}<span
         class={cn(
-          "rounded-full border border-sidebar-border px-2.5 py-0.5 text-xs",
+          "flex h-[26px] items-center rounded-full border border-sidebar-border px-2 text-[11px] leading-none",
           index === 0
             ? "bg-foreground text-background"
             : "bg-muted text-foreground",
