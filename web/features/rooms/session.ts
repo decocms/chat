@@ -12,6 +12,7 @@ import {
   type RailShape,
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
+import { optimisticWaits } from "../waits/optimistic";
 export function createRoomsSession(
   personal: PersonalSession,
   clock: AuthClock = authClock,
@@ -59,6 +60,7 @@ export function createRoomsSession(
     operation: (signal: AbortSignal) => Promise<T>,
     matches: (me: MeResult, result: T) => boolean,
     roomId?: string,
+    optimistic?: { confirm(): void; rollback(): void },
   ) {
     const me = get(personal.state).me;
     if (
@@ -66,8 +68,10 @@ export function createRoomsSession(
       !me ||
       operations.has(key) ||
       (roomId && !me.books.some((room) => room.id === roomId))
-    )
+    ) {
+      optimistic?.rollback();
       return;
+    }
     const ticket = ++sequence,
       owner = createAuthOwner(clock);
     const op: Operation = {
@@ -89,6 +93,7 @@ export function createRoomsSession(
       operation,
       (result) => {
         if (!owns()) return;
+        optimistic?.confirm();
         op.ack = true;
         op.matches = (me) => matches(me, result);
         const current = get(personal.state).me;
@@ -111,8 +116,9 @@ export function createRoomsSession(
         );
       },
       (error) => {
-        if (owns())
-          finish(key, error instanceof Error ? error.message : "network");
+        if (!owns()) return;
+        optimistic?.rollback();
+        finish(key, error instanceof Error ? error.message : "network");
       },
     );
   }
@@ -147,12 +153,15 @@ export function createRoomsSession(
         id,
       );
     },
-    /** Marks everything in the room as read: the dot goes at once, the server keeps it for your other devices. */
+    /** Marks everything in the room as read: the dot and what waits on you there go at once (optimistic), the server
+     *  keeps it for your other devices; a refused read brings both back. */
     read(id: string) {
       const room = get(personal.state).me?.books.find((room) => room.id === id);
-      if (!room) return;
-      const upto = Math.max(room.last_human_id, room.last_agent_id);
+      if (!room || operations.has(`read:${id}`)) return;
+      const upto = Math.max(room.last_human_id, room.last_agent_id),
+        before = get(personal.state).seen[id];
       personal.seen(id, upto);
+      const hidden = optimisticWaits.hide((wait) => wait.book_id === id);
       return run(
         `read:${id}`,
         (signal) => personal.api.read(id, signal),
@@ -160,6 +169,13 @@ export function createRoomsSession(
           (me.books.find((room) => room.id === id)?.read_id ?? upto) >= upto &&
           !me.waits.some((wait) => wait.book_id === id),
         id,
+        {
+          confirm: hidden.confirm,
+          rollback() {
+            hidden.rollback();
+            personal.unsee(id, upto, before);
+          },
+        },
       );
     },
     tint(id: string, tint: RoomTint) {

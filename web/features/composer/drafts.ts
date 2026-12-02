@@ -33,6 +33,7 @@ import {
   type OutboxItem,
   type OutboxStore,
 } from "./outbox";
+import { optimisticWaits } from "../waits/optimistic";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -446,7 +447,19 @@ export function createComposerDrafts(
       const own = () =>
         alive && active && sends.get(clientId)?.token === op.token;
       const send = request;
+      // Your reply answers what waited on you (the orange message, the red number): it goes at once, and comes back
+      // if the send fails (waits/optimistic.ts). The room clears the replied message's wait, and an open room's posts
+      // read what waits in it (src/book.ts readOnPost).
+      const hidden = optimisticWaits.hide(
+        (wait) =>
+          wait.book_id === scope.roomId &&
+          ((item.replyId !== undefined &&
+            (wait.ref === `m${item.replyId}` ||
+              wait.ref === `a${item.replyId}`)) ||
+            (wait.ref.startsWith("m") && wait.thread === item.thread)),
+      );
       if (!send) {
+        hidden.rollback();
         fail(clientId, "offline");
         return;
       }
@@ -460,11 +473,13 @@ export function createComposerDrafts(
           client_id: clientId,
           ...(item.invite?.length ? { invite: [...item.invite] } : {}),
         });
-        if (!own()) return;
+        if (!own()) return hidden.rollback();
         if (!result.ok) {
+          hidden.rollback();
           fail(clientId, result.error);
           return;
         }
+        hidden.confirm();
         op.ack = true;
         settleMessage();
         if (own())
@@ -472,6 +487,7 @@ export function createComposerDrafts(
             if (own()) fail(clientId, "unconfirmed");
           }, COMPOSER_CONFIRMATION_TIMEOUT);
       } catch (error) {
+        hidden.rollback();
         if (own())
           fail(clientId, error instanceof Error ? error.message : "failed");
       }

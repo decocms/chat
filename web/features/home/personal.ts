@@ -4,6 +4,7 @@ import type { HomeApi } from "./api";
 import { HomeFailure } from "./api";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import type { PresenceUpdate } from "./connection";
+import { optimisticWaits, type OptimisticWaits } from "../waits/optimistic";
 const ENSURE_MAX_AGE = 60_000;
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
@@ -15,9 +16,14 @@ export function createPersonalSession(
     onIdentityChange?: () => void;
     onUnauthorized?: () => void;
     onVersion?: (version: string) => void;
+    /** What you resolved and the server did not confirm yet (waits/optimistic.ts). */
+    waits?: OptimisticWaits;
   } = {},
 ) {
   const clock = options.clock ?? authClock;
+  const overlay = options.waits ?? optimisticWaits;
+  /** /api/me's own waits; `state.me.waits` is them without the ones you resolved a moment ago. */
+  let serverWaits: MeResult["waits"] = [];
   const state = writable({
     me: null as MeResult | null,
     agents: null as AgentGrantsResult | null,
@@ -50,6 +56,13 @@ export function createPersonalSession(
     // When the last /api/me answer came. A socket can look open after sleep or a network change and deliver
     // nothing until it closes, so ensure() still fetches when the answer is older than ENSURE_MAX_AGE.
     loadedAt = 0;
+  overlay.source(() => serverWaits);
+  const stopOverlay = overlay.subscribe(() => {
+    if (active && get(state).me)
+      state.update((s) =>
+        s.me ? { ...s, me: { ...s.me, waits: overlay.apply(serverWaits) } } : s,
+      );
+  });
   const agentsOwner = createAuthOwner(clock);
   let agentsPromise: Promise<boolean> | undefined;
   let agentsInflight = false,
@@ -86,6 +99,8 @@ export function createPersonalSession(
     }
     if (changed) {
       draft.set({ ask: "", create: "", unknown: null });
+      serverWaits = [];
+      overlay.clear();
       state.update((s) => ({
         ...s,
         me: null,
@@ -132,7 +147,8 @@ export function createPersonalSession(
     inflight = true;
     dirty = false;
     const ticket = ++request,
-      started = epoch;
+      started = epoch,
+      mark = overlay.mark();
     controller = new AbortController();
     const signal = controller.signal;
     state.update((s) => ({ ...s, loading: true, error: "" }));
@@ -151,7 +167,14 @@ export function createPersonalSession(
       if (started === epoch) {
         loadedAt = Date.now();
         acceptIdentity(me.email, false);
-        state.update((s) => ({ ...s, me, loading: false, error: "" }));
+        serverWaits = me.waits;
+        overlay.settle(mark);
+        state.update((s) => ({
+          ...s,
+          me: { ...me, waits: overlay.apply(serverWaits) },
+          loading: false,
+          error: "",
+        }));
         options.onVersion?.(me.v);
         tick();
       }
@@ -217,6 +240,7 @@ export function createPersonalSession(
   }
   function dispose() {
     active = false;
+    stopOverlay();
     epoch++;
     request++;
     controller?.abort();
@@ -326,6 +350,18 @@ export function createPersonalSession(
           ...s,
           seen: { ...s.seen, [roomId]: Math.max(s.seen[roomId] ?? 0, upto) },
         }));
+    },
+    /** Rolls back an optimistic `seen(roomId, upto)` (a refused mark-as-read): back to `before`, unless the room was
+     *  read further since. */
+    unsee(roomId: string, upto: number, before: number | undefined) {
+      if (!active) return;
+      state.update((s) => {
+        if (s.seen[roomId] !== upto) return s;
+        const seen = { ...s.seen };
+        if (before === undefined) delete seen[roomId];
+        else seen[roomId] = before;
+        return { ...s, seen };
+      });
     },
     editAsk(ask: string) {
       if (active) draft.update((s) => ({ ...s, ask }));
