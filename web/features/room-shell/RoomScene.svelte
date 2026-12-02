@@ -14,6 +14,7 @@
   import { createRoomLayoutBrowser } from "../room-layout/browser";
   import RoomLayout from "../room-layout/RoomLayout.svelte";
   import Sidebar from "../room-sidebar/Sidebar.svelte";
+  import { sidebarInbox } from "../room-sidebar/inboxFlag";
   import Chat from "../chat/Chat.svelte";
   import Composer from "../composer/Composer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
@@ -498,7 +499,7 @@
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
-        inbox={!!$personal.me?.flags?.sidebarInbox}
+        inbox={sidebarInbox($personal.me)}
         hideSheetHandle
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
