@@ -62,6 +62,7 @@ import { foldHandle, mentionWho } from "../shared/mention";
 import { MAIL_DAY_MAX, MAIL_DELAY_MS, MAIL_GAP_MS, type MailFacts, COPY_PROMPT, mailBody, mentioned, plainCopy, ROOM_TAGS, tagsOf, unsubscribeUrl } from "./mentionmail";
 import { DECLINE_HOLD_MS, docRoomStub } from "./rooms";
 import { mentionInvites } from "./mentionInvite";
+import { dismissReviews, reviewWaits } from "./reviewWaits";
 import { sendInviteEmail } from "./invite-mail";
 import { findSecret, secretName } from "./secrets";
 import { cronWords, nextRun, parseCron } from "./cron";
@@ -433,10 +434,12 @@ export class Book extends DurableObject<Env> {
     this.pushEpics(epics, roomTasks);
     const id = this.get("book_id");
     if (!id) return;
-    // "Esperando você": a task in review waits on its owner. Rows of tasks that left review, and every wait in an
-    // done epic's thread, go away.
-    const review = [...epics.filter((e) => !e.done), { id: "main", title: "sala principal", tasks: roomTasks }].flatMap((e) => e.tasks.filter((t) => t.status === "review" && t.owner).map((t) => ({ t, e })));
-    const keep = review.map(({ t }) => `t${t.id}`);
+    // "Esperando você": a task in review waits on its owner, unless the owner already cleared it (src/reviewWaits.ts).
+    // Rows of tasks that left review, and every wait in an done epic's thread, go away.
+    const all = this.reviewTasks(epics, roomTasks);
+    const keep = all.map(({ t }) => `t${t.id}`);
+    const { rows: review, dismissed } = reviewWaits(all, this.dismissedReviews());
+    this.set("review_dismissed", JSON.stringify(dismissed));
     const gone = epics.filter((e) => e.done).map((e) => e.id);
     const DB = this.env.DB;
     this.ctx.waitUntil(
@@ -450,6 +453,27 @@ export class Book extends DurableObject<Env> {
     );
     // Something changed on the board: @vibe grades it again (debounced, on the alarm).
     this.ctx.waitUntil(this.wakeAt(Date.now() + CLASSIFY_DELAY_MS));
+  }
+  /** Every task in review with an owner: in an open thread, or the room's own tasks (main). */
+  reviewTasks(epics: ReturnType<Book["epics"]>, roomTasks: ReturnType<Book["roomTasks"]>) {
+    return [...epics.filter((e) => !e.done), { id: "main", title: "sala principal", tasks: roomTasks }].flatMap((e) =>
+      e.tasks.filter((t): t is typeof t & { owner: string } => t.status === "review" && !!t.owner).map((t) => ({ t, e, task: t.id, owner: t.owner })),
+    );
+  }
+  /** The ✓s on tasks in review that are still in review (src/reviewWaits.ts). */
+  dismissedReviews(): string[] {
+    try {
+      const value: unknown = JSON.parse(this.get("review_dismissed") ?? "[]");
+      return Array.isArray(value) ? value.filter((key): key is string => typeof key === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+  /** A person cleared tasks in review from the Inbox (null: all of theirs here, as marking the room read does): the
+   *  board's next change does not write their waits again while they stay in review. */
+  dismissReviews(email: string, tasks: string[] | null) {
+    const review = this.reviewTasks(this.epics(), this.roomTasks());
+    this.set("review_dismissed", JSON.stringify(dismissReviews(review, this.dismissedReviews(), email, tasks)));
   }
   /** When each thread last moved: made, or a message there from a person or an agent (@vibe's own lines don't count). */
   threadActivity() {

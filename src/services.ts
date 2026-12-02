@@ -247,9 +247,15 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     typesError: typesError(en),
     sql: async (query, ...binds) => { await env.DB.prepare(query).bind(...binds).run(); },
     sqlBatch: async (query, rows) => { const st = env.DB.prepare(query); await env.DB.batch(rows.map((r) => st.bind(...r))); return; },
+    sqlEach: async (statements) => { if (statements.length) await env.DB.batch(statements.map((st) => env.DB.prepare(st.query).bind(...st.binds))); },
     track: (name, dims) => ctx.waitUntil(track(env, name, { user: email, ...(dims ? { dims } : {}) })),
     legacy: (kind) => ctx.waitUntil(recordLegacy(env, { kind }, { user: email })),
-    pokeMe: () => ctx.waitUntil(poke(env, [email], { t: "me" })),
+    pokeMe: () => {
+      const done = poke(env, [email], { t: "me" }).then(() => {});
+      ctx.waitUntil(done);
+      return done;
+    },
+    reviewsDismissed: (bookId, taskIds) => bookStub(env, bookId).dismissReviews(email, taskIds).catch((e) => console.error("reviews dismissed", String(e))),
     waitCleared: (bookId, ref) => ctx.waitUntil(bookStub(env, bookId).waitCleared(ref, email).catch((e) => console.error("wait cleared", String(e)))),
     vapidKey: env.VAPID_PUBLIC_KEY ?? null,
     fcmOn: fcmOn(env),
