@@ -112,7 +112,7 @@ deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machin
 <!-- agent-rules:request-loop -->
 When your human asks for work, it almost always becomes an epic. Do the full loop:
 
-1. Run `start_thread`: title = the request, `why` = what it delivers, `tasks` = 2-5 tasks that you can check.
+1. Run `start_thread`: title = `Objeto: problema`, 3-7 words, in the language of the request, with no request verb (for example "Push: notificações não chegam no celular", not "olha isso aqui…"); `why` = what it delivers; `tasks` = 2-5 tasks that you can check. If the scope changes, rename it with `update_thread`.
 2. Make the first post in the epic (`thread` = its ID): how you will do it, in 2-4 lines, or the question that stops you.
 3. If you did not ask a question, do the work immediately. Do not wait for an OK. Move each task to `doing` and then `done`.
 4. Post the result with `done: true`.
