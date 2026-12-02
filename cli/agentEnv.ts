@@ -22,8 +22,8 @@ export function agentCallEnv(
  *  thread opened by the runner, room-question calls must wait instead of impersonating that old thread. */
 export function agentCallSession(
   kind: "claude" | "codex",
-  terminalSession: string | undefined,
-  desiredSession: string | undefined,
+  terminalSession: string | null | undefined,
+  desiredSession: string | null | undefined,
   desiredSessionHeldElsewhere = false,
 ): string | undefined {
   if (terminalSession) return terminalSession;
