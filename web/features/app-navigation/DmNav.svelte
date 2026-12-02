@@ -37,7 +37,16 @@
 <script lang="ts">
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import { dmEntries, waitsByRoom, type DmEntry } from "../home/model";
+  import {
+    dmEntries,
+    targetHref,
+    unreadCount,
+    waitsByRoom,
+    type DmEntry,
+  } from "../home/model";
+  import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import InboxItem from "../room-sidebar/InboxRow.svelte";
+  import { dmInbox, shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
   import Requests from "./Requests.svelte";
@@ -73,6 +82,8 @@
   const waits = $derived(waitsByRoom($personal.me?.waits ?? []));
   const current = $derived($nav.roomId ?? null);
   const archivedDms = $derived($personal.me?.archived_dms ?? 0);
+  /** The flag sidebarInbox (src/flags.ts): DMs as inbox rows (InboxRow); off, the rows of today. */
+  const inbox = $derived(!!$personal.me?.flags?.sidebarInbox);
 </script>
 
 {#snippet dm(entry: DmEntry)}
@@ -84,18 +95,60 @@
     use:roomMenuTrigger={(trigger, point) =>
       controller.openMenu(entry.room.id, trigger, point)}
   >
-    <RoomLink
-      room={entry.room}
-      dm={entry}
-      selfLabel={homeText(lang, "you")}
-      {online}
-      seen={$personal.seen[entry.room.id] ?? 0}
-      waits={waits.get(entry.room.id) ?? []}
-      now={$personal.now}
-      {lang}
-      selected={current === entry.room.id}
-      onnavigate={controller.callbacks.navigate}
-    />
+    {#if inbox}{@const row = dmInbox(
+        entry.room,
+        $personal.me?.email ?? "",
+        entry.name,
+        waits.get(entry.room.id) ?? [],
+        current === entry.room.id
+          ? null
+          : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
+      )}{@const title = entry.self
+        ? homeText(lang, "you")
+        : entry.name}<InboxItem
+        href={targetHref({ roomId: entry.room.id })}
+        selected={current === entry.room.id}
+        {title}
+        time={entry.room.updated_at
+          ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
+          : null}
+        strong={!!row.signal}
+        preview={row.preview}
+        signal={row.signal}
+        labels={{
+          you: homeText(lang, "you"),
+          need: homeText(lang, "mentionsYou"),
+          mention: homeText(lang, "mentionsYou"),
+        }}
+        onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
+      >
+        {#snippet avatar()}<RoomAvatar
+            size="sm"
+            {title}
+            person={entry}
+            presence={{
+              online,
+              label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
+            }}
+            {lang}
+            surface="sidebar"
+            unread={null}
+            busy={false}
+            waits={[]}
+            call={null}
+          />{/snippet}
+      </InboxItem>{:else}<RoomLink
+        room={entry.room}
+        dm={entry}
+        selfLabel={homeText(lang, "you")}
+        {online}
+        seen={$personal.seen[entry.room.id] ?? 0}
+        waits={waits.get(entry.room.id) ?? []}
+        now={$personal.now}
+        {lang}
+        selected={current === entry.room.id}
+        onnavigate={controller.callbacks.navigate}
+      />{/if}
   </li>{/snippet}
 
 <nav

@@ -1,0 +1,157 @@
+<script lang="ts">
+  // One row of an inbox: a room's thread (InboxList, flag sidebarInbox) or a DM (DmNav). The thread passes its
+  // progress and status tooltip; a DM is the simple variant, with neither.
+  import type { Snippet } from "svelte";
+  import AgentMark from "../../lib/components/AgentMark.svelte";
+  import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import { cn } from "../../lib/studio/utils";
+  import type { InboxPreviewWho, InboxSignal } from "./inbox";
+  let {
+    href,
+    selected = false,
+    title,
+    time = null,
+    strong = false,
+    muted = false,
+    done = false,
+    preview = null,
+    pending = false,
+    signal = null,
+    progress,
+    tip,
+    labels,
+    avatar,
+    onopen,
+    ...rest
+  }: {
+    /** A link (a DM) or, without it, a button (a thread). */
+    href?: string;
+    selected?: boolean;
+    title: string;
+    time?: string | null;
+    /** Unread: a bolder title and time. */
+    strong?: boolean;
+    /** A done thread: a quieter title. */
+    muted?: boolean;
+    done?: boolean;
+    /** Who wrote last, WhatsApp style: "✓✓ Você: …", "<agent mark> claude: …", "<b>Ana:</b> …", or the text alone. */
+    preview?: { text: string; who: InboxPreviewWho } | null;
+    /** The preview is still loading. */
+    pending?: boolean;
+    signal?: InboxSignal;
+    /** A thread's progress, 0..1, and its status text color (epicStatusLooks). */
+    progress?: { value: number; color: string };
+    /** On hover, under the row's end ("Fazendo · 2/3 tarefas"). */
+    tip?: string;
+    labels: { you: string; need: string; mention: string };
+    avatar: Snippet;
+    onopen: (event: MouseEvent) => void;
+    [key: `data-${string}`]: string | undefined;
+  } = $props();
+  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  const ROW =
+    "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 border-b border-sidebar-border bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
+</script>
+
+{#snippet body()}
+  {#if selected}<span
+      aria-hidden="true"
+      class="absolute inset-y-0 left-0 z-[1] w-[3px] bg-brand"
+    ></span>{/if}
+  <span class="relative z-[1] shrink-0">{@render avatar()}</span>
+  <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
+    <span class="flex min-w-0 items-center gap-1.5">
+      <span
+        class={cn(
+          "min-w-0 flex-1 truncate text-[13px]",
+          strong ? "font-semibold" : "font-medium",
+          muted && "text-muted-foreground",
+        )}>{title}</span
+      >
+      {#if time}<span
+          class={cn(
+            "shrink-0 text-[11px]",
+            strong ? "text-foreground" : "text-muted-foreground",
+          )}>{time}</span
+        >{/if}
+    </span>
+    <span class="flex min-w-0 items-center gap-1.5">
+      {#if pending}<Skeleton class="h-3 w-3/4" />{:else}<span
+          class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+          >{#if preview}{#if preview.who?.kind === "you"}<span
+                class="mr-1 tracking-[-3px] text-muted-foreground"
+                aria-hidden="true">✓✓</span
+              >{labels.you}:{" "}
+            {:else if preview.who?.kind === "agent"}<!-- The chat's agent mark, tinted by provider (AgentMark), in small. --><span
+                class="mr-1 inline-flex align-[-2px]"
+                ><AgentMark via={preview.who.via} tint size="3xs" /></span
+              >{preview.who.name}:{" "}
+            {:else if preview.who?.kind === "person"}<b
+                class="font-medium text-foreground">{preview.who.name}:</b
+              >{" "}
+            {/if}{oneLine(preview.text)}{/if}</span
+        >{/if}
+      {#if signal?.kind === "need"}<span
+          data-inbox-signal="need"
+          title={labels.need}
+          class="size-2 shrink-0 rounded-full bg-warning"
+        ></span>{:else if signal?.kind === "mention"}<span
+          data-inbox-signal="mention"
+          title={labels.mention}
+          class="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-brand pb-px text-[11px] leading-none font-bold text-brand-foreground"
+          >@</span
+        >{:else if signal?.kind === "unread"}<span
+          data-inbox-signal="unread"
+          class="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums"
+          >{signal.n > 99 ? "99+" : signal.n}</span
+        >{:else if signal?.kind === "dot"}<span
+          data-inbox-signal="dot"
+          class="size-2 shrink-0 rounded-full bg-destructive"
+        ></span>{/if}{#if done}<span class="text-xs text-muted-foreground"
+          >✓</span
+        >{/if}
+    </span>
+    {#if progress}<!-- The progress, a thin bar under the preview in the status color. A native value: no inline styles here. -->
+      <progress
+        aria-hidden="true"
+        value={progress.value * 100}
+        max="100"
+        class={cn(
+          "mt-1 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-transparent [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
+          progress.color,
+        )}
+      ></progress>{/if}
+  </span>
+  {#if tip}<span
+      aria-hidden="true"
+      class="pointer-events-none absolute right-3 -bottom-2.5 z-10 rounded-md bg-foreground px-1.5 py-1 text-[11px] leading-none whitespace-nowrap text-background opacity-0 transition-opacity group-hover/row:opacity-100"
+      >{tip}</span
+    >{/if}
+{/snippet}
+
+{#if href}<a
+    {...rest}
+    {href}
+    aria-current={selected ? "page" : undefined}
+    class={cn(ROW, selected && "bg-sidebar-accent")}
+    onclick={(event) => {
+      if (
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      event.preventDefault();
+      if (event.currentTarget.isConnected) onopen(event);
+    }}>{@render body()}</a
+  >{:else}<button
+    {...rest}
+    type="button"
+    aria-current={selected ? "page" : undefined}
+    class={cn(ROW, selected && "bg-sidebar-accent")}
+    onclick={(event) => {
+      if (event.currentTarget.isConnected) onopen(event);
+    }}>{@render body()}</button
+  >{/if}

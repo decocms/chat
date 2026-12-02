@@ -8,6 +8,7 @@
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
   import { epicStatusLook } from "./model";
+  import InboxRow from "./InboxRow.svelte";
   import {
     inboxLoading,
     inboxRows,
@@ -38,7 +39,6 @@
     ["all", vb.t("Todas")],
     ["done", vb.t("Done")],
   ] as const);
-  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 </script>
 
 <div data-sidebar-inbox class="-mx-2 flex min-w-0 flex-col max-md:min-h-0">
@@ -81,113 +81,60 @@
           : look.label}
         {@const agent = row.last?.kind === "agent"}
         {@const youLast = !!row.last && row.last.author === room.me && !agent}
-        <button
-          type="button"
+        <InboxRow
           data-inbox-row={row.epic.id}
-          aria-current={thread === row.epic.id ? "page" : undefined}
-          class={cn(
-            "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 border-b border-sidebar-border bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring max-md:py-3",
-            thread === row.epic.id && "bg-sidebar-accent",
-          )}
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) onopen(row.epic.id);
+          selected={thread === row.epic.id}
+          title={row.epic.title}
+          time={row.at ? vb.ago(row.at) : null}
+          strong={!!row.unread}
+          muted={row.done}
+          done={row.done}
+          pending={row.pending}
+          preview={row.last
+            ? {
+                text: row.last.text,
+                who: youLast
+                  ? { kind: "you" }
+                  : agent
+                    ? {
+                        kind: "agent",
+                        name: row.last.agent_name || row.last.via || "agent",
+                        via: agentVia(row.last),
+                      }
+                    : { kind: "person", name: vb.name(row.last.author) },
+              }
+            : null}
+          signal={row.signal}
+          progress={{ value: row.progress.width, color: look.text }}
+          {tip}
+          labels={{
+            you: vb.t("Você"),
+            need: vb.t("precisa de você"),
+            mention: vb.t("você foi mencionado"),
           }}
+          onopen={() => onopen(row.epic.id)}
         >
-          {#if thread === row.epic.id}<span
-              aria-hidden="true"
-              class="absolute inset-y-0 left-0 z-[1] w-[3px] bg-brand"
-            ></span>{/if}
-          {#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
-            <span class="relative z-[1] size-8 shrink-0 max-md:size-10"
-              ><AgentMark
-                via={agentVia(row.creator.agent)}
-                tint
-                size="base"
-                class="size-8 text-base max-md:size-10 max-md:text-lg"
-              /><PersonAvatar
-                size="xs"
-                email={row.creator.author}
-                version={vb.avatarVersion(row.creator.author)}
-                class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
-              /></span
-            >{:else}<PersonAvatar
-              email={row.creator.author ?? undefined}
-              version={row.creator.author
-                ? vb.avatarVersion(row.creator.author)
-                : undefined}
-              class="relative z-[1] size-8 shrink-0 max-md:size-10"
-            />{/if}
-          <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
-            <span class="flex min-w-0 items-center gap-1.5">
-              <span
-                class={cn(
-                  "min-w-0 flex-1 truncate text-[13px]",
-                  row.unread ? "font-semibold" : "font-medium",
-                  row.done && "text-muted-foreground",
-                )}>{row.epic.title}</span
-              >
-              {#if row.at}<span
-                  class={cn(
-                    "shrink-0 text-[11px]",
-                    row.unread ? "text-foreground" : "text-muted-foreground",
-                  )}>{vb.ago(row.at)}</span
-                >{/if}
-            </span>
-            <span class="flex min-w-0 items-center gap-1.5">
-              {#if row.pending}<Skeleton class="h-3 w-3/4" />{:else}<span
-                  class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-                  >{#if row.last}{#if youLast}<span
-                        class="mr-1 tracking-[-3px] text-muted-foreground"
-                        aria-hidden="true">✓✓</span
-                      >{vb.t("Você")}:{" "}
-                    {:else if agent}<!-- The chat's agent mark, tinted by provider (AgentMark), in small. --><span
-                        class="mr-1 inline-flex align-[-2px]"
-                        ><AgentMark
-                          via={agentVia(row.last)}
-                          tint
-                          size="3xs"
-                        /></span
-                      >{row.last.agent_name || row.last.via || "agent"}:{" "}
-                    {:else}<b class="font-medium text-foreground"
-                        >{vb.name(row.last.author)}:</b
-                      >{" "}
-                    {/if}{oneLine(row.last.text)}{/if}</span
-                >{/if}
-              {#if row.signal?.kind === "need"}<span
-                  data-inbox-signal="need"
-                  title={vb.t("precisa de você")}
-                  class="size-2 shrink-0 rounded-full bg-warning"
-                ></span>{:else if row.signal?.kind === "mention"}<span
-                  data-inbox-signal="mention"
-                  title={vb.t("você foi mencionado")}
-                  class="grid size-[18px] shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-brand-foreground"
-                  >@</span
-                >{:else if row.signal?.kind === "unread"}<span
-                  data-inbox-signal="unread"
-                  class="grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-brand-foreground"
-                  >{row.signal.n}</span
-                >{/if}{#if row.done}<span class="text-xs text-muted-foreground"
-                  >✓</span
-                >{/if}
-            </span>
-            <!-- The progress, a thin bar under the preview in the status color: done/total, full with no tasks. A native
-               value: no inline styles here. -->
-            <progress
-              aria-hidden="true"
-              value={row.progress.width * 100}
-              max="100"
-              class={cn(
-                "mt-1 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-transparent [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
-                look.text,
-              )}
-            ></progress>
-          </span>
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute right-3 -bottom-2.5 z-10 rounded-md bg-foreground px-1.5 py-1 text-[11px] leading-none whitespace-nowrap text-background opacity-0 transition-opacity group-hover/row:opacity-100"
-            >{tip}</span
-          >
-        </button>
+          {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
+              <span class="relative block size-8 max-md:size-10"
+                ><AgentMark
+                  via={agentVia(row.creator.agent)}
+                  tint
+                  size="base"
+                  class="size-8 text-base max-md:size-10 max-md:text-lg"
+                /><PersonAvatar
+                  size="xs"
+                  email={row.creator.author}
+                  version={vb.avatarVersion(row.creator.author)}
+                  class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
+                /></span
+              >{:else}<PersonAvatar
+                email={row.creator.author ?? undefined}
+                version={row.creator.author
+                  ? vb.avatarVersion(row.creator.author)
+                  : undefined}
+                class="size-8 max-md:size-10"
+              />{/if}{/snippet}
+        </InboxRow>
       {:else}
         <p class="px-3 py-6 text-center text-[13px] text-muted-foreground">
           {filter === "you"
