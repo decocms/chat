@@ -108,3 +108,12 @@ export function wakeTo(addr: Address, seats: (AddrSeat & { agent_id: string })[]
     .map((s) => s.agent_id)
     .sort();
 }
+
+/** The wake set of one message for one person (Gimenes, Dec 2026): wake = router(message) ∪ mentions(message). The
+ *  router (src/router.ts decideMessage, once per message and person in the room's DO) returns the agents to wake: none,
+ *  some or all (null = all of them). Every @mentioned agent is then added: the router only adds, it never drops a
+ *  mentioned agent. null = wake all. Ids sorted, no repeats. */
+export function wakeSet(router: readonly string[] | null, mentions: readonly string[]): string[] | null {
+  if (router === null) return null;
+  return [...new Set([...router, ...mentions])].sort();
+}

@@ -9,7 +9,17 @@
  */
 export type Waiter = { book: string; self?: string; done: () => void };
 
-export function hubWake() {
+/** How long a held message waits for its wake set ({t:"wake"}) before every listener of the room wakes. */
+export const HOLD_MS = 12_000;
+
+/** schedule: the timer for a held message (tests pass their own). */
+export function hubWake(
+  schedule: (fn: () => void, ms: number) => { cancel(): void } = (fn, ms) => {
+    const t = setTimeout(fn, ms);
+    t.unref?.();
+    return { cancel: () => clearTimeout(t) };
+  },
+) {
   let gen = 0,
     allGen = 0,
     agentsGen = 0;
@@ -19,6 +29,8 @@ export function hubWake() {
     open = new Map<string, number>(),
     hits = new Map<string, number>();
   const waiters = new Set<Waiter>();
+  // Held messages ({t:"me", hold}) waiting for their wake set: "<book>:<message id>" → the deadline's timer.
+  const held = new Map<string, { cancel(): void }>();
   const wakeIf = (hit: (w: Waiter) => boolean) => {
     for (const w of [...waiters])
       if (hit(w)) {
@@ -26,7 +38,7 @@ export function hubWake() {
         w.done();
       }
   };
-  return {
+  const api = {
     waiters,
     get gen() {
       return gen;
@@ -38,12 +50,46 @@ export function hubWake() {
     seen(book: string, self?: string) {
       if (book === "agents") return agentsGen;
       if (book === "*") return gen;
-      if (self) return Math.max(open.get(book) ?? 0, hits.get(self) ?? 0, allGen);
+      if (self)
+        return Math.max(open.get(book) ?? 0, hits.get(self) ?? 0, allGen);
       return Math.max(books.get(book) ?? 0, allGen);
     },
     bumpAgents() {
       agentsGen = ++gen;
       wakeIf((w) => w.book === "agents");
+    },
+    /** A new message whose wake set the router still decides (src/book.ts pokeMessage): the listeners that did not say
+     *  their agent (and all-rooms ones) wake now, as do the agents in `now` (the @mentioned); the others wait for
+     *  release() with the set, or HOLD_MS, then all of them wake. */
+    hold(book: string, id: number, now: readonly string[]) {
+      gen++;
+      books.set(book, gen);
+      for (const a of now) hits.set(a, gen);
+      wakeIf(
+        (w) =>
+          w.book !== "agents" &&
+          (w.book === "*" ||
+            (w.book === book && (!w.self || now.includes(w.self)))),
+      );
+      const key = `${book}:${id}`;
+      held.get(key)?.cancel();
+      held.set(
+        key,
+        schedule(() => {
+          held.delete(key);
+          api.bump(book);
+        }, HOLD_MS),
+      );
+    },
+    /** The wake set of a held message ({t:"wake"}): those agents wake; no `to` = all. A set that comes after the
+     *  deadline (everyone already woke) or for a message this hub never held is dropped. */
+    release(book: string, id: number, to?: readonly string[]) {
+      const key = `${book}:${id}`;
+      const h = held.get(key);
+      if (!h) return;
+      h.cancel();
+      held.delete(key);
+      api.bump(book, to);
     },
     /** No book: everything (the socket reconnected). to: only these agents' listeners of the room. */
     bump(book?: string, to?: readonly string[]) {
@@ -54,7 +100,14 @@ export function hubWake() {
         if (to) for (const id of to) hits.set(id, gen);
         else open.set(book, gen);
       }
-      wakeIf((w) => w.book !== "agents" && (!book || w.book === "*" || (w.book === book && (!to || !w.self || to.includes(w.self)))));
+      wakeIf(
+        (w) =>
+          w.book !== "agents" &&
+          (!book ||
+            w.book === "*" ||
+            (w.book === book && (!to || !w.self || to.includes(w.self)))),
+      );
     },
   };
+  return api;
 }
