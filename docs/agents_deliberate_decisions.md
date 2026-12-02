@@ -4304,3 +4304,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Add `fake-indexeddb` and pass its `indexedDB` to `createRoomCache` in the tests.
 - Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · Codex menus answered with arrows and enter
+
+- Agent: claude-opus-5-5
+- Context: The runner sends a menu of an agent's terminal to the room and types the answer. Claude Code takes the option's number. A Codex menu shows a `›` cursor and "enter confirm", and it is not known if a number alone selects and confirms it.
+- Decision: For Codex, move the cursor from the selected option (`menuOf` now returns `selected`) with `up` or `down`, then press `enter`. Claude Code keeps the number.
+- Other options: Press the number, then `enter`. Rejected: if the number already confirms, the extra `enter` can confirm the default of the next screen.
+- Risk: low
+- Undo: Type `String(i + 1)` for Codex too in `screenAsk`.
+- Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · Read the screen of an unknown Codex terminal
+
+- Agent: claude-opus-5-5
+- Context: A Codex that waits at a menu before its hooks run ("Hooks need review") is shown by herdr as `env` with no status, so `tend` ended it after 2 minutes and never sent its menu to the room.
+- Decision: For a Codex terminal that herdr does not know as Codex yet, `tend` reads the screen. A trust question uses the trust path, a menu goes to the room after `ASK_AFTER`, and the terminal is not ended while the menu shows.
+- Other options: Open Codex with `--dangerously-bypass-hook-trust`. Not done in this change: it runs hooks that nobody reviewed, and it is a product decision (a question in the Codex setup).
+- Risk: low
+- Undo: Remove the `d.kind === "codex"` block at the top of `tend`.
+- Status: open
