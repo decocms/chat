@@ -183,7 +183,7 @@
   // A person alone in a call is not recorded, and gets no warning.
   // A DM's call is recorded only when both say yes (Book.callConsent): the stage asks, and says who is waited for.
   const consent = $derived(
-    room.book.dm && room.callRecorded
+    room.book.dm && room.callRecorded && !room.noRecord
       ? (room.consent ?? { yes: [], no: [] })
       : null,
   );
@@ -200,6 +200,7 @@
   );
   const unrecorded = $derived(
     !!room.callRecorded &&
+      !room.noRecord &&
       !recording &&
       waited &&
       peers.length > 1 &&
@@ -462,6 +463,10 @@
             data-call-consent-waiting
             class="shrink-0 rounded-full bg-call-chip px-2 py-1 font-medium text-call-foreground"
             >{t("Gravação: esperando a outra pessoa aceitar")}</span
+          >{:else if room.noRecord && peers.length > 1}<span
+            data-call-norecord
+            class="shrink-0 rounded-full bg-call-chip px-2 py-1 font-medium text-call-foreground"
+            >{t("Esta call não vai ser gravada")}</span
           >{:else if unrecorded}<span
             data-call-unrecorded
             role="alert"

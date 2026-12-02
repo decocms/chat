@@ -15,10 +15,10 @@ export function createCallApi(fetcher?: FetchLike) {
     new Error(`call ${step} ${status}`);
   return {
     /** `thread`: the thread that the person has open (the server no longer uses it: a new call gets its own thread). */
-    async join(roomId: string, thread: string) {
+    async join(roomId: string, thread: string, record = true) {
       const response = await api.join.$post({
         param: param(roomId),
-        query: { thread },
+        query: { thread, norec: record ? "0" : "1" },
       });
       if (!response.ok) throw fail("join", response.status);
       return CallJoinResult.parse(await response.json()).session;

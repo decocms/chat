@@ -185,8 +185,8 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     callsOn: callsOn(env),
     allowCall: async () => (await env.AGENT_LIMIT.limit({ key: `call:${email}` })).success,
     // The thread the person has open is not the call's: the call is the room's, its chat the room's call chat.
-    callJoin: async (roomId) => {
-      const { session, record } = await callJoin(env, roomId, email, new URL(req0.url).origin);
+    callJoin: async (roomId, _thread, noRecord) => {
+      const { session, record } = await callJoin(env, roomId, email, new URL(req0.url).origin, noRecord);
       // The second person makes it a call to record: the recorder joins it, after the response.
       if (record) ctx.waitUntil(startRecorder(env, new URL(req0.url).origin, roomId));
       return { session };

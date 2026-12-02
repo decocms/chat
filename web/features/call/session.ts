@@ -807,7 +807,8 @@ export function createCallSession(
         void enqueue(sync);
       }
     },
-    join(muted = false) {
+    /** `record: false`: a call without recording (a casual chat); it counts only for the call that this join starts. */
+    join(muted = false, record = true) {
       if (get(state).phase !== "idle") return;
       state.set({
         ...IDLE,
@@ -835,7 +836,7 @@ export function createCallSession(
         if (at !== epoch) return stream.getTracks().forEach((t) => t.stop());
         mic = stream;
         try {
-          joined = await api.join(roomId, thread());
+          joined = await api.join(roomId, thread(), record);
           // Hung up while the room let me in: that session leaves at once, the room does not keep me in the call.
           if (at !== epoch) return leaveServer(joined);
           session = joined;

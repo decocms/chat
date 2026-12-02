@@ -270,6 +270,8 @@ export const RoomSnapshotSchema = z.object({
   callRecorded: opt(bool),
   /** Somebody in the room turned the live transcript of its calls off (call.transcript). */
   transcriptOff: opt(bool),
+  /** The call that is on was started without recording. */
+  noRecord: opt(bool),
   names: opt(z.record(str, str)),
   /** email → @handle: what a mention picked from the list inserts (shared/mention.ts). */
   handles: opt(z.record(str, str)),
