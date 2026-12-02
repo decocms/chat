@@ -87,11 +87,10 @@
                 class="mr-1 tracking-[-3px] text-muted-foreground"
                 aria-hidden="true">✓✓</span
               >{labels.you}:{" "}
-            {:else if preview.who?.kind === "agent"}<!-- The agent as its room handle, in the chat's agent-mention style (RichNodes.svelte). --><span
+            {:else if preview.who?.kind === "agent"}<!-- The agent by its plain name, as a person's. --><b
                 data-inbox-agent={preview.who.name}
-                class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"
-                >@{preview.who.name}</span
-              >:{" "}
+                class="font-medium text-foreground">{preview.who.name}:</b
+              >{" "}
             {:else if preview.who?.kind === "person"}<b
                 class="font-medium text-foreground">{preview.who.name}:</b
               >{" "}
