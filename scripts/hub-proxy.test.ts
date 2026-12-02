@@ -1,0 +1,142 @@
+// The hub as the CLI's one way to deco.chat (cli/hubProxy.ts, docs/machine-hub.md "One way out"): what it forwards,
+// what it keeps (tools/list), and how its own errors differ from deco.chat's answers.
+import { expect, test } from "bun:test";
+import {
+  forwardHeaders,
+  hubProxy,
+  toolsKey,
+  TOOLS_TTL_MS,
+} from "../cli/hubProxy";
+
+const ORIGIN = "https://chat.test";
+function fixture(
+  opts: {
+    session?: () => Promise<{ origin: string; access_token: string }>;
+    fail?: boolean;
+  } = {},
+) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  let t = 1_000;
+  const proxy = hubProxy({
+    session:
+      opts.session ?? (async () => ({ origin: ORIGIN, access_token: "tok" })),
+    machine: () => ({ "x-deco-chat-machine": "m_1" }),
+    now: () => t,
+    fetch: (async (url: string | URL, init: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (opts.fail) throw new Error("offline");
+      const body = JSON.parse(String(init.body ?? "{}")) as {
+        id?: number;
+        method?: string;
+      };
+      if (init.method === "PUT") return new Response("ok", { status: 200 });
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result:
+          body.method === "tools/list"
+            ? { tools: [{ name: "post" }] }
+            : { content: [] },
+      });
+    }) as typeof fetch,
+  });
+  return { proxy, calls, tick: (ms: number) => (t += ms) };
+}
+const req = (id: number, method: string) =>
+  JSON.stringify({ jsonrpc: "2.0", id, method, params: {} });
+
+test("forwardHeaders: the caller's MCP session and x-deco-chat-*, never the hub token or the machine", () => {
+  expect(
+    forwardHeaders({
+      "mcp-session-id": "s_1",
+      "x-deco-chat-agent": "a:b",
+      "x-deco-chat-hub": "secret",
+      "x-deco-chat-machine": "m_evil",
+      "x-deco-chat-machine-name": "evil",
+      authorization: "Bearer stolen",
+      host: "127.0.0.1:1",
+    }),
+  ).toEqual({ "mcp-session-id": "s_1", "x-deco-chat-agent": "a:b" });
+});
+
+test("mcp: the hub's session and machine go with the caller's headers; the caller's authorization never does", async () => {
+  const f = fixture();
+  const a = await f.proxy.mcp(req(1, "tools/call"), {
+    "mcp-session-id": "s_1",
+    authorization: "Bearer other",
+  });
+  expect(a.upstream).toBe(true);
+  expect(f.calls[0].url).toBe(`${ORIGIN}/mcp`);
+  expect(f.calls[0].init.headers).toMatchObject({
+    authorization: "Bearer tok",
+    "x-deco-chat-machine": "m_1",
+    "mcp-session-id": "s_1",
+  });
+});
+
+test("tools/list: one request to deco.chat per caller identity for TOOLS_TTL_MS, answered under each request's id", async () => {
+  const f = fixture();
+  const h = { "mcp-session-id": "s_1", "x-deco-chat-context": "1/2" };
+  await f.proxy.mcp(req(1, "tools/list"), h);
+  const again = await f.proxy.mcp(req(7, "tools/list"), {
+    ...h,
+    "x-deco-chat-context": "5/9",
+  });
+  expect(f.calls).toHaveLength(1);
+  expect(JSON.parse(again.body)).toEqual({
+    jsonrpc: "2.0",
+    id: 7,
+    result: { tools: [{ name: "post" }] },
+  });
+  // Another agent: its own list.
+  await f.proxy.mcp(req(2, "tools/list"), { "mcp-session-id": "s_2" });
+  expect(f.calls).toHaveLength(2);
+  f.tick(TOOLS_TTL_MS);
+  await f.proxy.mcp(req(3, "tools/list"), h);
+  expect(f.calls).toHaveLength(3);
+  // tools/call is never kept.
+  await f.proxy.mcp(req(4, "tools/call"), h);
+  await f.proxy.mcp(req(5, "tools/call"), h);
+  expect(f.calls).toHaveLength(5);
+  expect(toolsKey({ a: "1", "x-deco-chat-usage": "x" })).toBe(
+    toolsKey({ a: "1" }),
+  );
+});
+
+test("the hub's own errors: no session is fatal with its message, deco.chat unreachable is transient", async () => {
+  const none = fixture({
+    session: async () => {
+      throw new Error(
+        "Not logged in. Ask your human to run, in their own terminal: deco-chat login",
+      );
+    },
+  });
+  const a = await none.proxy.mcp(req(1, "tools/call"), {});
+  expect(a).toMatchObject({ upstream: false, error: "fatal", status: 502 });
+  expect(JSON.parse(a.body).error).toContain("Not logged in");
+  const off = fixture({ fail: true });
+  expect(await off.proxy.mcp(req(1, "tools/call"), {})).toMatchObject({
+    upstream: false,
+    error: "transient",
+    status: 503,
+  });
+  expect(await off.proxy.mcp("{nope", {})).toMatchObject({
+    error: "fatal",
+    status: 400,
+  });
+});
+
+test("put: only a one-time URL on the session's deco.chat", async () => {
+  const f = fixture();
+  expect(
+    await f.proxy.put(
+      `${ORIGIN}/api/upload/abc`,
+      "image/png",
+      new Uint8Array([1]),
+    ),
+  ).toMatchObject({ status: 200, upstream: true });
+  expect(
+    await f.proxy.put("https://evil.test/x", "image/png", new Uint8Array([1])),
+  ).toMatchObject({ status: 400, error: "fatal" });
+  expect(f.calls).toHaveLength(1);
+});

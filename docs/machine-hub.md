@@ -23,9 +23,26 @@ Status: proposal. It is not built yet. Discuss it in the epic in the project roo
 - Data goes in a separate HTTP request (`wait_for_messages`, `read_room`, `claude_rooms`).
 - Presence is real-time state. It is not history.
 
-## Not supported
+## One way out (CLI 1.10.29)
 
-- The long-poll fallback of the CLI (Node < 22, `DECO_CHAT_NO_HUB`).
+Every CLI process talks only to its machine's hub; only the hub talks to deco.chat (`cli/hubProxy.ts`). One hub per OS user, which is one account (`~/.deco-chat`).
+
+| Call                                                  | Before 1.10.29                                      | Now                                                                         |
+| ----------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------- |
+| `deco-chat call <tool>` (read_room, post, ack, …)     | 2 requests to `/mcp` (tools/list, tools/call)       | hub `POST /mcp`; the hub keeps tools/list for 5 min: 1 request to deco.chat |
+| listen's `wait_for_messages`                          | `/mcp` direct, after each hub wake and every 10 min | through the hub                                                             |
+| listen's wake                                         | hub `/wait` (the socket's pokes)                    | same                                                                        |
+| runner's `claude_rooms` check-in                      | `/mcp` direct, at least every 4 min                 | through the hub                                                             |
+| runner's desired list, report                         | hub `/desired`, `/report` (socket)                  | same                                                                        |
+| `deco-chat upload`                                    | `PUT` to the one-time URL direct                    | hub `PUT /put?url=` (deco.chat's origin only)                               |
+| update checks (`/cli.mjs`, `/api/tray/latest`)        | direct                                              | hub `GET /origin?path=` (only these paths)                                  |
+| session refresh (`/oauth/token`)                      | every process that called                           | only the hub                                                                |
+| `deco-chat login` (`/oauth/register`, `/oauth/token`) | direct                                              | direct: it makes the session the hub runs on                                |
+
+- Any command that needs deco.chat starts the hub if it is not running (`ensureHub`). If it cannot start, the command fails with a clear message. There is no direct path.
+- The hub forwards the caller's `mcp-session-id` and `x-deco-chat-*` headers (agent, seat, session, folder, role, context, CLI version) and sets the machine headers and the session itself. A hub's own error says so in `x-deco-chat-hub-error` (`fatal`: the CLI dies with its message, such as "Not logged in"; `transient`: loops retry).
+- A Node without WebSocket (< 22) or `DECO_CHAT_NO_HUB`: the hub still carries every call, but opens no socket (`hub.json` `socket: false`), so listeners long-poll `wait_for_messages` through it.
+- Not in scope: clients that are not the CLI (an MCP-only client, a cloud sandbox) call deco.chat directly.
 
 ## Changes (first estimate)
 
