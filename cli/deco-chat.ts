@@ -1019,9 +1019,14 @@ function coreArgv(d: DesiredAgent, o: { session?: string; fresh: boolean }): str
  *  still has its transcript here; else a new conversation with an id the runner picks. Codex picks its own thread id. */
 function sessionFor(d: DesiredAgent): { session?: string; fresh: boolean } {
   const known = d.session && /^[\w-]{8,80}$/.test(d.session) ? d.session : undefined;
-  if (d.kind === "codex") return { session: known, fresh: false };
+  if (d.kind === "codex") return { session: known && !heldElsewhere.has(known) ? known : undefined, fresh: false };
   return known && transcriptTail(known, 1) ? { session: known, fresh: false } : { session: randomUUID(), fresh: true };
 }
+/** Codex conversations that another Codex process holds (its shared app-server daemon, or the Codex app): `codex resume`
+ *  stops at "This conversation is open in another app" (thread-store conflict: "already has an active writer"). The
+ *  runner opens a new conversation for them instead. */
+const heldElsewhere = new Set<string>();
+const OPEN_ELSEWHERE = /This conversation is open in another app[\s\S]{0,200}press R to continue/;
 /** How long a terminal sits at a menu before the runner asks in the room: the hooks post theirs at once, so a menu still
  *  on the screen after this is one no hook saw. */
 const ASK_AFTER = 20_000;
@@ -1360,6 +1365,15 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
   tended.set(t.address, e);
   const label = `@${d.name} (${d.title})`;
   try {
+    // A resumed Codex whose conversation another Codex process holds waits for "press R" forever: a new conversation.
+    const resumed = e.session ?? d.session ?? undefined;
+    if (d.kind === "codex" && resumed && !heldElsewhere.has(resumed) && t.status !== "working" && OPEN_ELSEWHERE.test(String(hc("read", t.address, "--lines", "30").text ?? ""))) {
+      heldElsewhere.add(resumed);
+      hc("kill", t.address);
+      tended.delete(t.address);
+      log("warn", "reconcile", `${label}: its conversation ${short(resumed, 8)} is open in another Codex process (its app-server daemon or the Codex app); ended terminal ${t.address} to open a new conversation`, { room: d.room_id });
+      return;
+    }
     if (t.agent !== hcApp(d.kind)) {
       // A Codex at a menu before its hooks run ("Hooks need review", for one) is not known to herdr as Codex yet: the
       // terminal shows the program that started it (`env`) and no status. Its menu goes to the room like a blocked

@@ -4334,3 +4334,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Report `running` instead of `asking` in `runnerPass`, and remove `asking` from `STATES` in src/desiredState.ts.
 - Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · A new conversation when another Codex process holds the old one
+
+- Agent: claude-opus-5-5
+- Context: In the e2e test the runner resumed a Codex conversation (`codex resume <id> -c …`, in-process) that the shared app-server daemon still held (an older runner had opened it there, and a `--codex-wake` listener kept waking it). Codex stopped at "This conversation is open in another app. Close it there and press R" (log: "thread-store conflict: … already has an active writer"), and nobody sees that screen.
+- Decision: When a Codex terminal that is not working shows that screen, the runner ends it and remembers the conversation (`heldElsewhere`): the next pass opens the agent in a new conversation (no `resume`).
+- Other options: Press `f` (fork) on that screen: keeps the context, but the fork's first prompt is not known to be the listen task. Stop the daemon: it would stop the Codex windows of the person.
+- Risk: low: the agent loses the context of the old conversation (it is still in Codex's history).
+- Undo: Remove the `OPEN_ELSEWHERE` block at the top of `tend` and the `heldElsewhere` check in `sessionFor`.
+- Status: open
