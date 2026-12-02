@@ -560,3 +560,17 @@ test("every thread starts from a message: backlog epics too, old ones are backfi
     f.db.query(`SELECT count(*) AS n FROM epics WHERE from_msg IS NULL`).get(),
   ).toEqual({ n: 0 });
 });
+
+test("the room's last line keeps the agent's room name (books.last_agent_name, the DM row's author)", async () => {
+  const f = fixture();
+  f.book.addMessage("main", email, "pronto", {
+    kind: "agent",
+    agentName: "bugmachine",
+  });
+  f.book.addMessage("main", email, "valeu");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const touches = f.d1.filter((row) => row.query.includes("last_agent_name"));
+  expect(touches.length).toBe(2);
+  expect(touches[0]!.values.at(-1)).toBe("bugmachine");
+  expect(touches[1]!.values.at(-1)).toBeNull();
+});

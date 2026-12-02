@@ -341,3 +341,27 @@ test("search marks: words found accent- and case-blind", () => {
   ]);
   expect(markParts("abc", "x")).toEqual([{ text: "abc", hit: false }]);
 });
+
+test("DM preview: the agent's room name from /api/me (last_agent_name), agent only without it", () => {
+  expect(
+    dmInbox(
+      {
+        last_by: "zip@deco.cx",
+        last_agent: 1,
+        last_agent_name: "bugmachine",
+        last_text: "feito",
+      },
+      ME,
+      "Zip",
+      [],
+      null,
+    ).preview,
+  ).toEqual({
+    text: "feito",
+    who: { kind: "agent", name: "bugmachine" },
+  });
+  expect(
+    dmInbox({ last_by: "zip@deco.cx", last_text: "oi" }, ME, "Zip", [], null)
+      .preview?.who,
+  ).toBeNull();
+});

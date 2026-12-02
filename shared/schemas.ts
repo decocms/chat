@@ -841,6 +841,8 @@ export const MeBook = z.object({
   last_text: z.optional(str),
   /** 1 = that person's agent wrote it. */
   last_agent: z.optional(num),
+  /** That agent's @name in the room (claude-2, bugmachine) when an agent wrote it; absent on older rows. */
+  last_agent_name: z.optional(str),
   /** The folder on your rail this room is in (yours only, `folders`). */
   rail_folder: z.optional(str),
   /** A call is on in the room: the names of who is in it, as a JSON array (null = no call). */
