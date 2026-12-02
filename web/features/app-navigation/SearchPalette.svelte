@@ -5,6 +5,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";
+  import { fitViewport } from "./fitViewport";
   import Icon from "../../lib/studio/Icon.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { commandItemVariants } from "../../lib/studio/command";
@@ -229,10 +230,11 @@
     </div>
     <div
       bind:this={list}
+      use:fitViewport
       id="room-results"
       role="listbox"
       aria-label={text("search")}
-      class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]"
+      class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]"
     >
       {#each groups as { group, label, rows: entries } (group)}<div
           role="group"
