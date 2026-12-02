@@ -187,7 +187,7 @@
     {#if loading}{#each [0, 1, 2, 3, 4] as index (index)}<div
           data-inbox-skeleton
           aria-hidden="true"
-          class="flex gap-2.5 border-b border-sidebar-border px-3 py-2.5 max-md:py-3"
+          class="flex gap-2.5 px-3 py-2.5 max-md:py-3"
         >
           <Skeleton class="size-8 shrink-0 rounded-full max-md:size-10" />
           <div class="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
