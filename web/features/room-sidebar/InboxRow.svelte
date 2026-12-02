@@ -55,14 +55,10 @@
   const BADGE =
     "flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums";
   const ROW =
-    "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 border-b border-sidebar-border bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
+    "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
 </script>
 
 {#snippet body()}
-  {#if selected}<span
-      aria-hidden="true"
-      class="absolute inset-y-2 left-1 z-[1] w-[3px] rounded-full bg-brand"
-    ></span>{/if}
   <span class="relative z-[1] shrink-0">{@render avatar()}</span>
   <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
     <span class="flex min-w-0 items-center gap-1.5">
