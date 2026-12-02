@@ -2463,6 +2463,9 @@ export class Book extends DurableObject<Env> {
     this.set("http_here", JSON.stringify(all));
     this.hereCache = all;
     if (here && this.knownThread(thread)) this.readThread(email, thread);
+    // As a socket's open (fetch, below): the room is read up to its newest message, so the dot stays gone after a
+    // refresh (human_reads, /api/me read_id). Since #799 the app opens no /ws/:id, and this is its only open.
+    if (opened) this.ctx.waitUntil(this.markRead([email], (this.sql.exec(`SELECT max(id) AS id FROM messages`).one().id as number) ?? 0));
     const online = this.online();
     if (online.join(",") !== before) this.broadcast({ t: "online", online });
     // opened: not here a moment ago (a heartbeat is not an open).
