@@ -1,6 +1,7 @@
 import { writable, type Readable } from "svelte/store";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ChatMessage } from "../../app/chatTypes";
+import { optimisticWaits, type OptimisticWaits } from "../waits/optimistic";
 /**
  * Optimistic reactions: a click on a chip (or a quick reaction) changes your reaction at once, so the chip pops,
  * bumps or rolls (arrivals.ts) before the room answers. Each (room, message, emoji) that waits on the room keeps what
@@ -37,6 +38,7 @@ export function createOptimisticReactions(
     schedule: (fn, ms) => setTimeout(fn, ms),
     cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   },
+  waits: Pick<OptimisticWaits, "hide"> = optimisticWaits,
 ) {
   const pending = new Map<string, ReactionPending>();
   const timers = new Map<string, unknown>();
@@ -77,7 +79,13 @@ export function createOptimisticReactions(
     if (!entry) return;
     entry.inflight = true;
     stopTimer(key);
+    // Adding a reaction answers the message's wait on you (src/book.ts reactedHere): it goes at once, and comes back
+    // if the toggle fails (waits/optimistic.ts). Taking a reaction off shows nothing again.
+    const hidden = entry.base
+      ? null
+      : waits.hide((wait) => wait.book_id === roomId && wait.ref === `m${id}`);
     const fail = () => {
+      hidden?.rollback();
       if (pending.get(key) !== entry) return;
       drop(key);
       const mark = Symbol();
@@ -98,8 +106,9 @@ export function createOptimisticReactions(
     }
     outcome.then(
       (result) => {
-        if (pending.get(key) !== entry) return;
         if (!result.ok) return fail();
+        hidden?.confirm();
+        if (pending.get(key) !== entry) return;
         entry.inflight = false;
         entry.base = !entry.base;
         // Changed your mind while it went: one more toggle, so the room ends where you clicked last.
