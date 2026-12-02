@@ -7,18 +7,20 @@
   import Button from "../../lib/studio/Button.svelte";
   import MutationStatus from "./MutationStatus.svelte";
   let { room, index, owner, vb }: SuggestionPreviewProps = $props();
-  const status = untrack(() => owner.state);
+  const edits = untrack(() => owner.edits);
   const suggestion = $derived(room.suggestions[index]);
-  const busy = $derived(
-    $status.phase === "pending" || $status.phase === "unconfirmed",
-  );
+  /** Accepted or dismissed: drawn as answered until the room drops it (optimistic). */
+  const busy = $derived.by(() => {
+    void $edits;
+    return (
+      !!suggestion && !!owner.suggestionIntent(suggestionIdentity(suggestion))
+    );
+  });
   let active = true;
   function act(accept: boolean, shown: Suggestion) {
     if (!active || busy || !suggestion || !room.members.includes(room.me))
       return;
-    const expected = suggestionIdentity(shown);
-    if (suggestionIdentity(room.suggestions[index]!) !== expected) return;
-    void owner.run({ t: "suggestion", i: index, accept, expected: shown });
+    void owner.suggestion(index, accept, shown);
   }
   onDestroy(() => {
     active = false;

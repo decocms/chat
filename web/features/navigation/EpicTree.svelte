@@ -116,13 +116,7 @@
   /** Threads with a message you have not seen (Book.unreadThreads): their names are bolder (Valls). */
   const unread = $derived(new Set(room.unread ?? []));
   let navigation = $derived(session.state);
-  const mutation = untrack(() => mutations.state);
-  const mutationBusy = $derived(
-    $mutation.phase === "pending" || $mutation.phase === "unconfirmed",
-  );
   let error = $state("");
-  /** The order just dropped, shown until the server confirms (or refuses) it. */
-  let localOrder = $state<string[] | null>(null);
   /** The order while a row is dragged: the others make room. */
   let dragOrder = $state<string[] | null>(null);
   let disposed = false;
@@ -143,13 +137,13 @@
     rowNodes.clear();
   });
   const edits = untrack(() => mutations.edits);
-  /** The room's threads as drawn: a state or pin just changed shows at once (optimistic). */
+  /** The room's threads as drawn: a state, pin or order just changed shows at once (optimistic). */
   const epics = $derived.by(() => {
     void $edits;
-    return room.epics.map((epic) => mutations.drawn(epic));
+    return mutations.arranged(room.epics.map((epic) => mutations.drawn(epic)));
   });
   const orderedEpics = $derived.by(() => {
-    const order = dragOrder ?? localOrder;
+    const order = dragOrder;
     if (!order) return epics;
     const position = new Map(order.map((id, index) => [id, index]));
     return [...epics].sort(
@@ -262,16 +256,9 @@
     if (disposed || !view) return;
     generation++;
     requested = null;
-    localOrder = null;
     setNavigationView(session, view);
     onviewchange(view);
     error = "";
-  }
-  async function submit(command: Parameters<RoomMutations["run"]>[0]) {
-    if (disposed || mutationBusy || session.roomId !== room.id) return false;
-    error = "";
-    const success = await mutations.run(command);
-    return success;
   }
   $effect(() => {
     // A suggestion opened from elsewhere (a link, Back) opens the Open tab, with its row.
@@ -296,13 +283,11 @@
       active instanceof HTMLElement && rowNodes.get(from)?.contains(active)
         ? active
         : null;
-    const targetThread = thread;
-    localOrder = ids;
-    const saved = await submit({ t: "epic.order", ids });
-    if (generation !== version) return;
-    if (saved && !disposed && thread === targetThread)
-      requested = { ids, from, anchor, generation: version, thread };
-    else localOrder = null;
+    if (session.roomId !== room.id) return;
+    error = "";
+    requested = { ids, from, anchor, generation: version, thread };
+    const saved = await mutations.order(ids);
+    if (!saved && generation === version) requested = null;
   }
   /** A row was dropped at a new place among its siblings. */
   function sorted(move: SortMove) {
@@ -326,14 +311,12 @@
     if (!request) return;
     if (request.thread !== thread || mode !== "open") {
       requested = null;
-      localOrder = null;
       generation++;
       return;
     }
     const current = epics.map((epic) => epic.id);
     if (!current.includes(request.from)) {
       requested = null;
-      localOrder = null;
       restoreOrderFocus(request);
       return;
     }
@@ -347,7 +330,6 @@
     )
       return;
     requested = null;
-    localOrder = null;
     announcement = vb.t("Ordem das threads atualizada.");
     restoreOrderFocus(request);
   });
@@ -500,10 +482,7 @@
               sortId={epic.id}
               index={siblingIndex.get(epic.id) ?? 0}
               group={groupOf(epic.id)}
-              disabled={mutationBusy ||
-                value !== "open" ||
-                row.hasChildren ||
-                !epic.pinned}
+              disabled={value !== "open" || row.hasChildren || !epic.pinned}
               id={rowIds.get(epic.id)}
               data-epic={epic.id}
               class="group/row relative"
@@ -737,7 +716,6 @@
   {#key menu}{#if menu && menuEpic}{@const target = menuEpic}<ThreadMenu
         epic={target}
         point={menu.point}
-        busy={mutationBusy}
         t={vb.t}
         onclose={closeMenu}
         oncopy={() => void copyThreadLink(target.id)}

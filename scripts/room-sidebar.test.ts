@@ -103,11 +103,16 @@ test("suggestion precondition rejects unseen index shifts while old index-only c
     suggestionIdentity({ ...shown, why: "edited" }),
   );
 });
-test("suggestion sends canonical snapshot, waits ACK plus removal and does not create an epic locally", async () => {
+test("suggestion sends canonical snapshot, is drawn answered at once and stays until the room drops it", async () => {
   const h = harness(),
     original = h.r.suggestions[0]!,
-    result = h.owner.run({ t: "suggestion", i: 0, accept: true });
-  await Promise.resolve();
+    identity = suggestionIdentity(original),
+    result = h.owner.suggestion(0, true, original);
+  expect(h.owner.suggestionIntent(identity)).toEqual({
+    index: 0,
+    accept: true,
+    identity,
+  });
   expect(h.sent[0]).toEqual({
     t: "suggestion",
     i: 0,
@@ -115,71 +120,57 @@ test("suggestion sends canonical snapshot, waits ACK plus removal and does not c
     expected: original,
   });
   h.pending.resolve({ ok: true });
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(get(h.owner.state).phase).toBe("pending");
-  h.sync({ ...h.r, suggestions: h.r.suggestions.slice(1) });
   expect(await result).toBe(true);
+  expect(h.owner.suggestionIntent(identity)).not.toBeNull();
+  h.sync({ ...h.r, suggestions: h.r.suggestions.slice(1) });
+  expect(h.owner.suggestionIntent(identity)).toBeNull();
   expect(h.r.epics).toHaveLength(1);
-  expect(h.r.messages).toHaveLength(0);
   h.owner.dispose();
   expect(h.timers.size).toBe(0);
 });
-test("prequeue suggestion replacement is refused before sending and definite server mismatch permits fresh review", async () => {
+test("a suggestion that changed is not sent; a refused one rolls back with its error", async () => {
   const h = harness(),
-    result = h.owner.run({ t: "suggestion", i: 0 });
+    shown = h.r.suggestions[0]!;
   h.sync({ ...h.r, suggestions: h.r.suggestions.slice(1) });
-  expect(await result).toBe(false);
+  expect(await h.owner.suggestion(0, true, shown)).toBe(false);
   expect(h.sent).toHaveLength(0);
-  expect(get(h.owner.state).phase).toBe("error");
-  h.owner.dispose();
   const next = harness(),
-    server = next.owner.run({ t: "suggestion", i: 0 });
-  await Promise.resolve();
+    server = next.owner.suggestion(0, false, next.r.suggestions[0]!);
   next.pending.resolve({ ok: false, error: "suggestion changed" });
   expect(await server).toBe(false);
-  expect(get(next.owner.state).phase).toBe("error");
-  next.owner.dispose();
+  expect(next.owner.suggestionIntent()).toBeNull();
+  expect(get(next.owner.state)).toEqual({
+    phase: "error",
+    error: "suggestion changed",
+  });
 });
-test("epic mutations reconcile canonical before ACK and preserve uncertain operations without automatic retries", async () => {
+test("a dropped order is drawn at once and kept until the room shows it", async () => {
   const h = harness(),
-    result = h.owner.run({ t: "epic.owner", id: "e", owner: "me@test" });
-  await Promise.resolve();
-  h.sync({ ...h.r, epics: [{ ...h.r.epics[0]!, owner: "me@test" }] });
-  expect(get(h.owner.state).phase).toBe("pending");
-  h.fire();
-  expect(get(h.owner.state).phase).toBe("unconfirmed");
-  expect(await h.owner.run({ t: "epic.del", id: "e" })).toBe(false);
-  expect(h.sent).toHaveLength(1);
+    two = { ...h.r, epics: [...h.r.epics, { id: "f", title: "F", tasks: [] }] };
+  h.sync(two);
+  const ids = (list: { id: string }[]) => list.map((epic) => epic.id);
+  const result = h.owner.order(["f", "e"]);
+  expect(ids(h.owner.arranged(two.epics))).toEqual(["f", "e"]);
   h.pending.resolve({ ok: true });
   expect(await result).toBe(true);
-  expect(get(h.owner.state).phase).toBe("idle");
-  h.owner.dispose();
+  expect(ids(h.owner.arranged(two.epics))).toEqual(["f", "e"]);
+  h.sync({ ...two, epics: [two.epics[1]!, two.epics[0]!] });
+  expect(ids(h.owner.arranged(two.epics))).toEqual(["e", "f"]);
+  const r = harness();
+  r.sync(two);
+  const refused = r.owner.order(["f", "e"]);
+  r.pending.resolve({ ok: false, error: "invalid command" });
+  expect(await refused).toBe(false);
+  expect(ids(r.owner.arranged(two.epics))).toEqual(["e", "f"]);
 });
-test("lost ACK and explicit local review release operation without retrying or synthesizing canonical state", async () => {
+test("room/account revocation and disposal drop what is drawn and cancel every timer", async () => {
   const h = harness(),
-    result = h.owner.run({ t: "epic.done", id: "e", done: true });
-  await Promise.resolve();
-  h.pending.resolve({ ok: false, error: "disconnected" });
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(get(h.owner.state).phase).toBe("unconfirmed");
-  expect(h.r.epics[0]?.done).toBeUndefined();
-  h.owner.review();
-  expect(await result).toBe(false);
-  expect(h.sent).toHaveLength(1);
-  h.owner.dispose();
-});
-test("room/account revocation and disposal invalidate late replies and cancel every timer", async () => {
-  const h = harness(),
-    result = h.owner.run({ t: "epic.del", id: "e" });
-  await Promise.resolve();
+    result = h.owner.edit({ t: "epic.pin", id: "e", pinned: true });
+  h.pending.resolve({ ok: false, error: "timeout" });
+  expect(await result).toBe(true);
+  expect(h.timers.size).toBe(1);
   h.sync({ ...h.r, me: "other@test" });
-  expect(await result).toBe(false);
-  h.pending.reject(new Error("late"));
-  await Promise.resolve();
-  await Promise.resolve();
+  expect(h.owner.drawn(h.r.epics[0]!).pinned).toBeUndefined();
   expect(get(h.owner.state)).toEqual({ phase: "idle", error: "" });
   expect(h.timers.size).toBe(0);
   h.owner.dispose();
