@@ -79,6 +79,10 @@ export type Orphan = { pid: number; agent_id: string; command: string };
 const AGENT_PROGRAM = /^(?:\S*\/)?(?:claude|codex)(?:\s|$)|^(?:\S*\/)?(?:node|bun)\s+\S*\/(?:claude|codex)(?:\.m?js)?(?:\s|$)/;
 export const agentProgram = (command: string) => AGENT_PROGRAM.test(command);
 
+/** The shared daemon may inherit the first room's launch token. */
+const codexDaemonRoots = (table: ProcessRow[]) =>
+  table.filter((row) => /[\\/]app-server-daemon[\\/]releases[\\/]/.test(row.command?.split(/\s+--/)[0] ?? "")).map((row) => row.pid);
+
 /**
  * The failsafe sweep's targets: the top of each tree of processes marked with an agent's launch token (`marked`: pid →
  * agent id) that runs outside every live terminal. `keep`: the root pids of the live herdr-core terminals and the
@@ -94,8 +98,7 @@ export function orphanRoots(
   o: { minAge?: number; running?: ReadonlySet<string> } = {},
 ): Orphan[] {
   const minAge = o.minAge ?? 20;
-  // The shared Codex daemon can inherit the launch token of its first room.
-  const daemons = table.filter((row) => /[\\/]app-server-daemon[\\/]releases[\\/]/.test(row.command?.split(/\s+--/)[0] ?? "")).map((row) => row.pid);
+  const daemons = codexDaemonRoots(table);
   const spared = new Set([...processTree([...keep, ...daemons], table), ...ancestors(keep, table), ...keep]);
   const rows = new Map(table.map((r) => [r.pid, r]));
   const candidate = (pid: number) => {
@@ -143,7 +146,7 @@ export async function killTree(
     confirm = o.confirm ?? KILL_CONFIRM,
     poll = o.poll ?? 200;
   const table = deps.table();
-  const pids = processTree(roots, table, o.spare);
+  const pids = processTree(roots, table, new Set([...(o.spare ?? []), ...codexDaemonRoots(table)]));
   const commands = new Map(table.map((r) => [r.pid, (r.command ?? "").split(/\s+/)[0].replace(/^.*\//, "").slice(0, 40)]));
   try {
     o.polite?.();

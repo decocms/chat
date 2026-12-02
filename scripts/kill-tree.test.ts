@@ -180,3 +180,15 @@ test("closing the first Codex room spares its shared daemon and other rooms", ()
   const marked = new Map([...MARKED, [910, B], [911, B]]);
   expect(orphanRoots(table, marked, [900, 200]).map((o) => o.pid)).toEqual([500, 600, 700]);
 });
+
+test("stopping the terminal that started the shared daemon spares the daemon subtree", async () => {
+  const table = [...TREE,
+    { pid: 910, ppid: 300, command: "/home/user/.codex/packages/app-server-daemon/releases/v1/codex app-server-daemon" },
+    { pid: 911, ppid: 910, command: "codex app-server" },
+  ];
+  const s = system(table);
+  await killTree([200], s.deps);
+  expect(s.alive.has(300)).toBe(false);
+  expect(s.alive.has(910)).toBe(true);
+  expect(s.alive.has(911)).toBe(true);
+});
