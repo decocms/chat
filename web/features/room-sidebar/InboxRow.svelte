@@ -51,6 +51,9 @@
     [key: `data-${string}`]: string | undefined;
   } = $props();
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  /** The @ and the unread count are one badge: the notification red (as the count was), white text, same size. */
+  const BADGE =
+    "flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums";
   const ROW =
     "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 border-b border-sidebar-border bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
 </script>
@@ -101,12 +104,10 @@
         ></span>{:else if signal?.kind === "mention"}<span
           data-inbox-signal="mention"
           title={labels.mention}
-          class="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-brand pb-px text-[11px] leading-none font-bold text-brand-foreground"
-          >@</span
+          class={BADGE}>@</span
         >{:else if signal?.kind === "unread"}<span
           data-inbox-signal="unread"
-          class="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums"
-          >{signal.n > 99 ? "99+" : signal.n}</span
+          class={BADGE}>{signal.n > 99 ? "99+" : signal.n}</span
         >{:else if signal?.kind === "dot"}<span
           data-inbox-signal="dot"
           class="size-2 shrink-0 rounded-full bg-destructive"
