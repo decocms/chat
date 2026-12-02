@@ -7,6 +7,9 @@ export const PersonEventSchemas = {
     t: z.literal("me"),
     book: z.optional(z.string()),
     msg: z.optional(z.literal(1)),
+    /** A new message's poke only: the person's agents (`a_…` ids) it is for (src/router-rule.ts wakeTo); [] = none
+     *  of them. The CLI hub wakes only those listeners; without `to`, all of them. The app ignores it. */
+    to: z.optional(z.array(z.string())),
   }),
   agents: z.object({ t: z.literal("agents"), book: z.string() }),
   focus: z.object({ t: z.literal("focus"), book: z.string() }),
