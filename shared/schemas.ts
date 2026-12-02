@@ -1325,14 +1325,18 @@ export type RecordedBody = z.infer<typeof RecordedBody>;
 /** POST /api/calls/live, from the recorder's container while the call is on: what was said in the last part. */
 export const LiveBody = z.object({
   room: z.string().check(z.regex(/^[a-z0-9]{6,40}$/)),
-  lines: z
-    .array(
-      z.object({
-        name: z.string().check(z.maxLength(80)),
-        text: z.string().check(z.maxLength(4000)),
-      }),
-    )
-    .check(z.maxLength(50)),
+  lines: z.optional(
+    z
+      .array(
+        z.object({
+          name: z.string().check(z.maxLength(80)),
+          text: z.string().check(z.maxLength(4000)),
+        }),
+      )
+      .check(z.maxLength(50)),
+  ),
+  /** The recording's time notice: the call has been recorded for this many minutes. */
+  notice: z.optional(z.number().check(z.int(), z.minimum(1), z.maximum(600))),
 });
 export type LiveBody = z.infer<typeof LiveBody>;
 export type CallJoinResult = z.infer<typeof CallJoinResult>;

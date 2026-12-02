@@ -317,7 +317,9 @@ app.post("/api/calls/live", async (c) => {
   if (!secret || !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)) return c.text("forbidden", 403);
   const body = LiveBody.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.text("bad request", 400);
-  return c.json({ posted: await bookStub(c.env, body.data.room).callTranscript(body.data.room, body.data.lines) });
+  const book = bookStub(c.env, body.data.room);
+  if (body.data.notice) await book.callRecordNotice(body.data.room, body.data.notice);
+  return c.json({ posted: body.data.lines?.length ? await book.callTranscript(body.data.room, body.data.lines) : 0 });
 });
 
 // Page views are counted server-side (no client script, no cookie), off the response path.
