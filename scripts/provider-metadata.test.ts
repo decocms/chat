@@ -42,6 +42,23 @@ const stub = {
   }),
   agentPost: async () => ({ ok: true, id: 3 }),
   agentAck: async () => {},
+  agentWork: async () => ({}),
+  // The room's DO runs the router's decision once per message and person (src/book.ts routeOnce).
+  routeOnce: async (
+    bookId: string,
+    email: string,
+    agent: string,
+    id: number,
+    rulesOnly?: boolean,
+  ) =>
+    (await import("../src/router")).decideMessage(
+      fixture() as never,
+      stub as never,
+      { email, agent },
+      bookId,
+      id,
+      rulesOnly,
+    ),
 };
 mock.module("../src/rooms", () => ({
   bookStub: () => stub,

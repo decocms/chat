@@ -78,7 +78,8 @@ import { AGENT_LATENCY_EVENT, AGENT_LATENCY_MAX_MS, agentKindOf, type AgentLaten
 import { hasInlineMark } from "../shared/inlineMarks";
 import { ASK_OPENER, BACKFILL_SQL, isPermissionAsk, PUBLIC_SQL, VISIBLE_SQL, privateOwner, recipients } from "./privateAsk";
 import { forRole, handlesOf, parseRole, wakes, type Role } from "../shared/roles";
-import { address, wakeTo, type AddrMsg, type Address } from "./router-rule";
+import { address, wakeSet, wakeTo, type AddrMsg, type Address } from "./router-rule";
+import { decideMessage, type Routed } from "./router";
 import { roomSeats, seatsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
@@ -142,6 +143,10 @@ const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its fi
 // Agents can't talk among themselves forever: after this many messages in a row with no human, the thread pauses.
 const AGENT_STREAK_MAX = 6;
 const AGENT_READ_MAX = 60;
+/** Post-time router decisions per person and room each minute (Book.routeBudget). */
+const ROUTE_PER_MIN = 8;
+/** One member's wake for a new message (Book.wakePlan). */
+type WakePlan = { to: string[] } | { hold: true; now: string[]; agent: string; live: string[]; seats: Awaited<ReturnType<typeof roomSeats>> };
 const ORIGIN_TEXT_MAX = 1200;
 /** An agent's view of a reply: "↩ in reply to <who> #<id>: "<start of it>"" on top of the reply's own text. */
 /** Text written by someone other than the reader's human, fenced so the model can't mistake it for its human or the
@@ -956,43 +961,106 @@ export class Book extends DurableObject<Env> {
   pokeMembers(msg = false) {
     this.ctx.waitUntil(this.members().then((m) => poke(this.env, m, { t: "me", book: this.get("book_id") ?? undefined, ...(msg ? { msg: 1 as const } : {}) })).catch(() => {}));
   }
-  /** A new message's poke: like pokeMembers(true), but each person's poke names the agents of theirs it is for
-   *  (`to`, src/router-rule.ts wakeTo), so their CLI hub wakes only those listeners, not every agent of theirs in the
-   *  room. Whatever fails here, the plain poke goes (wake all, as before). */
+  /** A new message's poke (docs/architecture.md, "Targeted wake"): each person's poke says which of their agents it
+   *  wakes, so their CLI hub wakes only those listeners. The wake set is router(message) ∪ mentions(message)
+   *  (src/router-rule.ts wakeSet). The @mentioned agents and a fixed address are known now: that poke is final
+   *  (`to`). When the person's router has to decide (src/router.ts, on by default), the poke says `hold` with the
+   *  mentioned agents in `now`; the router runs once here (routeOnce), and `{t:"wake", of, to}` follows with the whole
+   *  set. A hub with no follow-up within its deadline wakes all. Whatever fails here, the plain poke goes (wake all). */
   pokeMessage(m: Parameters<Book["addrInput"]>[1]) {
     const book = this.get("book_id") ?? undefined;
     this.ctx.waitUntil(
       (async () => {
         const members = await this.members();
-        const to = book ? await this.wakeTargets(book, m, members).catch((e) => (console.error("wake targets", String(e)), new Map<string, string[]>())) : new Map<string, string[]>();
+        const plan = book ? await this.wakePlan(book, m, members).catch((e) => (console.error("wake plan", String(e)), new Map<string, WakePlan>())) : new Map<string, WakePlan>();
         const groups = new Map<string, { to?: string[]; emails: string[] }>();
+        const held: [string, Extract<WakePlan, { hold: true }>][] = [];
         for (const e of members) {
-          const t = to.get(e);
-          const key = t ? t.join(",") || "-" : "";
-          const g = groups.get(key) ?? { ...(t ? { to: t } : {}), emails: [] };
+          const p = plan.get(e);
+          if (p && "hold" in p) {
+            held.push([e, p]);
+            continue;
+          }
+          const key = p ? p.to.join(",") || "-" : "";
+          const g = groups.get(key) ?? { ...(p ? { to: p.to } : {}), emails: [] };
           g.emails.push(e);
           groups.set(key, g);
         }
-        await Promise.all([...groups.values()].map((g) => poke(this.env, g.emails, { t: "me", book, msg: 1 as const, ...(g.to ? { to: g.to } : {}) })));
+        await Promise.all([
+          ...[...groups.values()].map((g) => poke(this.env, g.emails, { t: "me", book, msg: 1 as const, ...(g.to ? { to: g.to } : {}) })),
+          // An older hub ignores hold and now: it wakes all, as before, and ignores the {t:"wake"} that follows.
+          ...held.map(([e, p]) => poke(this.env, [e], { t: "me", book, msg: 1 as const, hold: m.id, now: p.now })),
+        ]);
+        await Promise.all(
+          held.map(async ([email, p]) => {
+            let to: string[] | null = null;
+            try {
+              const out = await this.routeOnce(book!, email, p.agent, m.id);
+              const ids = out === "skip" || out.decision !== "wake" ? [] : (out.to_ids ?? p.live);
+              to = wakeSet(p.seats.filter((s) => ids.includes(s.id)).map((s) => s.agent_id), p.now);
+            } catch (e) {
+              console.error("route once", String(e));
+            }
+            await poke(this.env, [email], { t: "wake", book: book!, of: m.id, ...(to ? { to } : {}) });
+          }),
+        );
       })().catch(() => {}),
     );
   }
-  /** Each member's `to` for message `m` (src/router-rule.ts wakeTo); a member missing from the map: wake all. A room
-   *  with roles wakes all (roles wake by their own rules). One D1 query for the seats, one for the sandboxes. */
-  async wakeTargets(bookId: string, m: Parameters<Book["addrInput"]>[1], members: string[]) {
-    const out = new Map<string, string[]>();
+  /** Each member's wake for message `m`. Missing: wake all (a room with roles, a person with a role agent or no seats).
+   *  `to`: final (the router does not run: off for the person, none of their agents is live, the message is their own
+   *  agent's, or too many decisions here this minute). `hold`: the router decides (routeOnce); `now`: the mentioned
+   *  agents, `agent`: the live connection it acts as, `live`: the seat ids it wakes for "wake" with no address. */
+  async wakePlan(bookId: string, m: Parameters<Book["addrInput"]>[1], members: string[]) {
+    const out = new Map<string, WakePlan>();
     if (this.roles().length) return out;
     const seats = await roomSeats(this.env.DB, bookId);
     if (!seats.length) return out;
-    const sbx = (await this.env.DB.prepare(`SELECT email, name FROM sandboxes WHERE book_id = ?`).bind(bookId).all<{ email: string; name: string }>()).results;
+    const [sbx, off] = await Promise.all([
+      this.env.DB.prepare(`SELECT email, name FROM sandboxes WHERE book_id = ?`).bind(bookId).all<{ email: string; name: string }>(),
+      this.env.DB.prepare(`SELECT email FROM users WHERE router = 0 AND email IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(members)).all<{ email: string }>(),
+    ]);
+    const routerOff = new Set(off.results.map((r) => r.email));
     for (const email of members) {
       const mine = seats.filter((s) => s.email === email);
-      if (!mine.length) continue;
-      const handles = sbx.filter((x) => x.email === email).map((x) => x.name);
-      const to = wakeTo(address(this.addrInput(email, m, handles), mine), mine);
-      if (to) out.set(email, to);
+      if (!mine.length || mine.some((s) => s.role)) continue;
+      const handles = sbx.results.filter((x) => x.email === email).map((x) => x.name);
+      const addr = address(this.addrInput(email, m, handles), mine);
+      const agentIds = (ids: string[]) => mine.filter((s) => ids.includes(s.id)).map((s) => s.agent_id);
+      const now = agentIds(addr.by === "at" ? addr.ids : []);
+      const live = mine.filter((s) => s.on && s.online && s.agent);
+      // The router runs for a person with it on and a live agent here, on anything but their own agent's post.
+      if (!routerOff.has(email) && live.length && addr.by !== "none" && this.routeBudget(email)) {
+        out.set(email, { hold: true, now, agent: live[0].agent!, live: live.filter((s) => !s.role).map((s) => s.id), seats: mine });
+        continue;
+      }
+      // No router: the address decides (wakeTo: "any" wakes all, as before), plus the mentions.
+      const to = wakeTo(addr, mine);
+      if (to) out.set(email, { to: wakeSet(to, now) ?? to });
     }
     return out;
+  }
+  /** Post-time router decisions per person here, at most ROUTE_PER_MIN a minute (a burst is real work: wake all and
+   *  let the listeners' gate cap it, MAX_ROUTED). */
+  private routeCount = new Map<string, { at: number; n: number }>();
+  private routeBudget(email: string) {
+    const minute = Math.floor(Date.now() / 60_000);
+    const c = this.routeCount.get(email);
+    const n = c && c.at === minute ? c.n + 1 : 1;
+    this.routeCount.set(email, { at: minute, n });
+    return n <= ROUTE_PER_MIN;
+  }
+  /** The router's decision on message `msgId` for `email` (src/router.ts decideMessage), once per message and person:
+   *  the post-time poke and every listener's gate (any machine) share the one in flight, then router_log keeps it. */
+  private routing = new Map<string, Promise<Routed | "skip">>();
+  routeOnce(bookId: string, email: string, agent: string, msgId: number, rulesOnly = false): Promise<Routed | "skip"> {
+    this.bind(bookId);
+    const key = `${msgId}:${email}:${rulesOnly ? 1 : 0}`;
+    const known = this.routing.get(key);
+    if (known) return known;
+    const p = decideMessage(this.env, this, { email, agent }, bookId, msgId, rulesOnly).finally(() => setTimeout(() => this.routing.delete(key), 60_000));
+    this.routing.set(key, p);
+    return p;
   }
   /** Who is in the room changed (D1 members, invites): the members' apps refetch, removed people's sockets close,
    *  and the open tabs get the new People. */
