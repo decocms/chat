@@ -4420,6 +4420,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-02 · fix/single-tilde-strike · Only `~~text~~` strikes text in an agent's message
+
+- Agent: Claude Opus 5.5
+- Context: An agent wrote "~US$9,7k ... (~US$6,7k", with `~` as "about". Marked's GFM rule also takes one `~` as strikethrough, so all the text between the two signs showed struck (França, room f94aedb83899, msg 8347). França asked to keep strikethrough in rich text.
+- Decision: in agent Markdown and in documents, only `~~text~~` strikes text (a `del` tokenizer that refuses a single `~`). A person's message already works this way (`shared/inlineMarks.ts`).
+- Other options: keep the single `~` with the flanking rules of cmark-gfm (GitHub). That needs a new tokenizer, and "about" signs next to punctuation can still pair.
+- Risk: low. An agent that writes `~text~` to strike text now shows the tildes.
+- Undo: revert the commit.
+- Status: open
+
 ### 2026-12-02 · fix/resume-keeps-stale-full · A resume keeps in full only what the replica holds
 
 - Agent: Claude Fable 5.2

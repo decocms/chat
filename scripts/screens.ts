@@ -2352,6 +2352,7 @@ try {
   if (flag("optimistic")) await optimisticScreens(browser, shots, room);
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
+  if (flag("tilde")) await tildeScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   for (const [path, file] of [
@@ -3994,6 +3995,44 @@ async function holdMusicScreens(
   } finally {
     gallery.server.stop(true);
   }
+}
+
+/** --tilde: an agent writes one `~` as "about" and `~~` to strike text. Only `~~text~~` is struck (marked's GFM
+ *  rule also took one `~`, and struck the text between two "about" signs). 1440 px. The run fails if the "about"
+ *  message has a struck word, or if `~~text~~` is not struck. */
+async function tildeScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const about =
+    "Dez até agora: US$1,3k. Sem ele, o ritmo de dez é ~US$9,7k. A long tail cabe na RI, mas economiza ~US$0–200/mês. Eu venderia a RI (~US$6,7k restantes).";
+  await tool("post", { room_id, text: about });
+  await tool("post", {
+    room_id,
+    text: "O plano ~~A~~ saiu; ~~o cluster novo~~ também. Fica o B, ~2 dias.",
+  });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  const rows = page.locator("[data-chat-row]");
+  await rows.last().waitFor({ timeout: 10000 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "tilde-1440.png") });
+  shots.push("tilde-1440.png");
+  const struck = await page.locator("[data-chat-row] del").allTextContents();
+  if (struck.join("|") !== "A|o cluster novo")
+    throw new Error(`tilde: struck ${JSON.stringify(struck)}`);
+  await page.close();
 }
 
 async function codeCopyScreens(
