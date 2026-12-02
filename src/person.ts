@@ -1,4 +1,5 @@
 import { encodeCall } from "../shared/jsonRpc";
+import { slide, type Window } from "./mcpCap";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
 import { PersonEventSchemas, type PersonEvent } from "../shared/person";
@@ -29,6 +30,7 @@ const PresenceNotice = z.object({ email: z.string(), online: z.boolean(), at: z.
  * Presence: it tells the Person DOs of your DM contacts when your app opens or closes (src/presence.ts), keeps theirs
  * (`p:<email>`) and sends them to your app as {t:"presence"}: the full list when a socket opens, then each change. */
 export class Person extends DurableObject<Env> {
+  private mcpWindow: Window | undefined;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // The CLI hub's keepalive (every 45s): answered without waking the object, so an idle socket stays free.
@@ -50,6 +52,13 @@ export class Person extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: client });
     }
     const path = new URL(req.url).pathname;
+    // The person's /mcp calls in the last 60 s, reported in batches by every isolate (src/mcpCap.ts). Memory only: an
+    // evicted object starts over, which is fine for a cap.
+    if (path === "/mcp-count" && req.method === "POST") {
+      const r = slide(this.mcpWindow, Date.now(), Math.max(1, Math.min(100, Number(new URL(req.url).searchParams.get("n")) || 1)));
+      this.mcpWindow = r.w;
+      return Response.json({ over: r.over });
+    }
     // The machines' hub sockets, for the app's list (src/agentPresence.ts machineDown).
     if (path === "/hubs") return Response.json(this.hubSockets());
     if (path === "/events") return Response.json(await this.eventsAfter(Math.max(0, Number(new URL(req.url).searchParams.get("since")) || 0)));
