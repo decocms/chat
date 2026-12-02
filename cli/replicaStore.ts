@@ -3,7 +3,7 @@
 // One JSON file per room in <home>/replica (home = ~/.deco-chat, or DECO_CHAT_HOME: the caller passes the CLI's HOME).
 // The folder is 0700 and each file 0600: a replica holds room content. Each write goes to a temporary file first and
 // then is renamed over the room's file, so a reader (another CLI on this machine too) never sees half a file.
-// Not used by the hub yet (a later pull request wires it in).
+// The hub keeps its rooms here (cli/hubReplica.ts) with write-through saves (delayMs 0).
 import { chmod, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createSaveBatcher, keepsRow, readRow, replicaRow, type ReplicaRow, type ReplicaStorage } from "../shared/replica/storage";
@@ -27,7 +27,8 @@ export type FileReplicaStore = ReplicaStorage & {
 
 export function createFileReplicaStore(
   dir: string,
-  options: { now?: () => number; schedule?: (fn: () => void, ms: number) => unknown } = {},
+  /** delayMs: how long a save waits for more (default 1 s, docs/replica.md); 0 = write each save at once. */
+  options: { now?: () => number; schedule?: (fn: () => void, ms: number) => unknown; delayMs?: number } = {},
 ): FileReplicaStore {
   const now = options.now ?? Date.now;
   // The timer must not keep the CLI alive: the hub calls flush() before it exits.
@@ -78,7 +79,7 @@ export function createFileReplicaStore(
   const remove = (file: string | null) => (file ? unlink(file).catch(() => {}) : Promise.resolve());
   const pending = createSaveBatcher((rows) => {
     for (const row of rows) void run(() => writeRow(row), undefined);
-  }, schedule);
+  }, schedule, options.delayMs);
 
   return {
     async load(account, roomId) {

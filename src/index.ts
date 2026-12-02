@@ -3,6 +3,7 @@ import { mountAppDocumentFiles, isAppDocumentNavigation } from "./appDocumentFil
 import { authApi, uploadsApi, type ApiServices, type AuthServices } from "./api";
 import { CROSS_SITE, UNAUTHENTICATED } from "../shared/schemas";
 import { services } from "./services";
+import { agentRpcEmail } from "./agentGrant";
 import "server-only";
 import { type Context, Hono } from "hono";
 import { cookieLang, reqLang } from "./lang";
@@ -71,6 +72,8 @@ export type Env = {
   MCP_BLOCK?: string;
   /** /mcp JSON-RPC requests (POST with an id) per person (src/agent.ts handleAgentMcp). */
   MCP_LIMIT: RateLimit;
+  /** POST /api/rpc calls per person (the app and the CLI hubs). Optional: a test env without it has no limit. */
+  RPC_LIMIT?: RateLimit;
   EMAIL: SendEmail;
   AI_LIMIT: RateLimit;
   /** Workers AI: push-to-talk speech-to-text (Whisper). */
@@ -121,7 +124,8 @@ export type Env = {
   CALL_SCREEN_LIMIT_GB?: string;
 };
 
-export type Ctx = { Bindings: Env; Variables: { email: string; svc: ApiServices; auth: AuthServices } };
+/** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
+export type Ctx = { Bindings: Env; Variables: { email: string; svc: ApiServices; auth: AuthServices; agentRpc?: boolean } };
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, created_at INTEGER)`,
@@ -504,7 +508,16 @@ app.get("/.well-known/assetlinks.json", (c) => c.json(assetLinks(c.env), 200, { 
 app.get("/assets/*", (c) => c.text("Not found: this file is from an older version. Reload the page.", 404, { "cache-control": "no-store" }));
 
 app.use("*", async (c, next) => {
-  const email = await identify(c);
+  let email = await identify(c);
+  // A CLI hub (cli/hubReplica.ts) reads the content API with its agent grant: the reads only, never a sandbox's login.
+  if (!email && c.req.path === "/api/rpc" && c.req.method === "POST") {
+    const agent = await agentRpcEmail(c.env.OAUTH_PROVIDER, c.req.header("authorization"));
+    if (agent === "sandbox") return c.json({ error: "a sandbox login reaches only its own room" }, 403);
+    if (agent) {
+      email = agent;
+      c.set("agentRpc", true);
+    }
+  }
   if (!email) {
     const connection = connectionSignedOutPage(c.env, c.req.raw);
     if (connection) return connection;
@@ -591,7 +604,7 @@ app.get("/api/avatar/:email", (c) =>
 
 // Typed routes (src/api.ts), mounted here so they run after the auth middleware.
 // The typed routes get their services (src/services.ts) instead of the bindings.
-app.use("/api/*", async (c, next) => { c.set("svc", services(c.env, c.executionCtx, c.get("email"), c.req.raw)); await next(); });
+app.use("/api/*", async (c, next) => { c.set("svc", services(c.env, c.executionCtx, c.get("email"), c.req.raw, { agentRpc: c.get("agentRpc") })); await next(); });
 app.route("/", uploadsApi);
 
 // "Meu Claude" toggle: the person wants a Claude of theirs on this room. `deco-chat herdr` on their machine reads it

@@ -11,6 +11,9 @@ import { settleSwitches } from "./switchSettle";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
+/** A CLI hub that keeps room replicas (cli/hubReplica.ts) asks for the room events too (/mcp?rooms=1): its socket
+ *  carries this tag. It gets the content-free {t:"room"} events, never the live ones, and is never presence. */
+const HUB = "hub";
 /** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
 export const isAppSocketPath = (path: string) => path === "/realtime" || path === "/ws-me";
 /** How many room events the Person DO keeps for /ws-me?since= (the ws-me data flow). */
@@ -46,7 +49,8 @@ export class Person extends DurableObject<Env> {
         await this.openAppSocket(server, url);
         await this.appOpened(server, req.headers.get("x-person"));
       } else {
-        this.ctx.acceptWebSocket(server, [socketWire(url), ...(machine ? [`${MACHINE_TAG}${machine}`, `at:${Date.now()}`] : [])]);
+        const rooms = !!machine && req.headers.get("x-hub-rooms") === "1";
+        this.ctx.acceptWebSocket(server, [socketWire(url), ...(machine ? [`${MACHINE_TAG}${machine}`, `at:${Date.now()}`] : []), ...(rooms ? [HUB] : [])]);
         if (machine) await this.rememberEmail(req.headers.get("x-person"));
       }
       return new Response(null, { status: 101, webSocket: client });
@@ -106,9 +110,11 @@ export class Person extends DurableObject<Env> {
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
     }
     let rpc: string | undefined;
-    // {t:"wake"} (a message's wake set after the router) is for the CLI hubs only.
+    // A room event (not a live one) also goes to the hubs that keep replicas; {t:"wake"} (a message's wake set after
+    // the router) is for the CLI hubs only.
     const hubsOnly = msg.startsWith('{"t":"wake"');
-    for (const ws of this.ctx.getWebSockets(room ? APP : undefined).filter((x) => !hubsOnly || !!machineOf(this.ctx.getTags(x))))
+    const sockets = !room ? this.ctx.getWebSockets().filter((x) => !hubsOnly || !!machineOf(this.ctx.getTags(x))) : msg.startsWith('{"t":"live"') ? this.ctx.getWebSockets(APP) : [...this.ctx.getWebSockets(APP), ...this.ctx.getWebSockets(HUB)];
+    for (const ws of sockets)
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? (rpc ??= encodeCall(JSON.parse(msg) as PersonEvent)) : msg); } catch {}
   }
   /** The ws-me data flow's log: the newest ROOM_LOG room events, `e:<seq>`, so a socket that comes back with
