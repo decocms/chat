@@ -34,13 +34,20 @@ export type ReplicaRow = {
 };
 
 /** What is saved: the room without what is only true now (typing, the owner's edit history), and only its newest
- *  messages. */
+ *  messages. A thread that loses a message to the cut is no longer whole, so it leaves `full`: the next open reads
+ *  its older messages again. */
 export function savedRoom(room: Room): Room {
   const { typing: _typing, history: _history, ...rest } = room;
+  const cut = new Set(
+    room.messages.slice(0, -REPLICA_MAX_MESSAGES).map((m) => m.thread),
+  );
   return {
     ...rest,
     typing: {},
     messages: room.messages.slice(-REPLICA_MAX_MESSAGES),
+    ...(cut.size && room.full
+      ? { full: room.full.filter((thread) => !cut.has(thread)) }
+      : {}),
   };
 }
 

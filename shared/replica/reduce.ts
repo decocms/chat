@@ -42,6 +42,24 @@ export function readThread(room: Room, thread: string): Room {
     ? { ...room, unread: room.unread.filter((id) => id !== thread) }
     : room;
 }
+/** The threads of `full` that the room really holds whole: it has as many of the thread's messages as `counts` says
+ *  (up to `countsAt`, the newest message that `counts` knows). `full` is the server's claim about the window it built,
+ *  but a resume does not send that window again, and a saved room keeps only its newest messages: a thread listed
+ *  there with fewer messages than its count would draw as empty and never ask for the rest. A thread with no count
+ *  cannot be checked, so it is not whole: its first open reads it once. */
+export function wholeThreads(
+  room: Pick<Room, "messages" | "counts" | "countsAt" | "full">,
+): Room["full"] {
+  if (!room.full?.length) return room.full;
+  const at = room.countsAt ?? Infinity,
+    held = new Map<string, number>();
+  for (const m of room.messages)
+    if (m.id <= at) held.set(m.thread, (held.get(m.thread) ?? 0) + 1);
+  return room.full.filter((thread) => {
+    const count = room.counts?.[thread];
+    return count !== undefined && (held.get(thread) ?? 0) >= count;
+  });
+}
 export function reduceRoom(
   current: Room | null,
   event: RoomEvent,
@@ -66,7 +84,7 @@ export function reduceRoom(
     const merged = epicsOrder
       ? mergeEpics(current.epics, event.epics, epicsOrder)
       : event.epics;
-    return {
+    const next: Room = {
       ...current,
       ...rest,
       // A resume from the log leaves out the lists with no change (Gimenes #6240): the room keeps its own. Files that
@@ -85,6 +103,8 @@ export function reduceRoom(
         ...(event.acks ?? []),
       ],
     };
+    // The event's `full` is about the server's window, which a resume does not send: keep only what the room holds.
+    return { ...next, full: wholeThreads(next) };
   }
   if (event.t === "state") {
     // A patch with no room to merge into (it should not happen: only a resume has one): its files are the short list.
