@@ -9,6 +9,7 @@ export const AuthPageMetadata = z.object({
     "connection-error",
     "profile",
     "download",
+    "cli-done",
   ]),
   lang: z.enum(["pt", "en"]),
   autoAccess: z.boolean(),

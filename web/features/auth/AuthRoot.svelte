@@ -7,6 +7,7 @@
   import AccessPage from "./AccessPage.svelte";
   import ConsentPage from "./ConsentPage.svelte";
   import ConnectionErrorPage from "./ConnectionErrorPage.svelte";
+  import CliDonePage from "./CliDonePage.svelte";
   import ProfilePage from "../profile/ProfilePage.svelte";
   import DownloadPage from "../download/DownloadPage.svelte";
   import { fileTargetFromURL } from "../file-viewer/model";
@@ -69,6 +70,10 @@
   {:else if metadata.page === "download"}<DownloadPage
       lang={metadata.lang}
       origin={url.origin}
+    />
+  {:else if metadata.page === "cli-done"}<CliDonePage
+      lang={metadata.lang}
+      ok={url.searchParams.get("ok") === "1"}
     />
   {:else if metadata.page === "connection-error"}<ConnectionErrorPage
       lang={metadata.lang}

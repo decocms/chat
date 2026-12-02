@@ -32,8 +32,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.29" */
-const VERSION = "1.10.29";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.30" */
+const VERSION = "1.10.30";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -229,8 +229,8 @@ async function login(origin: string, paste = false) {
     const u = new URL(req.url ?? "/", "http://127.0.0.1");
     if (u.pathname !== "/callback") return res.writeHead(404).end();
     const ok = u.searchParams.get("state") === state && u.searchParams.get("code");
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(`<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;padding:40px">${ok ? "deco.chat conectado. Pode fechar esta aba e voltar ao terminal." : "Não deu certo. Volte ao terminal e rode <code>deco-chat login</code> de novo."}</body>`);
+    // The page in the app's look (the server's /cli/connected, Gui #7971), so it changes without a CLI release.
+    res.writeHead(302, { location: `${origin}/cli/connected?ok=${ok ? 1 : 0}` }).end();
     if (ok) resolveCode(u.searchParams.get("code")!);
     else rejectCode(new Error(u.searchParams.get("error_description") || u.searchParams.get("error") || "state mismatch"));
   });
