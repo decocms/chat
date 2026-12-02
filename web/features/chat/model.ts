@@ -341,13 +341,42 @@ function ackEpic(
  *  thread: with one memo for all of them, the room is read once, not once per thread. Do not keep a memo after the
  *  room changes. */
 export type WorkerMemo = {
-  messages?: Room["messages"];
-  newest?: Ack[];
+  index?: ReturnType<typeof roomIndex>;
   latest?: Ack[];
   finished?: Set<string | undefined>;
   moved: Map<Ack, string | undefined>;
 };
 export const workerMemo = (): WorkerMemo => ({ moved: new Map() });
+/** The room read once per snapshot, by thread, epic and message: the sidebar asks for every epic, and a scan of the
+ *  whole room for each one was the largest cost of a room event (local profile, 556 epics). */
+function roomIndex(room: Room) {
+  const loaded = new Set(room.messages.map((m) => m.id)),
+    epics = new Map<string, Room["epics"][number]>(),
+    from = new Map<number | null | undefined, number>(),
+    byThread = new Map<string, Room["messages"]>(),
+    lastAgent = new Map<string, Room["messages"][number]>(),
+    acks = new Map<number, Ack[]>(),
+    order = new Map<Ack, number>();
+  for (const e of room.epics) {
+    if (!epics.has(e.id)) epics.set(e.id, e);
+    from.set(e.from_msg, (from.get(e.from_msg) ?? 0) + 1);
+  }
+  for (const m of [
+    ...room.messages,
+    ...(room.origins || []).filter((o) => !loaded.has(o.id)),
+  ])
+    byThread.get(m.thread)?.push(m) ?? byThread.set(m.thread, [m]);
+  for (const m of room.messages)
+    if (m.kind === "agent") lastAgent.set(m.thread, m);
+  // Newest first; a stable sort, so acks with the same time keep their order.
+  [...(room.acks || [])]
+    .sort((a, b) => b.ts - a.ts)
+    .forEach((a, i) => {
+      order.set(a, i);
+      acks.get(a.msg_id)?.push(a) ?? acks.set(a.msg_id, [a]);
+    });
+  return { epics, from, byThread, lastAgent, acks, order };
+}
 function latestAcks(room: Room, memo: WorkerMemo) {
   if (memo.latest) return memo.latest;
   const latest = new Map<string, Ack>();
@@ -366,13 +395,8 @@ function movedFinished(room: Room, epic: string, memo: WorkerMemo) {
       if (ack.status !== "done" && ack.status !== "dismissed") continue;
       // Where the work went is read from when it started: the first ack of this agent on this message.
       const started = Math.min(
-        ...(room.acks || [])
-          .filter(
-            (a) =>
-              a.msg_id === ack.msg_id &&
-              agentOf(a) === agentOf(ack) &&
-              a.email === ack.email,
-          )
+        ...((memo.index ??= roomIndex(room)).acks.get(ack.msg_id) ?? [])
+          .filter((a) => agentOf(a) === agentOf(ack) && a.email === ack.email)
           .map((a) => a.ts),
       );
       memo.finished.add(ackEpic(room, { ...ack, ts: started })?.id);
@@ -407,29 +431,22 @@ export function threadWorkers(
   memo = workerMemo(),
 ): Worker[] {
   if (thread.startsWith("pre:")) return [];
-  const epic = room.epics.find((e) => e.id === thread);
+  const index = (memo.index ??= roomIndex(room));
+  const epic = index.epics.get(thread);
   if (epic?.done) return [];
-  const messages = (memo.messages ??= [
-    ...room.messages,
-    ...(room.origins || []).filter(
-      (o) => !room.messages.some((m) => m.id === o.id),
-    ),
-  ]);
-  const branched = new Set(
-    room.epics.filter((e) => e.id !== epic?.id).map((e) => e.from_msg),
-  );
+  // A message that started another thread belongs to that thread.
+  const branched = (id: number) =>
+    (index.from.get(id) ?? 0) > (epic?.from_msg === id ? 1 : 0);
   const ids = new Set(
-    messages
-      .filter((m) => m.thread === thread && !branched.has(m.id))
+    (index.byThread.get(thread) ?? [])
+      .filter((m) => !branched(m.id))
       .map((m) => m.id),
   );
   if (epic?.from_msg) ids.add(epic.from_msg);
   const logical = new Set<string>();
-  // Newest first; a stable sort, so acks with the same time keep their order.
-  const latest = (memo.newest ??= [...(room.acks || [])].sort(
-    (a, b) => b.ts - a.ts,
-  ))
-    .filter((a) => ids.has(a.msg_id))
+  const latest = [...ids]
+    .flatMap((id) => index.acks.get(id) ?? [])
+    .sort((a, b) => index.order.get(a)! - index.order.get(b)!)
     .filter((a) => {
       const key = `${a.msg_id}|${agentOf(a)}|${a.email}`;
       if (logical.has(key)) return false;
@@ -477,10 +494,7 @@ export function threadWorkers(
     movedFinished(room, epic.id, memo)
   )
     return [];
-  const last = lastWhere(
-    room.messages,
-    (m) => m.thread === thread && m.kind === "agent",
-  );
+  const last = index.lastAgent.get(thread);
   return last && last.tag !== "done" && now - last.ts < 3 * 60_000
     ? [
         {
