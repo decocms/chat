@@ -1,4 +1,4 @@
-// The room sidebar as an inbox (web/features/room-sidebar/inbox.ts, flag sidebarInbox in src/flags.ts).
+// The room sidebar as an inbox (web/features/room-sidebar/inbox.ts).
 import { expect, test } from "bun:test";
 import type { Epic, Message } from "../shared/room";
 import { flagsFor } from "../src/flags";
@@ -41,12 +41,8 @@ const task = (status: "todo" | "done") => ({
   due: null,
 });
 
-test("flag: only the listed people get sidebarInbox", () => {
-  expect(flagsFor({}, ME).sidebarInbox).toBe(true);
-  expect(flagsFor({}, "Gimenes@Deco.cx ").sidebarInbox).toBe(true);
-  expect(flagsFor({}, "leandro@deco.cx").sidebarInbox).toBe(true);
-  expect("sidebarInbox" in flagsFor({}, "zip@deco.cx")).toBe(false);
-  expect(flagsFor({}, "zip@deco.cx").dataflow).toBe("wsme");
+test("the inbox is everyone's sidebar: no flag left", () => {
+  expect("sidebarInbox" in flagsFor({}, ME)).toBe(false);
 });
 
 test("for-you rule", () => {

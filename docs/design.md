@@ -6,13 +6,13 @@ This document gives the layout rules of the browser app (`web/`). Read it before
 
 The room screen has five areas, from left to right.
 
-| Area      | Component                      | Contents                                                                                                                                                                                     |
-| --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rail      | `AppNavigation`                | Your rooms, the Inbox (`/?inbox`, while something waits on you), search, new room.                                                                                                           |
-| Sidebar   | `Sidebar` (room-sidebar)       | The room's name (`SidebarHeader`), which is also the main thread, then the epics in three tabs (Mine, Open, Done; `EpicTree`) and the people. At the bottom: the user center (`UserCenter`). |
-| Top bar   | `RoomHeader` (room-shell)      | ← in a thread, the name of the view, the controls of the view, the search, the Doc and Pessoas buttons, the call, ⋮ with the other panes.                                                    |
-| Main view | `RoomScene`                    | The chat of a thread.                                                                                                                                                                        |
-| Pane      | `DocumentToolbar` and the pane | The doc, the files, the apps, beside the main view.                                                                                                                                          |
+| Area      | Component                      | Contents                                                                                                                                                                                                                               |
+| --------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rail      | `AppNavigation`                | Your rooms, the Inbox (`/?inbox`, while something waits on you), search, new room.                                                                                                                                                     |
+| Sidebar   | `Sidebar` (room-sidebar)       | The room's name (`SidebarHeader`), which is also the main thread, then the room's inbox (`InboxList`): chips Pra você · Todas · Done, search (`/`), the pin button, one row per thread. At the bottom: the user center (`UserCenter`). |
+| Top bar   | `RoomHeader` (room-shell)      | ← in a thread, the name of the view, the controls of the view, the search, the Doc and Pessoas buttons, the call, ⋮ with the other panes.                                                                                              |
+| Main view | `RoomScene`                    | The chat of a thread.                                                                                                                                                                                                                  |
+| Pane      | `DocumentToolbar` and the pane | The doc, the files, the apps, beside the main view.                                                                                                                                                                                    |
 
 The sidebar names the room. The top bar names the view. Do not show the room's name two times.
 
@@ -97,11 +97,11 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
 
 ### The drawer on phones
 
-The drawer has only the threads and the pinned items, like the desktop sidebar (Gimenes #6117):
+The drawer is the room's inbox, like the desktop sidebar (Gimenes #6117):
 
-1. At the top, the Mine, Open and Done tabs.
-2. Under the tabs, only the threads, with no row for the room and no room name (Gimenes #6187). In a thread, ← goes back to the room's main chat.
-3. Under the threads, Fixados (the pinned items). The Arquivos pane does not show them on a phone.
+1. At the top, the inbox's chips (Pra você, Todas, Done), its search and its pin button, as on a computer.
+2. Under the chips, only the threads, with no row for the room and no room name (Gimenes #6187). In a thread, ← goes back to the room's main chat.
+3. The pin button shows Fixados (the pinned items) at the top of the list. The Arquivos pane does not show them on a phone.
 4. The drawer has no room name, no ✎, no avatar and no tab row. Rename the room from the desktop sidebar. Your account is on the home.
 
 ### All drawers on phones

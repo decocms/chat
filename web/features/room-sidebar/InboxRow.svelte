@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One row of an inbox: a room's thread (InboxList, flag sidebarInbox) or a DM (DmNav). The thread passes its
+  // One row of an inbox: a room's thread (InboxList) or a DM (DmNav). The thread passes its
   // progress and status tooltip; a DM is the simple variant, with neither.
   import type { Snippet } from "svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";

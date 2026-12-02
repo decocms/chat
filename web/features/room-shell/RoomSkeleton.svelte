@@ -1,6 +1,5 @@
 <script lang="ts">
   import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
-  import { sidebarInbox } from "../room-sidebar/inboxFlag";
   import { untrack } from "svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import {
@@ -20,8 +19,7 @@
   import { roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { roomDocumentOpen, roomDocumentWidth } from "../room-layout/preview";
-  import { EPIC_PROGRESS, MESSAGE_AVATAR, MESSAGE_ROW } from "./shape";
-  import { storedThreadView } from "../navigation/session";
+  import { MESSAGE_AVATAR, MESSAGE_ROW } from "./shape";
   import type { BrowserApplicationServices } from "../application/browser";
   /** A room that is still connecting, drawn in the room's own frame (the cells of
    * RoomLayoutFrame: sidebar, chat with its header and composer, the doc on the
@@ -50,8 +48,6 @@
   );
   const icon = $derived(room ? roomIcon(room) : undefined);
   const me = $derived($personal.me);
-  /** The flag sidebarInbox, known before /api/me from the last answer (inboxFlag.ts): never the old list first. */
-  const inbox = $derived(sidebarInbox(me));
   // A DM: the other person's face (you in "Você"), the same entry your DM list draws.
   const peer = $derived(
     dm ? switcherDms(me).find((entry) => entry.room.id === roomId) : undefined,
@@ -72,13 +68,6 @@
   const documentOpen = roomDocumentOpen(
     typeof window === "undefined" ? undefined : window,
   );
-  // The threads tabs (EpicTree) on the tab this device kept for the room.
-  const threadView = $derived(roomId ? storedThreadView(roomId) : "open");
-  const threadTabs = $derived([
-    { value: "mine", label: t("Mine") },
-    { value: "open", label: t("Open") },
-    { value: "done", label: t("Done") },
-  ]);
   // The main thread's top bar holds the room's search where the thread's name was (RoomHeader, #318).
   const searchLabel = $derived(
     title ? t("Buscar em {room}", { room: title }) : t("Buscar nesta sala"),
@@ -121,7 +110,7 @@
       {#if dm}<div class="flex min-h-0 flex-col pt-2">
           <DmNav controller={services.navigation} lang={services.language} />
         </div>{:else}<div class="flex flex-col gap-3">
-          <!-- The room's name row (SidebarHeader) as it will land, then the epic list's tabs (EpicTree). -->
+          <!-- The room's name row (SidebarHeader) as it will land, then the inbox. -->
           <div
             class="-mx-2 flex h-[52px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 font-semibold"
           >
@@ -129,38 +118,16 @@
             {#if title}<span class="min-w-0 flex-1 truncate">{title}</span
               >{:else}{@render line("w-32")}{/if}
           </div>
-          {#if inbox}<!-- The inbox (flag sidebarInbox): its chips and rows as they will land (InboxList). -->
-            <div class="-mx-2 flex flex-col">
-              <InboxSkeleton
-                chips={[
-                  services.t("Pra você"),
-                  services.t("Todas"),
-                  services.t("Done"),
-                ]}
-              />
-            </div>{:else}
-            <div
-              class="grid grid-cols-3 rounded-lg bg-sidebar-accent/60 p-0.5 text-center text-xs text-muted-foreground"
-            >
-              {#each threadTabs as tab (tab.value)}<span
-                  class={tab.value === threadView
-                    ? "rounded-md bg-background py-1 text-foreground"
-                    : "py-1"}>{tab.label}</span
-                >{/each}
-            </div>
-            <!-- Epic rows (EpicTree): avatar, title, the status at the end, the task bar under. -->
-            <div class="-mt-1 flex flex-col gap-1">
-              {#each ["w-3/5", "w-2/5", "w-1/2"] as width (width)}
-                <div class="relative flex h-10 items-center gap-2.5 px-2.5">
-                  <Skeleton class="size-6 shrink-0 rounded-full" />
-                  <span class="flex min-w-0 flex-1"
-                    >{@render line(width, "h-2.5")}</span
-                  >
-                  <Skeleton class="size-3.5 shrink-0 rounded-full" />
-                  <span class={EPIC_PROGRESS}></span>
-                </div>
-              {/each}
-            </div>{/if}
+          <!-- The inbox: its chips and rows as they will land (InboxList). -->
+          <div class="-mx-2 flex flex-col">
+            <InboxSkeleton
+              chips={[
+                services.t("Pra você"),
+                services.t("Todas"),
+                services.t("Done"),
+              ]}
+            />
+          </div>
         </div>{/if}
       <div
         class="mt-auto flex flex-col gap-0.5 rounded-xl bg-sidebar-accent/50 p-1"
@@ -199,10 +166,8 @@
       <!-- What RoomHeader puts there: on the main thread the room's search; in an epic, its face and name. -->
       <div class="flex min-w-0 flex-1 items-center">
         {#if thread === "main" && !dm}<span
-            class="flex h-8 w-full max-w-80 items-center gap-1.5 rounded-lg bg-muted px-2.5 text-muted-foreground"
-            ><Icon icon="search-md" size={14} /><span class="truncate"
-              >{searchLabel}</span
-            ></span
+            class="truncate pl-1 font-medium text-muted-foreground"
+            >{t("Sala principal")}</span
           >{:else}{@render mark("size-6")}<span
             class="flex min-w-0 flex-1 items-center px-2"
             >{#if dm && title}<span class="truncate font-medium">{title}</span

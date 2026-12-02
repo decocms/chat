@@ -20,7 +20,6 @@ import type { ChatProps } from "../web/app/chatTypes";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
 import type { PanelBridge, PanelProps } from "../web/app/panels";
 import type { SidebarProps } from "../web/app/sidebar";
-import { createNavigationSession } from "../web/features/navigation/session";
 import {
   disposePinsSession,
   requestPinnedFiles,
@@ -5159,6 +5158,8 @@ describe("stable sidebar integration", () => {
     return { promise, resolve, reject };
   }
   function sidebar(room: Room, extra: Partial<SidebarProps> = {}) {
+    // The pinned items are the inbox's pin section: open it, as a person who uses them would.
+    window.localStorage.setItem(`vb:inboxPins:${room.id}`, "1");
     const target = window.document.createElement("div");
     window.document.body.append(target);
     const events: RoomCommand[] = [];
@@ -5167,7 +5168,6 @@ describe("stable sidebar integration", () => {
     const props: SidebarProps = {
       room,
       thread: "e",
-      navigation: createNavigationSession(room.id),
       pins: syncPinsSession(null, room),
       request: (command) => {
         events.push(command);
@@ -5184,7 +5184,6 @@ describe("stable sidebar integration", () => {
       onopen: (id) => {
         opened.push(id);
       },
-      onviewchange: () => {},
       vb: {
         ...vb,
         epicBusy: () => null,
@@ -5311,110 +5310,6 @@ describe("stable sidebar integration", () => {
     );
     rendered.destroy();
   });
-  test("epic tree shows no deploy icon, and production does not make an epic Feito (Gimenes #4247)", () => {
-    const room = fixture();
-    room.epics = [
-      {
-        id: "e",
-        title: "Deployed",
-        tasks: [],
-        prod: { stage: "verified", at: 1000 },
-      },
-    ];
-    room.messages = [
-      { id: 50, thread: "e", text: "correction", author: room.me, ts: 2000 },
-    ];
-    const h = sidebar(room);
-    flushSync();
-    const row = h.target.querySelector('[data-epic-thread="e"]');
-    expect(row).not.toBe(null);
-    expect(row?.querySelector("[data-epic-prod]")).toBe(null);
-    expect(
-      row
-        ?.querySelector("[data-epic-status-icon]")
-        ?.getAttribute("data-epic-status-icon"),
-    ).toBe("todo");
-  });
-  test("epic row: the status sits last and task progress is a bar, gray at 0 and green after", () => {
-    const room = fixture();
-    room.epics = [
-      {
-        id: "p",
-        title: "Progress",
-        tasks: [
-          { id: "t1", title: "One", done: true },
-          { id: "t2", title: "Two" },
-          { id: "t3", title: "Three" },
-        ],
-      },
-      { id: "z", title: "Zero", tasks: [{ id: "t4", title: "Four" }] },
-      { id: "n", title: "None", tasks: [] },
-    ] as typeof room.epics;
-    const h = sidebar(room);
-    flushSync();
-    const row = (id: string) =>
-      h.target.querySelector(`[data-epic-thread="${id}"]`)!;
-    // The status icon is the last thing in the row's line.
-    const line = [...row("p").children].filter(
-      (el) => !el.matches("[data-epic-progress]"),
-    );
-    expect(line.at(-1)?.hasAttribute("data-epic-status-icon")).toBe(true);
-    // No "x/y" text: a bar with its count for screen readers.
-    expect(row("p").textContent).not.toContain("1/3");
-    const bar = row("p").querySelector("[data-epic-progress]");
-    expect(bar?.getAttribute("data-epic-progress")).toBe("1/3");
-    expect(bar?.getAttribute("aria-label")).toBe("1 de 3 tarefas");
-    expect(bar?.querySelector("progress")?.className).toContain("text-success");
-    expect(
-      bar?.querySelector<HTMLProgressElement>("progress")?.value,
-    ).toBeCloseTo(33.33, 1);
-    expect(
-      row("z").querySelector<HTMLProgressElement>(
-        "[data-epic-progress] progress",
-      )?.value,
-    ).toBe(0);
-    expect(row("n").querySelector("[data-epic-progress]")).toBeNull();
-    // No ⋯ on any row, on desktop or phone: the actions are inside the epic (Gimenes #3933).
-    expect(h.target.querySelector("[data-epic-actions]")).toBeNull();
-  });
-  test("selected done epic remains in normal order, marked by its background, with a readable cue", async () => {
-    const room = fixture();
-    room.epics = [
-      { id: "a", title: "First", tasks: [], created: 3 },
-      {
-        id: "b",
-        title: "Done target",
-        done: true,
-        tasks: [],
-        created: 2,
-      },
-      { id: "c", title: "Last", tasks: [], created: 1 },
-    ];
-    const h = sidebar(room, { thread: "b" });
-    flushSync();
-    expect(
-      [...h.target.querySelectorAll<HTMLElement>("[data-epic-thread]")].map(
-        (row) => row.getAttribute("data-epic-thread"),
-      ),
-    ).toEqual(["a", "b", "c"]);
-    const row = h.target.querySelector<HTMLElement>('[data-epic-thread="b"]');
-    expect(row !== null).toBe(true);
-    expect(row!.textContent).toContain("(Feito)");
-    // Selection is only a background change: no accent bar on the left.
-    expect(row!.parentElement!.classList.contains("bg-sidebar-accent")).toBe(
-      true,
-    );
-    expect(row!.parentElement!.className.split(/\s+/)).not.toContain(
-      "border-l",
-    );
-    expect(row!.parentElement!.classList.contains("opacity-50")).toBe(false);
-    h.view.update({ ...h.props, thread: "main" });
-    await tick();
-    flushSync();
-    expect(h.target.querySelector('[data-epic-thread="b"]') === null).toBe(
-      true,
-    );
-  });
   test("on a desktop the room's name is the main thread: no separate row, no message count, what waits on you (Gimenes #3989)", async () => {
     const room = fixture();
     const h = sidebar(room, {
@@ -5445,176 +5340,6 @@ describe("stable sidebar integration", () => {
     flushSync();
     expect(name.getAttribute("aria-current")).toBe("page");
   });
-  test("phone drawer (Gimenes #6117, #6187): only the threads, no row and no name for the room; no ✎, no avatar", () => {
-    const room = fixture();
-    const h = sidebar(room, { thread: "main" });
-    const panel = h.target.querySelector("[data-room-sidebar-panel]")!;
-    expect(panel.querySelector("button[data-room-title]")).toBeNull();
-    // The list comes right after the Mine/Open/Done tabs: nothing above the thread rows.
-    const list = h.target.querySelector('[data-view="epics"] ul')!;
-    expect(
-      list.previousElementSibling?.querySelector("[data-room-mark]") ?? null,
-    ).toBeNull();
-    // The Inbox is global (the rail, or the phone Home's bar): a room has no entry to it.
-    expect(h.target.querySelector("[data-inbox-toggle]")).toBeNull();
-    expect(h.target.querySelector("[data-drawer-account]")).toBeNull();
-    expect(h.target.querySelector("[data-phone-menu]")).toBeNull();
-    expect(panel.querySelector("[data-thread-header]")).toBeNull();
-    expect(panel.querySelector("[data-epic-status]")).toBeNull();
-  });
-  test("epic and rail indicators count the unread asks in one red number; task reviews stay in the Inbox", async () => {
-    const room = fixture();
-    const base = {
-      ...vb,
-      epicBusy: () => "Claude",
-      waitsIn: (id: string) =>
-        id === "e"
-          ? [
-              { ref: "m1" },
-              { ref: "m5" },
-              { ref: "a2" },
-              { ref: "t3" },
-              { ref: "t4" },
-            ]
-          : [],
-    };
-    const h = sidebar(room, { vb: base });
-    const epic = h.target.querySelector('[data-epic="e"]')!;
-    const badge = epic.querySelector("[data-wait-badge] [data-count]");
-    expect(badge?.textContent?.trim()).toBe("2");
-    // One colour for every kind of wait: red (Valls).
-    expect(badge?.className.split(/\s+/)).toContain("bg-destructive");
-    // One slot at the end (Gimenes #3904): the count takes the status's place.
-    expect(epic.querySelector("[data-epic-status-icon]")).toBeNull();
-    // An agent at work is the Fazendo status, not a ✻ mark (Gimenes #4368).
-    expect(epic.textContent).not.toContain("✻");
-    h.view.update({
-      ...h.props,
-      vb: {
-        ...base,
-        waitsIn: (id: string) =>
-          id === "e" ? [{ ref: "m3" }, { ref: "t4" }] : [],
-      },
-    });
-    await tick();
-    flushSync();
-    expect(
-      h.target.querySelector('[data-epic="e"] [data-wait-badge] [data-count]')
-        ?.textContent,
-    ).toBe("1");
-    h.view.update({
-      ...h.props,
-      collapsed: true,
-      vb: { ...base, waitsIn: () => [{ ref: "m3" }, { ref: "t4" }] },
-    });
-    await tick();
-    flushSync();
-    expect(
-      h.target.querySelector("[data-wait-badge] [data-count]")?.textContent,
-    ).toBe("1");
-  }, 30_000);
-  test("the epic list is flat: sub-epics are plain rows and drafts survive updates and a remount", () => {
-    const room = fixture();
-    room.epics.push({ id: "child", title: "Child", parent: "e", tasks: [] });
-    room.epics.push(
-      { id: "old-parent", title: "Old parent", tasks: [], done: true },
-      {
-        id: "old-child",
-        parent: "old-parent",
-        title: "Old child",
-        tasks: [],
-        done: true,
-      },
-    );
-    const session = createNavigationSession(room.id);
-    const first = sidebar(room, { navigation: session, thread: "child" });
-    const ids = [
-      ...first.target.querySelectorAll<HTMLElement>("li[data-epic]"),
-    ].map((row) => row.dataset.epic);
-    expect(ids).toContain("e");
-    expect(ids).toContain("child");
-    expect(
-      first.target.querySelector(
-        "li[data-epic] [aria-expanded]:not([data-epic-actions])",
-      ),
-    ).toBeNull();
-    expect(first.target.querySelector("li[data-depth]")).toBeNull();
-    expect(
-      first.target.querySelector<HTMLElement>("[data-epic=child]")?.hidden,
-    ).toBe(false);
-    first.view.update({
-      ...first.props,
-      room: {
-        ...room,
-        messages: [
-          { id: 1, author: room.me, thread: "child", ts: 1, text: "live" },
-        ],
-      },
-    });
-    expect(
-      first.target.querySelector<HTMLElement>("[data-epic=child]"),
-    ).not.toBeNull();
-    first.destroy();
-    const second = sidebar(room, { navigation: session, thread: "child" });
-    expect(
-      second.target.querySelector(
-        "li[data-epic] [aria-expanded]:not([data-epic-actions])",
-      ),
-    ).toBeNull();
-  }, 30_000);
-  test("the threads tabs are Mine, Open and Done; Mine lists your open threads and each empty tab says so", () => {
-    const room = fixture();
-    room.epics = [
-      { id: "e", title: "Epic", tasks: [], owner: "me@test", created: 2 },
-      {
-        id: "theirs",
-        title: "Theirs",
-        tasks: [],
-        owner: "you@test",
-        created: 1,
-      },
-      { id: "old", title: "Old", tasks: [], owner: "me@test", done: true },
-    ];
-    const listed = (rendered: ReturnType<typeof sidebar>) =>
-      [...rendered.target.querySelectorAll<HTMLElement>("li[data-epic]")].map(
-        (row) => row.dataset.epic,
-      );
-    const open = sidebar(room);
-    expect(
-      [...open.target.querySelectorAll<HTMLElement>("[data-threads-tab]")].map(
-        (tab) => tab.textContent?.trim(),
-      ),
-    ).toEqual(["Mine", "Open", "Done"]);
-    expect(listed(open)).toEqual(["e", "theirs"]);
-    expect(open.target.querySelector("[data-epics-empty]")).toBeNull();
-    open.destroy();
-    const mine = sidebar(room, {
-      navigation: createNavigationSession(room.id, "mine"),
-    });
-    expect(listed(mine)).toEqual(["e"]);
-    mine.destroy();
-    const done = sidebar(room, {
-      navigation: createNavigationSession(room.id, "done"),
-    });
-    expect(listed(done)).toEqual(["old"]);
-    done.destroy();
-    const empty = { ...room, epics: [room.epics[1]!] };
-    const nothingMine = sidebar(empty, {
-      navigation: createNavigationSession(room.id, "mine"),
-    });
-    expect(listed(nothingMine)).toEqual([]);
-    expect(
-      nothingMine.target.querySelector("[data-epics-empty=mine]")?.textContent,
-    ).toContain("Nenhuma thread aberta é sua");
-    nothingMine.destroy();
-    const nothingDone = sidebar(empty, {
-      navigation: createNavigationSession(room.id, "done"),
-    });
-    expect(
-      nothingDone.target.querySelector("[data-epics-empty=done]")?.textContent,
-    ).toContain("Nenhuma thread feita ainda");
-    nothingDone.destroy();
-  });
   test("the threads list has no Nova thread and no title form: a thread starts from a message (Gimenes #4286)", () => {
     const rendered = sidebar(fixture());
     expect(rendered.target.querySelector("[data-new-epic]")).toBeNull();
@@ -5632,179 +5357,6 @@ describe("stable sidebar integration", () => {
         cancelable: true,
       }),
     );
-  test("order shortcut submits a full permutation without mutating the room or using stale targets", async () => {
-    const room = fixture();
-    // Only pinned epics take a hand-made order (the rest follow recency).
-    room.epics[0] = { ...room.epics[0], pinned: true };
-    room.epics.push({ id: "other", title: "Other", tasks: [], pinned: true });
-    const rendered = sidebar(room);
-    const down = rendered.target.querySelector<HTMLButtonElement>(
-      '[data-epic-thread="e"]',
-    )!;
-    altDown(down);
-    await tick();
-    flushSync();
-    expect(rendered.events).toEqual([{ t: "epic.order", ids: ["other", "e"] }]);
-    expect(room.epics.map((epic) => epic.id)).toEqual(["e", "other"]);
-    rendered.view.update({
-      ...rendered.props,
-      room: { ...room, epics: [room.epics[0]] },
-    });
-    altDown(down);
-    flushSync();
-    expect(rendered.events).toHaveLength(1);
-  }, 30_000);
-  test("confirmed epic ordering restores disabled-control focus without stealing an intervening field", async () => {
-    const room = fixture();
-    // Only pinned epics take a hand-made order (the rest follow recency).
-    room.epics[0] = { ...room.epics[0], pinned: true };
-    room.epics.push({ id: "other", title: "Other", tasks: [], pinned: true });
-    const rendered = sidebar(room);
-    const down = rendered.target.querySelector<HTMLButtonElement>(
-      '[data-epic-thread="e"]',
-    )!;
-    down.focus();
-    altDown(down);
-    await tick();
-    flushSync();
-    rendered.view.update({
-      ...rendered.props,
-      room: { ...room, epics: [room.epics[1], room.epics[0]] },
-    });
-    await tick();
-    await rendered.settle(0, { ok: true });
-    await tick();
-    flushSync();
-    await expectFocusedAfterUpdates(
-      rendered.target.querySelector('[data-epic-thread="e"]'),
-    );
-    expect(
-      rendered.target.querySelector("[role=status]")?.textContent,
-    ).toContain("Ordem das threads atualizada.");
-    rendered.view.update(rendered.props);
-    down.focus();
-    altDown(down);
-    await tick();
-    flushSync();
-    const draft = otherField(rendered.target);
-    draft.focus();
-    rendered.view.update({
-      ...rendered.props,
-      room: { ...room, epics: [room.epics[1], room.epics[0]] },
-    });
-    await tick();
-    await rendered.settle(1, { ok: true });
-    await tick();
-    flushSync();
-    await expectFocusedAfterUpdates(draft);
-  }, 30_000);
-  test("epic ordering focus callbacks cannot target a replaced room view", async () => {
-    const room = fixture();
-    // Only pinned epics take a hand-made order (the rest follow recency).
-    room.epics[0] = { ...room.epics[0], pinned: true };
-    room.epics.push({ id: "other", title: "Other", tasks: [], pinned: true });
-    const rendered = sidebar(room);
-    const down = rendered.target.querySelector<HTMLButtonElement>(
-      '[data-epic-thread="e"]',
-    )!;
-    down.focus();
-    altDown(down);
-    flushSync();
-    rendered.view.update({
-      ...rendered.props,
-      room: { ...room, epics: [room.epics[1], room.epics[0]] },
-    });
-    rendered.destroy();
-    const next = sidebar({ ...room, id: "next" });
-    const draft = otherField(next.target);
-    draft.focus();
-    await tick();
-    flushSync();
-    await expectFocusedAfterUpdates(draft);
-  }, 30_000);
-  test("a thread with a message you have not seen has a bolder name, until it is the one open (Valls)", () => {
-    const room = fixture();
-    room.epics.push({ id: "other", title: "Other", tasks: [] });
-    const rendered = sidebar({ ...room, unread: ["other", "main"] });
-    const row = (id: string) =>
-      rendered.target.querySelector<HTMLElement>(
-        `[data-epic-thread="${id}"] [data-epic-title]`,
-      )!;
-    const unread = (id: string) =>
-      rendered.target
-        .querySelector(`[data-epic-thread="${id}"]`)!
-        .hasAttribute("data-epic-unread");
-    expect(unread("other")).toBe(true);
-    // Bold (600): the theme's semibold is 500, the open row's weight.
-    expect(row("other").classList.contains("font-bold")).toBe(true);
-    // The open thread is read, whatever the list says.
-    rendered.view.update({
-      ...rendered.props,
-      room: { ...room, unread: ["e"] },
-    });
-    flushSync();
-    expect(unread("e")).toBe(false);
-    expect(row("e").classList.contains("font-bold")).toBe(false);
-    expect(row("other").classList.contains("font-bold")).toBe(false);
-    rendered.view.update({
-      ...rendered.props,
-      room: { ...room, unread: ["main"] },
-    });
-    flushSync();
-    const main = rendered.target.querySelector("[data-room-home] h2")!;
-    expect(main.hasAttribute("data-main-unread")).toBe(true);
-    expect(main.classList.contains("font-bold")).toBe(true);
-  });
-  test("repeated room updates preserve keyed navigation rows", () => {
-    let room = fixture();
-    const target = window.document.createElement("div");
-    window.document.body.append(target);
-    const sidebarBridge: SidebarProps["vb"] = {
-      ...vb,
-      epicBusy: () => null,
-      waitsIn: () => [],
-    };
-    const props: SidebarProps = {
-      room,
-      thread: "e",
-      navigation: createNavigationSession(room.id),
-      pins: syncPinsSession(null, room),
-      request: () => Promise.resolve({ ok: true }),
-      onopenpinfile: () => {},
-      onopenpinapp: () => {},
-      send: () => true,
-      onopen: () => {},
-      onviewchange: () => {},
-      friends: ["friend@test"],
-      vb: sidebarBridge,
-    };
-    const view = mountView("sidebar", target, props);
-    active.push(view);
-    const row = target.querySelector("[data-epic-thread=e]");
-    for (let i = 0; i < 6; i++) {
-      room = {
-        ...room,
-        epics: room.epics.map((e) => ({ ...e, title: `Epic update ${i}` })),
-        messages: [
-          ...room.messages,
-          {
-            id: i + 1,
-            author: "you@test",
-            thread: "e",
-            ts: i,
-            text: "new activity",
-          },
-        ],
-      };
-      view.update({ ...props, room, vb: { ...sidebarBridge } });
-      expect(target.querySelector("[data-epic-thread=e]")).toBe(row);
-    }
-    expect(
-      target.querySelector("[data-epic-thread=e] [data-epic-title]")
-        ?.textContent,
-    ).toBe("Epic update 5");
-  }, 30_000);
-
   test("destroyed pin forms cannot act on the retained session after a sidebar remount", async () => {
     const room = fixture();
     const first = sidebar(room);
@@ -6674,98 +6226,6 @@ describe("stable sidebar integration", () => {
         items.find((item) => item.textContent!.trim() === label)!,
     };
   }
-  test("a thread row's menu copies the thread's link and marks it done (open tasks too, via the status command), or reopens it", async () => {
-    const room = fixture();
-    room.epics.push({ id: "x", title: "Other", tasks: [] });
-    const notices: string[] = [];
-    const rendered = sidebar(room, {
-      vb: {
-        ...vb,
-        epicBusy: () => null,
-        waitsIn: () => [],
-        notice: (text) => notices.push(text),
-      },
-    });
-    const copied: string[] = [];
-    window.navigator.clipboard.writeText = async (text) => {
-      copied.push(text);
-    };
-    const execCommand = window.document.execCommand;
-    window.document.execCommand = () => false;
-    try {
-      let menu = await threadMenu(rendered, "e");
-      expect(menu.labels).toEqual([
-        "Copiar link da thread",
-        "Marcar como feita",
-      ]);
-      expect(menu.row.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
-      menu.item("Copiar link da thread").click();
-      await settleMenu();
-      expect(copied).toEqual([`${window.location.origin}/b/r?t=e`]);
-      expect(notices).toEqual(["Copiado"]);
-      expect(window.document.querySelector("[data-thread-menu]")).toBeNull();
-      // Shift+F10 on the focused row opens the same menu.
-      menu = await threadMenu(rendered, "e", "keyboard");
-      menu.item("Marcar como feita").click();
-      await settleMenu();
-      // Opened from the keyboard, the focus goes back to the row.
-      expect(window.document.activeElement).toBe(menu.row);
-      expect(rendered.events).toEqual([
-        { t: "epic.status", id: "e", status: "done", via: "menu" },
-      ]);
-      // Drawn done at once (optimistic); the notice comes with the answer.
-      await rendered.settle(0, { ok: true });
-      await settleMenu();
-      expect(notices).toEqual(["Copiado", "Thread marcada como feita"]);
-      const done = {
-        ...room,
-        epics: [
-          {
-            ...room.epics[0],
-            done: true,
-            status: "done" as const,
-            tasks: room.epics[0].tasks.map((task) => ({
-              ...task,
-              done: true,
-              status: "done" as const,
-            })),
-          },
-          room.epics[1],
-        ],
-      };
-      rendered.view.update({ ...rendered.props, room: done });
-      await settleMenu();
-      expect(notices).toEqual(["Copiado", "Thread marcada como feita"]);
-      // The open thread stays in the list while it is open; its menu now reopens it.
-      menu = await threadMenu(rendered, "e");
-      expect(menu.labels).toEqual(["Copiar link da thread", "Reabrir thread"]);
-      menu.item("Reabrir thread").click();
-      await settleMenu();
-      expect(rendered.events.at(-1)).toEqual({
-        t: "epic.status",
-        id: "e",
-        status: "doing",
-        via: "menu",
-      });
-      // A refusal says so at the foot of the screen.
-      await rendered.settle(1, { ok: false, error: "unknown epic" });
-      await settleMenu();
-      expect(notices.at(-1)).toBe(
-        "Não deu pra reabrir a thread. Tente de novo.",
-      );
-      // A blocked clipboard says so too.
-      window.navigator.clipboard.writeText = async () => {
-        throw new Error("blocked");
-      };
-      menu = await threadMenu(rendered, "x");
-      menu.item("Copiar link da thread").click();
-      await settleMenu();
-      expect(notices.at(-1)).toBe("Não consegui copiar o link.");
-    } finally {
-      window.document.execCommand = execCommand;
-    }
-    rendered.destroy();
-  }, 30_000);
 });
 
 describe("People interactions", () => {
@@ -9099,7 +8559,6 @@ describe("collapsed sidebar and typed presence", () => {
       room,
       thread: "main",
       collapsed: true,
-      navigation: createNavigationSession(room.id),
       pins: syncPinsSession(null, room),
       request: async (command) => {
         commands.push(command);
@@ -9107,7 +8566,6 @@ describe("collapsed sidebar and typed presence", () => {
       },
       send: () => false,
       onopen: () => {},
-      onviewchange: () => {},
       onopenpinfile: () => {},
       onopenpinapp: () => {},
       ontogglerail: () => {

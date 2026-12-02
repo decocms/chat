@@ -4,7 +4,6 @@
   import UserCenter from "../user-center/UserCenter.svelte";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { navRow } from "../../lib/components/navRow";
-  import EpicTree from "../navigation/EpicTree.svelte";
   import InboxList from "./InboxList.svelte";
   import PinnedItems from "../pins/PinnedItems.svelte";
   import RoomMark from "./RoomMark.svelte";
@@ -27,15 +26,12 @@
     room,
     thread,
     friends = [],
-    inbox = false,
     search,
     onjump,
     vb,
     send,
     request,
     onopen,
-    onviewchange,
-    navigation,
     pins,
     onopenpinfile,
     onopenpinapp,
@@ -236,30 +232,15 @@
           : "contents"}
       >
         {#if dm}{@render roomRow()}{/if}
-        {#if inbox && !dm}<InboxList
-            {room}
-            {thread}
-            {vb}
-            onopen={open}
-            {search}
-            {onjump}
-            {pinned}
-          />{:else}<EpicTree
-            {room}
-            {thread}
-            session={navigation}
-            mutations={owner}
-            {onviewchange}
-            onopen={open}
-            vb={{
-              t: vb.t,
-              name: vb.name,
-              avatarVersion: vb.avatarVersion,
-              epicBusy: vb.epicBusy,
-              waitsIn: vb.waitsIn,
-              notice: vb.notice,
-            }}
-          />{/if}
+        <InboxList
+          {room}
+          {thread}
+          {vb}
+          onopen={open}
+          {search}
+          {onjump}
+          {pinned}
+        />
       </div>{/snippet}
     <!-- Phones and DMs: the room's (or the conversation's) own row. On a desktop room the name in the header is the main thread. -->
     <!-- The room's row: its name, ✎ right after it, and on phones your avatar at the end (Gimenes #4108). -->
@@ -313,19 +294,6 @@
         activeApp={activePinApp}
         t={vb.t}
       />{/snippet}
-    <!-- With the inbox the pinned items are its pin button's section, at the top of the list. -->
-    {#if !dm && !inbox}<div class="contents">
-        <PinnedItems
-          {room}
-          session={pins}
-          {send}
-          {request}
-          onopenfile={onopenpinfile}
-          onopenapp={onopenpinapp}
-          activeApp={activePinApp}
-          t={vb.t}
-        />
-      </div>{/if}
     <MutationStatus {owner} t={vb.t} />
     <!-- Desktop: your Claude, then you (the account menu), at the foot of the sidebar; you're not in People. -->
     {#snippet selfRows()}<!-- Your own agents (context, ✻), right under your agent. -->

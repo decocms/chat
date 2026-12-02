@@ -54,10 +54,7 @@
     agentsOnline = 0,
     onstartcall,
     onstartcallplain,
-    noSearch = false,
   }: {
-    /** The inbox (flag sidebarInbox) holds the room's search: the bar has none. */
-    noSearch?: boolean;
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
     layout: RoomLayoutController;
@@ -131,10 +128,6 @@
     (!header.room.book.dm && threadTitle(header.room, header.thread)) ||
       header.room.book.title,
   );
-  // Desktop: in a room's main thread the search takes the quiet "Sala principal"
-  // label's place, at the bar's start (Gimenes #3902). Elsewhere the bar names
-  // the epic or the view, and the search stays at the end.
-  const searchInTitle = $derived(roomMain);
   const searchLabel = $derived(
     searchPlaceholder(header.room.book, presentation.services.t),
   );
@@ -425,15 +418,11 @@
       data-header-title
       class="hidden min-w-0 flex-1 basis-0 md:flex md:min-w-24"
     >
-      {#if searchInTitle && !noSearch}{@render search(
-          "h-8 w-full max-w-80 px-2.5",
-        )}{/if}
       <RoomBarTitle
         room={header.room}
         thread={header.thread}
         owner={header.owner}
         vb={header.vb}
-        quietLabel={!searchInTitle}
       />
     </div>
   </div>
@@ -447,8 +436,8 @@
             class="mx-1.5 h-5 data-[orientation=vertical]:h-5"
           />{/if}
       </div>{/if}
-    <!-- A DM has the search too (Gimenes #4326), at the bar's end: the person's name keeps the title's place. -->
-    {#if !searchInTitle && !noSearch}{@render search(
+    <!-- Desktop: a room's search is in its sidebar inbox; a DM (no inbox) keeps it here, at the bar's end (Gimenes #4326). -->
+    {#if header.room.book.dm}{@render search(
         [
           "mr-1 h-8 px-2.5 transition-[width] duration-150",
           searching.person ? "w-64" : "w-44 focus-within:w-60",
