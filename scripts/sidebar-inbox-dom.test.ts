@@ -306,7 +306,13 @@ test("v7: search opens with /, lists thread and message hits inline, Esc closes;
     "[data-inbox-search-input]",
   )!;
   expect(input).toBeTruthy();
-  expect(view.target.querySelector("[data-inbox-chip]")).toBeNull();
+  // Both stay mounted (CSS transition): the chips go inert and fade, the field is open.
+  expect(
+    view.target.querySelector("[data-inbox-chip]")!.closest("[inert]"),
+  ).not.toBeNull();
+  expect(
+    view.target.querySelector("[data-inbox-search]")!.hasAttribute("data-open"),
+  ).toBe(true);
   input.value = "banco";
   input.dispatchEvent(new Event("input", { bubbles: true }));
   flushSync();
@@ -331,7 +337,12 @@ test("v7: search opens with /, lists thread and message hits inline, Esc closes;
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
   flushSync();
-  expect(view.target.querySelector("[data-inbox-search-input]")).toBeNull();
+  expect(
+    view.target.querySelector("[data-inbox-search]")!.hasAttribute("data-open"),
+  ).toBe(false);
+  expect(
+    view.target.querySelector("[data-inbox-chip]")!.closest("[inert]"),
+  ).toBeNull();
   view.done();
 });
 
@@ -459,4 +470,16 @@ test("a picture shown before paints in the first frame of a remount (no blank, n
   expect(draw("https://x.test/new.png")).toBe(false); // never seen: hidden until it loads
   markAvatarShown("https://x.test/seen.png");
   expect(draw("https://x.test/seen.png")).toBe(true); // seen: visible at once
+});
+
+test("only the thread list scrolls: the chip bar and Fixados are fixed above it", () => {
+  const view = render(baseRoom({ at: 1 }));
+  const root = view.target.querySelector("[data-sidebar-inbox]")!;
+  const bar = root.firstElementChild!;
+  expect(classes(bar).has("shrink-0")).toBe(true);
+  const scroller = root.querySelector("[data-inbox-scroll]")!;
+  for (const name of ["flex-1", "min-h-0", "overflow-y-auto"])
+    expect(classes(scroller).has(name)).toBe(true);
+  expect(scroller.contains(bar)).toBe(false);
+  view.done();
 });

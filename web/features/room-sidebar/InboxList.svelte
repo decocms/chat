@@ -170,7 +170,8 @@
   });
   function openSearch() {
     searching = true;
-    tick().then(() => field?.focus());
+    // Focus as the field starts to grow (no scroll jump: it is already in place, only narrow).
+    tick().then(() => field?.focus({ preventScroll: true }));
   }
   function closeSearch() {
     searching = false;
@@ -317,252 +318,280 @@
 )}{#each markParts(text, query) as part, index (index)}{#if part.hit}<mark
         class="rounded-[3px] bg-warning/20 px-px text-inherit">{part.text}</mark
       >{:else}{part.text}{/if}{/each}{/snippet}
-<div data-sidebar-inbox class="-mx-2 flex min-w-0 flex-col max-md:min-h-0">
-  <div class="relative flex h-8 items-center gap-1.5 px-3 pb-2">
-    {#if searching}<!-- The search over the whole bar (chips and buttons hidden): Esc or × closes it. -->
-      <div
-        data-inbox-search
-        class="flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-full border border-input bg-card pr-1 pl-2.5"
-      >
-        <Icon
-          icon="search-md"
-          size={14}
-          class="shrink-0 text-muted-foreground"
-        />
-        <input
-          bind:this={field}
-          bind:value={query}
-          data-inbox-search-input
-          placeholder={vb.t("Buscar threads e mensagens")}
-          autocomplete="off"
-          class="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-foreground outline-none"
-          onkeydown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              closeSearch();
-            }
-          }}
-        />
-        <button
+<div data-sidebar-inbox class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col">
+  <div class="relative flex h-8 shrink-0 items-center gap-1.5 px-3 pb-2">
+    <div
+      class={cn(
+        "flex min-w-0 gap-1 overflow-x-auto transition-[opacity,translate] duration-[180ms] ease-out [scrollbar-width:none] motion-reduce:transition-none",
+        searching && "pointer-events-none -translate-x-3 opacity-0",
+      )}
+      inert={searching}
+      role="tablist"
+    >
+      {#each chips.filter(([key]) => loading || chipState.chips.includes(key)) as [key, label] (key)}<button
           type="button"
-          aria-label={vb.t("Fechar busca")}
-          class="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent"
-          onclick={closeSearch}><Icon icon="x" size={12} /></button
-        >
-      </div>{:else}<div
-        class="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]"
-        role="tablist"
-      >
-        {#each chips.filter(([key]) => loading || chipState.chips.includes(key)) as [key, label] (key)}<button
-            type="button"
-            role="tab"
-            aria-selected={active === key}
-            data-inbox-chip={key}
-            class={cn(
-              // As tall as the magnifier and pin buttons beside them (26px): one compact row.
-              "flex h-[26px] shrink-0 cursor-pointer items-center rounded-full whitespace-nowrap border border-sidebar-border px-2 text-[11px] leading-none",
-              active === key
-                ? "bg-foreground text-background"
-                : "bg-muted text-foreground hover:bg-accent",
-            )}
-            onclick={() => (filter = key)}>{label}</button
-          >{/each}
-      </div>
-      <div class="ml-auto flex shrink-0 gap-0.5">
-        <button
+          role="tab"
+          aria-selected={active === key}
+          data-inbox-chip={key}
+          class={cn(
+            // As tall as the magnifier and pin buttons beside them (26px): one compact row.
+            "flex h-[26px] shrink-0 cursor-pointer items-center rounded-full whitespace-nowrap border border-sidebar-border px-2 text-[11px] leading-none",
+            active === key
+              ? "bg-foreground text-background"
+              : "bg-muted text-foreground hover:bg-accent",
+          )}
+          onclick={() => (filter = key)}>{label}</button
+        >{/each}
+    </div>
+    <div
+      class={cn(
+        "ml-auto flex shrink-0 gap-0.5 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none",
+        searching && "pointer-events-none opacity-0",
+      )}
+      inert={searching}
+    >
+      <button
+        type="button"
+        data-inbox-search-open
+        title={vb.t("Buscar (/)")}
+        aria-label={vb.t("Buscar")}
+        class="grid size-[26px] cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+        onclick={openSearch}><Icon icon="search-md" size={15} /></button
+      >{#if pinned}<button
           type="button"
-          data-inbox-search-open
-          title={vb.t("Buscar (/)")}
-          aria-label={vb.t("Buscar")}
-          class="grid size-[26px] cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-          onclick={openSearch}><Icon icon="search-md" size={15} /></button
-        >{#if pinned}<button
-            type="button"
-            data-inbox-pins
-            title={vb.t("Fixados")}
-            aria-label={vb.t("Mostrar fixados")}
-            aria-pressed={pinsOpen}
-            class={cn(
-              "grid size-[26px] cursor-pointer place-items-center rounded-lg border-0",
-              pinsOpen
-                ? "bg-foreground text-background"
-                : "bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-            )}
-            onclick={togglePins}><Icon icon="pin-02" size={15} /></button
-          >{/if}
-      </div>{/if}
+          data-inbox-pins
+          title={vb.t("Fixados")}
+          aria-label={vb.t("Mostrar fixados")}
+          aria-pressed={pinsOpen}
+          class={cn(
+            "grid size-[26px] cursor-pointer place-items-center rounded-lg border-0",
+            pinsOpen
+              ? "bg-foreground text-background"
+              : "bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+          )}
+          onclick={togglePins}><Icon icon="pin-02" size={15} /></button
+        >{/if}
+    </div>
+    <!-- Always mounted: it grows from the magnifier's place over the bar (CSS width), the chips fade and slide out. -->
+    <div
+      data-inbox-search
+      data-open={searching || undefined}
+      inert={!searching}
+      class={cn(
+        "absolute top-0 right-3 z-10 flex h-[26px] min-w-0 items-center gap-1.5 overflow-hidden rounded-full border border-input bg-card pr-1 pl-2.5 transition-[width,opacity] duration-[180ms] ease-out motion-reduce:transition-none",
+        searching
+          ? "w-[calc(100%-1.5rem)] opacity-100"
+          : "pointer-events-none w-[26px] opacity-0",
+      )}
+    >
+      <Icon icon="search-md" size={14} class="shrink-0 text-muted-foreground" />
+      <input
+        bind:this={field}
+        bind:value={query}
+        data-inbox-search-input
+        placeholder={vb.t("Buscar threads e mensagens")}
+        autocomplete="off"
+        class="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-foreground outline-none"
+        onkeydown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            closeSearch();
+          }
+        }}
+      />
+      <button
+        type="button"
+        aria-label={vb.t("Fechar busca")}
+        class="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent"
+        onclick={closeSearch}><Icon icon="x" size={12} /></button
+      >
+    </div>
   </div>
   {#if pinsOpen && pinned && !searching}<div
       data-inbox-pinned
-      class="mx-2 mb-1.5 border-b border-sidebar-border px-1 pb-1.5"
+      class="mx-2 mb-1.5 max-h-[40vh] shrink-0 overflow-y-auto overscroll-contain border-b border-sidebar-border px-1 pb-1.5"
     >
       {@render pinned()}
     </div>{/if}
-  <div class="flex min-w-0 flex-col max-md:min-h-0 max-md:overflow-y-auto">
-    {#if searching}{#if !searchActive({ text: query, person: "" })}<p
-          class="px-3 py-6 text-center text-[13px] text-muted-foreground"
-        >
-          {vb.t("Busque por título de thread ou texto de mensagem.")}
-        </p>{:else if !threadHits.length && !messageHits.length}{#if searchLoading}<InboxSkeleton
-            rows={3}
-          />{:else}<p
-            data-inbox-search-empty
-            class="px-3 py-6 text-center text-[13px] text-muted-foreground"
-          >
-            {vb.t("Nada para “{q}”", { q: query.trim() })}
-          </p>{/if}{:else}{#if threadHits.length}<div
-            class="flex items-center px-3 pt-2 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
-          >
-            {vb.t("Threads")}<span class="ml-auto font-normal normal-case"
-              >{threadHits.length}</span
+  <!-- The one part that scrolls (desktop and phone): the bar and Fixados above stay in place. -->
+  <div
+    data-inbox-scroll
+    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2"
+  >
+    <!-- Results ↔ list: one short fade (CSS), not a cut. -->
+    {#key searching}<div
+        class="flex min-w-0 flex-col animate-in duration-150 fade-in motion-reduce:animate-none"
+      >
+        {#if searching}{#if !searchActive({ text: query, person: "" })}<p
+              class="px-3 py-6 text-center text-[13px] text-muted-foreground"
             >
-          </div>
-          {#each threadHits as row (row.epic.id)}<button
-              type="button"
-              data-inbox-hit-thread={row.epic.id}
-              aria-current={thread === row.epic.id ? "page" : undefined}
+              {vb.t("Busque por título de thread ou texto de mensagem.")}
+            </p>{:else if !threadHits.length && !messageHits.length}{#if searchLoading}<InboxSkeleton
+                rows={3}
+              />{:else}<p
+                data-inbox-search-empty
+                class="px-3 py-6 text-center text-[13px] text-muted-foreground"
+              >
+                {vb.t("Nada para “{q}”", { q: query.trim() })}
+              </p>{/if}{:else}{#if threadHits.length}<div
+                class="flex items-center px-3 pt-2 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+              >
+                {vb.t("Threads")}<span class="ml-auto font-normal normal-case"
+                  >{threadHits.length}</span
+                >
+              </div>
+              {#each threadHits as row (row.epic.id)}<button
+                  type="button"
+                  data-inbox-hit-thread={row.epic.id}
+                  aria-current={thread === row.epic.id ? "page" : undefined}
+                  class={cn(
+                    "relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 py-2 text-left font-sans text-[13px] text-sidebar-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70",
+                    thread === row.epic.id && "before:bg-sidebar-accent",
+                  )}
+                  onclick={() => onopen(row.epic.id)}
+                  ><span class="relative min-w-0 flex-1 truncate font-medium"
+                    >{@render marked(row.epic.title)}</span
+                  ><span
+                    class="relative shrink-0 text-[11px] text-muted-foreground"
+                    >{row.at ? vb.ago(row.at) : ""}</span
+                  ></button
+                >{/each}{/if}{#if messageHits.length}<div
+                class="flex items-center px-3 pt-2 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+              >
+                {vb.t("Mensagens")}<span class="ml-auto font-normal normal-case"
+                  >{messageHits.length}</span
+                >
+              </div>
+              {#each messageHits as hit (hit.id)}<button
+                  type="button"
+                  data-inbox-hit-message={hit.id}
+                  class="relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2 text-left font-sans text-sidebar-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70"
+                  onclick={() =>
+                    onjump ? onjump(hit.id, hit.thread) : onopen(hit.thread)}
+                  ><span
+                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"
+                    ><Icon icon="message-circle-01" size={15} /></span
+                  ><span class="relative flex min-w-0 flex-1 flex-col gap-0.5"
+                    ><span class="flex min-w-0 items-center gap-1.5"
+                      ><span class="min-w-0 flex-1 truncate text-[12.5px]"
+                        ><b class="font-medium"
+                          >{hit.author === room.me && hit.kind !== "agent"
+                            ? vb.t("Você")
+                            : vb.name(hit.author)}:</b
+                        >{" "}{@render marked(hit.text)}</span
+                      ><span class="shrink-0 text-[11px] text-muted-foreground"
+                        >{vb.ago(hit.ts)}</span
+                      ></span
+                    ><span class="truncate text-[11px] text-muted-foreground"
+                      >{vb.t("mensagem em")}
+                      <b class="font-medium text-foreground"
+                        >{threadName(hit.thread)}</b
+                      ></span
+                    ></span
+                  ></button
+                >{/each}{/if}{/if}{:else if loading}<InboxSkeleton />{:else}
+          {#each shown as row (row.epic.id)}
+            {@const look = epicStatusLook(row.status)}
+            {@const tip = tipLines(row)}
+            {@const agent = row.last?.kind === "agent"}
+            {@const youLast =
+              !!row.last && row.last.author === room.me && !agent}
+            {@const out = leaving.has(row.epic.id)}
+            <div
+              data-inbox-wrap={row.epic.id}
+              data-leaving={out || undefined}
               class={cn(
-                "relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 py-2 text-left font-sans text-[13px] text-sidebar-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70",
-                thread === row.epic.id && "before:bg-sidebar-accent",
+                long &&
+                  "[contain-intrinsic-size:auto_60px] [content-visibility:auto]",
+                "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+                out
+                  ? "pointer-events-none grid-rows-[0fr] opacity-0"
+                  : "grid-rows-[1fr] opacity-100",
+                fresh.has(row.epic.id) &&
+                  "animate-row-arrive motion-reduce:animate-none",
+                // Last: tailwind-merge keeps the later display class (grid would win over hidden).
+                !out && !passes(row, active) && "hidden",
               )}
-              onclick={() => onopen(row.epic.id)}
-              ><span class="relative min-w-0 flex-1 truncate font-medium"
-                >{@render marked(row.epic.title)}</span
-              ><span class="relative shrink-0 text-[11px] text-muted-foreground"
-                >{row.at ? vb.ago(row.at) : ""}</span
-              ></button
-            >{/each}{/if}{#if messageHits.length}<div
-            class="flex items-center px-3 pt-2 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
-          >
-            {vb.t("Mensagens")}<span class="ml-auto font-normal normal-case"
-              >{messageHits.length}</span
             >
-          </div>
-          {#each messageHits as hit (hit.id)}<button
-              type="button"
-              data-inbox-hit-message={hit.id}
-              class="relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2 text-left font-sans text-sidebar-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70"
-              onclick={() =>
-                onjump ? onjump(hit.id, hit.thread) : onopen(hit.thread)}
-              ><span
-                class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"
-                ><Icon icon="message-circle-01" size={15} /></span
-              ><span class="relative flex min-w-0 flex-1 flex-col gap-0.5"
-                ><span class="flex min-w-0 items-center gap-1.5"
-                  ><span class="min-w-0 flex-1 truncate text-[12.5px]"
-                    ><b class="font-medium"
-                      >{hit.author === room.me && hit.kind !== "agent"
-                        ? vb.t("Você")
-                        : vb.name(hit.author)}:</b
-                    >{" "}{@render marked(hit.text)}</span
-                  ><span class="shrink-0 text-[11px] text-muted-foreground"
-                    >{vb.ago(hit.ts)}</span
-                  ></span
-                ><span class="truncate text-[11px] text-muted-foreground"
-                  >{vb.t("mensagem em")}
-                  <b class="font-medium text-foreground"
-                    >{threadName(hit.thread)}</b
-                  ></span
-                ></span
-              ></button
-            >{/each}{/if}{/if}{:else if loading}<InboxSkeleton />{:else}
-      {#each shown as row (row.epic.id)}
-        {@const look = epicStatusLook(row.status)}
-        {@const tip = tipLines(row)}
-        {@const agent = row.last?.kind === "agent"}
-        {@const youLast = !!row.last && row.last.author === room.me && !agent}
-        {@const out = leaving.has(row.epic.id)}
-        <div
-          data-inbox-wrap={row.epic.id}
-          data-leaving={out || undefined}
-          class={cn(
-            long &&
-              "[contain-intrinsic-size:auto_60px] [content-visibility:auto]",
-            "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-            out
-              ? "pointer-events-none grid-rows-[0fr] opacity-0"
-              : "grid-rows-[1fr] opacity-100",
-            fresh.has(row.epic.id) &&
-              "animate-row-arrive motion-reduce:animate-none",
-            // Last: tailwind-merge keeps the later display class (grid would win over hidden).
-            !out && !passes(row, active) && "hidden",
-          )}
-        >
-          <div class="min-h-0 overflow-hidden">
-            <InboxRow
-              data-inbox-row={row.epic.id}
-              selected={thread === row.epic.id}
-              title={row.epic.title}
-              time={row.at ? vb.ago(row.at) : null}
-              strong={!!row.unread}
-              muted={row.done}
-              done={row.done}
-              preview={row.last
-                ? {
-                    text: row.last.text,
-                    who: youLast
-                      ? { kind: "you" }
-                      : agent
-                        ? {
-                            kind: "agent",
-                            name: row.last.agent_name || "agent",
-                            via: agentVia(row.last),
-                          }
-                        : { kind: "person", name: vb.name(row.last.author) },
-                  }
-                : row.unloaded
-                  ? {
-                      text:
-                        row.unloaded === 1
-                          ? vb.t("1 resposta")
-                          : vb.t("{n} respostas", { n: row.unloaded }),
-                      who: null,
-                    }
-                  : null}
-              signal={row.signal}
-              progress={{ value: row.progress.width, color: look.text }}
-              {tip}
-              labels={{
-                you: vb.t("Você"),
-                need: vb.t("precisa de você"),
-                mention: vb.t("você foi mencionado"),
-              }}
-              onopen={() => onopen(row.epic.id)}
+              <div class="min-h-0 overflow-hidden">
+                <InboxRow
+                  data-inbox-row={row.epic.id}
+                  selected={thread === row.epic.id}
+                  title={row.epic.title}
+                  time={row.at ? vb.ago(row.at) : null}
+                  strong={!!row.unread}
+                  muted={row.done}
+                  done={row.done}
+                  preview={row.last
+                    ? {
+                        text: row.last.text,
+                        who: youLast
+                          ? { kind: "you" }
+                          : agent
+                            ? {
+                                kind: "agent",
+                                name: row.last.agent_name || "agent",
+                                via: agentVia(row.last),
+                              }
+                            : {
+                                kind: "person",
+                                name: vb.name(row.last.author),
+                              },
+                      }
+                    : row.unloaded
+                      ? {
+                          text:
+                            row.unloaded === 1
+                              ? vb.t("1 resposta")
+                              : vb.t("{n} respostas", { n: row.unloaded }),
+                          who: null,
+                        }
+                      : null}
+                  signal={row.signal}
+                  progress={{ value: row.progress.width, color: look.text }}
+                  {tip}
+                  labels={{
+                    you: vb.t("Você"),
+                    need: vb.t("precisa de você"),
+                    mention: vb.t("você foi mencionado"),
+                  }}
+                  onopen={() => onopen(row.epic.id)}
+                >
+                  {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
+                      <span class="relative block size-8 max-md:size-10"
+                        ><AgentMark
+                          via={agentVia(row.creator.agent)}
+                          tint
+                          size="base"
+                          class="size-8 text-base max-md:size-10 max-md:text-lg"
+                        /><PersonAvatar
+                          size="xs"
+                          email={row.creator.author}
+                          version={vb.avatarVersion(row.creator.author)}
+                          class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
+                        /></span
+                      >{:else}<PersonAvatar
+                        email={row.creator.author ?? undefined}
+                        version={row.creator.author
+                          ? vb.avatarVersion(row.creator.author)
+                          : undefined}
+                        class="size-8 max-md:size-10"
+                      />{/if}{/snippet}
+                </InboxRow>
+              </div>
+            </div>
+          {:else}
+            <p
+              data-inbox-empty
+              class="px-3 py-6 text-center text-[13px] text-muted-foreground"
             >
-              {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
-                  <span class="relative block size-8 max-md:size-10"
-                    ><AgentMark
-                      via={agentVia(row.creator.agent)}
-                      tint
-                      size="base"
-                      class="size-8 text-base max-md:size-10 max-md:text-lg"
-                    /><PersonAvatar
-                      size="xs"
-                      email={row.creator.author}
-                      version={vb.avatarVersion(row.creator.author)}
-                      class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
-                    /></span
-                  >{:else}<PersonAvatar
-                    email={row.creator.author ?? undefined}
-                    version={row.creator.author
-                      ? vb.avatarVersion(row.creator.author)
-                      : undefined}
-                    class="size-8 max-md:size-10"
-                  />{/if}{/snippet}
-            </InboxRow>
-          </div>
-        </div>
-      {:else}
-        <p
-          data-inbox-empty
-          class="px-3 py-6 text-center text-[13px] text-muted-foreground"
-        >
-          {!room.epics.length
-            ? vb.t("Nenhuma conversa ainda")
-            : active === "you"
-              ? vb.t("Nada pra você agora.")
-              : vb.t("Nenhuma thread aqui.")}
-        </p>
-      {/each}{/if}
+              {!room.epics.length
+                ? vb.t("Nenhuma conversa ainda")
+                : active === "you"
+                  ? vb.t("Nada pra você agora.")
+                  : vb.t("Nenhuma thread aqui.")}
+            </p>
+          {/each}{/if}
+      </div>{/key}
   </div>
 </div>
