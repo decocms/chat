@@ -409,6 +409,6 @@
     class={inline
       ? "min-h-0 w-full flex-1 border-0 bg-background"
       : "min-h-80 w-full flex-1 border-0 bg-background"}
-    hidden={!!error || declined || !!$openingQuestion}
+    hidden={!!signin || !!error || declined || !!$openingQuestion}
   ></iframe>
 </div>
