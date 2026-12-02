@@ -32,8 +32,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.35" */
-const VERSION = "1.10.35";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.36" */
+const VERSION = "1.10.36";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1625,6 +1625,20 @@ const agentDirs = () => {
     join(h, ".deco-chat", "bin"), join(h, OLD_DIR, "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
   ].filter(Boolean);
 };
+/** herdr-core's hc (Gimenes #6147): DECO_CHAT_HC, else an installed hc on PATH (the one the person's Herdr app talks
+ *  to), else the one the app ships ($DECO_CHAT_HERDR_DIR/hc). "" when there is none. Only watch and its runner need it. */
+function findHc(): string {
+  if (process.env.DECO_CHAT_HC) return process.env.DECO_CHAT_HC;
+  const onPath = findAgent("hc");
+  if (onPath) return onPath;
+  const shipped = process.env.DECO_CHAT_HERDR_DIR ? join(process.env.DECO_CHAT_HERDR_DIR, `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
+  return shipped && existsSync(shipped) ? shipped : "";
+}
+/** No hc: a short notice (nothing is installed for you) and a non-zero exit. */
+function hcMissing(why = "O `deco-chat watch` precisa do herdr-core (hc), que não está instalado."): never {
+  console.error(`${why}\nPara instalar:\n  curl -fsSL https://releases.herdr.dev/core/install.sh | sh\nO app Herdr também traz o hc: com ele instalado, não precisa de mais nada.`);
+  process.exit(1);
+}
 function findAgent(cmd: string): string | undefined {
   const names = process.platform === "win32" ? [`${cmd}.exe`, `${cmd}.cmd`] : [cmd];
   for (const d of agentDirs()) for (const n of names) if (existsSync(join(d, n))) return join(d, n);
@@ -2515,10 +2529,12 @@ async function main() {
       // (`deco-chat herdr --core`, which reconciles the server's desired list) as a child, and with --menu the menu bar
       // app's core (below). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr
       // app talks to), else the one the app ships (DECO_CHAT_HERDR_DIR). The runner child gets it in DECO_CHAT_HC.
-      const shipped = process.env.DECO_CHAT_HERDR_DIR ? join(process.env.DECO_CHAT_HERDR_DIR, `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
-      setEnvName(process.env, "HC", process.env.DECO_CHAT_HC || (findAgent("hc") ?? (shipped && existsSync(shipped) ? shipped : ""))); // the runner child reads it
+      const hcBin = findHc();
+      if (!hcBin) return hcMissing();
+      setEnvName(process.env, "HC", hcBin); // the runner child reads it
       if (process.env.DECO_CHAT_HERDR_DIR) process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
-      try { hc("ls"); } catch { return die("herdr-core (hc) isn't installed or doesn't start. Install it from https://herdr.dev"); }
+      try { hc("ls"); } catch { return hcMissing(`herdr-core (${hcBin}) não respondeu.`); }
+      process.env.DECO_CHAT_RUNNER = "1"; // the runner child: not a person running `deco-chat herdr` by hand
       // Its log lines (log()) go to stderr under --menu: stdout is the menu's JSON lines there.
       if (flags.menu) logTo = process.stderr;
       process.on("exit", flushRepeats);
@@ -2569,7 +2585,6 @@ async function main() {
       // The rest of the header, in the background (the menu does not wait for it): versions, the hub, and the
       // agents the server switched on for this machine (one read of the hub's desired list).
       void (async () => {
-        const hcBin = process.env.DECO_CHAT_HC || "hc";
         const claude = findAgent("claude"), codex = findAgent("codex");
         const [hcV, claudeV, codexV] = await Promise.all([agentVersion(hcBin), claude ? agentVersion(claude) : "", codex ? agentVersion(codex) : ""]);
         detail("start", `herdr-core ${hcV || "?"}`, { path: tilde(hcBin) });
@@ -2592,12 +2607,13 @@ async function main() {
       return menuCore();
     }
     case "herdr": {
-      // The machine's runner (`deco-chat watch` starts it): herdr-core only (owner, Dec 2026). `--core` is accepted.
-      try {
-        hc("ls");
-      } catch {
-        return die("herdr-core (hc) isn't installed or doesn't start. Install it from https://herdr.dev, or set everything up with one line:\n  curl -fsSL https://chat.decocms.com/setup.sh | sh");
-      }
+      // Internal: the machine's runner, that `deco-chat watch` starts (with DECO_CHAT_RUNNER=1). herdr-core only
+      // (owner, Dec 2026). `--core` is accepted. Run by hand it says so in one line and goes on.
+      if (process.env.DECO_CHAT_RUNNER !== "1") console.error("interno: use `deco-chat watch`");
+      const hcBin = findHc();
+      if (!hcBin) return hcMissing();
+      setEnvName(process.env, "HC", hcBin);
+      try { hc("ls"); } catch { return hcMissing(`herdr-core (${hcBin}) não respondeu.`); }
       // One runner per machine: the pid file is released on exit; a stale one (dead pid) is taken over.
       const lock = join(HOME, "herdr.pid");
       const other = Number(existsSync(lock) ? readFileSync(lock, "utf8") : 0);

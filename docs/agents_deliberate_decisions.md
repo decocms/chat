@@ -4388,6 +4388,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit. The `review_dismissed` meta key can stay.
 - Status: open
 
+### 2026-12-02 · cli/hc-notice · watch says how to get hc; the runner is internal
+
+- Agent: Claude Opus 5.5
+- Context: without herdr-core, `deco-chat watch` died with a terse line, and `deco-chat herdr` read as a command for people (Gimenes).
+- Decision: one `findHc()` (DECO_CHAT_HC → PATH → $DECO_CHAT_HERDR_DIR/hc) for watch and the runner. No hc: a short notice with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`, says the Herdr app ships hc, exit 1. Nothing is installed. `deco-chat herdr` is internal: out of the docs; watch sets DECO_CHAT_RUNNER=1, and without it the runner prints "interno: use `deco-chat watch`" and goes on. CLI 1.10.36.
+- Other options: install hc for the person (refused: no auto-install); exit when run by hand (watch spawns it the same way).
+- Risk: low.
+- Undo: revert the commit.
+- Status: open
+
 ### 2026-12-02 · perf/message-lookups · An id index per message array
 
 - Agent: Claude Opus 5.5

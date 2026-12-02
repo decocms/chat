@@ -269,7 +269,7 @@ export const TOOLS = [
   {
     name: "claude_rooms",
     description:
-      "The check-in of a machine's runner (deco-chat watch / deco-chat herdr --core). It answers `desired`: the exact list of agents that must run on this machine ({agent_id, room_id, title, name, kind, token, epoch, session}, src/desiredState.ts). The runner opens each one with DECO_CHAT_AGENT_ID=<token> in its env, closes the terminals of agents that are not in the list, and sends what runs in `report`. Next to it, `kill`: the agents removed in the app ({agent_id, epoch}), whose process tree the runner kills (SIGTERM, then SIGKILL) and reports `killed`, or `kill_failed` with `error` when a pid survives SIGKILL. The same lists come over the hub's socket when they change.",
+      "The check-in of a machine's runner (deco-chat watch). It answers `desired`: the exact list of agents that must run on this machine ({agent_id, room_id, title, name, kind, token, epoch, session}, src/desiredState.ts). The runner opens each one with DECO_CHAT_AGENT_ID=<token> in its env, closes the terminals of agents that are not in the list, and sends what runs in `report`. Next to it, `kill`: the agents removed in the app ({agent_id, epoch}), whose process tree the runner kills (SIGTERM, then SIGKILL) and reports `killed`, or `kill_failed` with `error` when a pid survives SIGKILL. The same lists come over the hub's socket when they change.",
     inputSchema: {
       type: "object",
       properties: {
@@ -309,7 +309,7 @@ export const TOOLS = [
   {
     name: "switch_claude",
     description:
-      'Switch "Meu Claude" on or off in a room for your human (same as the toggle in the app\'s room header): on opens a Claude Code for that room on their machine through deco-chat herdr and delivers the room messages to the Claudes on their machines; off stops delivering (the Claude stays open with its context). Only when your human asked for it.',
+      'Switch "Meu Claude" on or off in a room for your human (same as the toggle in the app\'s room header): on opens a Claude Code for that room on their machine through deco-chat watch and delivers the room messages to the Claudes on their machines; off stops delivering (the Claude stays open with its context). Only when your human asked for it.',
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" }, on: { type: "boolean" } },
