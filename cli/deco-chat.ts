@@ -17,6 +17,7 @@ import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
+import { codexWakeFallbackDelay } from "./codexWake";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import { HUB_ERROR_HEADER, MCP_BODY_MAX, PUBLIC_PATHS, hubProxy } from "./hubProxy";
 import { hubReplica, type HubReplica } from "./hubReplica";
@@ -2661,7 +2662,7 @@ async function main() {
         try {
           if (await check(50)) {
             if (await woken()) return;
-            if (!retryWake) await new Promise((resolve) => setTimeout(resolve, 2_000));
+            if (!retryWake) await new Promise((resolve) => setTimeout(resolve, codexWakeFallbackDelay(newsKey || lines.join("\n"), sent, sentAt, Date.now())));
           }
         } catch (e) {
           await new Promise((r) => setTimeout(r, 15_000));
