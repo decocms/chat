@@ -5,6 +5,7 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { navRow } from "../../lib/components/navRow";
   import EpicTree from "../navigation/EpicTree.svelte";
+  import InboxList from "./InboxList.svelte";
   import PinnedItems from "../pins/PinnedItems.svelte";
   import RoomMark from "./RoomMark.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
@@ -26,6 +27,7 @@
     room,
     thread,
     friends = [],
+    inbox = false,
     vb,
     send,
     request,
@@ -232,22 +234,27 @@
           : "contents"}
       >
         {#if dm}{@render roomRow()}{/if}
-        <EpicTree
-          {room}
-          {thread}
-          session={navigation}
-          mutations={owner}
-          {onviewchange}
-          onopen={open}
-          vb={{
-            t: vb.t,
-            name: vb.name,
-            avatarVersion: vb.avatarVersion,
-            epicBusy: vb.epicBusy,
-            waitsIn: vb.waitsIn,
-            notice: vb.notice,
-          }}
-        />
+        {#if inbox && !dm}<InboxList
+            {room}
+            {thread}
+            {vb}
+            onopen={open}
+          />{:else}<EpicTree
+            {room}
+            {thread}
+            session={navigation}
+            mutations={owner}
+            {onviewchange}
+            onopen={open}
+            vb={{
+              t: vb.t,
+              name: vb.name,
+              avatarVersion: vb.avatarVersion,
+              epicBusy: vb.epicBusy,
+              waitsIn: vb.waitsIn,
+              notice: vb.notice,
+            }}
+          />{/if}
       </div>{/snippet}
     <!-- Phones and DMs: the room's (or the conversation's) own row. On a desktop room the name in the header is the main thread. -->
     <!-- The room's row: its name, ✎ right after it, and on phones your avatar at the end (Gimenes #4108). -->

@@ -1,0 +1,159 @@
+// The room sidebar as an in-room inbox (flag sidebarInbox, src/flags.ts): one row per thread (thread = epic), with the
+// chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
+// unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
+import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
+import { epicStatus } from "./model";
+
+export type InboxFilter = "you" | "all" | "done";
+export type InboxSignal =
+  { kind: "need" } | { kind: "mention" } | { kind: "unread"; n: number } | null;
+export type InboxRow = {
+  epic: Epic;
+  status: Exclude<EpicStatus, "dismissed">;
+  done: boolean;
+  /** Why it is "for you": I wrote, I was mentioned, my agent wrote or reacted, my agent waits on me. */
+  forYou: boolean;
+  need: boolean;
+  mentioned: boolean;
+  unread: number;
+  last: Pick<Message, "author" | "text" | "kind" | "agent_name" | "via"> | null;
+  /** Last interaction: the thread's last message, else its `last`, else when it was made. */
+  at: number;
+  progress: { done: number; total: number; width: number };
+  signal: InboxSignal;
+};
+type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
+  Partial<Pick<Room, "unread" | "receipts" | "handles">>;
+
+const MENTION = /(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu;
+/** Does this text @mention me (my @handle, or my email's local part)? */
+export function mentionsMe(text: string, me: string, handle?: string) {
+  const names = new Set(
+    [handle, me.split("@")[0]].filter(Boolean).map((x) => x!.toLowerCase()),
+  );
+  for (const match of text.matchAll(MENTION))
+    if (names.has(match[1]!.toLowerCase())) return true;
+  return false;
+}
+const isAgent = (message: Pick<Message, "kind" | "author">) =>
+  message.kind === "agent" || message.author === "ai";
+/** I wrote it (a person's message), or my agent did. */
+export const mine = (message: Pick<Message, "kind" | "author">, me: string) =>
+  message.author === me && !isAgent(message);
+export const myAgents = (
+  message: Pick<Message, "kind" | "author">,
+  me: string,
+) => message.author === me && isAgent(message);
+
+/** Tasks done / total; no tasks = the bar is full. */
+export function inboxProgress(epic: Pick<Epic, "tasks">) {
+  const total = epic.tasks.length;
+  const done = epic.tasks.filter(
+    (task) => task.done || task.status === "done",
+  ).length;
+  return { done, total, width: total ? done / total : 1 };
+}
+/** One signal at the end of the row: needs you > @ > unread. A done thread shows none. */
+export function inboxSignal(row: {
+  done: boolean;
+  need: boolean;
+  mentioned: boolean;
+  unread: number;
+}): InboxSignal {
+  if (row.done) return null;
+  if (row.need) return { kind: "need" };
+  if (row.mentioned) return { kind: "mention" };
+  if (row.unread > 0) return { kind: "unread", n: row.unread };
+  return null;
+}
+/** The For-you rule. Done threads are only in Done. */
+export function forYou(row: {
+  done: boolean;
+  wrote: boolean;
+  mentioned: boolean;
+  agentWrote: boolean;
+  need: boolean;
+}) {
+  return (
+    !row.done && (row.wrote || row.mentioned || row.agentWrote || row.need)
+  );
+}
+/** Needs me (and not done) pinned on top, then the latest interaction first. */
+export function inboxOrder(
+  a: Pick<InboxRow, "need" | "done" | "at">,
+  b: Pick<InboxRow, "need" | "done" | "at">,
+) {
+  const pin = (row: Pick<InboxRow, "need" | "done">) =>
+    row.need && !row.done ? 1 : 0;
+  return pin(b) - pin(a) || b.at - a.at;
+}
+
+/** Every thread's row. `waiting(id)` = something waits on me there (the waits store with its optimistic overlay). */
+export function inboxRows(
+  room: RoomPart,
+  waiting: (thread: string) => boolean,
+): InboxRow[] {
+  const me = room.me,
+    handle = room.handles?.[me];
+  const read =
+    room.receipts?.find((r) => r.email === me && r.person && !r.agent)?.read ??
+    room.receipts?.find((r) => r.email === me && !r.agent)?.read ??
+    0;
+  const unreadIds = new Set(room.unread ?? []);
+  const byThread = new Map<string, Message[]>();
+  for (const message of room.messages) {
+    const list = byThread.get(message.thread);
+    if (list) list.push(message);
+    else byThread.set(message.thread, [message]);
+  }
+  return room.epics.map((epic) => {
+    const messages = (byThread.get(epic.id) ?? []).filter((m) => !m.deleted);
+    let wrote = false,
+      agentWrote = false,
+      mentioned = false,
+      unread = 0;
+    for (const message of messages) {
+      if (mine(message, me)) wrote = true;
+      else if (myAgents(message, me)) agentWrote = true;
+      else if (mentionsMe(message.text, me, handle)) mentioned = true;
+      if (
+        Object.values(message.reactions ?? {}).some((who) =>
+          who.includes(`${me}#agent`),
+        )
+      )
+        agentWrote = true;
+      if (message.author !== me && message.id > read && unreadIds.has(epic.id))
+        unread++;
+    }
+    if (!unread && unreadIds.has(epic.id)) unread = 1;
+    const status = epicStatus(epic) as InboxRow["status"];
+    const done = !!epic.done || status === "done";
+    const need = waiting(epic.id);
+    // A mention I already read no longer shows its @ (it stays "for you").
+    const mentionedNow = mentioned && unreadIds.has(epic.id);
+    const last = messages[messages.length - 1] ?? null;
+    const row = {
+      epic,
+      status,
+      done,
+      need,
+      mentioned: mentionedNow,
+      unread,
+      last,
+      at: last?.ts ?? epic.last ?? epic.created ?? 0,
+      progress: inboxProgress(epic),
+      forYou: forYou({ done, wrote, mentioned, agentWrote, need }),
+    };
+    return { ...row, signal: inboxSignal(row) };
+  });
+}
+export function inboxView(rows: InboxRow[], filter: InboxFilter) {
+  const counts = {
+    you: rows.filter((row) => row.forYou).length,
+    all: rows.length,
+    done: rows.filter((row) => row.done).length,
+  };
+  const pass = (row: InboxRow) =>
+    filter === "all" ? true : filter === "done" ? row.done : row.forYou;
+  return { counts, rows: rows.filter(pass).sort(inboxOrder) };
+}

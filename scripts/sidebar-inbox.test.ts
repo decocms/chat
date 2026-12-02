@@ -1,0 +1,150 @@
+// The room sidebar as an inbox (web/features/room-sidebar/inbox.ts, flag sidebarInbox in src/flags.ts).
+import { expect, test } from "bun:test";
+import type { Epic, Message } from "../shared/room";
+import { flagsFor } from "../src/flags";
+import {
+  forYou,
+  inboxOrder,
+  inboxProgress,
+  inboxRows,
+  inboxSignal,
+  inboxView,
+  mentionsMe,
+} from "../web/features/room-sidebar/inbox";
+
+const ME = "gimenes@deco.cx";
+const epic = (id: string, over: Partial<Epic> = {}): Epic =>
+  ({ id, title: id, tasks: [], ...over }) as Epic;
+let n = 0;
+const msg = (
+  thread: string,
+  author: string,
+  text: string,
+  over: Partial<Message> = {},
+): Message =>
+  ({ id: ++n, thread, author, text, ts: n * 1000, ...over }) as Message;
+const task = (status: "todo" | "done") => ({
+  id: `t${++n}`,
+  title: "t",
+  done: status === "done",
+  status,
+  owner: null,
+  due: null,
+});
+
+test("flag: only gimenes@deco.cx gets sidebarInbox", () => {
+  expect(flagsFor({}, ME).sidebarInbox).toBe(true);
+  expect(flagsFor({}, "Gimenes@Deco.cx ").sidebarInbox).toBe(true);
+  expect("sidebarInbox" in flagsFor({}, "zip@deco.cx")).toBe(false);
+  expect(flagsFor({}, "zip@deco.cx").dataflow).toBe("wsme");
+});
+
+test("for-you rule", () => {
+  const base = {
+    done: false,
+    wrote: false,
+    mentioned: false,
+    agentWrote: false,
+    need: false,
+  };
+  expect(forYou(base)).toBe(false);
+  for (const key of ["wrote", "mentioned", "agentWrote", "need"] as const)
+    expect(forYou({ ...base, [key]: true })).toBe(true);
+  expect(forYou({ ...base, wrote: true, need: true, done: true })).toBe(false);
+});
+
+test("rows: who wrote, mentions, my agent's reactions, waits, done", () => {
+  const room = {
+    me: ME,
+    handles: { [ME]: "gimenes" },
+    unread: ["m"],
+    epics: [
+      epic("w"),
+      epic("m"),
+      epic("a"),
+      epic("r"),
+      epic("x"),
+      epic("n"),
+      epic("d", { done: true }),
+      epic("own"),
+    ],
+    messages: [
+      msg("w", ME, "eu"),
+      msg("m", "zip@deco.cx", "@gimenes olha", { kind: "agent" }),
+      msg("a", ME, "pronto", { kind: "agent" }),
+      msg("r", "zip@deco.cx", "oi", { reactions: { "👍": [`${ME}#agent`] } }),
+      msg("x", "zip@deco.cx", "sem nada"),
+      msg("d", ME, "fim"),
+      msg("own", ME, "@gimenes lembrete", { kind: "agent" }),
+    ],
+  };
+  const rows = inboxRows(room, (id) => id === "n");
+  const by = Object.fromEntries(rows.map((r) => [r.epic.id, r]));
+  expect(
+    by.w!.forYou &&
+      by.a!.forYou &&
+      by.r!.forYou &&
+      by.n!.forYou &&
+      by.m!.forYou,
+  ).toBe(true);
+  expect(by.x!.forYou).toBe(false);
+  expect(by.d!.forYou).toBe(false);
+  expect(by.m!.signal).toEqual({ kind: "mention" });
+  expect(by.own!.mentioned).toBe(false); // my own agent mentioning me is not a mention
+  const view = inboxView(rows, "you");
+  expect(view.rows[0]!.epic.id).toBe("n"); // needs me: pinned
+  expect(view.counts).toEqual({ you: 6, all: 8, done: 1 });
+  expect(inboxView(rows, "done").rows.map((r) => r.epic.id)).toEqual(["d"]);
+});
+
+test("mentions", () => {
+  expect(mentionsMe("oi @Gimenes!", ME, "gimenes")).toBe(true);
+  expect(mentionsMe("email gimenes@deco.cx", ME)).toBe(false);
+  expect(mentionsMe("@gimenesx", ME)).toBe(false);
+});
+
+test("sort: need on top (not done), then latest", () => {
+  const rows = [
+    { id: "old", need: false, done: false, at: 1 },
+    { id: "new", need: false, done: false, at: 9 },
+    { id: "need", need: true, done: false, at: 0 },
+    { id: "doneNeed", need: true, done: true, at: 5 },
+  ];
+  expect(rows.sort(inboxOrder).map((r) => r.id)).toEqual([
+    "need",
+    "new",
+    "doneNeed",
+    "old",
+  ]);
+});
+
+test("signal priority", () => {
+  expect(
+    inboxSignal({ done: false, need: true, mentioned: true, unread: 3 }),
+  ).toEqual({ kind: "need" });
+  expect(
+    inboxSignal({ done: false, need: false, mentioned: true, unread: 3 }),
+  ).toEqual({ kind: "mention" });
+  expect(
+    inboxSignal({ done: false, need: false, mentioned: false, unread: 3 }),
+  ).toEqual({ kind: "unread", n: 3 });
+  expect(
+    inboxSignal({ done: false, need: false, mentioned: false, unread: 0 }),
+  ).toBeNull();
+  expect(
+    inboxSignal({ done: true, need: true, mentioned: true, unread: 3 }),
+  ).toBeNull();
+});
+
+test("progress", () => {
+  expect(inboxProgress({ tasks: [] })).toEqual({ done: 0, total: 0, width: 1 });
+  expect(
+    inboxProgress({
+      tasks: [task("done"), task("todo"), task("done")] as Epic["tasks"],
+    }),
+  ).toEqual({
+    done: 2,
+    total: 3,
+    width: 2 / 3,
+  });
+});
