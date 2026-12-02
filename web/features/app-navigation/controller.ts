@@ -164,7 +164,10 @@ export function createAppNavigationSession(
   }
   const stopCompany = personal.state.subscribe((value) => {
     if (!callbacks.orgRooms || !value.me) return;
-    const key = `${value.me.email}|${value.me.books.map((room) => room.id).sort().join(",")}`;
+    const key = `${value.me.email}|${value.me.books
+      .map((room) => room.id)
+      .sort()
+      .join(",")}`;
     if (key === companyKey && Date.now() - companyKeyAt < 5 * 60_000) return;
     companyKey = key;
     companyKeyAt = Date.now();
