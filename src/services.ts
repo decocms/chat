@@ -81,7 +81,7 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
   const [books, friends, requests, sent, invites, people, me, waits, colleagues, folders] = await Promise.all([
     db.prepare(
       `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
-         coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_agent,
+         coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_agent, b.last_agent_name,
          (SELECT u.name FROM users u WHERE u.email = b.last_by) AS last_by_name,
          (SELECT count(*) FROM sandboxes s WHERE s.book_id = b.id AND s.state = 'running') AS sandboxes_running,
          -- Who is in the room's call now (books.in_call, Book.saveCallRoster): their names, for the rail's speaker.

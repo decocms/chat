@@ -230,6 +230,7 @@ export function dmInbox(
     last_by_name?: string | null;
     last_text?: string | null;
     last_agent?: number | null;
+    last_agent_name?: string | null;
   },
   me: string,
   _peerName: string,
@@ -241,7 +242,7 @@ export function dmInbox(
   const who: InboxPreviewWho = !text
     ? null
     : room.last_agent
-      ? { kind: "agent", name: "agent" }
+      ? { kind: "agent", name: room.last_agent_name || "agent" }
       : by === "ai"
         ? { kind: "agent", name: "vibe" }
         : by === me

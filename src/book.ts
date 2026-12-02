@@ -1623,7 +1623,7 @@ export class Book extends DurableObject<Env> {
     // spoke last (people vs agents/@vibe) for the switcher's dots. People here now have seen it.
     const byPerson = !extra.kind && author !== "ai";
     // A message for one person (a reminder) is not the room's last line for everyone else.
-    const last = extra.forWho ? undefined : { by: author, text: previewText(text, extra.card, files), agent: extra.kind === "agent" };
+    const last = extra.forWho ? undefined : { by: author, text: previewText(text, extra.card, files), agent: extra.kind === "agent", name: extra.kind === "agent" ? (extra.agentName ?? null) : null };
     if (!extra.quiet && !privateTo) this.ctx.waitUntil(this.touch({ lastId: id, human: byPerson ? id : undefined, agent: byPerson ? undefined : id, last, msg: { id, thread, author, kind: extra.kind ?? null, tag: extra.tag ?? null, for_who: extra.forWho ?? null, text, reply_to: replyTo, agent_name: extra.agentName ?? null, ts } }).then(() => this.readOnPost(author, byPerson, id)));
     if (!extra.quiet && !privateTo) this.readInThread(thread, id, byPerson ? author : null);
     if (byPerson && replyTo) {
@@ -2634,7 +2634,7 @@ export class Book extends DurableObject<Env> {
     if (only !== undefined) return Object.fromEntries(this.sql.exec<{ k: string; v: string }>(`SELECT k, v FROM meta WHERE k = ?`, `doc:${only}`).toArray().map((r) => [r.k.slice(4), r.v]));
     return Object.fromEntries(this.sql.exec<{ k: string; v: string }>(`SELECT k, v FROM meta WHERE k LIKE 'doc:%'`).toArray().map((r) => [r.k.slice(4), r.v]));
   }
-  async touch(fields: { title?: string; folder?: string; summary?: string; lastId?: number; human?: number; agent?: number; last?: { by: string; text: string; agent: boolean }; msg?: Parameters<Book["addrInput"]>[1] } = {}) {
+  async touch(fields: { title?: string; folder?: string; summary?: string; lastId?: number; human?: number; agent?: number; last?: { by: string; text: string; agent: boolean; name?: string | null }; msg?: Parameters<Book["addrInput"]>[1] } = {}) {
     const id = this.get("book_id");
     if (!id) return;
     // `last`: who wrote the newest message (an email, or "ai"; `agent` = that person's agent wrote it) and its start,
@@ -2644,10 +2644,11 @@ export class Book extends DurableObject<Env> {
          last_by = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?9 ELSE last_by END,
          last_text = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?10 ELSE last_text END,
          last_agent = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?11 ELSE last_agent END,
+         last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
          last_msg_id = max(coalesce(last_msg_id, 0), coalesce(?5, 0)),
          last_human_id = max(coalesce(last_human_id, 0), coalesce(?6, 0)), last_agent_id = max(coalesce(last_agent_id, 0), coalesce(?7, 0)) WHERE id = ?8`,
     )
-      .bind(Date.now(), fields.title ?? null, fields.folder ?? null, fields.summary ?? null, fields.lastId ?? null, fields.human ?? null, fields.agent ?? null, id, fields.last?.by ?? null, fields.last?.text ?? null, fields.last?.agent ? 1 : 0)
+      .bind(Date.now(), fields.title ?? null, fields.folder ?? null, fields.summary ?? null, fields.lastId ?? null, fields.human ?? null, fields.agent ?? null, id, fields.last?.by ?? null, fields.last?.text ?? null, fields.last?.agent ? 1 : 0, fields.last?.agent ? (fields.last.name ?? null) : null)
       .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
     if (fields.lastId) await unarchiveDm(this.env.DB, id);
