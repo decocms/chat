@@ -4304,3 +4304,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Add `fake-indexeddb` and pass its `indexedDB` to `createRoomCache` in the tests.
 - Status: open
+
+### 2026-12-02 · pwa-theme-bar · Title bar color follows the body background
+
+- Agent: claude-opus-5-5
+- Context: The owner asked that the title bar of the installed app (PWA) follow the dark mode. `<meta name="theme-color">` was a fixed `#ffffff`.
+- Decision:
+  - `web/index.html` has two `theme-color` metas, one for each system scheme (`--vb-background`: `#fefdfb` and `#101010`). Its inline theme script copies the color of an explicit theme into both before the first paint.
+  - `web/features/pwa/themeColor.ts` (started in `web/main.ts`, so also on the auth pages) writes the body's computed background (`bg-background` on a phone, `bg-sidebar` on a wide screen) into the metas. It updates on a `data-theme` change, a system scheme change and a breakpoint change. A new module, because no existing one watches the theme for the document head.
+  - `apple-mobile-web-app-status-bar-style` stays `default`. `black-translucent` puts the page under the iOS status bar, and only the room's top bar and the drawers pad for `env(safe-area-inset-top)`. The home, the settings and the auth pages do not.
+  - The manifests keep the light background (`#fefdfb`): a manifest cannot follow the theme.
+- Other options: Hard-coded colors in TypeScript (they can drift from the tokens). `black-translucent` with a top padding on every view (a larger layout change that needs an iPhone to verify).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

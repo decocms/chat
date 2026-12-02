@@ -52,6 +52,7 @@
     viewControls,
     agentsOnline = 0,
     onstartcall,
+    onstartcallplain,
   }: {
     presentation: ApplicationRoomPresentation;
     header: ThreadHeaderProps;
@@ -70,6 +71,8 @@
     agentsOnline?: number;
     /** "Iniciar chamada" in ⋮, while the room has no call (phone: Gimenes #6032; desktop: #6099). */
     onstartcall?: () => void;
+    /** A call that is not recorded (a casual chat): only where the room's calls are recorded. */
+    onstartcallplain?: () => void;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
     geometry = untrack(() => layout.state);
@@ -468,7 +471,16 @@
             onclick={(event) => {
               if (live(event) && current()) onstartcall();
             }}><Icon icon="phone" size={18} /></IconButton
-          >{/if}
+          >{#if onstartcallplain}<IconButton
+              label={t("Call sem gravar")}
+              tooltipSide="bottom"
+              data-room-call-plain-button
+              size="icon"
+              class="shrink-0 text-muted-foreground hover:text-foreground"
+              onclick={(event) => {
+                if (live(event) && current()) onstartcallplain();
+              }}><Icon icon="video-recorder-off" size={18} /></IconButton
+            >{/if}{/if}
         {#if openPane && !BAR_PANES.includes(openPane.pane)}<!-- B (Gimenes #6113, #6133): the open pane's chip, × closes it. --><span
             data-header-pane-chip
             class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-accent pr-0.5 pl-2.5 text-sm font-medium text-foreground"
@@ -566,7 +578,15 @@
               ><Icon icon="phone" />{peerName
                 ? t("Ligar para {name}", { name: peerName })
                 : t("Iniciar chamada")}</DropdownMenuItem
-            ><DropdownMenuSeparator
+            >{#if onstartcallplain}<DropdownMenuItem
+                data-phone-more-item="call-plain"
+                onSelect={() => {
+                  if (current()) onstartcallplain();
+                }}
+                ><Icon icon="video-recorder-off" />{t(
+                  "Call sem gravar",
+                )}</DropdownMenuItem
+              >{/if}<DropdownMenuSeparator
             />{/if}{#each phoneMenu as item (item.pane)}<DropdownMenuItem
               data-phone-more-item={item.pane}
               aria-current={sheetPane === item.pane ? "page" : undefined}

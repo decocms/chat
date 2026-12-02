@@ -7,6 +7,22 @@ export const PersonEventSchemas = {
     t: z.literal("me"),
     book: z.optional(z.string()),
     msg: z.optional(z.literal(1)),
+    /** A new message's poke only: the person's agents (`a_…` ids) it is for (src/router-rule.ts wakeTo); [] = none
+     *  of them. The CLI hub wakes only those listeners; without `to`, all of them. The app ignores it. */
+    to: z.optional(z.array(z.string())),
+    /** A new message whose wake set the person's router still decides (src/book.ts pokeMessage): its id. A hub wakes
+     *  `now` (the @mentioned agents) at once and holds its other listeners of the room for {t:"wake", of: hold}, or
+     *  wakes all after its deadline. An older hub ignores hold and now: it wakes all. */
+    hold: z.optional(z.number()),
+    now: z.optional(z.array(z.string())),
+  }),
+  /** The wake set of message `of` after the router (router ∪ mentions, src/router-rule.ts wakeSet), for the CLI hubs
+   *  only. Without `to`: wake all (the router failed). */
+  wake: z.object({
+    t: z.literal("wake"),
+    book: z.string(),
+    of: z.number(),
+    to: z.optional(z.array(z.string())),
   }),
   agents: z.object({ t: z.literal("agents"), book: z.string() }),
   focus: z.object({ t: z.literal("focus"), book: z.string() }),
@@ -78,6 +94,7 @@ export const PersonEventSchema = z.discriminatedUnion("t", [
   PersonEventSchemas.presence,
   PersonEventSchemas.ring,
   PersonEventSchemas.desired,
+  PersonEventSchemas.wake,
   PersonEventSchemas.room,
   PersonEventSchemas.resync,
   PersonEventSchemas.seq,

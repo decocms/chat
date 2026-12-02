@@ -985,6 +985,7 @@ const EN: Readonly<Record<string, string>> = {
   Fechar: "Close",
   // The room's call (web/features/call).
   "Iniciar call": "Start call",
+  "Call sem gravar": "Call without recording",
   "Entrar na call": "Join call",
   "Sair da call": "Leave call",
   "{name} está ligando": "{name} is calling",

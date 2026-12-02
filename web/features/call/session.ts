@@ -659,6 +659,7 @@ export function createCallSession(
           sent += stat.bytesSent ?? 0;
       },
     );
+    send({ t: "call.beat" });
     if (total > reported) send({ t: "call.usage", bytes: total - reported });
     reported = total;
     // My screen did not change for a long time: stop it, the others see a still picture for nothing.
@@ -820,7 +821,8 @@ export function createCallSession(
         void enqueue(sync);
       }
     },
-    join(muted = false) {
+    /** `record: false`: a call without recording (a casual chat); it counts only for the call that this join starts. */
+    join(muted = false, record = true) {
       if (get(state).phase !== "idle") return;
       state.set({
         ...IDLE,
@@ -848,7 +850,7 @@ export function createCallSession(
         if (at !== epoch) return stream.getTracks().forEach((t) => t.stop());
         mic = stream;
         try {
-          joined = await api.join(roomId, thread());
+          joined = await api.join(roomId, thread(), record);
           // Hung up while the room let me in: that session leaves at once, the room does not keep me in the call.
           if (at !== epoch) return leaveServer(joined);
           session = joined;
@@ -892,6 +894,7 @@ export function createCallSession(
           // Now with the labels (the microphone is allowed): the lists, and the output chosen on this device.
           void refreshDevices();
           send({ t: "call.mute", muted: get(state).muted });
+          send({ t: "call.beat" });
           void enqueue(sync);
         } catch (error) {
           if (at !== epoch) {

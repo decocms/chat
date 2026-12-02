@@ -10,6 +10,7 @@ import {
 import { readThread, reduceRoom } from "../../app/roomStore";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { RoomCache } from "../room-cache/store";
+import { resumeOf } from "../../../shared/replica/sync";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
@@ -261,13 +262,9 @@ export function createRootRoomSession(options: {
           // The room this socket already has (a reconnect, or a cached room opened again) resumes from it, by the
           // change log (rev). A room kept without a rev (an old cache) opens whole: the Book resumes only from the log.
           const had = read().roomId === roomId ? read().room : null;
-          const since = had?.messages.at(-1)?.id;
           asked = {
             thread: current.startsWith("pre:") ? "main" : current,
-            resume:
-              had?.at && since && had.rev !== undefined
-                ? { since, at: had.at, eh: had.eh, rev: had.rev }
-                : undefined,
+            resume: resumeOf(had),
           };
           lite = !!options.room && !fallback;
           fallback = false;

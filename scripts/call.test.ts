@@ -5,7 +5,7 @@ import { joinsByItself, planTracks, withDtx } from "../web/features/call/session
 import { createStageNav } from "../web/features/call/stageNav";
 import { meetLink, meetMessage } from "../web/features/call/meet";
 import { egressFrom, monthDays, overScreenLimit, recordsRoom, usageMonth } from "../src/callBudget";
-import { CALL_THREAD, RING_MS, callLineText, isRecorder, isRecorderOf, isRoomMember, parseCallLine, recorderEmail } from "../shared/call";
+import { CALL_THREAD, RING_MS, callLineText, recordNoticeText, stalePeers, CALL_STALE_MS, isRecorder, isRecorderOf, isRoomMember, parseCallLine, recorderEmail } from "../shared/call";
 import { encodeCall } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
 import { addMark, attribute, callLanguage, countWords, liveCut, liveLines, speakerOf, strayPart, type Turn } from "../recorder/container/attribute";
@@ -826,7 +826,7 @@ test("Silenciar pra mim: only this tab stops playing that person's voice, and he
     expect(get(call.state).silenced).toEqual(["ana@x.test"]);
     expect([ana?.muted, bia?.muted]).toEqual([true, false]);
     // Nobody else is told: no command goes to the room.
-    expect(sent.filter((t) => t !== "call.mute")).toEqual([]);
+    expect(sent.filter((t) => t !== "call.mute" && t !== "call.beat")).toEqual([]);
     call.toggleSilence("ana@x.test");
     expect(get(call.state).silenced).toEqual([]);
     expect(ana?.muted).toBe(false);
@@ -979,4 +979,18 @@ test("planTracks: the sound of a shared screen follows its picture, and stays wh
   expect(names(null)).toEqual(["s-ana/mic", "s-ana/screenaudio", "s-bia/screenaudio"]);
   // Not asked (null is "none", undefined is "all").
   expect(names()).toHaveLength(5);
+});
+
+test("stalePeers takes out only a peer that beat once and went silent", () => {
+  const now = 1_000_000, old = now - CALL_STALE_MS - 1;
+  const ghost = { email: "a@x.test", session: "s1", tracks: [], beat: old };
+  const alive = { email: "b@x.test", session: "s2", tracks: [], beat: now - 1000 };
+  const older = { email: "c@x.test", session: "s3", tracks: [] };
+  const rec = { email: recorderEmail("abcdef"), session: "s4", tracks: [], beat: old };
+  expect(stalePeers([ghost, alive, older, rec], now)).toEqual([ghost]);
+});
+
+test("the recording's time notice says the minutes in both languages", () => {
+  expect(recordNoticeText(40, false)).toBe("Estamos gravando há 40 minutos.");
+  expect(recordNoticeText(80, true)).toBe("We have been recording for 80 minutes.");
 });

@@ -203,3 +203,28 @@ test("a Book's outbox (an array, one call): each event in order; room events num
   expect([...f.data.keys()].filter((k) => k.startsWith("e:"))).toHaveLength(2);
   expect(f.hub.sent).toEqual([]);
 });
+
+test("a hub that keeps replicas (tag hub) gets the room events, never the live ones, and is not presence", async () => {
+  const f = fixture();
+  const replicaHub = f.sock(["jsonrpc", "m:mac2", "hub"]);
+  f.data.set("email", "a@x.com");
+  // The fixture's sockets are fixed: add this one by accepting it as the Person does.
+  const accept = f.person as unknown as { ctx: { acceptWebSocket(s: unknown, t: string[]): void } };
+  accept.ctx.acceptWebSocket(replicaHub, ["jsonrpc", "m:mac2", "hub"]);
+  await f.poke([7]);
+  await f.person.fetch(
+    new Request("https://person/poke", {
+      method: "POST",
+      body: JSON.stringify({ t: "live", book: "r1", event: { t: "typing" } }),
+    }),
+  );
+  expect(f.events(replicaHub)).toEqual([
+    { t: "room", book: "r1", ids: [7], kind: "new", seq: 1 },
+  ]);
+  // The plain hub socket (no tag) still gets none.
+  expect(f.hub.sent).toEqual([]);
+  expect(f.events(f.app).map((e) => (e as { t: string }).t)).toEqual([
+    "room",
+    "live",
+  ]);
+});

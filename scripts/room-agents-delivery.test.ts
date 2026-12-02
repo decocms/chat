@@ -316,3 +316,46 @@ test("no Primary on the wire: read_room and take_seat send no you_are.primary (m
   const src = await Bun.file(new URL("../src/agent.ts", import.meta.url)).text();
   expect(src).not.toMatch(/\bprimary:\s*true\b/);
 });
+
+// Targeted wake (src/book.ts wakePlan): each person's poke for a new message says which of their agents it wakes:
+// wake = router(message) ∪ mentions(message). With the person's router on and a live agent, the poke holds the
+// router's part (the mentioned agents wake now); with it off, the address decides (ambiguous: all, as before).
+test("wakePlan: router on holds with the mentions in now; router off: @name, reply and own agent's post are final", async () => {
+  const f = fixture();
+  f.db.run(`CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, router INTEGER)`);
+  f.seat("claude");
+  f.seat("claude-2");
+  const row = (id: number) =>
+    (f.book as unknown as { sql: { exec: (q: string, ...p: unknown[]) => { toArray: () => unknown[] } } }).sql
+      .exec(`SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id = ?`, id)
+      .toArray()[0] as Parameters<InstanceType<typeof Book>["addrInput"]>[1];
+  const plan = async (id: number) => await f.book.wakePlan(ROOM, row(id), [ME, OTHER]);
+  // Router on (the default): the router decides; @claude-2 wakes at once (now), whatever the router says.
+  const named = await plan(f.post("main", ME, "@claude-2 sobe a #12"));
+  expect(named.get(ME)).toMatchObject({ hold: true, now: ["a_idclaude2"] });
+  expect(named.has(OTHER)).toBe(false);
+  expect((await plan(f.post("main", OTHER, "alguém viu o deploy?"))).get(ME)).toMatchObject({ hold: true, now: [] });
+  // Its own agent's post that names nobody: no router, nobody.
+  const said = f.post("main", ME, "feito", { agent: "claude" });
+  expect((await plan(said)).get(ME)).toEqual({ to: [] });
+  // Router off: the address alone.
+  f.db.run(`INSERT INTO users (email, router) VALUES (?, 0)`, [ME]);
+  expect((await plan(f.post("main", ME, "@claude-2 de novo"))).get(ME)).toEqual({ to: ["a_idclaude2"] });
+  expect((await plan(f.post("main", ME, "sobe a #13"))).has(ME)).toBe(false);
+  expect((await plan(f.post("main", OTHER, "valeu", { reply: said }))).get(ME)).toEqual({ to: ["a_idclaude"] });
+  // A room with roles: wake all.
+  f.book.set("roles", JSON.stringify([{ name: "planner", file: "agents/planner.md" }]));
+  expect((await plan(f.post("main", ME, "@claude-2 outra"))).size).toBe(0);
+});
+
+test("routeOnce: one decision in flight per message and person, shared by every caller", () => {
+  const f = fixture();
+  const a = f.book.routeOnce(ROOM, ME, "s_claude", 1);
+  const b = f.book.routeOnce(ROOM, ME, "s_other", 1);
+  expect(a).toBe(b);
+  const c = f.book.routeOnce(ROOM, OTHER, "s_x", 1);
+  expect(c).not.toBe(a);
+  // This harness has no members table: the decisions fail, which is not what this test is about.
+  a.catch(() => {});
+  c.catch(() => {});
+});

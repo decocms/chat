@@ -1,6 +1,7 @@
 // The call's recorder (recorder/): a browser in a container that joins a room's call as one more participant.
 // Its identity is not a person: no one can sign in as it, and it is a member of its one room only.
 // Browser-safe: no Worker types.
+import type { CallPeer } from "./room";
 const RECORDER_DOMAIN = "call-recorder.invalid";
 export const recorderEmail = (room: string) =>
   `gravador-${room}@${RECORDER_DOMAIN}`;
@@ -39,6 +40,27 @@ export const RING_MS = 30_000;
  *  a DM's call that nobody answered. */
 export type CallLine =
   { state: "on" } | { state: "ended"; minutes: number } | { state: "missed" };
+/** A page in the call says every 30 seconds (session.ts USAGE_MS) that it is there. A page that closed or lost its
+ *  network without saying goodbye is a ghost in the call: after CALL_STALE_MS without a beat, the room takes it out. */
+export const CALL_STALE_MS = 150_000;
+/** The peers that beat once and went silent. A peer with no beat is an older page: it is never taken out. The
+ *  recorder is never taken out here either (Book.callLeave brings it back by itself). */
+export function stalePeers(
+  peers: readonly CallPeer[],
+  now: number,
+): CallPeer[] {
+  return peers.filter(
+    (p) =>
+      p.beat !== undefined &&
+      now - p.beat > CALL_STALE_MS &&
+      !isRecorder(p.email),
+  );
+}
+/** The notice of the recording's time ("Estamos gravando há 40 minutos"; the recorder sends it every 40 minutes). */
+export const recordNoticeText = (minutes: number, en: boolean) =>
+  en
+    ? `We have been recording for ${minutes} minutes.`
+    : `Estamos gravando há ${minutes} minutos.`;
 export function callLineText(line: CallLine, en: boolean): string {
   switch (line.state) {
     case "on":

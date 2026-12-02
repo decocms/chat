@@ -32,7 +32,8 @@
     { "name": "LOGIN_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
     { "name": "UPLOAD_LIMIT", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } },
     { "name": "AGENT_LIMIT", "namespace_id": "1005", "simple": { "limit": 30, "period": 60 } },
-    { "name": "MCP_LIMIT", "namespace_id": "8217", "simple": { "limit": 300, "period": 60 } }
+    { "name": "MCP_LIMIT", "namespace_id": "8217", "simple": { "limit": 300, "period": 60 } },
+    { "name": "RPC_LIMIT", "namespace_id": "8218", "simple": { "limit": 600, "period": 60 } }
   ],
   "vars": {
     // Runaway machines refused on /mcp before auth (src/index.ts): sha256 (16 hex) of the IPv6 /64 or IPv4, comma-separated.
@@ -76,7 +77,8 @@
       { "name": "LOGIN_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
       { "name": "UPLOAD_LIMIT", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } },
       { "name": "AGENT_LIMIT", "namespace_id": "1005", "simple": { "limit": 30, "period": 60 } },
-      { "name": "MCP_LIMIT", "namespace_id": "8217", "simple": { "limit": 300, "period": 60 } }
+      { "name": "MCP_LIMIT", "namespace_id": "8217", "simple": { "limit": 300, "period": 60 } },
+      { "name": "RPC_LIMIT", "namespace_id": "8218", "simple": { "limit": 600, "period": 60 } }
     ],
     "vars": {
       "MODEL_ROUTE": "deepseek/deepseek-v4.1-flash",

@@ -113,6 +113,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
             : false,
     },
     content: {
+      limited: async () => false,
       isMember: async (room) => room === "room123",
       byIds: async (room, ids) => {
         pages.push({ byIds: room, ids });
@@ -2772,4 +2773,32 @@ test("GET /api/records: deco.records' songs for the hold music; no cache while t
   const down = await fixture().app.request("/api/records");
   expect(await down.json()).toEqual({ songs: [] });
   expect(down.headers.get("cache-control")).toBeNull();
+});
+
+test("POST /api/rpc: over the person's limit is 429 with retry-after, and a CLI grant's method filter answers -32601", async () => {
+  const base = fixture();
+  const limited = fixture({
+    content: { ...base.svc.content, limited: async () => true },
+  });
+  const call = (f: ReturnType<typeof fixture>, method: string) =>
+    f.app.request("/api/rpc", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: { room: "room123" },
+      }),
+    });
+  const over = await call(limited, "room.get");
+  expect(over.status).toBe(429);
+  expect(over.headers.get("retry-after")).toBe("10");
+  const only = fixture({
+    content: { ...base.svc.content, only: new Set(["room.get"] as const) },
+  });
+  const denied = (await (await call(only, "room.here")).json()) as {
+    error?: { code: number };
+  };
+  expect(denied.error?.code).toBe(-32601);
 });

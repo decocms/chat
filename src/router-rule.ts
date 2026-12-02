@@ -94,3 +94,26 @@ export function picked(to: Address, seats: AddrSeat[], names: string[] | "any"):
   const list = (choices(to, seats) ?? []).filter((s) => names.includes(s.name));
   return list.length ? pick(list, "router") : to;
 }
+
+/** Whom a new message wakes among one person's listeners (the CLI hub's targeted wake, the `to` of the {t:"me"} poke,
+ *  docs/architecture.md): the agent ids (`a_…`) of its address, [] for none of them, or undefined = all of them, as
+ *  before. Only what is known when the message is posted narrows it: an @name, a reply to one of the agents, the
+ *  thread's owner, or one of the person's own agents' posts that names none (it is no work for the others). An
+ *  ambiguous address ("any": another person's message for nobody in particular), a person with a role agent (roles
+ *  wake by their own rules, shared/roles.ts) or with no seats wakes all: never fewer than the server would deliver. */
+export function wakeTo(addr: Address, seats: (AddrSeat & { agent_id: string })[]): string[] | undefined {
+  if (!seats.length || seats.some((s) => s.role) || addr.by === "any") return undefined;
+  return seats
+    .filter((s) => addr.ids.includes(s.id))
+    .map((s) => s.agent_id)
+    .sort();
+}
+
+/** The wake set of one message for one person (Gimenes, Dec 2026): wake = router(message) ∪ mentions(message). The
+ *  router (src/router.ts decideMessage, once per message and person in the room's DO) returns the agents to wake: none,
+ *  some or all (null = all of them). Every @mentioned agent is then added: the router only adds, it never drops a
+ *  mentioned agent. null = wake all. Ids sorted, no repeats. */
+export function wakeSet(router: readonly string[] | null, mentions: readonly string[]): string[] | null {
+  if (router === null) return null;
+  return [...new Set([...router, ...mentions])].sort();
+}

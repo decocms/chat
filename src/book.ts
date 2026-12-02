@@ -66,7 +66,7 @@ import { decide, type Question } from "./jev";
 import { runRouterActions, waitQuestion, WAIT_PEOPLE_MAX, WAIT_THRESHOLD, type ActionMessage, type ActionRoom } from "./routerActions";
 import { track } from "./track";
 import { addCallUsage, callsOn, recorderOn, startRecorder } from "./calls";
-import { CALL_THREAD, RING_MS, callLineText, callMinutes, callRoster, isRecorder } from "../shared/call";
+import { CALL_STALE_MS, CALL_THREAD, RING_MS, callLineText, callMinutes, callRoster, isRecorder, recordNoticeText, stalePeers } from "../shared/call";
 import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
@@ -78,8 +78,9 @@ import { AGENT_LATENCY_EVENT, AGENT_LATENCY_MAX_MS, agentKindOf, type AgentLaten
 import { hasInlineMark } from "../shared/inlineMarks";
 import { ASK_OPENER, BACKFILL_SQL, isPermissionAsk, PUBLIC_SQL, VISIBLE_SQL, privateOwner, recipients } from "./privateAsk";
 import { forRole, handlesOf, parseRole, wakes, type Role } from "../shared/roles";
-import { address, type AddrMsg, type Address } from "./router-rule";
-import { seatsOf } from "./roomAgents";
+import { address, wakeSet, wakeTo, type AddrMsg, type Address } from "./router-rule";
+import { decideMessage, type Routed } from "./router";
+import { roomSeats, seatsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -142,6 +143,10 @@ const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its fi
 // Agents can't talk among themselves forever: after this many messages in a row with no human, the thread pauses.
 const AGENT_STREAK_MAX = 6;
 const AGENT_READ_MAX = 60;
+/** Post-time router decisions per person and room each minute (Book.routeBudget). */
+const ROUTE_PER_MIN = 8;
+/** One member's wake for a new message (Book.wakePlan). */
+type WakePlan = { to: string[] } | { hold: true; now: string[]; agent: string; live: string[]; seats: Awaited<ReturnType<typeof roomSeats>> };
 const ORIGIN_TEXT_MAX = 1200;
 /** An agent's view of a reply: "↩ in reply to <who> #<id>: "<start of it>"" on top of the reply's own text. */
 /** Text written by someone other than the reader's human, fenced so the model can't mistake it for its human or the
@@ -956,6 +961,107 @@ export class Book extends DurableObject<Env> {
   pokeMembers(msg = false) {
     this.ctx.waitUntil(this.members().then((m) => poke(this.env, m, { t: "me", book: this.get("book_id") ?? undefined, ...(msg ? { msg: 1 as const } : {}) })).catch(() => {}));
   }
+  /** A new message's poke (docs/architecture.md, "Targeted wake"): each person's poke says which of their agents it
+   *  wakes, so their CLI hub wakes only those listeners. The wake set is router(message) ∪ mentions(message)
+   *  (src/router-rule.ts wakeSet). The @mentioned agents and a fixed address are known now: that poke is final
+   *  (`to`). When the person's router has to decide (src/router.ts, on by default), the poke says `hold` with the
+   *  mentioned agents in `now`; the router runs once here (routeOnce), and `{t:"wake", of, to}` follows with the whole
+   *  set. A hub with no follow-up within its deadline wakes all. Whatever fails here, the plain poke goes (wake all). */
+  pokeMessage(m: Parameters<Book["addrInput"]>[1]) {
+    const book = this.get("book_id") ?? undefined;
+    this.ctx.waitUntil(
+      (async () => {
+        const members = await this.members();
+        const plan = book ? await this.wakePlan(book, m, members).catch((e) => (console.error("wake plan", String(e)), new Map<string, WakePlan>())) : new Map<string, WakePlan>();
+        const groups = new Map<string, { to?: string[]; emails: string[] }>();
+        const held: [string, Extract<WakePlan, { hold: true }>][] = [];
+        for (const e of members) {
+          const p = plan.get(e);
+          if (p && "hold" in p) {
+            held.push([e, p]);
+            continue;
+          }
+          const key = p ? p.to.join(",") || "-" : "";
+          const g = groups.get(key) ?? { ...(p ? { to: p.to } : {}), emails: [] };
+          g.emails.push(e);
+          groups.set(key, g);
+        }
+        await Promise.all([
+          ...[...groups.values()].map((g) => poke(this.env, g.emails, { t: "me", book, msg: 1 as const, ...(g.to ? { to: g.to } : {}) })),
+          // An older hub ignores hold and now: it wakes all, as before, and ignores the {t:"wake"} that follows.
+          ...held.map(([e, p]) => poke(this.env, [e], { t: "me", book, msg: 1 as const, hold: m.id, now: p.now })),
+        ]);
+        await Promise.all(
+          held.map(async ([email, p]) => {
+            let to: string[] | null = null;
+            try {
+              const out = await this.routeOnce(book!, email, p.agent, m.id);
+              const ids = out === "skip" || out.decision !== "wake" ? [] : (out.to_ids ?? p.live);
+              to = wakeSet(p.seats.filter((s) => ids.includes(s.id)).map((s) => s.agent_id), p.now);
+            } catch (e) {
+              console.error("route once", String(e));
+            }
+            await poke(this.env, [email], { t: "wake", book: book!, of: m.id, ...(to ? { to } : {}) });
+          }),
+        );
+      })().catch(() => {}),
+    );
+  }
+  /** Each member's wake for message `m`. Missing: wake all (a room with roles, a person with a role agent or no seats).
+   *  `to`: final (the router does not run: off for the person, none of their agents is live, the message is their own
+   *  agent's, or too many decisions here this minute). `hold`: the router decides (routeOnce); `now`: the mentioned
+   *  agents, `agent`: the live connection it acts as, `live`: the seat ids it wakes for "wake" with no address. */
+  async wakePlan(bookId: string, m: Parameters<Book["addrInput"]>[1], members: string[]) {
+    const out = new Map<string, WakePlan>();
+    if (this.roles().length) return out;
+    const seats = await roomSeats(this.env.DB, bookId);
+    if (!seats.length) return out;
+    const [sbx, off] = await Promise.all([
+      this.env.DB.prepare(`SELECT email, name FROM sandboxes WHERE book_id = ?`).bind(bookId).all<{ email: string; name: string }>(),
+      this.env.DB.prepare(`SELECT email FROM users WHERE router = 0 AND email IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(members)).all<{ email: string }>(),
+    ]);
+    const routerOff = new Set(off.results.map((r) => r.email));
+    for (const email of members) {
+      const mine = seats.filter((s) => s.email === email);
+      if (!mine.length || mine.some((s) => s.role)) continue;
+      const handles = sbx.results.filter((x) => x.email === email).map((x) => x.name);
+      const addr = address(this.addrInput(email, m, handles), mine);
+      const agentIds = (ids: string[]) => mine.filter((s) => ids.includes(s.id)).map((s) => s.agent_id);
+      const now = agentIds(addr.by === "at" ? addr.ids : []);
+      const live = mine.filter((s) => s.on && s.online && s.agent);
+      // The router runs for a person with it on and a live agent here, on anything but their own agent's post.
+      if (!routerOff.has(email) && live.length && addr.by !== "none" && this.routeBudget(email)) {
+        out.set(email, { hold: true, now, agent: live[0].agent!, live: live.filter((s) => !s.role).map((s) => s.id), seats: mine });
+        continue;
+      }
+      // No router: the address decides (wakeTo: "any" wakes all, as before), plus the mentions.
+      const to = wakeTo(addr, mine);
+      if (to) out.set(email, { to: wakeSet(to, now) ?? to });
+    }
+    return out;
+  }
+  /** Post-time router decisions per person here, at most ROUTE_PER_MIN a minute (a burst is real work: wake all and
+   *  let the listeners' gate cap it, MAX_ROUTED). */
+  private routeCount = new Map<string, { at: number; n: number }>();
+  private routeBudget(email: string) {
+    const minute = Math.floor(Date.now() / 60_000);
+    const c = this.routeCount.get(email);
+    const n = c && c.at === minute ? c.n + 1 : 1;
+    this.routeCount.set(email, { at: minute, n });
+    return n <= ROUTE_PER_MIN;
+  }
+  /** The router's decision on message `msgId` for `email` (src/router.ts decideMessage), once per message and person:
+   *  the post-time poke and every listener's gate (any machine) share the one in flight, then router_log keeps it. */
+  private routing = new Map<string, Promise<Routed | "skip">>();
+  routeOnce(bookId: string, email: string, agent: string, msgId: number, rulesOnly = false): Promise<Routed | "skip"> {
+    this.bind(bookId);
+    const key = `${msgId}:${email}:${rulesOnly ? 1 : 0}`;
+    const known = this.routing.get(key);
+    if (known) return known;
+    const p = decideMessage(this.env, this, { email, agent }, bookId, msgId, rulesOnly).finally(() => setTimeout(() => this.routing.delete(key), 60_000));
+    this.routing.set(key, p);
+    return p;
+  }
   /** Who is in the room changed (D1 members, invites): the members' apps refetch, removed people's sockets close,
    *  and the open tabs get the new People. */
   async membersChanged() {
@@ -1045,7 +1151,7 @@ export class Book extends DurableObject<Env> {
     );
   }
   private callEvent(): Extract<RoomEvent, { t: "call" }> {
-    return { t: "call", call: this.callPeers(), thread: this.liveCallThread(), ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}), transcriptOff: this.transcriptOff };
+    return { t: "call", noRecord: this.get("call_norec") === "1", call: this.callPeers(), thread: this.liveCallThread(), ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}), transcriptOff: this.transcriptOff };
   }
   /** Every socket of the room hears it, the call's own sockets too (isCallSocket). */
   private broadcastCall() {
@@ -1059,6 +1165,7 @@ export class Book extends DurableObject<Env> {
   }
   /** May these people's call be recorded? A room's: yes. A DM's: everyone in it said yes, and nobody said no. */
   private recordAllowed(peers: CallPeer[]) {
+    if (this.get("call_norec") === "1") return false;
     if (!this.isDm) return true;
     const { yes, no } = this.callConsent();
     return !no.length && peers.filter((p) => !isRecorder(p.email)).every((p) => yes.includes(p.email));
@@ -1080,13 +1187,15 @@ export class Book extends DurableObject<Env> {
   /** One session per person: joining again (another tab or device) replaces the earlier one.
    *  Answers true when this join makes the call one to record: a second person is in it now and no recorder is
    *  (a person alone in a call is not recorded: the first production recording was one person, 2026-11-24). */
-  callJoin(bookId: string, email: string, session: string, origin: string): boolean {
+  callJoin(bookId: string, email: string, session: string, origin: string, noRecord = false): boolean {
     this.bind(bookId);
     const before = this.callPeers(), first = !before.some((p) => !isRecorder(p.email));
     if (first && !isRecorder(email)) {
       // A new call: where the recorder's link points, and no restart of the recorder yet.
       this.set("call_origin", origin);
       this.set("call_rec_n", "0");
+      // "Call sem gravar" (a casual chat): decided by whoever starts the call, for this call only.
+      this.set("call_norec", noRecord ? "1" : "");
       this.callStarted(email);
       this.set("call_people", "[]");
     } else if (!isRecorder(email) && !before.some((p) => p.email === email)) {
@@ -1184,6 +1293,11 @@ export class Book extends DurableObject<Env> {
     if (posted) this.ctx.waitUntil(track(this.env, "call_transcript", { dims: { book: bookId, lines: posted } }));
     return posted;
   }
+  /** The recorder says how long it has been recording: a quiet line in the call's thread, for the people in the call. */
+  callRecordNotice(bookId: string, minutes: number) {
+    this.bind(bookId);
+    this.addMessage(this.callThread(), "ai", recordNoticeText(minutes, this.en), { quiet: true });
+  }
   /** The recording did not start, or failed: the room is told, so that nobody counts on it. */
   callRecordFailed(bookId: string, reason: string) {
     this.bind(bookId);
@@ -1208,6 +1322,13 @@ export class Book extends DurableObject<Env> {
     this.set("call_many", "");
     this.set("call_thread", this.isDm ? "" : this.newCallThread(email, m.id, m.ts));
     if (this.isDm) this.ctx.waitUntil(this.ringStart(email).catch((e) => console.error("call ring", String(e))));
+    else this.ctx.waitUntil(this.announceCall(email, m.id).catch((e) => console.error("call announce", String(e))));
+  }
+  /** A room's call starts: the members who are not in the room hear the chime (and get the push), like a message. */
+  private async announceCall(email: string, line: number) {
+    const who = await this.env.DB.prepare(`SELECT name FROM users WHERE email = ?`).bind(email).first<{ name: string | null }>();
+    const name = who?.name || email.split("@")[0]!;
+    await this.notify((await this.members()).filter((e) => e !== email), (en) => (en ? `${name} started a call` : `${name} iniciou uma call`), "📞", line, "main");
   }
   /** The last person left: the line says how it went, in the same message (a DM nobody answered: missed). */
   private callEnded() {
@@ -1259,6 +1380,13 @@ export class Book extends DurableObject<Env> {
     if (this.ringState()?.to !== email) return;
     this.stopRing();
     this.broadcastCall();
+  }
+  /** The alarm: a person who stopped beating (closed the page, lost the network) is out of the call. */
+  private dropGhosts() {
+    const peers = this.callPeers();
+    for (const p of stalePeers(peers, Date.now())) this.callLeave(p.email, p.session);
+    // Someone is still there: look again when they could go stale.
+    if (this.callPeers().some((p) => p.beat !== undefined)) this.ctx.waitUntil(this.wakeAt(Date.now() + CALL_STALE_MS + 5_000));
   }
   /** The alarm: a ring whose time ran out stops. */
   ringTimeout() {
@@ -1436,7 +1564,7 @@ export class Book extends DurableObject<Env> {
     const byPerson = !extra.kind && author !== "ai";
     // A message for one person (a reminder) is not the room's last line for everyone else.
     const last = extra.forWho ? undefined : { by: author, text: previewText(text, extra.card, files), agent: extra.kind === "agent" };
-    if (!extra.quiet && !privateTo) this.ctx.waitUntil(this.touch({ lastId: id, human: byPerson ? id : undefined, agent: byPerson ? undefined : id, last }).then(() => this.readOnPost(author, byPerson, id)));
+    if (!extra.quiet && !privateTo) this.ctx.waitUntil(this.touch({ lastId: id, human: byPerson ? id : undefined, agent: byPerson ? undefined : id, last, msg: { id, thread, author, kind: extra.kind ?? null, tag: extra.tag ?? null, for_who: extra.forWho ?? null, text, reply_to: replyTo, agent_name: extra.agentName ?? null, ts } }).then(() => this.readOnPost(author, byPerson, id)));
     if (!extra.quiet && !privateTo) this.readInThread(thread, id, byPerson ? author : null);
     if (byPerson && replyTo) {
       const q = this.sql.exec<{ author: string; text: string }>(`SELECT author, text FROM messages WHERE id = ? AND kind = 'agent' AND choices IS NOT NULL`, replyTo).toArray()[0];
@@ -2427,7 +2555,7 @@ export class Book extends DurableObject<Env> {
     if (only !== undefined) return Object.fromEntries(this.sql.exec<{ k: string; v: string }>(`SELECT k, v FROM meta WHERE k = ?`, `doc:${only}`).toArray().map((r) => [r.k.slice(4), r.v]));
     return Object.fromEntries(this.sql.exec<{ k: string; v: string }>(`SELECT k, v FROM meta WHERE k LIKE 'doc:%'`).toArray().map((r) => [r.k.slice(4), r.v]));
   }
-  async touch(fields: { title?: string; folder?: string; summary?: string; lastId?: number; human?: number; agent?: number; last?: { by: string; text: string; agent: boolean } } = {}) {
+  async touch(fields: { title?: string; folder?: string; summary?: string; lastId?: number; human?: number; agent?: number; last?: { by: string; text: string; agent: boolean }; msg?: Parameters<Book["addrInput"]>[1] } = {}) {
     const id = this.get("book_id");
     if (!id) return;
     // `last`: who wrote the newest message (an email, or "ai"; `agent` = that person's agent wrote it) and its start,
@@ -2444,7 +2572,8 @@ export class Book extends DurableObject<Env> {
       .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
     if (fields.lastId) await unarchiveDm(this.env.DB, id);
-    this.pokeMembers(true);
+    if (fields.msg) this.pokeMessage(fields.msg);
+    else this.pokeMembers(true);
   }
   /** What each person has seen in this room (the app's unread dots): everyone with the room open, up to `upto`. */
   /** A message went in: everyone with the room open has read up to it, and so has its author. An author who only looks
@@ -3963,7 +4092,7 @@ export class Book extends DurableObject<Env> {
         avatars,
         online: this.online(),
         // Present only where calls are set up: the app draws the call button from it.
-        ...(callsOn(this.env) ? { call: this.callPeers(), callThread: this.liveCallThread(), callRecorded: recorderOn(this.env, bookId), transcriptOff: this.transcriptOff, ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}) } : {}),
+        ...(callsOn(this.env) ? { call: this.callPeers(), callThread: this.liveCallThread(), callRecorded: recorderOn(this.env, bookId), noRecord: this.get("call_norec") === "1" && this.callPeers().length > 0, transcriptOff: this.transcriptOff, ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}) } : {}),
         receipts: await this.receiptsFor(),
         acks: this.acksList([...win.messages, ...win.origins].map((m) => m.id)),
       };
@@ -4212,6 +4341,13 @@ export class Book extends DurableObject<Env> {
         return;
       case "call.mute":
         return this.setCall(this.callPeers().map((p) => (p.email === email ? { ...p, muted: m.muted } : p)));
+      case "call.beat": {
+        // Written without a broadcast: nobody needs to hear that a person is still there.
+        const peers = this.callPeers();
+        if (!peers.some((p) => p.email === email)) return;
+        this.set("call", JSON.stringify(peers.map((p) => (p.email === email ? { ...p, beat: Date.now() } : p))));
+        return void this.ctx.waitUntil(this.wakeAt(Date.now() + CALL_STALE_MS + 5_000));
+      }
       case "call.usage":
         // Only someone in the call reports what it cost (src/calls.ts, the month's screen-share budget).
         if (this.callPeers().some((p) => p.email === email)) this.ctx.waitUntil(addCallUsage(this.env, m.bytes));
@@ -4446,6 +4582,7 @@ export class Book extends DurableObject<Env> {
 
   async alarm() {
     this.ringTimeout();
+    this.dropGhosts();
     await this.refreshLang().catch(() => {});
     await this.fireReminders().catch((e) => console.error("reminders", String(e)));
     await this.cutVersions().catch((e) => console.error("doc versions", String(e)));

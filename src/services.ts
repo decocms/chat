@@ -1,5 +1,5 @@
 import { dataflowOn, flagsFor } from "./flags";
-import type { ContentPorts } from "./contentRpc";
+import { CONTENT_READS, type ContentPorts } from "./contentRpc";
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
 import { readTweet } from "./tweets";
 import { readRecords } from "./records";
@@ -175,7 +175,8 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
   return MeResult.parse({ ...out, v: await currentVersion(env, req.url), flags: flagsFor(env, email) });
 }
 
-export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, req0: Request): ApiServices {
+/** opts.agentRpc: the caller is a CLI's agent grant on POST /api/rpc (src/index.ts): only the content API's reads. */
+export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, req0: Request, opts: { agentRpc?: boolean } = {}): ApiServices {
   const en = reqLang(req0) === "en";
   return {
     en,
@@ -185,8 +186,8 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     callsOn: callsOn(env),
     allowCall: async () => (await env.AGENT_LIMIT.limit({ key: `call:${email}` })).success,
     // The thread the person has open is not the call's: the call is the room's, its chat the room's call chat.
-    callJoin: async (roomId) => {
-      const { session, record } = await callJoin(env, roomId, email, new URL(req0.url).origin);
+    callJoin: async (roomId, _thread, noRecord) => {
+      const { session, record } = await callJoin(env, roomId, email, new URL(req0.url).origin, noRecord);
       // The second person makes it a call to record: the recorder joins it, after the response.
       if (record) ctx.waitUntil(startRecorder(env, new URL(req0.url).origin, roomId));
       return { session };
@@ -200,6 +201,8 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     roomMessages: (roomId, query) => bookStub(env, roomId).roomMessages(roomId, query, email),
     content: {
       enabled: dataflowOn(env, email),
+      ...(opts.agentRpc ? { only: CONTENT_READS } : {}),
+      limited: async () => !!env.RPC_LIMIT && !(await env.RPC_LIMIT.limit({ key: email })).success,
       isMember: (roomId) => isMember(env.DB, roomId, email),
       byIds: (roomId, ids) => bookStub(env, roomId).messagesByIds(roomId, ids, email),
       page: (roomId, q) => bookStub(env, roomId).roomMessages(roomId, q, email),
