@@ -1,9 +1,11 @@
 // The per-person /mcp cap (epic fd428278): one machine's runaway listener made ~1100 calls a minute. Neither the
-// rate limit binding nor a count per isolate held it: its requests spread over many isolates. So isolates count
-// locally and report every CAP_BATCH calls to the person's DO (src/person.ts /mcp-count), which keeps the one
-// sliding window; when it says over, the isolate refuses that person for a minute. A DO call per 5 /mcp calls.
+// rate limit binding nor a count per isolate held it: its requests spread over many isolates. So isolates report
+// every call to the person's DO (src/person.ts /mcp-count), which keeps the one sliding window; when it says over,
+// the isolate refuses that person for a minute.
 export const MCP_CAP = 300;
-export const CAP_BATCH = 5;
+// 1: every call is reported. Batches of 5 let a person spread over many isolates through without a single report
+// (330 calls from one account in 3 s, and the runaway's ~1100 a minute, all passed in production, Dec 2026).
+export const CAP_BATCH = 1;
 
 export type Window = { at: number; n: number; prev: number };
 
@@ -16,8 +18,7 @@ export function slide(w: Window | undefined, now: number, n: number, cap = MCP_C
   return { w, over: w.prev * (1 - (now - w.at) / 60_000) + w.n > cap };
 }
 
-// ponytail: up to CAP_BATCH-1 calls per isolate go unreported, so a person spread over N isolates gets ~300 + 4N a
-// minute before the first refusal; reporting every call (a DO request per /mcp call) closes that if it ever matters.
+// Cost: one small DO request per /mcp call (in memory, no storage); a blocked isolate stops asking for a minute.
 const local = new Map<string, { pending: number; blockedUntil: number; at: number }>();
 /** True when this person is over the cap: counted here, decided by their DO every CAP_BATCH calls. */
 export async function overCap(report: (n: number) => Promise<boolean>, key: string, now = Date.now()) {
