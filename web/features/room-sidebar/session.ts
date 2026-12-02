@@ -1,7 +1,8 @@
 import { get, writable } from "svelte/store";
-import type { Room, Suggestion } from "../../../shared/room";
+import type { EpicStatus, Room, Suggestion } from "../../../shared/room";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
+import { attempt, createOverlay } from "../optimistic";
 import { suggestionIdentity } from "./model";
 type Command = Extract<
   RoomCommand,
@@ -33,6 +34,13 @@ export function createRoomMutations(
   },
 ) {
   const state = writable<MutationState>({ phase: "idle", error: "" });
+  /** A thread's state drawn at once (optimistic/index.ts): a refused one rolls back with its error, an answered (or
+   *  lost) one stays until the room's copy shows it. */
+  const statuses = createOverlay<{ id: string; status: EpicStatus }>({
+    clock,
+    confirmed: (draw) =>
+      room?.epics.find((epic) => epic.id === draw.id)?.status === draw.status,
+  });
   let active = true,
     room: Room | undefined,
     request: RequestRoomCommand | undefined;
@@ -116,6 +124,7 @@ export function createRoomMutations(
         !next.members.includes(account)
       ) {
         cancel();
+        statuses.clear();
         room = undefined;
         request = undefined;
         state.set({ phase: "idle", error: "" });
@@ -123,6 +132,7 @@ export function createRoomMutations(
       }
       room = next;
       request = send;
+      statuses.sync();
       const current = operation?.command;
       if (
         current &&
@@ -221,6 +231,35 @@ export function createRoomMutations(
           );
       });
     },
+    statuses,
+    /** The thread's state as drawn: the last one picked until the room's copy confirms it. */
+    statusOf: (id: string) =>
+      statuses
+        .values()
+        .filter((draw) => draw.id === id)
+        .pop()?.status,
+    async setStatus(id: string, status: EpicStatus) {
+      if (!active || !room || !request) return false;
+      if (!room.epics.some((epic) => epic.id === id)) return false;
+      const send = request;
+      const draw = statuses.add({ id, status });
+      const { outcome, answer, error } = await attempt(() =>
+        send({ t: "epic.status", id, status }),
+      );
+      draw.settle(outcome);
+      if (outcome !== "refused") return true;
+      if (active)
+        state.set({
+          phase: "error",
+          error:
+            answer && !answer.ok
+              ? answer.error
+              : error instanceof Error
+                ? error.message
+                : "failed",
+        });
+      return false;
+    },
     review() {
       if (get(state).phase !== "unconfirmed") return;
       cancel();
@@ -229,6 +268,7 @@ export function createRoomMutations(
     dispose() {
       active = false;
       cancel();
+      statuses.clear();
       room = undefined;
       request = undefined;
       state.set({ phase: "idle", error: "" });

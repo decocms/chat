@@ -35,11 +35,16 @@
   const busy = $derived(
     $mutation.phase === "pending" || $mutation.phase === "unconfirmed",
   );
-  const current = $derived(epicStatus(epic));
+  const statuses = untrack(() => owner.statuses);
+  const current = $derived.by(() => {
+    void $statuses;
+    const drawn = owner.statusOf(epic.id);
+    return epicStatus(drawn ? { status: drawn, done: drawn === "done" } : epic);
+  });
   const look = $derived(epicStatusLook(current));
   function choose(status: EpicStatus) {
-    if (busy || status === epic.status) return;
-    void owner.run({ t: "epic.status", id: epic.id, status });
+    if (busy || status === current) return;
+    void owner.setStatus(epic.id, status);
   }
 </script>
 
