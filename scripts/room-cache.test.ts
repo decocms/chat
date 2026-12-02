@@ -91,6 +91,31 @@ test("a saved room keeps the newest 400 messages and drops typing and history", 
   expect(saved.typing).toEqual({});
 });
 
+test("a saved room takes out of full the threads that lost a message to the cut", () => {
+  const line = (id: number, thread: string) => ({
+    id,
+    author: "a@test",
+    text: `m${id}`,
+    ts: id,
+    thread,
+  });
+  const messages = [
+    line(1, "old"),
+    line(2, "split"),
+    ...Array.from({ length: 398 }, (_, i) => line(3 + i, "main")),
+    line(401, "split"),
+    line(402, "new"),
+  ];
+  const full = ["old", "split", "new"];
+  expect(savedRoom(room("r1", "a@test", { messages, full })).full).toEqual([
+    "new",
+  ]);
+  // Nothing is cut: full stays as it is, and a room with no full list gets none.
+  const short = room("r1", "a@test", { messages: messages.slice(2), full });
+  expect(savedRoom(short).full).toEqual(full);
+  expect("full" in savedRoom(room("r1", "a@test", { messages }))).toBe(false);
+});
+
 test("after a reload, once the account is known, a room not in memory draws from IndexedDB first and its socket resumes from it", async () => {
   const urls: string[] = [];
   let callbacks!: RoomConnectionOptions;

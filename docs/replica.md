@@ -71,6 +71,7 @@ The saved room is the room without what is only true now:
 - `typing` is saved as `{}` (empty).
 - `history` (earlier versions of messages that the owner asked for) is not saved.
 - `messages` keeps only the newest 400 (by position: the list is in id order). Older pages come from `messages.list`.
+- `full` loses each thread that had a message in the part that was cut. That thread is no longer whole in the saved room, so the client must read its older messages when the thread opens.
 
 The other lists are saved as they are. Their size has a limit on the server (for example, the short list of files).
 
@@ -120,6 +121,7 @@ The client changes the replica only with room events, in the same way as the red
    - `at`, `eh`, `rev`: the values in the replica.
    - Resume only when the replica has `rev`. Without it, ask without `resume` and replace the replica.
 2. **The answer.** It is a `state` event. With `resume: true`, merge it: messages and acks are upserted by id; `epicsSame` keeps the replica's threads; `epicsOrder` means that only the changed threads came (merge by id, in that order); `filesPatch` merges the changed and removed files; a list that is missing did not change. Without `resume`, the event replaces the room.
+   - **`full` after a resume.** The server makes `full` and `counts` for the window of a whole state (the newest 60 messages of the open thread, the newest 5 of each other thread that is not done). A resume sends `full` and `counts` too, but not that window: it sends only the open thread's window and the messages that are new or changed. Thus, after the merge, keep a thread in `full` only when the replica has at least `counts[thread]` messages of that thread with an id not above `countsAt` (`wholeThreads` in `shared/replica/reduce.ts`). A thread with no entry in `counts` leaves `full`. A client that shows a thread in `full` does not read its older messages, so a wrong `full` shows a thread with messages missing, or empty.
 3. **Room events.** The client's own socket (`/realtime`) sends `{ "t": "room", "book", "ids", "kind", "seq" }` for each change:
    - `kind` `new`, `edit` or `delete`: read the messages with `messages.getMany` (100 ids for each call), then apply each message as it is now: `msg` (add if not there), then `msgEdit`, `reactions`, `moved`, `closed` and `msgCard`, and the acks as `ackRows` first (`batchEvents` in `shared/replica/sync.ts`). Events that arrive out of order still end on the newest message.
    - `kind` `state`: read the room again with `room.get` and `resume` (step 1).

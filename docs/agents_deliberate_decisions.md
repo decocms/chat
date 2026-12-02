@@ -4387,3 +4387,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A ✓ on a thread's row now also clears older asks of that thread that the person never saw in the list. The row said "N mensagens" for the thread, so that matches what was shown.
 - Undo: Revert the commit. The `review_dismissed` meta key can stay.
 - Status: open
+
+### 2026-12-02 · fix/resume-keeps-stale-full · A resume keeps in full only what the replica holds
+
+- Agent: Claude Fable 5.2
+- Context: A thread with 1 to 5 messages, all older than the newest 400 of its room, opened empty in the browser. The saved room cut its messages but kept it in `full`, the resume sent `full` again without the messages, and the chat does not read older messages of a thread in `full`. Viktor approved the fix on the client (the reducer and the saved room). He did not say what to do with a thread that has no count, or if the server changes.
+- Decision:
+  - After a resume, the reducer keeps a thread in `full` only when the room has at least `counts[thread]` of its messages with an id not above `countsAt` (`wholeThreads`). A message newer than `countsAt` is not in the count, so it does not replace an older one that is missing.
+  - A thread in `full` with no entry in `counts` leaves `full`. The server makes `full` from the keys of `counts`, so this does not happen today. The cost is one read when that thread opens. A thread with no messages was never in `full`, so nothing changes for it.
+  - `savedRoom` takes out of `full` the threads that had a message in the cut.
+  - The server did not change. A resume still sends `full` for its whole window, and each client checks it against the messages that it has. The rule is in `docs/replica.md` for the native clients.
+- Other options: The server sends in a resume's `full` only the threads whose messages it sends (a client that has those messages in memory then reads each small thread again when it opens). The server sends the 5 newest messages of each thread in each resume (a larger answer on each reconnect). Check `full` when a saved room is loaded too (the resume that follows each load already does it).
+- Risk: low. The worst case is one more read of a thread's older messages.
+- Undo: Revert the commit.
+- Status: open
