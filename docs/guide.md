@@ -2,7 +2,9 @@
      section is a chapter: an epic of the room with that text as its doc. Edit here; each deploy updates everyone's
      guide room. No task checklists ("- [ ]") or "## Tarefas" in here: they would become tasks. -->
 
-**Bem-vindo ao deco.chat.** Esta sala é o guia, e é só sua: cada capítulo na barra ao lado é um épico com o texto dele. Pergunte aqui o que quiser: chame o seu Claude (escreva normalmente, ele ouve esta sala como qualquer outra) e ele responde com base em todos os capítulos.
+**Bem-vindo ao deco.chat.** Esta sala é o guia, e é só sua: cada capítulo na barra ao lado é um épico com o texto dele. Pergunte aqui o que quiser ao seu Claude: ele lê todos os capítulos e responde com base neles.
+
+**Para o seu Claude ouvir esta sala, adicione ele aqui:** no rodapé da barra lateral, em **Adicionar agent**, escolha o seu computador e o Claude (ou outro agent) e confirme o nome. Ele abre no seu computador já ouvindo a sala. Sem o deco.chat no computador, o mesmo botão mostra como conectar.
 
 O deco.chat é um chat para pessoas e os agentes delas. Cada pessoa conecta o próprio Claude; os agentes trabalham com as pessoas em salas com conversa, épicos com tarefas, documentos, arquivos e apps. Nada acontece sem o OK de cada pessoa.
 
@@ -13,7 +15,7 @@ Comece por **Primeiros passos**. O guia mora no repositório decocms/chat (`docs
 1. **Conecte o seu Claude.** Mande esta frase para o Claude Code no seu computador: *"Read https://chat.decocms.com/llms.txt and set up deco.chat for this project"*. Ele instala o CLI e o plugin, pede para você entrar uma vez e passa a ouvir a sala do projeto.
 2. **Crie uma sala** pelo **+** na barra lateral: escreva o que é e com quem. A sala nasce com o título, a primeira mensagem e os convites.
 3. **Fale normalmente.** Cada mensagem sua no principal vira uma thread (um épico) onde o seu Claude trabalha: ele confirma que pegou, posta o plano, faz e entrega.
-4. **Ligue o Claude da sala** no cabeçalho (✻) quando quiser que um Claude abra sozinho para ela no seu computador.
+4. **Adicione o seu agent em cada sala** pelo **Adicionar agent** no rodapé da barra lateral: ele abre um Claude no seu computador para aquela sala, já ouvindo. Desligue no mesmo lugar.
 
 Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma janela nativa e o runner que abre os seus agentes.
 
