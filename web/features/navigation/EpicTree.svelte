@@ -142,11 +142,17 @@
     generation++;
     rowNodes.clear();
   });
+  const edits = untrack(() => mutations.edits);
+  /** The room's threads as drawn: a state or pin just changed shows at once (optimistic). */
+  const epics = $derived.by(() => {
+    void $edits;
+    return room.epics.map((epic) => mutations.drawn(epic));
+  });
   const orderedEpics = $derived.by(() => {
     const order = dragOrder ?? localOrder;
-    if (!order) return room.epics;
+    if (!order) return epics;
     const position = new Map(order.map((id, index) => [id, index]));
-    return [...room.epics].sort(
+    return [...epics].sort(
       (a, b) =>
         (position.get(a.id) ?? order.length) -
         (position.get(b.id) ?? order.length),
@@ -202,11 +208,9 @@
   const forest = $derived(
     epicForest(flat(mode === "done" ? done : mode === "mine" ? mine : active)),
   );
-  const entryForest = $derived(epicForest(room.epics));
+  const entryForest = $derived(epicForest(epics));
   const workingEpics = $derived(
-    new Set(
-      room.epics.filter((epic) => vb.epicBusy(epic)).map((epic) => epic.id),
-    ),
+    new Set(epics.filter((epic) => vb.epicBusy(epic)).map((epic) => epic.id)),
   );
   const allRows = $derived(
     visibleEpics(forest, $navigation.closed, workingEpics, true),
@@ -326,7 +330,7 @@
       generation++;
       return;
     }
-    const current = room.epics.map((epic) => epic.id);
+    const current = epics.map((epic) => epic.id);
     if (!current.includes(request.from)) {
       requested = null;
       localOrder = null;
@@ -376,7 +380,7 @@
     keyboard: boolean;
   } | null>(null);
   const menuEpic = $derived(
-    menu ? room.epics.find((epic) => epic.id === menu!.id) : undefined,
+    menu ? epics.find((epic) => epic.id === menu!.id) : undefined,
   );
   const openMenu =
     (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
@@ -414,7 +418,9 @@
   /** Done (its open tasks close, like "Mark as done"), or open again from the Done tab. */
   async function toggleDone(epic: Epic) {
     const reopen = !!epic.done;
-    const ok = await submit(threadMenuStatus(epic));
+    if (disposed || session.roomId !== room.id) return;
+    error = "";
+    const ok = await mutations.edit(threadMenuStatus(epic));
     say(
       vb.t(
         reopen

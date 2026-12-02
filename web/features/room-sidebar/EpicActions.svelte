@@ -31,27 +31,22 @@
     owner: RoomMutations;
     t: (text: string, vars?: Record<string, string | number>) => string;
   } = $props();
-  const mutation = untrack(() => owner.state);
-  const busy = $derived(
-    $mutation.phase === "pending" || $mutation.phase === "unconfirmed",
-  );
-  const statuses = untrack(() => owner.statuses);
-  const current = $derived.by(() => {
-    void $statuses;
-    const drawn = owner.statusOf(epic.id);
-    return epicStatus(drawn ? { status: drawn, done: drawn === "done" } : epic);
+  const edits = untrack(() => owner.edits);
+  const drawn = $derived.by(() => {
+    void $edits;
+    return owner.drawn(epic);
   });
+  const current = $derived(epicStatus(drawn));
   const look = $derived(epicStatusLook(current));
   function choose(status: EpicStatus) {
-    if (busy || status === current) return;
-    void owner.setStatus(epic.id, status);
+    if (status === current) return;
+    void owner.edit({ t: "epic.status", id: epic.id, status });
   }
 </script>
 
 {#snippet pill()}<DropdownMenu>
     <DropdownMenuTrigger
       data-epic-status={current}
-      disabled={busy}
       aria-label={`${t("Status")}: ${t(look.label)}`}
       class={cn(
         buttonVariants({ variant: "ghost", size: "xs" }),
@@ -69,7 +64,6 @@
       >
       {#each epicStatusChoices as choice (choice.value)}<DropdownMenuItem
           data-epic-status-choice={choice.value}
-          disabled={busy}
           class={cn(choice.value === current && "font-semibold")}
           onSelect={() => choose(choice.value)}
           ><Icon icon={choice.icon} class={choice.text} />{t(
@@ -79,18 +73,17 @@
               class="ml-auto text-foreground"
             />{/if}</DropdownMenuItem
         >{/each}
-      {#if !epic.done}<DropdownMenuSeparator />
+      {#if !drawn.done}<DropdownMenuSeparator />
         <DropdownMenuItem
           data-epic-pin={epic.id}
-          disabled={busy}
           onSelect={() =>
-            void owner.run({
+            void owner.edit({
               t: "epic.pin",
               id: epic.id,
-              pinned: !epic.pinned,
+              pinned: !drawn.pinned,
             })}
           ><Icon icon="pin-02" />{t(
-            epic.pinned ? "Desafixar" : "Fixar no topo",
+            drawn.pinned ? "Desafixar" : "Fixar no topo",
           )}</DropdownMenuItem
         >{/if}
     </DropdownMenuContent>

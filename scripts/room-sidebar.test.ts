@@ -143,9 +143,9 @@ test("prequeue suggestion replacement is refused before sending and definite ser
 });
 test("epic mutations reconcile canonical before ACK and preserve uncertain operations without automatic retries", async () => {
   const h = harness(),
-    result = h.owner.run({ t: "epic.rename", id: "e", title: "Renamed" });
+    result = h.owner.run({ t: "epic.owner", id: "e", owner: "me@test" });
   await Promise.resolve();
-  h.sync({ ...h.r, epics: [{ ...h.r.epics[0]!, title: "Renamed" }] });
+  h.sync({ ...h.r, epics: [{ ...h.r.epics[0]!, owner: "me@test" }] });
   expect(get(h.owner.state).phase).toBe("pending");
   h.fire();
   expect(get(h.owner.state).phase).toBe("unconfirmed");
@@ -421,24 +421,49 @@ test("epicStatus: one stored status, and done is the Done tab (Gimenes #4247)", 
       .success,
   ).toBe(false);
 });
-test("thread state is optimistic: drawn at once, refused rolls back with the error, ok stays until the room confirms", async () => {
-  const h = harness();
-  const refused = h.owner.setStatus("e", "doing");
-  expect(h.owner.statusOf("e")).toBe("doing");
-  expect(get(h.owner.state).phase).toBe("idle");
-  h.pending.resolve({ ok: false, error: "invalid command" });
-  expect(await refused).toBe(false);
-  expect(h.owner.statusOf("e")).toBeUndefined();
-  expect(get(h.owner.state)).toEqual({
-    phase: "error",
-    error: "invalid command",
-  });
+const shown = (h: ReturnType<typeof harness>) => h.owner.drawn(h.r.epics[0]!);
+test("thread state, pin and title are optimistic: drawn at once, refused rolls back with the error", async () => {
+  for (const command of [
+    { t: "epic.status", id: "e", status: "doing" },
+    { t: "epic.status", id: "e", status: "done", via: "menu" },
+    { t: "epic.pin", id: "e", pinned: true },
+    { t: "epic.rename", id: "e", title: " New " },
+  ] as const) {
+    const h = harness();
+    const result = h.owner.edit(command);
+    const before = shown(h);
+    if (command.t === "epic.pin") expect(before.pinned).toBe(true);
+    else if (command.t === "epic.rename") expect(before.title).toBe("New");
+    else {
+      expect(before.status).toBe(command.status);
+      expect(!!before.done).toBe(command.status === "done");
+    }
+    expect(get(h.owner.state).phase).toBe("idle");
+    h.pending.resolve({ ok: false, error: "invalid command" });
+    expect(await result).toBe(false);
+    expect(shown(h)).toEqual(h.r.epics[0]!);
+    expect(get(h.owner.state)).toEqual({
+      phase: "error",
+      error: "invalid command",
+    });
+  }
+});
+test("an answered or lost edit stays drawn until the room's copy confirms it", async () => {
   const g = harness();
-  const ok = g.owner.setStatus("e", "review");
+  const ok = g.owner.edit({ t: "epic.pin", id: "e", pinned: true });
   g.pending.resolve({ ok: true });
   expect(await ok).toBe(true);
-  expect(g.owner.statusOf("e")).toBe("review");
-  expect(get(g.owner.state).phase).toBe("idle");
-  g.sync({ ...g.r, epics: [{ ...g.r.epics[0]!, status: "review" }] });
-  expect(g.owner.statusOf("e")).toBeUndefined();
+  expect(shown(g).pinned).toBe(true);
+  g.sync({ ...g.r, epics: [{ ...g.r.epics[0]!, title: "other" }] });
+  expect(g.owner.drawn({ ...g.r.epics[0]!, title: "other" }).pinned).toBe(true);
+  g.sync({ ...g.r, epics: [{ ...g.r.epics[0]!, pinned: true }] });
+  expect(shown(g).pinned).toBeUndefined();
+  const l = harness();
+  const lost = l.owner.edit({ t: "epic.status", id: "e", status: "review" });
+  l.pending.resolve({ ok: false, error: "timeout" });
+  expect(await lost).toBe(true);
+  expect(shown(l).status).toBe("review");
+  expect(get(l.owner.state).phase).toBe("idle");
+  l.fire();
+  expect(shown(l).status).toBeUndefined();
 });

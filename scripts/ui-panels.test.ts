@@ -6713,9 +6713,10 @@ describe("stable sidebar integration", () => {
       expect(rendered.events).toEqual([
         { t: "epic.status", id: "e", status: "done", via: "menu" },
       ]);
-      // Done once the room says so: the notice comes with the room's update.
+      // Drawn done at once (optimistic); the notice comes with the answer.
       await rendered.settle(0, { ok: true });
-      expect(notices).toEqual(["Copiado"]);
+      await settleMenu();
+      expect(notices).toEqual(["Copiado", "Thread marcada como feita"]);
       const done = {
         ...room,
         epics: [
