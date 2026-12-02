@@ -946,6 +946,32 @@ test("live transcript: a short part in another language than the call's is noise
   expect(strayPart("", "en", [piece("That's all.")])).toBe(false);
 });
 
+test("the call's roster reaches a tab that shows the room over HTTP (the data flow), as a live event", async () => {
+  const r = callRoom();
+  // The room is open without a room socket: room.here over the content API.
+  r.book.roomHere("abcdef", "ana@x.test", "main", true);
+  await r.book.flushDataflow();
+  r.pokes.length = 0;
+  r.book.callJoin("abcdef", "ana@x.test", "s-ana", "https://x.test");
+  await r.book.flushDataflow();
+  // One Person call carries the batch (an array): the newest roster, with the person who joined.
+  const live = (r.pokes as unknown[])
+    .flatMap((poke) => Object.values(poke as object))
+    .filter((e): e is { t: "live"; book: string; event: { t: string; call?: { email: string }[] } } => !!e && typeof e === "object" && (e as { t?: string }).t === "live")
+    .filter((e) => e.event.t === "call");
+  expect(live.at(-1)?.book).toBe("abcdef");
+  expect(live.at(-1)?.event.call?.map((p) => p.email)).toEqual(["ana@x.test"]);
+  // Leaving reaches it too: the roster is empty again.
+  r.pokes.length = 0;
+  r.book.callLeave("ana@x.test");
+  await r.book.flushDataflow();
+  const after = (r.pokes as unknown[])
+    .flatMap((poke) => Object.values(poke as object))
+    .filter((e): e is { t: "live"; event: { t: string; call?: unknown[] } } => !!e && typeof e === "object" && (e as { t?: string }).t === "live")
+    .filter((e) => e.event.t === "call");
+  expect(after.at(-1)?.event.call).toEqual([]);
+});
+
 test("the call counts the others: not me in another tab, not the recorder (the hold music plays at 0)", async () => {
   const { createCallSession } = await import("../web/features/call/session");
   const api = {
