@@ -1,5 +1,5 @@
 import { get, writable } from "svelte/store";
-import type { EpicStatus, Room, Suggestion } from "../../../shared/room";
+import type { Epic, Room, Suggestion } from "../../../shared/room";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import { attempt, createOverlay } from "../optimistic";
@@ -11,14 +11,28 @@ type Command = Extract<
       | "epic"
       | "epic.owner"
       | "epic.order"
-      | "epic.pin"
-      | "epic.rename"
       | "epic.done"
-      | "epic.status"
       | "epic.del"
       | "suggestion";
   }
 >;
+/** The changes drawn at once (optimistic): a thread's state, pin and title. */
+export type EpicEdit = Extract<
+  RoomCommand,
+  { t: "epic.status" | "epic.pin" | "epic.rename" }
+>;
+type EpicPatch = Partial<Pick<Epic, "status" | "done" | "pinned" | "title">>;
+function patchOf(command: EpicEdit): EpicPatch {
+  if (command.t === "epic.pin") return { pinned: command.pinned };
+  if (command.t === "epic.rename")
+    return { title: command.title.trim().slice(0, 200) };
+  return { status: command.status, done: command.status === "done" };
+}
+/** The room's copy shows the change (a done flag follows the state the server stores). */
+const shows = (epic: Epic, patch: EpicPatch) =>
+  (patch.status === undefined || epic.status === patch.status) &&
+  (patch.pinned === undefined || !!epic.pinned === patch.pinned) &&
+  (patch.title === undefined || epic.title === patch.title);
 export type MutationState = {
   phase: "idle" | "pending" | "error" | "unconfirmed";
   error: string;
@@ -34,12 +48,14 @@ export function createRoomMutations(
   },
 ) {
   const state = writable<MutationState>({ phase: "idle", error: "" });
-  /** A thread's state drawn at once (optimistic/index.ts): a refused one rolls back with its error, an answered (or
-   *  lost) one stays until the room's copy shows it. */
-  const statuses = createOverlay<{ id: string; status: EpicStatus }>({
+  /** A thread's state, pin or title drawn at once (optimistic/index.ts): a refused change rolls back with its error,
+   *  an answered (or lost) one stays until the room's copy shows it. */
+  const edits = createOverlay<{ id: string; patch: EpicPatch }>({
     clock,
-    confirmed: (draw) =>
-      room?.epics.find((epic) => epic.id === draw.id)?.status === draw.status,
+    confirmed: ({ id, patch }) => {
+      const epic = room?.epics.find((item) => item.id === id);
+      return !!epic && shows(epic, patch);
+    },
   });
   let active = true,
     room: Room | undefined,
@@ -92,10 +108,6 @@ export function createRoomMutations(
     if (command.t === "epic.del") return !epic;
     if (!epic) return false;
     if (command.t === "epic.owner") return (epic.owner ?? "") === command.owner;
-    if (command.t === "epic.pin") return !!epic.pinned === command.pinned;
-    if (command.t === "epic.status") return epic.status === command.status;
-    if (command.t === "epic.rename")
-      return epic.title === command.title.trim().slice(0, 200);
     return !!epic.done === (command.done !== false);
   }
   function settle() {
@@ -124,7 +136,7 @@ export function createRoomMutations(
         !next.members.includes(account)
       ) {
         cancel();
-        statuses.clear();
+        edits.clear();
         room = undefined;
         request = undefined;
         state.set({ phase: "idle", error: "" });
@@ -132,7 +144,7 @@ export function createRoomMutations(
       }
       room = next;
       request = send;
-      statuses.sync();
+      edits.sync();
       const current = operation?.command;
       if (
         current &&
@@ -231,21 +243,20 @@ export function createRoomMutations(
           );
       });
     },
-    statuses,
-    /** The thread's state as drawn: the last one picked until the room's copy confirms it. */
-    statusOf: (id: string) =>
-      statuses
-        .values()
-        .filter((draw) => draw.id === id)
-        .pop()?.status,
-    async setStatus(id: string, status: EpicStatus) {
+    edits,
+    /** The thread as drawn: the room's copy with the changes still in flight over it. */
+    drawn(epic: Epic): Epic {
+      let next = epic;
+      for (const { id, patch } of edits.values())
+        if (id === epic.id) next = { ...next, ...patch };
+      return next;
+    },
+    async edit(command: EpicEdit) {
       if (!active || !room || !request) return false;
-      if (!room.epics.some((epic) => epic.id === id)) return false;
+      if (!room.epics.some((epic) => epic.id === command.id)) return false;
       const send = request;
-      const draw = statuses.add({ id, status });
-      const { outcome, answer, error } = await attempt(() =>
-        send({ t: "epic.status", id, status }),
-      );
+      const draw = edits.add({ id: command.id, patch: patchOf(command) });
+      const { outcome, answer, error } = await attempt(() => send(command));
       draw.settle(outcome);
       if (outcome !== "refused") return true;
       if (active)
@@ -268,7 +279,7 @@ export function createRoomMutations(
     dispose() {
       active = false;
       cancel();
-      statuses.clear();
+      edits.clear();
       room = undefined;
       request = undefined;
       state.set({ phase: "idle", error: "" });
