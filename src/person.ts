@@ -5,7 +5,7 @@ import { PersonEventSchemas, type PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, markMachineDown, type HubSocket } from "./agentPresence";
-import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
+import { applyRunnerReport, desiredFor, killFor, parseReport, railOrder } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
@@ -166,17 +166,18 @@ export class Person extends DurableObject<Env> {
     for (const [machine, sockets] of byMachine) await this.sendDesired(email, machine, sockets);
   }
   private async sendDesired(email: string, machine: string, sockets: WebSocket[]) {
-    let agents, kill;
+    let agents, kill, order;
     try {
       // First the switches of this machine whose agent does not listen past its time limit go off (src/switchSettle.ts).
       if (await settleSwitches(this.env.DB, { email, machine }).catch((e) => (console.error("settle", String(e)), 0))) await this.pokeAgents();
-      [agents, kill] = await Promise.all([desiredFor(this.env.DB, email, machine), killFor(this.env.DB, email, machine)]);
+      [agents, kill, order] = await Promise.all([desiredFor(this.env.DB, email, machine), killFor(this.env.DB, email, machine), railOrder(this.env.DB, email)]);
     } catch (e) {
       console.error("desired", String(e));
       return;
     }
-    // kill: the removed agents whose process tree the runner kills at once (an older hub or runner ignores it).
-    const event = { t: "desired", machine, agents, kill, at: Date.now() } satisfies PersonEvent;
+    // kill: the removed agents whose process tree the runner kills at once (an older hub or runner ignores it). order: the
+    // rail's rooms, for the Herdr app's spaces (a rail drag pokes {t:"agents"}, so a reorder arrives here too).
+    const event = { t: "desired", machine, agents, kill, order, at: Date.now() } satisfies PersonEvent;
     for (const ws of sockets)
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? encodeCall(event) : JSON.stringify(event)); } catch {}
   }

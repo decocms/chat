@@ -60,6 +60,8 @@ export const PersonEventSchemas = {
     agents: z.array(z.unknown()),
     /** The removed agents whose process tree the runner kills at once (src/desiredState.ts killFor). */
     kill: z.optional(z.array(z.unknown())),
+    /** The person's rooms in the rail's order (src/desiredState.ts railOrder): the runner orders the Herdr app's spaces so. */
+    order: z.optional(z.array(z.string())),
     at: z.number(),
   }),
   /** Who of your DM contacts has the app open (src/person.ts). `all: 1` is the full list a new socket gets first:
