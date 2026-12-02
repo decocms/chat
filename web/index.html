@@ -6,12 +6,31 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#ffffff" />
+    <!-- The title bar's color before the app runs: the page background (--vb-background) of each system scheme.
+      An explicit theme copies its color into both below; web/features/pwa/themeColor.ts then follows the theme. -->
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#fefdfb"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#101010"
+    />
     <script>
       try {
         const t = localStorage.getItem("vb.theme");
-        if (t === "light" || t === "dark")
+        if (t === "light" || t === "dark") {
           document.documentElement.dataset.theme = t;
+          const own = document.querySelector(
+            `meta[name="theme-color"][media="(prefers-color-scheme: ${t})"]`,
+          );
+          for (const meta of document.querySelectorAll(
+            'meta[name="theme-color"]',
+          ))
+            meta.content = own.content;
+        }
       } catch {}
     </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
