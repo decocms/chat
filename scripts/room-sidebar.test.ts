@@ -421,3 +421,24 @@ test("epicStatus: one stored status, and done is the Done tab (Gimenes #4247)", 
       .success,
   ).toBe(false);
 });
+test("thread state is optimistic: drawn at once, refused rolls back with the error, ok stays until the room confirms", async () => {
+  const h = harness();
+  const refused = h.owner.setStatus("e", "doing");
+  expect(h.owner.statusOf("e")).toBe("doing");
+  expect(get(h.owner.state).phase).toBe("idle");
+  h.pending.resolve({ ok: false, error: "invalid command" });
+  expect(await refused).toBe(false);
+  expect(h.owner.statusOf("e")).toBeUndefined();
+  expect(get(h.owner.state)).toEqual({
+    phase: "error",
+    error: "invalid command",
+  });
+  const g = harness();
+  const ok = g.owner.setStatus("e", "review");
+  g.pending.resolve({ ok: true });
+  expect(await ok).toBe(true);
+  expect(g.owner.statusOf("e")).toBe("review");
+  expect(get(g.owner.state).phase).toBe("idle");
+  g.sync({ ...g.r, epics: [{ ...g.r.epics[0]!, status: "review" }] });
+  expect(g.owner.statusOf("e")).toBeUndefined();
+});
