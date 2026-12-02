@@ -76,7 +76,12 @@
           )}>{time}</span
         >{/if}
     </span>
-    <span class="flex min-w-0 items-center gap-1.5">
+    <!-- One fixed height with or without the 18px badge: opening a DM drops its count, and the rows under it must
+         not move up 2px (Gimenes: Inbox ↔ Você shifted the list). -->
+    <span
+      data-inbox-preview-line
+      class="flex h-[18px] min-w-0 items-center gap-1.5"
+    >
       {#if pending}<Skeleton class="h-3 w-3/4" />{:else}<span
           class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
           >{#if preview}{#if preview.who?.kind === "you"}<span

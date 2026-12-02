@@ -33,18 +33,14 @@
   ];
 </script>
 
-{#if chips}<div class="flex gap-1.5 px-3 pb-2" aria-hidden="true">
+{#if chips}<div class="flex gap-1 overflow-hidden px-3 pb-2" aria-hidden="true">
     {#each chips as label, index (label)}<span
         class={cn(
-          "flex h-[26px] items-center rounded-full border border-sidebar-border px-2 text-[11px] leading-none",
+          "flex h-[26px] shrink-0 items-center rounded-full whitespace-nowrap border border-sidebar-border px-2 text-[11px] leading-none",
           index === 0
             ? "bg-foreground text-background"
             : "bg-muted text-foreground",
-        )}
-        >{label}<!-- Inline in the chip (a button holds no div): Skeleton's look on a span. --><span
-          data-slot="skeleton"
-          class="ml-1 inline-block h-2.5 w-3 animate-pulse rounded-md bg-secondary-hover align-middle motion-reduce:[animation-duration:0.01ms] motion-reduce:[animation-iteration-count:1]"
-        ></span></span
+        )}>{label}</span
       >{/each}
   </div>{/if}
 {#each Array.from({ length: rows }, (_, index) => index) as index (index)}<div
