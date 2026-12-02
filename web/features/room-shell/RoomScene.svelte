@@ -561,6 +561,9 @@
           (agent) => agent.listening,
         ).length ?? 0}
         onstartcall={callIdle ? () => call.join() : undefined}
+        onstartcallplain={callIdle && $view?.header.room.callRecorded
+          ? () => call.join(false, false)
+          : undefined}
         onPane={(pane) => {
           if (current()) owner.actions.setPane(pane, { open: true });
         }}

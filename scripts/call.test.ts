@@ -5,7 +5,7 @@ import { joinsByItself, planTracks, withDtx } from "../web/features/call/session
 import { createStageNav } from "../web/features/call/stageNav";
 import { meetLink, meetMessage } from "../web/features/call/meet";
 import { egressFrom, monthDays, overScreenLimit, recordsRoom, usageMonth } from "../src/callBudget";
-import { CALL_THREAD, RING_MS, callLineText, stalePeers, CALL_STALE_MS, isRecorder, isRecorderOf, isRoomMember, parseCallLine, recorderEmail } from "../shared/call";
+import { CALL_THREAD, RING_MS, callLineText, recordNoticeText, stalePeers, CALL_STALE_MS, isRecorder, isRecorderOf, isRoomMember, parseCallLine, recorderEmail } from "../shared/call";
 import { encodeCall } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
 import { addMark, attribute, callLanguage, countWords, liveCut, liveLines, speakerOf, strayPart, type Turn } from "../recorder/container/attribute";
@@ -972,4 +972,9 @@ test("stalePeers takes out only a peer that beat once and went silent", () => {
   const older = { email: "c@x.test", session: "s3", tracks: [] };
   const rec = { email: recorderEmail("abcdef"), session: "s4", tracks: [], beat: old };
   expect(stalePeers([ghost, alive, older, rec], now)).toEqual([ghost]);
+});
+
+test("the recording's time notice says the minutes in both languages", () => {
+  expect(recordNoticeText(40, false)).toBe("Estamos gravando há 40 minutos.");
+  expect(recordNoticeText(80, true)).toBe("We have been recording for 80 minutes.");
 });

@@ -2,7 +2,39 @@
 // room events for the shared reducer (shared/replica/reduce.ts). The browser's ws-me data flow uses them; the CLI can
 // use the same ones. Isomorphic: no DOM, no node:.
 import type { ContentRpcClient } from "../contentRpc";
-import type { Ack, Message, RoomEvent } from "../room";
+import { isRoomEventValue, type RoomStateEvent } from "../events";
+import type { Ack, Message, Room, RoomEvent } from "../room";
+
+/** room.get's resume: the room a client has (its newest message id, the clock and epics hash of its state, and its
+ *  change-log position). */
+export type Resume = { since: number; at: number; eh?: string; rev: number };
+/** The resume for a room the client keeps (docs/replica.md, "How the replica stays fresh", step 1). A room without a
+ *  rev (an old cache), a clock or a message reads whole: the Book resumes only from its change log. */
+export function resumeOf(
+  room: Pick<Room, "messages" | "at" | "eh" | "rev"> | null | undefined,
+): Resume | undefined {
+  const since = room?.messages.at(-1)?.id;
+  return room?.at && since && room.rev !== undefined
+    ? { since, at: room.at, ...(room.eh ? { eh: room.eh } : {}), rev: room.rev }
+    : undefined;
+}
+/** room.get over the content API: the room's `state` event (only what changed, with a resume), or null (it failed).
+ *  As the socket does (isRoomEventValue): checked, then passed on as sent (extra keys stay). */
+export async function readRoomState(
+  client: ContentRpcClient,
+  roomId: string,
+  thread = "main",
+  resume?: Resume,
+): Promise<RoomStateEvent | null> {
+  const out = await client.call("room.get", {
+    room: roomId,
+    thread,
+    ...(resume ? { resume } : {}),
+  });
+  return out.ok && isRoomEventValue(out.result) && out.result.t === "state"
+    ? out.result
+    : null;
+}
 
 export type MessagesByIds = {
   messages: Message[];

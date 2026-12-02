@@ -165,6 +165,8 @@ export const RoomEventSchemas = {
     ring: z.optional(RingSchema),
     consent: z.optional(CallConsentSchema),
     transcriptOff: z.optional(z.boolean()),
+    /** This call was started without recording (a casual chat). */
+    noRecord: z.optional(z.boolean()),
   }),
   conns: event("conns", {}),
   error: event("error", { error: z.optional(str) }),

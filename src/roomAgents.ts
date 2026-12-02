@@ -108,19 +108,27 @@ export const SEAT_ONLINE = 12 * 60_000;
  *  MACHINE_FRESH reopens it, src/desiredState.ts). A sandbox's row is not a seat here: it is a handle
  *  (src/book.ts ownHandles). */
 export async function seatsOf(db: D1Database, email: string, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null })[]> {
+  return (await seatRows(db, book, now, email)).map(({ email: _e, agent_id: _a, ...s }) => s);
+}
+/** Every person's seats in the room (seatsOf for all of them, one query), with each seat's agent id (the `a_` id a
+ *  listener's wait_for_messages names): src/book.ts wakePlan reads them to address a new message's listener wake. */
+export async function roomSeats(db: D1Database, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null; email: string; agent_id: string })[]> {
+  return seatRows(db, book, now);
+}
+async function seatRows(db: D1Database, book: string, now: number, email?: string) {
   // agent: the connection that runs the seat's agent now (the router compares it with the caller). online: that
   // session is live and called within SEAT_ONLINE, not only to another room.
   const rows = (
     await db
       .prepare(
-        `SELECT ra.id, ra.name, ra.role, ra.kind, e.conn_id AS agent, ra.on_,
+        `SELECT ra.id, ra.email, ra.agent_id, ra.name, ra.role, ra.kind, e.conn_id AS agent, ra.on_,
            (ag.id IS NOT NULL AND e.state = 'live' AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online,
            (coalesce(e.managed, 0) = 1 AND coalesce(mc.seen_at, 0) > ?4) AS resumes
          FROM room_agents ra LEFT JOIN agents e ON e.id = ra.agent_id LEFT JOIN agents ag ON ag.id = e.conn_id LEFT JOIN machines mc ON mc.id = coalesce(e.machine_id, ra.machine_id)
-         WHERE ra.email = ?1 AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
+         WHERE ${email === undefined ? "?1 IS NULL" : "ra.email = ?1"} AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
       )
-      .bind(email, book, now - SEAT_ONLINE, now - MACHINE_FRESH)
-      .all<{ id: string; name: string; role: string | null; kind: string | null; agent: string | null; on_: number; online: number; resumes: number }>()
+      .bind(email ?? null, book, now - SEAT_ONLINE, now - MACHINE_FRESH)
+      .all<{ id: string; email: string; agent_id: string; name: string; role: string | null; kind: string | null; agent: string | null; on_: number; online: number; resumes: number }>()
   ).results;
-  return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, kind: r.kind, agent: r.agent, on: !!r.on_, online: !!r.online, resumes: !!r.resumes }));
+  return rows.map((r) => ({ id: r.id, email: r.email, agent_id: r.agent_id, name: r.name, role: r.role, kind: r.kind, agent: r.agent, on: !!r.on_, online: !!r.online, resumes: !!r.resumes }));
 }

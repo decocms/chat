@@ -1606,192 +1606,201 @@ async function call(
   }
   switch (name) {
     case "wait_for_messages": {
-      // ponytail: polls D1 every 3s for one person (≤17 light reads per call); a per-person DO with push is the upgrade.
-      // 0 = one check and back (the CLI's hub already waited for a poke); else a long-poll of 5-50s.
-      const timeout =
-        a.timeout_seconds === 0
-          ? 0
-          : Math.min(Math.max(Number(a.timeout_seconds) || 25, 5), 50);
-      const only = me.room || str(a.room_id);
-      if (me.room && a.room_id && str(a.room_id) !== me.room)
-        throw new Error(`this sandbox's login only reaches room ${me.room}`);
-      if (only && !(await isMember(db, only, me.email)))
-        throw new Error(`not a member of ${only}`);
-      // Another session took this agent's seat here (src/roomAgents.ts): its listen ends instead of waiting.
-      const removed = only && !me.sandbox ? await removedIn(db, { agent: me.agent, email: me.email, nonce: me.seat?.nonce ?? null }, only) : null;
-      if (removed) return { evicted: true, removed: true, name: `@${removed}`, error: removedWords(removed) };
-      const lost = only && !me.sandbox ? await evictedIn(db, me, only) : null;
-      if (lost)
-        return {
-          evicted: true,
-          name: `@${lost}`,
-          error: `another session of your human took @${lost} in this room (a newer session, or --take); this one stops listening here`,
-        };
-      // The runner's Claude binds its agent before it waits, so its switch and its wakes are its agent's.
-      if (only) {
-        try {
-          await bindToken(only);
-        } catch (e) {
-          if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
-          throw e;
-        }
-      }
-      // Not linked in the room it listens to (no agent of the room is its own, src/agentEntity.ts bindAgent): it does not
-      // listen there and gets no @name. The CLI's listen says how to link it and stops.
-      if (only && !me.sandbox) {
-        try {
-          if (!(await selfIn(db, me, only)))
-            return { new: [], unlinked: true, room_id: only, error: unlinkedWords(), next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do." };
-        } catch (e) {
-          if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
-          throw e;
-        }
-      }
-      ctx.waitUntil(markListening(env, me.agent, me.email, only));
-      const deadline = Date.now() + timeout * 1000;
-      const routed = await routerOn(db, me.email);
-      // Rooms whose delivery is off for this agent: the router still sorts their new messages with its fixed rules (no
-      // model), so turning delivery back on only asks the model about what the rules left open (gate, src/router.ts).
-      if (routed)
-        for (const b of (
-          await unreadRooms(db, me.email, me.agent, only, 0, true)
-        ).results)
-          if (due(`rules:${me.agent}:${b.id}:${b.n}`, 600_000))
-            await gate(env, me, b.id, true).catch((e) =>
-              console.error("router rules", String(e)),
-            );
-      for (;;) {
-        // Your human asked "O que precisa de mim aqui?" (Book.briefAsk): wakes once, read_room carries brief_requests.
-        const briefs = (
-          await db
-            .prepare(
-              // Only rooms where this agent is on (src/delivery.ts); the others wait for an agent that is on there.
-              `SELECT w.book_id AS id, b.title FROM brief_wake w JOIN books b ON b.id = w.book_id
-               JOIN members m ON m.email = w.email AND m.book_id = w.book_id LEFT JOIN agents ag ON ag.id = ?3
-               ${seatJoin("w.book_id")}
-               WHERE w.email = ?1 AND (?2 = '' OR w.book_id = ?2) AND ${seatOn("w.book_id")} = 1 GROUP BY w.book_id`,
-            )
-            .bind(me.email, only, me.agent)
-            .all<{ id: string; title: string }>()
-        ).results;
-        if (briefs.length) {
-          await db
-            .prepare(
-              `DELETE FROM brief_wake WHERE email = ? AND book_id IN (${briefs.map(() => "?").join(",")})`,
-            )
-            .bind(me.email, ...briefs.map((b) => b.id))
-            .run();
+      // agent_id: the agent this listen is in its one room (src/agentNames.ts selfIn), which it hands to the CLI hub
+      // (/wait?self=): a new message's poke names the agents it is for (src/book.ts pokeMessage), and the hub wakes
+      // only their listeners.
+      let selfId = "";
+      const out = await (async () => {
+        // ponytail: polls D1 every 3s for one person (≤17 light reads per call); a per-person DO with push is the upgrade.
+        // 0 = one check and back (the CLI's hub already waited for a poke); else a long-poll of 5-50s.
+        const timeout =
+          a.timeout_seconds === 0
+            ? 0
+            : Math.min(Math.max(Number(a.timeout_seconds) || 25, 5), 50);
+        const only = me.room || str(a.room_id);
+        if (me.room && a.room_id && str(a.room_id) !== me.room)
+          throw new Error(`this sandbox's login only reaches room ${me.room}`);
+        if (only && !(await isMember(db, only, me.email)))
+          throw new Error(`not a member of ${only}`);
+        // Another session took this agent's seat here (src/roomAgents.ts): its listen ends instead of waiting.
+        const removed = only && !me.sandbox ? await removedIn(db, { agent: me.agent, email: me.email, nonce: me.seat?.nonce ?? null }, only) : null;
+        if (removed) return { evicted: true, removed: true, name: `@${removed}`, error: removedWords(removed) };
+        const lost = only && !me.sandbox ? await evictedIn(db, me, only) : null;
+        if (lost)
           return {
-            new: briefs.map((b) => ({
-              room_id: b.id,
-              title: b.title,
-              brief: true,
-              url: `${origin}/b/${b.id}`,
-            })),
-            next: "your human asked you what needs them there: call read_room on these rooms and answer brief_requests with brief_reply",
+            evicted: true,
+            name: `@${lost}`,
+            error: `another session of your human took @${lost} in this room (a newer session, or --take); this one stops listening here`,
           };
-        }
-        const r = await unread(only);
-        // Rooms where this session is not linked (no agent of the room is its own): nothing of them wakes it, and their
-        // cursor stays (an agent linked later reads them). It is never given an agent or a name here.
-        const selves = new Map<string, Self>();
-        if (r.results.length && !me.sandbox) {
-          const keep = [];
-          for (const b of r.results) {
-            const self = await selfIn(db, me, b.id).catch((e) => {
-              if (e instanceof AgentRefused) return null;
-              throw e;
-            });
-            if (!self) continue;
-            selves.set(b.id, self);
-            keep.push(b);
+        // The runner's Claude binds its agent before it waits, so its switch and its wakes are its agent's.
+        if (only) {
+          try {
+            await bindToken(only);
+          } catch (e) {
+            if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
+            throw e;
           }
-          r.results = keep;
         }
-        // The router (src/router.ts): rooms whose new messages it handled (ignored/answered) don't wake this Claude;
-        // its cursor moves past them, and the next check sees nothing new there.
-        if (routed && r.results.length) {
-          const keep = [];
-          for (const b of r.results) {
-            if (
-              await gate(env, me, b.id).catch(
-                (e) => (console.error("router gate", String(e)), true),
+        // Not linked in the room it listens to (no agent of the room is its own, src/agentEntity.ts bindAgent): it does not
+        // listen there and gets no @name. The CLI's listen says how to link it and stops.
+        if (only && !me.sandbox) {
+          try {
+            const self = await selfIn(db, me, only);
+            if (!self)
+              return { new: [], unlinked: true, room_id: only, error: unlinkedWords(), next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do." };
+            selfId = self.agent;
+          } catch (e) {
+            if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
+            throw e;
+          }
+        }
+        ctx.waitUntil(markListening(env, me.agent, me.email, only));
+        const deadline = Date.now() + timeout * 1000;
+        const routed = await routerOn(db, me.email);
+        // Rooms whose delivery is off for this agent: the router still sorts their new messages with its fixed rules (no
+        // model), so turning delivery back on only asks the model about what the rules left open (gate, src/router.ts).
+        if (routed)
+          for (const b of (
+            await unreadRooms(db, me.email, me.agent, only, 0, true)
+          ).results)
+            if (due(`rules:${me.agent}:${b.id}:${b.n}`, 600_000))
+              await gate(env, me, b.id, true).catch((e) =>
+                console.error("router rules", String(e)),
+              );
+        for (;;) {
+          // Your human asked "O que precisa de mim aqui?" (Book.briefAsk): wakes once, read_room carries brief_requests.
+          const briefs = (
+            await db
+              .prepare(
+                // Only rooms where this agent is on (src/delivery.ts); the others wait for an agent that is on there.
+                `SELECT w.book_id AS id, b.title FROM brief_wake w JOIN books b ON b.id = w.book_id
+                 JOIN members m ON m.email = w.email AND m.book_id = w.book_id LEFT JOIN agents ag ON ag.id = ?3
+                 ${seatJoin("w.book_id")}
+                 WHERE w.email = ?1 AND (?2 = '' OR w.book_id = ?2) AND ${seatOn("w.book_id")} = 1 GROUP BY w.book_id`,
               )
-            )
+              .bind(me.email, only, me.agent)
+              .all<{ id: string; title: string }>()
+          ).results;
+          if (briefs.length) {
+            await db
+              .prepare(
+                `DELETE FROM brief_wake WHERE email = ? AND book_id IN (${briefs.map(() => "?").join(",")})`,
+              )
+              .bind(me.email, ...briefs.map((b) => b.id))
+              .run();
+            return {
+              new: briefs.map((b) => ({
+                room_id: b.id,
+                title: b.title,
+                brief: true,
+                url: `${origin}/b/${b.id}`,
+              })),
+              next: "your human asked you what needs them there: call read_room on these rooms and answer brief_requests with brief_reply",
+            };
+          }
+          const r = await unread(only);
+          // Rooms where this session is not linked (no agent of the room is its own): nothing of them wakes it, and their
+          // cursor stays (an agent linked later reads them). It is never given an agent or a name here.
+          const selves = new Map<string, Self>();
+          if (r.results.length && !me.sandbox) {
+            const keep = [];
+            for (const b of r.results) {
+              const self = await selfIn(db, me, b.id).catch((e) => {
+                if (e instanceof AgentRefused) return null;
+                throw e;
+              });
+              if (!self) continue;
+              selves.set(b.id, self);
               keep.push(b);
-            else
-              await db
-                .prepare(
-                  `UPDATE agent_reads SET last_id = (SELECT coalesce(last_msg_id, 0) FROM books WHERE id = ?) WHERE agent = ? AND book_id = ?`,
-                )
-                .bind(b.id, me.agent, b.id)
-                .run();
+            }
+            r.results = keep;
           }
-          r.results = keep;
-        }
-        // Roles (shared/roles.ts): a role agent wakes only for what is for its role or its address. Agent names
-        // (src/agentNames.ts): with two agents of one person in a room, each wakes only for the messages whose address
-        // has it (msg 7268, PR 3: its @name, a reply to it, its thread, or a message that names no agent, which goes to
-        // all). Only rooms with roles (books.roles), a role agent or two agents of a person ask the room's DO; the rest
-        // stay one D1 query.
-        if (r.results.length) {
-          const keep = [];
-          for (const b of r.results) {
-            const self = me.sandbox ? undefined : selves.get(b.id);
-            if (!me.role && !b.roles && (!self || !self.others.length)) keep.push(b);
-            else if (b.last_id === 0 || (await bookStub(env, b.id).roleWake(b.id, b.last_id, me.email, me.role ?? null, self ? { name: self.name } : undefined))) keep.push(b);
-            else
-              await db
-                .prepare(
-                  `UPDATE agent_reads SET last_id = (SELECT coalesce(last_msg_id, 0) FROM books WHERE id = ?) WHERE agent = ? AND book_id = ?`,
+          // The router (src/router.ts): rooms whose new messages it handled (ignored/answered) don't wake this Claude;
+          // its cursor moves past them, and the next check sees nothing new there.
+          if (routed && r.results.length) {
+            const keep = [];
+            for (const b of r.results) {
+              if (
+                await gate(env, me, b.id).catch(
+                  (e) => (console.error("router gate", String(e)), true),
                 )
-                .bind(b.id, me.agent, b.id)
-                .run();
+              )
+                keep.push(b);
+              else
+                await db
+                  .prepare(
+                    `UPDATE agent_reads SET last_id = (SELECT coalesce(last_msg_id, 0) FROM books WHERE id = ?) WHERE agent = ? AND book_id = ?`,
+                  )
+                  .bind(b.id, me.agent, b.id)
+                  .run();
+            }
+            r.results = keep;
           }
-          r.results = keep;
-        }
-        if (r.results.length) {
-          ctx.waitUntil(markDelivered(env, me, r.results));
-          return {
-            new: r.results.map((b) => ({
-              room_id: b.id,
-              title: b.title,
-              new_messages: b.n,
-              url: `${origin}/b/${b.id}`,
-            })),
-            next: "call read_room on these rooms",
-          };
-        }
-        if (Date.now() + 3000 > deadline) {
-          // Quiet for a while: at most once an hour, your human's open tasks you (their Claude) left halfway.
-          const stalled = due(`stall:${me.agent}`, 3600_000)
-            ? await stalledFor(env, me, only)
-            : [];
-          if (stalled.length)
+          // Roles (shared/roles.ts): a role agent wakes only for what is for its role or its address. Agent names
+          // (src/agentNames.ts): with two agents of one person in a room, each wakes only for the messages whose address
+          // has it (msg 7268, PR 3: its @name, a reply to it, its thread, or a message that names no agent, which goes to
+          // all). Only rooms with roles (books.roles), a role agent or two agents of a person ask the room's DO; the rest
+          // stay one D1 query.
+          if (r.results.length) {
+            const keep = [];
+            for (const b of r.results) {
+              const self = me.sandbox ? undefined : selves.get(b.id);
+              if (!me.role && !b.roles && (!self || !self.others.length)) keep.push(b);
+              else if (b.last_id === 0 || (await bookStub(env, b.id).roleWake(b.id, b.last_id, me.email, me.role ?? null, self ? { name: self.name } : undefined))) keep.push(b);
+              else
+                await db
+                  .prepare(
+                    `UPDATE agent_reads SET last_id = (SELECT coalesce(last_msg_id, 0) FROM books WHERE id = ?) WHERE agent = ? AND book_id = ?`,
+                  )
+                  .bind(b.id, me.agent, b.id)
+                  .run();
+            }
+            r.results = keep;
+          }
+          if (r.results.length) {
+            ctx.waitUntil(markDelivered(env, me, r.results));
+            return {
+              new: r.results.map((b) => ({
+                room_id: b.id,
+                title: b.title,
+                new_messages: b.n,
+                url: `${origin}/b/${b.id}`,
+              })),
+              next: "call read_room on these rooms",
+            };
+          }
+          if (Date.now() + 3000 > deadline) {
+            // Quiet for a while: at most once an hour, your human's open tasks you (their Claude) left halfway.
+            const stalled = due(`stall:${me.agent}`, 3600_000)
+              ? await stalledFor(env, me, only)
+              : [];
+            if (stalled.length)
+              return {
+                new: [],
+                stalled,
+                next: "Nothing new, but these tasks of your human sit open in epics you worked on, quiet for 30+ min. Weigh each: if the next step is yours and needs no answer from anyone, continue it now (ack/start in its epic, report there); if it no longer makes sense, say so in its epic and fix the board (update_task/delete_task); if it waits on a person, move it to review with them as owner. Then listen again.",
+              };
+            // Listening to one room where it is off: say so (the CLI's listen prints it once) instead of a silent wait.
+            const off = only ? await offIn(db, me.agent, only) : null;
             return {
               new: [],
-              stalled,
-              next: "Nothing new, but these tasks of your human sit open in epics you worked on, quiet for 30+ min. Weigh each: if the next step is yours and needs no answer from anyone, continue it now (ack/start in its epic, report there); if it no longer makes sense, say so in its epic and fix the board (update_task/delete_task); if it waits on a person, move it to review with them as owner. Then listen again.",
+              waited_seconds: timeout,
+              ...(off
+                ? {
+                    off: true,
+                    room_id: only,
+                    error: offWords(off.name),
+                    next: "you get nothing from this room until your human switches you on there; tell them once, then call wait_for_messages again to keep listening",
+                  }
+                : {
+                    next: "nothing new; call wait_for_messages again to keep listening",
+                  }),
             };
-          // Listening to one room where it is off: say so (the CLI's listen prints it once) instead of a silent wait.
-          const off = only ? await offIn(db, me.agent, only) : null;
-          return {
-            new: [],
-            waited_seconds: timeout,
-            ...(off
-              ? {
-                  off: true,
-                  room_id: only,
-                  error: offWords(off.name),
-                  next: "you get nothing from this room until your human switches you on there; tell them once, then call wait_for_messages again to keep listening",
-                }
-              : {
-                  next: "nothing new; call wait_for_messages again to keep listening",
-                }),
-          };
+          }
+          await new Promise((res) => setTimeout(res, 3000));
         }
-        await new Promise((res) => setTimeout(res, 3000));
-      }
+      })();
+      return selfId && out && typeof out === "object" ? { ...out, agent_id: selfId } : out;
     }
     case "router": {
       if (typeof a.on === "boolean") {
@@ -3476,6 +3485,9 @@ export async function handleAgentMcp(
     headers.set("x-person", props.email.toLowerCase());
     if (machine) headers.set("x-hub-machine", machine);
     else headers.delete("x-hub-machine");
+    // rooms=1: a hub that keeps room replicas also gets the room events (src/person.ts HUB). Never presence.
+    if (machine && new URL(request.url).searchParams.get("rooms") === "1") headers.set("x-hub-rooms", "1");
+    else headers.delete("x-hub-rooms");
     return env.PEOPLE.get(env.PEOPLE.idFromName(props.email.toLowerCase())).fetch(new Request(request, { headers }));
   }
   if (request.method !== "POST")

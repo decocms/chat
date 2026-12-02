@@ -11,6 +11,9 @@ This document is language-neutral. The browser (TypeScript) and the CLI (TypeScr
 | Reads by id, a read as room events | [`shared/replica/sync.ts`](../shared/replica/sync.ts)                     |
 | Browser adapter (IndexedDB)        | [`web/features/room-cache/store.ts`](../web/features/room-cache/store.ts) |
 | CLI adapter (files)                | [`cli/replicaStore.ts`](../cli/replicaStore.ts)                           |
+| The CLI hub's replicas             | [`cli/hubReplica.ts`](../cli/hubReplica.ts)                               |
+| Local read_room, shadow comparison | [`cli/replicaRead.ts`](../cli/replicaRead.ts)                             |
+| Privacy rule (private asks)        | [`shared/replica/privacy.ts`](../shared/replica/privacy.ts)               |
 | Contract test (both adapters)      | [`scripts/replica.test.ts`](../scripts/replica.test.ts)                   |
 
 The wire protocol is in [content-rpc.md](content-rpc.md). The room's events are in [`shared/events.ts`](../shared/events.ts) and [`shared/room.ts`](../shared/room.ts).
@@ -39,7 +42,7 @@ Rules:
 
 - **Errors.** No operation throws or rejects. A failure is "none" for `load` and a no-op for the others.
 - **Order.** Operations apply in the order that the client calls them. A `drop` after a `save` is not undone by that save.
-- **Batched saves.** `save` keeps the newest room for each id in memory. One second after the first waiting save, it writes all waiting rooms (one write for each room). A client must also write the waiting rooms before it exits (the CLI adapter has `flush()` for this).
+- **Batched saves.** `save` keeps the newest room for each id in memory. One second after the first waiting save, it writes all waiting rooms (one write for each room). A client must also write the waiting rooms before it exits (the CLI adapter has `flush()` for this). The delay is a setting (`delayMs`): 0 writes each save at once (write-through). The browser keeps one second; the CLI hub uses 0, so a reader right after an event finds it on disk.
 - **Expiry.** A row whose `savedAt` is more than 7 days (604 800 000 ms) before now is expired. `load` returns none for it and deletes it.
 - **Account check.** `load` uses a row only when `row.account == account` and `row.room.me == account`. A row of another account is not deleted by `load` (only by `keep` or `clear`).
 
@@ -124,6 +127,17 @@ The client changes the replica only with room events, in the same way as the red
 4. **Catch-up.** Keep the newest `seq` that you applied, for each account. Reconnect with `/realtime?since=<seq>`. Drop an event whose `seq` is not newer. On `{ "t": "resync" }`, read each open room again (step 1); a saved room resumes when it opens. When the app comes back to the foreground, ask `events.since`.
 5. **Save.** After a durable event, call `save` (it batches).
 6. **Prune.** When the list of your rooms comes (`/api/me`), call `keep(account, yourRoomIds)`. When you leave a room or are removed, call `drop(roomId)`. At sign-out or a refused session, call `clear()`.
+
+## The CLI hub
+
+Only the hub writes the CLI's replicas (one `deco-chat hub` per machine); listeners and `deco-chat call` read through the hub. Today this is a shadow: it is on only with `DECO_CHAT_REPLICA=shadow` in the hub's environment, and the agents still get `read_room` from the server.
+
+- **Which rooms.** A room that a listener of the machine waits on (`/wait?book=<room>`) or that `/read_room` asks for. At most 50 rooms; a room unused for 30 minutes stops being followed (its file stays).
+- **Events.** The hub opens its socket with `/mcp?wire=jsonrpc&rooms=1`. The `Person` tags it `hub` and sends it the content-free `{t:"room"}` events (not the live ones). It is never presence: it never calls `room.here`, and the content API refuses it anything but the reads.
+- **Reads.** With the CLI's own grant over `POST /api/rpc` ([content-rpc.md](content-rpc.md), "Who may call"): `room.get` with `resume` when it starts to follow a room (from its file, if any) and on a `state` event; `messages.getMany` for `new`, `edit` and `delete`. The same reducer and resume as the browser (`resumeOf`, `readRoomState`, `readByIds`, `batchEvents` in `shared/replica/sync.ts`).
+- **Complete from.** A room read with `room.get` has its main thread and the newest five messages of each other thread, not all of them. So a hub replica vouches only for messages after `from`: the newest id it had at its first sync in this process. When the socket comes back (events may have been missed), each followed room syncs again and `from` moves to its newest id. A failed read marks the room stale; the next event or use syncs it.
+- **Local read.** `GET /read_room?room=<id>&since=<id>` on the hub answers the room's own fields (title, threads, the messages after `since` in id order, at most 60, or the newest 40 without `since`) and `from_your_human`, with another person's private asks and their answers left out (`shared/replica/privacy.ts`). The fields that need the server's state are not there: the address (`to_agent`, `not_for_you`), `claimed_by`, `queued`, `mentions_you`, `unacked`, `due_reminders`, `brief_requests`, `you_are`, `paused`, and the read cursor (`agent_reads`), which the server's `read_room` moves.
+- **Shadow log.** After each `deco-chat call read_room`, the CLI asks the hub for the local read after the first message the server sent and compares (`shadowDiff`): message ids the replica misses or has more, and the names of the fields that differ (`epic_id`, `from`, `by_agent`, `from_your_human`, `deleted`, `edited`, `reply_to`, `text`, `files`, `reactions`; `title`, `epics`). One JSON line per read in `~/.deco-chat/replica-shadow.log` (0600, rotated at 1 MB): ids, counts and names, never text. `DECO_CHAT_REPLICA_DEBUG=1` also prints it on stderr.
 
 ## The two reference adapters
 

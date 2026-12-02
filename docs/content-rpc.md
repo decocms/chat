@@ -59,6 +59,12 @@ This document describes the content API and the ws-me data flow (the realtime da
 
 JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, with the session cookie or a `person` bearer token, as every `/api/*` route.
 
+### Who may call
+
+- The app (session cookie) and a native app (`person` token): every method.
+- A CLI's agent grant (scope `rooms`, the token of `deco-chat login`; the CLI hub's replica, [replica.md](replica.md) "The CLI hub"): only the reads (`messages.get`, `messages.getMany`, `messages.list`, `events.since`, `room.get`; `CONTENT_READS` in `src/contentRpc.ts`). `room.command` and `room.here` answer `-32601` ("method not allowed for this token"), also as notifications: a hub is never presence and never writes. A sandbox's login (its grant has `room` or `sandbox`) gets HTTP 403: it reaches only its own room (`agentRpcEmail` in `src/agentGrant.ts`).
+- Rate limit: 600 calls a minute per person (`RPC_LIMIT`), the app and the person's CLI hubs together. Over it: HTTP 429 with `retry-after: 10` and a JSON-RPC error `-32000`.
+
 - The params are by name (an object). Params by position get `-32602`.
 - A batch (an array) has 1 to 20 calls. The calls run in parallel. The answers come in an array, one for each call that has an `id`.
 - A notification (no `id`) gets no answer. A request with only notifications gets HTTP 204. A read sent as a notification is not run. `room.command` and `room.here` are run.
@@ -219,10 +225,10 @@ The open room skips its read again for a `state` event when a live event of the 
 
 One burst in a room of 20 members where 5 have it open (a message, two acks, ten streaming chunks, the agent's reply, a new title; `scripts/message-edit.test.ts`):
 
-|                          | Before the outbox | With the outbox |
-| ------------------------ | ----------------- | --------------- |
-| `Person` calls           | 125               | 20              |
-| Events written to logs   | 60                | 40              |
+|                           | Before the outbox | With the outbox |
+| ------------------------- | ----------------- | --------------- |
+| `Person` calls            | 125               | 20              |
+| Events written to logs    | 60                | 40              |
 | Live events to the 5 tabs | 65                | 20              |
 
 ## The old routes (deprecated)
@@ -245,3 +251,4 @@ Remove a route only after its kind has no people for some weeks and the kill swi
 - The call keeps its own socket (`/ws/:id?call=1`) while you are in a call: the media signalling needs it. The call's events also come live.
 - The live events go only to the people with the flag who have the room open (`room.here`). A tab that stops its heartbeat stops being here after 75 seconds; the room tells the others when its online list changes next.
 - A member's `Person` still gets one call per 150 ms window with room events, also when their app is closed: its log is what a socket that comes back reads.
+- A CLI hub with `DECO_CHAT_REPLICA=shadow` opens its machine socket with `/mcp?wire=jsonrpc&rooms=1`: the `Person` tags it `hub` and sends it the `{t:"room"}` events (never the `live` ones). It is not presence: only `app` sockets count.
