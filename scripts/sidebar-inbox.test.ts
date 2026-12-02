@@ -276,3 +276,15 @@ test("tooltip facts: wait kinds, next task, reasons", () => {
   );
   expect(rows[0]!.why).toEqual(["need", "wrote"]);
 });
+
+test("DM preview: an agent's line falls back to @agent (no name in /api/me)", () => {
+  expect(
+    dmInbox(
+      { last_by: "zip@deco.cx", last_agent: 1, last_text: "feito" },
+      ME,
+      "Zip",
+      [],
+      null,
+    ).preview?.who,
+  ).toEqual({ kind: "agent", name: "agent" });
+});

@@ -232,8 +232,7 @@
                       : agent
                         ? {
                             kind: "agent",
-                            name:
-                              row.last.agent_name || row.last.via || "agent",
+                            name: row.last.agent_name || "agent",
                             via: agentVia(row.last),
                           }
                         : { kind: "person", name: vb.name(row.last.author) },

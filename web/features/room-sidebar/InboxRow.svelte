@@ -2,7 +2,6 @@
   // One row of an inbox: a room's thread (InboxList, flag sidebarInbox) or a DM (DmNav). The thread passes its
   // progress and status tooltip; a DM is the simple variant, with neither.
   import type { Snippet } from "svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
@@ -85,10 +84,11 @@
                 class="mr-1 tracking-[-3px] text-muted-foreground"
                 aria-hidden="true">✓✓</span
               >{labels.you}:{" "}
-            {:else if preview.who?.kind === "agent"}<!-- The chat's agent mark, tinted by provider (AgentMark), in small. --><span
-                class="mr-1 inline-flex align-[-2px]"
-                ><AgentMark via={preview.who.via} tint size="3xs" /></span
-              >{preview.who.name}:{" "}
+            {:else if preview.who?.kind === "agent"}<!-- The agent as its room handle, in the chat's agent-mention style (RichNodes.svelte). --><span
+                data-inbox-agent={preview.who.name}
+                class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"
+                >@{preview.who.name}</span
+              >:{" "}
             {:else if preview.who?.kind === "person"}<b
                 class="font-medium text-foreground">{preview.who.name}:</b
               >{" "}
