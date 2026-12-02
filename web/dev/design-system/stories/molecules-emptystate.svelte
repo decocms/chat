@@ -23,6 +23,8 @@
 {#snippet tryAgain()}Try again{/snippet}
 {#snippet agent()}<AgentAvatar src={AGENT_FACE} size={48} />{/snippet}
 {#snippet askAgent()}<Button variant="agent">Ask the agent</Button>{/snippet}
+{#snippet lock()}<Icon icon="lock-01" />{/snippet}
+{#snippet signIn()}Entrar{/snippet}
 
 {#if story === "default"}
   <EmptyState
@@ -58,6 +60,14 @@
       description="Pick a wider range to see older runs."
     />
   </Card>
+{:else if story === "sign-in"}
+  <!-- AppFrame: an app whose server needs the person to sign in. -->
+  <EmptyState
+    icon={lock}
+    title="Entre pra abrir este app"
+    description="Atlas pede que você entre com a sua conta. Depois o app abre aqui."
+    buttonProps={{ href: "#", children: signIn }}
+  />
 {:else if story === "with-agent"}
   <EmptyState
     icon={zap}
