@@ -25,6 +25,8 @@
     type RoomTarget,
   } from "../home/model";
   import type { SearchSession } from "./search";
+  import type { AppNavigationSession } from "./controller";
+  import FavoriteStar from "./FavoriteStar.svelte";
   /**
    * Cmd+K: one field, the results in groups (rooms, DMs, epics, what was said),
    * a hint row for the keys. The session owns the query, the highlighted row and
@@ -36,8 +38,11 @@
     lang,
     live,
     returnFocus,
+    controller,
   }: {
     search: SearchSession;
+    /** Desktop: a room's row gets the star, to put it in your Favoritos from here. */
+    controller?: AppNavigationSession;
     me: MeResult | null;
     lang: HomeLanguage;
     /** False once this opening is no longer the one on screen. */
@@ -307,7 +312,10 @@
           >
             {label}
           </div>
-          {#each entries as { row, index } (row.key)}<a
+          {#each entries as { row, index } (row.key)}<div
+              class="group/result relative"
+              data-search-row={row.room ? row.room.id : undefined}
+              ><a
               href={targetHref(row.target)}
               role="option"
               id={`result-${index}`}
@@ -378,8 +386,19 @@
                 aria-hidden="true"
                 class="hidden text-muted-foreground in-data-selected:inline-flex"
                 >↵</span
-              >
-            </a>{/each}
+              >{#if controller && row.room && !row.room.dm}<!-- Room for the star, which sits over the row's end. -->
+                <span aria-hidden="true" class="w-6 shrink-0 max-md:hidden"
+                ></span>{/if}
+            </a>{#if controller && row.room && !row.room.dm}<!-- Desktop: the star puts the room in your Favoritos (Pedro, #8225). -->
+              <FavoriteStar
+                {controller}
+                {lang}
+                roomId={row.room.id}
+                tooltipSide="left"
+                ontoggle={() => input?.focus()}
+                class="absolute inset-y-0 right-2.5 z-10 my-auto max-md:hidden"
+              />{/if}</div
+            >{/each}
         </div>{/each}
       {#if !rows.length && !$view.loading}<div
           class="flex flex-col items-center gap-2 px-4 py-10 text-center text-muted-foreground"

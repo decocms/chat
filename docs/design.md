@@ -34,6 +34,18 @@ A test (`scripts/home-dom.test.ts`, "the room's top bar shows Doc and Pessoas as
 
 A right-click, a long press or Shift+F10 on a thread row in the sidebar opens the row's menu (`ThreadMenu`). It has "Copiar link da thread", then "Marcar como feita" (an open thread) or "Reabrir thread" (a done thread). The two status items send `epic.status`, as the status pill does. The room's notice confirms each item.
 
+## Favoritos
+
+A person can star a room (Pedro, thread f5ca5b72). Only that person sees the star. It is on desktop only.
+
+1. The star is in the sidebar's top row, after the room's name (`FavoriteStar`). A filled star shows a favorite.
+2. Each room result of Cmd+K (`SearchPalette`) has the star at its end. A click on it does not open the room.
+3. "Favoritos" (`FavoriteRooms`) is the first section of the sidebar, in a room and on the home. It lists the starred rooms by name, in the order that the person starred them.
+4. A row of Favoritos shows its star on hover or focus. A click on the star takes the room out. A right-click opens the room's menu.
+5. With no starred room, the section is not there.
+6. The server keeps the star in `members.favorite_at` (`POST /api/books/:id/favorite`). `/api/me` sends it as `favorite_at`.
+7. Phones do not show the star or the section.
+
 A room has no Inbox of its own. The Inbox is global: the home's page at `/?inbox` (`HomeInbox`, which draws `RoomInbox`). Desktop opens it from the rail. Do not add an Inbox entry to a room.
 
 ## The user center
