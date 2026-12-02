@@ -507,3 +507,55 @@ test("one thread per message (Gimenes #5068): a second create is refused, and st
   ).toContain("Apagar as duplicadas");
   expect(f.book.epics().filter((e) => e.from_msg === ask.id)).toHaveLength(1);
 });
+
+test("an ack's thread gets the model's title after the ack; the cut text stays when the model fails", async () => {
+  const { cleanThreadTitle, cutTitle, threadTitlePrompt } = await import("../src/threadTitle");
+  const long = "acabei de abrir essa thread aqui, mas olha como o nome ficou cortado no meio da frase e sem sentido nenhum";
+  expect(cutTitle(long)).toBe("acabei de abrir essa thread aqui, mas olha como o nome ficou cortado…");
+  expect(cleanThreadTitle('"Nome automático de thread a partir do pedido."')).toBe("Nome automático de thread a partir do pedido");
+  expect(cleanThreadTitle("")).toBeNull();
+  expect(cleanThreadTitle("x".repeat(90))).toBeNull();
+  expect(threadTitlePrompt("e isso?", "o push não chega")).toContain("<reply_quote>\no push não chega");
+
+  const f = fixture();
+  const asked: { text: string; quote?: string }[] = [];
+  let answer: (t: string | null) => void = () => {};
+  f.book.suggestThreadTitle = (text: string, quote?: string) => {
+    asked.push({ text, quote });
+    return new Promise((r) => (answer = r));
+  };
+  const before = f.book.addMessage("main", "other@example.test", "as notificações não chegam no desktop nem no celular");
+  const request = f.book.addMessage("main", email, long, { replyTo: before.id });
+  const out = f.book.agentAck("abcdef", "agent-1", email, "Claude Opus 5.5", request.id) as { thread?: string };
+  const id = out.thread!;
+  // The ack returns at once, with the cut text as the title.
+  expect(f.epic(id)?.title).toBe(cutTitle(long));
+  expect(asked).toEqual([{ text: long, quote: "as notificações não chegam no desktop nem no celular" }]);
+  answer("Nome automático de thread a partir do pedido");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(f.epic(id)?.title).toBe("Nome automático de thread a partir do pedido");
+  expect(f.book.get(`doc:${id}`)?.startsWith("# Nome automático de thread a partir do pedido\n")).toBe(true);
+  // A later start_thread with a title still wins.
+  await f.book.agentEpic("abcdef", email, "Threads: nome a partir do pedido", "", [], "Claude Opus 5.5", request.id, "agent-1");
+  expect(f.epic(id)?.title).toBe("Threads: nome a partir do pedido");
+
+  // The model fails: the cut text stays.
+  const g = fixture();
+  g.book.suggestThreadTitle = async () => null;
+  const r2 = g.book.addMessage("main", email, "o deploy quebrou de novo");
+  const t2 = (g.book.agentAck("abcdef", "agent-1", email, "Claude Opus 5.5", r2.id) as { thread?: string }).thread!;
+  await new Promise((r) => setTimeout(r, 0));
+  expect(g.epic(t2)?.title).toBe("o deploy quebrou de novo");
+});
+
+test("start_thread before the model answers keeps the agent's title", async () => {
+  const f = fixture();
+  let answer: (t: string | null) => void = () => {};
+  f.book.suggestThreadTitle = () => new Promise((r) => (answer = r));
+  const request = f.book.addMessage("main", email, "olha o push, não chega nada no celular");
+  const id = (f.book.agentAck("abcdef", "agent-1", email, "Claude Opus 5.5", request.id) as { thread?: string }).thread!;
+  await f.book.agentEpic("abcdef", email, "Push: notificações não chegam", "", [], "Claude Opus 5.5", request.id, "agent-1");
+  answer("Push: nada chega no celular");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(f.epic(id)?.title).toBe("Push: notificações não chegam");
+});

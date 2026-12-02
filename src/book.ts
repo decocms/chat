@@ -17,6 +17,7 @@ import "server-only";
 import { caughtMessage } from "./providerMetadata";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
 import { askThread } from "./askThread";
+import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { FIX_THREAD_OWNERS_SQL, THREAD_OWNER_TRIGGERS_SQL, originOwnerSql } from "./threadOwner";
 import { CHANGED_SINCE_REV_SQL, CHANGES_SQL, CURRENT_REV_SQL, MESSAGES_SINCE_REV_SQL, changedSince, validRev } from "./bookChanges";
 import { matchesSuggestion } from "../shared/suggestions";
@@ -3302,22 +3303,56 @@ export class Book extends DurableObject<Env> {
     const answer = this.answerEpicOf(id as number);
     if (answer && this.answerPending(answer))
       return { ok: true, message_id: id, ...claimed, answer_thread: answer, how: `This question has an answer thread (${answer}). Write the answer with update_doc epic_id=${answer}, then post 1-2 lines with thread=${answer}. Never answer it in main.` };
-    if (work) return { ok: true, message_id: id, ...claimed, thread: work, how: `This request now has its thread (${work}). Work there: start_thread with from_message_id=${id} returns it (pass the title and tasks), and post with thread=${work}. Never in main.` };
+    if (work) return { ok: true, message_id: id, ...claimed, thread: work, how: `This request now has its thread (${work}). Work there: start_thread with from_message_id=${id} returns it (pass the tasks, and a title "Objeto: problema", 3-7 words), and post with thread=${work}. Never in main.` };
     return { ok: true, message_id: id, ...claimed };
   }
   /** The thread for a request in main of `email` (not a DM, not an agent's or a reminder's line) that has none yet,
-   *  made when their agent acks it (Gui #4562). Title = the request; no tasks until start_thread gives them. */
+   *  made when their agent acks it (Gui #4562). Title = the cut request now, then the model's name for it
+   *  (nameWorkThread, after the ack returns); no tasks until start_thread gives them. */
   workThread(msgId: number, email: string) {
     if (this.isDm) return;
-    const m = this.sql.exec<{ thread: string; author: string; kind: string | null; text: string }>(`SELECT thread, author, kind, text FROM messages WHERE id = ?`, msgId).toArray()[0];
+    const m = this.sql.exec<{ thread: string; author: string; kind: string | null; text: string; reply_to: number | null }>(`SELECT thread, author, kind, text, reply_to FROM messages WHERE id = ?`, msgId).toArray()[0];
     if (!m || m.thread !== "main" || m.kind || m.author.toLowerCase() !== email.toLowerCase() || this.epicsFrom(msgId).length) return;
-    const line = m.text.replace(/\s+/g, " ").trim(), cut = line.length > 70 ? `${line.slice(0, 70).replace(/\s+\S*$/, "")}…` : line;
+    const line = m.text.replace(/\s+/g, " ").trim(), cut = cutTitle(line);
     if (!cut) return;
     const id = this.createEpic(cut, [], [email.toLowerCase()], line.slice(0, 300), undefined, { from: msgId, by: { author: email } });
     this.set(`auto:${id}`, "1");
     this.sql.exec(`UPDATE epics SET status = 'doing' WHERE id = ?`, id);
     this.epicsChanged();
+    const quote = m.reply_to ? this.quotes([m.reply_to], (e) => e, email).get(m.reply_to)?.text : undefined;
+    this.ctx.waitUntil(this.nameWorkThread(id, cut, line, quote).catch((e) => console.error("thread title", String(e))));
     return id;
+  }
+  /** The model's title for a thread an ack opened (workThread). Only while the thread still has the cut text and no
+   *  start_thread took it (auto:<id>): a title an agent or a person gave always wins. Null or a timeout: the cut text stays. */
+  async nameWorkThread(id: string, cut: string, text: string, quote?: string) {
+    const title = await this.suggestThreadTitle(text, quote);
+    if (!title || title === cut || this.get(`auto:${id}`) !== "1") return;
+    if (this.sql.exec<{ title: string }>(`SELECT title FROM epics WHERE id = ?`, id).toArray()[0]?.title !== cut) return;
+    this.sql.exec(`UPDATE epics SET title = ? WHERE id = ?`, title.slice(0, 200), id);
+    const doc = this.get(`doc:${id}`);
+    if (doc?.startsWith(`# ${cut}\n`)) this.set(`doc:${id}`, `# ${title}\n${doc.slice(cut.length + 3)}`);
+    this.epicsChanged();
+  }
+  /** One MODEL_CLASSIFY call (the room-title call of classify), at most 10 s. Null on any failure. */
+  async suggestThreadTitle(text: string, quote?: string): Promise<string | null> {
+    if (!this.env.OPENROUTER_API_KEY || !this.env.MODEL_CLASSIFY) return null;
+    try {
+      const { output, usage } = await generateText({
+        model: this.model(this.env.MODEL_CLASSIFY, true),
+        temperature: 0,
+        abortSignal: AbortSignal.timeout(10_000),
+        output: Output.object({ schema: z.object({ title: z.string().describe('"<Objeto>: <o que muda / o problema>", 3 to 7 words, in the language of the request') }) }),
+        prompt: threadTitlePrompt(text, quote),
+      });
+      const title = cleanThreadTitle(output.title);
+      this.ctx.waitUntil(track(this.env, "thread_title", { dims: { book: this.get("book_id") ?? undefined, model: this.env.MODEL_CLASSIFY, ok: !!title, cost: +costOf(usage).toFixed(6) } }));
+      return title;
+    } catch (e) {
+      console.error("thread title failed", String(e).slice(0, 200));
+      this.ctx.waitUntil(track(this.env, "thread_title", { dims: { book: this.get("book_id") ?? undefined, model: this.env.MODEL_CLASSIFY, ok: false } }));
+      return null;
+    }
   }
   /** The "esperando você" row for a blocked agent (ref b<msg>), or its removal (text null; "" = no note). */
   async blockedWait(email: string, msgId: number, text: string | null) {

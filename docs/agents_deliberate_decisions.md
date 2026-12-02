@@ -4358,3 +4358,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: A peek flag on `room.get` only (no live events: typing and streaming would not show). A separate `call.here` presence for the call (more server state). Keep the call socket (the route can then not go).
 - Risk: medium. The call's presence now depends on the beats when the `call.leave` of a closing page is lost: a ghost can stay up to 150 seconds.
 - Undo: Revert the commit. The server still accepts the old routes.
+### 2026-12-01 · feat/thread-title-on-ack · Thread title from an ack: MODEL_CLASSIFY, async
+
+- Agent: Claude Opus 5.5
+- Context: Cecilia asked that the thread an `ack` opens (`Book.workThread`) gets a name in the convention `Objeto: problema` (3-7 words), made by the cheap model path that @vibe uses for titles, with the cut text as the fallback. Thread: https://chat.decocms.com/b/f94aedb83899#eb3db77b5.
+- Decision:
+  - The model is `MODEL_CLASSIFY` with reasoning off (`this.model(..., true)`), the call that names an untitled room in `classify`. Jev (`MODEL_JUDGE`) cannot write text. `MODEL_FAST` (Haiku) costs more for a short title. No new model and no new variable.
+  - The ack returns at once with the cut text as the title. The model call runs after it (`ctx.waitUntil`, timeout 10 s). It renames the thread only while the thread still has the cut text and `start_thread` did not take it yet (`auto:<id>`). A title that an agent or a person gave always wins. It also changes the `# <title>` line of the thread's doc when the doc still starts with the cut text.
+  - Without `OPENROUTER_API_KEY` or `MODEL_CLASSIFY` (tests, local without keys) there is no call: the cut text stays.
+  - Each call sends a `thread_title` event with its cost.
+- Other options: `MODEL_FAST` (Haiku); wait for the model before the ack returns (the ack gets slower); only the convention in the agent rules, with no model call.
+- Risk: low. One cheap model call for each thread that an ack opens.
+- Undo: revert the commit.
+- Status: open
