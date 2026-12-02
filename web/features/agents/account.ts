@@ -1,12 +1,8 @@
+import { classify } from "../optimistic";
 import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { AgentGrantsResult } from "../../../shared/schemas";
-import {
-  createAgentsApi,
-  AgentsFailure,
-  agentsUnauthenticated,
-  type AgentsApi,
-} from "./api";
+import { createAgentsApi, agentsUnauthenticated, type AgentsApi } from "./api";
 import {
   createAgentLease,
   agentClock,
@@ -224,9 +220,7 @@ export function createAgentAccountSession(
           options.onUnauthorized?.();
           return;
         }
-        const definite =
-          error instanceof AgentsFailure &&
-          [400, 401, 403, 429].includes(error.status);
+        const definite = classify(error) === "refused";
         if (definite) pending = null;
         state.update((value) => ({
           ...value,

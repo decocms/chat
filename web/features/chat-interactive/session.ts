@@ -10,21 +10,13 @@ import {
   permissionAsk,
   pollIdentity,
 } from "./model";
-import { optimisticWaits } from "../waits/optimistic";
+import { answers, optimisticWaits } from "../waits/optimistic";
+import { attempt, CONFIRM_MS, systemClock, type Clock } from "../optimistic";
 export type InteractiveState = {
   phase: "idle" | "pending" | "error" | "unconfirmed";
   error: string;
 };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
-export type InteractiveClock = {
-  schedule(fn: () => void, ms: number): unknown;
-  cancel(handle: unknown): void;
-};
-const clock: InteractiveClock = {
-  schedule: (fn, ms) => setTimeout(fn, ms),
-  cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-export const INTERACTIVE_CONFIRMATION_TIMEOUT = 10_000;
 type Operation = {
   token: symbol;
   kind: "reply" | "vote" | "close";
@@ -38,7 +30,7 @@ export function createInteractiveSession(
   roomId: string,
   messageId: number,
   changed: (state: InteractiveState) => void,
-  timer = clock,
+  timer: Clock = systemClock,
   kind: "card" | "permission" | "poll" = "card",
 ) {
   let owner: string | undefined;
@@ -131,50 +123,35 @@ export function createInteractiveSession(
       op.kind === "reply"
         ? optimisticWaits.hide(
             (wait) =>
-              wait.book_id === roomId &&
-              (wait.ref === `m${messageId}` || wait.ref === `a${messageId}`),
+              answers(roomId, messageId, message?.thread)(wait) ||
+              (wait.book_id === roomId && wait.ref === `a${messageId}`),
           )
         : undefined;
-    try {
-      const result = await request(command);
-      if (result.ok) hidden?.confirm();
-      else if (
-        // Refused for sure: what waited comes back. A lost answer may have run: the server's copy tells.
-        result.error !== "timeout" &&
-        result.error !== "disconnected" &&
-        result.error !== "server error"
-      )
-        hidden?.rollback();
-      else hidden?.confirm();
-      if (!owns()) return;
-      if (settled(op)) {
-        clear();
-        return;
+    const { outcome, answer, error } = await attempt(() => request(command));
+    hidden?.settle(outcome);
+    if (!owns()) return;
+    if (settled(op)) return clear();
+    if (outcome === "refused")
+      return clear({
+        phase: "error",
+        error: answer?.ok ? "" : (answer?.error ?? "failed"),
+      });
+    if (outcome === "lost")
+      return publish({
+        phase: "unconfirmed",
+        error:
+          answer && !answer.ok
+            ? answer.error
+            : error instanceof Error
+              ? error.message
+              : "failed",
+      });
+    op.timer = timer.schedule(() => {
+      if (owns()) {
+        op.timer = undefined;
+        publish({ phase: "unconfirmed", error: "unconfirmed" });
       }
-      if (!result.ok) {
-        if (
-          result.error === "timeout" ||
-          result.error === "disconnected" ||
-          result.error === "server error"
-        )
-          publish({ phase: "unconfirmed", error: result.error });
-        else clear({ phase: "error", error: result.error });
-        return;
-      }
-      op.timer = timer.schedule(() => {
-        if (owns()) {
-          op.timer = undefined;
-          publish({ phase: "unconfirmed", error: "unconfirmed" });
-        }
-      }, INTERACTIVE_CONFIRMATION_TIMEOUT);
-    } catch (error) {
-      hidden?.confirm();
-      if (owns())
-        publish({
-          phase: "unconfirmed",
-          error: error instanceof Error ? error.message : "failed",
-        });
-    }
+    }, CONFIRM_MS);
   }
   return {
     sync,

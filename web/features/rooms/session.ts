@@ -13,6 +13,13 @@ import {
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { optimisticWaits } from "../waits/optimistic";
+import {
+  classify,
+  CONFIRM_MS,
+  transaction,
+  undo,
+  type Child,
+} from "../optimistic";
 export function createRoomsSession(
   personal: PersonalSession,
   clock: AuthClock = authClock,
@@ -30,12 +37,15 @@ export function createRoomsSession(
     owner: ReturnType<typeof createAuthOwner>;
     timers: unknown[];
     roomId?: string;
+    tx?: ReturnType<typeof transaction>;
   };
   const operations = new Map<string, Operation>();
   function finish(key: string, error?: string) {
     const op = operations.get(key);
     if (op) {
       op.owner.dispose();
+      // Dropped before its answer (sign-out, unmount): it may have run, so the backstop decides.
+      op.tx?.settle("lost");
       for (const handle of op.timers) clock.cancel(handle);
     }
     operations.delete(key);
@@ -60,7 +70,8 @@ export function createRoomsSession(
     operation: (signal: AbortSignal) => Promise<T>,
     matches: (me: MeResult, result: T) => boolean,
     roomId?: string,
-    optimistic?: { confirm(): void; rollback(): void },
+    /** What it changes on screen at once (optimistic/index.ts): made only once the operation runs. */
+    optimistic?: () => Child[],
   ) {
     const me = get(personal.state).me;
     if (
@@ -68,10 +79,9 @@ export function createRoomsSession(
       !me ||
       operations.has(key) ||
       (roomId && !me.books.some((room) => room.id === roomId))
-    ) {
-      optimistic?.rollback();
+    )
       return;
-    }
+    const tx = transaction(...(optimistic?.() ?? []));
     const ticket = ++sequence,
       owner = createAuthOwner(clock);
     const op: Operation = {
@@ -81,6 +91,7 @@ export function createRoomsSession(
       matches: () => false,
       timers: [],
       roomId,
+      tx,
     };
     operations.set(key, op);
     state.update((s) => {
@@ -92,8 +103,8 @@ export function createRoomsSession(
     return owner.run(
       operation,
       (result) => {
+        tx.settle("ok");
         if (!owns()) return;
-        optimistic?.confirm();
         op.ack = true;
         op.matches = (me) => matches(me, result);
         const current = get(personal.state).me;
@@ -112,12 +123,12 @@ export function createRoomsSession(
         op.timers.push(
           clock.schedule(() => {
             if (owns()) finish(key, "unconfirmed");
-          }, 10_000),
+          }, CONFIRM_MS),
         );
       },
       (error) => {
+        tx.settle(classify(error));
         if (!owns()) return;
-        optimistic?.rollback();
         finish(key, error instanceof Error ? error.message : "network");
       },
     );
@@ -157,11 +168,8 @@ export function createRoomsSession(
      *  keeps it for your other devices; a refused read brings both back. */
     read(id: string) {
       const room = get(personal.state).me?.books.find((room) => room.id === id);
-      if (!room || operations.has(`read:${id}`)) return;
-      const upto = Math.max(room.last_human_id, room.last_agent_id),
-        before = get(personal.state).seen[id];
-      personal.seen(id, upto);
-      const hidden = optimisticWaits.hide((wait) => wait.book_id === id);
+      if (!room) return;
+      const upto = Math.max(room.last_human_id, room.last_agent_id);
       return run(
         `read:${id}`,
         (signal) => personal.api.read(id, signal),
@@ -169,12 +177,13 @@ export function createRoomsSession(
           (me.books.find((room) => room.id === id)?.read_id ?? upto) >= upto &&
           !me.waits.some((wait) => wait.book_id === id),
         id,
-        {
-          confirm: hidden.confirm,
-          rollback() {
-            hidden.rollback();
-            personal.unsee(id, upto, before);
-          },
+        () => {
+          const before = get(personal.state).seen[id];
+          personal.seen(id, upto);
+          return [
+            undo(() => personal.unsee(id, upto, before)),
+            optimisticWaits.hide((wait) => wait.book_id === id),
+          ];
         },
       );
     },
@@ -264,6 +273,12 @@ export function createRoomsSession(
         (signal) => personal.api.resolve(bookId, ref, signal),
         (me) =>
           !me.waits.some((wait) => wait.book_id === bookId && wait.ref === ref),
+        undefined,
+        () => [
+          optimisticWaits.hide(
+            (wait) => wait.book_id === bookId && wait.ref === ref,
+          ),
+        ],
       );
     },
     reset() {

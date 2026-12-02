@@ -1,9 +1,7 @@
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
-import {
-  createComposerDrafts,
-  type ComposerClock,
-} from "../web/features/composer/drafts";
+import { createComposerDrafts } from "../web/features/composer/drafts";
+import type { Clock as ComposerClock } from "../web/features/optimistic";
 import { storageOutbox } from "../web/features/composer/outbox";
 import { MAX_STORED, storageDrafts } from "../web/features/composer/draftStore";
 import {

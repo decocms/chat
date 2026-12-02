@@ -1,3 +1,4 @@
+import { classify, CONFIRM_MS } from "../optimistic";
 import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { Room } from "../../../shared/room";
@@ -453,10 +454,7 @@ export function createRoomAgentSession(
           deny();
           return;
         }
-        const definite =
-          error instanceof AgentsFailure &&
-          ([400, 401, 403, 429].includes(error.status) ||
-            error.message === "offline");
+        const definite = classify(error) === "refused";
         if (definite) pendingToggle = null;
         state.update((value) => ({
           ...value,
@@ -622,8 +620,7 @@ export function createRoomAgentSession(
         if (!active || pendingDismiss !== op || op.ticket !== dismissTicket)
           return;
         if (!result.ok) {
-          const definite =
-            result.error === "offline" || result.error === "invalid command";
+          const definite = classify(result) === "refused";
           if (definite) pendingDismiss = null;
           state.update((value) => ({
             ...value,
@@ -644,7 +641,7 @@ export function createRoomAgentSession(
                   dismissPhase: "unconfirmed",
                   dismissError: "unconfirmed",
                 }));
-            }, 10_000),
+            }, CONFIRM_MS),
           );
       } catch {
         if (active && pendingDismiss === op)

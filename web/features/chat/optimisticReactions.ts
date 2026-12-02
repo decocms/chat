@@ -1,210 +1,175 @@
-import { writable, type Readable } from "svelte/store";
+import { derived, writable } from "svelte/store";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ChatMessage } from "../../app/chatTypes";
-import { optimisticWaits, type OptimisticWaits } from "../waits/optimistic";
+import {
+  attempt,
+  createOverlay,
+  systemClock,
+  transaction,
+  type Clock,
+} from "../optimistic";
+import {
+  answers,
+  optimisticWaits,
+  type OptimisticWaits,
+} from "../waits/optimistic";
 /**
- * Optimistic reactions: a click on a chip (or a quick reaction) changes your reaction at once, so the chip pops,
- * bumps or rolls (arrivals.ts) before the room answers. Each (room, message, emoji) that waits on the room keeps what
- * you want (`want`: your reaction is there or not) over the room's copy, until the room's "reactions" event says the
- * same. The room's `react` command is a toggle: one toggle is in flight at a time, and when it is answered another
- * goes only if you changed your mind meanwhile (the last click wins; two fast clicks send nothing twice). A refused
- * or lost toggle drops the overlay, so the chip goes back to the room's copy (its number rolls back) and shakes.
+ * Optimistic reactions (optimistic/index.ts): a click changes your reaction at once. The room's `react` is a toggle,
+ * so clicks on one chip coalesce: one toggle is in flight at a time, and when it is answered ok another goes only if
+ * you changed your mind meanwhile (the last click wins). Each toggle is one transaction: the chip and, when it adds
+ * your reaction, the waits it answers. A refused one rolls both back and shakes the chip.
  */
-export type ReactionPending = {
-  /** Your reaction is there (true) or not (false), as you last clicked. */
+type Reaction = {
+  key: string;
+  room: string;
+  id: number;
+  emoji: string;
   want: boolean;
-  /** Your reaction in the room after the toggles that were answered ok. */
-  base: boolean;
-  inflight: boolean;
+  /** Its toggle's place: one answered later makes it obsolete. */
+  seq: number;
 };
-export type ReactionClock = {
-  schedule(fn: () => void, ms: number): unknown;
-  cancel(handle: unknown): void;
-};
-/** How long an answered toggle waits for the room's event before the overlay goes (the room's copy is the truth). */
-export const REACTION_CONFIRM_MS = 10_000;
-/** How long a failed chip shakes (its class stays on for this long). */
+type Line = { base: boolean; inflight: Reaction | null; want: boolean };
+/** How long a refused chip shakes (its class stays on for this long). */
 export const REACTION_SHAKE_MS = 600;
 const keyOf = (roomId: string, id: number, emoji: string) =>
-  JSON.stringify([roomId, id, emoji]);
+  `${roomId}\n${id}\n${emoji}`;
 const has = (
   reactions: Record<string, string[]> | null | undefined,
   emoji: string,
   me: string,
 ) => !!reactions?.[emoji]?.includes(me);
+type Message = Pick<ChatMessage, "id" | "reactions" | "thread">;
+type Request = (command: RoomCommand) => Promise<CommandOutcome>;
 
 export function createOptimisticReactions(
-  clock: ReactionClock = {
-    schedule: (fn, ms) => setTimeout(fn, ms),
-    cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-  },
+  clock: Clock = systemClock,
   waits: Pick<OptimisticWaits, "hide"> = optimisticWaits,
 ) {
-  const pending = new Map<string, ReactionPending>();
-  const timers = new Map<string, unknown>();
-  /** The room's copy of each message with a pending key, as the chat last drew it. */
-  const known = new Map<string, Record<string, string[]> | null | undefined>();
-  // The keys whose toggle just failed (each shakes for REACTION_SHAKE_MS): a dropped socket fails several at once.
-  const failed = new Map<string, symbol>();
-  const state = writable<{
-    pending: ReadonlyMap<string, ReactionPending>;
-    failed: ReadonlySet<string>;
-  }>({ pending, failed: new Set() });
-  const publish = () =>
-    state.set({ pending: new Map(pending), failed: new Set(failed.keys()) });
-  const stopTimer = (key: string) => {
-    if (timers.has(key)) clock.cancel(timers.get(key));
-    timers.delete(key);
-  };
-  function drop(key: string) {
-    stopTimer(key);
-    pending.delete(key);
-    known.delete(key);
-  }
-  /** The room's copy says what you want and nothing is in flight: the overlay is done. */
-  function settled(key: string, emoji: string, me: string) {
-    const entry = pending.get(key);
-    if (!entry || entry.inflight || !known.has(key)) return false;
-    return has(known.get(key), emoji, me) === entry.want;
-  }
-  function send(
-    key: string,
-    roomId: string,
-    id: number,
-    emoji: string,
-    me: string,
-    request: (command: RoomCommand) => Promise<CommandOutcome>,
-  ) {
-    const entry = pending.get(key);
-    if (!entry) return;
-    entry.inflight = true;
-    stopTimer(key);
-    // Adding a reaction answers the message's wait on you (src/book.ts reactedHere): it goes at once, and comes back
-    // if the toggle fails (waits/optimistic.ts). Taking a reaction off shows nothing again.
-    const hidden = entry.base
-      ? null
-      : waits.hide((wait) => wait.book_id === roomId && wait.ref === `m${id}`);
-    const fail = () => {
-      hidden?.rollback();
-      if (pending.get(key) !== entry) return;
-      drop(key);
-      const mark = Symbol();
-      failed.set(key, mark);
-      publish();
+  /** The room's copy of each key's message, as the chat last drew it, and whose it is. */
+  const known = new Map<string, boolean>();
+  /** The last toggle answered ok of each key. */
+  const answered = new Map<string, number>();
+  let sequence = 0;
+  const overlay = createOverlay<Reaction>({
+    clock,
+    confirmed: (r) =>
+      known.get(r.key) === r.want || (answered.get(r.key) ?? 0) > r.seq,
+  });
+  const lines = new Map<string, Line>();
+  const failed = writable(new Map<string, unknown>());
+  const failedNow = new Map<string, unknown>();
+  const publishFailed = () => failed.set(new Map(failedNow));
+  function shake(key: string) {
+    if (failedNow.has(key)) clock.cancel(failedNow.get(key));
+    failedNow.set(
+      key,
       clock.schedule(() => {
-        if (failed.get(key) !== mark) return;
-        failed.delete(key);
-        publish();
-      }, REACTION_SHAKE_MS);
-    };
-    let outcome: Promise<CommandOutcome>;
-    try {
-      outcome = request({ t: "react", id, emoji });
-    } catch {
-      fail();
-      return;
-    }
-    outcome.then(
-      (result) => {
-        if (!result.ok) return fail();
-        hidden?.confirm();
-        if (pending.get(key) !== entry) return;
-        entry.inflight = false;
-        entry.base = !entry.base;
-        // Changed your mind while it went: one more toggle, so the room ends where you clicked last.
-        if (entry.want !== entry.base)
-          return send(key, roomId, id, emoji, me, request);
-        if (settled(key, emoji, me)) {
-          drop(key);
-          publish();
-          return;
-        }
-        timers.set(
-          key,
-          clock.schedule(() => {
-            if (pending.get(key) !== entry || entry.inflight) return;
-            drop(key);
-            publish();
-          }, REACTION_CONFIRM_MS),
-        );
-        publish();
-      },
-      () => fail(),
+        failedNow.delete(key);
+        publishFailed();
+      }, REACTION_SHAKE_MS),
     );
+    publishFailed();
   }
+  async function send(
+    line: Line,
+    r: Omit<Reaction, "want" | "seq">,
+    thread: string | null | undefined,
+    request: Request,
+  ) {
+    const value = { ...r, want: line.want, seq: ++sequence };
+    line.inflight = value;
+    const tx = transaction(
+      overlay.add(value),
+      // Adding your reaction answers what waits on you for it (src/book.ts reactedHere).
+      line.want ? waits.hide(answers(r.room, r.id, thread)) : undefined,
+    );
+    const { outcome } = await attempt(() =>
+      request({ t: "react", id: r.id, emoji: r.emoji }),
+    );
+    if (lines.get(r.key) !== line) return tx.settle(outcome);
+    line.inflight = null;
+    if (outcome === "ok") {
+      answered.set(r.key, value.seq);
+      line.base = !line.base;
+      // Changed your mind while it went: one more toggle, so the room ends where you clicked last.
+      if (line.want !== line.base) void send(line, r, thread, request);
+    }
+    if (!line.inflight) lines.delete(r.key);
+    tx.settle(outcome);
+    if (outcome === "refused") shake(r.key);
+  }
+  const pending = derived(overlay, () => {
+    const wants = new Map<string, boolean>();
+    for (const r of overlay.values()) wants.set(r.key, r.want);
+    return wants;
+  });
+  const state = derived([pending, failed], ([pending, failed]) => ({
+    pending: pending as ReadonlyMap<string, boolean>,
+    failed: new Set(failed.keys()) as ReadonlySet<string>,
+  }));
   return {
-    subscribe: state.subscribe as Readable<{
-      pending: ReadonlyMap<string, ReactionPending>;
-      failed: ReadonlySet<string>;
-    }>["subscribe"],
+    subscribe: state.subscribe,
     key: keyOf,
     /** Toggles your `emoji` on the message as drawn (with its overlay): the chat changes at once. */
     toggle(
       roomId: string,
-      message: Pick<ChatMessage, "id" | "reactions">,
+      message: Message,
       emoji: string,
       me: string,
-      request: (command: RoomCommand) => Promise<CommandOutcome>,
+      request: Request,
     ) {
       if (message.id <= 0) return;
-      // Without your email the chip cannot be drawn as yours: the plain toggle, as before.
-      if (!me) {
-        void request({ t: "react", id: message.id, emoji });
-        return;
-      }
+      // Without your email the chip cannot be drawn as yours: the plain toggle.
+      if (!me) return void request({ t: "react", id: message.id, emoji });
       const key = keyOf(roomId, message.id, emoji);
-      const shown = has(message.reactions, emoji, me);
-      const entry = pending.get(key);
-      if (entry) {
-        entry.want = !shown;
-        // Back where the room is after its answered toggles, and nothing in flight: nothing to send.
-        if (!entry.inflight && entry.want !== entry.base)
-          send(key, roomId, message.id, emoji, me, request);
-        publish();
-        return;
+      const want = !has(message.reactions, emoji, me);
+      const line = lines.get(key);
+      if (line?.inflight) {
+        // Coalesced: the toggle in flight is drawn as your last click; its answer decides if another goes.
+        line.want = line.inflight.want = want;
+        return overlay.touch();
       }
-      pending.set(key, { want: !shown, base: shown, inflight: false });
-      publish();
-      send(key, roomId, message.id, emoji, me, request);
+      const next: Line = { base: !want, inflight: null, want };
+      lines.set(key, next);
+      void send(
+        next,
+        { key, room: roomId, id: message.id, emoji },
+        message.thread,
+        request,
+      );
     },
-    /** The room's copy of a room's messages (each draw): a key whose copy says what you want is confirmed. */
+    /** The room's copy of a room's messages (each draw): answered keys it confirms go. */
     sync(
       roomId: string,
       messages: readonly Pick<ChatMessage, "id" | "reactions">[],
       me: string,
     ) {
-      let changed = false;
-      for (const [key] of pending) {
-        const [room, id, emoji] = JSON.parse(key) as [string, number, string];
-        if (room !== roomId) continue;
-        const message = messages.find((one) => one.id === id);
-        if (!message) continue;
-        known.set(key, message.reactions);
-        if (settled(key, emoji, me)) {
-          drop(key);
-          changed = true;
-        }
+      for (const r of overlay.values()) {
+        if (r.room !== roomId) continue;
+        const message = messages.find((one) => one.id === r.id);
+        if (message) known.set(r.key, has(message.reactions, r.emoji, me));
       }
-      if (changed) publish();
+      overlay.sync();
     },
     /** The rows with your pending reactions over the room's copy. */
     apply<T extends Pick<ChatMessage, "id" | "reactions">>(
       roomId: string,
       rows: readonly T[],
       me: string,
-      overlay: ReadonlyMap<string, ReactionPending>,
+      /** The store's `pending`: passed so a draw depends on it. */
+      _pending?: ReadonlyMap<string, boolean>,
     ): T[] {
-      if (!overlay.size) return rows as T[];
+      const drawn = overlay.values().filter((r) => r.room === roomId);
+      if (!drawn.length) return rows as T[];
       return rows.map((row) => {
         let reactions = row.reactions;
-        for (const [key, entry] of overlay) {
-          const [room, id, emoji] = JSON.parse(key) as [string, number, string];
-          if (room !== roomId || id !== row.id) continue;
-          const list = reactions?.[emoji] ?? [];
-          if (list.includes(me) === entry.want) continue;
+        for (const r of drawn) {
+          if (r.id !== row.id) continue;
+          const list = reactions?.[r.emoji] ?? [];
+          if (list.includes(me) === r.want) continue;
           reactions = {
             ...reactions,
-            [emoji]: entry.want
+            [r.emoji]: r.want
               ? [...list, me]
               : list.filter((who) => who !== me),
           };
@@ -214,9 +179,13 @@ export function createOptimisticReactions(
     },
     /** Forgets everything (sign-out, tests). */
     clear() {
-      for (const key of [...pending.keys()]) drop(key);
-      failed.clear();
-      publish();
+      lines.clear();
+      known.clear();
+      answered.clear();
+      overlay.clear();
+      for (const timer of failedNow.values()) clock.cancel(timer);
+      failedNow.clear();
+      publishFailed();
     },
   };
 }

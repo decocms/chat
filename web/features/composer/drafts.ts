@@ -34,6 +34,13 @@ import {
   type OutboxStore,
 } from "./outbox";
 import { optimisticWaits } from "../waits/optimistic";
+import {
+  attempt,
+  classify,
+  CONFIRM_MS,
+  systemClock,
+  type Clock,
+} from "../optimistic";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -91,15 +98,6 @@ export type OrphanDraft = Readonly<{
   scope: ComposerScope;
   state: ComposerState;
 }>;
-export type ComposerClock = {
-  schedule(fn: () => void, ms: number): unknown;
-  cancel(handle: unknown): void;
-};
-const defaultClock: ComposerClock = {
-  schedule: (fn, ms) => setTimeout(fn, ms),
-  cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-export const COMPOSER_CONFIRMATION_TIMEOUT = 10_000;
 export const MAX_COMPOSER_DRAFTS = 64;
 /** What the box held when a message left it (it empties at once): put back if the room refuses that text. */
 type Restore = Pick<
@@ -166,7 +164,7 @@ const memoryOnly: DraftStore = {
  *  and the reply of each draft are also kept in `store` (localStorage in the app), so they come back after the person
  *  leaves the room or the thread, reloads, or closes the app (Gimenes #4172). */
 export function createComposerDrafts(
-  clock = defaultClock,
+  clock = systemClock,
   store: DraftStore = memoryOnly,
   outboxStore: OutboxStore = memoryOutbox,
 ) {
@@ -447,24 +445,20 @@ export function createComposerDrafts(
       const own = () =>
         alive && active && sends.get(clientId)?.token === op.token;
       const send = request;
-      // Your reply answers what waited on you (the orange message, the red number): it goes at once, and comes back
-      // if the send fails (waits/optimistic.ts). The room clears the replied message's wait, and an open room's posts
-      // read what waits in it (src/book.ts readOnPost).
+      // Your reply answers what waited on you (the orange message, the red number): it goes at once (waits/optimistic.ts),
+      // as the room clears it (src/book.ts answeredHere): the replied message's wait, and the asks and the answers to
+      // your Home requests in its thread.
       const hidden = optimisticWaits.hide(
         (wait) =>
           wait.book_id === scope.roomId &&
           ((item.replyId !== undefined &&
             (wait.ref === `m${item.replyId}` ||
               wait.ref === `a${item.replyId}`)) ||
-            (wait.ref.startsWith("m") && wait.thread === item.thread)),
+            (/^[mr]/.test(wait.ref) && wait.thread === item.thread)),
       );
-      if (!send) {
-        hidden.rollback();
-        fail(clientId, "offline");
-        return;
-      }
-      try {
-        const result = await send({
+      const { outcome, answer, error } = await attempt(() => {
+        if (!send) throw new Error("offline");
+        return send({
           t: "msg",
           thread: item.thread,
           text: item.text,
@@ -473,24 +467,25 @@ export function createComposerDrafts(
           client_id: clientId,
           ...(item.invite?.length ? { invite: [...item.invite] } : {}),
         });
-        if (!own()) return hidden.rollback();
-        if (!result.ok) {
-          hidden.rollback();
-          fail(clientId, result.error);
-          return;
-        }
-        hidden.confirm();
-        op.ack = true;
-        settleMessage();
-        if (own())
-          op.timer = clock.schedule(() => {
-            if (own()) fail(clientId, "unconfirmed");
-          }, COMPOSER_CONFIRMATION_TIMEOUT);
-      } catch (error) {
-        hidden.rollback();
-        if (own())
-          fail(clientId, error instanceof Error ? error.message : "failed");
-      }
+      });
+      // Settled by what the room said, whoever owns the send now.
+      hidden.settle(outcome);
+      if (!own()) return;
+      if (outcome !== "ok")
+        return fail(
+          clientId,
+          answer && !answer.ok
+            ? answer.error
+            : error instanceof Error
+              ? error.message
+              : "failed",
+        );
+      op.ack = true;
+      settleMessage();
+      if (own())
+        op.timer = clock.schedule(() => {
+          if (own()) fail(clientId, "unconfirmed");
+        }, CONFIRM_MS);
     }
     function uncertainPoll(op: PollOperation, error: string) {
       if (ownPoll(op)) {
@@ -878,10 +873,7 @@ export function createComposerDrafts(
           });
           if (!ownPoll(op)) return;
           if (!result.ok) {
-            if (
-              result.error === "offline" ||
-              result.error === "invalid command"
-            ) {
+            if (classify(result) === "refused") {
               pollOperation = undefined;
               state.update((s) => ({
                 ...s,
@@ -896,7 +888,7 @@ export function createComposerDrafts(
           if (ownPoll(op))
             op.timer = clock.schedule(
               () => uncertainPoll(op, "unconfirmed"),
-              COMPOSER_CONFIRMATION_TIMEOUT,
+              CONFIRM_MS,
             );
         } catch (error) {
           uncertainPoll(op, error instanceof Error ? error.message : "failed");

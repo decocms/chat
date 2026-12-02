@@ -2,11 +2,8 @@
 // it, a refusal rolls it back, and fast toggles end where the last click was without a second toggle in the room.
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
-import {
-  createOptimisticReactions,
-  REACTION_CONFIRM_MS,
-  type ReactionClock,
-} from "../web/features/chat/optimisticReactions";
+import { createOptimisticReactions } from "../web/features/chat/optimisticReactions";
+import { CONFIRM_MS, type Clock } from "../web/features/optimistic";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
 
 const ME = "me@test";
@@ -22,7 +19,7 @@ function deferred() {
 function harness() {
   const jobs = new Map<number, { fn: () => void; ms: number }>();
   let next = 0;
-  const clock: ReactionClock = {
+  const clock: Clock = {
     schedule: (fn, ms) => {
       jobs.set(++next, { fn, ms });
       return next;
@@ -47,7 +44,13 @@ function harness() {
       get(overlay).pending,
     )[0].reactions ?? {};
   const click = (emoji = "👍") =>
-    overlay.toggle("r", { id: 7, reactions: drawn() }, emoji, ME, request);
+    overlay.toggle(
+      "r",
+      { id: 7, thread: "main", reactions: drawn() },
+      emoji,
+      ME,
+      request,
+    );
   const event = (reactions: Record<string, string[]>) => {
     server = reactions;
     overlay.sync("r", [{ id: 7, reactions }], ME);
@@ -88,21 +91,47 @@ test("a toggle shows at once and the room's event confirms it without a second c
   expect(h.sent).toHaveLength(2);
 });
 
-test("a refused or lost toggle rolls back to the room's copy and marks the chip to shake", async () => {
-  for (const fail of [
-    (r: ReturnType<typeof deferred>) => r.resolve({ ok: false, error: "x" }),
+test("a refused toggle rolls back to the room's copy and marks the chip to shake", async () => {
+  const h = harness();
+  h.click("🔥");
+  expect(h.drawn()["🔥"]).toEqual([ME]);
+  h.replies[0].resolve({ ok: false, error: "blocked" });
+  await settle();
+  expect(h.drawn()["🔥"]).toBeUndefined();
+  expect([...get(h.overlay).failed]).toEqual([h.overlay.key("r", 7, "🔥")]);
+  h.fire(600);
+  expect(get(h.overlay).failed.size).toBe(0);
+});
+
+test("a lost toggle stays drawn until the room's copy confirms it or the backstop ends it", async () => {
+  for (const lose of [
+    (r: ReturnType<typeof deferred>) =>
+      r.resolve({ ok: false, error: "disconnected" }),
     (r: ReturnType<typeof deferred>) => r.reject(new Error("network")),
   ]) {
     const h = harness();
     h.click("🔥");
-    expect(h.drawn()["🔥"]).toEqual([ME]);
-    fail(h.replies[0]);
+    lose(h.replies[0]);
     await settle();
-    expect(h.drawn()["🔥"]).toBeUndefined();
-    expect([...get(h.overlay).failed]).toEqual([h.overlay.key("r", 7, "🔥")]);
-    h.fire(600);
+    expect(h.drawn()["🔥"]).toEqual([ME]);
     expect(get(h.overlay).failed.size).toBe(0);
+    h.fire(CONFIRM_MS);
+    expect(h.drawn()["🔥"]).toBeUndefined();
   }
+});
+
+test("a click after an answered toggle is not undone by the older toggle when the newer is confirmed", async () => {
+  const h = harness();
+  h.click("🎉");
+  h.replies[0].resolve({ ok: true });
+  await settle();
+  h.click("🎉");
+  expect(h.drawn()["🎉"] ?? []).toEqual([]);
+  h.replies[1].resolve({ ok: true });
+  await settle();
+  h.event({ "👍": ["you@test"] });
+  expect(get(h.overlay).pending.size).toBe(0);
+  expect(h.drawn()["🎉"] ?? []).toEqual([]);
 });
 
 test("two fast clicks end where you started and send nothing more; three end on, with two toggles in the room", async () => {
@@ -145,25 +174,31 @@ test("an answered toggle whose event never comes gives the chip back to the room
   h.replies[0].resolve({ ok: true });
   await settle();
   expect(h.drawn()["🎉"]).toEqual([ME]);
-  h.fire(REACTION_CONFIRM_MS);
+  h.fire(CONFIRM_MS);
   expect(get(h.overlay).pending.size).toBe(0);
   expect(h.drawn()["🎉"]).toBeUndefined();
 });
 
 test("an unsent message (negative id) cannot be reacted to", () => {
   const h = harness();
-  h.overlay.toggle("r", { id: -1, reactions: {} }, "👍", ME, async () => ({
-    ok: true,
-  }));
+  h.overlay.toggle(
+    "r",
+    { id: -1, thread: "main", reactions: {} },
+    "👍",
+    ME,
+    async () => ({
+      ok: true,
+    }),
+  );
   expect(get(h.overlay).pending.size).toBe(0);
 });
 
-test("several toggles that fail together (a dropped socket) all shake", async () => {
+test("several toggles refused together all shake", async () => {
   const h = harness();
   h.click("👍");
   h.click("🔥");
-  h.replies[0].resolve({ ok: false, error: "disconnected" });
-  h.replies[1].resolve({ ok: false, error: "disconnected" });
+  h.replies[0].resolve({ ok: false, error: "blocked" });
+  h.replies[1].resolve({ ok: false, error: "blocked" });
   await settle();
   expect([...get(h.overlay).failed].sort()).toEqual(
     [h.overlay.key("r", 7, "👍"), h.overlay.key("r", 7, "🔥")].sort(),
@@ -173,19 +208,32 @@ test("several toggles that fail together (a dropped socket) all shake", async ()
 test("without your email the toggle is the plain room command, with no overlay", () => {
   const h = harness();
   const sent: RoomCommand[] = [];
-  h.overlay.toggle("r", { id: 7, reactions: {} }, "👍", "", async (c) => {
-    sent.push(c);
-    return { ok: true };
-  });
+  h.overlay.toggle(
+    "r",
+    { id: 7, thread: "main", reactions: {} },
+    "👍",
+    "",
+    async (c) => {
+      sent.push(c);
+      return { ok: true };
+    },
+  );
   expect(sent).toEqual([{ t: "react", id: 7, emoji: "👍" }]);
   expect(get(h.overlay).pending.size).toBe(0);
 });
 
-test("a request that throws at once rolls back like a refusal", () => {
+test("a request that throws at once rolls back like a refusal", async () => {
   const h = harness();
-  h.overlay.toggle("r", { id: 7, reactions: {} }, "👍", ME, () => {
-    throw new TypeError("Invalid room command");
-  });
+  h.overlay.toggle(
+    "r",
+    { id: 7, thread: "main", reactions: {} },
+    "👍",
+    ME,
+    () => {
+      throw new TypeError("Invalid room command");
+    },
+  );
+  await settle();
   expect(get(h.overlay).pending.size).toBe(0);
   expect(get(h.overlay).failed.size).toBe(1);
 });
