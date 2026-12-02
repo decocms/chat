@@ -157,7 +157,7 @@
   aria-label={homeText(lang, "dms")}
   data-dm-nav
   use:keepRow
-  class="flex min-h-0 flex-col gap-3 font-sans"
+  class={["flex min-h-0 flex-col gap-3 font-sans", inbox && "md:shrink-0"]}
 >
   <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
   <SidebarHeader class="md:pr-2 md:pl-4"
@@ -176,7 +176,10 @@
   <ul
     class={[
       "m-0 flex min-h-0 list-none flex-col overflow-y-auto",
-      inbox ? "-mx-2 px-2 max-md:-mx-4 max-md:px-4" : "gap-0.5 p-0",
+      // With the inbox the desktop sidebar scrolls whole, so the list runs behind the user center (like a room's).
+      inbox
+        ? "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:overflow-visible"
+        : "gap-0.5 p-0",
     ]}
   >
     <!-- Desktop: Home is the Caixa de entrada (Gimenes #3967), one row with its count. -->

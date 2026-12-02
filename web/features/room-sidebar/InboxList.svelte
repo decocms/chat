@@ -343,7 +343,8 @@
             aria-selected={active === key}
             data-inbox-chip={key}
             class={cn(
-              "cursor-pointer rounded-full border border-sidebar-border px-2.5 py-0.5 text-xs",
+              // As tall as the magnifier and pin buttons beside them (26px): one compact row.
+              "flex h-[26px] cursor-pointer items-center rounded-full border border-sidebar-border px-2 text-[11px] leading-none",
               active === key
                 ? "bg-foreground text-background"
                 : "bg-muted text-foreground hover:bg-accent",
