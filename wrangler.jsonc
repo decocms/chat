@@ -5,7 +5,7 @@
   "name": "chat",
   "account_id": "c95fc4cec7fc52453228d9db170c372c",
   "main": "src/index.ts",
-  "rules": [{ "type": "Text", "globs": ["dist-mcp/*.html"], "fallthrough": true }],
+  "rules": [{ "type": "Text", "globs": ["dist-mcp/*.html", "**/*.md"], "fallthrough": true }],
   "compatibility_date": "2026-10-01",
   // Run next to D1 (ENAM): every request does a few D1 round trips, each ~270ms from Brazil. Smart alone kept it in GIG.
   "placement": { "mode": "targeted", "region": "aws:us-east-1" },

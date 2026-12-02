@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2349,6 +2349,7 @@ try {
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
   if (flag("enter")) await enterScreens(browser, shots, room);
+  if (flag("optimistic")) await optimisticScreens(browser, shots, room);
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
@@ -3668,6 +3669,112 @@ async function footerScreens(
   if (didIt) throw new Error('footer: the "did it" line is under the message');
   if (barShows)
     throw new Error("footer: the hover bar shows under the open popover");
+}
+
+/** Optimistic send and reactions (--optimistic): the room's socket holds the `msg` commands of the page, so a sent
+ *  message stays "enviando…", then fails on the request's timeout ("Não enviada"), then goes on "Tentar de novo". A
+ *  held `react` shows the chip that moved before the room answered. At 1440 px and 390 px. */
+async function optimisticScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  for (const width of [1440, 390]) {
+    const phone = width === 390;
+    const context = await browser.newContext({
+      viewport: { width, height: phone ? 844 : 900 },
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    let hold = false;
+    const held: string[] = [];
+    await context.routeWebSocket(
+      (url) => url.pathname === `/ws/${room}`,
+      (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((frame) => {
+          const text = String(frame);
+          let method = "";
+          try {
+            method = (JSON.parse(text) as { method?: string }).method ?? "";
+          } catch {}
+          if (hold && (method === "msg" || method === "react")) held.push(text);
+          else server.send(frame);
+        });
+        server.onMessage((frame) => socket.send(frame));
+      },
+    );
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const shot = async (file: string) => {
+      await page.screenshot({
+        path: join(out, `optimistic-${file}-${width}.png`),
+      });
+      shots.push(`optimistic-${file}-${width}.png`);
+    };
+    const box = page.locator("[data-composer] textarea:visible").first();
+    const sendText = async (text: string) => {
+      if (phone) await box.tap();
+      else await box.click();
+      await box.fill(text);
+      if (phone)
+        await page
+          .locator('[data-composer] button[type="submit"]:visible')
+          .tap();
+      else await page.keyboard.press("Enter");
+    };
+    hold = true;
+    const text = `Mensagem otimista em ${width} px`;
+    await sendText(text);
+    const row = page.locator("[data-outgoing]", { hasText: text });
+    await row.waitFor();
+    if ((await box.inputValue()) !== "")
+      throw new Error("optimistic: the box did not empty at once");
+    if ((await row.getAttribute("data-outgoing")) !== "sending")
+      throw new Error("optimistic: the sent message is not dimmed as sending");
+    await page.locator("[data-outgoing-status='sending']").waitFor();
+    await page.waitForTimeout(500);
+    await shot("1-sending");
+    // No answer: the request's timeout (10 s) makes it "Não enviada".
+    await page
+      .locator("[data-outgoing='failed']", { hasText: text })
+      .waitFor({ timeout: 20_000 });
+    await shot("2-failed");
+    hold = false;
+    const retry = page.locator("[data-outgoing-retry]").first();
+    if (phone) await retry.tap();
+    else await retry.click();
+    await page
+      .locator("[data-chat-message]:not([data-outgoing])", { hasText: text })
+      .waitFor();
+    if (await page.locator("[data-outgoing]").count())
+      throw new Error(
+        "optimistic: the retried message did not replace the unsent row",
+      );
+    if (
+      (await page.locator("[data-chat-message]", { hasText: text }).count()) !==
+      1
+    )
+      throw new Error("optimistic: the retried message is in the chat twice");
+    await page.waitForTimeout(600);
+    await shot("3-retried");
+    if (!phone) {
+      // A reaction moves before the room answers (the socket holds it).
+      const message = page.locator("[data-chat-message]", { hasText: text });
+      // The pointer is still on the row from "Tentar de novo": it leaves and comes back, so the hover bar mounts.
+      await page.mouse.move(5, 5);
+      await message.hover();
+      hold = true;
+      await message.locator("[data-quick-react]").first().click();
+      await page
+        .locator("[data-message-reactions] button[aria-pressed='true']")
+        .waitFor();
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      await shot("4-reaction-pending");
+      hold = false;
+    }
+    await context.close();
+  }
 }
 
 /** --enter: on a phone, Enter in the composer is a new line and the send button sends (Gimenes #7079). At 390 px

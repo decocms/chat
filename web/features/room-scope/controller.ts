@@ -4,7 +4,12 @@ import { derived, get, readonly, writable } from "svelte/store";
 import type { Attachment, Room, RoomEvent } from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
-import type { ChatActions, ChatBridge, ChatMessage } from "../../app/chatTypes";
+import type {
+  ChatActions,
+  ChatBridge,
+  ChatMessage,
+  ChatOutbox,
+} from "../../app/chatTypes";
 import type {
   RootRoomSnapshot,
   RootRoomTransition,
@@ -162,6 +167,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       });
     };
   }
+  /** The chat's view of a draft's unsent messages: its outbox and the retry and remove of a failed one. */
+  const chatOutbox = (entry: ComposerEntry): ChatOutbox => ({
+    items: entry.outbox,
+    retry: (clientId) => {
+      if (current()) entry.retry(clientId);
+    },
+    discard: (clientId) => {
+      if (current()) entry.discard(clientId);
+    },
+  });
   const failed = (): Promise<CommandOutcome> =>
     Promise.resolve({ ok: false, error: "disconnected" });
   const request = (command: RoomCommand) =>
@@ -895,7 +910,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           roomId: scope.roomId,
           thread: snapshot.thread,
         })
-        .sync(value, composerRequestFor(snapshot.thread), upload);
+        .sync(
+          value,
+          composerRequestFor(snapshot.thread),
+          upload,
+          snapshot.phase === "live",
+        );
       fillForward(snapshot.thread);
       lastThread = snapshot.thread;
       lastGeneration = snapshot.snapshotGeneration;
@@ -1338,6 +1358,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   if (owned()) viewport.loadOlder();
                 },
                 live: snapshot.phase === "live",
+                // Your unsent messages of this thread (optimistic send): drawn at its end, only here.
+                outbox: chatOutbox(
+                  resources.composer.entry({
+                    account: scope.account,
+                    roomId: scope.roomId,
+                    thread,
+                  }),
+                ),
               },
           composer: pre
             ? null

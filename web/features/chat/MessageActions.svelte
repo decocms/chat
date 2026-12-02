@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { optimisticReactions } from "./optimisticReactions";
   import { onDestroy } from "svelte";
   import type {
     ChatMessage,
@@ -111,9 +112,10 @@
     !!me && (message.reactions?.[emoji] ?? []).includes(me);
   // The full emoji picker, past the quick ones (like Discord's and Slack's "add reaction").
   let picking = $state(false);
+  // At once (optimisticReactions.ts): the chip under the message moves before the room answers.
   function react(emoji: string) {
     if (!active) return;
-    void actions.request({ t: "react", id: message.id, emoji });
+    optimisticReactions.toggle(roomId, message, emoji, me, actions.request);
   }
   type Action = {
     key:

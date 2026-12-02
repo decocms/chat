@@ -750,6 +750,8 @@
     var(--vb-ease-out-cubic);
   --animate-reaction-emoji-bump: reaction-emoji-bump 300ms
     var(--vb-ease-out-cubic);
+  /* A reaction the room refused: its chip goes back to the room's count and shakes once. */
+  --animate-reaction-shake: reaction-shake 360ms ease-out;
   /* The count of a chip rolls: up when it goes up (the old number leaves at the top), down when it goes down. */
   --animate-count-in-up: count-in-up 260ms var(--vb-ease-out-quint) both;
   /* The first count of a new chip rolls in while the chip pops (140 ms in). */
@@ -1003,6 +1005,17 @@
 @keyframes reaction-bump-again {
   40% {
     transform: scale(1.12);
+  }
+}
+
+@keyframes reaction-shake {
+  20%,
+  60% {
+    transform: translateX(-3px);
+  }
+  40%,
+  80% {
+    transform: translateX(3px);
   }
 }
 

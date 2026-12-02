@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Message } from "../../../shared/room";
   import type { ComposerProps } from "./types";
   import ComposerForm from "./ComposerForm.svelte";
@@ -21,11 +21,23 @@
   // coisa…" (or Esc), gives the turn to the composer: what you type there is a reply to the question, so it answers it.
   // An answer the room took drops its question at once; the room's update confirms it.
   let sent = $state<number[]>([]);
+  const entry = $derived(
+    props.drafts.entry({
+      account: props.room.me,
+      roomId: props.room.id,
+      thread: props.thread,
+    }),
+  );
+  // A typed answer that is on its way (or failed, in the thread as "Não enviada") also takes its question away;
+  // "Apagar" on it brings the question back.
+  const unsent = $derived(entry.outbox);
   const asks = $derived(
     props.hidden
       ? []
       : composerAsks(props.room, props.thread).filter(
-          (ask) => !sent.includes(ask.id),
+          (ask) =>
+            !sent.includes(ask.id) &&
+            !$unsent.some((item) => item.replyId === ask.id),
         ),
   );
   // A delivered thread, still open, with no question waiting: the composer asks to mark it done (variant E, 6th case).
@@ -62,42 +74,31 @@
     if (!markDone && opened) opened = "";
     if (!chatting && answering !== null) answering = null;
   });
-  const entry = $derived(
-    props.drafts.entry({
-      account: props.room.me,
-      roomId: props.room.id,
-      thread: props.thread,
-    }),
-  );
-  // The draft leaves the question in two ways only: the room confirms the answer (the request drops it now), or you
-  // dismiss the reply (Esc, ×). Then the request comes back, with the next question if one waits. A send that fails or
-  // stays unconfirmed keeps the composer: the draft code puts the reply back when the box did not change during the
-  // send; when it did, the reply is put back here, so Esc and × still mean "back to the request".
+  // The draft leaves the question when its reply goes: you send the answer (it leaves the box at once, and the
+  // question goes while the answer is unsent: see `asks`), or you dismiss the reply (Esc, ×). Then the request comes
+  // back, with the next question if one waits.
   $effect(() => {
     const id = answering,
       draftEntry = entry;
     if (id === null) return;
-    let sending = false;
     return draftEntry.state.subscribe((draft) => {
-      if (draft.replyId === id) {
-        if (draft.phase !== "pending") sending = false;
-        return;
-      }
-      if (draft.phase === "pending") {
-        sending = true;
-        return;
-      }
-      if (sending) {
-        sending = false;
-        if (draft.phase === "idle") sent = [...sent, id];
-        else {
-          const ask = asks.find((item) => item.id === id);
-          if (ask) draftEntry.reply(ask);
-          return;
-        }
-      }
+      if (draft.replyId === id) return;
       answering = null;
       chatIn = "";
+    });
+  });
+  // A typed answer that the room refused for good comes back to the box with its reply and error (drafts.ts): the
+  // composer takes the turn again, so the text and the error show, and Esc still goes back to the request.
+  $effect(() => {
+    const draftEntry = entry;
+    return draftEntry.state.subscribe((draft) => {
+      untrack(() => {
+        if (!draft.error || draft.replyId === undefined || answering !== null)
+          return;
+        if (!asks.some((ask) => ask.id === draft.replyId)) return;
+        answering = draft.replyId;
+        chatIn = scope;
+      });
     });
   });
   async function type(ask: Message | undefined, prefill?: string) {
