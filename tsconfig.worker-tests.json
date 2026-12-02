@@ -4,6 +4,7 @@
     "types": ["bun", "@cloudflare/workers-types"]
   },
   "include": [
+    "src/md.d.ts",
     "scripts/me-cache.test.ts",
     "scripts/presence.test.ts",
     "scripts/file-cache.test.ts",
