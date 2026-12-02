@@ -2425,7 +2425,9 @@ async function menuCore(): Promise<void> {
     await scan(readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN, got);
     // A click's check or an update ran meanwhile: its reads are newer.
     if (!idle() || scans !== seen) return;
-    for (const k of ["cli", "cliVersion", "cliLatest", "appLatest"] as const) if (got[k]) deco[k] = got[k];
+    // The CLI's path is local, not a network read: take it as found, and with no CLI, no CLI versions.
+    if (got.cli !== deco.cli) Object.assign(deco, { cli: got.cli, cliVersion: "", cliLatest: "" });
+    for (const k of ["cliVersion", "cliLatest", "appLatest"] as const) if (got[k]) deco[k] = got[k];
     if (!appBehind() && !cliBehind()) {
       // An Install line whose version came in another way (the CLI updated outside the menu): back to "Procurar
       // atualizações" (restSoon), not a disabled "Atualizado" that stays.
