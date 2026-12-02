@@ -12,3 +12,13 @@ export function codexNewsKey(
 export function codexWakeFallbackDelay(key: string, sent: string, sentAt: number, now: number): number {
   return key === sent && now - sentAt <= 10 * 60_000 ? 60_000 : 2_000;
 }
+
+/** A failed queue attempt owns the current notice until it can be delivered.
+ * Polling first would replace it, and the server already consumed one-shot wakes. */
+export async function deliverCodexWake(
+  retryPending: boolean,
+  poll: () => Promise<boolean>,
+  deliver: () => Promise<boolean>,
+): Promise<boolean> {
+  return (retryPending || await poll()) && await deliver();
+}

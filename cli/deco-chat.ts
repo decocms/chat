@@ -17,7 +17,7 @@ import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
-import { codexNewsKey, codexWakeFallbackDelay } from "./codexWake";
+import { codexNewsKey, codexWakeFallbackDelay, deliverCodexWake } from "./codexWake";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import { HUB_ERROR_HEADER, MCP_BODY_MAX, PUBLIC_PATHS, hubProxy } from "./hubProxy";
 import { hubReplica, type HubReplica } from "./hubReplica";
@@ -2651,7 +2651,7 @@ async function main() {
           let since = (await wait(-1)).gen, last = 0, woke = true;
           for (;;) {
             if (woke || Date.now() - last > 10 * 60_000) {
-              try { if (await check(0) && await woken()) return; } catch { await new Promise((r) => setTimeout(r, 15_000)); }
+              try { if (await deliverCodexWake(retryWake, () => check(0), woken)) return; } catch { await new Promise((r) => setTimeout(r, 15_000)); }
               last = Date.now();
             }
             if (retryWake) { woke = true; continue; }
@@ -2663,10 +2663,9 @@ async function main() {
       }
       for (;;) {
         try {
-          if (await check(50)) {
-            if (await woken()) return;
-            if (!retryWake) await new Promise((resolve) => setTimeout(resolve, codexWakeFallbackDelay(newsKey || lines.join("\n"), sent, sentAt, Date.now())));
-          }
+          let hadNews = retryWake;
+          if (await deliverCodexWake(retryWake, async () => (hadNews = await check(50)), woken)) return;
+          if (hadNews && !retryWake) await new Promise((resolve) => setTimeout(resolve, codexWakeFallbackDelay(newsKey || lines.join("\n"), sent, sentAt, Date.now())));
         } catch (e) {
           await new Promise((r) => setTimeout(r, 15_000));
         }
