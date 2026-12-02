@@ -5,11 +5,11 @@ import type { ComposerColleague, ComposerRoom } from "../composer/types";
 import { corporateDomain } from "../../../shared/dm";
 import { newestVersion, personVersion } from "../home/model";
 export function roomMessages(room: Room): Message[] {
+  if (!room.origins?.length) return [...room.messages];
+  const loaded = new Set(room.messages.map((message) => message.id));
   return [
     ...room.messages,
-    ...(room.origins ?? []).filter(
-      (origin) => !room.messages.some((message) => message.id === origin.id),
-    ),
+    ...room.origins.filter((origin) => !loaded.has(origin.id)),
   ];
 }
 export function roomName(room: Room, me: MeResult | null, email: string) {

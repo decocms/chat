@@ -4169,6 +4169,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a separate download for the desktop app beside the tray (two menu bar icons, two update paths); vendoring chat-desktop into this repo (one more Rust app to keep in sync); pinning a chat-desktop SHA here (reproducible, but every desktop fix needs a PR here).
 - Risk: medium. A release builds whatever chat-desktop's `main` is (the run summary names the SHA). The first release needs chat-desktop with `bundle.sh`'s `APP_*` options merged (decocms/chat-desktop#4), else the macOS jobs fail (no app is published). The `.dmg` link is Apple Silicon only (an Intel Mac gets the `.app` from `setup.sh`). Notifications ask for permission again (new bundle id). An app reopened by an update shows its window.
 - Undo: revert the macOS steps of `release-tray.yml` (the Tauri build runs for all four again) and the LaunchAgent's `--args --menu-bar`.
+
 ### 2026-12-01 · feat/ws-me-http-dataflow · The ws-me data flow: one socket per person, content over JSON-RPC
 
 - Agent: claude-opus-5-5
@@ -4358,6 +4359,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: A peek flag on `room.get` only (no live events: typing and streaming would not show). A separate `call.here` presence for the call (more server state). Keep the call socket (the route can then not go).
 - Risk: medium. The call's presence now depends on the beats when the `call.leave` of a closing page is lost: a ghost can stay up to 150 seconds.
 - Undo: Revert the commit. The server still accepts the old routes.
+
 ### 2026-12-01 · feat/thread-title-on-ack · Thread title from an ack: MODEL_CLASSIFY, async
 
 - Agent: Claude Opus 5.5
@@ -4406,6 +4408,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: a cache per room object (stale when a caller changes an array in place, as some tests do); an index that the replica keeps up to date (a larger change in the store).
 - Risk: low. If a caller writes a new id over another id at the same position and the length does not change, a lookup of the new id misses until the length changes. No caller does this now.
 - Undo: revert the commit. `messageById` goes back to `find`.
+- Status: open
+
+### 2026-12-02 · perf/thread-workers-index · The sidebar's thread workers read one index per room snapshot
+
+- Agent: Claude Opus 5.5
+- Context: A local CPU profile of a room with the size of deco-chat-product (556 threads, 400 messages, 298 acks) showed three costs on each room event. The sidebar asked `threadWorkers` for each thread, and each call scanned all the threads, messages and acks. `roomMessages` compared each origin with each message. Each mounted message wrote all the threads of the room as JSON for its rich-text key.
+- Decision: `threadWorkers` builds one index per room snapshot in its existing memo: threads by id, messages by thread, acks by message, and the last agent message of each thread. `roomMessages` uses an id set. The rich-text key writes the threads once per `epics` array (a `WeakMap`). The results do not change: 31,480 thread checks on 3000 random rooms gave the same workers as the old code.
+- Other options: a cache of the `roomMessages` list per room (a caller gives the list on in a room object, so a shared list could be changed by another caller); one busy set from the "doing" acks (a larger change to the rules of `threadWorkers`).
+- Risk: low. The rich-text key now trusts that `room.epics` is not changed in place, as the identity check in `render` already did.
+- Undo: revert the commit.
 - Status: open
 
 ### 2026-12-02 · fix/resume-keeps-stale-full · A resume keeps in full only what the replica holds
