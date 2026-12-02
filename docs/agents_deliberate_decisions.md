@@ -4401,3 +4401,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The worst case is one more read of a thread's older messages.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-02 · fix/web-idle-reproject · Idle clocks no longer rebuild the room view
+
+- Agent: Claude Opus 5.5
+- Context: França said the web app makes the browser lag. In production, on an idle room tab, a task of 300 to 670 ms ran every 10 s. The agent session's clock changes `now` every 10 s, and the account's clock changes `now` up to every 60 s. The room controller called `project()` on each change of these two stores, and `project()` builds the whole room view again.
+- Decision:
+  - The controller calls `project()` from the agent session only when the agents list (`data`) or the agent status that `project()` shows changes (`web/features/room-scope/controller.ts`, `syncAgent`).
+  - The controller calls `project()` from the account state only when `me` changes.
+- Other options: Make `project()` cheaper (a message index for `messageById`, acks by message). Stop the clocks when no view needs them.
+- Risk: low. `agentQueue` drops a request after 48 h. That drop now waits for the next change of the room, not for the next tick of the clock.
+- Undo: Revert the commit.
+- Status: open
