@@ -11,7 +11,6 @@ import { visibleMessage } from "../chat/privacy";
 import { askReplyText } from "./asks";
 import { get, writable, type Readable, type Writable } from "svelte/store";
 import type { Room, Message, Attachment, Poll } from "../../../shared/room";
-import type { CommandOutcome } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { ComposerQuote, ComposerScope, ComposerUpload } from "./types";
 import type { DraftStore } from "./draftStore";
@@ -27,15 +26,14 @@ import {
   type PendingAttachment,
 } from "./model";
 import {
-  connectionError,
   memoryOutbox,
-  unretryable,
+  retryable,
   type OutboxItem,
   type OutboxStore,
 } from "./outbox";
 import { optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
-import { attempt, classify, CONFIRM_MS } from "../optimistic";
+import { attempt, CONFIRM_MS, createAction } from "../optimistic";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -100,12 +98,10 @@ type Restore = Pick<
   "text" | "quotes" | "replyId" | "attachments"
 >;
 type PollOperation = {
-  token: symbol;
   form: PollDraft;
   baseline: Set<string>;
   baselineMessage: number;
   ack: boolean;
-  timer?: unknown;
 };
 export interface ComposerEntry {
   scope: ComposerScope;
@@ -287,8 +283,11 @@ export function createComposerDrafts(
     const cancel = (op: { timer?: unknown } | undefined) => {
       if (op?.timer !== undefined) clock.cancel(op.timer);
     };
-    const ownPoll = (op: PollOperation) =>
-      alive && active && pollOperation?.token === op.token;
+    const polling = createAction(
+      (phase, error) =>
+        state.update((s) => ({ ...s, pollPhase: phase, pollError: error })),
+      clock,
+    );
     const patch = (clientId: string, change: Partial<OutboxItem>) =>
       outbox.update((list) =>
         list.map((item) =>
@@ -357,13 +356,11 @@ export function createComposerDrafts(
           : { ...s, pollCandidate: candidate?.id },
       );
       if (!op.ack || !candidate) return;
-      cancel(op);
       pollOperation = undefined;
+      polling.confirm();
       state.update((s) => ({
         ...s,
         poll: s.poll.revision === op.form.revision ? blankPoll() : s.poll,
-        pollPhase: "idle",
-        pollError: "",
         pollCandidate: undefined,
         notice: "poll-created",
       }));
@@ -408,7 +405,7 @@ export function createComposerDrafts(
       if (!item) return;
       const s = get(state);
       if (
-        unretryable(error) &&
+        !retryable(error) &&
         !s.text.trim() &&
         !s.quotes.length &&
         s.replyId === undefined
@@ -482,17 +479,6 @@ export function createComposerDrafts(
           if (own()) fail(clientId, "unconfirmed");
         }, CONFIRM_MS);
     }
-    function uncertainPoll(op: PollOperation, error: string) {
-      if (ownPoll(op)) {
-        cancel(op);
-        op.timer = undefined;
-        state.update((s) => ({
-          ...s,
-          pollPhase: "unconfirmed",
-          pollError: error,
-        }));
-      }
-    }
     const entry: ComposerEntry = {
       scope,
       state,
@@ -524,7 +510,8 @@ export function createComposerDrafts(
           if (
             !item.retried &&
             !sends.has(item.clientId) &&
-            (item.status === "sending" || connectionError(item.error))
+            (item.status === "sending" ||
+              (retryable(item.error) && item.error !== "idempotency conflict"))
           ) {
             patch(item.clientId, { retried: true });
             void deliver(item.clientId);
@@ -835,7 +822,7 @@ export function createComposerDrafts(
         }));
       },
       async createPoll() {
-        if (!valid() || !request || pollOperation) return;
+        if (!valid() || !request || polling.busy()) return;
         const raw = get(state).poll,
           clean = cleanPoll(raw);
         if (!clean) {
@@ -844,55 +831,33 @@ export function createComposerDrafts(
         }
         const form = { ...clean, revision: raw.revision };
         const op: PollOperation = {
-          token: Symbol(),
           form,
           baseline: new Set(Object.keys(room!.polls || {})),
           baselineMessage: maxMessageId(room!),
           ack: false,
         };
         pollOperation = op;
-        state.update((s) => ({
-          ...s,
-          pollPhase: "pending",
-          pollError: "",
-          pollCandidate: undefined,
-          notice: "",
-        }));
-        try {
-          const result: CommandOutcome = await request({
+        state.update((s) => ({ ...s, pollCandidate: undefined, notice: "" }));
+        const send = request;
+        const { outcome, own } = await polling.run(() =>
+          send({
             t: "poll.create",
             thread: scope.thread,
             question: form.question,
             options: form.options,
             multi: form.multi,
-          });
-          if (!ownPoll(op)) return;
-          if (!result.ok) {
-            if (classify(result) === "refused") {
-              pollOperation = undefined;
-              state.update((s) => ({
-                ...s,
-                pollPhase: "error",
-                pollError: result.error,
-              }));
-            } else uncertainPoll(op, result.error);
-            return;
-          }
-          op.ack = true;
-          settlePoll();
-          if (ownPoll(op))
-            op.timer = clock.schedule(
-              () => uncertainPoll(op, "unconfirmed"),
-              CONFIRM_MS,
-            );
-        } catch (error) {
-          uncertainPoll(op, error instanceof Error ? error.message : "failed");
-        }
+          }),
+        );
+        if (!own || !alive) return;
+        if (outcome === "refused") pollOperation = undefined;
+        if (outcome !== "ok") return;
+        op.ack = true;
+        settlePoll();
       },
       reviewPoll() {
-        if (!alive || !pollOperation || get(state).pollPhase !== "unconfirmed")
+        if (!alive || !polling.busy() || get(state).pollPhase !== "unconfirmed")
           return;
-        cancel(pollOperation);
+        polling.reset(null);
         pollOperation = undefined;
         state.update((s) => ({
           ...s,
@@ -908,7 +873,7 @@ export function createComposerDrafts(
         sends.clear();
         restores.clear();
         outbox.set([]);
-        cancel(pollOperation);
+        polling.reset(null);
         pollOperation = undefined;
         for (const controller of uploadOwners.values()) controller.abort();
         uploadOwners.clear();

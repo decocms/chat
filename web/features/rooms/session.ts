@@ -13,7 +13,7 @@ import {
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { optimisticWaits } from "../waits/optimistic";
-import { classify, CONFIRM_MS, transaction, type Child } from "../optimistic";
+import { createAction, transaction, type Child } from "../optimistic";
 export function createRoomsSession(
   personal: PersonalSession,
   clock: AuthClock = authClock,
@@ -22,49 +22,37 @@ export function createRoomsSession(
     pending: {} as Record<string, boolean>,
     issues: {} as Record<string, string>,
   });
-  let active = true,
-    sequence = 0;
+  let active = true;
   type Operation = {
-    ticket: number;
-    ack: boolean;
-    matches: (me: MeResult) => boolean;
+    action: ReturnType<typeof createAction>;
     owner: ReturnType<typeof createAuthOwner>;
-    timers: unknown[];
+    /** Ends its wait for the answer: the operation was dropped. */
+    drop?: () => void;
+    matches?: (me: MeResult) => boolean;
     roomId?: string;
-    tx?: ReturnType<typeof transaction>;
   };
   const operations = new Map<string, Operation>();
-  function finish(key: string, error?: string) {
+  /** Dropped (reset, sign-out, its room gone): it may have run, so the waits' backstop decides. */
+  function finish(key: string) {
     const op = operations.get(key);
-    if (op) {
-      op.owner.dispose();
-      // Dropped before its answer (sign-out, unmount): it may have run, so the backstop decides.
-      op.tx?.settle("lost");
-      for (const handle of op.timers) clock.cancel(handle);
-    }
-    operations.delete(key);
-    state.update((s) => {
-      const pending = { ...s.pending },
-        issues = { ...s.issues };
-      delete pending[key];
-      if (error) issues[key] = error;
-      else delete issues[key];
-      return { pending, issues };
-    });
+    op?.action.reset();
+    op?.owner.dispose();
+    op?.drop?.();
   }
   const stop = personal.state.subscribe(({ me }) => {
     if (!active || !me) return;
     for (const [key, op] of operations)
-      if (op.ack && op.matches(me)) finish(key);
-      else if (op.roomId && !me.books.some((room) => room.id === op.roomId))
+      if (op.roomId && !me.books.some((room) => room.id === op.roomId))
         finish(key);
+      else if (op.matches?.(me)) op.action.confirm();
   });
-  function run<T>(
+  /** One room action (optimistic/index.ts): pending until /api/me shows `matches`, an issue when refused or lost. */
+  async function run<T>(
     key: string,
     operation: (signal: AbortSignal) => Promise<T>,
     matches: (me: MeResult, result: T) => boolean,
     roomId?: string,
-    /** What it changes on screen at once (optimistic/index.ts): made only once the operation runs. */
+    /** What it changes on screen at once: made only once the operation runs. */
     optimistic?: () => Child[],
   ) {
     const me = get(personal.state).me;
@@ -75,57 +63,53 @@ export function createRoomsSession(
       (roomId && !me.books.some((room) => room.id === roomId))
     )
       return;
-    const tx = transaction(...(optimistic?.() ?? []));
-    const ticket = ++sequence,
-      owner = createAuthOwner(clock);
     const op: Operation = {
-      ticket,
-      owner,
-      ack: false,
-      matches: () => false,
-      timers: [],
+      owner: createAuthOwner(clock),
       roomId,
-      tx,
+      action: createAction(
+        (phase, error) => {
+          if (phase !== "pending") operations.delete(key);
+          state.update((s) => {
+            const pending = { ...s.pending },
+              issues = { ...s.issues };
+            delete pending[key];
+            delete issues[key];
+            if (phase === "pending") pending[key] = true;
+            if (phase === "error" || phase === "unconfirmed")
+              issues[key] = error;
+            return { pending, issues };
+          });
+        },
+        clock,
+        false,
+      ),
     };
     operations.set(key, op);
-    state.update((s) => {
-      const issues = { ...s.issues };
-      delete issues[key];
-      return { pending: { ...s.pending, [key]: true }, issues };
-    });
-    const owns = () => active && operations.get(key)?.ticket === ticket;
-    return owner.run(
-      operation,
-      (result) => {
-        tx.settle("ok");
-        if (!owns()) return;
-        op.ack = true;
-        op.matches = (me) => matches(me, result);
-        const current = get(personal.state).me;
-        if (current && op.matches(current)) {
-          finish(key);
-          return;
-        }
-        personal.invalidate();
-        void personal.refresh();
-        for (const delay of [1000, 3000, 6000])
-          op.timers.push(
-            clock.schedule(() => {
-              if (owns()) void personal.refresh();
-            }, delay),
+    const tx = transaction(...(optimistic?.() ?? []));
+    const { outcome, own } = await op.action.run(
+      () =>
+        new Promise<T>((resolve, reject) => {
+          op.drop = () => reject(new Error("unconfirmed"));
+          void op.owner.run(
+            operation,
+            (result) => {
+              op.matches = (me) => matches(me, result);
+              resolve(result);
+            },
+            reject,
           );
-        op.timers.push(
-          clock.schedule(() => {
-            if (owns()) finish(key, "unconfirmed");
-          }, CONFIRM_MS),
-        );
-      },
-      (error) => {
-        tx.settle(classify(error));
-        if (!owns()) return;
-        finish(key, error instanceof Error ? error.message : "network");
+        }),
+      () => {
+        const current = get(personal.state).me;
+        return !!current && !!op.matches?.(current);
       },
     );
+    tx.settle(outcome);
+    if (own && outcome === "ok" && op.action.busy()) {
+      personal.invalidate();
+      void personal.refresh();
+    }
+    return own && outcome === "ok";
   }
   return {
     state,

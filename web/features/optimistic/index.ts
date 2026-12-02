@@ -143,6 +143,8 @@ export type Phase = "idle" | "pending" | "error" | "unconfirmed";
 export function createAction(
   publish: (phase: Phase, error: string) => void,
   clock: ClientClock = clientClock,
+  /** false: an unconfirmed action is not kept for review; it is over (a new one may go). */
+  review = true,
 ) {
   let current: symbol | null = null,
     timer: unknown;
@@ -153,6 +155,8 @@ export function createAction(
     timer = undefined;
     if (phase) publish(phase, error);
   }
+  const unconfirmed = (error: string) =>
+    review ? publish("unconfirmed", error) : reset("unconfirmed", error);
   return {
     busy: () => current !== null,
     /** Sends; `confirmed` says whether the server's copy already shows it. Returns the classified answer, `own`
@@ -171,11 +175,11 @@ export function createAction(
             ? error.message
             : "failed";
       if (own && outcome === "refused") reset("error", message);
-      else if (own && outcome === "lost") publish("unconfirmed", message);
+      else if (own && outcome === "lost") unconfirmed(message);
       else if (own && confirmed()) reset();
       else if (own)
         timer = clock.schedule(() => {
-          if (current === me) publish("unconfirmed", "unconfirmed");
+          if (current === me) unconfirmed("unconfirmed");
         }, CONFIRM_MS);
       return { ...result, own };
     },
