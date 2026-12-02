@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Snapshot from "../../lib/components/Snapshot.svelte";
@@ -13,6 +13,8 @@
   import { mountCube } from "../home/cube";
   import HomeAsk from "../home/HomeAsk.svelte";
   import { roomInboxModel } from "./roomInboxModel";
+  import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
+  import { setFaviconBadge } from "../notifications/favicon";
   /**
    * The home's page (`/` on a desktop, `/?inbox` on a phone): your Inbox for
    * all rooms, the same triage list as a room's (RoomInbox). It has no room, so
@@ -38,6 +40,11 @@
     personal = untrack(() => services.personal.state);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const mobile = new MediaQuery(MOBILE_QUERY);
+  // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
+  const installed = new MediaQuery(INSTALLED_QUERY, false);
+  const waiting = $derived($personal.me?.waits.length ?? 0);
+  $effect(() => setFaviconBadge(waiting > 0));
+  onDestroy(() => setFaviconBadge(false));
   // Zero: nothing at all in the Inbox (asks, mentions, reviews, your tasks)
   // once this binding has read it (a later refresh keeps the cube up), nothing
   // failed and no Undo is pending. Open tasks keep the list, so its "Suas
@@ -75,6 +82,10 @@
     if (cube) return mountCube(cube);
   });
 </script>
+
+<svelte:head
+  ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
+>
 
 <div
   data-view="home"

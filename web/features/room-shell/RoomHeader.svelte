@@ -4,7 +4,8 @@
   import type { ComponentProps, Snippet } from "svelte";
   import Separator from "../../lib/studio/Separator.svelte";
   import RoomBarTitle from "./RoomBarTitle.svelte";
-  import { tabTitle } from "../notifications/title";
+  import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
+  import { MediaQuery } from "svelte/reactivity";
   import { setFaviconBadge } from "../notifications/favicon";
   import type { ThreadHeaderProps } from "../room-sidebar/types";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
@@ -78,6 +79,8 @@
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
   const waits = $derived($personal.me?.waits ?? []);
+  // An installed app's window shows the title only when it starts with the app name (tabTitle).
+  const installed = new MediaQuery(INSTALLED_QUERY, false);
   // Phone: the user center's rows wait on the Chats list, not over the chat; ← shows how many (Gimenes, step 4).
   const pwaView = untrack(() => presentation.services.pwa.state);
   const centerCount = $derived(
@@ -330,10 +333,9 @@
 <svelte:head
   ><title
     >{tabTitle(
-      header.room.book.title
-        ? `${header.room.book.title} · deco.chat`
-        : "deco.chat",
+      header.room.book.title ?? "",
       waits.length,
+      installed.current,
     )}</title
   ></svelte:head
 >

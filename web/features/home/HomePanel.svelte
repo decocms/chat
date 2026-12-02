@@ -3,7 +3,7 @@
   import { onMount, onDestroy, untrack, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Button from "../../lib/studio/Button.svelte";
-  import { tabTitle } from "../notifications/title";
+  import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
   import InstallCard from "../pwa/InstallCard.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
@@ -200,6 +200,8 @@
   }
   // The desk home: what waits on you as a hand of cards, most important in the middle.
   const waits = $derived(byImportance($account.me?.waits ?? []));
+  // An installed app's window shows the title only when it starts with the app name (tabTitle).
+  const installed = new MediaQuery(INSTALLED_QUERY, false);
   // The tab's icon carries a red dot while the title shows "(n)".
   $effect(() => setFaviconBadge(waits.length > 0));
   onDestroy(() => setFaviconBadge(false));
@@ -426,7 +428,9 @@
       </p>{/if}
   </div>{/snippet}
 
-<svelte:head><title>{tabTitle("deco.chat", waits.length)}</title></svelte:head>
+<svelte:head
+  ><title>{tabTitle("", waits.length, installed.current)}</title></svelte:head
+>
 <!-- The first run is a dialog over this Home, not a page of its own (Valls). -->
 <Onboarding owner={onboarding} {lang} />
 {#if mobile.current && !$account.me && !$account.error}

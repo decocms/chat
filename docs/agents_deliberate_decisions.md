@@ -4317,4 +4317,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Hard-coded colors in TypeScript (they can drift from the tokens). `black-translucent` with a top padding on every view (a larger layout change that needs an iPhone to verify).
 - Risk: low
 - Undo: Revert the commit.
+
+### 2026-12-02 · pwa-title-count · The installed app's title starts with deco.chat
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for the Inbox count in the installed app's window title. Chrome shows `document.title` in an installed app's window only when it starts with the manifest's `short_name`. Else, in a single app window, it shows only "deco.chat", so "(3) Room · deco.chat" lost its count.
+- Decision:
+  - In an installed app (`display-mode` standalone, minimal-ui or window-controls-overlay), the title is "deco.chat (3) · Room" and "deco.chat (3)" on Home. A browser tab keeps "(3) Room · deco.chat".
+  - The count is the Inbox's (`me.waits`), as in the browser tab, also on a room. The app icon badge (Badging API) shows the same count. The service worker puts a dot (no number) on the icon when a push comes and no window is open, because the push has no count.
+- Other options: The `application-title` meta tag (newer Chrome only). The room's own unread count next to the Inbox's (two numbers are less clear, and the browser tab shows one). A count in the push payload (a server and native-client change).
+- Risk: low
+- Undo: Remove the `installed` argument of `tabTitle` and the badge effect in `AppShell.svelte`.
 - Status: open
