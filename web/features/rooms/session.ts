@@ -26,6 +26,8 @@ export function createRoomsSession(
     pending: {} as Record<string, boolean>,
     issues: {} as Record<string, string>,
   });
+  /** Stars that changed on this screen and wait for /api/me: room id → favorite or not. */
+  const starred = writable<Record<string, boolean>>({});
   let active = true;
   type Operation = {
     action: ReturnType<typeof createAction>;
@@ -117,6 +119,7 @@ export function createRoomsSession(
   }
   return {
     state,
+    starred: { subscribe: starred.subscribe },
     rename(id: string, title: string, request: () => Promise<CommandOutcome>) {
       return run(
         `rename:${id}`,
@@ -174,6 +177,30 @@ export function createRoomsSession(
             ...Object.keys(get(personal.state).me?.counts?.[id] ?? {}).map(
               (thread) => optimisticWaits.hideUnread(id, thread),
             ),
+          ];
+        },
+      );
+    },
+    /** The star on a room: it joins or leaves your Favoritos. The star and the list change at once (`starred`); a
+     *  refused change puts them back. */
+    favorite(id: string, on: boolean) {
+      return run(
+        `favorite:${id}`,
+        (signal) => personal.api.favorite(id, on, signal),
+        (me) =>
+          !!me.books.find((room) => room.id === id)?.favorite_at === on,
+        id,
+        () => {
+          starred.update((map) => ({ ...map, [id]: on }));
+          return [
+            {
+              settle: () =>
+                starred.update((map) => {
+                  const next = { ...map };
+                  delete next[id];
+                  return next;
+                }),
+            },
           ];
         },
       );

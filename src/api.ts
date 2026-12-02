@@ -160,6 +160,7 @@ import {
   type RailItem,
   TINTS,
   TintBody,
+  FavoriteBody,
   ForwardedBody,
   FileSourceBody,
   RoomOrgBody,
@@ -912,6 +913,16 @@ export const api = roomPosts
       id,
       c.get("email"),
     );
+    return c.json(ok, 200);
+  })
+  // The star on a room (yours only): a favorite room is pinned on top of your desktop sidebar (Favoritos).
+  .post("/api/books/:id/favorite", body(FavoriteBody), async (c) => {
+    const svc = c.get("svc"), id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const { favorite } = c.req.valid("json");
+    await svc.sql(`UPDATE members SET favorite_at = ? WHERE book_id = ? AND email = ?`, favorite ? Date.now() : null, id, c.get("email"));
+    svc.track("room_favorite", { book: id, on: favorite ? 1 : 0 });
+    await svc.pokeMe();
     return c.json(ok, 200);
   })
   // "Encaminhar": the forward went to a composer (the person still sends it). Counts only, for the event.
