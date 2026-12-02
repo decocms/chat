@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, oldEnvNames, ROOM_LINK, setEnvName, useBothEnvNames } from "../cli/legacy";
 import { LEGACY_CLIENT_KINDS, LEGACY_KINDS } from "../shared/legacy";
 import { LegacyBody } from "../shared/schemas";
-import { cliHeader, forgetLegacy, isOldHost, LEGACY_DEFAULT_TITLE, legacyFromCli, newUiUri, recordLegacy, refusedIdentity } from "../src/legacy";
+import { cliHeader, forgetLegacy, isOldHost, LEGACY_DEFAULT_TITLE, legacyFromCli, newUiUri, recordLegacy, recordOldRoute, refusedIdentity } from "../src/legacy";
 import { newToolName, usesOldAppKeys } from "../web/features/apps/legacy";
 import { createLegacyReport } from "../web/features/apps/api";
 import { formatReport, LEGACY_REPORT_SQL } from "./legacy-report";
@@ -187,4 +187,23 @@ test("the browser maps an old room tool and sees an old app key", () => {
   expect(newToolName("deco_chat_read")).toBe("deco_chat_read");
   expect(usesOldAppKeys([{ _meta: { "vibebook/compose": true } }])).toBe(true);
   expect(usesOldAppKeys([{ _meta: { "deco-chat/compose": true } }])).toBe(false);
+});
+
+test("a deprecated route: once a day per person, client and route; the person is a hash, never the email", async () => {
+  const { env: base, db, calls } = d1();
+  const env = { ...base, SESSION_SECRET: "secret" };
+  const web = new Request("https://chat/ws/abc");
+  await recordOldRoute(env, "route_ws_room", web, "a@x.test", "web room");
+  await recordOldRoute(env, "route_ws_room", web, "a@x.test", "web room");
+  await recordOldRoute(env, "route_ws_room", web, "a@x.test", "web call");
+  await recordOldRoute(env, "route_ws_me", new Request("https://chat/ws-me", { headers: { "x-deco-chat-cli": "1.10.18" } }), "a@x.test", "web");
+  expect(calls()).toBe(3);
+  const got = rows(db) as { visitor: string; user: string | null; dims: string }[];
+  expect(got.map((r) => JSON.parse(r.dims))).toEqual([
+    { kind: "route_ws_room", v: "web room" },
+    { kind: "route_ws_room", v: "web call" },
+    { kind: "route_ws_me", v: "cli 1.10" },
+  ]);
+  expect(got.every((r) => r.user === null && /^[0-9a-f]{16}$/.test(r.visitor))).toBe(true);
+  expect(JSON.stringify(got)).not.toContain("a@x.test");
 });

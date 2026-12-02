@@ -335,6 +335,8 @@ export function createHttpRoomConnection(
     tries = 0,
     live = false,
     stop = () => {};
+  // The kinds of the live events not yet followed by their logged state event: that state change is applied already.
+  const pendingLive = new Set<string>();
   // Everything that reaches the session goes through this chain: a read that started later lands later, so an
   // older read never overwrites a newer one, and nothing lands before the room's first read.
   let chain: Promise<void> = Promise.resolve();
@@ -383,8 +385,10 @@ export function createHttpRoomConnection(
       stop = options.hub.listen(roomId, {
         notice(notice) {
           if (notice.change === "state") {
-            // A lasting change that is not a message: the live event usually has it already; read the room again
-            // anyway (resumed: only what changed), once for a burst.
+            // A lasting change that is not a message. Its live event came just before (the Book queues it before
+            // the logged one): it is applied, so no read. Else (a replay after the tab was away) read the room
+            // again (resumed: only what changed), once for a burst.
+            if (notice.what && pendingLive.delete(notice.what)) return;
             if (reread === undefined)
               reread = schedule(() => {
                 reread = undefined;
@@ -400,11 +404,15 @@ export function createHttpRoomConnection(
           });
         },
         live(event) {
+          pendingLive.add(event.t);
           enqueue(() => {
             if (!disposed && live) options.onEvent(event);
           });
         },
-        resync: () => read(),
+        resync: () => {
+          pendingLive.clear();
+          read();
+        },
       });
       beat();
     },

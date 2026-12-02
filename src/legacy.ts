@@ -135,3 +135,18 @@ export const SANDBOX_CLIENTS = [SANDBOX_CLIENT, "vibebook sandbox"] as const;
  *  sandbox registers the new client name; the id keeps the old one, so the agent and its read cursor stay the same. */
 const OLD_CLIENT_NAMES: Record<string, string> = { "deco-chat CLI": "vibebook CLI", [SANDBOX_CLIENT]: "vibebook sandbox" };
 export const agentIdClient = (client: string) => OLD_CLIENT_NAMES[client] ?? client;
+
+/** The deprecated routes (docs/content-rpc.md, "The old routes"): who opened one, at most once a day per person,
+ *  client and route. v: the client (web room / web call / web peek / web, cli <major.minor>, or cli old). The person is a hash
+ *  (visitor), not the email. Never throws. */
+export async function recordOldRoute(env: Pick<Env, "DB" | "SESSION_SECRET">, kind: "route_ws_room" | "route_ws_me", request: Request, email: string, web: string) {
+  // The CLI's major.minor only (the header is the caller's: a full version would make a row per forged value).
+  const cli = request.headers.get("x-deco-chat-cli")?.match(/^(\d{1,2})\.(\d{1,3})\.\d{1,4}$/);
+  const v = cli ? `cli ${cli[1]}.${cli[2]}` : cliClient(request.headers) ? "cli old" : web;
+  if (!env.SESSION_SECRET) return;
+  // Keyed with the Worker's secret: the hash of a known address can't be computed outside.
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`old-route:${email.toLowerCase()}`));
+  const visitor = [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  await recordLegacy(env, { kind, v }, { visitor });
+}
