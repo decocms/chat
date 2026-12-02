@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+      # The CLI bundles shared/ code that imports zod (the hub's replica, 1.10.26).
+      - run: bun install --frozen-lockfile
       - run: bun run build:cli
       - name: Tag, package.json and the built CLI agree
         run: |

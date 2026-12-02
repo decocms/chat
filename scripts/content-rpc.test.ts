@@ -475,3 +475,31 @@ test("the typed client: one HTTP batch, outcomes in order, results checked, netw
     error: { code: -32603, message: "bad result" },
   });
 });
+
+test("a caller limited to the reads (a CLI hub's grant): room.command and room.here are refused, also as notifications", async () => {
+  const { p, calls } = ports();
+  const { CONTENT_READS } = await import("../src/contentRpc");
+  const out = JSON.parse(
+    (await handleContentRpc(
+      JSON.stringify([
+        call("room.get", { room: "room01" }, 1),
+        call("messages.getMany", { room: "room01", ids: [1] }, 2),
+        call("room.here", { room: "room01" }, 3),
+        call("room.command", { room: "room01", command: { t: "typing" } }, 4),
+        { jsonrpc: "2.0", method: "room.here", params: { room: "room01" } },
+      ]),
+      p,
+      () => {},
+      CONTENT_READS,
+    ))!,
+  ) as { id: number; result?: unknown; error?: { code: number } }[];
+  expect(out.map((r) => [r.id, r.error?.code ?? "ok"])).toEqual([
+    [1, "ok"],
+    [2, "ok"],
+    [3, -32601],
+    [4, -32601],
+  ]);
+  expect(
+    calls.some((c) => c.startsWith("here:") || c.startsWith("command:")),
+  ).toBe(false);
+});

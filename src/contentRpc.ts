@@ -94,10 +94,13 @@ const handlers: Handlers = {
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The methods that change something: they run when sent as a notification too. */
 const ACTS = new Set<ContentMethod>(["room.command", "room.here"]);
+/** The reads: all a CLI hub's grant may call (src/index.ts, docs/content-rpc.md "Who may call"). Never room.here
+ *  (a hub is not presence) nor room.command. */
+export const CONTENT_READS: ReadonlySet<ContentMethod> = new Set<ContentMethod>(["messages.get", "messages.getMany", "messages.list", "events.since", "room.get"]);
 type Response = { jsonrpc: typeof JSONRPC; id: RpcId | null; result?: unknown; error?: ContentError };
 const fail = (id: RpcId | null, code: number, message: string, data?: unknown): Response => ({ jsonrpc: JSONRPC, id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
 
-async function one(call: unknown, ports: ContentPorts, onError: (e: unknown) => void): Promise<Response | null> {
+async function one(call: unknown, ports: ContentPorts, onError: (e: unknown) => void, only?: ReadonlySet<ContentMethod>): Promise<Response | null> {
   // An id is read even from a malformed call, so it still gets its error back (spec §5: null when it can't be read).
   const rawId = record(call) && "id" in call ? call.id : undefined;
   const idOk = rawId === undefined || RpcId.safeParse(rawId).success;
@@ -107,6 +110,8 @@ async function one(call: unknown, ports: ContentPorts, onError: (e: unknown) => 
   const notification = rawId === undefined;
   const method = call.method as ContentMethod;
   if (!Object.hasOwn(ContentMethods, method)) return notification ? null : fail(id, RpcErrorCode.METHOD_NOT_FOUND, "method not found", { method: call.method });
+  // A caller limited to some methods (a CLI hub's grant: the reads): the others do not run, notifications included.
+  if (only && !only.has(method)) return notification ? null : fail(id, RpcErrorCode.METHOD_NOT_FOUND, "method not allowed for this token", { method: call.method });
   // By name only: the params are an object.
   const parsed = ContentMethods[method].params.safeParse(call.params ?? {});
   if (!parsed.success)
@@ -124,7 +129,8 @@ async function one(call: unknown, ports: ContentPorts, onError: (e: unknown) => 
 }
 
 /** The body in, the body out (null = nothing to send: only notifications). The calls of a batch run in parallel. */
-export async function handleContentRpc(raw: string, ports: ContentPorts, onError: (e: unknown) => void = () => {}): Promise<string | null> {
+/** only: the methods this caller may run (a CLI hub's grant: CONTENT_READS); none = all. */
+export async function handleContentRpc(raw: string, ports: ContentPorts, onError: (e: unknown) => void = () => {}, only?: ReadonlySet<ContentMethod>): Promise<string | null> {
   let body: unknown;
   try {
     body = JSON.parse(raw);
@@ -135,11 +141,11 @@ export async function handleContentRpc(raw: string, ports: ContentPorts, onError
   const members = new Map<string, Promise<boolean>>();
   const cached: ContentPorts = { ...ports, isMember: (room) => members.get(room) ?? (members.set(room, ports.isMember(room)), members.get(room)!) };
   if (!Array.isArray(body)) {
-    const out = await one(body, cached, onError);
+    const out = await one(body, cached, onError, only);
     return out ? JSON.stringify(out) : null;
   }
   if (!body.length) return JSON.stringify(fail(null, RpcErrorCode.INVALID_REQUEST, "empty batch"));
   if (body.length > CONTENT_MAX_BATCH) return JSON.stringify(fail(null, RpcErrorCode.INVALID_REQUEST, "batch too large", { max: CONTENT_MAX_BATCH }));
-  const out = (await Promise.all(body.map((call) => one(call, cached, onError)))).filter((r): r is Response => r !== null);
+  const out = (await Promise.all(body.map((call) => one(call, cached, onError, only)))).filter((r): r is Response => r !== null);
   return out.length ? JSON.stringify(out) : null;
 }

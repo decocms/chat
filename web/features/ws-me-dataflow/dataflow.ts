@@ -13,7 +13,9 @@ import { reduceRoom } from "../../../shared/replica/reduce";
 import {
   batchEvents,
   readByIds,
+  readRoomState,
   type MessagesByIds,
+  type Resume,
 } from "../../../shared/replica/sync";
 import type { RoomNotice } from "../home/connection";
 import { isRoomEventValue, type RoomStateEvent } from "../../../shared/events";
@@ -67,9 +69,8 @@ export {
   messageEvents,
   readByIds,
   type MessagesByIds,
+  type Resume,
 } from "../../../shared/replica/sync";
-
-export type Resume = { since: number; at: number; eh?: string; rev: number };
 export type CommandAnswer =
   { ok: true; events: RoomEvent[] } | { ok: false; error: string };
 export type DataflowApi = {
@@ -93,17 +94,9 @@ export type DataflowApi = {
 export function createDataflowApi(client: ContentRpcClient): DataflowApi {
   return {
     byIds: (roomId, ids) => readByIds(client, roomId, ids),
-    async room(roomId, thread, resume) {
-      const out = await client.call("room.get", {
-        room: roomId,
-        thread,
-        ...(resume ? { resume } : {}),
-      });
-      // As the socket does (isRoomEvent): the event is checked, then passed on as sent (extra keys stay).
-      return out.ok && isRoomEventValue(out.result) && out.result.t === "state"
-        ? out.result
-        : null;
-    },
+    // As the socket does (isRoomEvent): the event is checked, then passed on as sent (extra keys stay).
+    room: (roomId, thread, resume) =>
+      readRoomState(client, roomId, thread, resume),
     async command(roomId, command) {
       const out = await client.call("room.command", { room: roomId, command });
       if (out.ok)

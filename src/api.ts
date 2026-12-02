@@ -1,4 +1,5 @@
 import { handleContentRpc, type ContentPorts } from "./contentRpc";
+import type { ContentMethod } from "../shared/contentRpc";
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows, rosterOf } from "../shared/callable";
 import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
@@ -171,7 +172,7 @@ export interface ApiServices {
   /** The room's call (src/calls.ts). Each one checks that the session is the signed-in person's. */
   callsOn: boolean;
   allowCall(): Promise<boolean>;
-  callJoin(roomId: string, thread: string): Promise<CallJoinResult>;
+  callJoin(roomId: string, thread: string, noRecord: boolean): Promise<CallJoinResult>;
   callTracks(roomId: string, body: CallTracksBodyType): Promise<CallSfuResult | "forbidden" | "limit">;
   callAnswer(roomId: string, session: string, answer: CallDescription): Promise<boolean>;
   callClose(roomId: string, session: string, mids: string[], names: string[]): Promise<boolean>;
@@ -183,7 +184,13 @@ export interface ApiServices {
   /** One page of a thread (GET /api/books/:id/messages). The route checks membership first. */
   roomMessages(roomId: string, query: MessagesQuery): Promise<MessagesPage>;
   /** The content API's reads for the signed-in person (POST /api/rpc, src/contentRpc.ts). */
-  content: ContentPorts & { enabled: boolean };
+  content: ContentPorts & {
+    enabled: boolean;
+    /** The methods this caller may run: a CLI hub's agent grant only the reads (CONTENT_READS); undefined = all. */
+    only?: ReadonlySet<ContentMethod>;
+    /** Over this person's calls per minute (RPC_LIMIT): the request is refused with 429. */
+    limited(): Promise<boolean>;
+  };
   /** The room's snapshot, the socket's `state` (GET /api/books/:id/room). The route checks membership first. */
   roomState(roomId: string, query: RoomStateQuery): Promise<RoomStateEvent>;
   /** Where a link to this app goes (GET /api/books/:id/link): `private` unless you are a member (src/linkTarget.ts). */
@@ -797,13 +804,13 @@ export const roomApi = accountApi
     return c.json({ ok: true as const } satisfies RoomAgentResult, 200);
   })
   // The room's call (src/calls.ts): the browser negotiates WebRTC with the SFU through these routes.
-  .post("/api/books/:id/call/join", validator("query", (value) => ({ thread: (Array.isArray(value.thread) ? value.thread[0] : value.thread) ?? "main" })), async (c) => {
+  .post("/api/books/:id/call/join", validator("query", (value) => ({ thread: (Array.isArray(value.thread) ? value.thread[0] : value.thread) ?? "main", norec: value.norec === "1" })), async (c) => {
     const svc = c.get("svc"), id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     if (!svc.callsOn) return c.json({ error: "calls are off" } satisfies ErrorBody, 404);
     if (!(await svc.allowCall())) return c.json({ error: "rate limited: wait a minute" } satisfies ErrorBody, 429);
     try {
-      const out = await svc.callJoin(id, c.req.valid("query").thread.slice(0, 80));
+      const out = await svc.callJoin(id, c.req.valid("query").thread.slice(0, 80), c.req.valid("query").norec);
       svc.track("call_join", { book: id });
       return c.json(out satisfies CallJoinResult, 200);
     } catch (error) {
@@ -916,7 +923,9 @@ export const roomApi = accountApi
       const limit = e instanceof RequestBytesError && e.reason === "limit";
       return c.json({ jsonrpc: "2.0", id: null, error: limit ? { code: -32600, message: "request too large" } : { code: -32700, message: "parse error" } }, limit ? 413 : 400);
     }
-    const out = await handleContentRpc(raw, svc.content, (e) => console.error("content rpc", String(e)));
+    // Per person: the app and every CLI hub of theirs share it. A runaway client slows down instead of costing reads.
+    if (await svc.content.limited()) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "too many calls this minute: wait a few seconds" } }, 429, { "retry-after": "10" });
+    const out = await handleContentRpc(raw, svc.content, (e) => console.error("content rpc", String(e)), svc.content.only);
     c.header("Cache-Control", "private, no-store");
     if (out === null) return c.body(null, 204);
     return c.body(out, 200, { "content-type": "application/json" });

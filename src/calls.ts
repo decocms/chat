@@ -88,9 +88,9 @@ export const SCREEN_TRACK = "screen";
 
 /** A new SFU session (one RTCPeerConnection) for this person, entered in the room's call.
  *  `record`: with this join the call has two people and no recorder, so the recorder is asked to come (startRecorder). */
-export async function callJoin(env: Env, bookId: string, email: string, origin: string) {
+export async function callJoin(env: Env, bookId: string, email: string, origin: string, noRecord = false) {
   const session = z.object({ sessionId: z.string() }).parse(await sfu(env, "POST", "/sessions/new")).sessionId;
-  const record = await bookStub(env, bookId).callJoin(bookId, email, session, origin);
+  const record = await bookStub(env, bookId).callJoin(bookId, email, session, origin, noRecord);
   return { session, record };
 }
 

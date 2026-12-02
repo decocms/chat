@@ -66,7 +66,7 @@ import { decide, type Question } from "./jev";
 import { runRouterActions, waitQuestion, WAIT_PEOPLE_MAX, WAIT_THRESHOLD, type ActionMessage, type ActionRoom } from "./routerActions";
 import { track } from "./track";
 import { addCallUsage, callsOn, recorderOn, startRecorder } from "./calls";
-import { CALL_THREAD, RING_MS, callLineText, callMinutes, callRoster, isRecorder } from "../shared/call";
+import { CALL_STALE_MS, CALL_THREAD, RING_MS, callLineText, callMinutes, callRoster, isRecorder, recordNoticeText, stalePeers } from "../shared/call";
 import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
@@ -1151,7 +1151,7 @@ export class Book extends DurableObject<Env> {
     );
   }
   private callEvent(): Extract<RoomEvent, { t: "call" }> {
-    return { t: "call", call: this.callPeers(), thread: this.liveCallThread(), ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}), transcriptOff: this.transcriptOff };
+    return { t: "call", noRecord: this.get("call_norec") === "1", call: this.callPeers(), thread: this.liveCallThread(), ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}), transcriptOff: this.transcriptOff };
   }
   /** Every socket of the room hears it, the call's own sockets too (isCallSocket). */
   private broadcastCall() {
@@ -1165,6 +1165,7 @@ export class Book extends DurableObject<Env> {
   }
   /** May these people's call be recorded? A room's: yes. A DM's: everyone in it said yes, and nobody said no. */
   private recordAllowed(peers: CallPeer[]) {
+    if (this.get("call_norec") === "1") return false;
     if (!this.isDm) return true;
     const { yes, no } = this.callConsent();
     return !no.length && peers.filter((p) => !isRecorder(p.email)).every((p) => yes.includes(p.email));
@@ -1186,13 +1187,15 @@ export class Book extends DurableObject<Env> {
   /** One session per person: joining again (another tab or device) replaces the earlier one.
    *  Answers true when this join makes the call one to record: a second person is in it now and no recorder is
    *  (a person alone in a call is not recorded: the first production recording was one person, 2026-11-24). */
-  callJoin(bookId: string, email: string, session: string, origin: string): boolean {
+  callJoin(bookId: string, email: string, session: string, origin: string, noRecord = false): boolean {
     this.bind(bookId);
     const before = this.callPeers(), first = !before.some((p) => !isRecorder(p.email));
     if (first && !isRecorder(email)) {
       // A new call: where the recorder's link points, and no restart of the recorder yet.
       this.set("call_origin", origin);
       this.set("call_rec_n", "0");
+      // "Call sem gravar" (a casual chat): decided by whoever starts the call, for this call only.
+      this.set("call_norec", noRecord ? "1" : "");
       this.callStarted(email);
       this.set("call_people", "[]");
     } else if (!isRecorder(email) && !before.some((p) => p.email === email)) {
@@ -1290,6 +1293,11 @@ export class Book extends DurableObject<Env> {
     if (posted) this.ctx.waitUntil(track(this.env, "call_transcript", { dims: { book: bookId, lines: posted } }));
     return posted;
   }
+  /** The recorder says how long it has been recording: a quiet line in the call's thread, for the people in the call. */
+  callRecordNotice(bookId: string, minutes: number) {
+    this.bind(bookId);
+    this.addMessage(this.callThread(), "ai", recordNoticeText(minutes, this.en), { quiet: true });
+  }
   /** The recording did not start, or failed: the room is told, so that nobody counts on it. */
   callRecordFailed(bookId: string, reason: string) {
     this.bind(bookId);
@@ -1314,6 +1322,13 @@ export class Book extends DurableObject<Env> {
     this.set("call_many", "");
     this.set("call_thread", this.isDm ? "" : this.newCallThread(email, m.id, m.ts));
     if (this.isDm) this.ctx.waitUntil(this.ringStart(email).catch((e) => console.error("call ring", String(e))));
+    else this.ctx.waitUntil(this.announceCall(email, m.id).catch((e) => console.error("call announce", String(e))));
+  }
+  /** A room's call starts: the members who are not in the room hear the chime (and get the push), like a message. */
+  private async announceCall(email: string, line: number) {
+    const who = await this.env.DB.prepare(`SELECT name FROM users WHERE email = ?`).bind(email).first<{ name: string | null }>();
+    const name = who?.name || email.split("@")[0]!;
+    await this.notify((await this.members()).filter((e) => e !== email), (en) => (en ? `${name} started a call` : `${name} iniciou uma call`), "📞", line, "main");
   }
   /** The last person left: the line says how it went, in the same message (a DM nobody answered: missed). */
   private callEnded() {
@@ -1365,6 +1380,13 @@ export class Book extends DurableObject<Env> {
     if (this.ringState()?.to !== email) return;
     this.stopRing();
     this.broadcastCall();
+  }
+  /** The alarm: a person who stopped beating (closed the page, lost the network) is out of the call. */
+  private dropGhosts() {
+    const peers = this.callPeers();
+    for (const p of stalePeers(peers, Date.now())) this.callLeave(p.email, p.session);
+    // Someone is still there: look again when they could go stale.
+    if (this.callPeers().some((p) => p.beat !== undefined)) this.ctx.waitUntil(this.wakeAt(Date.now() + CALL_STALE_MS + 5_000));
   }
   /** The alarm: a ring whose time ran out stops. */
   ringTimeout() {
@@ -4070,7 +4092,7 @@ export class Book extends DurableObject<Env> {
         avatars,
         online: this.online(),
         // Present only where calls are set up: the app draws the call button from it.
-        ...(callsOn(this.env) ? { call: this.callPeers(), callThread: this.liveCallThread(), callRecorded: recorderOn(this.env, bookId), transcriptOff: this.transcriptOff, ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}) } : {}),
+        ...(callsOn(this.env) ? { call: this.callPeers(), callThread: this.liveCallThread(), callRecorded: recorderOn(this.env, bookId), noRecord: this.get("call_norec") === "1" && this.callPeers().length > 0, transcriptOff: this.transcriptOff, ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}) } : {}),
         receipts: await this.receiptsFor(),
         acks: this.acksList([...win.messages, ...win.origins].map((m) => m.id)),
       };
@@ -4319,6 +4341,13 @@ export class Book extends DurableObject<Env> {
         return;
       case "call.mute":
         return this.setCall(this.callPeers().map((p) => (p.email === email ? { ...p, muted: m.muted } : p)));
+      case "call.beat": {
+        // Written without a broadcast: nobody needs to hear that a person is still there.
+        const peers = this.callPeers();
+        if (!peers.some((p) => p.email === email)) return;
+        this.set("call", JSON.stringify(peers.map((p) => (p.email === email ? { ...p, beat: Date.now() } : p))));
+        return void this.ctx.waitUntil(this.wakeAt(Date.now() + CALL_STALE_MS + 5_000));
+      }
       case "call.usage":
         // Only someone in the call reports what it cost (src/calls.ts, the month's screen-share budget).
         if (this.callPeers().some((p) => p.email === email)) this.ctx.waitUntil(addCallUsage(this.env, m.bytes));
@@ -4553,6 +4582,7 @@ export class Book extends DurableObject<Env> {
 
   async alarm() {
     this.ringTimeout();
+    this.dropGhosts();
     await this.refreshLang().catch(() => {});
     await this.fireReminders().catch((e) => console.error("reminders", String(e)));
     await this.cutVersions().catch((e) => console.error("doc versions", String(e)));

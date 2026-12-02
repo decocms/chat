@@ -223,3 +223,14 @@ test("a call on in a room puts who is in it in the room list (/api/me), live, an
   expect(w.stored()).toBeNull();
   expect((await w.listed(BIA)).in_call ?? null).toBeNull();
 });
+
+test("a call started without recording is not one to record; the next call is", async () => {
+  const w = await world();
+  expect(w.book.callJoin(ROOM, ANA, "s-ana", "https://x.test", true)).toBe(false);
+  // The second person comes: a normal call would ask for the recorder now.
+  expect(w.book.callJoin(ROOM, BIA, "s-bia", "https://x.test")).toBe(false);
+  w.book.callLeave(ANA);
+  w.book.callLeave(BIA);
+  expect(w.book.callJoin(ROOM, ANA, "s-ana2", "https://x.test")).toBe(false);
+  expect(w.book.callJoin(ROOM, BIA, "s-bia2", "https://x.test")).toBe(true);
+});

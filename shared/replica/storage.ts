@@ -75,10 +75,13 @@ export function keepsRow(
   return row.account === account && wanted.has(row.id);
 }
 
-/** The batched saves: the newest row for each room waits one quiet second, then `write` gets them all at once. */
+/** The batched saves: the newest row for each room waits one quiet second (`delayMs`), then `write` gets them all at
+ *  once. `delayMs` 0: write-through, each save is written at once (the CLI hub: a listener reads the file right
+ *  after the event). */
 export function createSaveBatcher(
   write: (rows: ReplicaRow[]) => void,
   schedule: (fn: () => void, ms: number) => unknown,
+  delayMs = REPLICA_SAVE_DELAY_MS,
 ) {
   const pending = new Map<string, ReplicaRow>();
   let timer: unknown = null;
@@ -91,7 +94,8 @@ export function createSaveBatcher(
   return {
     add(row: ReplicaRow) {
       pending.set(row.id, row);
-      timer ??= schedule(flush, REPLICA_SAVE_DELAY_MS);
+      if (delayMs <= 0) flush();
+      else timer ??= schedule(flush, delayMs);
     },
     forget(roomId: string) {
       pending.delete(roomId);
