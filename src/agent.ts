@@ -3485,6 +3485,9 @@ export async function handleAgentMcp(
     headers.set("x-person", props.email.toLowerCase());
     if (machine) headers.set("x-hub-machine", machine);
     else headers.delete("x-hub-machine");
+    // rooms=1: a hub that keeps room replicas also gets the room events (src/person.ts HUB). Never presence.
+    if (machine && new URL(request.url).searchParams.get("rooms") === "1") headers.set("x-hub-rooms", "1");
+    else headers.delete("x-hub-rooms");
     return env.PEOPLE.get(env.PEOPLE.idFromName(props.email.toLowerCase())).fetch(new Request(request, { headers }));
   }
   if (request.method !== "POST")

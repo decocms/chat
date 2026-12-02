@@ -212,6 +212,24 @@ test("files: the folder is 0700, each room file 0600, and no temporary file stay
   expect(row).toMatchObject({ id: "abc123", account: "a@test" });
 });
 
+test("files: write-through (delayMs 0, the CLI hub) writes each save at once, with no timer", async () => {
+  const dir = replicaDir(await tempHome());
+  let timers = 0;
+  const store = createFileReplicaStore(dir, {
+    delayMs: 0,
+    schedule: (fn) => {
+      timers++;
+      return fn();
+    },
+  });
+  store.save("a@test", room("abc123"));
+  store.save("a@test", room("abc123", "a@test", { eh: "h2" }));
+  await store.flush();
+  expect(timers).toBe(0);
+  const row = JSON.parse(await readFile(join(dir, "abc123.json"), "utf8"));
+  expect(row.room.eh).toBe("h2");
+});
+
 test("files: a room id never becomes a path, and two ids never share a file", () => {
   expect(replicaFileName("f94aedb83899")).toBe("f94aedb83899.json");
   for (const id of ["../x", "a/b", "..", ".", "a\\b", "a b", "ção"]) {

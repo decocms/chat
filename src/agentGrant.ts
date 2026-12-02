@@ -14,6 +14,29 @@ export const AgentPropsSchema = z.object({
 });
 export type AgentProps = z.infer<typeof AgentPropsSchema>;
 
+/** A CLI's agent grant (scope "rooms") on POST /api/rpc (the content API's reads, src/index.ts): the person's email,
+ *  "sandbox" for a sandbox's login (props.room or props.sandbox: it reaches only its own room, never the person's
+ *  rooms), or null (no such token, expired, a person token, or malformed props). */
+export async function agentRpcEmail(
+  provider: {
+    unwrapToken<T>(
+      token: string,
+    ): Promise<{ grant: { scope: string[]; props: T } } | null>;
+  },
+  authorization: string | undefined,
+): Promise<string | "sandbox" | null> {
+  const token = /^Bearer (\S+)$/.exec(authorization ?? "")?.[1];
+  if (!token) return null;
+  const summary = await provider.unwrapToken<unknown>(token).catch(() => null);
+  if (!summary || !summary.grant.scope.includes("rooms")) return null;
+  const raw = summary.grant.props;
+  if (!raw || typeof raw !== "object" || "person" in raw) return null;
+  const props = AgentPropsSchema.safeParse(raw);
+  if (!props.success) return null;
+  if (props.data.room || props.data.sandbox) return "sandbox";
+  return props.data.email.toLowerCase();
+}
+
 /** Reject malformed identity/scope before any MCP dispatch or database/session effects. */
 export function withAgentGrant(
   raw: unknown,
