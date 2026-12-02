@@ -36,7 +36,10 @@ export type InboxRow = {
   signal: InboxSignal;
   /** The thread has messages the app has not loaded yet: the preview is still coming. */
   pending: boolean;
+  /** Why it is for you (empty: it isn't), in this order. */
+  why: InboxReason[];
 };
+export type InboxReason = "need" | "mentioned" | "wrote" | "agent";
 type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
   Partial<
     Pick<
@@ -178,6 +181,14 @@ export function inboxRows(
       at: last?.ts ?? epic.last ?? epic.created ?? 0,
       progress: inboxProgress(epic),
       forYou: forYou({ done, wrote, mentioned, agentWrote, need }),
+      why: (
+        [
+          need && "need",
+          mentioned && "mentioned",
+          wrote && "wrote",
+          agentWrote && "agent",
+        ] as const
+      ).filter((x): x is InboxReason => !!x),
     };
     return {
       ...row,
@@ -296,3 +307,23 @@ export function keepForYou<
     return kept.has(row.epic.id) ? { ...row, forYou: true } : row;
   });
 }
+
+export type WaitKind = "question" | "review" | "agent" | "thread" | "answer";
+/** What a wait on you is, from its ref (MeWait.ref): m an ask, t a task in review, a/b your agent waiting, e your open
+ *  thread, r an answer to your ask. Each kind once. */
+export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
+  const kind: Record<string, WaitKind> = {
+    m: "question",
+    t: "review",
+    a: "agent",
+    b: "agent",
+    e: "thread",
+    r: "answer",
+  };
+  return [
+    ...new Set(waits.map((w) => kind[w.ref[0] ?? ""]).filter((k) => !!k)),
+  ] as WaitKind[];
+}
+/** The thread's next open task: the first not done, in its order. */
+export const nextTask = (epic: Pick<Epic, "tasks">) =>
+  epic.tasks.find((task) => !task.done && task.status !== "done") ?? null;

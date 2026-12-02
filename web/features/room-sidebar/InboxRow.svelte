@@ -4,6 +4,9 @@
   import type { Snippet } from "svelte";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { InboxPreviewWho, InboxSignal } from "./inbox";
   let {
@@ -41,8 +44,8 @@
     signal?: InboxSignal;
     /** A thread's progress, 0..1, and its status text color (epicStatusLooks). */
     progress?: { value: number; color: string };
-    /** On hover, under the row's end ("Fazendo · 2/3 tarefas"). */
-    tip?: string;
+    /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
+    tip?: string[];
     labels: { you: string; need: string; mention: string };
     avatar: Snippet;
     onopen: (event: MouseEvent) => void;
@@ -122,36 +125,48 @@
         )}
       ></progress>{/if}
   </span>
-  {#if tip}<span
-      aria-hidden="true"
-      class="pointer-events-none absolute right-3 -bottom-2.5 z-10 rounded-md bg-foreground px-1.5 py-1 text-[11px] leading-none whitespace-nowrap text-background opacity-0 transition-opacity group-hover/row:opacity-100"
-      >{tip}</span
-    >{/if}
 {/snippet}
 
-{#if href}<a
-    {...rest}
-    {href}
-    aria-current={selected ? "page" : undefined}
-    class={cn(ROW, selected && "bg-sidebar-accent")}
-    onclick={(event) => {
-      if (
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      )
-        return;
-      event.preventDefault();
-      if (event.currentTarget.isConnected) onopen(event);
-    }}>{@render body()}</a
-  >{:else}<button
-    {...rest}
-    type="button"
-    aria-current={selected ? "page" : undefined}
-    class={cn(ROW, selected && "bg-sidebar-accent")}
-    onclick={(event) => {
-      if (event.currentTarget.isConnected) onopen(event);
-    }}>{@render body()}</button
-  >{/if}
+{#snippet row(props: Record<string, unknown>)}{#if href}<a
+      {...rest}
+      {...props}
+      {href}
+      aria-current={selected ? "page" : undefined}
+      class={cn(ROW, selected && "bg-sidebar-accent")}
+      onclick={(event) => {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        if (event.currentTarget.isConnected) onopen(event);
+      }}>{@render body()}</a
+    >{:else}<button
+      {...rest}
+      {...props}
+      type="button"
+      aria-current={selected ? "page" : undefined}
+      class={cn(ROW, selected && "bg-sidebar-accent")}
+      onclick={(event) => {
+        if (event.currentTarget.isConnected) onopen(event);
+      }}>{@render body()}</button
+    >{/if}{/snippet}
+
+{#if tip?.length}<Tooltip delayDuration={400}>
+    <TooltipTrigger>
+      {#snippet child({ props })}{@render row(props)}{/snippet}
+    </TooltipTrigger>
+    <TooltipContent
+      side="right"
+      sideOffset={6}
+      class="flex max-w-64 flex-col gap-0.5 text-left text-balance"
+      >{#each tip as line, index (index)}<span
+          class={index ? "font-normal opacity-80" : "font-semibold"}
+          >{line}</span
+        >{/each}</TooltipContent
+    >
+  </Tooltip>{:else}{@render row({})}{/if}

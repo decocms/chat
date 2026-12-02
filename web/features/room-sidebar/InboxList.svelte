@@ -14,6 +14,8 @@
     inboxDiff,
     inboxLoading,
     keepForYou,
+    nextTask,
+    waitKinds,
     withLeaving,
     type InboxRow as InboxRowData,
     inboxRows,
@@ -49,6 +51,64 @@
     );
   });
   const loading = $derived(inboxLoading(room));
+  const REASON = {
+    need: "precisa de você",
+    mentioned: "você foi mencionado",
+    wrote: "você escreveu",
+    agent: "seu agent escreveu",
+  } as const;
+  const WAIT = {
+    question: "uma pergunta pra você",
+    review: "uma tarefa sua em revisão",
+    agent: "seu agent espera você",
+    thread: "sua thread aberta",
+    answer: "uma resposta pra você",
+  } as const;
+  /** The row's tooltip, 3 to 5 short lines from what the room already has: status and progress, the next task, who
+   *  owns it and which agent works on it, why it is for you (or what waits on you), its age and last activity. */
+  function tipLines(row: InboxRowData) {
+    const look = epicStatusLook(row.status);
+    const lines = [
+      row.progress.total
+        ? `${look.label} · ${vb.t("{d}/{n} tarefas", { d: row.progress.done, n: row.progress.total })}`
+        : look.label,
+    ];
+    if (row.progress.total) {
+      const next = nextTask(row.epic);
+      lines.push(
+        next ? `${vb.t("Próxima:")} ${next.title}` : vb.t("Todas feitas"),
+      );
+    }
+    const busy = vb.epicBusy(row.epic);
+    const owner = row.epic.owner ? vb.name(row.epic.owner) : null;
+    if (owner || busy)
+      lines.push(
+        [owner && `${vb.t("Dono:")} ${owner}`, busy]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    const waits = row.need ? waitKinds(vb.waitsIn(row.epic.id)) : [];
+    if (waits.length)
+      lines.push(
+        `${vb.t("Espera você:")} ${waits.map((k) => vb.t(WAIT[k])).join(", ")}`,
+      );
+    else if (row.forYou && row.why.length)
+      lines.push(
+        `${vb.t("Pra você:")} ${row.why.map((k) => vb.t(REASON[k])).join(", ")}`,
+      );
+    const opened = row.epic.created ? vb.ago(row.epic.created) : null;
+    const last = row.at ? vb.ago(row.at) : null;
+    if (opened || last)
+      lines.push(
+        [
+          opened && vb.t("aberta há {ago}", { ago: opened }),
+          last && vb.t("última há {ago}", { ago: last }),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    return lines.slice(0, 5);
+  }
   // Rows coming in and going out of the filter move as the agents list's rows (AgentRows.svelte): in with
   // animate-row-arrive, out with the grid rows to 0 and a fade (200 ms). A reorder is not animated: the agents list has no move motion, and the style policy bans runtime transition styles (animate:flip). A new filter
   // or the first draw does not animate; prefers-reduced-motion turns all of it off.
@@ -138,9 +198,7 @@
         </div>{/each}{:else}
       {#each shown as row (row.epic.id)}
         {@const look = epicStatusLook(row.status)}
-        {@const tip = row.progress.total
-          ? `${look.label} · ${vb.t("{d}/{n} tarefas", { d: row.progress.done, n: row.progress.total })}`
-          : look.label}
+        {@const tip = tipLines(row)}
         {@const agent = row.last?.kind === "agent"}
         {@const youLast = !!row.last && row.last.author === room.me && !agent}
         {@const out = leaving.has(row.epic.id)}
