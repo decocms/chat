@@ -533,8 +533,16 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   let stopPop = () => {},
     stopVisibility = () => {};
+  // The room of the address, read again only when the address changes: it is asked thousands of times per room event.
+  let lastHref = "",
+    lastRoomId: ReturnType<typeof roomIdFromPath> = roomIdFromPath("/");
   function currentRoomId() {
-    return roomIdFromPath(new URL(browser.href()).pathname);
+    const href = browser.href();
+    if (href !== lastHref) {
+      lastHref = href;
+      lastRoomId = roomIdFromPath(new URL(href).pathname);
+    }
+    return lastRoomId;
   }
   function ownsSnapshot(snapshot: RootRoomSnapshot) {
     const current = root.read();
