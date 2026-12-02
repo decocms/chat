@@ -2198,6 +2198,13 @@ test("DM list: each person's online dot follows the person socket's presence, an
     h.services.dispose();
   });
   await flush();
+  // One line height wherever it is drawn: the home's aside inherits leading-6, a DM's sidebar leading-5.
+  const nav = target
+    .querySelector("[data-dm-nav]")!
+    .getAttribute("class")!
+    .split(/\s+/);
+  expect(nav).toContain("text-sm");
+  expect(nav).toContain("leading-5");
   const row = (id: string) =>
     target.querySelector<HTMLElement>(`li[data-dm="${id}"]`)!;
   const dot = (id: string) =>
