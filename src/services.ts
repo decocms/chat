@@ -211,9 +211,11 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       roomState: (roomId, q) => bookStub(env, roomId).roomState(roomId, email, q),
       command: (roomId, command) => bookStub(env, roomId).httpCommand(roomId, email, command),
       here: async (roomId, thread, here) => {
+        const out = await bookStub(env, roomId).roomHere(roomId, email, thread, here);
         // As a room socket's open (src/index.ts /ws/:id): when you last opened the room, and your /api/me is stale.
-        if (here) ctx.waitUntil(env.DB.prepare(`UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`).bind(Date.now(), roomId, email).run().then(() => poke(env, [email], { t: "me" })));
-        return bookStub(env, roomId).roomHere(roomId, email, thread, here);
+        // Only on the open: the heartbeat every 30 s cost a D1 write and a Person call each time.
+        if (out.opened) ctx.waitUntil(env.DB.prepare(`UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`).bind(Date.now(), roomId, email).run().then(() => poke(env, [email], { t: "me" })));
+        return { online: out.online };
       },
     },
     roomState: (roomId, query) => bookStub(env, roomId).roomState(roomId, email, query),

@@ -27,7 +27,7 @@ import { assetLinks } from "./androidLinks";
 import { avatarEmail, profileFor } from "./profile";
 import { bookStub, createBook, setRoomIcon, docRoomName, docRoomStub, FILE_TYPES, fileHeaders, inviteMember, isMember, maxBytes, searchRooms, sizeError, TYPES_ERROR, storeFile, waitsFor } from "./rooms";
 import { requestContext, track, visitorHash } from "./track";
-import { isOldHost, recordLegacy } from "./legacy";
+import { isOldHost, recordLegacy, recordOldRoute } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
@@ -67,6 +67,8 @@ export type Env = {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   AGENT_LIMIT: RateLimit;
+  /** Hashed IP prefixes refused on /mcp (comma-separated, src/index.ts), for a runaway machine. */
+  MCP_BLOCK?: string;
   /** /mcp JSON-RPC requests (POST with an id) per person (src/agent.ts handleAgentMcp). */
   MCP_LIMIT: RateLimit;
   EMAIL: SendEmail;
@@ -653,7 +655,9 @@ app.get("/yjs/:name", async (c) => {
 });
 
 // The app's own channel (one per person): "something you see changed, fetch it once" instead of polling.
-// /realtime; /ws-me is its old name, kept for tabs and apps that still use it.
+// /realtime; /ws-me is its old name. Deprecated (docs/content-rpc.md, "The old routes"): kept for older tabs and
+// for the app when the data flow is off (DATAFLOW_WSME=off). /ws/:id below is deprecated for the open room too: the
+// call (?call=1) and the Home look at one item (?peek=1) still use it. Do not add new uses.
 const appSocket = async (c: Context<Ctx>) => {
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
   // x-person: the DO learns whose it is, so it can tell that person's DM contacts when the app opens or closes.
@@ -662,12 +666,16 @@ const appSocket = async (c: Context<Ctx>) => {
   return c.env.PEOPLE.get(c.env.PEOPLE.idFromName(c.get("email"))).fetch(req);
 };
 app.get("/realtime", appSocket);
-app.get("/ws-me", appSocket);
+app.get("/ws-me", async (c) => {
+  if (c.req.header("upgrade") === "websocket") c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_me", c.req.raw, c.get("email"), "web"));
+  return appSocket(c);
+});
 app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
   // Not a member: maybe your DM, opened for the first time (src/dm.ts).
   if (!(await isMember(c.env.DB, id, c.get("email"))) && !(await openDm(c.env, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_room", c.req.raw, c.get("email"), c.req.query("call") === "1" ? "web call" : c.req.query("peek") === "1" ? "web peek" : "web room"));
   // When you last opened the room: the phone home lists rooms by it.
   // When you last opened the room (the phone home's order) and what you've read: your cached /api/me is stale now.
   // The call's own socket (Book.isCallSocket) is not the person opening the room.
@@ -688,7 +696,7 @@ const appHandler: ExportedHandler<Env> = {
 };
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
     // Plain http (scanners, mostly) made the OAuth provider throw (its resource URL must be https): every Worker
     // exception in Nov 2026 was one of these. Send them to https, and drop "//..." paths (no route starts that way).
@@ -697,6 +705,19 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     if (url.pathname.startsWith("//")) return new Response("not found", { status: 404 });
+    // A machine whose /mcp calls run away (Gui #7799: one IPv6 /64 made ~1100 calls a minute for hours): refused here,
+    // before auth, D1 or the DO. MCP_BLOCK = comma-separated sha256 (first 16 hex) of the IPv6 /64 ("a:b:c:d") or the
+    // IPv4 address, so this public repo never carries anyone's IP. Remove one once that machine is fixed.
+    if (url.pathname === "/mcp" && env.MCP_BLOCK) {
+      const ip = request.headers.get("cf-connecting-ip") ?? "";
+      const key = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+      if (ip && env.MCP_BLOCK.split(",").some((h) => h.trim() === hash))
+        return Response.json(
+          { jsonrpc: "2.0", id: null, error: { code: -32000, message: "This computer made too many deco.chat calls (a listen loop): update the CLI (deco-chat update) and restart it. Ask the deco.chat team to unblock it." } },
+          { status: 429, headers: { "retry-after": "600" } },
+        );
+    }
     if (isOldHost(url.hostname)) ctx.waitUntil(visitorHash(env, request).then((visitor) => recordLegacy(env, { kind: "host" }, { visitor })));
     if (url.pathname === "/mcp" && isAdminMcp(request, env)) return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);

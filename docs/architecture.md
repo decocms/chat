@@ -45,8 +45,8 @@ Rules:
 
 ## Real-time messages
 
-- The browser opens one WebSocket to the room (`/ws/:id` → `Book`) and one to the person (`/realtime` → `Person`; `/ws-me` is its old name and stays for old clients).
-- The ws-me data flow (a test, on for each person in `src/flags.ts`): the app opens no `/ws/:id`. `/realtime` sends `{ t: "room", book, ids, kind, seq }` and the app reads the content and sends the commands with the content API (`POST /api/rpc`). The room's other events come as `{ t: "live" }` while the room is open (`room.here`). Read [content-rpc.md](content-rpc.md).
+- The browser opens one WebSocket to the person (`/realtime` → `Person`). The room socket (`/ws/:id` → `Book`) and `/ws-me` (the old name of `/realtime`) are deprecated. The app opens a room over `/ws/:id`, and its personal socket over `/ws-me`, only when the data flow is off (`DATAFLOW_WSME=off`). Tabs of an older app also still open them. In every mode, `/ws/:id` still carries the call (`?call=1`) and the Home's look at one item (`?peek=1`).
+- The ws-me data flow (on for everyone; `src/flags.ts` has the kill switch): the app opens no `/ws/:id`. `/realtime` sends `{ t: "room", book, ids, kind, seq }` and the app reads the content and sends the commands with the content API (`POST /api/rpc`). The room's other events come as `{ t: "live" }` while the room is open (`room.here`). Read [content-rpc.md](content-rpc.md).
 - The Durable Objects use WebSocket hibernation. An idle socket costs nothing.
 - The app does not poll. When a value changes, the server sends a "poke" to the `Person`. The open tabs then fetch again one time.
 - Send only the data that changed. A large snapshot to each tab is a known problem.
@@ -57,7 +57,7 @@ Rules:
 - Every send to room sockets goes through `Book.sendTo`. It sends a JSON-RPC notification and counts bytes for each event type.
 - `Book.webSocketMessage` answers each JSON-RPC request with exactly one response. It does not answer a notification.
 - DM presence (the dots in the DM list) goes from `Person` to `Person`. The browser sends no request for it. The rules are in `src/presence.ts`.
-  - A person is online when their `Person` has one or more open `/ws-me` sockets (the `app` tag).
+  - A person is online when their `Person` has one or more open `/realtime` or `/ws-me` sockets (the `app` tag).
   - The first socket sends `online` to the `Person` of each DM contact (`POST /presence`). Contacts are the people of the DMs that have a message (`dmContacts`, one D1 read).
   - After the last socket closes, an alarm waits 30 seconds (`PRESENCE_GRACE`). Then it sends `offline`. A new socket in that time cancels it.
   - While the person is online, the alarm sends `online` again every 30 minutes. A stored `online` older than 75 minutes is offline.

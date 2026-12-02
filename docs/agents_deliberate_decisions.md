@@ -4255,4 +4255,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: IndexedDB for the outbox (asynchronous, rows show after the first draw); keep the composer lock and only show the row; a "Editar" action on a refused row; a toast for a failed reaction.
 - Risk: medium. A send that went to the room while its answer was lost shows "Não enviada" until the room's copy arrives; "Tentar de novo" is safe because of the `client_id`. A row in a thread that you do not open does not retry by itself; it gets its one automatic retry when you open the thread again. Two tabs on the same thread each write their own outbox to `localStorage`: the last write wins, so after a reload one tab's unsent rows can be missing (the room still has what it got). The live outbox has no cap; only the stored copy keeps the newest 50 per thread.
 - Undo: revert the commit.
+
+### 2026-12-01 · feat/realtime-for-all · Realtime flow on for everyone, through an outbox
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked to turn the realtime data flow on for everyone and deprecate the old routes; one Person call per viewer per event (#753) was too expensive for everyone.
+
+- Decision: the data flow is on for everyone, and the Book sends it through an outbox.
+  - `DATAFLOW_WSME` not set = everyone, `off` = nobody (the kill switch), a list = only those people.
+  - The Book keeps, per person, the events of the next 150 ms and sends them in one Person call (a JSON array). Message events of one kind merge their ids, a repeated state change goes once, and a live event that carries the whole value (online, receipts, typing and delta per message…) replaces the older one.
+  - The open room does not read itself again for a state event that came live in the last 5 s.
+  - `room.here` writes `opened_at` and pokes `{t:"me"}` only on the open, not on each heartbeat.
+  - The deprecated routes (`/ws/:id`, `/ws-me`) record `legacy_use` (kinds `route_ws_room`, `route_ws_me`) with the client and a hash of the person.
+- Other options: a direct socket from the Book to each viewer (that is `/ws/:id` again); a throttle on the streaming in the agent; Workers Analytics Engine for the route counts (no binding yet: a Cloudflare resource change).
+- Risk: medium. 150 ms more latency on each event; one wrong coalesce rule loses an intermediate value (only kinds that carry the whole value are coalesced).
+- Undo: `DATAFLOW_WSME=off` turns the flow off without a deploy; revert the commit for the outbox.
 - Status: open
