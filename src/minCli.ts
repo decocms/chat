@@ -1,5 +1,5 @@
 // The minimum CLI for the room tools (owner decision 5, Dec 2026): a deco-chat CLI older than this gets its room tools
-// refused with "atualize: deco-chat update", so a process that binds agents the old way stops instead of making new
+// refused with "atualize: npm i -g @decocms/chat@latest", so a process that binds agents the old way stops instead of making new
 // agents and names. Only the room tools: claude_rooms (the runner's check-in, which also updates the app), status and
 // the tools of no room keep working, so the machine can still update itself.
 //
@@ -36,4 +36,4 @@ export function isRoomTool(name: string, props: Record<string, unknown> | undefi
 
 /** The refusal its Claude reads (Portuguese first: the owner's words). */
 export const tooOldWords = (version: string, min: string) =>
-  `atualize: deco-chat update (this deco-chat CLI is ${version}; deco.chat's room tools need ${min} or newer. Run deco-chat update, then start listen again.)`;
+  `atualize: npm i -g @decocms/chat@latest (this deco-chat CLI is ${version}; deco.chat's room tools need ${min} or newer. Update it with npm i -g @decocms/chat@latest or bunx @decocms/chat@latest, then start listen again.)`;
