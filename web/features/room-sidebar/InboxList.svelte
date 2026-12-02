@@ -187,9 +187,9 @@
     {#if loading}{#each [0, 1, 2, 3, 4] as index (index)}<div
           data-inbox-skeleton
           aria-hidden="true"
-          class="flex gap-2.5 border-b border-sidebar-border px-3 py-2.5 max-md:py-3"
+          class="mx-1.5 flex min-h-16 items-center gap-3 px-3 py-2.5"
         >
-          <Skeleton class="size-8 shrink-0 rounded-full max-md:size-10" />
+          <Skeleton class="size-11 shrink-0 rounded-full" />
           <div class="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
             <Skeleton class={cn("h-3.5", index % 2 ? "w-3/5" : "w-4/5")} />
             <Skeleton class={cn("h-3", index % 2 ? "w-11/12" : "w-3/4")} />
@@ -246,6 +246,7 @@
                     }
                   : null}
               signal={row.signal}
+              unread={row.unread}
               progress={{ value: row.progress.width, color: look.text }}
               {tip}
               labels={{
@@ -256,12 +257,12 @@
               onopen={() => onopen(row.epic.id)}
             >
               {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
-                  <span class="relative block size-8 max-md:size-10"
+                  <span class="relative block size-11"
                     ><AgentMark
                       via={agentVia(row.creator.agent)}
                       tint
                       size="base"
-                      class="size-8 text-base max-md:size-10 max-md:text-lg"
+                      class="size-11 text-lg"
                     /><PersonAvatar
                       size="xs"
                       email={row.creator.author}
@@ -273,7 +274,7 @@
                     version={row.creator.author
                       ? vb.avatarVersion(row.creator.author)
                       : undefined}
-                    class="size-8 max-md:size-10"
+                    class="size-11"
                   />{/if}{/snippet}
             </InboxRow>
           </div>
