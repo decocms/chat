@@ -670,14 +670,22 @@ const BYPASS = { claude: "--dangerously-skip-permissions", codex: "--dangerously
  *  waited there for an answer nobody could give (Gimenes #6125). With auto mode off for that session, the question does
  *  not come. Only these sessions: the person's own settings do not change. */
 const NO_AUTO_MODE = JSON.stringify({ permissions: { disableAutoMode: "disable" } });
+/** The agent's variables (DECO_CHAT_ROOM, DECO_CHAT_AGENT_ID) as Codex config: `-c shell_environment_policy.set.<name>`.
+ *  Codex 0.172 runs a conversation opened without `-c` inside its shared app-server daemon, and its commands get the
+ *  daemon's environment, not the terminal's: the launch token did not reach `deco-chat`, the session was not linked and
+ *  the switch went off after its time limit. Set as config, the variables reach each command wherever the conversation
+ *  runs (a conversation with `-c` also runs in the terminal's own process). */
+const codexEnv = (vars: Record<string, string>) =>
+  Object.entries(vars).flatMap(([k, v]) => ["-c", `shell_environment_policy.set.${k}=${JSON.stringify(v)}`]);
 /** The agent's arguments before the first prompt: the bypass flag, Claude's session settings, and the conversation to
  *  resume (`claude --resume <id>`, `codex resume <id>`; Codex takes its flags after the subcommand). `fresh`: a new
- *  Claude conversation with that id (`--session-id`), so the runner knows its session without looking for its pid. */
-const agentArgs = (kind: "claude" | "codex", session?: string, fresh = false) =>
+ *  Claude conversation with that id (`--session-id`), so the runner knows its session without looking for its pid.
+ *  `vars`: the agent's variables, which Codex also gets as config (codexEnv). */
+const agentArgs = (kind: "claude" | "codex", session?: string, fresh = false, vars: Record<string, string> = {}) =>
   kind === "codex"
     ? session
-      ? ["resume", BYPASS.codex, session]
-      : [BYPASS.codex]
+      ? ["resume", BYPASS.codex, ...codexEnv(vars), session]
+      : [BYPASS.codex, ...codexEnv(vars)]
     : [BYPASS.claude, "--settings", NO_AUTO_MODE, ...(session ? [fresh ? "--session-id" : "--resume", session] : [])];
 /** What a running agent gets typed in to listen again. */
 const listenWords = (kind: "claude" | "codex") => (kind === "codex" ? CODEX_LISTEN_PROMPT() : LISTEN_PROMPT());
@@ -993,12 +1001,16 @@ const coreFree = (t?: CoreTerminal) => !!t && (t.status === "idle" || t.status =
 /** The argv of an agent's terminal, with its launch token and room in its env. An app opened from Finder has a short
  *  PATH, so on macOS and Linux the agent starts through the person's login shell (their PATH, as in a terminal). */
 function coreArgv(d: DesiredAgent, o: { session?: string; fresh: boolean }): string[] {
-  const argv = [d.kind, ...agentArgs(d.kind, o.session, o.fresh), listenTask(d.kind, d.room_id)];
+  const vars: Record<string, string> = {
+    DECO_CHAT_ROOM: d.room_id,
+    ...(/^a_[a-f0-9]{32}:[a-f0-9]{32}$/.test(d.token) ? { DECO_CHAT_AGENT_ID: d.token } : {}),
+  };
+  const argv = [d.kind, ...agentArgs(d.kind, o.session, o.fresh, vars), listenTask(d.kind, d.room_id)];
   if (process.platform === "win32") return argv;
   const shell = process.env.SHELL || "/bin/zsh";
   // fish has no "$0"/"$@": the POSIX form ran `exec ""` (exit 127) (Viktor #6423). fish passes the extra arguments in $argv.
   const exec = /(^|\/)fish$/.test(shell) ? "exec $argv" : 'exec "$0" "$@"';
-  const env = [`DECO_CHAT_ROOM=${d.room_id}`, ...(/^a_[a-f0-9]{32}:[a-f0-9]{32}$/.test(d.token) ? [`DECO_CHAT_AGENT_ID=${d.token}`] : [])];
+  const env = Object.entries(vars).map(([k, v]) => `${k}=${v}`);
   return ["/usr/bin/env", "DISABLE_AUTO_UPDATE=true", ...env, shell, "-ilc", exec, ...argv];
 }
 /** The session an agent opens with: the agent's last session (the server knows it, also after a /clear) when Claude Code
@@ -1035,7 +1047,11 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
     const answer = String(call("permission_wait", { message_id: e.ask.id, timeout_seconds: 1 }).text ?? "");
     const i = e.ask.options.indexOf(answer);
     if (i < 0) return false;
-    hc("keys", address, String(i + 1));
+    if (d.kind === "codex") {
+      // Codex: move the cursor to the option and confirm (its menus show `enter confirm`).
+      const move = i - (menu?.selected ?? 0);
+      hc("keys", address, ...Array<string>(Math.abs(move)).fill(move > 0 ? "down" : "up"), "enter");
+    } else hc("keys", address, String(i + 1));
     log("info", "claude", `@${d.name}: answered "${short(menu?.question, 60)}" from the room: ${answer}`, { room: d.room_id });
     delete e.ask;
     return true;
@@ -1338,6 +1354,24 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
   const label = `@${d.name} (${d.title})`;
   try {
     if (t.agent !== hcApp(d.kind)) {
+      // A Codex at a menu before its hooks run ("Hooks need review", for one) is not known to herdr as Codex yet: the
+      // terminal shows the program that started it (`env`) and no status. Its menu goes to the room like a blocked
+      // agent's, and the terminal is not ended while the menu is on the screen.
+      if (d.kind === "codex") {
+        const screen = String(hc("read", t.address, "--lines", "30").text ?? "");
+        if (TRUST_QUESTION.test(screen)) {
+          trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind);
+          hc("kill", t.address);
+          tended.delete(t.address);
+          log("warn", "reconcile", `${label}: it waited at "trust this folder?"; trusted the folder and ended its terminal to open it again`, { room: d.room_id });
+          return;
+        }
+        const atMenu = !!menuOf(screen);
+        if (atMenu) e.blocked_since ??= Date.now();
+        else delete e.blocked_since;
+        screenAsk(e, t.address, d);
+        if (atMenu) return;
+      }
       // Still a shell after 2 minutes (it did not start, or it exited and a shell stayed): end it, the next pass opens it.
       if (Date.now() - (e.opened_at ?? 0) > 2 * 60_000) {
         hc("kill", t.address);
