@@ -3,7 +3,7 @@
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
   import { viewerText } from "./copy";
   import { sourceMode, type SourceMode } from "./sourceMode";
-  /** "Renderizado | Código" in a file's title bar: an HTML or Markdown file drawn, or its source. */
+  /** "Renderizado | Código" in a file's title bar: a Markdown file formatted, or its source. */
   let { lang }: { lang: "pt" | "en" } = $props();
   const text = (key: Parameters<typeof viewerText>[1]) => viewerText(lang, key);
 </script>

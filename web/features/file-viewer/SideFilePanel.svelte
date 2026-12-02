@@ -31,7 +31,7 @@
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
   const t = (pt: string, en: string) => (lang === "en" ? en : pt);
-  /** HTML and Markdown get "Renderizado | Código" in the title bar. */
+  /** Markdown gets "Renderizado | Código" in the title bar; HTML does not. */
   const toggled = $derived(
     !!$view && hasSourceView(viewerKind($view.witness.type, $view.name)),
   );

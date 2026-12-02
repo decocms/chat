@@ -77,7 +77,6 @@ export function createFileViewer(options: {
     indexTimer: unknown | null = null,
     readTimer: unknown | null = null,
     controller: AbortController | null = null,
-    sourceTicket = -1,
     trigger: HTMLElement | null = null;
   let pins: FilesSession | null = null,
     unsubscribePins: (() => void) | undefined;
@@ -476,48 +475,6 @@ export function createFileViewer(options: {
     },
     mediaError(ticket: number) {
       failed(ticket, "preview-failed");
-    },
-    /** An HTML file's source, for the Code view: read once, as bounded text, on the open read's signal. It also
-     *  readies the read, since no frame loads to do it. */
-    async source(ticket: number) {
-      const value = get(state),
-        content = value.content;
-      if (
-        !owns(ticket) ||
-        !value.target ||
-        content?.kind !== "html" ||
-        content.operation !== ticket ||
-        content.text !== undefined ||
-        sourceTicket === ticket
-      )
-        return;
-      sourceTicket = ticket;
-      try {
-        const text = await api.text(
-          FileTarget.parse(value.target),
-          controller?.signal ?? new AbortController().signal,
-        );
-        if (!owns(ticket)) return;
-        cancel(readTimer);
-        readTimer = null;
-        state.update((current) =>
-          current.content?.operation === ticket
-            ? {
-                ...current,
-                phase: "ready",
-                error: "",
-                content: {
-                  ...current.content,
-                  text: text.text,
-                  truncated: text.truncated,
-                },
-              }
-            : current,
-        );
-      } catch (error) {
-        if (sourceTicket === ticket) sourceTicket = -1;
-        failed(ticket, failure(error));
-      }
     },
     closeUser() {
       if (!get(state).open) return;

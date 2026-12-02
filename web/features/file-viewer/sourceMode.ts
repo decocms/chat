@@ -1,14 +1,14 @@
 import { writable } from "svelte/store";
 import type { ViewerKind } from "./model";
 
-/** How an HTML or Markdown file shows: drawn (the page, the formatted text) or its source. */
+/** How a Markdown file shows: formatted or its source. */
 export type SourceMode = "rendered" | "code";
 
 const KEY = "deco-chat:file-source-mode";
 
-/** Only HTML and Markdown have two views. Other files keep their one view and get no toggle. */
+/** Only Markdown has two views. HTML always opens drawn in its sandboxed frame; other files keep their one view. */
 export const hasSourceView = (kind: ViewerKind | undefined) =>
-  kind === "html" || kind === "markdown";
+  kind === "markdown";
 
 function saved(): SourceMode {
   try {
@@ -18,7 +18,7 @@ function saved(): SourceMode {
   }
 }
 
-/** The last choice, for this tab's session: the next HTML or Markdown file opens the same way. */
+/** The last choice, for this tab's session: the next Markdown file opens the same way. */
 export const sourceMode = writable<SourceMode>(saved());
 
 sourceMode.subscribe((mode) => {

@@ -4414,17 +4414,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
-### 2026-12-02 · feat/file-preview-render-toggle · Renderizado or Código for HTML and Markdown files
+### 2026-12-02 · feat/file-preview-render-toggle · Renderizado or Código for Markdown files; HTML always drawn
 
 - Agent: claude-opus-5-5
-- Context: A person asked for a "Renderizado | Código" toggle in the file pane, for HTML and Markdown files, that keeps the last choice in the session. The pane already drew HTML (a frame with `sandbox="allow-scripts"`, under the file's sandbox CSP) and Markdown (`RichContent`), but had no way to see the source.
+- Context: A person asked for a "Renderizado | Código" toggle in the file pane that keeps the last choice in the session. The first version gave it to HTML and Markdown. The requester then chose to keep it only for Markdown: an HTML file opens drawn, as before, with no code view. The pane already drew HTML (a frame with `sandbox="allow-scripts"`, under the file's sandbox CSP) and Markdown (`RichContent`), but had no way to see a Markdown file's source.
 - Decision:
-  - A segmented `ToggleGroup` (`SourceToggle`, in `web/features/file-viewer/`) in the title bar of the beside-chat pane and of the large viewer, only for HTML and Markdown. The labels are "Renderizado | Código" in Portuguese and "Preview | Code" in English. It is a small feature component because two title bars use it.
+  - A segmented `ToggleGroup` (`SourceToggle`, in `web/features/file-viewer/`) in the title bar of the beside-chat pane and of the large viewer, only for Markdown. The labels are "Renderizado | Código" in Portuguese and "Preview | Code" in English. It is a small feature component because two title bars use it.
+  - HTML gets no toggle and is never shown as source, even when Código was the last choice. The source view shows the Markdown text the viewer already read, so there is no extra read.
   - The choice is a store kept in `sessionStorage` (`deco-chat:file-source-mode`), so it lasts for the tab's session, not for good.
-  - An HTML file's source is read only when Código is shown (the same bounded text read as a text file), not each time the file opens.
   - Beside the chat, the HTML frame takes the pane's height (`flex-1`), not 70% of the window. The large viewer keeps its height.
   - No `track()` event: the browser app has no event path (the same as the earlier entries).
-- Other options: `localStorage` (the choice would last after the tab closes; the request said a session is enough). A `srcdoc` frame or a blob URL (the frame already loads the file from its own URL under a sandbox CSP, with no `allow-same-origin`, so nothing changed there).
+- Other options: a code view for HTML too (the first version; the requester dropped it). `localStorage` (the choice would last after the tab closes; the request said a session is enough).
 - Risk: low
 - Undo: Revert the commit.
 - Status: open

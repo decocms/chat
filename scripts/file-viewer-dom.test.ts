@@ -400,9 +400,10 @@ function pick(target: Element, label: string) {
   flushSync();
 }
 
-test("HTML opens drawn in a sandboxed frame that fills the pane; Código shows its source", async () => {
+test("HTML opens drawn in a sandboxed frame that fills the pane, with no Renderizado | Código toggle", async () => {
   const { sourceMode } = await import("../web/features/file-viewer/sourceMode");
-  sourceMode.set("rendered");
+  // Even with Código as the last choice, HTML is never shown as source.
+  sourceMode.set("code");
   const page = "<!doctype html><h1>Oi</h1>";
   const { target, reads, side } = await renderSide(
     { ...file("aa"), name: "page.html", type: "text/html", size: page.length },
@@ -413,17 +414,11 @@ test("HTML opens drawn in a sandboxed frame that fills the pane; Código shows i
   // allow-scripts alone: never with allow-same-origin, so the page cannot reach the app's session.
   expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
   expect(frame.className).toContain("flex-1");
-  expect(reads).toEqual([]);
-  pick(target, "Código");
-  await settle();
-  expect(target.querySelector("iframe")).toBeNull();
-  expect(target.querySelector("[data-file-source]")?.textContent).toBe(page);
-  expect(reads).toEqual(["aa"]);
-  pick(target, "Renderizado");
-  await settle();
-  expect(target.querySelector("iframe")).not.toBeNull();
+  expect(target.querySelector("[data-file-source-toggle]")).toBeNull();
   expect(target.querySelector("[data-file-source]")).toBeNull();
+  expect(reads).toEqual([]);
   side.dispose();
+  sourceMode.set("rendered");
 });
 
 test("Markdown opens formatted; the last choice (Código) holds for the next file and the session", async () => {

@@ -75,7 +75,7 @@
       ? viewerKind($view.file.type, $view.file.name)
       : $view.content?.kind) === "image",
   );
-  /** HTML and Markdown open drawn, or as source when that was the last choice in this session. */
+  /** Markdown opens formatted, or as source when that was the last choice in this session. */
   const toggled = $derived(
     hasSourceView(
       $view.file
@@ -84,11 +84,6 @@
     ),
   );
   const code = $derived(toggled && $sourceMode === "code");
-  $effect(() => {
-    const content = $view.content;
-    if (code && content?.kind === "html" && content.text === undefined)
-      void controller.source(content.operation);
-  });
   const locale = $derived(lang === "en" ? "en" : "pt-BR");
   const sent = $derived.by(() => {
     const file = $view.file;
@@ -293,17 +288,10 @@
           >{/if}
       {:else if $view.content}
         {#key $view.content.operation}
-          {#if code && ($view.content.kind === "html" || $view.content.kind === "markdown")}
-            {#if $view.content.text !== undefined}<pre
-                data-file-source
-                class="m-0 max-w-full overflow-auto whitespace-pre-wrap break-words font-mono text-sm">{$view
-                  .content.text}</pre>
-            {:else if $view.phase === "ready"}<p
-                role="status"
-                class="m-0 text-muted-foreground"
-              >
-                {text("source")}
-              </p>{/if}
+          {#if code && $view.content.kind === "markdown" && $view.phase === "ready"}<pre
+              data-file-source
+              class="m-0 max-w-full overflow-auto whitespace-pre-wrap break-words font-mono text-sm">{$view
+                .content.text ?? ""}</pre>
           {:else if ["image", "audio", "html", "pdf"].includes($view.content.kind)}
             {@const operation = $view.content.operation}
             <ViewerMedia
@@ -387,7 +375,7 @@
               }}>{text("next")}</Button
             >
           </nav>{/if}
-        {#if ($view.content.truncated && ($view.content.kind !== "html" || code)) || ($view.content.kind === "csv" && csv.truncated)}<p
+        {#if $view.content.truncated || ($view.content.kind === "csv" && csv.truncated)}<p
             role="status"
             class="m-0 text-sm text-muted-foreground"
           >
