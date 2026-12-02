@@ -75,7 +75,7 @@
           ></span>{/if}
         {#if agent}<span
             aria-hidden="true"
-            class="grid size-8 shrink-0 place-items-center rounded-lg bg-warning text-xs font-semibold text-white max-md:size-10"
+            class="grid size-8 shrink-0 place-items-center rounded-lg bg-warning text-xs font-semibold text-warning-foreground max-md:size-10"
             >✳</span
           >{:else}<PersonAvatar
             email={row.last?.author ?? row.epic.owner}
@@ -120,11 +120,11 @@
               ></span>{:else if row.signal?.kind === "mention"}<span
                 data-inbox-signal="mention"
                 title={vb.t("você foi mencionado")}
-                class="grid size-[18px] shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-neutral-950"
+                class="grid size-[18px] shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-brand-foreground"
                 >@</span
               >{:else if row.signal?.kind === "unread"}<span
                 data-inbox-signal="unread"
-                class="grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-neutral-950"
+                class="grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-brand-foreground"
                 >{row.signal.n}</span
               >{/if}{#if row.done}<span class="text-xs text-muted-foreground"
                 >✓</span
