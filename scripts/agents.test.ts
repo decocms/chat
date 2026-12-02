@@ -29,6 +29,7 @@ import {
   terminalControl,
 } from "../web/features/sandboxes/terminalProtocol";
 import { agentQueue } from "../web/features/agents/model";
+import { permissionAsk } from "../web/features/chat/privacy";
 import { sandboxStateText } from "../web/features/sandboxes/copy";
 import { sandboxLog } from "../web/features/sandboxes/log";
 import { createRoomAgentSession } from "../web/features/agents/room";
@@ -825,6 +826,85 @@ test("queue excludes server-marked approval replies even when the parent questio
     },
   ];
   expect(agentQueue(room, 200).map((item) => item.message.id)).toEqual([2]);
+});
+
+test("the queue of random rooms is the one that reading all the acks for each message gives", () => {
+  const scan = (room: Room, now: number) => {
+    const seen = new Set<number>();
+    return [...room.messages, ...(room.origins ?? [])]
+      .filter((message) => {
+        if (seen.has(message.id)) return false;
+        seen.add(message.id);
+        const parent = message.reply_to
+          ? [...room.messages, ...(room.origins ?? [])].find(
+              (m) => m.id === message.reply_to,
+            )
+          : undefined;
+        return (
+          message.author === room.me &&
+          !message.kind &&
+          !message.answers_ask &&
+          !!message.text &&
+          message.ts > now - 48 * 3600e3 &&
+          !(parent && permissionAsk(parent))
+        );
+      })
+      .map((message) => {
+        const acks = (room.acks ?? []).filter(
+          (ack) => ack.email === room.me && ack.msg_id === message.id,
+        );
+        const has = (status: string) =>
+          acks.some((ack) => ack.status === status);
+        const phase =
+          has("done") || has("idle") || has("dismissed")
+            ? null
+            : has("blocked")
+              ? "blocked"
+              : has("doing")
+                ? "doing"
+                : "queued";
+        return { message, phase };
+      })
+      .filter((item) => item.phase !== null);
+  };
+  let seed = 11;
+  const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const now = 100 * 3600e3;
+  const statuses = ["doing", "done", "idle", "blocked", "dismissed", "queued"];
+  for (let round = 0; round < 200; round++) {
+    const room = fixtureRoom();
+    const people = [room.me, "other@x.com"];
+    const n = 1 + rand(40);
+    const lines = Array.from({ length: n }, (_, i) => ({
+      id: 1 + rand(n + 3),
+      thread: "main",
+      author: people[rand(2)],
+      ts: now - rand(60) * 3600e3,
+      text: rand(6) ? "do it" : "",
+      ...(rand(5) ? {} : { kind: "agent" as const }),
+      ...(rand(8) ? {} : { answers_ask: true }),
+      ...(rand(3)
+        ? {}
+        : {
+            reply_to: 1 + rand(n + 3),
+            ...(rand(2)
+              ? {}
+              : {
+                  text: "\u23f8 ok",
+                  choices: '{"options":["Aprovar","Negar"]}',
+                }),
+          }),
+    }));
+    room.messages = lines.slice(0, rand(n + 1));
+    room.origins = rand(2) ? lines.slice(rand(n + 1)) : undefined;
+    room.acks = Array.from({ length: rand(30) }, () => ({
+      msg_id: 1 + rand(n + 3),
+      email: people[rand(2)],
+      status: statuses[rand(statuses.length)],
+      ts: 0,
+    })) as unknown as Room["acks"];
+    expect(agentQueue(room, now)).toEqual(scan(room, now));
+  }
 });
 
 test("the @ list has every agent you call here: sandboxes, the runner's agents and the ones a session opened by hand (Gimenes #6546)", async () => {

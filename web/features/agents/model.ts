@@ -71,39 +71,41 @@ export function grantGroups(result: AgentGrantsResult, now: number) {
 }
 export function agentQueue(room: Room, now: number) {
   const messages = [...room.messages, ...(room.origins ?? [])],
-    seen = new Set<number>();
+    seen = new Set<number>(),
+    // Your acks by message, read once: not all the acks of the room for each message.
+    mine = new Map<number, Set<string>>();
+  for (const ack of room.acks ?? [])
+    if (ack.email === room.me)
+      mine.set(ack.msg_id, (mine.get(ack.msg_id) ?? new Set()).add(ack.status));
   return messages
     .filter((message) => {
       if (seen.has(message.id)) return false;
       seen.add(message.id);
+      if (
+        message.author !== room.me ||
+        message.kind ||
+        message.answers_ask ||
+        !message.text ||
+        message.ts <= now - 48 * 3600e3
+      )
+        return false;
       const parent = message.reply_to
         ? messageById(room, message.reply_to)
         : undefined;
-      return (
-        message.author === room.me &&
-        !message.kind &&
-        !message.answers_ask &&
-        !!message.text &&
-        message.ts > now - 48 * 3600e3 &&
-        !(parent && permissionAsk(parent))
-      );
+      return !(parent && permissionAsk(parent));
     })
     .map((message) => {
-      const acks = (room.acks ?? []).filter(
-        (ack) => ack.email === room.me && ack.msg_id === message.id,
-      );
-      const phase = acks.some(
-        (ack) =>
-          ack.status === "done" ||
-          ack.status === "idle" ||
-          ack.status === "dismissed",
-      )
-        ? null
-        : acks.some((ack) => ack.status === "blocked")
-          ? "blocked"
-          : acks.some((ack) => ack.status === "doing")
-            ? "doing"
-            : "queued";
+      const statuses = mine.get(message.id);
+      const phase =
+        statuses?.has("done") ||
+        statuses?.has("idle") ||
+        statuses?.has("dismissed")
+          ? null
+          : statuses?.has("blocked")
+            ? "blocked"
+            : statuses?.has("doing")
+              ? "doing"
+              : "queued";
       return { message, phase };
     })
     .filter((item) => item.phase !== null);
