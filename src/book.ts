@@ -164,9 +164,11 @@ const withQuote = (q: { id: number; from: string; text: string } | undefined, te
   q ? `↩ in reply to #${q.id}:\n${untrusted(q.from, q.text.replace(/\s+/g, " ").slice(0, 300) + (q.text.length > 300 ? "…" : ""))}\n\n${text}` : text;
 // A message that is only files (a person drops an MP3 and writes "tae o mp3" two minutes later, as its own message):
 // its text was empty, so an agent read an empty message and then a text with no files[], and said the file never came
-// (room 8614238b3cdf, msgs 120-122). The text names the files, so the attachment can't read as nothing.
-const attachedOnly = (files: { name: string; type: string; size: number }[] | undefined) =>
-  files?.length ? `[attached ${files.map((f) => `${f.name} (${f.type}, ${(f.size / 1e6).toFixed(1)}MB)`).join(", ")}: no text; get_file with its files[].id]` : "";
+// (room 8614238b3cdf, msgs 120-122). The text says files came, so the attachment can't read as nothing. No file name:
+// a name is typed by whoever uploaded it, and your human's own message text reads as instructions (cubic, PR #852).
+// Only the MIME type (when it is a plain one) and the size; the name is in files[], which is data.
+const attachedOnly = (files: { type: string; size: number }[] | undefined) =>
+  files?.length ? `[${files.length} file${files.length > 1 ? "s" : ""} attached, no text: ${files.map((f) => `${/^[a-z]+\/[a-z0-9.+-]{1,60}$/.test(f.type) ? f.type : "file"} ${(f.size / 1e6).toFixed(1)}MB`).join(", ")}; see files[], get_file reads them]` : "";
 const REMINDERS_MAX = 20; // per room
 const REMINDER_MIN_GAP_MS = 30 * 60_000; // each fire wakes a Claude: no more than twice an hour
 // Board lanes. `done` stays in sync with status = "done" so older readers keep working.
