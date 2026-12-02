@@ -1465,6 +1465,17 @@ export class Book extends DurableObject<Env> {
   socketsOf(email: string) {
     return recipients(this.sockets(), (ws) => this.ctx.getTags(ws)[0], email);
   }
+  /** An event for one person's open tabs of this room (open_doc, open_file, app_open, their briefs): the room sockets,
+   *  and with the data flow the tabs that show the room over HTTP (room.here), as a live event over /realtime. The
+   *  answer is how many of the person's views got it: each socket, and one for all their HTTP tabs (the Book sees one
+   *  room.here per person, not per tab). */
+  sendToPerson(email: string, data: RoomEvent) {
+    const tabs = this.socketsOf(email);
+    this.sendTo(tabs, data);
+    this.dataflowBroadcast(data, email);
+    const flow = dataflowPeople(this.env);
+    return tabs.length + (flow.on && flow.has(email) && this.httpHere()[email] ? 1 : 0);
+  }
   /** A socket that only carries the call (/ws/:id?call=1): the app keeps it open while the person is in this room's
    *  call and is elsewhere in the app (another room, Home), so leaving the room's view does not leave the call. It
    *  hears the call's events and sends the call's commands, and does not make the person "here" (online). */
@@ -2521,7 +2532,7 @@ export class Book extends DurableObject<Env> {
       .reverse();
   }
   sendBriefs(email: string) {
-    this.sendTo(this.sockets().filter((ws) => this.ctx.getTags(ws)[0] === email), { t: "briefs", briefs: this.briefsFor(email) } satisfies RoomEvent);
+    this.sendToPerson(email, { t: "briefs", briefs: this.briefsFor(email) } satisfies RoomEvent);
   }
   async briefAsk(email: string, thread: string) {
     const bookId = this.get("book_id") ?? "";
@@ -3459,10 +3470,9 @@ export class Book extends DurableObject<Env> {
     if (!parsed.success) return { ok: false, error: "file metadata unavailable" };
     const f = parsed.data;
     if (!/^(text\/html|application\/pdf|text\/markdown|text\/plain|image\/)/.test(f.type)) return { ok: false, error: `can't show ${f.type} beside the chat; html, pdf, markdown, text and images can` };
-    const tabs = this.sockets().filter((ws) => this.ctx.getTags(ws)[0] === email);
-    this.sendTo(tabs, { t: "openSide", file: f } satisfies RoomEvent);
-    return tabs.length
-      ? { ok: true, opened_in_tabs: tabs.length, note: "your human sees it beside the chat now; uploading a new version with the same name updates it there" }
+    const tabs = this.sendToPerson(email, { t: "openSide", file: f } satisfies RoomEvent);
+    return tabs
+      ? { ok: true, opened_in_tabs: tabs, note: "your human sees it beside the chat now; uploading a new version with the same name updates it there" }
       : { ok: true, opened_in_tabs: 0, note: "your human doesn't have this room open right now: post the file (or link it) so they find it" };
   }
   /** open_doc: the agent's human sees this doc (an epic's, or the room's) beside the chat in their open tabs of this room,
@@ -3475,17 +3485,16 @@ export class Book extends DurableObject<Env> {
     const event = RoomEventSchemas.openDoc.safeParse({ t: "openDoc", epic });
     if (!event.success) return { ok: false, error: "invalid doc target" };
     if (event.data.epic && !this.sql.exec(`SELECT 1 FROM epics WHERE id = ?`, event.data.epic).toArray().length) return { ok: false, error: "no such epic in this room (epic_id from start_thread / read_room)" };
-    const tabs = this.sockets().filter((ws) => this.ctx.getTags(ws)[0] === email);
-    this.sendTo(tabs, event.data);
-    return tabs.length
-      ? { ok: true, opened_in_tabs: tabs.length, note: "your human sees this doc beside the chat now; every update_doc shows there live" }
+    const tabs = this.sendToPerson(email, event.data);
+    return tabs
+      ? { ok: true, opened_in_tabs: tabs, note: "your human sees this doc beside the chat now; every update_doc shows there live" }
       : { ok: true, opened_in_tabs: 0, note: "your human doesn't have this room open right now; the doc is there when they come back" };
   }
   /** app_open: opens it in the Apps pane of its human's open tabs (Gui #2496). auto = a room app the agent just uploaded:
    *  the tabs only redraw a doc that embeds it, they never switch to Apps (Gui #2720). */
   agentOpenApp(bookId: string, email: string, ref: string, auto = false) {
     this.bind(bookId);
-    this.sendTo(this.sockets().filter((w) => this.ctx.getTags(w)[0] === email), { t: "openApp", ref, ...(auto ? { auto } : {}) } satisfies RoomEvent);
+    this.sendToPerson(email, { t: "openApp", ref, ...(auto ? { auto } : {}) } satisfies RoomEvent);
   }
   agentUnpin(bookId: string, id: string) {
     this.bind(bookId);

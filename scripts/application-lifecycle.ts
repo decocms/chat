@@ -49,6 +49,9 @@ export type ApplicationLifecycleOptions = {
   /** Idempotent actual Edit + synchronized live Yjs readiness; never fallback. */
   openEditor(): Promise<void>;
   closeEditor(): Promise<void>;
+  /** The open room's own sockets: 1 (/ws/:id) when the realtime data flow is off, 0 when it is on (the room then
+   *  goes over POST /api/rpc and /realtime; docs/content-rpc.md). */
+  bookSockets: 0 | 1;
   /** Count this page's actual WebSocket open/close events, not server guesses. */
   activeSockets(): ApplicationSockets;
   step(name: string, run: () => Promise<void>): Promise<void>;
@@ -154,7 +157,7 @@ export async function auditApplicationLifecycle(
         await options.openRoom(options.roomId, options.epicId);
         await options.openEditor();
         const warmupEditor = socketCheck(0, "synchronized-editor", {
-          book: 1,
+          book: options.bookSockets,
           personal: 1,
           yjs: 1,
         });
@@ -165,12 +168,12 @@ export async function auditApplicationLifecycle(
         await expect
           .poll(
             socketCheck(0, "closed-editor-main", {
-              book: 1,
+              book: options.bookSockets,
               personal: 1,
               yjs: 0,
             }),
           )
-          .toEqual({ book: 1, personal: 1, yjs: 0 });
+          .toEqual({ book: options.bookSockets, personal: 1, yjs: 0 });
         await expect(
           page.locator("[data-document-editor] .cm-editor"),
         ).toHaveCount(0);
@@ -190,23 +193,23 @@ export async function auditApplicationLifecycle(
           await expect
             .poll(
               socketCheck(cycle, "synchronized-editor", {
-                book: 1,
+                book: options.bookSockets,
                 personal: 1,
                 yjs: 1,
               }),
             )
-            .toEqual({ book: 1, personal: 1, yjs: 1 });
+            .toEqual({ book: options.bookSockets, personal: 1, yjs: 1 });
           await options.closeEditor();
           await options.openRoom(options.roomId);
           await expect
             .poll(
               socketCheck(cycle, "closed-editor-main", {
-                book: 1,
+                book: options.bookSockets,
                 personal: 1,
                 yjs: 0,
               }),
             )
-            .toEqual({ book: 1, personal: 1, yjs: 0 });
+            .toEqual({ book: options.bookSockets, personal: 1, yjs: 0 });
           await expect(
             page.locator("[data-document-editor] .cm-editor"),
           ).toHaveCount(0);
