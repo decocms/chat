@@ -1064,8 +1064,8 @@ const HOOKED_MENU = /Do you want to (proceed|make this edit|create|allow|run|fet
 /** One pass of the room-question fallback for a runner terminal; true when `e` changed. */
 function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
   const session = agentCallSession(d.kind, e.session, d.session, !!d.session && heldElsewhere.has(d.session));
-  // A fresh Codex chooses its own thread id. Wait for its hook to bind that id before making room calls.
-  if (d.kind === "codex" && !session) return false;
+  // Wait until this terminal has a bound session; otherwise the CLI call would bind to the runner's identity.
+  if (!session) return false;
   const call = (tool: string, args: Record<string, unknown>) => {
     try {
       const env = agentCallEnv(process.env, { kind: d.kind, session, room: d.room_id, token: d.token });

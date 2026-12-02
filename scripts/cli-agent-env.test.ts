@@ -42,3 +42,8 @@ test("room calls follow the server's current session after /clear", () => {
   expect(agentCallSession("codex", launched, current)).toBe(current);
   expect(agentCallSession("claude", launched, undefined)).toBe(launched);
 });
+
+test("room calls wait rather than use the runner identity when no agent session is known", () => {
+  expect(agentCallSession("claude", undefined, undefined)).toBeUndefined();
+  expect(agentCallSession("codex", undefined, undefined)).toBeUndefined();
+});
