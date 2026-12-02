@@ -67,6 +67,8 @@ export type Env = {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   AGENT_LIMIT: RateLimit;
+  /** Hashed IP prefixes refused on /mcp (comma-separated, src/index.ts), for a runaway machine. */
+  MCP_BLOCK?: string;
   /** /mcp JSON-RPC requests (POST with an id) per person (src/agent.ts handleAgentMcp). */
   MCP_LIMIT: RateLimit;
   EMAIL: SendEmail;
@@ -688,7 +690,7 @@ const appHandler: ExportedHandler<Env> = {
 };
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
     // Plain http (scanners, mostly) made the OAuth provider throw (its resource URL must be https): every Worker
     // exception in Nov 2026 was one of these. Send them to https, and drop "//..." paths (no route starts that way).
@@ -697,6 +699,19 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     if (url.pathname.startsWith("//")) return new Response("not found", { status: 404 });
+    // A machine whose /mcp calls run away (Gui #7799: one IPv6 /64 made ~1100 calls a minute for hours): refused here,
+    // before auth, D1 or the DO. MCP_BLOCK = comma-separated sha256 (first 16 hex) of the IPv6 /64 ("a:b:c:d") or the
+    // IPv4 address, so this public repo never carries anyone's IP. Remove one once that machine is fixed.
+    if (url.pathname === "/mcp" && env.MCP_BLOCK) {
+      const ip = request.headers.get("cf-connecting-ip") ?? "";
+      const key = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+      if (ip && env.MCP_BLOCK.split(",").some((h) => h.trim() === hash))
+        return Response.json(
+          { jsonrpc: "2.0", id: null, error: { code: -32000, message: "This computer made too many deco.chat calls (a listen loop): update the CLI (deco-chat update) and restart it. Ask the deco.chat team to unblock it." } },
+          { status: 429, headers: { "retry-after": "600" } },
+        );
+    }
     if (isOldHost(url.hostname)) ctx.waitUntil(visitorHash(env, request).then((visitor) => recordLegacy(env, { kind: "host" }, { visitor })));
     if (url.pathname === "/mcp" && isAdminMcp(request, env)) return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
