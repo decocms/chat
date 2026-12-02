@@ -4,11 +4,11 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import { agentVia } from "../../lib/components/agent";
-  import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
   import { epicStatusLook } from "./model";
   import InboxRow from "./InboxRow.svelte";
+  import InboxSkeleton from "./InboxSkeleton.svelte";
   import { untrack } from "svelte";
   import {
     inboxDiff,
@@ -177,25 +177,15 @@
             : "bg-muted text-foreground hover:bg-accent",
         )}
         onclick={() => (filter = key)}
-        >{label}{#if loading}<Skeleton
-            class="ml-1 inline-block h-2.5 w-3 align-middle"
-          />{:else}<span class="ml-1 opacity-60">{view.counts[key]}</span
+        >{label}{#if loading}<!-- Inline in the chip (a button holds no div): Skeleton's look on a span. --><span
+            data-slot="skeleton"
+            class="ml-1 inline-block h-2.5 w-3 animate-pulse rounded-md bg-secondary-hover align-middle motion-reduce:[animation-duration:0.01ms] motion-reduce:[animation-iteration-count:1]"
+          ></span>{:else}<span class="ml-1 opacity-60">{view.counts[key]}</span
           >{/if}</button
       >{/each}
   </div>
   <div class="flex min-w-0 flex-col max-md:min-h-0 max-md:overflow-y-auto">
-    {#if loading}{#each [0, 1, 2, 3, 4] as index (index)}<div
-          data-inbox-skeleton
-          aria-hidden="true"
-          class="flex gap-2.5 px-3 py-2.5 max-md:py-3"
-        >
-          <Skeleton class="size-8 shrink-0 rounded-full max-md:size-10" />
-          <div class="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
-            <Skeleton class={cn("h-3.5", index % 2 ? "w-3/5" : "w-4/5")} />
-            <Skeleton class={cn("h-3", index % 2 ? "w-11/12" : "w-3/4")} />
-            <Skeleton class="mt-0.5 h-[2px] w-full" />
-          </div>
-        </div>{/each}{:else}
+    {#if loading}<InboxSkeleton />{:else}
       {#each shown as row (row.epic.id)}
         {@const look = epicStatusLook(row.status)}
         {@const tip = tipLines(row)}

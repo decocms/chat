@@ -1,0 +1,222 @@
+// The room sidebar's inbox (flag sidebarInbox) in happy-dom: its loading skeleton has the real row's shape, the chip
+// placeholders sit inline, and a room that already has its state (a cached one) never draws the skeleton.
+import { expect, test } from "bun:test";
+import { plugin } from "bun";
+import { readFileSync } from "node:fs";
+import { compile, compileModule } from "svelte/compiler";
+import { Window } from "happy-dom";
+import type { Room } from "../shared/room";
+
+const environment = new Window({ url: "https://deco-chat.test/b/aaaaaa" });
+for (const name of [
+  "window",
+  "document",
+  "navigator",
+  "location",
+  "Node",
+  "Element",
+  "HTMLElement",
+  "HTMLButtonElement",
+  "SVGElement",
+  "DocumentFragment",
+  "Text",
+  "Comment",
+  "MutationObserver",
+  "ResizeObserver",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "KeyboardEvent",
+  "CustomEvent",
+  "getComputedStyle",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "matchMedia",
+]) {
+  const value =
+    name === "window" ? environment : Reflect.get(environment, name);
+  Object.defineProperty(globalThis, name, {
+    value:
+      typeof value === "function" &&
+      [
+        "getComputedStyle",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "matchMedia",
+      ].includes(name)
+        ? value.bind(environment)
+        : value,
+    configurable: true,
+    writable: true,
+  });
+}
+plugin({
+  name: "inbox-components",
+  setup(build) {
+    build.onLoad({ filter: /\.svelte\.js$/ }, (args) => ({
+      contents: compileModule(readFileSync(args.path, "utf8"), {
+        filename: args.path,
+        generate: "client",
+      }).js.code,
+      loader: "js",
+    }));
+    build.onLoad({ filter: /\.svelte$/ }, (args) => ({
+      contents: compile(readFileSync(args.path, "utf8"), {
+        filename: args.path,
+        generate: "client",
+        css: "injected",
+      }).js.code,
+      loader: "js",
+    }));
+  },
+});
+const { mount, unmount, flushSync } = await import("svelte");
+const { default: InboxList } =
+  await import("../web/features/room-sidebar/InboxList.svelte");
+
+const ME = "gimenes@deco.cx";
+const vb = {
+  t: (text: string, vars?: Record<string, string | number>) =>
+    text.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? "")),
+  ago: () => "5 min",
+  name: (email: string) => email.split("@")[0]!,
+  avatarVersion: () => null,
+  epicBusy: () => null,
+  waitsIn: () => [],
+};
+const baseRoom = (over: Partial<Room>): Room =>
+  ({
+    id: "r",
+    me: ME,
+    book: { title: "Sala", owner: ME },
+    epics: [],
+    messages: [],
+    members: [ME],
+    online: [],
+    suggestions: [],
+    typing: {},
+    ...over,
+  }) as Room;
+function render(room: Room) {
+  const target = document.createElement("div");
+  document.body.append(target);
+  const app = mount(InboxList, {
+    target,
+    props: { room, thread: "main", vb, onopen: () => {} },
+  });
+  flushSync();
+  return {
+    target,
+    done: () => {
+      unmount(app);
+      target.remove();
+    },
+  };
+}
+const classes = (el: Element | null | undefined) =>
+  new Set((el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean));
+const sizeOf = (el: Element | null | undefined) =>
+  [...classes(el)].filter((c) => /^(max-md:)?size-/.test(c)).sort();
+
+test("the skeleton has the real row's shape", () => {
+  const loading = render(baseRoom({}));
+  const skeletons = loading.target.querySelectorAll("[data-inbox-skeleton]");
+  expect(skeletons.length).toBe(7);
+  const skeleton = skeletons[0]!;
+  const real = render(
+    baseRoom({
+      at: 1,
+      epics: [
+        {
+          id: "e1",
+          title: "Thread",
+          tasks: [
+            {
+              id: "t",
+              title: "x",
+              done: false,
+              status: "todo",
+              owner: null,
+              due: null,
+            },
+          ],
+          owner: ME,
+          from_msg: null,
+          parent: null,
+          status: null,
+          prod: null,
+          created: 1,
+          last: 2,
+        },
+      ],
+      messages: [
+        {
+          id: 1,
+          thread: "e1",
+          author: ME,
+          ts: 2,
+          text: "oi",
+        } as Room["messages"][number],
+      ],
+    }),
+  );
+  const row = real.target.querySelector("[data-inbox-row]")!;
+  expect(row).toBeTruthy();
+  // Same box: padding, gap, no divider.
+  for (const name of ["px-3", "py-2.5", "gap-2.5"])
+    expect(classes(skeleton).has(name)).toBe(classes(row).has(name));
+  expect([...classes(skeleton)].some((c) => c.startsWith("border-b"))).toBe(
+    false,
+  );
+  // Same avatar size, a circle.
+  const realAvatar = row.querySelector("[class*='size-8']");
+  const skelAvatar = skeleton.querySelector("[data-slot=skeleton]")!;
+  expect(sizeOf(skelAvatar)).toEqual(sizeOf(realAvatar));
+  expect(classes(skelAvatar).has("rounded-full")).toBe(true);
+  // Title line with the time, the preview line, the thin bar: the same lines in the same column spacing.
+  const realColumn = row.querySelector("progress")!.parentElement!;
+  const skelColumn = skelAvatar.nextElementSibling!;
+  expect(skelColumn.children.length).toBe(realColumn.children.length);
+  expect([...classes(skelColumn)].filter((c) => c.startsWith("gap-"))).toEqual(
+    [...classes(realColumn)].filter((c) => c.startsWith("gap-")),
+  );
+  expect(
+    skelColumn.firstElementChild!.querySelectorAll("[data-slot=skeleton]")
+      .length,
+  ).toBe(2); // title + time
+  const bar = skelColumn.lastElementChild!;
+  for (const name of ["h-[2px]", "mt-1", "rounded-full"])
+    expect(classes(bar).has(name)).toBe(true);
+  loading.done();
+  real.done();
+});
+
+test("chip count placeholders sit inline in the chip; a cached room draws no skeleton", () => {
+  const loading = render(baseRoom({}));
+  const placeholder = loading.target.querySelector(
+    "[data-inbox-chip] [data-slot=skeleton]",
+  )!;
+  expect(placeholder.tagName).toBe("SPAN");
+  loading.done();
+  const cached = render(baseRoom({ at: 5 }));
+  expect(cached.target.querySelector("[data-inbox-skeleton]")).toBeNull();
+  expect(
+    cached.target.querySelector("[data-inbox-chip] [data-slot=skeleton]"),
+  ).toBeNull();
+  cached.done();
+});
+
+test("the flag is known before /api/me from the last answer", async () => {
+  const { sidebarInbox } =
+    await import("../web/features/room-sidebar/inboxFlag");
+  const data = new Map<string, string>();
+  const store = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+  } as Storage;
+  expect(sidebarInbox(null, store)).toBe(false);
+  expect(sidebarInbox({ flags: { sidebarInbox: true } }, store)).toBe(true);
+  expect(sidebarInbox(null, store)).toBe(true); // a reload, /api/me not here yet: the inbox, never the old list
+  expect(sidebarInbox({ flags: {} }, store)).toBe(false);
+  expect(sidebarInbox(null, store)).toBe(false);
+});
