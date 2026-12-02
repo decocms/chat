@@ -36,7 +36,7 @@
   ],
   "vars": {
     // Runaway machines refused on /mcp before auth (src/index.ts): sha256 (16 hex) of the IPv6 /64 or IPv4, comma-separated.
-    "MCP_BLOCK": "5a0876412f3cedd2",
+    "MCP_BLOCK": "",
     // Cost first: a cheap model routes the home box and does the background classify; Haiku writes mention emails;
     // Jev (decision model, input-only billing) grades tasks/epics and finds who is waiting on whom. No Opus/Fable.
     "MODEL_ROUTE": "deepseek/deepseek-v4.1-flash",
