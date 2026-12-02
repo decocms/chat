@@ -109,6 +109,11 @@ export function createSpeechController(options: {
     pending = false,
     held = false,
     heldAlternate = false,
+    // The space a tap types, written at keydown so it shows at once (França, deco.chat room): what the field held
+    // before it, and after it. A hold that becomes dictation takes it back. Not with a selection: a tap there still
+    // replaces the selection at keyup, and a hold still dictates over it.
+    typed:
+      { before: string; at: number; after: string; caret: number } | undefined,
     stopping = false;
   function clearHold() {
     if (hold !== undefined) clock.cancel(hold);
@@ -117,6 +122,7 @@ export function createSpeechController(options: {
   function space() {
     pending = false;
     clearHold();
+    if (typed) return void (typed = undefined);
     if (!active || !options.canStart()) return;
     const draft = options.read();
     options.write(
@@ -250,9 +256,33 @@ export function createSpeechController(options: {
       held = false;
       pending = true;
       clearHold();
+      typed = undefined;
+      const draft = options.read();
+      if (options.canStart() && draft.start === draft.end) {
+        const after =
+          draft.text.slice(0, draft.start) + " " + draft.text.slice(draft.end);
+        options.write(after, draft.start + 1);
+        typed = {
+          before: draft.text,
+          at: draft.start,
+          after,
+          caret: draft.start + 1,
+        };
+      }
       hold = clock.schedule(() => {
         hold = undefined;
         pending = false;
+        const tap = typed;
+        typed = undefined;
+        const now = options.read();
+        // Only while the field is as the tap left it: a selection or a new letter keeps the space.
+        if (
+          tap &&
+          now.text === tap.after &&
+          now.start === tap.caret &&
+          now.end === tap.caret
+        )
+          options.write(tap.before, tap.at);
         const alternate = options.heldStart?.() === true;
         held = true;
         heldAlternate = alternate;

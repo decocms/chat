@@ -500,6 +500,81 @@ test("speech hold/tap and fast typing preserve the selection without implicit se
   expect(prevented).toBe(3);
   speech.dispose();
 });
+test("a tap on Space shows its space at keydown; a hold that becomes dictation takes it back", () => {
+  const timer = clock();
+  let value = "hello",
+    start = 5,
+    end = 5,
+    revision = 0,
+    recording = false;
+  const rec: SpeechRecognizer = {
+    lang: "",
+    continuous: false,
+    interimResults: false,
+    onresult: null,
+    onerror: null,
+    onend: null,
+    start() {},
+    stop() {
+      this.onend?.({});
+    },
+    abort() {},
+  };
+  const speech = createSpeechController({
+    factory: () => rec,
+    locale: "pt-BR",
+    clock: timer.api,
+    read: () => ({ text: value, start, end, revision }),
+    write: (text, at) => {
+      value = text;
+      revision++;
+      start = end = at ?? text.length;
+    },
+    canStart: () => true,
+    recording: (on) => (recording = on),
+    error: () => {},
+    ended: () => {},
+  });
+  // A tap: the space is in the field before the key goes up, and only once.
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  expect(value).toBe("hello ");
+  expect(start).toBe(6);
+  speech.keyup({ key: " " });
+  expect(value).toBe("hello ");
+  // A tap, then the next letter before the key goes up: one space, then the letter's own input (the editor writes it).
+  const type = (letter: string) => {
+    value = value.slice(0, start) + letter + value.slice(end);
+    start = end = start + letter.length;
+  };
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  speech.keydown({ key: "w", preventDefault: () => {} });
+  type("w");
+  speech.keyup({ key: " " });
+  expect(value).toBe("hello  w");
+  expect(start).toBe(8);
+  // A held key repeats: no more spaces.
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  speech.keydown({ key: " ", repeat: true, preventDefault: () => {} });
+  expect(value).toBe("hello  w ");
+  // It becomes dictation: the space it typed goes away, and the words go where the caret was.
+  timer.fire();
+  expect(recording).toBe(true);
+  expect(value).toBe("hello  w");
+  rec.onresult?.({ results: [[{ transcript: "spoken" }]] });
+  expect(value).toBe("hello  w spoken");
+  speech.keyup({ key: " " });
+  expect(recording).toBe(false);
+  // A forward selection made while the key is held: the field is not as the tap left it, so its space stays.
+  value = "ab";
+  start = end = 1;
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  expect(value).toBe("a b");
+  end = 3;
+  timer.fire();
+  expect(value).toBe("a b");
+  speech.keyup({ key: " " });
+  speech.dispose();
+});
 test("speech modifiers/IME do not hijack Space and stopped owners ignore stale results", () => {
   const timer = clock();
   let text = "draft",
