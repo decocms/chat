@@ -4284,3 +4284,23 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: bring back the old app mode (`herdr-app do space.new` starts the agent, so the app owns the start); `space.new` with no program and then the label (an extra shell tab in each space); `terminal.keep` (it puts the pane in the space that is shown, not in the room's space).
 - Risk: low. The app adds core keep to a terminal that it shows. When the person closes the space or the tab in the app, its Claude ends, and the next pass opens it again.
 - Undo: revert the commit.
+
+### 2026-12-01 · feat/shared-replica · Replica storage is scoped by account
+
+- Agent: claude-opus-5-5
+- Context: The plan named the shared `ReplicaStorage` interface as `load(roomId)`, `save(roomId, room)`, `drop`, `keep(roomIds)`, `clear`. The browser cache (`web/features/room-cache/store.ts`) also takes the account, so that another account on the same browser never reads a room. The browser behavior must not change.
+- Decision: `ReplicaStorage` keeps the account: `load(account, roomId)`, `save(account, room)` (the room id is `room.id`), `drop(roomId)`, `keep(account, roomIds)`, `clear()`. `RoomCache` is now a name for `ReplicaStorage`. The CLI file adapter uses the same rows (`{ id, account, room, savedAt }`).
+- Other options: Account-free signatures with one storage for each account. Rejected: the browser has one IndexedDB for all accounts, and a change there is a behavior change.
+- Risk: low
+- Undo: Bind the account in a wrapper and remove the parameter from the interface.
+- Status: open
+
+### 2026-12-01 · feat/shared-replica · No fake-indexeddb package for tests
+
+- Agent: claude-opus-5-5
+- Context: The replica contract test must run against the IndexedDB adapter, and Bun has no IndexedDB.
+- Decision: Move the small in-memory IndexedDB of `scripts/room-cache.test.ts` to `scripts/fake-indexeddb.ts` and use it in both tests. Do not add the `fake-indexeddb` package.
+- Other options: The `fake-indexeddb` package. Rejected: it uses too much memory in the test runs, and the fake covers what the adapter uses.
+- Risk: low
+- Undo: Add `fake-indexeddb` and pass its `indexedDB` to `createRoomCache` in the tests.
+- Status: open

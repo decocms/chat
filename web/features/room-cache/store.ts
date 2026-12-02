@@ -1,37 +1,22 @@
-import type { Room } from "../../../shared/room";
+import {
+  createSaveBatcher,
+  keepsRow,
+  readRow,
+  replicaRow,
+  type ReplicaRow,
+  type ReplicaStorage,
+} from "../../../shared/replica/storage";
+export { savedRoom } from "../../../shared/replica/storage";
 
 /** Rooms kept in IndexedDB (cache plan PR 3, Gimenes #4553): a room opened after a reload draws at once from here,
  *  and its socket resumes from it (since/at/eh, PR 2). It is a cache, never the truth: the server's answer replaces
  *  it. Only the signed-in person's rooms are kept, DMs too (a DM is a room like any other). A sign-out, another
- *  account or a room you left deletes them. */
-export interface RoomCache {
-  /** The saved room, or null (none, another account's, older than 7 days, or IndexedDB is not there). */
-  load(account: string, roomId: string): Promise<Room | null>;
-  /** Saves the room soon (batched: one write per room for each quiet second). */
-  save(account: string, room: Room): void;
-  drop(roomId: string): void;
-  /** Deletes every saved room that is not one of these rooms of this account. */
-  keep(account: string, roomIds: readonly string[]): void;
-  /** Deletes everything (sign-out, another account). */
-  clear(): void;
-}
+ *  account or a room you left deletes them. The browser adapter of the shared replica storage
+ *  (shared/replica/storage.ts): the CLI keeps the same rooms in files (cli/replicaStore.ts). */
+export type RoomCache = ReplicaStorage;
 
 const DB = "deco-room-cache",
-  STORE = "rooms",
-  MAX_AGE_MS = 7 * 86_400_000,
-  /** The newest messages a saved room keeps: older pages come from GET /messages. */
-  MAX_MESSAGES = 400;
-type Row = { id: string; account: string; room: Room; savedAt: number };
-
-/** What is saved: the room without what is only true now (typing, the owner's edit history). */
-export function savedRoom(room: Room): Room {
-  const { typing: _typing, history: _history, ...rest } = room;
-  return {
-    ...rest,
-    typing: {},
-    messages: room.messages.slice(-MAX_MESSAGES),
-  };
-}
+  STORE = "rooms";
 
 export function createRoomCache(
   idb: IDBFactory | undefined,
@@ -75,41 +60,25 @@ export function createRoomCache(
         }),
     );
   // Batched saves: the newest room for each id waits one quiet second, so a burst of events is one write.
-  const pending = new Map<string, Row>();
-  let timer: unknown = null;
-  const flush = () => {
-    timer = null;
-    const rows = [...pending.values()];
-    pending.clear();
-    if (rows.length)
-      void run("readwrite", (store) => {
-        for (const row of rows) store.put(row);
-      });
-  };
+  const pending = createSaveBatcher((rows) => {
+    void run("readwrite", (store) => {
+      for (const row of rows) store.put(row);
+    });
+  }, schedule);
   return {
     async load(account, roomId) {
       const row = (await run("readonly", (store) => store.get(roomId))) as
-        Row | undefined;
-      if (!row || row.account !== account || row.room.me !== account)
-        return null;
-      if (row.savedAt < now() - MAX_AGE_MS) {
-        this.drop(roomId);
-        return null;
-      }
-      return row.room;
+        ReplicaRow | undefined;
+      const found = readRow(row, account, now());
+      if (found === "expire") this.drop(roomId);
+      return found === "use" ? row!.room : null;
     },
     save(account, room) {
-      if (room.me !== account) return;
-      pending.set(room.id, {
-        id: room.id,
-        account,
-        room: savedRoom(room),
-        savedAt: now(),
-      });
-      timer ??= schedule(flush, 1000);
+      const row = replicaRow(account, room, now());
+      if (row) pending.add(row);
     },
     drop(roomId) {
-      pending.delete(roomId);
+      pending.forget(roomId);
       void run("readwrite", (store) => store.delete(roomId));
     },
     keep(account, roomIds) {
@@ -119,8 +88,7 @@ export function createRoomCache(
         cursor.onsuccess = () => {
           const at = cursor.result;
           if (!at) return;
-          const row = at.value as Row;
-          if (row.account !== account || !wanted.has(row.id)) at.delete();
+          if (!keepsRow(at.value as ReplicaRow, account, wanted)) at.delete();
           at.continue();
         };
         return cursor;
