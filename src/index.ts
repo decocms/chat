@@ -476,6 +476,9 @@ app.get("/mail/:onoff{off|on}", async (c) => {
   return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>deco.chat</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color:#1a2130"><h1 style="font-size:22px">${en ? (on ? "Mention emails on." : "Done, no more mention emails.") : on ? "Emails de menção ligados." : "Pronto, sem emails de menção."}</h1><p>${en ? (on ? "When someone mentions you and you don't see it within 5 minutes, you get an email." : "You still see your mentions on deco.chat.") : on ? "Quando alguém te mencionar e você não vir em 5 minutos, chega um email." : "Você continua vendo as menções no deco.chat."}</p><p><a href="${back}">${en ? (on ? "Turn them off again" : "I changed my mind, I want the emails") : on ? "Desligar de novo" : "Mudei de ideia, quero os emails"}</a> · <a href="/">${en ? "Open deco.chat" : "Abrir o deco.chat"}</a></p></body>`);
 });
 
+// Where the CLI's login sends the browser once it has the code (cli/deco-chat.ts): a page in the app's look saying it
+// worked (?ok=1) or not. Public and static: it reads nothing but the flag.
+app.get("/cli/connected", (c) => authPage(c.env, c.req.raw, "cli-done"));
 // `deco-chat login --paste` (a cloud sandbox, an SSH box): the consent page lands here and shows the code to paste
 // into that terminal. Public: the code alone is useless without the CLI's PKCE verifier.
 app.get("/oauth/code", (c) => {
