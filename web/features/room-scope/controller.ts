@@ -78,7 +78,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
-import { roomAgentNames, threadWorkers } from "../chat/model";
+import { roomAgentNames, threadWorkers, workerMemo } from "../chat/model";
 import { rosterRoom } from "../../../shared/callable";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
@@ -1222,13 +1222,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             : (value.reminders?.length ?? 0),
           agents: queue.length,
         };
+        // One memo for all the threads of this room snapshot: the sidebar asks each thread if an agent works in it.
+        const workers = workerMemo();
         const sidebarBridge = {
           t,
           ago,
           name,
           avatarVersion: bridge.avatarVersion,
           epicBusy: (epic: Room["epics"][number]) => {
-            const worker = threadWorkers(value, epic.id, Date.now())[0];
+            const worker = threadWorkers(
+              value,
+              epic.id,
+              Date.now(),
+              workers,
+            )[0];
             return worker
               ? t("{via} de {who}", {
                   via: worker.who,

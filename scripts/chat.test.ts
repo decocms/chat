@@ -9,6 +9,7 @@ import {
   foldMessages,
   messageFooters,
   threadWorkers,
+  workerMemo,
   reminderParts,
   deployParts,
   messageKind,
@@ -240,6 +241,35 @@ test("an agent that takes a main-thread message to an epic shows working in that
   });
   expect(threadWorkers(r, "main", 12000)).toEqual([]);
   expect(threadWorkers(r, "e", 12000)).toEqual([]);
+});
+test("one worker memo for all the threads of a room gives each thread the same workers as without it", () => {
+  const r = room([
+    message(1, "faz isso"),
+    message(2, "e isso"),
+    { ...message(3, "plano", "e"), kind: "agent", author: "a", ts: 10500 },
+    { ...message(4, "outro", "f"), kind: "agent", author: "b", ts: 10600 },
+    { ...message(5, "pergunta", "g"), ts: 10700 },
+  ]);
+  r.epics = [
+    { id: "e", title: "E", tasks: [] },
+    { id: "f", title: "F", tasks: [] },
+    { id: "g", title: "G", tasks: [], from_msg: 5 },
+  ];
+  r.acks = [
+    { msg_id: 1, email: "a", who: "Claude", status: "doing", ts: 10000 },
+    { msg_id: 2, email: "b", who: "Codex", status: "doing", ts: 10100 },
+    { msg_id: 2, email: "b", who: "Codex", status: "done", ts: 11000 },
+    { msg_id: 5, email: "a", who: "Claude", status: "doing", ts: 10800 },
+  ];
+  const memo = workerMemo();
+  for (const thread of ["main", "e", "f", "g"])
+    expect(threadWorkers(r, thread, 12000, memo)).toEqual(
+      threadWorkers(r, thread, 12000),
+    );
+  expect(threadWorkers(r, "e", 12000, memo)).toEqual([
+    { who: "Claude", email: "a" },
+  ]);
+  expect(threadWorkers(r, "f", 12000, memo)).toEqual([]);
 });
 test("latest done or dismissed ack never revives an older doing session in footer or epic worker fallback", () => {
   const r = room([message(1)]);
