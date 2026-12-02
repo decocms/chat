@@ -248,3 +248,11 @@ test("the client of a deprecated route comes from its User-Agent, coarse, never 
   expect(of({ "x-deco-chat-client": "ios", "user-agent": SAFARI })).toBe("ios");
   expect(of({ "x-deco-chat-client": "my-forged-client", "user-agent": SAFARI })).toBe("web");
 });
+
+test("a CLI known only by its runtime's User-Agent is `cli old`, not a route variant", async () => {
+  const { env: base, db } = d1();
+  const env = { ...base, SESSION_SECRET: "secret" };
+  forgetLegacy();
+  await recordOldRoute(env, "route_ws_room", new Request("https://chat/ws/abc", { headers: { "user-agent": "Bun/1.3.0" } }), "b@x.test", "room");
+  expect((rows(db) as { dims: string }[]).map((r) => JSON.parse(r.dims))).toEqual([{ kind: "route_ws_room", v: "cli old", client: "cli" }]);
+});

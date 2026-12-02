@@ -41,5 +41,5 @@ if (import.meta.main) {
   });
   const rows = (JSON.parse(out) as { results: Row[] }[])[0]?.results ?? [];
   if (args.includes("--json")) console.log(JSON.stringify(rows, null, 2));
-  else console.log(`Old names in the last ${weeks} weeks (one row per person, kind and day)\n\n${formatReport(rows)}`);
+  else console.log(`Old names in the last ${weeks} weeks (one row per person, kind, v, client and day)\n\n${formatReport(rows)}`);
 }

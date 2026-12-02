@@ -246,7 +246,7 @@ These routes stay for old clients and the kill switch. Do not add new uses. The 
   - The Home's look at one item (`?peek=1`): only when the data flow is off. The task workspace uses `room.get` and `room.here` with `peek`. The Inbox's actions and the user center's answers send one `room.command` (`sendRoomCommandOnceHttp`). They go back to a short `?peek=1` socket only when `/api/rpc` answers 404.
 - `/ws-me` (the old name of `/realtime`): only when the data flow is off. Tabs of an older app also open it. It gets no room events.
 
-Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the variant (`room`, `call` or `peek` on `/ws/:id`, none on `/ws-me`) or, for a CLI, `cli <major.minor>` or `cli old`, dim `client` = who opened it, the person as a keyed hash (`visitor`, HMAC with `SESSION_SECRET`), at most once a day per person, route, `v` and `client` (one D1 write per new key and isolate).
+Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the variant (`room`, `call` or `peek` on `/ws/:id`, none on `/ws-me`) or, for client `cli`, `cli <major.minor>` (from `x-deco-chat-cli`) or `cli old` (no version header), dim `client` = who opened it, the person as a keyed hash (`visitor`, HMAC with `SESSION_SECRET`), at most once a day per person, route, `v` and `client` (one D1 write per new key and isolate).
 
 `client` comes from the request (`legacyClient` in `src/legacy.ts`). The raw User-Agent is never stored:
 
