@@ -213,3 +213,12 @@ test("answeredBy mirrors answeredHere: a reply clears the thread's ready-to-clos
   expect(answeredBy("r1", "main", 7)(w("a7", "x"))).toBe(true);
   expect(answeredBy("r2", "t1", undefined)(w("et1", "t1", "review|3/3"))).toBe(false);
 });
+
+test("answers (a reaction) clears the thread's ready-to-close, like a reply", () => {
+  const w = (ref: string, thread: string, text = "") =>
+    ({ book_id: "r1", ref, thread, text }) as unknown as Wait;
+  expect(answers("r1", 5, "t1")(w("et1", "t1", "review|3/3"))).toBe(true);
+  expect(answers("r1", 5, "t1")(w("et1", "t1", "doing|1/3"))).toBe(false);
+  expect(answers("r1", 5, "t1")(w("et2", "t2", "review|3/3"))).toBe(false);
+  expect(answers("r2", 5, "t1")(w("et1", "t1", "review|3/3"))).toBe(false);
+});

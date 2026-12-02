@@ -38,22 +38,25 @@ export function createOptimisticWaits(clock?: ClientClock) {
 export type OptimisticWaits = ReturnType<typeof createOptimisticWaits>;
 /** The app's one overlay: the personal session draws /api/me's waits through it. */
 export const optimisticWaits = createOptimisticWaits();
+/** The thread's "ready to close" wait (e<thread>, review|…): a person's reply or reaction there clears it. */
+const readyToClose = (wait: Wait, thread: string | null | undefined) =>
+  wait.ref === `e${thread}` && wait.text.startsWith("review|");
 /** What a reaction to, or an answer of, message `id` in `thread` answers on the server (src/book.ts reactedHere):
- *  its own ask, and the answers to your Home requests in the same thread. */
+ *  its own ask, the answers to your Home requests in the same thread, and the thread's ready-to-close. */
 export const answers =
   (roomId: string, id: number, thread: string | null | undefined) =>
   (wait: Wait) =>
     wait.book_id === roomId &&
     (wait.ref === `m${id}` ||
-      (wait.ref.startsWith("r") && wait.thread === thread));
+      (wait.ref.startsWith("r") && wait.thread === thread) ||
+      readyToClose(wait, thread));
 /** What your reply in `thread` (to `replyId`, if any) answers on the server (src/book.ts answeredHere): the replied
- *  message's ask, the asks and routed replies of the thread, and the thread's "ready to close" (e<thread>, review|…). */
+ *  message's ask, the asks and routed replies of the thread, and the thread's ready-to-close. */
 export const answeredBy =
   (roomId: string, thread: string, replyId: number | undefined) =>
   (wait: Wait) =>
     wait.book_id === roomId &&
     ((replyId !== undefined &&
       (wait.ref === `m${replyId}` || wait.ref === `a${replyId}`)) ||
-      (wait.thread === thread &&
-        (/^[mr]/.test(wait.ref) ||
-          (wait.ref === `e${thread}` && wait.text.startsWith("review|")))));
+      (wait.thread === thread && /^[mr]/.test(wait.ref)) ||
+      readyToClose(wait, thread));

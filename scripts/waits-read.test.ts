@@ -294,3 +294,21 @@ test("your reply in your thread clears its ready-to-close; an agent's post there
   await settle();
   expect(f.refs()).toEqual(["eT1"]);
 });
+
+test("your reaction in your thread clears its ready-to-close; an agent's reaction does not (Gimenes)", async () => {
+  const f = fixture();
+  quiet(f);
+  const db = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env.DB;
+  await db
+    .prepare(`INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'eT1', ?, 'T1', 'x', '', 'review|2/2', 1)`)
+    .bind(voce)
+    .run();
+  const m = f.book.addMessage("T1", other, "Entregue.", { kind: "agent" });
+  await settle();
+  f.book.agentReact("room01", voce, m.id, "👍");
+  await settle();
+  expect(f.refs()).toEqual(["eT1"]);
+  await f.book.reactedHere(voce, m.id);
+  expect(f.refs()).toEqual([]);
+  expect(f.poked).toContain(voce);
+});
