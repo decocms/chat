@@ -381,3 +381,70 @@ test("v7: the pin button shows the pinned items at the top, remembered per room"
   expect(again.target.querySelector("[data-test-pins]")).toBeTruthy();
   unmount(again.app);
 });
+
+test("a chip switch keeps the rows: nothing is created or destroyed, only shown or hidden", () => {
+  const epics = Array.from({ length: 200 }, (_, i) => ({
+    id: `e${i}`,
+    title: `Thread ${i}`,
+    tasks: [
+      {
+        id: `t${i}`,
+        title: "x",
+        done: i % 3 === 0,
+        status: i % 3 === 0 ? "done" : "todo",
+        owner: null,
+        due: null,
+      },
+    ],
+    owner: i % 2 ? ME : "ana@deco.cx",
+    from_msg: null,
+    parent: null,
+    status: i % 3 === 0 ? "done" : null,
+    prod: null,
+    created: i,
+    last: i,
+  }));
+  const messages = epics.map(
+    (e, i) =>
+      ({
+        id: i + 1,
+        thread: e.id,
+        author: ME,
+        ts: i,
+        text: `m${i}`,
+      }) as Room["messages"][number],
+  );
+  const view = render(
+    baseRoom({ at: 1, epics: epics as unknown as Room["epics"], messages }),
+  );
+  const rowsNow = () =>
+    new Set(view.target.querySelectorAll("[data-inbox-row]"));
+  const visible = () =>
+    [...view.target.querySelectorAll("[data-inbox-wrap]")].filter(
+      (el) => !classes(el).has("hidden"),
+    ).length;
+  const keys = [...view.target.querySelectorAll("[data-inbox-chip]")].map((c) =>
+    c.getAttribute("data-inbox-chip")!,
+  );
+  expect(keys.length).toBeGreaterThan(1);
+  let created = 0;
+  const start = performance.now();
+  for (let round = 0; round < 10; round++)
+    for (const key of keys) {
+      const before = rowsNow();
+      (
+        view.target.querySelector(`[data-inbox-chip="${key}"]`) as HTMLElement
+      ).click();
+      flushSync();
+      for (const row of rowsNow()) if (!before.has(row)) created++;
+    }
+  const per = (performance.now() - start) / (10 * keys.length);
+  console.log(
+    `chip switch: ${per.toFixed(2)} ms each, ${created} rows created over ${10 * keys.length} switches, ${visible()} visible`,
+  );
+  expect(created).toBe(0);
+  // The last chip shows only its own rows; the others stay drawn, hidden.
+  expect(keys.at(-1)).toBe("done");
+  expect(visible()).toBe(epics.filter((e) => e.status === "done").length);
+  view.done();
+});
