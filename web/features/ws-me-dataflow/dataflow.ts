@@ -9,6 +9,7 @@ import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { Room, RoomEvent } from "../../../shared/room";
 import {
   ContentErrorCode,
+  createContentRpcClient,
   type ContentRpcClient,
 } from "../../../shared/contentRpc";
 import type { RoomConnectionOptions } from "../../app/roomConnection";
@@ -539,17 +540,16 @@ export function createHttpCallChannel(options: {
   // HTTP the page says so on its way out; else the room takes me out when my beats stop (CALL_STALE_MS).
   const leaveNow =
     options.leaveNow ??
-    (() =>
-      void fetch("/api/rpc", {
-        method: "POST",
-        keepalive: true,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "room.command",
-          params: { room: options.room, command: { t: "call.leave" } },
-        }),
-      }).catch(() => {}));
+    (() => {
+      // keepalive: the request outlives the page. The same typed client as the app's (shared/contentRpc.ts).
+      const send = globalThis.fetch.bind(globalThis);
+      void createContentRpcClient((input, init) =>
+        send(input, { ...init, keepalive: true }),
+      ).call("room.command", {
+        room: options.room,
+        command: { t: "call.leave" },
+      });
+    });
   let unhide = () => {};
   const schedule = options.schedule ?? setTimeout;
   const cancel =

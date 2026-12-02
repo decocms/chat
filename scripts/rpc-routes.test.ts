@@ -124,6 +124,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       roomState: async () => ({ t: "state" }),
       command: async () => ({ ok: true, events: [] }),
       here: async () => ({ online: [] }),
+      call: async () => ({ t: "call", call: [] }),
       enabled: true,
     },
     roomMessages: async (room, query) => {

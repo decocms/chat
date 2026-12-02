@@ -782,6 +782,7 @@ test("content API messages.list over the real Book: cursors both ways, edges, em
     roomState: async () => null,
     command: async () => ({ ok: true as const, events: [] }),
     here: async () => ({ online: [] }),
+    call: async () => ({ t: "call", call: [] }),
   };
   const list = async (params: Record<string, unknown>) => {
     const out = JSON.parse(
@@ -969,6 +970,7 @@ test("messages.list after-direction on an empty thread gives the tail cursor (id
     roomState: async () => null,
     command: async () => ({ ok: true as const, events: [] }),
     here: async () => ({ online: [] }),
+    call: async () => ({ t: "call", call: [] }),
   };
   const out = JSON.parse(
     (await handleContentRpc(

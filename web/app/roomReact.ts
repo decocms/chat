@@ -65,9 +65,8 @@ export async function sendRoomCommandOnceHttp(
     href?: string;
   } = {},
 ): Promise<boolean> {
-  const fetcher =
-    options.fetcher ??
-    ((input: string, init?: RequestInit) => globalThis.fetch(input, init));
+  // The browser's fetch through the typed content API client, as the app's own (application/browser.ts).
+  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
   const out = await createContentRpcClient(fetcher).call("room.command", {
     room,
     command,
