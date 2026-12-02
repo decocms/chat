@@ -37,7 +37,16 @@
   const presence = $derived(
     agentPresence($view.data, owner.account, $view.now),
   );
-  const queue = $derived($view.room ? agentQueue($view.room, $view.now) : []);
+  // Optimistic dismiss: the row leaves at once; a refused dismiss (phase "error") brings it back.
+  const queue = $derived(
+    $view.room
+      ? agentQueue($view.room, $view.now).filter(
+          (item) =>
+            item.message.id !== $view.dismissId ||
+            $view.dismissPhase === "error",
+        )
+      : [],
+  );
   const path = $derived(runnerPath($runner.where));
   const busy = $derived(["pending", "unconfirmed"].includes($view.togglePhase));
   function navigate(id: number, thread: string) {
@@ -183,8 +192,6 @@
         class="text-destructive"
       >
         {text("failed")}
-      </p>{:else if $view.dismissPhase === "pending"}<p role="status">
-        {text("pending")}
       </p>{:else if $view.dismissPhase === "unconfirmed"}<p role="status">
         {text("unconfirmed")}
       </p>

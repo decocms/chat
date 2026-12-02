@@ -10,6 +10,7 @@ import {
   permissionAsk,
   pollIdentity,
 } from "./model";
+import { optimisticWaits } from "../waits/optimistic";
 export type InteractiveState = {
   phase: "idle" | "pending" | "error" | "unconfirmed";
   error: string;
@@ -125,8 +126,26 @@ export function createInteractiveSession(
     operation = op;
     publish({ phase: "pending", error: "" });
     const owns = () => active && operation?.token === op.token;
+    // An answer clears what waited on you for this message (its orange, its Inbox row) at once (waits/optimistic.ts).
+    const hidden =
+      op.kind === "reply"
+        ? optimisticWaits.hide(
+            (wait) =>
+              wait.book_id === roomId &&
+              (wait.ref === `m${messageId}` || wait.ref === `a${messageId}`),
+          )
+        : undefined;
     try {
       const result = await request(command);
+      if (result.ok) hidden?.confirm();
+      else if (
+        // Refused for sure: what waited comes back. A lost answer may have run: the server's copy tells.
+        result.error !== "timeout" &&
+        result.error !== "disconnected" &&
+        result.error !== "server error"
+      )
+        hidden?.rollback();
+      else hidden?.confirm();
       if (!owns()) return;
       if (settled(op)) {
         clear();
@@ -149,6 +168,7 @@ export function createInteractiveSession(
         }
       }, INTERACTIVE_CONFIRMATION_TIMEOUT);
     } catch (error) {
+      hidden?.confirm();
       if (owns())
         publish({
           phase: "unconfirmed",

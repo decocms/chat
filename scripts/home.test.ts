@@ -1628,3 +1628,33 @@ test("an Inbox item with nothing of its own takes the newest artifact around the
   });
   expect(none.primary).toBe(null);
 });
+test("mark as read clears the room's dot and waits at once and brings both back when the server refuses", async () => {
+  const timer = manualClock(),
+    ack = deferred<{ ok: true }>();
+  const wait = deskWait("m7", 1) as unknown as ReturnType<
+    typeof me
+  >["waits"][number];
+  const personal = createPersonalSession(
+    homeApi({
+      me: async () =>
+        me({
+          books: [room("aaaaaa", { last_human_id: 9 })],
+          waits: [wait],
+        }),
+      read: () => ack.promise,
+    }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const rooms = createRoomsSession(personal, timer.clock),
+    request = rooms.read("aaaaaa");
+  expect(get(personal.state).me?.waits).toEqual([]);
+  expect(get(personal.state).seen.aaaaaa).toBe(9);
+  ack.reject(Error("network"));
+  await request;
+  await settle();
+  expect(get(personal.state).me?.waits).toEqual([wait]);
+  expect(get(personal.state).seen.aaaaaa).toBeUndefined();
+  rooms.dispose();
+  personal.dispose();
+});
