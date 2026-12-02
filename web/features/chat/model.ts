@@ -1,3 +1,4 @@
+import { lineById } from "../../../shared/replica/privacy";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
@@ -118,17 +119,18 @@ export const newThreadId = () =>
  *  carry every live thread's origin, so a thread view knows main's lines without loading main. */
 /** The thread this message already started, if any: from it, or from the line in main that links it (a request
  *  inside a thread). One thread per message (Gimenes #5068). */
-export const threadFrom = (room: Room, m: ChatMessage) => {
-  const direct = room.epics.find((epic) => epic.from_msg === m.id);
-  if (direct) return direct.id;
-  const lines = new Set(
-    [...room.messages, ...(room.origins ?? [])]
-      .filter((line) => line.reply_to === m.id && line.thread === "main")
-      .map((line) => line.id),
-  );
-  return room.epics.find((epic) => epic.from_msg && lines.has(epic.from_msg))
-    ?.id;
-};
+/** It runs for each message on each room change: it reads the few epics and looks up their origin lines by id, not
+ * all the messages for each message. */
+export const threadFrom = (room: Room, m: ChatMessage) =>
+  room.epics.find((epic) => epic.from_msg === m.id)?.id ??
+  room.epics.find(
+    (epic) =>
+      !!epic.from_msg &&
+      [room.messages, room.origins].some((list) => {
+        const line = lineById(list, epic.from_msg!);
+        return line?.reply_to === m.id && line.thread === "main";
+      }),
+  )?.id;
 export const canStartThread = (room: Room, m: ChatMessage) =>
   !room.book.dm && !m.tag && m.author !== "ai" && !threadFrom(room, m);
 /** Your own message (Gui #4276): you can change its text. */

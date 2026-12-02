@@ -31,6 +31,7 @@
     threadTitle,
     type MessageFooter as Footer,
   } from "./model";
+  import { messageById } from "../../../shared/replica/privacy";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import {
@@ -250,11 +251,7 @@
       footer.readers.length + footer.passed.length > 0,
   );
   const quote = $derived(
-    m.reply_to
-      ? [...room.messages, ...(room.origins || [])].find(
-          (x) => x.id === m.reply_to,
-        )
-      : undefined,
+    m.reply_to ? messageById(room, m.reply_to) : undefined,
   );
   const timestamp = $derived(
     vb.dateTime?.(m.ts) ?? new Date(m.ts).toLocaleString(),

@@ -15,7 +15,9 @@ import {
   messageKind,
   mentionAuthor,
   roomAgentNames,
+  threadFrom,
 } from "../web/features/chat/model";
+import { lineById } from "../shared/replica/privacy";
 import { agentMark } from "../web/lib/components/agent";
 import { inRoster, rosterOf, rosterRoom } from "../shared/callable";
 const message = (id: number, text = "text", thread = "main"): Message => ({
@@ -59,6 +61,56 @@ test("a message that already started a thread, itself or through its line in mai
   expect(
     canStartThread({ ...r, book: { ...r.book, dm: true } } as Room, fresh),
   ).toBe(false);
+});
+test("threadFrom gives every message of random rooms the thread that a scan of all the lines gives", () => {
+  const scan = (r: Room, m: Message) => {
+    const direct = r.epics.find((epic) => epic.from_msg === m.id);
+    if (direct) return direct.id;
+    const lines = new Set(
+      [...r.messages, ...(r.origins ?? [])]
+        .filter((line) => line.reply_to === m.id && line.thread === "main")
+        .map((line) => line.id),
+    );
+    return r.epics.find((epic) => epic.from_msg && lines.has(epic.from_msg))
+      ?.id;
+  };
+  let seed = 7;
+  const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 200; round++) {
+    const n = 1 + rand(60);
+    const lines = Array.from({ length: n }, (_, i) => ({
+      ...message(i + 1, "x", rand(3) ? "main" : "e" + rand(5)),
+      ...(rand(2) ? { reply_to: 1 + rand(n + 5) } : {}),
+    }));
+    const cut = rand(n + 1);
+    const r: Room = {
+      ...room(lines.slice(0, cut)),
+      // Origins can repeat a loaded line, or carry one that is not loaded.
+      origins: rand(4) ? lines.slice(Math.max(0, cut - rand(5))) : undefined,
+      epics: Array.from({ length: rand(8) }, (_, i) => ({
+        id: "e" + i,
+        title: "e" + i,
+        tasks: [],
+        ...(rand(5) ? { from_msg: 1 + rand(n + 5) } : {}),
+      })) as unknown as Room["epics"],
+    };
+    for (const m of lines) expect(threadFrom(r, m)).toBe(scan(r, m));
+  }
+});
+test("lineById answers like find after the array is changed in place", () => {
+  const list = [message(1), message(2), message(3)];
+  expect(lineById(list, 2)).toBe(list[1]);
+  expect(lineById(list, 9)).toBeUndefined();
+  list.push(message(9));
+  expect(lineById(list, 9)).toBe(list[3]);
+  list.splice(0, 1);
+  expect(lineById(list, 2)).toBe(list[0]);
+  expect(lineById(list, 1)).toBeUndefined();
+  list[0] = { ...message(2), text: "edited" };
+  expect(lineById(list, 2)?.text).toBe("edited");
+  expect(
+    lineById([message(4), { ...message(4), text: "second" }], 4)?.text,
+  ).toBe("text");
 });
 test("chat folds only adjacent matching reminders/issues and never mutates canonical records", () => {
   const one = { ...message(1, "⏰ **daily** me\n\nbody"), tag: "reminder" },
