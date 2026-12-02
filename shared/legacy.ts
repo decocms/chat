@@ -20,8 +20,6 @@ export const LEGACY_KINDS = {
     "the old vibebook Claude Code plugin (its stub) is installed beside the CLI",
   marketplace:
     "Claude Code has the deco-chat marketplace under its old name vibebook (deco-chat@vibebook)",
-  ui_uri: "the admin MCP read a ui://vibebook/* resource",
-  host: "a request reached the Worker on vibebook.dev",
   app_tool: "a room app or an embed called a vibebook_* room tool",
   app_key: "an MCP app sent the vibebook/compose or vibebook/reference key",
   embed_global: "an HTML embed read window.vibebook",
@@ -95,8 +93,6 @@ export const OLD_IDENTITY_HEADER = `${OLD_HEADER_PREFIX}identity`;
 export const OLD_IDENTITY_HEADER_NAME = "X-Vibebook-Identity";
 /** The old prefix of the room tools in an app or an embed (vibebook_<x> runs deco_chat_<x>). */
 export const OLD_TOOL_PREFIX = "vibebook_";
-/** The old prefix of the admin MCP's app resources (ui://vibebook/* reads ui://deco-chat/*). */
-export const OLD_UI_PREFIX = "ui://vibebook/";
 /** The old `_meta` keys of an MCP app's ui/message. */
 export const OLD_APP_COMPOSE = "vibebook/compose";
 export const OLD_APP_REFERENCE = "vibebook/reference";

@@ -27,8 +27,8 @@ import { jwks } from "./mcpauth";
 import { assetLinks } from "./androidLinks";
 import { avatarEmail, profileFor } from "./profile";
 import { bookStub, createBook, setRoomIcon, docRoomName, docRoomStub, FILE_TYPES, fileHeaders, inviteMember, isMember, maxBytes, searchRooms, sizeError, TYPES_ERROR, storeFile, waitsFor } from "./rooms";
-import { requestContext, track, visitorHash } from "./track";
-import { isOldHost, recordLegacy, recordOldRoute } from "./legacy";
+import { requestContext, track } from "./track";
+import { recordOldRoute } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
@@ -736,7 +736,6 @@ export default {
           { status: 429, headers: { "retry-after": "600" } },
         );
     }
-    if (isOldHost(url.hostname)) ctx.waitUntil(visitorHash(env, request).then((visitor) => recordLegacy(env, { kind: "host" }, { visitor })));
     if (url.pathname === "/mcp" && isAdminMcp(request, env)) return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
   },

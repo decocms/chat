@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, oldEnvNames, ROOM_LINK, setEnvName, useBothEnvNames } from "../cli/legacy";
 import { LEGACY_CLIENT_KINDS, LEGACY_KINDS } from "../shared/legacy";
 import { LegacyBody } from "../shared/schemas";
-import { cliHeader, forgetLegacy, isOldHost, LEGACY_DEFAULT_TITLE, legacyClient, legacyFromCli, newUiUri, recordLegacy, recordOldRoute, refusedIdentity } from "../src/legacy";
+import { cliHeader, forgetLegacy, isOldHost, LEGACY_DEFAULT_TITLE, legacyClient, legacyFromCli, recordLegacy, recordOldRoute, refusedIdentity } from "../src/legacy";
 import { newToolName, usesOldAppKeys } from "../web/features/apps/legacy";
 import { createLegacyReport } from "../web/features/apps/api";
 import { formatReport, LEGACY_REPORT_SQL } from "./legacy-report";
@@ -69,14 +69,14 @@ test("one row per kind, person and day, also when another isolate tries again", 
   expect(rows(db)).toHaveLength(1); // SQL refused the duplicate
   await recordLegacy(env, { kind: "cli_old", v: "1.9" }, { user: "ana@example.test" }, now);
   await recordLegacy(env, { kind: "header" }, { user: "bia@example.test" }, now);
-  await recordLegacy(env, { kind: "host" }, { visitor: "abc123" }, now);
+  await recordLegacy(env, { kind: "app_tool" }, { visitor: "abc123" }, now);
   await recordLegacy(env, { kind: "header" }, {}, now); // nobody: nothing
   await recordLegacy(env, { kind: "header" }, { user: "ana@example.test" }, now + 86_400_000); // the next day
   expect(rows(db)).toEqual([
     { visitor: null, user: "ana@example.test", dims: '{"kind":"header"}' },
     { visitor: null, user: "ana@example.test", dims: '{"kind":"cli_old","v":"1.9"}' },
     { visitor: null, user: "bia@example.test", dims: '{"kind":"header"}' },
-    { visitor: "abc123", user: null, dims: '{"kind":"host"}' },
+    { visitor: "abc123", user: null, dims: '{"kind":"app_tool"}' },
     { visitor: null, user: "ana@example.test", dims: '{"kind":"header"}' },
   ]);
 });
@@ -97,10 +97,10 @@ test("a failed insert is tried again on the next request, and never throws", asy
       }),
     } as unknown as D1Database,
   };
-  await recordLegacy(env, { kind: "ui_uri" }, { visitor: "admin-mcp" });
+  await recordLegacy(env, { kind: "app_key" }, { visitor: "abc123" });
   fail = false;
-  await recordLegacy(env, { kind: "ui_uri" }, { visitor: "admin-mcp" });
-  await recordLegacy(env, { kind: "ui_uri" }, { visitor: "admin-mcp" });
+  await recordLegacy(env, { kind: "app_key" }, { visitor: "abc123" });
+  await recordLegacy(env, { kind: "app_key" }, { visitor: "abc123" });
   expect(calls).toBe(2);
 });
 
@@ -169,13 +169,10 @@ test("the CLI's old command, room link and listen process", () => {
   expect(LISTEN_PROCESS.test("node /x/other serve")).toBe(false);
 });
 
-test("the Worker reads the old header, ui URI, refusal and default title", () => {
+test("the Worker reads the old header, refusal and default title", () => {
   const r = (h: Record<string, string>) => new Request("https://chat.decocms.com/mcp", { headers: h });
   expect(cliHeader(r({ "x-vibebook-machine": "m1" }), "machine")).toBe("m1");
   expect(cliHeader(r({ "x-vibebook-machine": "m1", "x-deco-chat-machine": "m2" }), "machine")).toBe("m2");
-  expect(newUiUri("ui://vibebook/admin")).toBe("ui://deco-chat/admin");
-  expect(newUiUri("ui://deco-chat/admin")).toBe("ui://deco-chat/admin");
-  expect(newUiUri(3)).toBe(3);
   expect(refusedIdentity("invalid vibebook identity")).toBe(true);
   expect(refusedIdentity("invalid deco.chat identity")).toBe(true);
   expect(refusedIdentity("forbidden")).toBe(false);
