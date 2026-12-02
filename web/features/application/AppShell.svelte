@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dmFoot } from "./dmFoot";
   import { isDmId } from "../../../shared/dm";
   import { onMount, onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
@@ -419,7 +420,7 @@
                 services.personal.invalidate();
                 void services.personal.refresh();
               }}
-            />{/if}<AccountRow
+            />{/if}{#if dmRoute && $dmFoot}{@render $dmFoot()}{/if}<AccountRow
             me={$personal.me}
             current={settings}
           /></UserCenter

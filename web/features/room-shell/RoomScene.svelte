@@ -58,6 +58,8 @@
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import ForwardBar from "../forward/ForwardBar.svelte";
+  import { dmFoot } from "../application/dmFoot";
+  import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
   import {
     copyForward,
     forwardPicking,
@@ -444,6 +446,13 @@
         ? "Room layout could not initialize. Reload the page to try again."
         : "Não foi possível iniciar o layout da sala. Recarregue a página para tentar novamente.",
   };
+  $effect(() => {
+    if (!isDmId(captured.roomId)) return;
+    dmFoot.set(dmAgents);
+    return () => {
+      if (get(dmFoot) === dmAgents) dmFoot.set(null);
+    };
+  });
 </script>
 
 <!-- Outside RoomLayout, so they are not taken for its snippets. -->
@@ -488,6 +497,31 @@
       t={services.t}
     />{/if}{/snippet}
 {#snippet callBeside()}{@render callStage(true)}{/snippet}
+<!-- A DM on a computer: the shell's user center draws this room's agents (dmFoot.ts), as the room sidebar's foot did. -->
+{#snippet dmAgents()}{#if $view?.trigger}<div
+      data-document-pane="agents"
+      data-agent-footer
+    >
+      <AgentFoot
+        owner={$view.trigger.owner}
+        onopen={$view.trigger.onopen}
+        origin={$view.trigger.origin ?? ""}
+        lang={$view.trigger.lang}
+        queue={$view.trigger.queue}
+        ago={$view.sidebar.vb.ago}
+        phone={$geometry.mobile}
+      />
+    </div>{:else if $view}<div class="px-1.5 empty:hidden">
+      <AgentPresenceRows
+        presence={$view.sidebar.presence ?? { agents: [], sandboxes: [] }}
+        email={$view.sidebar.room.me}
+        me={$view.sidebar.room.me}
+        t={$view.sidebar.vb.t}
+        name={$view.sidebar.vb.name}
+        ago={$view.sidebar.vb.ago}
+        locale={$view.sidebar.locale}
+      />
+    </div>{/if}{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
