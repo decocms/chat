@@ -25,9 +25,27 @@ self.addEventListener("push", (event) => {
     data: { url: notificationTarget(data.url, self.location.origin) },
   } satisfies NotificationOptions & { renotify: boolean };
   event.waitUntil(
-    self.registration.showNotification(data.title || "deco.chat", options),
+    Promise.all([
+      self.registration.showNotification(data.title || "deco.chat", options),
+      markAppBadge(),
+    ]),
   );
 });
+/** The app is closed and something new came: a dot on the installed app's icon (the push has no count). An open
+ *  window keeps the exact count itself (AppShell), so then the badge stays as it is. */
+async function markAppBadge() {
+  const nav: { setAppBadge?: () => Promise<void> } = self.navigator;
+  if (typeof nav.setAppBadge !== "function") return;
+  try {
+    const windows = await self.clients.matchAll({
+      type: "window",
+      includeUncontrolled: true,
+    });
+    if (windows.length === 0) await nav.setAppBadge();
+  } catch {
+    /* The badge is extra. */
+  }
+}
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data: unknown = event.notification.data;
