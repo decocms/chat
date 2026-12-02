@@ -7,6 +7,9 @@ import { askAnswer, heldByComposer, threadBody } from "../composer/asks";
 export const CHAT_WINDOW = 60,
   /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
   CHAT_WINDOW_PHONE = 8,
+  /** A computer draws 20, then 20 more while they do not fill the chat or the person scrolls up, like a phone. 60 at
+   *  once was about half of a room switch's longest frame (local profile: 150-180 ms with 60, 82-88 ms with 20). */
+  CHAT_WINDOW_DRAW = 20,
   MESSAGE_SEARCH_PAGES = 15,
   /** How long a jump to a message owns the scroll: long enough for a smooth scroll to land. */
   JUMP_SETTLE_MS = 900;

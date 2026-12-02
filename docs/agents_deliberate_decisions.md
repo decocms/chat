@@ -4470,3 +4470,64 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+
+### 2026-12-02 · fix/codex-listener-persistence · Codex listeners persist across rooms
+
+- Agent: GPT-6.2
+- Context: The Codex listener exited between turns, and closing one room could terminate the shared queue daemon. The server stored one listener room on a shared session, so activity in another room replaced it.
+- Decision: Register listeners through the authenticated local hub, preserve the Codex queue daemon during orphan sweeps, and store a heartbeat per session and room. In the no-socket fallback, back off for one minute after the same message has already been queued.
+- Other options: Start a detached listener from each Codex turn (the turn can still kill it); use one heartbeat per session (one room replaces the others); keep checking the unread message every two seconds (redundant MCP calls).
+- Risk: Medium. The hub and server must remain compatible with released CLIs. Existing listen requests and legacy presence fields remain supported.
+- Undo: Revert the hub registration and use the legacy listener path. The additive heartbeat table can remain.
+- Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · Codex menus answered with arrows and enter
+
+- Agent: claude-opus-5-5
+- Context: The runner sends a menu from an agent's terminal to the room and types the answer. Claude Code takes the option's number. A Codex menu shows a cursor and asks for Enter, and it was not known if a number alone selects and confirms it.
+- Decision: For Codex, move the cursor from the selected option (`menuOf` returns `selected`) with `up` or `down`, then press `enter`. Claude Code keeps the number.
+- Other options: Press the number and then `enter`. Rejected because if the number confirms the current menu, `enter` could confirm the default of the next one.
+- Risk: low
+- Undo: Type `String(i + 1)` for Codex too in `screenAsk`.
+- Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · Read unknown Codex terminal screens
+
+- Agent: claude-opus-5-5
+- Context: A Codex waiting at a menu before its hooks run was shown as `env` with no status. Herdr ended it after 2 minutes and did not send its menu to the room.
+- Decision: When Herdr does not know a terminal is Codex yet, `tend` reads its screen. A trust question uses the trust path, a menu goes to the room after `ASK_AFTER`, and the terminal stays open while the menu shows.
+- Other options: Open Codex with `--dangerously-bypass-hook-trust`. Rejected because it runs hooks nobody reviewed and needs a product decision.
+- Risk: low
+- Undo: Remove the Codex screen and menu handling inside `if (t.agent !== hcApp(d.kind))` in `tend`.
+- Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · Report asking while a Codex menu waits
+
+- Agent: claude-opus-5-5
+- Context: The runner posts a terminal question to the room after 20 seconds, but the server turns the switch off 120 seconds after startup. A person had only about 100 seconds to answer.
+- Decision: While a question from the agent's terminal waits in the room, the runner reports `asking` on each pass, for up to `ASK_HOLD` (10 minutes). The server treats `asking` like `opening` and refreshes `started_at`; an older server drops the unknown state.
+- Other options: Extend the `starting` limit for all agents (a real failure would remain on longer); add a new UI stage (the room question already explains the wait).
+- Risk: low
+- Undo: Report `running` instead of `asking` in `runnerPass`, and remove `asking` from `STATES` in `src/desiredState.ts`.
+- Status: open
+
+### 2026-12-02 · fix/codex-runner-binding · Start fresh Codex after a conflict
+
+- Agent: claude-opus-5-5
+- Context: The runner resumed a Codex conversation that the shared app-server daemon still held. Codex stopped at "This conversation is open in another app", so nobody saw the screen.
+- Decision: When an idle Codex terminal shows that screen, the runner ends it and remembers the conversation (`heldElsewhere`). The next pass opens a new conversation without `resume`.
+- Other options: Press `f` to fork (the fork's first prompt is unknown); stop the daemon (this stops the person's Codex windows).
+- Risk: low. The agent loses the old context, which remains in Codex history.
+- Undo: Remove the `OPEN_ELSEWHERE` block and the `heldElsewhere` check in `sessionFor`.
+- Status: open
+
+### 2026-12-02 · perf/chat-first-draw · A computer's chat draws 20 messages at first, not 60
+
+- Agent: claude-opus-5-5
+- Context: The human asked to make the room switch faster (#845 thread, "boa atacante"). A local CPU profile of 8 switches between a big room (556 threads, 5700 messages) and a small room showed no single hot spot: a switch builds the whole room again, and the chat's 60 messages were the largest part. With the first draw at 20, the longest frame of a switch went from 150-180 ms to 82-88 ms, and the busy time of the 8 switches from about 1.6 s to about 1.1 s (3 runs of each).
+- Decision: The chat on a computer uses the phone's window (`CHAT_WINDOW_DRAW = 20`): it draws 20, then 20 more each time the "Carregando…" line comes into view (the chat is not full, or the person scrolls up). 20 messages fill a 2560 x 1440 chat in the big room. `CHAT_WINDOW` (60) still sets when the chat asks the server for older messages.
+- Other options: 30 or 40 (a smaller gain). Draw 20, then the other 40 after the first frame (the same total work, in more steps). Keep the room mounted across switches (the largest gain, but a large change: state can leak from one room into the next).
+- Risk: low. On a very tall screen with very short messages, 20 may not fill the chat: it grows on the next frames, as on a phone.
+- Undo: Set the computer's size in `web/features/room-scope/controller.ts` back to `CHAT_WINDOW`.
+- Status: open

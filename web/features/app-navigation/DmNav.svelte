@@ -47,6 +47,7 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import InboxItem from "../room-sidebar/InboxRow.svelte";
   import { dmInbox, shortAgo } from "../room-sidebar/inbox";
+  import { sidebarInbox } from "../room-sidebar/inboxFlag";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
   import Requests from "./Requests.svelte";
@@ -83,7 +84,7 @@
   const current = $derived($nav.roomId ?? null);
   const archivedDms = $derived($personal.me?.archived_dms ?? 0);
   /** The flag sidebarInbox (src/flags.ts): DMs as inbox rows (InboxRow); off, the rows of today. */
-  const inbox = $derived(!!$personal.me?.flags?.sidebarInbox);
+  const inbox = $derived(sidebarInbox($personal.me));
 </script>
 
 {#snippet dm(entry: DmEntry)}

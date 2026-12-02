@@ -1,4 +1,6 @@
 <script lang="ts">
+  import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
+  import { sidebarInbox } from "../room-sidebar/inboxFlag";
   import { untrack } from "svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import {
@@ -48,6 +50,8 @@
   );
   const icon = $derived(room ? roomIcon(room) : undefined);
   const me = $derived($personal.me);
+  /** The flag sidebarInbox, known before /api/me from the last answer (inboxFlag.ts): never the old list first. */
+  const inbox = $derived(sidebarInbox(me));
   // A DM: the other person's face (you in "Você"), the same entry your DM list draws.
   const peer = $derived(
     dm ? switcherDms(me).find((entry) => entry.room.id === roomId) : undefined,
@@ -125,28 +129,38 @@
             {#if title}<span class="min-w-0 flex-1 truncate">{title}</span
               >{:else}{@render line("w-32")}{/if}
           </div>
-          <div
-            class="grid grid-cols-3 rounded-lg bg-sidebar-accent/60 p-0.5 text-center text-xs text-muted-foreground"
-          >
-            {#each threadTabs as tab (tab.value)}<span
-                class={tab.value === threadView
-                  ? "rounded-md bg-background py-1 text-foreground"
-                  : "py-1"}>{tab.label}</span
-              >{/each}
-          </div>
-          <!-- Epic rows (EpicTree): avatar, title, the status at the end, the task bar under. -->
-          <div class="-mt-1 flex flex-col gap-1">
-            {#each ["w-3/5", "w-2/5", "w-1/2"] as width (width)}
-              <div class="relative flex h-10 items-center gap-2.5 px-2.5">
-                <Skeleton class="size-6 shrink-0 rounded-full" />
-                <span class="flex min-w-0 flex-1"
-                  >{@render line(width, "h-2.5")}</span
-                >
-                <Skeleton class="size-3.5 shrink-0 rounded-full" />
-                <span class={EPIC_PROGRESS}></span>
-              </div>
-            {/each}
-          </div>
+          {#if inbox}<!-- The inbox (flag sidebarInbox): its chips and rows as they will land (InboxList). -->
+            <div class="-mx-2 flex flex-col">
+              <InboxSkeleton
+                chips={[
+                  services.t("Pra você"),
+                  services.t("Todas"),
+                  services.t("Done"),
+                ]}
+              />
+            </div>{:else}
+            <div
+              class="grid grid-cols-3 rounded-lg bg-sidebar-accent/60 p-0.5 text-center text-xs text-muted-foreground"
+            >
+              {#each threadTabs as tab (tab.value)}<span
+                  class={tab.value === threadView
+                    ? "rounded-md bg-background py-1 text-foreground"
+                    : "py-1"}>{tab.label}</span
+                >{/each}
+            </div>
+            <!-- Epic rows (EpicTree): avatar, title, the status at the end, the task bar under. -->
+            <div class="-mt-1 flex flex-col gap-1">
+              {#each ["w-3/5", "w-2/5", "w-1/2"] as width (width)}
+                <div class="relative flex h-10 items-center gap-2.5 px-2.5">
+                  <Skeleton class="size-6 shrink-0 rounded-full" />
+                  <span class="flex min-w-0 flex-1"
+                    >{@render line(width, "h-2.5")}</span
+                  >
+                  <Skeleton class="size-3.5 shrink-0 rounded-full" />
+                  <span class={EPIC_PROGRESS}></span>
+                </div>
+              {/each}
+            </div>{/if}
         </div>{/if}
       <div
         class="mt-auto flex flex-col gap-0.5 rounded-xl bg-sidebar-accent/50 p-1"

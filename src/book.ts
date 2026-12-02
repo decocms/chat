@@ -1,3 +1,4 @@
+import { roomListenAt } from "./agentEntity";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
@@ -2080,7 +2081,7 @@ export class Book extends DurableObject<Env> {
       openThread: (thread) => this.openThread(thread),
       listening: async (email) => {
         const bookId = this.get("book_id");
-        return !!bookId && !!(await this.env.DB.prepare(`SELECT 1 FROM agents WHERE email = ? AND listening_at > ? AND (listen_room = ? OR listen_room IS NULL) LIMIT 1`).bind(email, Date.now() - 12 * 60e3, bookId).first());
+        return !!bookId && !!(await this.env.DB.prepare(`SELECT 1 FROM agents ag WHERE email = ?1 AND ${roomListenAt("ag", "?3")} > ?2 LIMIT 1`).bind(email, Date.now() - 12 * 60e3, bookId).first());
       },
       hasThreadFrom: (msgId) => this.sql.exec(`SELECT 1 FROM epics WHERE from_msg = ?`, msgId).toArray().length > 0,
       markDone: (thread, via, m) => {
