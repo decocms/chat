@@ -72,17 +72,19 @@
   const documentCurrent = () => current() && !!bridge?.active();
   // Signed out of the app's server: one calm empty state with the way in,
   // instead of the server's error, "Tentar de novo" and a bare link.
-  const signin = $derived(
-    signinNeeded && selected && selected.connection !== "room"
-      ? {
-          url: signinUrl(props.room.id, selected.connection),
-          conn:
-            get(props.owner.state).connections?.find(
-              (item) => item.id === selected.connection,
-            )?.title || selected.connection,
-        }
-      : null,
-  );
+  const signin = $derived.by(() => {
+    if (!signinNeeded || !selected || selected.connection === "room")
+      return null;
+    const connection = get(props.owner.state).connections?.find(
+      (item) => item.id === selected.connection,
+    );
+    return {
+      url: signinUrl(props.room.id, selected.connection),
+      conn: connection?.title || selected.connection,
+      // Whose account it is (e.g. studio.decocms.com): people read "entre" as deco.chat's own login otherwise.
+      host: connection?.host || selected.connection,
+    };
+  });
   // A document marker is another person's content, not this reader's Open action.
   // This opening question deliberately precedes any private document capability.
   const openingConsent = createAppConsent(current),
@@ -333,8 +335,8 @@
         icon={lockIcon}
         title={props.t("Entre pra abrir este app")}
         description={props.t(
-          "{conn} pede que você entre com a sua conta. Depois o app abre aqui.",
-          { conn: signin.conn },
+          "{conn} pede que você entre com a sua conta do {host}. Depois o app abre aqui.",
+          { conn: signin.conn, host: signin.host },
         )}
         buttonProps={{
           href: signin.url,

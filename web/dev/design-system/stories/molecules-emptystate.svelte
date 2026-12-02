@@ -65,7 +65,7 @@
   <EmptyState
     icon={lock}
     title="Entre pra abrir este app"
-    description="Atlas pede que você entre com a sua conta. Depois o app abre aqui."
+    description="Atlas pede que você entre com a sua conta do studio.decocms.com. Depois o app abre aqui."
     buttonProps={{ href: "#", children: signIn }}
   />
 {:else if story === "with-agent"}
