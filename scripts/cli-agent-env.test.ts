@@ -1,6 +1,6 @@
 // The environment of the runner's calls for an agent (cli/agentEnv.ts): the agent's own session, never another one.
 import { expect, test } from "bun:test";
-import { agentCallEnv } from "../cli/agentEnv";
+import { agentCallEnv, agentCallSession } from "../cli/agentEnv";
 
 const token = "a_00000000000000000000000000000000:11111111111111111111111111111111";
 
@@ -24,4 +24,13 @@ test("the session variables of the runner's own environment are not passed on", 
   const env = agentCallEnv(base, { kind: "codex", session: null, room: "r", token });
   expect(env.CLAUDE_CODE_SESSION_ID).toBeUndefined();
   expect(env.CODEX_THREAD_ID).toBeUndefined();
+});
+
+test("a fresh Codex waits for its new thread instead of using a conflicting old thread", () => {
+  const old = "01a234bc-2891-7bb2-b6e7-90c886497d19";
+  expect(agentCallSession("codex", undefined, old, true)).toBeUndefined();
+  expect(agentCallSession("codex", undefined, "01b234bc-2891-7bb2-b6e7-90c886497d19", false))
+    .toBe("01b234bc-2891-7bb2-b6e7-90c886497d19");
+  expect(agentCallSession("codex", "01c234bc-2891-7bb2-b6e7-90c886497d19", old, true))
+    .toBe("01c234bc-2891-7bb2-b6e7-90c886497d19");
 });

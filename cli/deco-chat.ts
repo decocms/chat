@@ -12,7 +12,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
-import { agentCallEnv } from "./agentEnv";
+import { agentCallEnv, agentCallSession } from "./agentEnv";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
@@ -1063,9 +1063,12 @@ const asking = (e: Tended | undefined) => !!e?.ask && Date.now() - (e.blocked_si
 const HOOKED_MENU = /Do you want to (proceed|make this edit|create|allow|run|fetch)|Would you like to proceed|Submit answers|☐ |☒ /;
 /** One pass of the room-question fallback for a runner terminal; true when `e` changed. */
 function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
+  const session = agentCallSession(d.kind, e.session, d.session, !!d.session && heldElsewhere.has(d.session));
+  // A fresh Codex chooses its own thread id. Wait for its hook to bind that id before making room calls.
+  if (d.kind === "codex" && !session) return false;
   const call = (tool: string, args: Record<string, unknown>) => {
     try {
-      const env = agentCallEnv(process.env, { kind: d.kind, session: e.session ?? d.session, room: d.room_id, token: d.token });
+      const env = agentCallEnv(process.env, { kind: d.kind, session, room: d.room_id, token: d.token });
       return JSON.parse(execFileSync(process.execPath, [...SELF, "call", tool, JSON.stringify({ room_id: d.room_id, ...args })], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, timeout: 30_000 }));
     } catch {
       return {};

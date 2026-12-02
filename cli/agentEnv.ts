@@ -17,3 +17,16 @@ export function agentCallEnv(
   env.DECO_CHAT_AGENT_ID = a.token;
   return env;
 }
+
+/** A resumed Codex thread can belong to another Codex process. Until the server reports the new
+ *  thread opened by the runner, room-question calls must wait instead of impersonating that old thread. */
+export function agentCallSession(
+  kind: "claude" | "codex",
+  terminalSession: string | undefined,
+  desiredSession: string | undefined,
+  desiredSessionHeldElsewhere = false,
+): string | undefined {
+  if (terminalSession) return terminalSession;
+  if (kind === "codex" && desiredSessionHeldElsewhere) return undefined;
+  return desiredSession;
+}
