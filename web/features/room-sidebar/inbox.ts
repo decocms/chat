@@ -6,7 +6,12 @@ import { epicStatus } from "./model";
 
 export type InboxFilter = "you" | "all" | "done";
 export type InboxSignal =
-  { kind: "need" } | { kind: "mention" } | { kind: "unread"; n: number } | null;
+  | { kind: "need" }
+  | { kind: "mention" }
+  | { kind: "unread"; n: number }
+  /** Only an agent wrote since you read (a DM). */
+  | { kind: "dot" }
+  | null;
 export type InboxRow = {
   epic: Epic;
   status: Exclude<EpicStatus, "dismissed">;
@@ -191,3 +196,62 @@ export function inboxView(rows: InboxRow[], filter: InboxFilter) {
     filter === "all" ? true : filter === "done" ? row.done : row.forYou;
   return { counts, rows: rows.filter(pass).sort(inboxOrder) };
 }
+
+/** A short "when" for a row: agora, 5 min, 3 h, ontem, 4 d. */
+export function shortAgo(ts: number, now: number, en = false) {
+  const ms = ts < 1e12 ? ts * 1000 : ts;
+  const min = Math.max(0, Math.round((now - ms) / 60000));
+  if (min < 1) return en ? "now" : "agora";
+  if (min < 60) return `${min} min`;
+  if (min < 1440) return `${Math.round(min / 60)} h`;
+  if (min < 2880) return en ? "yesterday" : "ontem";
+  return `${Math.round(min / 1440)} d`;
+}
+/** A DM's row (DmNav with sidebarInbox): who wrote last and its one signal, from the room's summary in /api/me. */
+export function dmInbox(
+  room: {
+    last_by?: string | null;
+    last_by_name?: string | null;
+    last_text?: string | null;
+    last_agent?: number | null;
+  },
+  me: string,
+  peerName: string,
+  waits: readonly { ref: string }[],
+  unread: number | "dot" | null,
+) {
+  const text = room.last_text ?? "";
+  const by = room.last_by ?? "";
+  const who: InboxPreviewWho = !text
+    ? null
+    : room.last_agent
+      ? { kind: "agent", name: "Claude" }
+      : by === "ai"
+        ? { kind: "agent", name: "@vibe" }
+        : by === me
+          ? { kind: "you" }
+          : {
+              kind: "person",
+              name: (
+                room.last_by_name ||
+                peerName ||
+                by.split("@")[0] ||
+                ""
+              ).split(" ")[0]!,
+            };
+  const signal: InboxSignal = waits.some((wait) => wait.ref.startsWith("m"))
+    ? { kind: "mention" }
+    : waits.length
+      ? { kind: "need" }
+      : unread === "dot"
+        ? { kind: "dot" }
+        : unread
+          ? { kind: "unread", n: unread }
+          : null;
+  return { preview: text ? { text, who } : null, signal };
+}
+export type InboxPreviewWho =
+  | { kind: "you" }
+  | { kind: "agent"; name: string; via?: string | null }
+  | { kind: "person"; name: string }
+  | null;

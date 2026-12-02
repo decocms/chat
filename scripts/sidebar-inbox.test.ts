@@ -4,6 +4,7 @@ import type { Epic, Message } from "../shared/room";
 import { flagsFor } from "../src/flags";
 import {
   forYou,
+  dmInbox,
   inboxLoading,
   inboxOrder,
   inboxProgress,
@@ -179,4 +180,40 @@ test("loading: no threads before the first state; a row whose messages are not l
     () => false,
   );
   expect(rows[0]!.pending).toBe(true);
+});
+
+test("DM rows: who wrote last, one signal (mention > need > unread > agent dot)", () => {
+  const room = { last_by: ME, last_text: "oi" };
+  expect(dmInbox(room, ME, "Zip", [], null)).toEqual({
+    preview: { text: "oi", who: { kind: "you" } },
+    signal: null,
+  });
+  expect(
+    dmInbox(
+      { last_by: "zip@deco.cx", last_by_name: "Zip Lopes", last_text: "valeu" },
+      ME,
+      "Zip",
+      [],
+      3,
+    ),
+  ).toEqual({
+    preview: { text: "valeu", who: { kind: "person", name: "Zip" } },
+    signal: { kind: "unread", n: 3 },
+  });
+  expect(
+    dmInbox(
+      { last_by: "zip@deco.cx", last_agent: 1, last_text: "feito" },
+      ME,
+      "Zip",
+      [],
+      "dot",
+    ).signal,
+  ).toEqual({ kind: "dot" });
+  expect(
+    dmInbox(room, ME, "Zip", [{ ref: "m9" }, { ref: "t1" }], 2).signal,
+  ).toEqual({ kind: "mention" });
+  expect(dmInbox(room, ME, "Zip", [{ ref: "t1" }], 2).signal).toEqual({
+    kind: "need",
+  });
+  expect(dmInbox({}, ME, "Zip", [], null).preview).toBeNull();
 });
