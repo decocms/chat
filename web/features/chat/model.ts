@@ -431,9 +431,12 @@ export function threadWorkers(
   memo = workerMemo(),
 ): Worker[] {
   if (thread.startsWith("pre:")) return [];
-  const index = (memo.index ??= roomIndex(room));
-  const epic = index.epics.get(thread);
+  const epic = memo.index
+    ? memo.index.epics.get(thread)
+    : room.epics.find((e) => e.id === thread);
+  // A done thread has no workers: a one-off call for it does not read the whole room.
   if (epic?.done) return [];
+  const index = (memo.index ??= roomIndex(room));
   // A message that started another thread belongs to that thread.
   const branched = (id: number) =>
     (index.from.get(id) ?? 0) > (epic?.from_msg === id ? 1 : 0);
