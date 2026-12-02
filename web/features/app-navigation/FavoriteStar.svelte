@@ -29,9 +29,7 @@
   const personal = $derived(controller.personal.state),
     starred = $derived(controller.rooms.starred);
   const t = $derived(createApplicationCopy(lang));
-  const room = $derived(
-    $personal.me?.books.find((room) => room.id === roomId),
-  );
+  const room = $derived($personal.me?.books.find((room) => room.id === roomId));
   const on = $derived(!!room && isFavorite(room, $starred));
 </script>
 
@@ -51,9 +49,5 @@
     onclick={() => {
       controller.favorite(roomId, !on);
       ontoggle?.();
-    }}
-    ><Icon
-      icon="star-01"
-      fill={on ? "currentColor" : "none"}
-    /></IconButton
+    }}><Icon icon="star-01" fill={on ? "currentColor" : "none"} /></IconButton
   >{/if}
