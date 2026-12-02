@@ -842,8 +842,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (next === agent) return;
     stopAgent();
     agent = next;
+    // project() reads only the agents list and the status from this state. The session's clock changes `now` every
+    // 10 s, and a project() of a big room takes hundreds of ms: do it only when what it reads changes.
+    let projected: { data: unknown; status: string } | null = null;
     const stop =
-      agent?.state.subscribe(() => {
+      agent?.state.subscribe((value) => {
+        const status = agentStatus(
+          agentPresence(value.data, room()?.me ?? "", value.now),
+          value.hasAgent,
+          value.askedAt,
+          value.now,
+        );
+        if (projected?.data === value.data && projected.status === status)
+          return;
+        projected = { data: value.data, status };
         if (!synchronizing) project("stay");
       }) ?? (() => {});
     if (active && agent === next) stopAgent = stop;
@@ -1667,10 +1679,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     state.set(null);
   }
   track(services.rootRoom.state.subscribe((snapshot) => sync(snapshot)));
+  // project() reads only `me` from this state; its clock changes `now` up to every 60 s (more often while a room is busy).
+  let projectedMe: unknown;
   track(
-    services.personal.state.subscribe(() => {
+    services.personal.state.subscribe((value) => {
       if (current()) {
         syncAgent();
+        if (value.me === projectedMe) return;
+        projectedMe = value.me;
         project("stay");
       }
     }),

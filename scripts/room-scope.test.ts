@@ -108,6 +108,15 @@ test("document resize pixels do not rebuild Chat or feature props", async () => 
   h.dispose();
 });
 
+test("idle clocks do not rebuild Chat or feature props", async () => {
+  const h = await roomScopeFixture();
+  h.app.timer.advance(60_000);
+  const before = get(h.owner.state);
+  h.app.timer.advance(180_000);
+  expect(get(h.owner.state)).toBe(before);
+  h.dispose();
+});
+
 test("CID-only OAuth return opens a fresh Apps catalog without selecting or invoking any tool", async () => {
   const h = await roomScopeFixture("/b/aaaaaa#app:abcdef123456");
   await settle();
