@@ -541,23 +541,38 @@ test("a tap on Space shows its space at keydown; a hold that becomes dictation t
   expect(start).toBe(6);
   speech.keyup({ key: " " });
   expect(value).toBe("hello ");
-  // A tap, then the next letter before the key goes up: one space, then the letter's own input.
+  // A tap, then the next letter before the key goes up: one space, then the letter's own input (the editor writes it).
+  const type = (letter: string) => {
+    value = value.slice(0, start) + letter + value.slice(end);
+    start = end = start + letter.length;
+  };
   speech.keydown({ key: " ", preventDefault: () => {} });
   speech.keydown({ key: "w", preventDefault: () => {} });
+  type("w");
   speech.keyup({ key: " " });
-  expect(value).toBe("hello  ");
+  expect(value).toBe("hello  w");
+  expect(start).toBe(8);
   // A held key repeats: no more spaces.
   speech.keydown({ key: " ", preventDefault: () => {} });
   speech.keydown({ key: " ", repeat: true, preventDefault: () => {} });
-  expect(value).toBe("hello   ");
+  expect(value).toBe("hello  w ");
   // It becomes dictation: the space it typed goes away, and the words go where the caret was.
   timer.fire();
   expect(recording).toBe(true);
-  expect(value).toBe("hello  ");
+  expect(value).toBe("hello  w");
   rec.onresult?.({ results: [[{ transcript: "spoken" }]] });
-  expect(value).toBe("hello  spoken");
+  expect(value).toBe("hello  w spoken");
   speech.keyup({ key: " " });
   expect(recording).toBe(false);
+  // A forward selection made while the key is held: the field is not as the tap left it, so its space stays.
+  value = "ab";
+  start = end = 1;
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  expect(value).toBe("a b");
+  end = 3;
+  timer.fire();
+  expect(value).toBe("a b");
+  speech.keyup({ key: " " });
   speech.dispose();
 });
 test("speech modifiers/IME do not hijack Space and stopped owners ignore stale results", () => {

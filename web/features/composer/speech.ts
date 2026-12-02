@@ -275,7 +275,13 @@ export function createSpeechController(options: {
         const tap = typed;
         typed = undefined;
         const now = options.read();
-        if (tap && now.text === tap.after && now.start === tap.caret)
+        // Only while the field is as the tap left it: a selection or a new letter keeps the space.
+        if (
+          tap &&
+          now.text === tap.after &&
+          now.start === tap.caret &&
+          now.end === tap.caret
+        )
           options.write(tap.before, tap.at);
         const alternate = options.heldStart?.() === true;
         held = true;
