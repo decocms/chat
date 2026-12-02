@@ -39,6 +39,11 @@ export const RING_MS = 30_000;
  *  a DM's call that nobody answered. */
 export type CallLine =
   { state: "on" } | { state: "ended"; minutes: number } | { state: "missed" };
+/** The notice of the recording's time ("Estamos gravando há 40 minutos"; the recorder sends it every 40 minutes). */
+export const recordNoticeText = (minutes: number, en: boolean) =>
+  en
+    ? `We have been recording for ${minutes} minutes.`
+    : `Estamos gravando há ${minutes} minutos.`;
 export function callLineText(line: CallLine, en: boolean): string {
   switch (line.state) {
     case "on":

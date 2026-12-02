@@ -106,7 +106,9 @@ export class Person extends DurableObject<Env> {
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
     }
     let rpc: string | undefined;
-    for (const ws of this.ctx.getWebSockets(room ? APP : undefined))
+    // {t:"wake"} (a message's wake set after the router) is for the CLI hubs only.
+    const hubsOnly = msg.startsWith('{"t":"wake"');
+    for (const ws of this.ctx.getWebSockets(room ? APP : undefined).filter((x) => !hubsOnly || !!machineOf(this.ctx.getTags(x))))
       try { ws.send(this.ctx.getTags(ws)[0] === "jsonrpc" ? (rpc ??= encodeCall(JSON.parse(msg) as PersonEvent)) : msg); } catch {}
   }
   /** The ws-me data flow's log: the newest ROOM_LOG room events, `e:<seq>`, so a socket that comes back with

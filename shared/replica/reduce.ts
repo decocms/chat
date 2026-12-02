@@ -296,6 +296,7 @@ export function reduceRoom(
         ring: event.ring,
         consent: event.consent,
         transcriptOff: event.transcriptOff,
+        noRecord: event.noRecord,
       };
     default:
       return s;
