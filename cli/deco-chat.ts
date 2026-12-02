@@ -15,7 +15,7 @@ import { menuOf } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
 import { codexShellArgs, readCodexIncludeOnly } from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
-import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
+import { checkEvery, cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
 import { codexNewsKey, codexWakeFallbackDelay, deliverCodexWake } from "./codexWake";
@@ -36,8 +36,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.37" */
-const VERSION = "1.10.37";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.38" */
+const VERSION = "1.10.38";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -2241,19 +2241,23 @@ async function menuCore(): Promise<void> {
     if (changed.length) process.stderr.write(`deco.chat: linked ${changed.join(", ")} to this app's deco-chat\n`);
   }
   // On "Procurar atualizações", and again after an update.
-  const scan = async (origin: string) => {
+  // `into`: where the versions go. The check without a click reads into a copy (quietCheck). `scans` counts the
+  // other scans, so a quiet result older than a click's scan is dropped.
+  let scans = 0;
+  const scan = async (origin: string, into: Pick<typeof deco, "cli" | "cliVersion" | "cliLatest" | "appLatest"> = deco) => {
+    if (into === deco) scans++;
     // The person's CLI, never the app's own copy (cli/cliUpdate.ts userCli): with only that one, no CLI step. On
     // macOS the app owns the CLI: no CLI step at all.
-    deco.cli = OWNER_APP ? "" : userCli(
+    into.cli = OWNER_APP ? "" : userCli(
       ["deco-chat", OLD_CLI].flatMap((cmd) => (process.platform === "win32" ? [`${cmd}.exe`, `${cmd}.cmd`] : [cmd])),
       agentDirs(),
       (bin) => { try { return realpathSync(bin); } catch { return undefined; } },
       [process.env.DECO_CHAT_HERDR_DIR ?? "", process.env.APPDIR ?? ""],
     ) ?? "";
     await Promise.all([
-      appVersion ? trayLatest(origin).then((v) => (deco.appLatest = v)) : Promise.resolve(),
-      deco.cli ? agentVersion(deco.cli).then((v) => (deco.cliVersion = v)) : Promise.resolve(),
-      deco.cli ? npmLatest(PKG).then((v) => (deco.cliLatest = v)) : Promise.resolve(),
+      appVersion ? trayLatest(origin).then((v) => (into.appLatest = v)) : Promise.resolve(),
+      into.cli ? agentVersion(into.cli).then((v) => (into.cliVersion = v)) : Promise.resolve(),
+      into.cli ? npmLatest(PKG).then((v) => (into.cliLatest = v)) : Promise.resolve(),
     ]);
   };
   // macOS: the app bundle this core runs from. A newer version there than the running app means an install
@@ -2273,7 +2277,7 @@ async function menuCore(): Promise<void> {
     if (!who) return out({ icon: "off", menu: [{ id: "login", label: tr.login }, { sep: true }, { id: "quit", label: tr.quit }] });
     const newest = [appBehind() && `deco.chat ${deco.appLatest}`, cliBehind() && `CLI ${deco.cliLatest}`].filter(Boolean).join(" · ");
     // As macOS apps do (Sparkle): "Procurar atualizações"; a click checks, then "Instalar atualização · <version>"
-    // or "Atualizado" (Gimenes #5640). Nothing is checked before the click. The version line already names the
+    // or "Atualizado" (Gimenes #5640). A check without a click (quietCheck, every 4 h) shows only the Install line. The version line already names the
     // version that runs: "Atualizado" adds only a version it does not show, the CLI after a CLI update (#6073).
     const version = appVersion ? `deco.chat ${appVersion}` : `CLI ${VERSION}`;
     const waiting = deco.state === "updating" ? "" : onDisk();
@@ -2409,6 +2413,34 @@ async function menuCore(): Promise<void> {
   }
   draw();
   const timer = setInterval(() => draw(), 15_000);
+  // Without a click too (Thales, 2026-12-02): on start and every 4 h, the same scan as "Procurar atualizações". It only
+  // shows a newer version ("Instalar atualização · <version>"), it installs nothing. It does not show "Procurando…" or
+  // "Atualizado", and it leaves a click's check, an update and a failed line alone. A read that fails changes nothing:
+  // the next tick reads again (an empty read keeps the version read before).
+  const quietCheck = async () => {
+    const idle = () => deco.state === "" || deco.state === "checked";
+    if (!idle()) return;
+    const seen = scans;
+    const got = { cli: deco.cli, cliVersion: deco.cliVersion, cliLatest: deco.cliLatest, appLatest: deco.appLatest };
+    await scan(readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN, got);
+    // A click's check or an update ran meanwhile: its reads are newer.
+    if (!idle() || scans !== seen) return;
+    // The CLI's path is local, not a network read: take it as found, and with no CLI, no CLI versions.
+    if (got.cli !== deco.cli) Object.assign(deco, { cli: got.cli, cliVersion: "", cliLatest: "" });
+    for (const k of ["cliVersion", "cliLatest", "appLatest"] as const) if (got[k]) deco[k] = got[k];
+    if (!appBehind() && !cliBehind()) {
+      // An Install line whose version came in another way (the CLI updated outside the menu): back to "Procurar
+      // atualizações" (restSoon), not a disabled "Atualizado" that stays.
+      if (deco.state === "checked") { restSoon(); draw(); }
+      return;
+    }
+    clearTimeout(rest);
+    deco.state = "checked";
+    deco.installed = "";
+    deco.why = "";
+    draw();
+  };
+  const stopChecks = checkEvery(quietCheck, (e) => process.stderr.write(`deco.chat: update check failed: ${e instanceof Error ? e.message : String(e)}\n`));
   let buf = "";
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", async (chunk: string) => {
@@ -2419,13 +2451,14 @@ async function menuCore(): Promise<void> {
       let click = "";
       try { click = String((JSON.parse(line) as { click?: unknown }).click ?? ""); } catch { continue; }
       const origin = readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN;
-      if (click === "quit") { clearInterval(timer); process.exit(0); }
+      if (click === "quit") { clearInterval(timer); stopChecks(); process.exit(0); }
       if (click === "open") { openBrowser(origin); continue; }
       if (click === "login") { await login(DEFAULT_ORIGIN).catch(() => {}); draw(); continue; }
       if (click === "relaunch" && bundle) {
         // The shell quits when this core ends; the new app opens a moment later.
         spawn("sh", ["-c", `sleep 1; open ${JSON.stringify(bundle)}`], { stdio: "ignore", detached: true }).unref();
         clearInterval(timer);
+        stopChecks();
         process.exit(0);
       }
       if (click === "update" && deco.state !== "updating") void update(origin);

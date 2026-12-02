@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cliUpdate, inApp, installCommand, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "../cli/cliUpdate";
+import { checkEvery, cliUpdate, inApp, installCommand, linkCli, ownerApp, PKG, setupCommand, UPDATE_CHECK_EVERY, updateSteps, userCli } from "../cli/cliUpdate";
 import { OLD_CLI, OLD_NPM_PACKAGE } from "../shared/legacy";
 
 const O = "https://chat.decocms.com";
@@ -194,4 +194,59 @@ test("the app update runs setup.sh from a file: a failed download fails", () => 
   const r = spawnSync("sh", ["-c", setupCommand("http://127.0.0.1:9")], { encoding: "utf8", timeout: 30_000 });
   expect(r.status).not.toBe(0);
   expect(setupCommand("https://chat.decocms.com/")).toContain("'https://chat.decocms.com/setup.sh'");
+});
+
+// The menu's check without a click (checkEvery): now, then every 4 h, with fake timers.
+const fakeTimers = () => {
+  const t = { fn: undefined as (() => void) | undefined, ms: 0, cleared: false, unref: false };
+  const timers = {
+    set: (fn: () => void, ms: number) => { t.fn = fn; t.ms = ms; return { unref: () => { t.unref = true; } }; },
+    clear: () => { t.cleared = true; },
+  };
+  return { t, timers };
+};
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+test("checkEvery: checks at once and every 4 h, on an unref'd timer, until stopped", async () => {
+  const { t, timers } = fakeTimers();
+  let runs = 0;
+  const stop = checkEvery(async () => { runs++; }, () => {}, undefined, timers);
+  await settle();
+  expect(runs).toBe(1);
+  expect(t.ms).toBe(UPDATE_CHECK_EVERY);
+  expect(UPDATE_CHECK_EVERY).toBe(4 * 60 * 60_000);
+  expect(t.unref).toBe(true);
+  t.fn!();
+  await settle();
+  t.fn!();
+  await settle();
+  expect(runs).toBe(3);
+  stop();
+  expect(t.cleared).toBe(true);
+});
+
+test("checkEvery: a failed check is reported and the next tick tries again", async () => {
+  const { t, timers } = fakeTimers();
+  const failed: unknown[] = [];
+  let runs = 0;
+  checkEvery(async () => { runs++; if (runs === 1) throw new Error("offline"); }, (e) => failed.push(e), 1000, timers);
+  await settle();
+  expect(failed.map((e) => (e as Error).message)).toEqual(["offline"]);
+  t.fn!();
+  await settle();
+  expect(runs).toBe(2);
+  expect(failed.length).toBe(1);
+});
+
+test("checkEvery: a tick while a check still runs is skipped", async () => {
+  const { t, timers } = fakeTimers();
+  let runs = 0;
+  let finish = () => {};
+  checkEvery(() => { runs++; return new Promise<void>((r) => { finish = r; }); }, () => {}, 1000, timers);
+  t.fn!();
+  expect(runs).toBe(1);
+  finish();
+  await settle();
+  t.fn!();
+  expect(runs).toBe(2);
 });
