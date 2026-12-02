@@ -61,9 +61,23 @@ test("only a double tilde strikes text: one ~ is the 'about' sign, in a message 
     expect(struck(plain)).toEqual([]);
     expect(text(plain)).toBe(about);
     expect(
-      struck(richText("a ~~gone~~ b ~~two words~~ ~x~", "markdown", at)),
+      struck(
+        richText("a ~~gone~~ b ~~two words~~ ~x~ ~~about~", "markdown", at),
+      ),
     ).toEqual(["gone", "two words"]);
-    expect(struck(richText("**~~both~~**", "markdown", at))).toEqual(["both"]);
+    const both = richText("**~~both~~**", "markdown", at);
+    expect(struck(both)).toEqual(["both"]);
+    // The strikethrough stays inside the bold.
+    expect(
+      walk(both).some(
+        (node) =>
+          node.kind === "element" &&
+          node.tag === "strong" &&
+          node.children.some(
+            (child) => child.kind === "element" && child.tag === "del",
+          ),
+      ),
+    ).toBe(true);
   }
 });
 test("GFM blocks, inline syntax, code, tables, lists, references and soft breaks remain typed nodes", () => {
