@@ -229,6 +229,24 @@ test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same no
     expect(target.querySelector("[data-dm-nav]")).toBe(nav);
     remounted += before.filter((node) => !node.isConnected).length;
   }
+  // A DM's own foot (your agents for it, from its RoomScene through dmFoot.ts) shows in the shell's user center.
+  const { dmFoot } = await import("../web/features/application/dmFoot");
+  const { createRawSnippet } = await import("svelte");
+  dmFoot.set(
+    createRawSnippet(() => ({
+      render: () => "<div data-test-dm-foot>Your agents</div>",
+    })),
+  );
+  await flush();
+  expect(target.querySelector("[data-home-dms] [data-test-dm-foot]")).toBe(
+    null,
+  ); // home: no room, no room agents
+  h.services.actions.navigate({ roomId: "dm000000000000000000aa" });
+  await flush();
+  expect(
+    target.querySelector("[data-home-dms] [data-test-dm-foot]")?.textContent,
+  ).toBe("Your agents");
+  dmFoot.set(null);
   console.log(
     `DM list across Inbox → DM → DM → Inbox: ${before.length} nodes, ${remounted} remounted`,
   );
