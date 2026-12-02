@@ -18,6 +18,8 @@
     toolError,
   } from "./tools";
   import Button from "../../lib/studio/Button.svelte";
+  import EmptyState from "../../lib/studio/EmptyState.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { appDocumentFrameName } from "../../../shared/appDocumentProtocol";
   const frameName = appDocumentFrameName();
@@ -68,6 +70,19 @@
       selected,
     ) === initialKey;
   const documentCurrent = () => current() && !!bridge?.active();
+  // Signed out of the app's server: one calm empty state with the way in,
+  // instead of the server's error, "Tentar de novo" and a bare link.
+  const signin = $derived(
+    signinNeeded && selected && selected.connection !== "room"
+      ? {
+          url: signinUrl(props.room.id, selected.connection),
+          conn:
+            get(props.owner.state).connections?.find(
+              (item) => item.id === selected.connection,
+            )?.title || selected.connection,
+        }
+      : null,
+  );
   // A document marker is another person's content, not this reader's Open action.
   // This opening question deliberately precedes any private document capability.
   const openingConsent = createAppConsent(current),
@@ -311,7 +326,29 @@
   {#if loading}<p role="status" class="p-3 text-sm text-muted-foreground">
       {props.t("Carregando…")}
     </p>{/if}
-  {#if error}<div role="alert" class="space-y-2 p-3 text-sm text-destructive">
+  {#snippet lockIcon()}<Icon icon="lock-01" />{/snippet}
+  {#snippet signInLabel()}{props.t("Entrar")}{/snippet}
+  {#if signin}<div role="alert" class="flex flex-1 items-center justify-center">
+      <EmptyState
+        icon={lockIcon}
+        title={props.t("Entre pra abrir este app")}
+        description={props.t(
+          "{conn} pede que você entre com a sua conta. Depois o app abre aqui.",
+          { conn: signin.conn },
+        )}
+        buttonProps={{
+          href: signin.url,
+          children: signInLabel,
+          onclick: (event: MouseEvent) => {
+            if (!connected(event)) event.preventDefault();
+          },
+        }}
+      />
+    </div>
+  {:else if error}<div
+      role="alert"
+      class="space-y-2 p-3 text-sm text-destructive"
+    >
       <p>{error}</p>
       <Button
         variant="outline"
@@ -362,19 +399,6 @@
             </div>
           </section>{/snippet}</Snapshot
       >{/key}{/if}
-  {#if signinNeeded && selected && selected.connection !== "room"}<p
-      role="alert"
-      class="text-sm"
-    >
-      <a
-        href={signinUrl(props.room.id, selected.connection)}
-        onclick={(event) => {
-          if (!connected(event)) event.preventDefault();
-        }}
-        class="text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
-        >{props.t("Entrar")}</a
-      >
-    </p>{/if}
   <iframe
     bind:this={frame}
     name={frameName}
