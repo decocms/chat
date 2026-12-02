@@ -44,7 +44,7 @@ function d1(db: Database, hooks: Hooks) {
   return { prepare, batch: async (sts: { run: () => Promise<unknown> }[]) => Promise.all(sts.map((s) => s.run())) };
 }
 
-function fixture() {
+function fixture(over: Record<string, unknown> = {}) {
   const db = new Database(":memory:");
   for (const q of [
     `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, role TEXT, machine_id TEXT, persona_id TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER)`,
@@ -74,6 +74,7 @@ function fixture() {
     text: "@bugmachine olha o teste que quebrou",
     mentions_you: false,
     addr: { from: "human", at: ["bugmachine"], reply_agent: null, thread_owner: null },
+    ...over,
   };
   const stub = {
     routerInput: async () => ({ name: "room", memory: "", messages: [message] }),
@@ -142,4 +143,19 @@ test("a listener that loses to an answer from memory or an ignore does not wake,
     expect(f.acks).toEqual([]);
     expect(f.posts).toEqual([]);
   }
+});
+
+test("one agent's post that @names another agent of the same person wakes that agent only, never its author", async () => {
+  const f = fixture({
+    agent: true,
+    text: "@bugmachine roda o teste",
+    addr: { from: "own_agent", at: ["bugmachine"], reply_agent: null, thread_owner: null, agent_name: "claude" },
+  });
+  expect(await f.listen("bugmachine")).toBe(true);
+  expect(await f.listen("claude")).toBe(false);
+  expect(await f.listen("codex")).toBe(false);
+  expect(f.db.query(`SELECT 1 FROM router_log`).all()).toEqual([]);
+  // Its own post naming itself does not wake it either.
+  const self = fixture({ agent: true, text: "@claude done", addr: { from: "own_agent", at: ["claude"], reply_agent: null, thread_owner: null, agent_name: "claude" } });
+  expect(await self.listen("claude")).toBe(false);
 });

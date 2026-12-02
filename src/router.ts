@@ -197,6 +197,13 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
     if (!rulesOnly && ++routed > MAX_ROUTED) return true;
     const out = await stub.routeOnce(bookId, me.email, me.agent, m.id, rulesOnly);
     if (out !== "skip" && out.decision === "wake" && !wake) wake = await forMe(out.to_ids);
+    // The router skips the person's own agents' posts (rule: no model, no ack), but one that calls another of their
+    // agents by @name is for that agent (Gimenes, Dec 2026: @bugmac → @bugmachine was never read). Its address names
+    // it (src/router-rule.ts address: only @names, never the author itself), so only the named agent wakes.
+    if (out === "skip" && !wake && m.addr?.from === "own_agent") {
+      const to = address(m.addr, (seats ??= await seatsOf(db, me.email, bookId)));
+      if (to.ids.length) wake = await forMe(to.ids);
+    }
   }
   return wake;
 }
