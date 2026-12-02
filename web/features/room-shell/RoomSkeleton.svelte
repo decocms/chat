@@ -12,7 +12,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
-  import DmNav from "../app-navigation/DmNav.svelte";
   import { isDmId } from "../../../shared/dm";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
@@ -94,22 +93,28 @@
 
 <div
   data-room-skeleton
-  class="grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground [container-type:inline-size] md:bg-sidebar md:py-2 md:pr-2 md:pl-px"
+  class={[
+    "grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground [container-type:inline-size] md:bg-sidebar md:py-2 md:pr-2",
+    !dm && "md:pl-px",
+  ]}
 >
   <!-- Desktop: the room's one frame (RoomLayoutFrame): sidebar, one top bar over
        chat and doc, hairlines between. Phones: just the chat column below. -->
   <div
-    class="contents md:grid md:min-h-0 md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[52px_minmax(0,1fr)] md:overflow-hidden md:rounded-surface md:bg-background md:shadow-edge"
+    class={[
+      "contents md:grid md:min-h-0 md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[52px_minmax(0,1fr)] md:overflow-hidden md:bg-background",
+      // A DM: the app shell draws the DM list and the frame around it (AppShell); this is its right half.
+      dm ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
+    ]}
   >
     <!-- Sidebar: the room's name (the main thread), epics, Pinned, People, then
        your Claude and you at its foot. -->
-    <aside
-      aria-hidden={dm ? undefined : "true"}
-      class="hidden w-room-sidebar min-h-0 flex-col gap-6 border-r border-border bg-sidebar px-2 pb-2 text-sidebar-foreground md:row-span-2 md:flex"
-    >
-      {#if dm}<div class="flex min-h-0 flex-col pt-2">
-          <DmNav controller={services.navigation} lang={services.language} />
-        </div>{:else}<div class="flex flex-col gap-3">
+    <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox). -->
+    {#if !dm}<aside
+        aria-hidden="true"
+        class="hidden w-room-sidebar min-h-0 flex-col gap-6 border-r border-border bg-sidebar px-2 pb-2 text-sidebar-foreground md:row-span-2 md:flex"
+      >
+        <div class="flex flex-col gap-3">
           <!-- The room's name row (SidebarHeader) as it will land, then the inbox. -->
           <div
             class="-mx-2 flex h-[52px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-4 font-semibold"
@@ -128,35 +133,36 @@
               ]}
             />
           </div>
-        </div>{/if}
-      <div
-        class="mt-auto flex flex-col gap-0.5 rounded-xl bg-sidebar-accent/50 p-1"
-      >
-        <div class="flex h-11 items-center gap-2.5 px-2.5">
-          <Skeleton class="size-7 shrink-0 rounded-full" />
-          {@render line("w-28", "h-2.5")}
         </div>
-        <div class="flex h-11 items-center gap-2.5 px-2.5">
-          <!-- You are online while the room loads: AccountRow as it will land. -->
-          {#if me}<span class="relative flex shrink-0"
-              ><PersonAvatar
-                email={me.email}
-                version={me.avatar}
-                class="size-7"
-              /><span
-                data-status-dot="online"
-                class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-brand ring-2 ring-sidebar"
-              ></span></span
-            ><span class="flex min-w-0 flex-col"
-              ><span class="truncate font-medium">{me.name || me.email}</span
-              ><span class="truncate text-xs text-muted-foreground">Online</span
-              ></span
-            >{:else}<Skeleton
-              class="size-7 shrink-0 rounded-full"
-            />{@render line("w-20", "h-2.5")}{/if}
+        <div
+          class="mt-auto flex flex-col gap-0.5 rounded-xl bg-sidebar-accent/50 p-1"
+        >
+          <div class="flex h-11 items-center gap-2.5 px-2.5">
+            <Skeleton class="size-7 shrink-0 rounded-full" />
+            {@render line("w-28", "h-2.5")}
+          </div>
+          <div class="flex h-11 items-center gap-2.5 px-2.5">
+            <!-- You are online while the room loads: AccountRow as it will land. -->
+            {#if me}<span class="relative flex shrink-0"
+                ><PersonAvatar
+                  email={me.email}
+                  version={me.avatar}
+                  class="size-7"
+                /><span
+                  data-status-dot="online"
+                  class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-brand ring-2 ring-sidebar"
+                ></span></span
+              ><span class="flex min-w-0 flex-col"
+                ><span class="truncate font-medium">{me.name || me.email}</span
+                ><span class="truncate text-xs text-muted-foreground"
+                  >Online</span
+                ></span
+              >{:else}<Skeleton
+                class="size-7 shrink-0 rounded-full"
+              />{@render line("w-20", "h-2.5")}{/if}
+          </div>
         </div>
-      </div>
-    </aside>
+      </aside>{/if}
 
     <!-- Desktop: one top bar over chat and doc: the room, its actions, then ⋮ at the end. -->
     <header

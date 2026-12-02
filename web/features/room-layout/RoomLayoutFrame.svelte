@@ -158,7 +158,7 @@
           </div>
         </DrawerContent>
       </Drawer>
-    {:else}
+    {:else if !props.noSidebar}
       <aside
         data-room-sidebar
         class={[
@@ -178,7 +178,11 @@
         aria-hidden="true"
         data-room-surface="chat"
         class={[
-          "pointer-events-none col-start-1 row-start-1 row-end-6 my-2 mr-2 ml-px rounded-surface bg-background shadow-edge",
+          "pointer-events-none col-start-1 row-start-1 row-end-6 my-2 mr-2 bg-background",
+          // Beside the app shell's list, that surface's right half: its frame and corners are the shell's.
+          props.noSidebar
+            ? "rounded-r-surface"
+            : "ml-px rounded-surface shadow-edge",
           split || props.overlayOpen ? "col-end-4" : "col-end-3",
         ]}
       ></div>{/if}

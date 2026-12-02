@@ -493,6 +493,7 @@
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
+  noSidebar={isDmId(captured.roomId)}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >
