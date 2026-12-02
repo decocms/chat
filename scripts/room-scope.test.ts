@@ -117,6 +117,42 @@ test("idle clocks do not rebuild Chat or feature props", async () => {
   h.dispose();
 });
 
+test("the agent clock rebuilds the view when the status it shows changes, and only then", async () => {
+  const h = await roomScopeFixture(),
+    actor = h.app.services.syncAgents()!,
+    seen = 1_000_000;
+  // A session opened by hand that was seen at `seen`: working for 30 minutes, then off.
+  actor.state.update((value) => ({
+    ...value,
+    data: {
+      claude_on: false,
+      sandboxes: [],
+      agents: [
+        {
+          id: "s_1",
+          email: h.room.me,
+          who: "Claude",
+          repo: null,
+          seen_at: seen,
+          listening: false,
+          all_rooms: false,
+          context: null,
+        },
+      ],
+    },
+    now: seen + 60_000,
+  }));
+  const tick = (now: number) => {
+    const before = get(h.owner.state);
+    actor.state.update((value) => ({ ...value, now }));
+    return get(h.owner.state) !== before;
+  };
+  expect(tick(seen + 10 * 60_000)).toBe(false);
+  expect(tick(seen + 31 * 60_000)).toBe(true);
+  expect(tick(seen + 32 * 60_000)).toBe(false);
+  h.dispose();
+});
+
 test("CID-only OAuth return opens a fresh Apps catalog without selecting or invoking any tool", async () => {
   const h = await roomScopeFixture("/b/aaaaaa#app:abcdef123456");
   await settle();
