@@ -3319,7 +3319,8 @@ export class Book extends DurableObject<Env> {
     this.set(`auto:${id}`, "1");
     this.sql.exec(`UPDATE epics SET status = 'doing' WHERE id = ?`, id);
     this.epicsChanged();
-    const quote = m.reply_to ? this.quotes([m.reply_to], (e) => e, email).get(m.reply_to)?.text : undefined;
+    // Read as nobody: a private message (a Claude's ⏸/❓ for this person) must not reach a title every member sees.
+    const quote = m.reply_to ? this.quotes([m.reply_to], (e) => e, "").get(m.reply_to)?.text : undefined;
     this.ctx.waitUntil(this.nameWorkThread(id, cut, line, quote).catch((e) => console.error("thread title", String(e))));
     return id;
   }

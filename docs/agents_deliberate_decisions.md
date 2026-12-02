@@ -4366,7 +4366,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The model is `MODEL_CLASSIFY` with reasoning off (`this.model(..., true)`), the call that names an untitled room in `classify`. Jev (`MODEL_JUDGE`) cannot write text. `MODEL_FAST` (Haiku) costs more for a short title. No new model and no new variable.
   - The ack returns at once with the cut text as the title. The model call runs after it (`ctx.waitUntil`, timeout 10 s). It renames the thread only while the thread still has the cut text and `start_thread` did not take it yet (`auto:<id>`). A title that an agent or a person gave always wins. It also changes the `# <title>` line of the thread's doc when the doc still starts with the cut text.
   - Without `OPENROUTER_API_KEY` or `MODEL_CLASSIFY` (tests, local without keys) there is no call: the cut text stays.
-  - Each call sends a `thread_title` event with its cost.
+  - Each call sends a `thread_title` event; only a successful one carries its cost.
 - Other options: `MODEL_FAST` (Haiku); wait for the model before the ack returns (the ack gets slower); only the convention in the agent rules, with no model call.
 - Risk: low. One cheap model call for each thread that an ack opens.
 - Undo: revert the commit.

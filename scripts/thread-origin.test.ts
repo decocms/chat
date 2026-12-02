@@ -512,7 +512,10 @@ test("an ack's thread gets the model's title after the ack; the cut text stays w
   const { cleanThreadTitle, cutTitle, threadTitlePrompt } = await import("../src/threadTitle");
   const long = "acabei de abrir essa thread aqui, mas olha como o nome ficou cortado no meio da frase e sem sentido nenhum";
   expect(cutTitle(long)).toBe("acabei de abrir essa thread aqui, mas olha como o nome ficou cortado…");
-  expect(cleanThreadTitle('"Nome automático de thread a partir do pedido."')).toBe("Nome automático de thread a partir do pedido");
+  expect(cleanThreadTitle('"Threads: nome a partir do pedido."')).toBe("Threads: nome a partir do pedido");
+  expect(cleanThreadTitle('"Threads: nome a partir do pedido".')).toBe("Threads: nome a partir do pedido");
+  expect(cleanThreadTitle("Push: um dois três quatro cinco seis sete oito")).toBeNull();
+  expect(cutTitle("a".repeat(69) + "😀 fim")).not.toMatch(/[\uD800-\uDBFF]…$/);
   expect(cleanThreadTitle("")).toBeNull();
   expect(cleanThreadTitle("x".repeat(90))).toBeNull();
   expect(threadTitlePrompt("e isso?", "o push não chega")).toContain("<reply_quote>\no push não chega");
@@ -531,10 +534,10 @@ test("an ack's thread gets the model's title after the ack; the cut text stays w
   // The ack returns at once, with the cut text as the title.
   expect(f.epic(id)?.title).toBe(cutTitle(long));
   expect(asked).toEqual([{ text: long, quote: "as notificações não chegam no desktop nem no celular" }]);
-  answer("Nome automático de thread a partir do pedido");
+  answer("Threads: nome automático do pedido");
   await new Promise((r) => setTimeout(r, 0));
-  expect(f.epic(id)?.title).toBe("Nome automático de thread a partir do pedido");
-  expect(f.book.get(`doc:${id}`)?.startsWith("# Nome automático de thread a partir do pedido\n")).toBe(true);
+  expect(f.epic(id)?.title).toBe("Threads: nome automático do pedido");
+  expect(f.book.get(`doc:${id}`)?.startsWith("# Threads: nome automático do pedido\n")).toBe(true);
   // A later start_thread with a title still wins.
   await f.book.agentEpic("abcdef", email, "Threads: nome a partir do pedido", "", [], "Claude Opus 5.5", request.id, "agent-1");
   expect(f.epic(id)?.title).toBe("Threads: nome a partir do pedido");
