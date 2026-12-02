@@ -1322,6 +1322,13 @@ export class Book extends DurableObject<Env> {
     this.set("call_many", "");
     this.set("call_thread", this.isDm ? "" : this.newCallThread(email, m.id, m.ts));
     if (this.isDm) this.ctx.waitUntil(this.ringStart(email).catch((e) => console.error("call ring", String(e))));
+    else this.ctx.waitUntil(this.announceCall(email, m.id).catch((e) => console.error("call announce", String(e))));
+  }
+  /** A room's call starts: the members who are not in the room hear the chime (and get the push), like a message. */
+  private async announceCall(email: string, line: number) {
+    const who = await this.env.DB.prepare(`SELECT name FROM users WHERE email = ?`).bind(email).first<{ name: string | null }>();
+    const name = who?.name || email.split("@")[0]!;
+    await this.notify((await this.members()).filter((e) => e !== email), (en) => (en ? `${name} started a call` : `${name} iniciou uma call`), "📞", line, "main");
   }
   /** The last person left: the line says how it went, in the same message (a DM nobody answered: missed). */
   private callEnded() {
