@@ -75,7 +75,14 @@
     inboxChips(inboxView(allRows, "all").counts, filter),
   );
   const active = $derived(chipState.selected);
-  const view = $derived(inboxView(allRows, active));
+  // Every row in one order, drawn once: a chip only shows or hides rows by class (no row is made or dropped on a
+  // switch, Gimenes: the chips felt slow). Each filter is a subset of this order (inboxView sorts by inboxOrder).
+  const everyRow = $derived(inboxView(allRows, "all").rows);
+  const passes = (row: InboxRowData, key: InboxFilter) =>
+    key === "all" ? true : key === "done" ? row.done : row.forYou;
+  const view = $derived({
+    rows: everyRow.filter((row) => passes(row, active)),
+  });
 
   // The pinned items at the top, on or off per room (this browser).
   const pinsKey = $derived(`vb:inboxPins:${room.id}`);
@@ -257,15 +264,17 @@
     room: string;
     filter: InboxFilter;
     rows: InboxRowData[];
+    every: InboxRowData[];
   } | null = null;
   $effect(() => {
     const rows = view.rows,
+      every = everyRow,
       key = active,
       id = room.id;
     if (loading) return;
     untrack(() => {
       const before = drawn;
-      drawn = { room: id, filter: key, rows };
+      drawn = { room: id, filter: key, rows, every };
       if (!before || before.filter !== key || before.room !== id) {
         leaving = new Map();
         fresh = new Set();
@@ -279,8 +288,10 @@
       if (!left.length || reduced()) return;
       const next = new Map(leaving);
       for (const id of left) {
-        const index = before.rows.findIndex((row) => row.epic.id === id);
-        next.set(id, { row: before.rows[index]!, index });
+        // Its place in the whole list: the rows of every chip are drawn, the others hidden.
+        const index = before.every.findIndex((row) => row.epic.id === id);
+        if (index < 0) continue;
+        next.set(id, { row: before.every[index]!, index });
         setTimeout(() => {
           const after = new Map(leaving);
           after.delete(id);
@@ -290,7 +301,9 @@
       leaving = next;
     });
   });
-  const shown = $derived(withLeaving(view.rows, leaving));
+  const shown = $derived(withLeaving(everyRow, leaving));
+  // Long lists: rows off screen skip layout and paint (content-visibility), at a row's height until drawn.
+  const long = $derived(everyRow.length > 50);
   const chips = $derived([
     ["you", vb.t("Pra você")],
     ["all", vb.t("Todas")],
@@ -463,12 +476,16 @@
           data-inbox-wrap={row.epic.id}
           data-leaving={out || undefined}
           class={cn(
+            long &&
+              "[contain-intrinsic-size:auto_60px] [content-visibility:auto]",
             "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
             out
               ? "pointer-events-none grid-rows-[0fr] opacity-0"
               : "grid-rows-[1fr] opacity-100",
             fresh.has(row.epic.id) &&
               "animate-row-arrive motion-reduce:animate-none",
+            // Last: tailwind-merge keeps the later display class (grid would win over hidden).
+            !out && !passes(row, active) && "hidden",
           )}
         >
           <div class="min-h-0 overflow-hidden">
