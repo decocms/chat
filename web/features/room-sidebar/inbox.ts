@@ -236,9 +236,9 @@ export function dmInbox(
   const who: InboxPreviewWho = !text
     ? null
     : room.last_agent
-      ? { kind: "agent", name: "Claude" }
+      ? { kind: "agent", name: "agent" }
       : by === "ai"
-        ? { kind: "agent", name: "@vibe" }
+        ? { kind: "agent", name: "vibe" }
         : by === me
           ? { kind: "you" }
           : {
