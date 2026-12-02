@@ -17,7 +17,7 @@ import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
-import { codexWakeFallbackDelay } from "./codexWake";
+import { codexNewsKey, codexWakeFallbackDelay } from "./codexWake";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import { HUB_ERROR_HEADER, MCP_BODY_MAX, PUBLIC_PATHS, hubProxy } from "./hubProxy";
 import { hubReplica, type HubReplica } from "./hubReplica";
@@ -2575,7 +2575,7 @@ async function main() {
         newsKey = "";
         retryWake = false;
         const res = await callTool("wait_for_messages", { timeout_seconds: timeout, ...(room ? { room_id: room } : {}) }, agent, tools);
-        const out = JSON.parse(res.content[0]?.text ?? "{}") as { agent_id?: string; new?: { room_id: string; title: string; new_messages: number; last_id?: number; url?: string }[]; stalled?: { room_id: string; epic: string; task: string; status: string }[]; next?: string; off?: boolean; error?: string; evicted?: boolean; removed?: boolean; unlinked?: boolean; name?: string };
+        const out = JSON.parse(res.content[0]?.text ?? "{}") as { agent_id?: string; new?: { room_id: string; title: string; new_messages?: number; last_id?: number; brief?: boolean; url?: string }[]; stalled?: { room_id: string; epic: string; task: string; status: string }[]; next?: string; off?: boolean; error?: string; evicted?: boolean; removed?: boolean; unlinked?: boolean; name?: string };
         // This agent was removed from the room (or its launch token is of an older launch): say why, and do not listen again.
         if (out.removed) {
           if (!wake) process.stdout.write(`deco.chat listen: ${(out.error ?? "this agent was removed from this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen saiu; não rode de novo.\n`);
@@ -2611,8 +2611,8 @@ async function main() {
         if (out.new?.length) {
           // The title is written by room members: one line, no quotes (it lands in the agent's context as output).
           const title = (t: string) => (t ?? "").replace(/[\p{Cc}"`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
-          newsKey = JSON.stringify(out.new.map((r) => [r.room_id, r.last_id ?? r.new_messages]));
-          for (const r of out.new) say(`deco-chat: ${r.new_messages} nova(s) em "${title(r.title)}" room_id=${r.room_id}`);
+          newsKey = codexNewsKey(out.new, randomUUID);
+          for (const r of out.new) say(r.brief ? `deco-chat: seu humano perguntou o que precisa dele em "${title(r.title)}" room_id=${r.room_id}. Leia brief_requests e responda com brief_reply.` : `deco-chat: ${r.new_messages} nova(s) em "${title(r.title)}" room_id=${r.room_id}`);
           return true;
         }
         return false;
