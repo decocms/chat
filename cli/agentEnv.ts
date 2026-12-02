@@ -28,5 +28,5 @@ export function agentCallSession(
 ): string | undefined {
   if (terminalSession) return terminalSession;
   if (kind === "codex" && desiredSessionHeldElsewhere) return undefined;
-  return desiredSession;
+  return desiredSession ?? undefined;
 }
