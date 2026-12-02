@@ -14,6 +14,8 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import ViewerMedia from "./ViewerMedia.svelte";
   import VersionPicker from "./VersionPicker.svelte";
+  import SourceToggle from "./SourceToggle.svelte";
+  import { hasSourceView, sourceMode } from "./sourceMode";
   import { csvData, externalFileURL, fileURL, viewerKind } from "./model";
   import { viewerText } from "./copy";
   import { fitted, isFitted, zoomLabel, zoomTo, type ZoomView } from "./zoom";
@@ -73,6 +75,20 @@
       ? viewerKind($view.file.type, $view.file.name)
       : $view.content?.kind) === "image",
   );
+  /** HTML and Markdown open drawn, or as source when that was the last choice in this session. */
+  const toggled = $derived(
+    hasSourceView(
+      $view.file
+        ? viewerKind($view.file.type, $view.file.name)
+        : $view.content?.kind,
+    ),
+  );
+  const code = $derived(toggled && $sourceMode === "code");
+  $effect(() => {
+    const content = $view.content;
+    if (code && content?.kind === "html" && content.text === undefined)
+      void controller.source(content.operation);
+  });
   const locale = $derived(lang === "en" ? "en" : "pt-BR");
   const sent = $derived.by(() => {
     const file = $view.file;
@@ -189,6 +205,7 @@
 <!-- The version picker and the file's actions: one compact row, in the full-screen title bar or (only the picker) beside the chat, whose panel header has the rest. -->
 {#snippet tools()}
   {#if $view.target}
+    {#if toggled}<SourceToggle {lang} />{/if}
     <VersionPicker {controller} {lang} {onselect} />
     {#if !inline && $view.file}<IconButton
         label={pinned ? text("unpin") : text("pin")}
@@ -276,10 +293,22 @@
           >{/if}
       {:else if $view.content}
         {#key $view.content.operation}
-          {#if ["image", "audio", "html", "pdf"].includes($view.content.kind)}
+          {#if code && ($view.content.kind === "html" || $view.content.kind === "markdown")}
+            {#if $view.content.text !== undefined}<pre
+                data-file-source
+                class="m-0 max-w-full overflow-auto whitespace-pre-wrap break-words font-mono text-sm">{$view
+                  .content.text}</pre>
+            {:else if $view.phase === "ready"}<p
+                role="status"
+                class="m-0 text-muted-foreground"
+              >
+                {text("source")}
+              </p>{/if}
+          {:else if ["image", "audio", "html", "pdf"].includes($view.content.kind)}
             {@const operation = $view.content.operation}
             <ViewerMedia
               bind:zoom
+              fill={inline}
               content={$view.content}
               name={$view.name}
               onready={() => controller.ready(operation)}
@@ -358,7 +387,7 @@
               }}>{text("next")}</Button
             >
           </nav>{/if}
-        {#if $view.content.truncated || ($view.content.kind === "csv" && csv.truncated)}<p
+        {#if ($view.content.truncated && ($view.content.kind !== "html" || code)) || ($view.content.kind === "csv" && csv.truncated)}<p
             role="status"
             class="m-0 text-sm text-muted-foreground"
           >

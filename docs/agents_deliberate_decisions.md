@@ -4413,3 +4413,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. `agentQueue` drops a request after 48 h. That drop now waits for the next change of the room, not for the next tick of the clock.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-02 · feat/file-preview-render-toggle · Renderizado or Código for HTML and Markdown files
+
+- Agent: claude-opus-5-5
+- Context: A person asked for a "Renderizado | Código" toggle in the file pane, for HTML and Markdown files, that keeps the last choice in the session. The pane already drew HTML (a frame with `sandbox="allow-scripts"`, under the file's sandbox CSP) and Markdown (`RichContent`), but had no way to see the source.
+- Decision:
+  - A segmented `ToggleGroup` (`SourceToggle`, in `web/features/file-viewer/`) in the title bar of the beside-chat pane and of the large viewer, only for HTML and Markdown. The labels are "Renderizado | Código" in Portuguese and "Preview | Code" in English. It is a small feature component because two title bars use it.
+  - The choice is a store kept in `sessionStorage` (`deco-chat:file-source-mode`), so it lasts for the tab's session, not for good.
+  - An HTML file's source is read only when Código is shown (the same bounded text read as a text file), not each time the file opens.
+  - Beside the chat, the HTML frame takes the pane's height (`flex-1`), not 70% of the window. The large viewer keeps its height.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries).
+- Other options: `localStorage` (the choice would last after the tab closes; the request said a session is enough). A `srcdoc` frame or a blob URL (the frame already loads the file from its own URL under a sandbox CSP, with no `allow-same-origin`, so nothing changed there).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

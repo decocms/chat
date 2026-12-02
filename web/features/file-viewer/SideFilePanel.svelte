@@ -4,11 +4,13 @@
   import type { RichActions } from "../rich-text/types";
   import FileViewer from "./FileViewer.svelte";
   import VersionPicker from "./VersionPicker.svelte";
+  import SourceToggle from "./SourceToggle.svelte";
+  import { hasSourceView } from "./sourceMode";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { paneFocus } from "../room-layout/focus";
-  import { externalFileURL } from "./model";
+  import { externalFileURL, viewerKind } from "./model";
   let {
     owner,
     lang,
@@ -29,6 +31,10 @@
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
   const t = (pt: string, en: string) => (lang === "en" ? en : pt);
+  /** HTML and Markdown get "Renderizado | Código" in the title bar. */
+  const toggled = $derived(
+    !!$view && hasSourceView(viewerKind($view.witness.type, $view.name)),
+  );
   // Expand ends with the file: Esc, closing it, or leaving the pane.
   $effect(() => () => paneFocus.set(false));
   const escape = (event: KeyboardEvent) => {
@@ -50,12 +56,17 @@
             data-file-bar
             class="flex h-12 shrink-0 items-center gap-0.5 border-b border-border pr-2 pl-4"
           >
+            <!-- With the toggle, the name gives up some room, so the close button stays in a narrow pane. -->
             <h2
-              class="m-0 min-w-16 flex-1 truncate font-sans text-sm font-semibold tracking-normal"
+              class={[
+                "m-0 flex-1 truncate font-sans text-sm font-semibold tracking-normal",
+                toggled ? "min-w-10" : "min-w-16",
+              ]}
               title={target.name}
             >
               {target.name}
             </h2>
+            {#if toggled}<SourceToggle {lang} />{/if}
             <VersionPicker
               controller={owner.viewer}
               {lang}

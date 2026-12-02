@@ -38,6 +38,10 @@ const en = {
   nextImage: "Next image (→)",
   of: "of",
   downloadImage: "Download",
+  view: "File view",
+  rendered: "Preview",
+  code: "Code",
+  source: "Loading source…",
 };
 const pt: typeof en = {
   file: "arquivo",
@@ -77,4 +81,8 @@ const pt: typeof en = {
   nextImage: "Próxima imagem (→)",
   of: "de",
   downloadImage: "Baixar",
+  view: "Visualização do arquivo",
+  rendered: "Renderizado",
+  code: "Código",
+  source: "Carregando código…",
 };

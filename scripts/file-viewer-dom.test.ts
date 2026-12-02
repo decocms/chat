@@ -42,6 +42,7 @@ for (const name of [
   "getComputedStyle",
   "requestAnimationFrame",
   "cancelAnimationFrame",
+  "sessionStorage",
 ]) {
   const value =
     name === "window" ? environment : Reflect.get(environment, name);
@@ -336,5 +337,122 @@ test("beside-chat pane follows versions and keeps a picked version; Expand repla
   close.click();
   await settle();
   expect(target.querySelector("[data-side-file]")).toBeNull();
+  side.dispose();
+});
+
+/** Mounts the beside-chat pane on one file, with a fake read API that counts the text reads. */
+async function renderSide(attachment: Attachment, body: string) {
+  const reads: string[] = [];
+  const owner = createFileViewer({
+    href: () => location.href,
+    state: () => window.history.state,
+    history: window.history,
+    embedded: true,
+    api: {
+      probe: async () => ({ type: attachment.type, size: attachment.size }),
+      text: async (target) => {
+        reads.push(target.id);
+        return {
+          metadata: { type: attachment.type },
+          text: body,
+          truncated: false,
+        };
+      },
+    },
+  });
+  owners.push(owner);
+  // Happy DOM has no server to load a frame from, and reports each frame as a media error.
+  owner.mediaError = () => {};
+  const side = createSideFileSession(owner, {
+    current: () => true,
+    changed() {},
+  });
+  side.sync(room([attachment]), async () => ({ ok: true }));
+  side.open(attachment);
+  const target = document.createElement("div");
+  document.body.append(target);
+  instances.push(
+    flushSync(() =>
+      mount(SideFilePanel, {
+        target,
+        props: {
+          owner: side,
+          lang: "pt",
+          current: () => true,
+          actions: { navigate() {}, openFile() {} },
+          fullscreen() {},
+          close: () => side.close(),
+        },
+      }),
+    ),
+  );
+  await settle();
+  return { target, reads, side };
+}
+function pick(target: Element, label: string) {
+  const item = [
+    ...target.querySelectorAll<HTMLButtonElement>(
+      "[data-file-source-toggle] [data-slot=toggle-group-item]",
+    ),
+  ].find((button) => button.textContent?.trim() === label);
+  if (!item) throw new Error(`Missing toggle option: ${label}`);
+  item.click();
+  flushSync();
+}
+
+test("HTML opens drawn in a sandboxed frame that fills the pane; Código shows its source", async () => {
+  const { sourceMode } = await import("../web/features/file-viewer/sourceMode");
+  sourceMode.set("rendered");
+  const page = "<!doctype html><h1>Oi</h1>";
+  const { target, reads, side } = await renderSide(
+    { ...file("aa"), name: "page.html", type: "text/html", size: page.length },
+    page,
+  );
+  const frame = target.querySelector("iframe")!;
+  expect(frame).not.toBeNull();
+  // allow-scripts alone: never with allow-same-origin, so the page cannot reach the app's session.
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(frame.className).toContain("flex-1");
+  expect(reads).toEqual([]);
+  pick(target, "Código");
+  await settle();
+  expect(target.querySelector("iframe")).toBeNull();
+  expect(target.querySelector("[data-file-source]")?.textContent).toBe(page);
+  expect(reads).toEqual(["aa"]);
+  pick(target, "Renderizado");
+  await settle();
+  expect(target.querySelector("iframe")).not.toBeNull();
+  expect(target.querySelector("[data-file-source]")).toBeNull();
+  side.dispose();
+});
+
+test("Markdown opens formatted; the last choice (Código) holds for the next file and the session", async () => {
+  const { sourceMode } = await import("../web/features/file-viewer/sourceMode");
+  sourceMode.set("rendered");
+  const text = "# Título\n\n**forte**";
+  const first = await renderSide(file("aa"), text);
+  expect(first.target.querySelector("h1")?.textContent).toContain("Título");
+  expect(first.target.querySelector("[data-file-source]")).toBeNull();
+  pick(first.target, "Código");
+  await settle();
+  expect(first.target.querySelector("[data-file-source]")?.textContent).toBe(
+    text,
+  );
+  expect(first.target.querySelector("h1")).toBeNull();
+  expect(sessionStorage.getItem("deco-chat:file-source-mode")).toBe("code");
+  first.side.dispose();
+  const second = await renderSide(file("bb"), text);
+  expect(second.target.querySelector("[data-file-source]")).not.toBeNull();
+  second.side.dispose();
+  sourceMode.set("rendered");
+});
+
+test("other files get no Renderizado | Código toggle", async () => {
+  const { target, side } = await renderSide(
+    { ...file("aa"), name: "notes.txt", type: "text/plain" },
+    "plain",
+  );
+  expect(target.querySelector("[data-file-source-toggle]")).toBeNull();
+  expect(target.textContent).toContain("plain");
   side.dispose();
 });
