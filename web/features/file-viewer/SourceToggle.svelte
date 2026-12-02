@@ -3,8 +3,10 @@
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
   import { viewerText } from "./copy";
   import { sourceMode, type SourceMode } from "./sourceMode";
-  /** "Renderizado | Código" in a file's title bar: a Markdown file formatted, or its source. */
-  let { lang }: { lang: "pt" | "en" } = $props();
+  import { reportSourceMode } from "./api";
+  /** "Renderizado | Código" in a file's title bar: a Markdown file formatted, or its source. `roomId`: the file's
+   *  room, for the `file_source_mode` event. */
+  let { lang, roomId }: { lang: "pt" | "en"; roomId: string } = $props();
   const text = (key: Parameters<typeof viewerText>[1]) => viewerText(lang, key);
 </script>
 
@@ -19,8 +21,10 @@
     () => $sourceMode,
     (next) => {
       // A click on the chosen option sends "": the choice stays.
-      if (next === "rendered" || next === "code")
+      if ((next === "rendered" || next === "code") && next !== $sourceMode) {
         sourceMode.set(next as SourceMode);
+        reportSourceMode(roomId, next);
+      }
     }
   }
   ><ToggleGroupItem value="rendered" class="px-2 text-xs"

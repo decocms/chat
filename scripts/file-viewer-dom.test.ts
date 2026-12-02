@@ -425,15 +425,37 @@ test("Markdown opens formatted; the last choice (Código) holds for the next fil
   const { sourceMode } = await import("../web/features/file-viewer/sourceMode");
   sourceMode.set("rendered");
   const text = "# Título\n\n**forte**";
+  // The switch sends the `file_source_mode` event: the room and the mode, never the text.
+  const sent: { url: string; body: unknown }[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
   const first = await renderSide(file("aa"), text);
   expect(first.target.querySelector("h1")?.textContent).toContain("Título");
   expect(first.target.querySelector("[data-file-source]")).toBeNull();
+  expect(first.reads).toEqual(["aa"]);
   pick(first.target, "Código");
   await settle();
   expect(first.target.querySelector("[data-file-source]")?.textContent).toBe(
     text,
   );
   expect(first.target.querySelector("h1")).toBeNull();
+  // Código reuses the text already read: no second read.
+  expect(first.reads).toEqual(["aa"]);
+  // A click on the chosen option changes nothing and sends no second event.
+  pick(first.target, "Código");
+  await settle();
+  globalThis.fetch = realFetch;
+  expect(sent).toEqual([
+    {
+      url: expect.stringContaining("/api/books/aaaaaa/file-source"),
+      body: { mode: "code" },
+    },
+  ]);
   expect(sessionStorage.getItem("deco-chat:file-source-mode")).toBe("code");
   first.side.dispose();
   const second = await renderSide(file("bb"), text);

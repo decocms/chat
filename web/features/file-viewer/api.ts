@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { client } from "../../lib/client/api";
 import { fileURL, type FileTarget } from "./model";
 import type { FetchLike } from "../../app/transport";
 export const FILE_PREVIEW_BYTES = 1_200_000;
@@ -159,4 +160,17 @@ export async function readFileBlob(
     throw error;
   }
   return response.blob();
+}
+/** The `file_source_mode` event ("Renderizado | Código"). It never blocks the switch: a failure is ignored. */
+export function reportSourceMode(
+  roomId: string,
+  mode: "rendered" | "code",
+  fetcher?: FetchLike,
+) {
+  void client("/", fetcher)
+    .api.books[":id"]["file-source"].$post({
+      param: { id: encodeURIComponent(roomId) },
+      json: { mode },
+    })
+    .catch(() => {});
 }

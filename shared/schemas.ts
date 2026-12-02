@@ -150,6 +150,10 @@ export const ForwardedBody = z.object({
   range: z.boolean(),
 });
 
+/** "Renderizado | Código" (web/features/file-viewer/SourceToggle): the view a person chose for a Markdown file. The
+ *  Worker writes it as the `file_source_mode` event of the file's room. */
+export const FileSourceBody = z.object({ mode: z.enum(["rendered", "code"]) });
+
 export const OkResult = z.object({ ok: z.literal(true) });
 /** POST /api/legacy: the browser saw an old name (shared/legacy.ts). */
 export const LegacyBody = z.object({ kind: z.enum(LEGACY_CLIENT_KINDS) });

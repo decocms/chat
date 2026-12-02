@@ -66,7 +66,7 @@
             >
               {target.name}
             </h2>
-            {#if toggled}<SourceToggle {lang} />{/if}
+            {#if toggled}<SourceToggle {lang} roomId={target.roomId} />{/if}
             <VersionPicker
               controller={owner.viewer}
               {lang}

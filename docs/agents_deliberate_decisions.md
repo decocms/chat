@@ -4423,8 +4423,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - HTML gets no toggle and is never shown as source, even when Código was the last choice. The source view shows the Markdown text the viewer already read, so there is no extra read.
   - The choice is a store kept in `sessionStorage` (`deco-chat:file-source-mode`), so it lasts for the tab's session, not for good.
   - Beside the chat, the HTML frame takes the pane's height (`flex-1`), not 70% of the window. The large viewer keeps its height.
-  - No `track()` event: the browser app has no event path (the same as the earlier entries).
-- Other options: a code view for HTML too (the first version; the requester dropped it). `localStorage` (the choice would last after the tab closes; the request said a session is enough).
+  - A switch sends the `track()` event `file_source_mode` with `book` and `mode` (`rendered` or `code`), through a typed route `POST /api/books/:id/file-source` (`FileSourceBody`), as the forward does (`messages_forwarded`, 2026-11-25). Members of the file's room only. The browser sends it only when the mode changes and ignores a failure. No file name or text leaves the browser.
+- Other options: a code view for HTML too (the first version; the requester dropped it). `localStorage` (the choice would last after the tab closes; the request said a session is enough). No event (against rule 9). A general client event route (more surface than one toggle needs).
 - Risk: low
 - Undo: Revert the commit.
 - Status: open

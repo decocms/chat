@@ -200,7 +200,7 @@
 <!-- The version picker and the file's actions: one compact row, in the full-screen title bar or (only the picker) beside the chat, whose panel header has the rest. -->
 {#snippet tools()}
   {#if $view.target}
-    {#if toggled}<SourceToggle {lang} />{/if}
+    {#if toggled}<SourceToggle {lang} roomId={$view.target.roomId} />{/if}
     <VersionPicker {controller} {lang} {onselect} />
     {#if !inline && $view.file}<IconButton
         label={pinned ? text("unpin") : text("pin")}
