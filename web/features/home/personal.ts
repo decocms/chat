@@ -168,7 +168,7 @@ export function createPersonalSession(
         loadedAt = Date.now();
         acceptIdentity(me.email, false);
         serverWaits = me.waits;
-        overlay.settle(mark);
+        overlay.sync(mark);
         state.update((s) => ({
           ...s,
           me: { ...me, waits: overlay.apply(serverWaits) },

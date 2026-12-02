@@ -15,9 +15,9 @@ import {
 import {
   createInteractiveSession,
   idleState,
-  type InteractiveClock,
   type InteractiveState,
 } from "../web/features/chat-interactive/session";
+import type { ClientClock as Clock } from "../web/lib/client/clock";
 import type { Room, Message, Poll } from "../shared/room";
 import type { CommandOutcome, RoomCommand } from "../shared/commands";
 const fixture = JSON.parse(
@@ -57,7 +57,7 @@ const room = (): Room => ({
 function fakeClock() {
   let n = 0;
   const jobs = new Map<number, () => void>();
-  const clock: InteractiveClock = {
+  const clock: Clock = {
     schedule: (fn) => {
       jobs.set(++n, fn);
       return n;

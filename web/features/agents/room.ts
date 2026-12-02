@@ -1,3 +1,4 @@
+import { createAction, type Phase } from "../optimistic";
 import { agentIdentityRead } from "./authority";
 import { get, writable } from "svelte/store";
 import type { Room } from "../../../shared/room";
@@ -112,13 +113,30 @@ export function createRoomAgentSession(
     member = false,
     request: RequestRoomCommand | undefined,
     readTicket = 0,
-    toggleTicket = 0,
-    dismissTicket = 0,
     readPromise: Promise<void> | null = null,
-    pendingToggle: { wanted: boolean; ticket: number } | null = null,
-    pendingDismiss: { id: number; ticket: number } | null = null,
     unsubscribeAccount: (() => void) | null = null;
   const timers = new Map<string, unknown>();
+  const failure = (phase: Phase, code: string) =>
+    phase === "error" ? code : phase === "unconfirmed" ? "unconfirmed" : "";
+  const toggling = createAction(
+    (phase) =>
+      state.update((value) => ({
+        ...value,
+        togglePhase: phase,
+        toggleError: failure(phase, "toggle-failed"),
+      })),
+    clock,
+  );
+  const dismissing = createAction(
+    (phase) =>
+      state.update((value) => ({
+        ...value,
+        dismissPhase: phase,
+        dismissError: failure(phase, "dismiss-failed"),
+        ...(phase === "idle" ? { dismissId: null } : {}),
+      })),
+    clock,
+  );
   function cancelTimer(name: string) {
     if (timers.has(name)) clock.cancel(timers.get(name));
     timers.delete(name);
@@ -211,22 +229,14 @@ export function createRoomAgentSession(
     timers.set("clock", clock.schedule(tick, 10_000));
   }
   function settleDismiss() {
-    const op = pendingDismiss,
-      room = get(state).room;
+    const { room, dismissId } = get(state);
     if (
-      !op ||
-      !room ||
-      agentQueue(room, clock.now()).some((item) => item.message.id === op.id)
+      room &&
+      !agentQueue(room, clock.now()).some(
+        (item) => item.message.id === dismissId,
+      )
     )
-      return;
-    pendingDismiss = null;
-    cancelTimer("dismiss");
-    state.update((value) => ({
-      ...value,
-      dismissId: null,
-      dismissPhase: "idle",
-      dismissError: "",
-    }));
+      dismissing.confirm();
   }
   function refresh(force = false): Promise<void> {
     if (!scoped()) return Promise.resolve();
@@ -306,17 +316,10 @@ export function createRoomAgentSession(
     readTicket++;
     reader.cancel();
     readPromise = null;
-    toggleTicket++;
-    pendingToggle = null;
     toggleLease.cancel();
-    dismissTicket++;
-    pendingDismiss = null;
-    for (const name of [
-      "clock",
-      "dismiss",
-      "setupFeedback",
-      "listeningFeedback",
-    ])
+    toggling.reset(null);
+    dismissing.reset(null);
+    for (const name of ["clock", "setupFeedback", "listeningFeedback"])
       cancelTimer(name);
     runner.cancel();
     state.update((value) => ({
@@ -413,58 +416,34 @@ export function createRoomAgentSession(
     },
     async toggle() {
       const before = get(state);
-      if (!mutable() || !before.data || pendingToggle) return;
-      const op = { wanted: !before.data.claude_on, ticket: ++toggleTicket };
-      pendingToggle = op;
-      state.update((value) => ({
-        ...value,
-        togglePhase: "pending",
-        toggleError: "",
-        ...(op.wanted ? { askedAt: clock.now() } : {}),
-      }));
-      try {
-        const result = await toggleLease.run((signal) => {
-          if (!current()) throw new AgentsFailure("offline");
-          return api.toggle(roomId, op.wanted, signal);
-        }, AGENT_REQUEST_TIMEOUT);
-        if (!active || pendingToggle !== op || op.ticket !== toggleTicket)
-          return;
-        pendingToggle = null;
+      if (!mutable() || !before.data || toggling.busy()) return;
+      const wanted = !before.data.claude_on;
+      if (wanted) state.update((value) => ({ ...value, askedAt: clock.now() }));
+      const { outcome, answer, error, own } = await toggling.run(
+        () =>
+          toggleLease.run((signal) => {
+            if (!current()) throw new AgentsFailure("offline");
+            return api.toggle(roomId, wanted, signal);
+          }, AGENT_REQUEST_TIMEOUT),
+        () => true,
+      );
+      if (!active || !own) return;
+      if (agentsUnauthenticated(error)) {
+        deny(true);
+        options.onUnauthorized?.();
+        return;
+      }
+      if (error instanceof AgentsFailure && error.status === 403) return deny();
+      if (answer)
         // The toggle endpoint returns this authoritative member field after its UPDATE; the other agent rows are unchanged.
         state.update((value) => ({
           ...value,
           data: value.data
-            ? { ...value.data, claude_on: result.claude_on }
+            ? { ...value.data, claude_on: answer.claude_on }
             : null,
-          togglePhase: "idle",
-          toggleError: "",
         }));
-        options.onChanged?.();
-        if (attached) await refresh(true);
-      } catch (error) {
-        if (!active || pendingToggle !== op || op.ticket !== toggleTicket)
-          return;
-        if (agentsUnauthenticated(error)) {
-          deny(true);
-          options.onUnauthorized?.();
-          return;
-        }
-        if (error instanceof AgentsFailure && error.status === 403) {
-          deny();
-          return;
-        }
-        const definite =
-          error instanceof AgentsFailure &&
-          ([400, 401, 403, 429].includes(error.status) ||
-            error.message === "offline");
-        if (definite) pendingToggle = null;
-        state.update((value) => ({
-          ...value,
-          togglePhase: definite ? "error" : "unconfirmed",
-          toggleError: definite ? "toggle-failed" : "unconfirmed",
-        }));
-        if (!definite && attached) await refresh(true);
-      }
+      if (outcome === "ok") options.onChanged?.();
+      if (outcome !== "refused" && attached) await refresh(true);
     },
     /**
      * A delivery switch (src/delivery.ts): one of your agents, a machine, a one-off agent, or everything of yours
@@ -585,87 +564,35 @@ export function createRoomAgentSession(
     },
     reviewToggle() {
       if (!active || get(state).togglePhase !== "unconfirmed") return;
-      toggleTicket++;
-      pendingToggle = null;
       toggleLease.cancel();
-      state.update((value) => ({
-        ...value,
-        togglePhase: "idle",
-        toggleError: "",
-      }));
+      toggling.reset();
     },
     async dismiss(id: number) {
-      const room = get(state).room;
+      const room = get(state).room,
+        send = request;
       if (
         !mutable() ||
         !room ||
-        !request ||
-        pendingDismiss ||
+        !send ||
+        dismissing.busy() ||
         !agentQueue(room, clock.now()).some((item) => item.message.id === id)
       )
         return;
-      const op = { id, ticket: ++dismissTicket },
-        send = request;
-      pendingDismiss = op;
-      state.update((value) => ({
-        ...value,
-        dismissId: id,
-        dismissPhase: "pending",
-        dismissError: "",
-      }));
-      try {
-        const result = await Promise.resolve().then(() =>
-          current()
-            ? send({ t: "ack.dismiss", id })
-            : { ok: false as const, error: "offline" },
-        );
-        if (!active || pendingDismiss !== op || op.ticket !== dismissTicket)
-          return;
-        if (!result.ok) {
-          const definite =
-            result.error === "offline" || result.error === "invalid command";
-          if (definite) pendingDismiss = null;
-          state.update((value) => ({
-            ...value,
-            dismissPhase: definite ? "error" : "unconfirmed",
-            dismissError: definite ? "dismiss-failed" : "unconfirmed",
-          }));
-          return;
-        }
-        settleDismiss();
-        if (pendingDismiss === op)
-          timers.set(
-            "dismiss",
-            clock.schedule(() => {
-              timers.delete("dismiss");
-              if (active && pendingDismiss === op)
-                state.update((value) => ({
-                  ...value,
-                  dismissPhase: "unconfirmed",
-                  dismissError: "unconfirmed",
-                }));
-            }, 10_000),
-          );
-      } catch {
-        if (active && pendingDismiss === op)
-          state.update((value) => ({
-            ...value,
-            dismissPhase: "unconfirmed",
-            dismissError: "unconfirmed",
-          }));
-      }
+      state.update((value) => ({ ...value, dismissId: id }));
+      await dismissing.run(
+        () => {
+          if (!current()) throw new Error("offline");
+          return send({ t: "ack.dismiss", id });
+        },
+        () =>
+          !agentQueue(get(state).room ?? room, clock.now()).some(
+            (item) => item.message.id === id,
+          ),
+      );
     },
     reviewDismiss() {
-      if (!active || get(state).dismissPhase !== "unconfirmed") return;
-      dismissTicket++;
-      pendingDismiss = null;
-      cancelTimer("dismiss");
-      state.update((value) => ({
-        ...value,
-        dismissId: null,
-        dismissPhase: "idle",
-        dismissError: "",
-      }));
+      if (active && get(state).dismissPhase === "unconfirmed")
+        dismissing.reset();
     },
     setRequest(send: RequestRoomCommand) {
       if (active) request = send;
@@ -687,7 +614,7 @@ export function createRoomAgentSession(
       if (active) state.update((value) => ({ ...value, welcome: false }));
     },
     hasPending() {
-      return !!pendingToggle || !!pendingDismiss;
+      return toggling.busy() || dismissing.busy();
     },
     detach() {
       attached = false;
@@ -718,8 +645,8 @@ export function createRoomAgentSession(
       attached = false;
       request = undefined;
       readTicket++;
-      toggleTicket++;
-      dismissTicket++;
+      toggling.reset(null);
+      dismissing.reset(null);
       reader.cancel();
       toggleLease.cancel();
       runner.dispose();
@@ -727,8 +654,6 @@ export function createRoomAgentSession(
       unsubscribeSource();
       for (const timer of timers.values()) clock.cancel(timer);
       timers.clear();
-      pendingToggle = null;
-      pendingDismiss = null;
       state.update((value) => ({
         ...value,
         room: null,

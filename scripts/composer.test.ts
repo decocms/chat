@@ -1,9 +1,7 @@
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
-import {
-  createComposerDrafts,
-  type ComposerClock,
-} from "../web/features/composer/drafts";
+import { createComposerDrafts } from "../web/features/composer/drafts";
+import type { ClientClock as ComposerClock } from "../web/lib/client/clock";
 import { storageOutbox } from "../web/features/composer/outbox";
 import { MAX_STORED, storageDrafts } from "../web/features/composer/draftStore";
 import {
@@ -1275,9 +1273,12 @@ test("an idempotency conflict is retried under a new client_id (the room stored 
 });
 test("the outbox survives a reload: sending messages go once more when the room is live, failed ones wait for a retry by hand", async () => {
   const storage = memoryStorage();
-  const before = sendHarness(["hang", { ok: false, error: "server error" }], {
-    storage,
-  });
+  const before = sendHarness(
+    ["hang", { ok: false, error: "idempotency conflict" }],
+    {
+      storage,
+    },
+  );
   before.entry.edit("a caminho");
   void before.entry.submit();
   before.entry.edit("falhou");

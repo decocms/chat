@@ -1,89 +1,201 @@
-// Optimistic waits (web/features/waits/optimistic.ts): what waits on you goes at once when you act on it, an /api/me
-// read that began after the server's ok settles it, a refusal brings it back, and a wait that came later stays.
+// The optimistic primitive (web/features/optimistic) and the waits overlay on it: one classification, one confirm
+// rule (the server's copy or a read that began after the answer; CONFIRM_MS a backstop), transactions that settle
+// their children together.
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import {
+  attempt,
+  classify,
+  CONFIRM_MS,
+  createOverlay,
+  transaction,
+  createAction,
+} from "../web/features/optimistic";
+import type { ClientClock as Clock } from "../web/lib/client/clock";
+import {
+  answers,
   createOptimisticWaits,
-  WAITS_CONFIRM_MS,
-  type WaitsClock,
 } from "../web/features/waits/optimistic";
 import type { MeResult } from "../shared/schemas";
 
 type Wait = MeResult["waits"][number];
 const wait = (book_id: string, ref: string, thread = "main") =>
   ({ book_id, ref, thread }) as unknown as Wait;
-function harness(initial: Wait[]) {
-  const jobs = new Map<number, () => void>();
+function manual() {
+  const jobs = new Map<number, { fn: () => void; ms: number }>();
   let next = 0;
-  const clock: WaitsClock = {
-    schedule: (fn) => {
-      jobs.set(++next, fn);
+  const clock: Clock = {
+    schedule: (fn, ms) => {
+      jobs.set(++next, { fn, ms });
       return next;
     },
     cancel: (handle) => void jobs.delete(handle as number),
   };
-  const overlay = createOptimisticWaits(clock);
+  const run = () => {
+    for (const [id, job] of [...jobs]) {
+      jobs.delete(id);
+      job.fn();
+    }
+  };
+  return { clock, jobs, run };
+}
+function harness(initial: Wait[]) {
+  const time = manual();
+  const overlay = createOptimisticWaits(time.clock);
   let server = initial;
   overlay.source(() => server);
   return {
+    ...time,
     overlay,
     shown: () => overlay.apply(server).map((one) => one.ref),
     setServer: (waits: Wait[]) => (server = waits),
-    runTimers: () => {
-      for (const [id, fn] of [...jobs]) {
-        jobs.delete(id);
-        fn();
-      }
-    },
   };
 }
+
+test("classify: ok, refused, lost", () => {
+  expect(classify({ ok: true })).toBe("ok");
+  expect(classify({ ok: false, error: "blocked" })).toBe("refused");
+  for (const error of ["timeout", "disconnected", "server error"])
+    expect(classify({ ok: false, error })).toBe("lost");
+  expect(classify(new Error("network"))).toBe("lost");
+  expect(classify(new Error("offline"))).toBe("refused");
+  expect(classify(Object.assign(new Error("x"), { status: 403 }))).toBe(
+    "refused",
+  );
+  expect(classify(Object.assign(new Error("x"), { status: 502 }))).toBe("lost");
+});
+
+test("attempt: a send that throws before it starts is refused; one that rejects is lost", async () => {
+  expect(
+    (
+      await attempt(() => {
+        throw new Error("boom");
+      })
+    ).outcome,
+  ).toBe("refused");
+  expect((await attempt(() => Promise.reject(new Error("x")))).outcome).toBe(
+    "lost",
+  );
+  expect((await attempt(async () => ({ ok: true }))).outcome).toBe("ok");
+});
+
+test("a transaction settles its children together, once", () => {
+  const time = manual();
+  const a = createOverlay<string>({ clock: time.clock }),
+    b = createOverlay<string>({ clock: time.clock });
+  let settled = 0;
+  const tx = transaction(a.add("x"), b.add("y"), {
+    settle: () => void settled++,
+  });
+  tx.settle("refused");
+  tx.settle("ok");
+  expect(a.values()).toEqual([]);
+  expect(b.values()).toEqual([]);
+  expect(settled).toBe(1);
+});
+
+test("an action: refused is an error, lost stays busy and unconfirmed, ok waits for confirm or the backstop", async () => {
+  const time = manual();
+  const phases: string[] = [];
+  const action = createAction((phase) => phases.push(phase), time.clock);
+  await action.run(() => ({ ok: false, error: "blocked" }));
+  expect(action.busy()).toBe(false);
+  await action.run(() => ({ ok: false, error: "timeout" }));
+  expect(action.busy()).toBe(true);
+  action.reset();
+  await action.run(() => ({ ok: true }));
+  expect(action.busy()).toBe(true);
+  action.confirm();
+  await action.run(() => ({ ok: true }));
+  time.run();
+  expect(phases).toEqual([
+    "pending",
+    "error",
+    "pending",
+    "unconfirmed",
+    "idle",
+    "pending",
+    "idle",
+    "pending",
+    "unconfirmed",
+  ]);
+  await action.run(
+    () => ({ ok: true }),
+    () => true,
+  );
+  expect(action.busy()).toBe(false);
+});
+
+test("ok and lost keep until confirmed by the server's copy, with CONFIRM_MS as the backstop", () => {
+  const time = manual();
+  let server = "";
+  const o = createOverlay<string>({
+    clock: time.clock,
+    confirmed: (v) => v === server,
+  });
+  o.add("a").settle("ok");
+  o.add("b").settle("lost");
+  const pending = o.add("c");
+  expect(o.values()).toEqual(["a", "b", "c"]);
+  server = "a";
+  o.sync();
+  expect(o.values()).toEqual(["b", "c"]);
+  // An unanswered one is never confirmed by the server's copy.
+  server = "c";
+  o.sync();
+  expect(o.values()).toEqual(["b", "c"]);
+  expect([...time.jobs.values()].every((job) => job.ms === CONFIRM_MS)).toBe(
+    true,
+  );
+  time.run();
+  expect(o.values()).toEqual(["c"]);
+  pending.settle("ok");
+  expect(o.values()).toEqual([]);
+  expect(time.jobs.size).toBe(0);
+});
 
 test("a hide takes the matching waits out at once and a refusal brings them back", () => {
   const h = harness([wait("r1", "m5"), wait("r1", "m6"), wait("r2", "m7")]);
   const before = get(h.overlay);
-  const handle = h.overlay.hide((one) => one.book_id === "r1");
+  const hidden = h.overlay.hide((one) => one.book_id === "r1");
   expect(get(h.overlay)).toBeGreaterThan(before);
   expect(h.shown()).toEqual(["m7"]);
-  handle.rollback();
+  hidden.settle("refused");
   expect(h.shown()).toEqual(["m5", "m6", "m7"]);
 });
 
 test("an answered hide stays over a stale read and ends with a read that began after the answer", () => {
   const h = harness([wait("r1", "m5")]);
   const stale = h.overlay.mark();
-  const handle = h.overlay.hide((one) => one.ref === "m5");
-  handle.confirm();
-  h.overlay.settle(stale - 1);
+  h.overlay.hide((one) => one.ref === "m5").settle("ok");
+  h.overlay.sync(stale);
   expect(h.shown()).toEqual([]);
-  const fresh = h.overlay.mark();
-  // The server still has it (it did not clear it after all): its copy wins.
-  h.overlay.settle(fresh);
+  h.overlay.sync(h.overlay.mark());
   expect(h.shown()).toEqual(["m5"]);
 });
 
-test("an answered hide ends after WAITS_CONFIRM_MS without a read", () => {
+test("a lost hide stays like an answered one; the backstop ends it", () => {
   const h = harness([wait("r1", "m5")]);
-  h.overlay.hide(() => true).confirm();
+  h.overlay.hide(() => true).settle("lost");
   expect(h.shown()).toEqual([]);
-  expect(WAITS_CONFIRM_MS).toBeGreaterThan(0);
-  h.runTimers();
+  h.run();
   expect(h.shown()).toEqual(["m5"]);
 });
 
-test("a wait that comes after the hide is not hidden", () => {
+test("a wait that comes after the hide is not hidden; nothing matching is a no-op", () => {
   const h = harness([wait("r1", "m5")]);
   h.overlay.hide((one) => one.book_id === "r1");
   h.setServer([wait("r1", "m5"), wait("r1", "m9")]);
   expect(h.shown()).toEqual(["m9"]);
+  h.overlay.hide(() => false).settle("refused");
+  expect(h.shown()).toEqual(["m9"]);
 });
 
-test("a rollback after confirm does nothing; nothing matching gives a no-op handle", () => {
-  const h = harness([wait("r1", "m5")]);
-  const handle = h.overlay.hide(() => true);
-  handle.confirm();
-  handle.rollback();
-  expect(h.shown()).toEqual([]);
-  const none = h.overlay.hide(() => false);
-  none.rollback();
-  expect(h.shown()).toEqual([]);
+test("answers mirrors the server: the message's ask and the routed replies of its thread", () => {
+  const match = answers("r1", 5, "t1");
+  expect(match(wait("r1", "m5", "x"))).toBe(true);
+  expect(match(wait("r1", "r3", "t1"))).toBe(true);
+  expect(match(wait("r1", "r3", "t2"))).toBe(false);
+  expect(match(wait("r1", "m6", "t1"))).toBe(false);
+  expect(match(wait("r2", "m5", "t1"))).toBe(false);
 });

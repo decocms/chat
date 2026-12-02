@@ -1,3 +1,4 @@
+import { classify } from "../optimistic";
 import type { Attachment } from "../../../shared/room";
 import type { ChatMessage } from "../../app/chatTypes";
 /**
@@ -127,20 +128,13 @@ export function browserOutbox(): OutboxStore {
   }
   return storageOutbox(storage);
 }
-/** Errors where the room surely stored nothing and a retry with the same client_id would get the same answer: the
- *  text goes back to the composer to be changed (when the box is empty), as before optimistic send. */
-export const unretryable = (error: string) =>
-  error === "invalid command" ||
-  error === "Invalid room command" ||
-  error === "empty message" ||
-  error === "unknown thread" ||
-  error.startsWith("blocked:");
-/** Errors of the connection, not of the message: an automatic retry when the room is live again is worth it. */
-export const connectionError = (error: string | undefined) =>
+/** A failed send stays in the thread to send again when its answer was lost (optimistic/index.ts: it may have run,
+ *  and the same client_id makes a resend safe), when it never left (offline), or on a conflict (resent under a new
+ *  client_id). Anything else the room refused: the text goes back to the composer with its error. */
+export const retryable = (error: string | undefined) =>
   error === "offline" ||
-  error === "disconnected" ||
-  error === "timeout" ||
-  error === "unconfirmed";
+  error === "idempotency conflict" ||
+  classify({ ok: false, error }) === "lost";
 /** The chat row of an unsent message: a message of yours with a negative id, never a room id. */
 export function outboxMessage(
   item: OutboxItem,
