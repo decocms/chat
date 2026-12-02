@@ -29,9 +29,19 @@ export type InboxRow = {
   at: number;
   progress: { done: number; total: number; width: number };
   signal: InboxSignal;
+  /** The thread has messages the app has not loaded yet: the preview is still coming. */
+  pending: boolean;
 };
 type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
-  Partial<Pick<Room, "unread" | "receipts" | "handles" | "origins">>;
+  Partial<
+    Pick<
+      Room,
+      "unread" | "receipts" | "handles" | "origins" | "counts" | "at" | "rev"
+    >
+  >;
+/** The room's threads are not here yet (a room shown before its first state): the list is a skeleton, never empty. */
+export const inboxLoading = (room: RoomPart) =>
+  !room.epics.length && room.at == null && room.rev == null;
 
 const MENTION = /(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu;
 /** Does this text @mention me (my @handle, or my email's local part)? */
@@ -164,7 +174,11 @@ export function inboxRows(
       progress: inboxProgress(epic),
       forYou: forYou({ done, wrote, mentioned, agentWrote, need }),
     };
-    return { ...row, signal: inboxSignal(row) };
+    return {
+      ...row,
+      signal: inboxSignal(row),
+      pending: !last && (room.counts?.[epic.id] ?? 0) > 0,
+    };
   });
 }
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {

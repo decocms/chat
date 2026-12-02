@@ -4,6 +4,7 @@ import type { Epic, Message } from "../shared/room";
 import { flagsFor } from "../src/flags";
 import {
   forYou,
+  inboxLoading,
   inboxOrder,
   inboxProgress,
   inboxRows,
@@ -167,4 +168,14 @@ test("avatar: the thread's creator, stable while others reply", () => {
   );
   expect(rows[0]!.creator).toEqual({ author: "zip@deco.cx", agent: origin });
   expect(rows[1]!.creator).toEqual({ author: "gui@deco.cx", agent: null });
+});
+
+test("loading: no threads before the first state; a row whose messages are not loaded is pending", () => {
+  expect(inboxLoading({ me: ME, epics: [], messages: [] })).toBe(true);
+  expect(inboxLoading({ me: ME, epics: [], messages: [], at: 1 })).toBe(false);
+  const rows = inboxRows(
+    { me: ME, epics: [epic("q")], messages: [], counts: { q: 3 } },
+    () => false,
+  );
+  expect(rows[0]!.pending).toBe(true);
 });
