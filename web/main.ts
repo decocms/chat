@@ -1,4 +1,7 @@
 import "./styles";
+import { syncThemeColor } from "./features/pwa/themeColor";
+
+syncThemeColor(document);
 
 if (document.querySelector('meta[name="vb-page"]')) {
   const target = document.getElementById("app");

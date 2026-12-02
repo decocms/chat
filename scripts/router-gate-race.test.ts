@@ -11,7 +11,7 @@ mock.module("cloudflare:workers", () => ({
   WorkerEntrypoint: class {},
   env: {},
 }));
-const { gate } = await import("../src/router");
+const { gate, decideMessage } = await import("../src/router");
 
 const ME = "me@test.local",
   ROOM = "c99655054626",
@@ -80,7 +80,13 @@ function fixture() {
     agentAck: async (_b: string, agent: string) => void acks.push(agent),
     agentPost: async (_b: string, _e: string, text: string) => (posts.push(text), { ok: true, id: 1 }),
   };
-  const env = (hooks: Hooks) => ({ DB: d1(db, hooks), BOOK: { idFromName: (id: string) => id, get: () => stub } }) as unknown as Parameters<typeof gate>[0];
+  // routeOnce: the room's DO runs the decision (src/book.ts). Here each listener's stub decides on its own, as two Book
+  // instances would (an eviction mid-decision): router_log's insert still keeps one decision.
+  const env = (hooks: Hooks) => {
+    const e = { DB: d1(db, hooks), BOOK: { idFromName: (id: string) => id, get: () => room } } as unknown as Parameters<typeof gate>[0];
+    const room = { ...stub, agentWork: async () => ({}), routeOnce: (b: string, email: string, agent: string, id: number, rulesOnly?: boolean) => decideMessage(e, room as never, { email, agent }, b, id, rulesOnly) };
+    return e;
+  };
   const listen = (name: string, hooks: Hooks = {}) => gate(env(hooks), { email: ME, agent: `s_${name}` }, ROOM);
   return { db, acks, posts, listen };
 }
