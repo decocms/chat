@@ -11392,6 +11392,43 @@ describe("the call is the app's (web/features/call/hub.ts)", () => {
     }
   });
 
+  test("a DM's ring plays the chime also when that DM is the room open (no card, the chat shows the ring)", async () => {
+    noMicrophoneYet();
+    const { hub } = fakeHub();
+    let chimes = 0;
+    const target = document.createElement("div");
+    document.body.append(target);
+    const instance = flushSync(() =>
+      mount(IncomingCall, {
+        target,
+        props: {
+          current: "dm-ana-bia",
+          navigate: () => {},
+          chime: () => chimes++,
+          t: (text: string) => text,
+          hub,
+        },
+      }),
+    );
+    try {
+      flushSync(() =>
+        incomingRing.set({
+          book: "dm-ana-bia",
+          from: "ana@x.test",
+          name: "Ana",
+          avatar: null,
+          until: Date.now() + 30_000,
+        }),
+      );
+      expect(chimes).toBe(1);
+      expect(target.querySelector("[data-incoming-call]")).toBeNull();
+    } finally {
+      incomingRing.set(null);
+      await unmount(instance);
+      target.remove();
+    }
+  });
+
   test("the call goes on when its room's view closes, its panel shows elsewhere, and only the hang-up ends it", async () => {
     noMicrophoneYet();
     const { hub, closed } = fakeHub();

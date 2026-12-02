@@ -41,9 +41,11 @@
       Math.max(0, value.until - Date.now()),
     );
   });
+  // The sound follows the ring itself, not the card: a DM that is open shows the ring in its chat (CallLine) and
+  // has no card, and it must ring too.
   $effect(() => {
     clearInterval(sound);
-    if (!ring) return;
+    if (!$incomingRing) return;
     chime();
     sound = setInterval(chime, RING_REPEAT_MS);
     return () => clearInterval(sound);
