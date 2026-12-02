@@ -133,9 +133,11 @@
   function react(emoji: string) {
     optimisticReactions.toggle(roomId, message, emoji, me, actions.request);
   }
+  // A chip whose new reaction was refused is a leaving chip for a moment (arrivals.ts, `gone`), so it still shakes.
   const shaking = (emoji: string) =>
-    $optimisticReactions.failed?.key ===
-    optimisticReactions.key(roomId, message.id, emoji);
+    $optimisticReactions.failed.has(
+      optimisticReactions.key(roomId, message.id, emoji),
+    );
 </script>
 
 <!-- The chips (yours highlighted, who reacted on hover), then a button that opens the emoji popover. The hover-only

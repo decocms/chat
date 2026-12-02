@@ -1349,3 +1349,18 @@ test("a send that failed on the connection goes once more when the room is live 
   });
   h.drafts.dispose();
 });
+test("a failure on the connection while you were in another thread gets its retry when you come back to its thread", async () => {
+  const h = sendHarness([{ ok: false, error: "disconnected" }, "hang"]);
+  h.entry.sync(room(), h.request, h.upload, true);
+  const detach = h.entry.attachFocus(() => {});
+  h.entry.edit("fora");
+  await h.entry.submit();
+  expect(get(h.entry.outbox)[0].status).toBe("failed");
+  // You leave the thread (its composer unmounts), then come back while the room is live.
+  detach();
+  h.entry.attachFocus(() => {});
+  h.entry.sync(room(), h.request, h.upload, true);
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1].client_id).toBe(h.sent[0].client_id);
+  h.drafts.dispose();
+});

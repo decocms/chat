@@ -391,6 +391,63 @@ describe("optimistic send", () => {
       true,
     );
     expect(after.msgs().map((c) => c.client_id)).toEqual([id]);
+    // The room's copy takes the restored row's place without a pop-in (the row was drawn before, without motion).
+    const restored = row.closest("[data-chat-row]");
+    after.update(
+      roomWith([said(10, "antes"), said(11, "a caminho", { client_id: id })]),
+    );
+    await settle();
+    const copy = after
+      .q("[data-chat-message='11']")!
+      .closest("[data-chat-row]")!;
+    expect(copy).toBe(restored);
+    expect(copy.hasAttribute("data-chat-arrive")).toBe(false);
+  });
+
+  test("a text the room refuses for good goes back to the box with its error, and leaves the thread", async () => {
+    const h = renderRoom(roomWith([said(10, "antes")]), async () => ({
+      ok: false,
+      error: "blocked: a token",
+    }));
+    await settle();
+    await typeAndSend(h.target, "meu token é abc");
+    expect(h.q("[data-outgoing]")).toBeNull();
+    expect(h.q<HTMLTextAreaElement>("[data-composer] textarea")?.value).toBe(
+      "meu token é abc",
+    );
+    expect(h.q("[data-composer] [role='alert']")?.textContent).toContain(
+      "a token",
+    );
+  });
+
+  test("after an idempotency conflict, Tentar de novo sends under a new client_id", async () => {
+    const outcomes: CommandOutcome[] = [
+      { ok: false, error: "idempotency conflict" },
+    ];
+    const wait = hold();
+    const h = renderRoom(roomWith([said(10, "antes")]), (command) =>
+      outcomes.length
+        ? Promise.resolve(outcomes.shift()!)
+        : wait.respond(command),
+    );
+    await settle();
+    await typeAndSend(h.target, "conflito");
+    expect(h.q("[data-outgoing='failed']")).not.toBeNull();
+    h.q<HTMLButtonElement>("[data-outgoing-retry]")!.click();
+    await settle();
+    const [first, second] = h.msgs();
+    expect(second.client_id).not.toBe(first.client_id);
+    h.update(
+      roomWith([
+        said(10, "antes"),
+        said(11, "conflito", { client_id: second.client_id }),
+      ]),
+    );
+    await settle();
+    expect(h.q("[data-outgoing]")).toBeNull();
+    expect(h.target.querySelectorAll("[data-chat-message='11']")).toHaveLength(
+      1,
+    );
   });
 });
 

@@ -99,9 +99,9 @@ test("a refused or lost toggle rolls back to the room's copy and marks the chip 
     fail(h.replies[0]);
     await settle();
     expect(h.drawn()["🔥"]).toBeUndefined();
-    expect(get(h.overlay).failed?.key).toBe(h.overlay.key("r", 7, "🔥"));
+    expect([...get(h.overlay).failed]).toEqual([h.overlay.key("r", 7, "🔥")]);
     h.fire(600);
-    expect(get(h.overlay).failed).toBeNull();
+    expect(get(h.overlay).failed.size).toBe(0);
   }
 });
 
@@ -156,4 +156,36 @@ test("an unsent message (negative id) cannot be reacted to", () => {
     ok: true,
   }));
   expect(get(h.overlay).pending.size).toBe(0);
+});
+
+test("several toggles that fail together (a dropped socket) all shake", async () => {
+  const h = harness();
+  h.click("👍");
+  h.click("🔥");
+  h.replies[0].resolve({ ok: false, error: "disconnected" });
+  h.replies[1].resolve({ ok: false, error: "disconnected" });
+  await settle();
+  expect([...get(h.overlay).failed].sort()).toEqual(
+    [h.overlay.key("r", 7, "👍"), h.overlay.key("r", 7, "🔥")].sort(),
+  );
+});
+
+test("without your email the toggle is the plain room command, with no overlay", () => {
+  const h = harness();
+  const sent: RoomCommand[] = [];
+  h.overlay.toggle("r", { id: 7, reactions: {} }, "👍", "", async (c) => {
+    sent.push(c);
+    return { ok: true };
+  });
+  expect(sent).toEqual([{ t: "react", id: 7, emoji: "👍" }]);
+  expect(get(h.overlay).pending.size).toBe(0);
+});
+
+test("a request that throws at once rolls back like a refusal", () => {
+  const h = harness();
+  h.overlay.toggle("r", { id: 7, reactions: {} }, "👍", ME, () => {
+    throw new TypeError("Invalid room command");
+  });
+  expect(get(h.overlay).pending.size).toBe(0);
+  expect(get(h.overlay).failed.size).toBe(1);
 });

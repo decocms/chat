@@ -52,6 +52,7 @@ import type {
 import type { FetchLike } from "../../app/transport";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
+import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 
@@ -709,6 +710,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     account.close();
     options.device?.cancel();
     prior?.adapter.reset("identity");
+    // Reactions of the old account that wait on a room are not the new account's.
+    optimisticReactions.clear();
     options.onIdentityReset?.();
     resettingIdentity = false;
     const queued = queuedNavigation;

@@ -3671,9 +3671,6 @@ async function footerScreens(
     throw new Error("footer: the hover bar shows under the open popover");
 }
 
-/** --enter: on a phone, Enter in the composer is a new line and the send button sends (Gimenes #7079). At 390 px
- *  (touch only) it types two lines with Enter between them: the run fails if Enter sent the text or did not make a
- *  new line. At 1440 px Enter still sends. */
 /** Optimistic send and reactions (--optimistic): the room's socket holds the `msg` commands of the page, so a sent
  *  message stays "enviando…", then fails on the request's timeout ("Não enviada"), then goes on "Tentar de novo". A
  *  held `react` shows the chip that moved before the room answered. At 1440 px and 390 px. */
@@ -3780,6 +3777,9 @@ async function optimisticScreens(
   }
 }
 
+/** --enter: on a phone, Enter in the composer is a new line and the send button sends (Gimenes #7079). At 390 px
+ *  (touch only) it types two lines with Enter between them: the run fails if Enter sent the text or did not make a
+ *  new line. At 1440 px Enter still sends. */
 async function enterScreens(
   browser: import("playwright").Browser,
   shots: string[],

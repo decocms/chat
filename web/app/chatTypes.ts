@@ -22,9 +22,9 @@ export type ChatMessage = Message & {
 /** The unsent messages of the chat's thread (composer/outbox.ts) and their actions. */
 export type ChatOutbox = {
   items: Readable<readonly OutboxItem[]>;
-  /** Sends it again with the same client_id. */
+  /** Sends it again with the same client_id (a new one only after "idempotency conflict": nothing was stored). */
   retry(clientId: string): void;
-  /** Removes it from this device (it was not sent). */
+  /** Removes it from this device only (the room may still have it, when its send was unclear). */
   discard(clientId: string): void;
 };
 /** Formatting data only; all message presentation is done by components. */

@@ -24,6 +24,9 @@ export function createArrivals() {
     newest = -Infinity,
     wasLive = false;
   const fresh = new Set<string | number>();
+  // The keys of the last draw: a row drawn before under the same key (your unsent message, then the room's copy of
+  // it) does not arrive again, also when it was drawn without motion (restored after a reload).
+  let drawn = new Set<string | number>();
   return {
     /**
      * The ids of `rows` that arrived after the first draw of `key`. `motion` false: none, and none later. `live`
@@ -37,19 +40,22 @@ export function createArrivals() {
       const top = rows.reduce((value, row) => Math.max(value, first(row)), -1),
         settled = wasLive;
       wasLive = live;
+      const before = drawn;
+      drawn = new Set(rows.map(keyOf));
       if (key !== scope) {
         scope = key;
         newest = top;
         fresh.clear();
         return new Set();
       }
-      const added = rows.filter((row) => first(row) > newest);
+      const added = rows.filter(
+        (row) => first(row) > newest && !before.has(keyOf(row)),
+      );
       if (motion && live && settled && added.length <= ARRIVAL_BATCH)
         for (const row of added) fresh.add(keyOf(row));
       newest = Math.max(newest, top);
       if (!motion) fresh.clear();
-      const shown = new Set(rows.map(keyOf));
-      for (const id of fresh) if (!shown.has(id)) fresh.delete(id);
+      for (const id of fresh) if (!drawn.has(id)) fresh.delete(id);
       return new Set(fresh);
     },
   };

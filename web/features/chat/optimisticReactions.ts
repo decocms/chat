@@ -16,7 +16,6 @@ export type ReactionPending = {
   base: boolean;
   inflight: boolean;
 };
-export type ReactionFailure = { key: string; seq: number };
 export type ReactionClock = {
   schedule(fn: () => void, ms: number): unknown;
   cancel(handle: unknown): void;
@@ -43,16 +42,14 @@ export function createOptimisticReactions(
   const timers = new Map<string, unknown>();
   /** The room's copy of each message with a pending key, as the chat last drew it. */
   const known = new Map<string, Record<string, string[]> | null | undefined>();
+  // The keys whose toggle just failed (each shakes for REACTION_SHAKE_MS): a dropped socket fails several at once.
+  const failed = new Map<string, symbol>();
   const state = writable<{
     pending: ReadonlyMap<string, ReactionPending>;
-    failed: ReactionFailure | null;
-  }>({ pending, failed: null });
-  let failSeq = 0;
-  const publish = (failed?: ReactionFailure | null) =>
-    state.update((s) => ({
-      pending: new Map(pending),
-      failed: failed === undefined ? s.failed : failed,
-    }));
+    failed: ReadonlySet<string>;
+  }>({ pending, failed: new Set() });
+  const publish = () =>
+    state.set({ pending: new Map(pending), failed: new Set(failed.keys()) });
   const stopTimer = (key: string) => {
     if (timers.has(key)) clock.cancel(timers.get(key));
     timers.delete(key);
@@ -80,28 +77,29 @@ export function createOptimisticReactions(
     if (!entry) return;
     entry.inflight = true;
     stopTimer(key);
-    const failed = () => {
+    const fail = () => {
       if (pending.get(key) !== entry) return;
       drop(key);
-      publish({ key, seq: ++failSeq });
-      const seq = failSeq;
+      const mark = Symbol();
+      failed.set(key, mark);
+      publish();
       clock.schedule(() => {
-        state.update((s) =>
-          s.failed?.seq === seq ? { ...s, failed: null } : s,
-        );
+        if (failed.get(key) !== mark) return;
+        failed.delete(key);
+        publish();
       }, REACTION_SHAKE_MS);
     };
     let outcome: Promise<CommandOutcome>;
     try {
       outcome = request({ t: "react", id, emoji });
     } catch {
-      failed();
+      fail();
       return;
     }
     outcome.then(
       (result) => {
         if (pending.get(key) !== entry) return;
-        if (!result.ok) return failed();
+        if (!result.ok) return fail();
         entry.inflight = false;
         entry.base = !entry.base;
         // Changed your mind while it went: one more toggle, so the room ends where you clicked last.
@@ -122,13 +120,13 @@ export function createOptimisticReactions(
         );
         publish();
       },
-      () => failed(),
+      () => fail(),
     );
   }
   return {
     subscribe: state.subscribe as Readable<{
       pending: ReadonlyMap<string, ReactionPending>;
-      failed: ReactionFailure | null;
+      failed: ReadonlySet<string>;
     }>["subscribe"],
     key: keyOf,
     /** Toggles your `emoji` on the message as drawn (with its overlay): the chat changes at once. */
@@ -208,7 +206,8 @@ export function createOptimisticReactions(
     /** Forgets everything (sign-out, tests). */
     clear() {
       for (const key of [...pending.keys()]) drop(key);
-      publish(null);
+      failed.clear();
+      publish();
     },
   };
 }

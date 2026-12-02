@@ -425,6 +425,9 @@ export function composerError(
     return t(
       "Envie ou descarte um dos seus 64 rascunhos antes de abrir outro.",
     );
+  if (error === "invalid command" || error === "Invalid room command")
+    return t("A sala recusou esta mensagem. Seu rascunho foi mantido.");
+  if (error === "empty message") return t("A mensagem está vazia.");
   if (error === "unknown thread")
     return t("O tópico não está mais disponível. Seu rascunho foi mantido.");
   if (error.startsWith("blocked:"))

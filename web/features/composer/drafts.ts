@@ -375,11 +375,12 @@ export function createComposerDrafts(
       }));
     }
     /** A text the room refused for good (blocked, invalid): back in the box to be changed, when the box is empty. */
-    function putBack(item: OutboxItem, error: string) {
-      const s = get(state);
-      if (s.text.trim() || s.quotes.length || s.replyId !== undefined)
-        return false;
-      const restore: Restore = restores.get(item.clientId) ?? {
+    function putBack(
+      item: OutboxItem,
+      error: string,
+      saved: Restore | undefined,
+    ) {
+      const restore: Restore = saved ?? {
         text: item.text,
         quotes: [],
         replyId: item.replyId,
@@ -407,16 +408,24 @@ export function createComposerDrafts(
         error,
         notice: "",
       }));
-      return true;
     }
     function fail(clientId: string, error: string) {
       const item = get(outbox).find((one) => one.clientId === clientId);
       if (!item) return;
-      if (unretryable(error) && putBack(item, error)) {
+      const s = get(state);
+      if (
+        unretryable(error) &&
+        !s.text.trim() &&
+        !s.quotes.length &&
+        s.replyId === undefined
+      ) {
+        // Out of the thread first, then back in the box: whoever watches the box sees it as a draft again.
+        const restore = restores.get(clientId);
         forget(clientId);
         outbox.update((list) =>
           list.filter((one) => one.clientId !== clientId),
         );
+        putBack(item, error, restore);
         return;
       }
       forget(clientId);
@@ -596,6 +605,9 @@ export function createComposerDrafts(
             room = undefined;
             request = undefined;
             upload = undefined;
+            // Left the thread: the next live sync (coming back) counts as live again, so what failed on the
+            // connection meanwhile gets its one automatic retry.
+            live = false;
           }
         };
       },
@@ -941,6 +953,8 @@ export function createComposerDrafts(
       subscriptions.delete(id);
       entries.delete(id);
       entry.dispose();
+      // Its unsent messages go with it, also from the browser.
+      outboxStore.write(id, []);
       changed();
       return true;
     },

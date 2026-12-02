@@ -585,22 +585,27 @@ describe("the composer becomes the request", () => {
     }
   });
 
-  test("an answer the room refuses for good comes back to the box with its reply; Outra coisa… shows it again", async () => {
+  test("an answer the room refuses for good comes back to the box with its reply and error; Esc goes back to the request", async () => {
     const h = renderComposer(
       roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
-      async () => ({ ok: false, error: "blocked: secret" }),
+      async () => ({ ok: false, error: "blocked: a token" }),
     );
     await settle();
     press("3", document.body);
     await settle();
     await typeAndSend(h.target, "CIRCULEI15");
-    expect(askShown(h.target)).toBe(true);
-    press("3", document.body);
-    await settle();
+    expect(askShown(h.target)).toBe(false);
+    expect(composerHidden(h.target)).toBe(false);
     expect(h.q("[data-composer-reply]")).not.toBeNull();
     expect(h.q<HTMLTextAreaElement>("[data-composer] textarea")?.value).toBe(
       "CIRCULEI15",
     );
+    expect(h.q("[data-composer] [role='alert']")?.textContent).toContain(
+      "a token",
+    );
+    press("Escape", h.q("[data-composer] textarea"));
+    await settle();
+    expect(askShown(h.target)).toBe(true);
   });
 
   test("Outra coisa… is an action after the radiogroup, not one of its radios", async () => {

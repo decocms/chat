@@ -8236,7 +8236,7 @@ describe("composer ownership and interactions", () => {
     flushSync();
     expect(options()).toHaveLength(2);
   }, 30_000);
-  test("a send that failed on the connection leaves the box empty and free; it waits in the thread, not in the box", async () => {
+  test("a send that failed on the connection leaves the box empty and free; nothing comes back to the box", async () => {
     const room = fixture(),
       sent: RoomCommand[] = [];
     let resolve!: (outcome: CommandOutcome) => void;

@@ -61,7 +61,11 @@ const parseItem = (raw: unknown): OutboxItem | undefined => {
           (file): file is Attachment =>
             !!file &&
             typeof file.id === "string" &&
-            typeof file.name === "string",
+            typeof file.name === "string" &&
+            typeof file.type === "string" &&
+            typeof file.size === "number" &&
+            typeof file.author === "string" &&
+            typeof file.ts === "number",
         )
       : [],
     replyId:

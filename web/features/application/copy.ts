@@ -84,6 +84,9 @@ const EN: Readonly<Record<string, string>> = {
   "Tentar de novo": "Try again",
   "enviando…": "sending…",
   "Não enviada": "Not sent",
+  "A sala recusou esta mensagem. Seu rascunho foi mantido.":
+    "The room refused this message. Your draft was kept.",
+  "A mensagem está vazia.": "The message is empty.",
   sandbox: "sandbox",
   Apagar: "Delete",
   "Conferi a sala": "I checked the room",

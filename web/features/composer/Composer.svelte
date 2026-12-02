@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Message } from "../../../shared/room";
   import type { ComposerProps } from "./types";
   import ComposerForm from "./ComposerForm.svelte";
@@ -85,6 +85,20 @@
       if (draft.replyId === id) return;
       answering = null;
       chatIn = "";
+    });
+  });
+  // A typed answer that the room refused for good comes back to the box with its reply and error (drafts.ts): the
+  // composer takes the turn again, so the text and the error show, and Esc still goes back to the request.
+  $effect(() => {
+    const draftEntry = entry;
+    return draftEntry.state.subscribe((draft) => {
+      untrack(() => {
+        if (!draft.error || draft.replyId === undefined || answering !== null)
+          return;
+        if (!asks.some((ask) => ask.id === draft.replyId)) return;
+        answering = draft.replyId;
+        chatIn = scope;
+      });
     });
   });
   async function type(ask: Message | undefined, prefill?: string) {

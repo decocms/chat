@@ -396,10 +396,11 @@
     flash || sheet || picked ? "bg-accent" : "",
     // While its text is a box, the message looks selected exactly like on hover, even with the mouse elsewhere.
     editing ? "bg-accent/55" : "",
-    // Unsent: the body fades while it goes; the room's copy (the same row) fades it back in.
-    "[&>*:not([data-outgoing-status])]:transition-opacity [&>*:not([data-outgoing-status])]:duration-200 motion-reduce:[&>*]:transition-none",
+    // Unsent: the quote line and the row fade while it goes; the room's copy (the same row) fades them back in. Only
+    // these two children: the swipe icon and the hover bar keep their own transitions.
+    "[&>:is([data-quote],[data-message-row])]:transition-opacity [&>:is([data-quote],[data-message-row])]:duration-200 motion-reduce:[&>:is([data-quote],[data-message-row])]:transition-none",
     outgoing?.status === "sending" &&
-      "[&>*:not([data-outgoing-status])]:opacity-55",
+      "[&>:is([data-quote],[data-message-row])]:opacity-55",
     fireHot
       ? "after:pointer-events-none after:absolute after:inset-0 after:animate-pulse after:rounded-surface after:ring-2 after:ring-warning motion-reduce:after:animate-none"
       : "",
@@ -449,7 +450,7 @@
         >{/if}
     </button>{/if}
   <!-- The row's shape is shared with the room's loading state (room-shell/shape.ts). -->
-  <div class={[MESSAGE_ROW, selecting && "relative"]}>
+  <div data-message-row class={[MESSAGE_ROW, selecting && "relative"]}>
     {#if pickable}<!-- The click is the message's (pickClick, in the capture phase): the box only shows the state. -->
       <Checkbox
         checked={picked}
