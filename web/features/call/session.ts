@@ -648,6 +648,7 @@ export function createCallSession(
           sent += stat.bytesSent ?? 0;
       },
     );
+    send({ t: "call.beat" });
     if (total > reported) send({ t: "call.usage", bytes: total - reported });
     reported = total;
     // My screen did not change for a long time: stop it, the others see a still picture for nothing.
@@ -879,6 +880,7 @@ export function createCallSession(
           // Now with the labels (the microphone is allowed): the lists, and the output chosen on this device.
           void refreshDevices();
           send({ t: "call.mute", muted: get(state).muted });
+          send({ t: "call.beat" });
           void enqueue(sync);
         } catch (error) {
           if (at !== epoch) {

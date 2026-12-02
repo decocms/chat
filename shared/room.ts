@@ -59,6 +59,8 @@ export const CallPeerSchema = z.object({
   tracks: strings,
   /** The person's microphone is off. */
   muted: opt(bool),
+  /** When this session last said it is still there (`call.beat`). Absent: an older page that sends none. */
+  beat: opt(num),
 });
 export type CallPeer = z.infer<typeof CallPeerSchema>;
 /** A DM's call ringing the other person (`to`) until `until` (shared/call.ts RING_MS). */
