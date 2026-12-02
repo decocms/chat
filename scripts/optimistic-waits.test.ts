@@ -14,6 +14,7 @@ import {
 import type { ClientClock as Clock } from "../web/lib/client/clock";
 import {
   answers,
+  answeredBy,
   createOptimisticWaits,
 } from "../web/features/waits/optimistic";
 import type { MeResult } from "../shared/schemas";
@@ -198,4 +199,17 @@ test("answers mirrors the server: the message's ask and the routed replies of it
   expect(match(wait("r1", "r3", "t2"))).toBe(false);
   expect(match(wait("r1", "m6", "t1"))).toBe(false);
   expect(match(wait("r2", "m5", "t1"))).toBe(false);
+});
+
+test("answeredBy mirrors answeredHere: a reply clears the thread's ready-to-close, not a quiet thread wait", () => {
+  const w = (ref: string, thread: string, text = "") =>
+    ({ book_id: "r1", ref, thread, text }) as unknown as Wait;
+  const match = answeredBy("r1", "t1", undefined);
+  expect(match(w("et1", "t1", "review|3/3"))).toBe(true);
+  expect(match(w("et1", "t1", "doing|1/3"))).toBe(false);
+  expect(match(w("et2", "t2", "review|3/3"))).toBe(false);
+  expect(match(w("m4", "t1"))).toBe(true);
+  expect(match(w("t9", "t1"))).toBe(false);
+  expect(answeredBy("r1", "main", 7)(w("a7", "x"))).toBe(true);
+  expect(answeredBy("r2", "t1", undefined)(w("et1", "t1", "review|3/3"))).toBe(false);
 });

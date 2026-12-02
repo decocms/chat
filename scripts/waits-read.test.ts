@@ -271,3 +271,26 @@ test("answering from the Home Inbox reads your post but keeps the room's other a
   await f.book.readOnPost(voce, true, 8);
   expect(f.refs()).toEqual([]);
 });
+
+test("your reply in your thread clears its ready-to-close; an agent's post there does not (Gimenes)", async () => {
+  const f = fixture();
+  quiet(f);
+  const db = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env.DB;
+  const close = (text: string) =>
+    db
+      .prepare(`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'eT1', ?, 'T1', 'x', '', ?, 1)`)
+      .bind(voce, text)
+      .run();
+  await close("review|2/2");
+  f.book.addMessage("T1", voce, "Entregue.", { kind: "agent" });
+  await settle();
+  expect(f.refs()).toEqual(["eT1"]);
+  f.book.addMessage("T1", voce, "Valeu, vou olhar.");
+  await settle();
+  expect(f.refs()).toEqual([]);
+  expect(f.poked).toContain(voce);
+  await close("doing|1/2"); // an open thread that is not ready stays in "Suas threads"
+  f.book.addMessage("T1", voce, "E aí?");
+  await settle();
+  expect(f.refs()).toEqual(["eT1"]);
+});
