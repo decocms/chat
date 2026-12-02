@@ -500,6 +500,66 @@ test("speech hold/tap and fast typing preserve the selection without implicit se
   expect(prevented).toBe(3);
   speech.dispose();
 });
+test("a tap on Space shows its space at keydown; a hold that becomes dictation takes it back", () => {
+  const timer = clock();
+  let value = "hello",
+    start = 5,
+    end = 5,
+    revision = 0,
+    recording = false;
+  const rec: SpeechRecognizer = {
+    lang: "",
+    continuous: false,
+    interimResults: false,
+    onresult: null,
+    onerror: null,
+    onend: null,
+    start() {},
+    stop() {
+      this.onend?.({});
+    },
+    abort() {},
+  };
+  const speech = createSpeechController({
+    factory: () => rec,
+    locale: "pt-BR",
+    clock: timer.api,
+    read: () => ({ text: value, start, end, revision }),
+    write: (text, at) => {
+      value = text;
+      revision++;
+      start = end = at ?? text.length;
+    },
+    canStart: () => true,
+    recording: (on) => (recording = on),
+    error: () => {},
+    ended: () => {},
+  });
+  // A tap: the space is in the field before the key goes up, and only once.
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  expect(value).toBe("hello ");
+  expect(start).toBe(6);
+  speech.keyup({ key: " " });
+  expect(value).toBe("hello ");
+  // A tap, then the next letter before the key goes up: one space, then the letter's own input.
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  speech.keydown({ key: "w", preventDefault: () => {} });
+  speech.keyup({ key: " " });
+  expect(value).toBe("hello  ");
+  // A held key repeats: no more spaces.
+  speech.keydown({ key: " ", preventDefault: () => {} });
+  speech.keydown({ key: " ", repeat: true, preventDefault: () => {} });
+  expect(value).toBe("hello   ");
+  // It becomes dictation: the space it typed goes away, and the words go where the caret was.
+  timer.fire();
+  expect(recording).toBe(true);
+  expect(value).toBe("hello  ");
+  rec.onresult?.({ results: [[{ transcript: "spoken" }]] });
+  expect(value).toBe("hello  spoken");
+  speech.keyup({ key: " " });
+  expect(recording).toBe(false);
+  speech.dispose();
+});
 test("speech modifiers/IME do not hijack Space and stopped owners ignore stale results", () => {
   const timer = clock();
   let text = "draft",
