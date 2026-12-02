@@ -302,7 +302,7 @@
               data-agent-summary
               class="group flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring"
               >{@render face()}<Icon
-                icon="chevron-down"
+                icon="chevron-up"
                 class="size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[state=open]:rotate-180 motion-reduce:transition-none"
               /></button
             >{/snippet}

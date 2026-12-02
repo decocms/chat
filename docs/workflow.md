@@ -331,6 +331,6 @@ To build without a release, run the workflow by hand (`workflow_dispatch`). The 
 
 | Install                                            | The CLI                                              | How it updates                                                                                                |
 | -------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| macOS with the app (`setup.sh`)                    | the app's binary, linked as `~/.local/bin/deco-chat` | only with the app: the menu, `deco-chat update` or `setup.sh` again (see "One CLI on macOS" in `docs/app.md`) |
-| Linux with the app                                 | the person's (`install.sh`, npm or bun)              | `deco-chat update`, bun or npm; the menu also does it                                                         |
-| No app (`DECO_CHAT_NO_TRAY=1`, Windows, a sandbox) | `install.sh`, npm or bun                             | `deco-chat update`, bun or npm                                                                                |
+| macOS with the app (`setup.sh`)                    | the app's binary, linked as `~/.local/bin/deco-chat` | only with the app: the menu or `setup.sh` again (see "One CLI on macOS" in `docs/app.md`) |
+| Linux with the app                                 | the person's (`install.sh`, npm or bun)              | `npm i -g @decocms/chat@latest` (or bun); the menu also does it                                               |
+| No app (`DECO_CHAT_NO_TRAY=1`, Windows, a sandbox) | `install.sh`, npm or bun                             | `npm i -g @decocms/chat@latest`, `bunx @decocms/chat@latest`, or install.sh again                            |

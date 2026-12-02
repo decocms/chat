@@ -12,7 +12,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
-import { cliUpdate as cliUpdateSteps, inApp, linkCli, notUpdated, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
+import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { ownTerminal, reconcile, terminalName, type DesiredAgent, type KillAgent, type LiveTerminal } from "./reconcile";
 import { killTree, markerOf, orphanRoots, parseProcessTable, type KillDeps, type KillResult, type ProcessRow } from "./killTree";
@@ -23,8 +23,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.20" */
-const VERSION = "1.10.20";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.21" */
+const VERSION = "1.10.21";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1509,14 +1509,14 @@ async function trayLatest(origin: string): Promise<string> {
   } catch { return ""; }
 }
 /** How to update the deco-chat CLI on PATH to `version` (cli/cliUpdate.ts). */
-function cliUpdate(bin: string, version: string): string[][] | undefined {
+function cliUpdate(bin: string, version: string, origin: string): string[][] | undefined {
   let real = bin;
   try { real = realpathSync(bin); } catch {}
-  return cliUpdateSteps(bin, real, version, findAgent);
+  return cliUpdateSteps(bin, real, version, findAgent, origin);
 }
 /** What a person types to update an npm install, for the CLI's messages. */
 const npmUpdateLine = () =>
-  OWNER_APP ? "deco-chat update (atualiza o app deco.chat)"
+  OWNER_APP ? "atualize o app deco.chat (Procurar atualizações no menu)"
   : inApp(import.meta.url.replace(/^file:\/\//, ""), []) ? "atualize o app deco.chat"
   : import.meta.url.includes(`/node_modules/${OLD_PKG}/`) ? `npm rm -g ${OLD_PKG} && npm i -g ${PKG}` : `npm i -g ${PKG}@latest`;
 /** Where CLIs install besides PATH: an app started at login (LaunchAgent, systemd) has a short PATH. */
@@ -1633,7 +1633,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  also the core of the deco.chat app's menu bar (JSON lines on stdin and stdout)
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input
-  deco-chat update               install the latest version
+
+To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
@@ -1901,7 +1902,7 @@ async function menuCore(): Promise<void> {
     } catch { return ""; }
   };
   const appBehind = () => !!(appVersion && deco.appLatest && olderVersion(appVersion, deco.appLatest));
-  const cliBehind = () => !!(deco.cliVersion && deco.cliLatest && olderVersion(deco.cliVersion, deco.cliLatest) && cliUpdate(deco.cli, deco.cliLatest));
+  const cliBehind = () => !!(deco.cliVersion && deco.cliLatest && olderVersion(deco.cliVersion, deco.cliLatest) && cliUpdate(deco.cli, deco.cliLatest, DEFAULT_ORIGIN));
   const draw = () => {
     const who = loggedInAs(readJson<Session | null>(SESSION, null));
     if (!who) return out({ icon: "off", menu: [{ id: "login", label: tr.login }, { sep: true }, { id: "quit", label: tr.quit }] });
@@ -1976,7 +1977,7 @@ async function menuCore(): Promise<void> {
     // right after 1.10.4, bun installed 1.10.3 again from its cache). `why` is what the failed line says.
     const installCli = async (attempt: string) => {
       const from = deco.cliVersion, to = deco.cliLatest;
-      const steps = cliUpdate(deco.cli, to);
+      const steps = cliUpdate(deco.cli, to, origin);
       if (!steps) return tr.cliFailed;
       for (const step of steps) {
         note(`CLI${attempt} ${from} -> ${to}: ${step.join(" ")}`);
@@ -2496,28 +2497,6 @@ async function main() {
     case "maintain":
       await autoUpdate();
       return backfill(agent, await listTools(agent).catch(() => undefined));
-    case "update": {
-      const s = readJson<Session | null>(SESSION, null);
-      const from = (flag("origin") ?? s?.origin ?? DEFAULT_ORIGIN).replace(/\/$/, "");
-      const origin = MOVED[from] ?? from;
-      // macOS, the app's binary (also as ~/.local/bin/deco-chat): the CLI is the app, so this updates the app, as the
-      // menu's "Instalar atualização" does: setup.sh again, here in the foreground, with its exit code. It replaces the
-      // app and starts the new one; this process (started from the link, not from the app's folder) is not stopped.
-      if (OWNER_APP) {
-        const child = spawn("sh", ["-c", setupCommand(origin)], { stdio: "inherit", env: { ...process.env, PATH: [...new Set(agentDirs())].join(":") } });
-        const code = await new Promise<number>((done) => { child.on("error", () => done(1)); child.on("exit", (c) => done(c ?? 1)); });
-        process.exit(code);
-      }
-      // Installed from npm or bun (@decocms/chat, or the old package): they update it; the app's copy on Linux and
-      // Windows updates with the app. Both exit 1: nothing was updated, and the menu must see it. Installed by
-      // install.sh: re-download ~/.deco-chat/cli.mjs.
-      if (!OWN_INSTALL) return die(notUpdated(import.meta.url));
-      const r = await fetch(`${origin}/cli.mjs`);
-      if (!r.ok) return die(`could not download: ${r.status}`);
-      writeFileSync(join(HOME, "cli.mjs"), await r.text());
-      process.stdout.write("Atualizado.\n");
-      return;
-    }
     case "version":
     case "--version":
       process.stdout.write(`${VERSION}\n`);

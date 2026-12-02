@@ -2,7 +2,7 @@
 // answers that a Claude reads at the start of a session and on each wake. The server says it because an old CLI gets no
 // new client code: every CLI prints those answers as they are (`deco-chat call read_room`), so the field reaches its
 // Claude. The latest version is the one that ships with this Worker (shared/release.ts), so any later gap works too.
-import { OLD_CLI, OLD_MARKETPLACE } from "../shared/legacy";
+import { OLD_MARKETPLACE } from "../shared/legacy";
 import { RELEASE } from "../shared/release";
 import { cliClient, older } from "./legacy";
 
@@ -32,12 +32,11 @@ export function updateHint(headers: Headers, latest: string = RELEASE): UpdateHi
   const pluginOld = pluginVersion ? older(pluginVersion, latest) : pluginMissing;
   if (!cliOld && !pluginOld) return null;
   const yours = cli.version ?? (cli.oldHeaders ? "older than 1.8.1" : "older than 1.10.1");
-  // A CLI before 1.8.1 has only the old command. Claude Code keeps the marketplace's old name on a machine that added
+  // Claude Code keeps the marketplace's old name on a machine that added
   // it before Nov 2026, and the CLI says so.
-  const command = cli.oldHeaders ? OLD_CLI : "deco-chat";
   const market = cli.said.has("marketplace") ? OLD_MARKETPLACE : "deco-chat";
   const steps: string[] = [];
-  if (cliOld) steps.push(`\`${command} update\` (when npm installed the CLI, it prints the npm command to run)`);
+  if (cliOld) steps.push("`npm i -g @decocms/chat@latest` (or `bunx @decocms/chat@latest`; with the deco.chat app on macOS, its menu's update)");
   if (pluginOld)
     steps.push(
       `\`claude plugin marketplace update ${market} && claude plugin ${pluginMissing ? "install" : "update"} deco-chat@${market}\``,

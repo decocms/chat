@@ -714,7 +714,7 @@ export default {
       const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
       if (ip && env.MCP_BLOCK.split(",").some((h) => h.trim() === hash))
         return Response.json(
-          { jsonrpc: "2.0", id: null, error: { code: -32000, message: "This computer made too many deco.chat calls (a listen loop): update the CLI (deco-chat update) and restart it. Ask the deco.chat team to unblock it." } },
+          { jsonrpc: "2.0", id: null, error: { code: -32000, message: "This computer made too many deco.chat calls (a listen loop): update the CLI (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it. Ask the deco.chat team to unblock it." } },
           { status: 429, headers: { "retry-after": "600" } },
         );
     }

@@ -2106,7 +2106,7 @@ async function call(
       // A runner before the desired list gets nothing to open (it would act on its own cached seats, Dec 2026): `rooms`
       // and `agents` are empty, so it opens nothing and stops its agents' runners. The app says "CLI too old".
       if (!reconciles(me.cli))
-        return { desired: [], rooms: [], agents: [], update: `this runner is older than ${DESIRED_CLI}: run deco-chat update and restart it (deco-chat watch)` };
+        return { desired: [], rooms: [], agents: [], update: `this runner is older than ${DESIRED_CLI}: update it (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it (deco-chat watch)` };
       // First the machine's switches whose agent does not listen past its time limit go off (src/switchSettle.ts).
       if (await settleSwitches(db, { email: me.email, machine: mid }).catch((e) => (console.error("settle", String(e)), 0)))
         ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
