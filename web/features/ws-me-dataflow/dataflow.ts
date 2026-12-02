@@ -7,7 +7,11 @@
 // overrides it (kept in localStorage).
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { Room, RoomEvent } from "../../../shared/room";
-import type { ContentRpcClient } from "../../../shared/contentRpc";
+import {
+  ContentErrorCode,
+  createContentRpcClient,
+  type ContentRpcClient,
+} from "../../../shared/contentRpc";
 import type { RoomConnectionOptions } from "../../app/roomConnection";
 import { reduceRoom } from "../../../shared/replica/reduce";
 import {
@@ -41,7 +45,9 @@ export function dataflowOverride(
     return value;
   }
 }
-/** The server's answer, kept so the first room opened after a reload (before /api/me) takes the same path. */
+/** The server's answer, kept so the first room opened after a reload (before /api/me) takes the same path. Nothing
+ *  kept (a first visit, a private window, cleared storage) is on: the server's default (src/flags.ts). It used to be
+ *  off, so the first room of each such load opened the deprecated /ws/:id. */
 const SERVER_KEY = "deco-dataflow-server";
 export function rememberDataflow(
   storage: Pick<Storage, "setItem"> | null | undefined,
@@ -57,9 +63,9 @@ export function rememberedDataflow(
   storage: Pick<Storage, "getItem"> | null | undefined,
 ) {
   try {
-    return storage?.getItem(SERVER_KEY) === "1";
+    return storage?.getItem(SERVER_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -71,6 +77,7 @@ export {
   type MessagesByIds,
   type Resume,
 } from "../../../shared/replica/sync";
+type CallEvent = Extract<RoomEvent, { t: "call" }>;
 export type CommandAnswer =
   { ok: true; events: RoomEvent[] } | { ok: false; error: string };
 export type DataflowApi = {
@@ -83,8 +90,15 @@ export type DataflowApi = {
   ): Promise<RoomStateEvent | null>;
   /** room.command: null = no answer (offline). */
   command(roomId: string, command: RoomCommand): Promise<CommandAnswer | null>;
-  /** room.here (best effort). */
-  here(roomId: string, thread: string, here: boolean): Promise<void>;
+  /** room.here (best effort). peek: only a look from the Home (not online, reads nothing). */
+  here(
+    roomId: string,
+    thread: string,
+    here: boolean,
+    peek?: boolean,
+  ): Promise<void>;
+  /** call.get: the room's `call` event; null = it failed. "gone": you are not a member (any more). */
+  call(roomId: string): Promise<CallEvent | "gone" | null>;
   /** events.since: null = it failed. */
   since(
     seq: number,
@@ -106,8 +120,21 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
         ? null
         : { ok: false, error: out.error.message };
     },
-    async here(roomId, thread, here) {
-      await client.call("room.here", { room: roomId, thread, here });
+    async here(roomId, thread, here, peek) {
+      await client.call("room.here", {
+        room: roomId,
+        thread,
+        here,
+        ...(peek ? { peek: true } : {}),
+      });
+    },
+    async call(roomId) {
+      const out = await client.call("call.get", { room: roomId });
+      if (!out.ok)
+        return out.error.code === ContentErrorCode.FORBIDDEN ? "gone" : null;
+      return isRoomEventValue(out.result) && out.result.t === "call"
+        ? out.result
+        : null;
     },
     async since(seq) {
       const out = await client.call("events.since", { seq });
@@ -140,6 +167,7 @@ type RoomListener = {
   live(event: RoomEvent): void;
   resync(): void;
 };
+type RoomWatcher = Pick<RoomListener, "live" | "resync">;
 
 /** One tab's /realtime room events. The open room's connection listens; a saved room that is not open is updated in
  *  IndexedDB (background prefetch). seq: the newest event applied, kept per account, for /realtime?since= after a
@@ -151,6 +179,9 @@ export function createDataflowHub(options: {
   storage?: SeqStorage;
 }) {
   const listeners = new Map<string, Set<RoomListener>>();
+  // Who follows a room's live events without having it open (the app's call): a room's notices still go to the
+  // background prefetch.
+  const watchers = new Map<string, Set<RoomWatcher>>();
   let seq: number | null = null,
     seqAccount: string | null = null;
   const loadSeq = () => {
@@ -216,6 +247,7 @@ export function createDataflowHub(options: {
     live(book: string, event: unknown) {
       if (!isRoomEventValue(event)) return;
       for (const listener of listeners.get(book) ?? []) listener.live(event);
+      for (const watcher of watchers.get(book) ?? []) watcher.live(event);
     },
     /** The socket opened without since: where the log is now. A seq we already had is kept. */
     position(next: number) {
@@ -228,6 +260,8 @@ export function createDataflowHub(options: {
       saveSeq(next);
       for (const set of listeners.values())
         for (const listener of set) listener.resync();
+      for (const set of watchers.values())
+        for (const watcher of set) watcher.resync();
     },
     /** The HTTP fallback (the app came back to the screen): what /realtime may have missed, by events.since. */
     async catchUp() {
@@ -245,6 +279,16 @@ export function createDataflowHub(options: {
       return () => {
         set.delete(listener);
         if (!set.size) listeners.delete(roomId);
+      };
+    },
+    /** A room's live events (and resyncs) for someone who does not show the room: the room is not "open" for it. */
+    watch(roomId: string, watcher: RoomWatcher) {
+      const set = watchers.get(roomId) ?? new Set();
+      set.add(watcher);
+      watchers.set(roomId, set);
+      return () => {
+        set.delete(watcher);
+        if (!set.size) watchers.delete(roomId);
       };
     },
     /** Waits for the room prefetches still running (tests). */
@@ -265,6 +309,9 @@ export function createHttpRoomConnection(
   options: RoomConnectionOptions & {
     hub: DataflowHub;
     api: DataflowApi;
+    /** Only a look (the Home's open Inbox item, as /ws/:id?peek=1 was): room.here with peek, so the room sends its
+     *  live events and does not count you online or read for you; thread.open is not sent. */
+    peek?: boolean;
   },
 ) {
   const schedule = options.schedule ?? setTimeout;
@@ -315,7 +362,8 @@ export function createHttpRoomConnection(
     });
   }
   function here(on: boolean) {
-    if (roomId) void options.api.here(roomId, thread, on).catch(() => {});
+    if (roomId)
+      void options.api.here(roomId, thread, on, options.peek).catch(() => {});
   }
   function beat() {
     if (disposed) return;
@@ -378,7 +426,11 @@ export function createHttpRoomConnection(
     async request(command: RoomCommand): Promise<CommandOutcome> {
       if (disposed || !started) return { ok: false, error: "offline" };
       // The thread on screen: room.here's heartbeat carries it from now on (thread.open marks it read now).
-      if (command.t === "thread.open") thread = command.thread;
+      if (command.t === "thread.open") {
+        thread = command.thread;
+        // A look reads nothing: the next heartbeat carries the thread.
+        if (options.peek) return { ok: true };
+      }
       const out = await options.api.command(roomId, command);
       if (!out) return { ok: false, error: "offline" };
       if (!out.ok) return out;
@@ -398,4 +450,164 @@ export function createHttpRoomConnection(
   // The room is known before start: listen() needs it.
   where();
   return connection;
+}
+
+type RoomLink = {
+  start(): void;
+  dispose(): void;
+  send(command: RoomCommand): boolean;
+  request(command: RoomCommand, timeout?: number): Promise<CommandOutcome>;
+  resync(): void;
+};
+/** The open room's connection, with its path (the data flow, or the deprecated /ws/:id when it is off) chosen when it
+ *  starts, not when the room opens: after a reload the start waits a moment for the account (/api/me). When the
+ *  server's answer comes and says otherwise, `follow` moves the room to the other path at once (the room it has
+ *  stays; the new path resumes from it). Before, the room kept its first path until another room opened. */
+export function createSwitchingRoomConnection(
+  options: RoomConnectionOptions,
+  choose: {
+    /** The data flow is on now (what /api/me said, or what was kept). */
+    on(): boolean;
+    make(on: boolean, options: RoomConnectionOptions): RoomLink;
+  },
+) {
+  let inner: RoomLink | null = null,
+    path: boolean | null = null,
+    disposed = false;
+  const open = (on: boolean) => {
+    path = on;
+    inner = choose.make(on, options);
+    inner.start();
+  };
+  return {
+    start() {
+      if (!disposed && !inner) open(choose.on());
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      inner?.dispose();
+    },
+    send: (command: RoomCommand) => inner?.send(command) ?? false,
+    request: (
+      command: RoomCommand,
+      timeout?: number,
+    ): Promise<CommandOutcome> =>
+      inner
+        ? inner.request(command, timeout)
+        : Promise.resolve({ ok: false, error: "offline" }),
+    resync: () => inner?.resync(),
+    /** The data flow is on or off now: a started room on the other path moves. */
+    follow(on: boolean) {
+      if (disposed || !inner || path === on) return;
+      inner.dispose();
+      open(on);
+    },
+    /** The path this room uses: true = the data flow, null = not started. */
+    path: () => path,
+  };
+}
+
+/** How often the app's call reads its call again (call.get), in case a live `call` event was lost. */
+export const CALL_READ_MS = 30_000;
+/** The app's call without its own socket (/ws/:id?call=1, deprecated): the call's commands go by room.command, in the
+ *  order sent; the room's word on the call comes live over /realtime (the Book sends the `call` event to the people in
+ *  the call wherever they are in the app), and call.get reads it again every 30 s and after a gap. */
+export function createHttpCallChannel(options: {
+  room: string;
+  hub: DataflowHub;
+  api: DataflowApi;
+  onEvent(event: RoomEvent): void;
+  /** Not a member of the room any more. */
+  onRemoved(): void;
+  /** Read again only while this is true (I am in the call): a read sent before my join would say I am not in it. */
+  reading?: () => boolean;
+  schedule?: (fn: () => void, ms: number) => unknown;
+  cancel?: (timer: unknown) => void;
+  /** The page goes away (pagehide). */
+  listenHide?: (fn: () => void) => () => void;
+  /** Leave the call now, in a request that outlives the page. */
+  leaveNow?: () => void;
+}) {
+  const listenHide =
+    options.listenHide ??
+    ((fn: () => void) => {
+      if (typeof addEventListener !== "function") return () => {};
+      addEventListener("pagehide", fn);
+      return () => removeEventListener("pagehide", fn);
+    });
+  // The call's socket closed with the page, and the room took me out of the call at once (Book.webSocketClose). Over
+  // HTTP the page says so on its way out; else the room takes me out when my beats stop (CALL_STALE_MS).
+  const leaveNow =
+    options.leaveNow ??
+    (() => {
+      // keepalive: the request outlives the page. The same typed client as the app's (shared/contentRpc.ts).
+      const send = globalThis.fetch.bind(globalThis);
+      void createContentRpcClient((input, init) =>
+        send(input, { ...init, keepalive: true }),
+      ).call("room.command", {
+        room: options.room,
+        command: { t: "call.leave" },
+      });
+    });
+  let unhide = () => {};
+  const schedule = options.schedule ?? setTimeout;
+  const cancel =
+    options.cancel ??
+    ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>));
+  let disposed = false,
+    started = false,
+    timer: unknown,
+    // Each live `call` event counts: a read that was in flight while one came is older than it, and is dropped.
+    heard = 0,
+    stop = () => {};
+  let chain: Promise<unknown> = Promise.resolve();
+  async function read() {
+    if (disposed || !(options.reading?.() ?? true)) return;
+    const before = heard;
+    const out = await options.api.call(options.room);
+    if (disposed) return;
+    if (out === "gone") return options.onRemoved();
+    if (out && heard === before) options.onEvent(out);
+  }
+  function loop() {
+    timer = schedule(() => {
+      void read().finally(() => {
+        if (!disposed) loop();
+      });
+    }, CALL_READ_MS);
+  }
+  return {
+    start() {
+      if (started || disposed) return;
+      started = true;
+      stop = options.hub.watch(options.room, {
+        live(event) {
+          if (disposed || event.t !== "call") return;
+          heard++;
+          options.onEvent(event);
+        },
+        resync: () => void read(),
+      });
+      unhide = listenHide(() => {
+        if (!disposed) leaveNow();
+      });
+      loop();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      stop();
+      unhide();
+      if (timer !== undefined) cancel(timer);
+    },
+    /** The call's commands (call.beat, call.mute, call.leave…): true = sent (over HTTP, one after the other). */
+    send(command: RoomCommand) {
+      if (disposed || !started) return false;
+      chain = chain
+        .then(() => options.api.command(options.room, command))
+        .catch(() => {});
+      return true;
+    },
+  };
 }

@@ -31,13 +31,21 @@ import { createRoomConnection } from "../../app/roomConnection";
 import type { ContentRpcClient } from "../../../shared/contentRpc";
 import {
   createDataflowHub,
+  createHttpCallChannel,
   createHttpRoomConnection,
+  createSwitchingRoomConnection,
   createDataflowApi,
   dataflowOverride,
   rememberDataflow,
   rememberedDataflow,
 } from "../ws-me-dataflow/dataflow";
 import { ringNotice } from "../call/ring";
+import {
+  releaseCallChannel,
+  setCallChannel,
+  type CallChannel,
+} from "../call/hub";
+import type { RoomConnectionOptions } from "../../app/roomConnection";
 import type { createPersonalConnection } from "../home/connection";
 import { copyRoomTarget, titleOwnDm, type RoomTarget } from "../home/model";
 import { settingsHref, type SettingsSection } from "../account/settings";
@@ -192,7 +200,25 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         storage: browser.storage,
       })
     : null;
+  // The app's call follows its room over the data flow (web/features/call/hub.ts), not over /ws/:id?call=1.
+  const callChannel: CallChannel | null =
+    dataflow && dataflowApi
+      ? (room, events, inCall) =>
+          dataflowOn()
+            ? createHttpCallChannel({
+                room,
+                hub: dataflow,
+                api: dataflowApi,
+                onEvent: events.onEvent,
+                onRemoved: events.onRemoved,
+                reading: inCall,
+              })
+            : null
+      : null;
+  if (callChannel) setCallChannel(callChannel);
   let dataflowKnown: boolean | null = null;
+  // The open room's connection: it moves to the other path when the server's answer differs from what it started on.
+  let roomLink: ReturnType<typeof createSwitchingRoomConnection> | null = null;
   const stopDataflowFlag = personal.state.subscribe((value) => {
     if (!value.me) return;
     const on = value.me.flags?.dataflow === "wsme";
@@ -200,12 +226,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const first = dataflowKnown === null;
     dataflowKnown = on;
     rememberDataflow(browser.storage, on);
-    // The flag changed while the app is open: the personal socket moves to its other path at once; the open room
-    // keeps its connection until the next room opens.
-    if (!first && !dataflowDev) browser.enqueue(() => channel.restart());
+    if (dataflowDev) return;
+    // The first answer after a reload can differ from what was kept (nothing kept is on), and the flag can change
+    // while the app is open: the open room moves to the other path at once, and so does the personal socket (it
+    // opens only once /api/me is known, so the first answer never needs it).
+    const link = roomLink;
+    browser.enqueue(() => link?.follow(dataflowOn()));
+    if (!first) browser.enqueue(() => channel.restart());
   });
   // The room socket /ws/:id is deprecated (docs/content-rpc.md, "The old routes"): only when the data flow is off. Its
   // url also tells the HTTP connection which room, thread and resume it is for.
+  const legacyRoom = options.roomConnection ?? createRoomConnection;
   const root = createRootRoomSession({
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
@@ -215,14 +246,22 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             : ""
         }`,
       ),
-    connection: (connectionOptions) =>
-      dataflow && dataflowApi && dataflowOn()
-        ? createHttpRoomConnection({
-            ...connectionOptions,
-            hub: dataflow,
-            api: dataflowApi,
-          })
-        : (options.roomConnection ?? createRoomConnection)(connectionOptions),
+    connection: (connectionOptions) => {
+      if (!dataflow || !dataflowApi) return legacyRoom(connectionOptions);
+      const link = createSwitchingRoomConnection(connectionOptions, {
+        on: dataflowOn,
+        make: (on, linkOptions) =>
+          on
+            ? createHttpRoomConnection({
+                ...linkOptions,
+                hub: dataflow,
+                api: dataflowApi,
+              })
+            : legacyRoom(linkOptions),
+      });
+      roomLink = link;
+      return link;
+    },
     ...(options.roomCache
       ? {
           persist: options.roomCache,
@@ -806,6 +845,19 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     roomScope,
     ownsRoom: owns,
+    /** A room shown without opening it (the Home's open Inbox item): over the data flow, room.get and room.here with
+     *  peek (not online, not a read); the deprecated /ws/:id?peek=1 only when the data flow is off. The url names the
+     *  room and thread either way. */
+    peekRoom(connectionOptions: RoomConnectionOptions) {
+      return dataflow && dataflowApi && dataflowOn()
+        ? createHttpRoomConnection({
+            ...connectionOptions,
+            hub: dataflow,
+            api: dataflowApi,
+            peek: true,
+          })
+        : legacyRoom(connectionOptions);
+    },
     syncAgents,
     refreshRoomAgents,
     appsAuthority() {
@@ -913,6 +965,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       logout.dispose();
       stopRoomPrune();
       stopDataflowFlag();
+      if (callChannel) releaseCallChannel(callChannel);
       router.dispose();
       root.dispose();
       navigation.dispose();

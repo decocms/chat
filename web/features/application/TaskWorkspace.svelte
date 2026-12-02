@@ -25,7 +25,6 @@
   } from "../room-scope/model";
   import { threadTitle } from "../room-sidebar/model";
   import { roomIcon, type RoomSummary } from "../home/model";
-  import { createRoomConnection } from "../../app/roomConnection";
   import { reduceRoom } from "../../app/roomStore";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type { Attachment, Room, RoomEvent } from "../../../shared/room";
@@ -42,9 +41,10 @@
    * itemArtifacts for the rule), a button opens it full screen, with what you
    * are answering and the thread's composer at its foot; the thread's own
    * "Abrir" on an app or a file does the same. Esc or ✕ comes back. It is the
-   * room itself, over a socket of its own (the same /ws a room opens, reduced
-   * by reduceRoom), and the room's file viewer (FileViewer, embedded), so
-   * nothing here is a copy.
+   * room itself, over a connection of its own (services.peekRoom: the data
+   * flow's room.get and live events, as a look that is not a read; reduced by
+   * reduceRoom), and the room's file viewer (FileViewer, embedded), so nothing
+   * here is a copy.
    */
   let {
     services,
@@ -91,9 +91,11 @@
     pulls = 0,
     asked = false;
   const me = () => services.personal.peek();
+  // The room and thread this look is for. Over the data flow no socket opens: the url only names them. When the data
+  // flow is off it is the deprecated room socket.
   const socketUrl = (code: string) => {
     const url = new URL(
-      // peek=1: looking at an item from the Inbox is not reading the room (Book.isPeekSocket).
+      // peek=1: looking at an item from the Inbox is not reading the room (Book.isPeekSocket, room.here peek).
       `/ws/${encodeURIComponent(roomId)}?t=${encodeURIComponent(selected)}&peek=1${code ? `&rc=${encodeURIComponent(code)}` : ""}`,
       location.href,
     );
@@ -135,7 +137,7 @@
     }
     if (event.t === "state" || event.t === "older") pullTowardFocus(next);
   }
-  const connection = createRoomConnection({
+  const connection = untrack(() => services).peekRoom({
     url: socketUrl,
     onEvent: receive,
     onRemoved: () => {

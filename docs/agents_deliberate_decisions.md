@@ -4344,3 +4344,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A refused answer costs one more call of the cheap model. A room that mixes scripts keeps both.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-02 · web-off-legacy-ws · The web app stops opening /ws/:id and /ws-me (peek, call, fallbacks)
+
+- Agent: claude-opus-5-5
+- Context: Issue #794 removes `/ws/:id` and `/ws-me` later. In the first day after #764, the current web app still opened `/ws/:id` for the open room (25 people), the Home's look (19) and the call (4), and `/ws-me` (14).
+- Decision:
+  - The first room after a reload: when localStorage keeps no answer of `/api/me`, the data flow is on (it was off). The open room picks its path when it starts, and moves to the other path when the first `/api/me` says so (`createSwitchingRoomConnection`).
+  - The Home's look (task workspace): `room.get` and `room.here` with a new `peek` param. It gets the live events, is not online and reads nothing. A look never replaces the room that the same person has open in a tab (the Book keeps one `room.here` per person).
+  - The Inbox's actions and the user center's answers: one `room.command`. They go back to the `?peek=1` socket only when `/api/rpc` answers 404 (the kill switch), so the kill switch still works.
+  - The call: the `Book` sends the `call` event live to the people in the call and to who was in it before the change, wherever they are in the app. The app sends the `call.*` commands with `room.command`, one after the other. A new method `call.get` reads the call every 30 seconds (only when the person is in the call, and never over a newer live event) and after a gap. On `pagehide`, the app sends `call.leave` with `keepalive`.
+  - `room.get` makes a DM on its first open (`openDm`), as `/ws/:id` did. Only for the app, not for a CLI hub's grant.
+- Other options: A peek flag on `room.get` only (no live events: typing and streaming would not show). A separate `call.here` presence for the call (more server state). Keep the call socket (the route can then not go).
+- Risk: medium. The call's presence now depends on the beats when the `call.leave` of a closing page is lost: a ghost can stay up to 150 seconds.
+- Undo: Revert the commit. The server still accepts the old routes.

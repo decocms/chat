@@ -1,4 +1,5 @@
 import type { RoomCommand } from "../../shared/commands";
+import { createContentRpcClient } from "../../shared/contentRpc";
 import { receiveRoomMessage, sendRoomCommand } from "./transport";
 
 type Socket = Pick<
@@ -7,11 +8,9 @@ type Socket = Pick<
 >;
 
 /**
- * Send one command to a room you don't have open (the home's 👍 on an ask):
- * open its socket, send the command as a request, wait for the answer, close.
- * Resolves true when the room accepted it; false when it refused, the socket
- * dropped or `timeoutMs` passed. The room answers asks over its socket only
- * (`react` has no HTTP route), so this is the same command the room sends.
+ * Send one command to a room you don't have open over its socket: open it, send the command as a request, wait for
+ * the answer, close. Resolves true when the room accepted it; false when it refused, the socket dropped or
+ * `timeoutMs` passed. Only the fallback of `sendRoomCommandOnceHttp` (the room socket /ws/:id is deprecated).
  */
 export function sendRoomCommandOnce(
   url: string,
@@ -47,4 +46,37 @@ export function sendRoomCommandOnce(
     };
     socket.onclose = () => finish(false);
   });
+}
+
+/**
+ * One command to a room you don't have open (the Home Inbox, the user center's asks): over the content API
+ * (POST /api/rpc, room.command), as the room socket runs it. It is not a read of the room and does not make you
+ * online. True when the room accepted it. Only when /api/rpc answers 404 (the data flow is off for you: the kill
+ * switch DATAFLOW_WSME=off) does it go as before, over a short-lived look at the room (/ws/:id?peek=1).
+ */
+export async function sendRoomCommandOnceHttp(
+  room: string,
+  thread: string,
+  command: RoomCommand,
+  options: {
+    fetcher?: (input: string, init?: RequestInit) => Promise<Response>;
+    /** The fallback over the room socket (tests). */
+    once?: typeof sendRoomCommandOnce;
+    href?: string;
+  } = {},
+): Promise<boolean> {
+  // The browser's fetch through the typed content API client, as the app's own (application/browser.ts).
+  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
+  const out = await createContentRpcClient(fetcher).call("room.command", {
+    room,
+    command,
+  });
+  if (out.ok) return true;
+  if (out.error.message !== "http 404") return false;
+  const url = new URL(
+    `/ws/${encodeURIComponent(room)}?t=${encodeURIComponent(thread)}&peek=1&lite=1`,
+    options.href ?? globalThis.location?.href ?? "http://localhost/",
+  );
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return (options.once ?? sendRoomCommandOnce)(url.href, command);
 }

@@ -52,7 +52,8 @@ This document describes the content API and the ws-me data flow (the realtime da
   - not set or empty: on for everyone (the default);
   - `off`: off for everyone (the kill switch). The app goes back to `/ws/:id` and `/ws-me`, and `/api/rpc` answers 404;
   - emails, comma-separated: on only for these people.
-- The app reads `flags.dataflow === "wsme"` from `/api/me`. It keeps the last answer in localStorage, so the first room after a reload takes the same path.
+- The app reads `flags.dataflow === "wsme"` from `/api/me`. It keeps the last answer in localStorage, so the first room after a reload takes the same path. When nothing is kept (a first visit, a private window, cleared storage), the app uses the data flow (the server's default).
+- The open room picks its path when its connection starts. After a reload, the start waits up to 300 ms for `/api/me`. If the first answer of `/api/me` is not the path that the room uses, the room moves to the other path at once (`createSwitchingRoomConnection`). It keeps the room that it has and resumes from it.
 - Only in development (`bun run dev`): `?dataflow=wsme` turns it on and `?dataflow=off` turns it off for this browser.
 
 ## Protocol
@@ -85,7 +86,11 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 | `events.since`     | `seq` (0 or more)                                                                          | `{ events, seq, reset }`                                                                               |
 | `room.get`         | `room`, `thread` (`"main"`), `resume?` (`since`, `at`, `eh?`, `rev`)                       | The room socket's `state` event (with `resume`, only what changed)                                     |
 | `room.command`     | `room`, `command` (a room command, `shared/commands.ts`)                                   | `{ events }`: what the room socket sends to your tab alone (files, doc, versions, history, a repeat)   |
-| `room.here`        | `room`, `thread` (`"main"`), `here` (`true`)                                               | `{ online }`                                                                                           |
+| `room.here`        | `room`, `thread` (`"main"`), `here` (`true`), `peek?`                                      | `{ online }`                                                                                           |
+| `call.get`         | `room`                                                                                     | The room socket's `call` event (who is in the call, the ring, the call's thread)                       |
+
+- `room.get` makes your DM when you open it for the first time (`openDm`, as `/ws/:id` did). Only for the app: a CLI hub's grant does not make DMs.
+- `room.here` with `peek: true` is a look at the room from the Home (the Inbox's open item). You get the live events of the room. You are not online, and the room does not read for you. A look never replaces the room that is open in a tab of the same person.
 
 A message is the same `Message` as the room socket sends (`shared/room.ts`): thread, edits, deletes (`deleted`, with no text), reactions, choices, card and files. Another person's private message is `missing` (or `-32002`).
 
@@ -233,10 +238,13 @@ One burst in a room of 20 members where 5 have it open (a message, two acks, ten
 
 ## The old routes (deprecated)
 
-These routes stay for old clients, the kill switch and the call. Do not add new uses:
+These routes stay for old clients and the kill switch. Do not add new uses. The current app opens them only when the data flow is off (`DATAFLOW_WSME=off`, or a person who is not on the list):
 
-- `/ws/:id` (the room socket): the app when the flag is off, the call (`?call=1`, its media signalling), and the Home Inbox and task workspace look at one item (`?peek=1`).
-- `/ws-me` (the old name of `/realtime`): the app when the flag is off, and tabs of an older app. It gets no room events.
+- `/ws/:id` (the room socket):
+  - The open room: only when the data flow is off. With the data flow, the open room uses `room.get`, `room.here` and `room.command`.
+  - The call (`?call=1`): only when the data flow is off. With the data flow, the app's call (`web/features/call/hub.ts`, `createHttpCallChannel`) gets the `call` event live over `/realtime`, sends the `call.*` commands with `room.command`, and reads `call.get` every 30 seconds and after a gap. The media go to the SFU over `/api/books/:id/call/*`, as before.
+  - The Home's look at one item (`?peek=1`): only when the data flow is off. The task workspace uses `room.get` and `room.here` with `peek`. The Inbox's actions and the user center's answers send one `room.command` (`sendRoomCommandOnceHttp`). They go back to a short `?peek=1` socket only when `/api/rpc` answers 404.
+- `/ws-me` (the old name of `/realtime`): only when the data flow is off. Tabs of an older app also open it. It gets no room events.
 
 Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the client (`web room`, `web call`, `web peek`, `web`, `cli <major.minor>`, or `cli old`), the person as a keyed hash (`visitor`, HMAC with `SESSION_SECRET`), at most once a day per person, client and route (one D1 write per new key and isolate). To see who still uses them, per week:
 
@@ -244,11 +252,12 @@ Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOl
 bun scripts/legacy-report.ts --weeks 4
 ```
 
-Remove a route only after its kind has no people for some weeks and the kill switch (`DATAFLOW_WSME=off`) no longer falls back to it. `/ws/:id` also stays while the call (`web call`) and the Home's look at one item (`web peek`) use it.
+Remove a route only after its kind has no people for some weeks and the kill switch (`DATAFLOW_WSME=off`) no longer falls back to it. Until all tabs of older apps are reloaded, `web room`, `web call`, `web peek` and `/ws-me` still come from them.
 
 ## Limits
 
-- The call keeps its own socket (`/ws/:id?call=1`) while you are in a call: the media signalling needs it. The call's events also come live.
-- The live events go only to the people with the flag who have the room open (`room.here`). A tab that stops its heartbeat stops being here after 75 seconds; the room tells the others when its online list changes next.
+- The `call` event goes live to the people with the flag who have the room open (`room.here`), to the people in the call, and to who was in it before the change (so a person taken out of the call knows it). The people in the call get it wherever they are in the app.
+- When the page closes during a call, the app sends `call.leave` (a notification with `keepalive`). If that is lost, the room takes the person out of the call when the beats stop (`CALL_STALE_MS`, 150 seconds). The call's socket did this at once when it closed.
+- The other live events go only to the people with the flag who have the room open (`room.here`, also with `peek`). A tab that stops its heartbeat stops being here after 75 seconds; the room tells the others when its online list changes next.
 - A member's `Person` still gets one call per 150 ms window with room events, also when their app is closed: its log is what a socket that comes back reads.
 - A CLI hub with `DECO_CHAT_REPLICA=shadow` opens its machine socket with `/mcp?wire=jsonrpc&rooms=1`: the `Person` tags it `hub` and sends it the `{t:"room"}` events (never the `live` ones). It is not presence: only `app` sockets count.

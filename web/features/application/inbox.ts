@@ -9,7 +9,7 @@ import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
 import { createSendIds } from "../../lib/client/sendIds";
-import { sendRoomCommandOnce } from "../../app/roomReact";
+import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { choicesOf } from "../chat-interactive/eligibility";
 import type { RoomCommand } from "../../../shared/commands";
 export type InboxBinding = {
@@ -209,16 +209,17 @@ export function createApplicationInbox(
           value.thread === wait.thread &&
           value.author === wait.author,
       );
-  /** One command to the wait's room over a short-lived socket; on success the wait leaves the list at once. */
+  /** One command to the wait's room over the content API (room.command); on success the wait leaves the list at once. */
   async function command(
     binding: InboxBinding,
     wait: Pick<Wait, "book_id" | "ref" | "thread">,
     message: RoomCommand,
   ) {
-    const path = `/ws/${encodeURIComponent(wait.book_id)}?t=${encodeURIComponent(wait.thread)}&peek=1&lite=1`;
-    const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const ok = await sendRoomCommandOnce(url.href, message);
+    const ok = await sendRoomCommandOnceHttp(
+      wait.book_id,
+      wait.thread,
+      message,
+    );
     if (!ok || !owns(binding)) return ok;
     state.update((value) => ({
       ...value,

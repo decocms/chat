@@ -1,8 +1,10 @@
 // The call I am in belongs to the app, not to the room's view (like a voice channel): it goes on while I go to
 // another room, a DM or Home, and ends only when I hang up (or close the tab). Each room's view asks the hub for its
-// room's call session; once a session joins, the hub keeps it as the live call, with a socket of its own to the
-// room (/ws/:id?call=1, Book.isCallSocket) that carries the call's word on who is in it and the call's commands,
-// so the server keeps me in the call after the room's own socket closes.
+// room's call session; once a session joins, the hub keeps it as the live call, with a channel of its own to the
+// room that carries the call's word on who is in it and the call's commands. With the data flow (the app's normal
+// path) that channel is HTTP: the `call` event comes live over /realtime, the commands go by room.command
+// (createHttpCallChannel). Only when the data flow is off is it the deprecated socket (/ws/:id?call=1,
+// Book.isCallSocket).
 import { get, writable, type Readable } from "svelte/store";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RoomEvent } from "../../../shared/room";
@@ -30,10 +32,8 @@ export type CallHubOptions = {
   /** The call's own socket to a room. */
   connect?: (
     room: string,
-    events: Pick<
-      RoomConnectionOptions,
-      "onEvent" | "onRemoved" | "onUnavailable"
-    >,
+    events: CallEvents,
+    inCall: () => boolean,
   ) => CallSocket;
 };
 type Entry = {
@@ -45,13 +45,34 @@ type Entry = {
   stop: () => void;
 };
 
+type CallEvents = Pick<
+  RoomConnectionOptions,
+  "onEvent" | "onRemoved" | "onUnavailable"
+>;
+/** The app's channel for a call (the data flow), set by the application services; null = not available now. */
+export type CallChannel = (
+  room: string,
+  events: CallEvents,
+  /** I am in the call (not joining any more): the channel may read the call again. */
+  inCall: () => boolean,
+) => CallSocket | null;
+let channel: CallChannel | null = null;
+/** The application services set the data flow's call channel (null: none, the socket). */
+export function setCallChannel(next: CallChannel) {
+  channel = next;
+}
+/** These services end: their channel goes (another one set since stays). */
+export function releaseCallChannel(mine: CallChannel) {
+  if (channel === mine) channel = null;
+}
+
 function browserSocket(
   room: string,
-  events: Pick<
-    RoomConnectionOptions,
-    "onEvent" | "onRemoved" | "onUnavailable"
-  >,
+  events: CallEvents,
+  inCall: () => boolean = () => false,
 ): CallSocket {
+  const http = channel?.(room, events, inCall);
+  if (http) return http;
   return createRoomConnection({
     url: () => {
       const url = new URL(
@@ -92,14 +113,18 @@ export function createCallHub(options: CallHubOptions = {}) {
     if (now) now.session.leave();
     closeSocket();
     live.set({ room, title: entry.title(), session: entry.session });
-    const opened = connect(room, {
-      onEvent(event: RoomEvent) {
-        // The room's word on the call: the session sees who is in it (and if it was dropped).
-        if (event.t === "call") entry.session.setPeers(event.call, me);
+    const opened = connect(
+      room,
+      {
+        onEvent(event: RoomEvent) {
+          // The room's word on the call: the session sees who is in it (and if it was dropped).
+          if (event.t === "call") entry.session.setPeers(event.call, me);
+        },
+        onRemoved: () => entry.session.leave(),
+        onUnavailable: () => entry.session.leave(),
       },
-      onRemoved: () => entry.session.leave(),
-      onUnavailable: () => entry.session.leave(),
-    });
+      () => get(entry.session.state).phase === "in",
+    );
     socket = opened;
     opened.start();
   }

@@ -782,6 +782,7 @@ test("content API messages.list over the real Book: cursors both ways, edges, em
     roomState: async () => null,
     command: async () => ({ ok: true as const, events: [] }),
     here: async () => ({ online: [] }),
+    call: async () => ({ t: "call", call: [] }),
   };
   const list = async (params: Record<string, unknown>) => {
     const out = JSON.parse(
@@ -924,6 +925,36 @@ test("room.here: online and live events over /realtime for the flagged HTTP view
   expect(pokes.filter((p) => p.event.t === "live")).toEqual([]);
 });
 
+test("room.here with peek (the Home's look, as /ws/:id?peek=1 was): live events, not online, no read; never over the room open in a tab", async () => {
+  const { book, pokes } = fixture();
+  const settle = () => book.flushDataflow();
+  const look = (here = true) => book.roomHere("abcdef", other, "main", here, true);
+  const first = look();
+  expect(first.opened).toBe(false);
+  expect(first.online).not.toContain(other);
+  await settle();
+  pokes.length = 0;
+  book.broadcast({ t: "typing", id: 1, mode: "writing" });
+  await settle();
+  expect(pokes.filter((p) => p.who === other).map((p) => p.event)).toEqual([
+    { t: "live", book: "abcdef", event: { t: "typing", id: 1, mode: "writing" } },
+  ]);
+  // What arrives in the thread is not read for a look.
+  expect(book.unreadThreads(other, "e9")).toEqual([]);
+  const id = book.addMessage("main", email, "oi").id;
+  book.readInThread("main", id, email);
+  expect(book.unreadThreads(other, "e9")).toContain("main");
+  // The room open in a tab of the same person: a look does not take it back, nor does the look leaving.
+  expect(book.roomHere("abcdef", other, "main", true).online).toContain(other);
+  look();
+  look(false);
+  expect(book.online()).toContain(other);
+  // The tab leaves, then a look comes: still not online.
+  book.roomHere("abcdef", other, "main", false);
+  look();
+  expect(book.online()).not.toContain(other);
+});
+
 test("messages.list after-direction on an empty thread gives the tail cursor (id 0), to poll from", async () => {
   const { book } = fixture();
   const { handleContentRpc } = await import("../src/contentRpc");
@@ -939,6 +970,7 @@ test("messages.list after-direction on an empty thread gives the tail cursor (id
     roomState: async () => null,
     command: async () => ({ ok: true as const, events: [] }),
     here: async () => ({ online: [] }),
+    call: async () => ({ t: "call", call: [] }),
   };
   const out = JSON.parse(
     (await handleContentRpc(
