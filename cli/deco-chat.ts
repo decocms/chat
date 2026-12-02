@@ -14,6 +14,8 @@ import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
 import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
+import { commandHelp, helpTopic, parseArgs } from "./args";
+import { placement, type AppSpace } from "./appSpace";
 import { ownTerminal, reconcile, terminalName, type DesiredAgent, type KillAgent, type LiveTerminal } from "./reconcile";
 import { killTree, markerOf, orphanRoots, parseProcessTable, type KillDeps, type KillResult, type ProcessRow } from "./killTree";
 import {
@@ -23,8 +25,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.21" */
-const VERSION = "1.10.21";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.22" */
+const VERSION = "1.10.22";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -83,18 +85,7 @@ const writePrivate = (f: string, data: unknown) => {
 
 // ---- args ----
 const argv = process.argv.slice(2);
-const flags: Record<string, string | true> = {};
-const pos: string[] = [];
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i];
-  if (a.startsWith("--")) {
-    const [k, v] = a.slice(2).split("=", 2);
-    if (v !== undefined) flags[k] = v;
-    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
-    else flags[k] = true;
-  } else if (a === "-d") flags.data = argv[++i] ?? "";
-  else pos.push(a);
-}
+const { flags, pos } = parseArgs(argv);
 const flag = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
 
 // ---- logs of the long-running commands (herdr): one plain line per event, in English, no TUI ----
@@ -976,7 +967,8 @@ const loggedInAs = (s: Session | null) => s?.access_token.split(":")[0].match(/^
 // the processes with an agent's launch token that outlived their terminal. A kill that even SIGKILL did not finish is
 // reported `kill_failed` with its reason, and the app shows it. Nothing local decides what runs: ~/.deco-chat/herdr-core.json only maps each agent
 // id to its terminal, rebuilt from the terminals' labels at every pass. A Claude the person opened by hand is never
-// touched. Each decision is a line in ~/.deco-chat/runner.log.
+// touched. With the Herdr app open, each terminal also shows there, in its room's space (cli/appSpace.ts: only a label,
+// herdr-core still owns it). Each decision is a line in ~/.deco-chat/runner.log.
 const HERDR_CORE = join(HOME, "herdr-core.json");
 /** room id → its folder (the one the runner opened its agents in before; else the folder linked to the room). */
 const FOLDERS = join(HOME, "room-folders.json");
@@ -1056,7 +1048,7 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
   return true;
 }
 /** The live terminals of herdr-core, and the runner's own (cli/reconcile.ts ownTerminal) with their labels. */
-function liveTerminals(): { all: CoreTerminal[]; mine: (CoreTerminal & LiveTerminal)[] } {
+function liveTerminals(): { all: CoreTerminal[]; mine: (CoreTerminal & LiveTerminal & { space: string | null })[] } {
   const all = ((hc("ls").terminals ?? []) as CoreTerminal[]).filter((t) => t.state === "live");
   const mine = all.filter(ownTerminal).map((t) => {
     let labels: Record<string, string> = {};
@@ -1069,6 +1061,7 @@ function liveTerminals(): { all: CoreTerminal[]; mine: (CoreTerminal & LiveTermi
       agent_id: /^a_[a-f0-9]{32}$/.test(labels["deco-chat.agent"] ?? "") ? labels["deco-chat.agent"] : null,
       epoch: Number.isInteger(epoch) ? epoch : null,
       room: labels["deco-chat.room"] ?? t.name?.match(/^vb-([a-z0-9]+)/)?.[1] ?? null,
+      space: labels["herdr.space"] || null,
     };
   });
   return { all, mine };
@@ -1241,7 +1234,7 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
 }
 let codexReady = false;
 /** Open a desired agent in a new terminal, with its launch token. True when it opened. */
-function openAgent(d: DesiredAgent, why: string): boolean {
+function openAgent(d: DesiredAgent, why: string, spaces: AppSpace[] | null): boolean {
   if (d.kind === "codex" && !codexReady) {
     codexReady = true;
     ensureCodex();
@@ -1250,12 +1243,16 @@ function openAgent(d: DesiredAgent, why: string): boolean {
   try {
     linkFolder(folder, d.room_id, d.kind);
     const o = sessionFor(d);
+    // The Herdr app open: the terminal starts in its room's space there (cli/appSpace.ts).
+    const p = spaces ? placement(d.title, realFolder(folder), null, spaces, newSpaceId) : null;
     const r = hc(
       "run", "--bg", "--name", terminalName(d.agent_id, d.epoch), "--cwd", folder,
       "--label", `deco-chat.agent=${d.agent_id}`, "--label", `deco-chat.epoch=${d.epoch}`, "--label", `deco-chat.room=${d.room_id}`,
+      ...(p?.do === "place" ? ["--label", `herdr.space=${p.space}`] : []),
       "--no-parent", "--outlive-parent", "--rm", "--", ...coreArgv(d, o),
     );
     const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
+    if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
     tended.set(address, { opened_at: Date.now(), prompted_at: Date.now(), session: o.session });
     log("info", "reconcile", `@${d.name} (${d.title}): opened a ${kindName(d.kind)}${o.session && !o.fresh ? " (resumed its conversation)" : ""}: ${why}`, { room: d.room_id, agent: short(d.agent_id, 10), epoch: d.epoch, terminal: address, folder: tilde(folder) });
     return true;
@@ -1266,6 +1263,73 @@ function openAgent(d: DesiredAgent, why: string): boolean {
   }
 }
 const lastError = new Map<string, string>();
+// ---- The Herdr desktop app (cli/appSpace.ts): each terminal of the runner shows in its room's space there ----
+/** The app's spaces on this machine when the app is installed and open (`herdr-app ls` answers), else null: no app
+ *  (Linux, BugMachine), or its window is closed. Then the runner does exactly what it did without it. */
+function appSpaces(): AppSpace[] | null {
+  const bin = process.env.DECO_CHAT_HERDR_APP || findAgent("herdr-app");
+  if (!bin) return null;
+  try {
+    const env = { ...process.env };
+    for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"]) delete env[k];
+    const r = JSON.parse(execFileSync(bin, ["ls"], { stdio: ["ignore", "pipe", "pipe"], env, timeout: 10_000, windowsHide: true }).toString()) as { spaces?: { id?: unknown; name?: unknown; folder?: unknown; machine?: unknown }[] };
+    if (!Array.isArray(r?.spaces)) return null;
+    // Only this machine's spaces: a remote one's terminals run in that machine's core.
+    return r.spaces.flatMap((x) => (typeof x.id === "string" && !x.machine ? [{ id: x.id, name: String(x.name ?? ""), folder: realFolder(String(x.folder ?? "")) }] : []));
+  } catch {
+    return null;
+  }
+}
+/** herdr-app's commands (`herdr-app do <command> --k v`); throws on its `{error}`. */
+function happDo(command: string, args: Record<string, string>) {
+  const bin = process.env.DECO_CHAT_HERDR_APP || findAgent("herdr-app") || "herdr-app";
+  const out = execFileSync(bin, ["do", command, ...Object.entries(args).flatMap(([k, v]) => [`--${k}`, v])], { stdio: ["ignore", "pipe", "pipe"], timeout: 10_000, windowsHide: true }).toString();
+  const r = JSON.parse(out || "{}");
+  if (r?.error) throw new Error(typeof r.error === "string" ? r.error : JSON.stringify(r.error));
+  return r;
+}
+const realFolder = (f: string) => {
+  try {
+    return realpathSync(f);
+  } catch {
+    return f;
+  }
+};
+const newSpaceId = () => `spa${randomBytes(16).toString("hex")}`;
+/** New spaces to name after their room once the app shows them (it takes a moment to see a new label): id → name. */
+const spaceNames = new Map<string, { name: string; tries: number }>();
+function nameSpaces() {
+  for (const [id, x] of spaceNames) {
+    try {
+      happDo("space.rename", { id, name: x.name });
+      spaceNames.delete(id);
+      log("info", "reconcile", `named the new space of the Herdr app "${x.name}"`, { space: id });
+    } catch {
+      if (++x.tries >= 20) spaceNames.delete(id);
+    }
+  }
+}
+/** After a terminal got its space: remember a new space (and name it) and log the decision. */
+function placed(d: DesiredAgent, address: string, folder: string, p: Extract<ReturnType<typeof placement>, { do: "place" }>, spaces: AppSpace[]) {
+  if (p.create) {
+    spaces.push({ id: p.space, name: p.name, folder: realFolder(folder) }); // a second agent of the room this pass joins it
+    spaceNames.set(p.space, { name: p.name, tries: 0 });
+  }
+  log("info", "reconcile", `@${d.name} (${d.title}): shown in the Herdr app, space "${p.name}": ${p.why}`, { room: d.room_id, terminal: address, space: p.space });
+}
+/** A kept terminal of the runner with no space (opened before, or while the app was closed): into its room's space now.
+ *  Only a label: its program goes on. */
+function placeKept(d: DesiredAgent, t: { address: string; space: string | null; cwd?: string }, spaces: AppSpace[]) {
+  const folder = folderFor(d.room_id, d.title);
+  const p = placement(d.title, realFolder(folder), t.space, spaces, newSpaceId);
+  if (p.do !== "place") return;
+  try {
+    hc("label", t.address, `herdr.space=${p.space}`);
+    placed(d, t.address, folder, p, spaces);
+  } catch (err) {
+    log("warn", "reconcile", `@${d.name} (${d.title}): could not show terminal ${t.address} in the Herdr app: ${String((err as { stderr?: Buffer }).stderr ?? (err as Error).message ?? err).split("\n")[0].slice(0, 120)}`, { room: d.room_id });
+  }
+}
 /** A kept terminal: its agent's program ended (a shell is left), a question nobody sees, a full context, or a free
  *  agent that does not listen. */
 function tend(d: DesiredAgent, t: CoreTerminal) {
@@ -1381,6 +1445,8 @@ async function runnerPass(agent: string, tools: Tool[]) {
   for (const d of list) roomTitles.set(d.room_id, d.title);
   const { mine } = liveTerminals();
   const actions = reconcile(machine, list, mine, kill);
+  // The Herdr app's spaces, only when there is a terminal to show (null: no app open, nothing changes).
+  const spaces = actions.some((a) => a.do === "open" || (a.do === "keep" && !mine.find((t) => t.address === a.terminal.address)?.space)) ? appSpaces() : null;
   // What the server wants and what runs, when it changes.
   const key = JSON.stringify([list.map((d) => `${d.agent_id}:${d.epoch}`).sort(), mine.map((t) => `${t.address}:${t.agent_id ?? "-"}:${t.epoch ?? "-"}`).sort()]);
   if (key !== desiredKey) {
@@ -1411,14 +1477,21 @@ async function runnerPass(agent: string, tools: Tool[]) {
       await closeTerminal(a.terminal, `reopen: ${a.why}`, `@${a.agent.name} (${a.agent.title})`);
       pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: "closing" });
     } else if (a.do === "open") {
-      const ok = openAgent(a.agent, a.why);
+      const ok = openAgent(a.agent, a.why, spaces);
       pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, state: ok ? "opening" : "failed", ...(ok ? {} : { error: lastError.get(a.agent.agent_id) }) });
     } else {
       tend(a.agent, a.terminal);
+      const t = mine.find((x) => x.address === a.terminal.address);
+      if (spaces && t && !t.space) placeKept(a.agent, t, spaces);
       map[a.agent.agent_id] = a.terminal.address;
       roomTerminal.set(a.agent.room_id, a.terminal.address);
       pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: "running" });
     }
+  }
+  // New spaces of the Herdr app: named after their room once the app shows them (about half a second); else next pass.
+  if (spaceNames.size) {
+    await new Promise((r) => setTimeout(r, 1_500));
+    nameSpaces();
   }
   // The failsafe sweep: every minute, and at once when an agent was removed (its processes must all be gone before the
   // runner says so). A removed agent is reported killed only after a sweep that could tell (herdr-core answered).
@@ -1625,9 +1698,10 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
   deco-chat upload <file> [--message ".."] [--thread <epic>] [--room <id>] ['{"thread":"<epic>"}']
   deco-chat watch [--verbose] [--json] [--menu]
                                  everything this computer needs in one process: the hub and the runner (needs
-                                 herdr-core, hc). The runner runs, in herdr-core terminals with no window, exactly the
-                                 agents the server lists for this machine (switched on in the app), and closes the
-                                 others; never touches a Claude you opened by hand. Prints who, where and what runs,
+                                 herdr-core, hc). The runner runs, in herdr-core terminals, exactly the agents the
+                                 server lists for this machine (switched on in the app), and closes the others; never
+                                 touches a Claude you opened by hand. With the Herdr app open, each one shows there,
+                                 in a space named after its room. Prints who, where and what runs,
                                  and logs the runner to ~/.deco-chat/runner.log. --verbose also shows the runner's
                                  log here (each pass, what the hub hears); --json prints NDJSON. With --menu it is
                                  also the core of the deco.chat app's menu bar (JSON lines on stdin and stdout)
@@ -2072,6 +2146,12 @@ async function menuCore(): Promise<void> {
 }
 
 async function main() {
+  // `--help` / `-h` on any command (or `deco-chat help [cmd]`): print the help and exit 0, before anything starts.
+  const topic = helpTopic({ flags, pos });
+  if (topic !== undefined) {
+    process.stdout.write(`${(topic && commandHelp(HELP, topic)) || HELP}\n`);
+    return;
+  }
   const cmd = flags.version ? "version" : pos[0];
   if (cmd === "statusline") return statusline();
   const root = repoRoot();
@@ -2503,7 +2583,7 @@ async function main() {
       return;
     default:
       process.stdout.write(`${HELP}\n`);
-      if (cmd && cmd !== "help" && !flags.help) process.exit(1);
+      if (cmd) process.exit(1);
   }
 }
 main().catch((e) => die(String(e?.message ?? e)));

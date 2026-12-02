@@ -4271,3 +4271,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. 150 ms more latency on each event; one wrong coalesce rule loses an intermediate value (only kinds that carry the whole value are coalesced).
 - Undo: `DATAFLOW_WSME=off` turns the flow off without a deploy; revert the commit for the outbox.
 - Status: open
+
+### 2026-12-01 · herdr-app-spaces · The runner's agents show in the Herdr app through the `herdr.space` label
+
+- Agent: Claude Opus 5.5
+- Context: since #717 the runner opens each agent as a bare herdr-core terminal, so the Herdr app does not show it. Gimenes asked to put each agent in a space of the app named after its room, with the smallest mechanism that works.
+
+- Decision: when `herdr-app ls` answers (the app is installed and open), the runner gives each of its terminals with no space the label `herdr.space=<id>` (`cli/appSpace.ts`). A new terminal gets it at `hc run`. A running terminal gets it with `hc label`, so its Claude goes on.
+  - The space: the space with the room's name, else the space that holds the room's folder, else a new id. The app makes a new space for an id that it does not know. The runner then names it after the room (`space.rename`).
+  - A terminal that already has a space is left where it is.
+  - herdr-core still owns the terminal. The labels, the terminal name and the reconcile do not change. Without the app, nothing changes.
+- Other options: bring back the old app mode (`herdr-app do space.new` starts the agent, so the app owns the start); `space.new` with no program and then the label (an extra shell tab in each space); `terminal.keep` (it puts the pane in the space that is shown, not in the room's space).
+- Risk: low. The app adds core keep to a terminal that it shows. When the person closes the space or the tab in the app, its Claude ends, and the next pass opens it again.
+- Undo: revert the commit.
