@@ -143,18 +143,18 @@
                 >✓</span
               >{/if}
           </span>
+          <!-- The progress, a thin bar under the preview in the status color: done/total, full with no tasks. A native
+               value: no inline styles here. -->
+          <progress
+            aria-hidden="true"
+            value={row.progress.width * 100}
+            max="100"
+            class={cn(
+              "mt-1 block h-[2px] w-full appearance-none overflow-hidden rounded-full border-0 bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
+              look.text,
+            )}
+          ></progress>
         </span>
-        <!-- The row's background is the progress: a light fill in the status color, left to right (done/total, full
-             with no tasks). A native value: no inline styles here. -->
-        <progress
-          aria-hidden="true"
-          value={row.progress.width * 100}
-          max="100"
-          class={cn(
-            "pointer-events-none absolute inset-0 block size-full appearance-none border-0 bg-transparent opacity-10 [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-current",
-            look.text,
-          )}
-        ></progress>
         <span
           aria-hidden="true"
           class="pointer-events-none absolute right-3 -bottom-2.5 z-10 rounded-md bg-foreground px-1.5 py-1 text-[11px] leading-none whitespace-nowrap text-background opacity-0 transition-opacity group-hover/row:opacity-100"
