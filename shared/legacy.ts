@@ -1,6 +1,7 @@
 // Use of the old vibebook names (the rename to deco.chat, Nov 2026). Each kind is one path that still accepts an old
 // name. The Worker records one `legacy_use` event per kind, person and day (src/legacy.ts), so the owner can see when
-// a path has no users and can go (scripts/legacy-report.ts).
+// a path has no users and can go (scripts/legacy-report.ts). The route_* kinds are not old names: they count the
+// deprecated routes (docs/content-rpc.md, "The old routes") and stay until those routes go.
 // No zod here: the CLI imports this file (its body schema is LegacyBody in shared/schemas.ts).
 
 /** The event name in D1 `events`. */
@@ -25,9 +26,9 @@ export const LEGACY_KINDS = {
   app_key: "an MCP app sent the vibebook/compose or vibebook/reference key",
   embed_global: "an HTML embed read window.vibebook",
   route_ws_room:
-    "the deprecated room socket /ws/:id was opened (dim v: web room, web call, web peek, or cli <version>)",
+    "the deprecated room socket /ws/:id was opened (dim v: web room, web call, web peek, cli <major.minor>, or cli old)",
   route_ws_me:
-    "the deprecated /ws-me (the old name of /realtime) was opened (dim v: web, or cli <version>)",
+    "the deprecated /ws-me (the old name of /realtime) was opened (dim v: web, cli <major.minor>, or cli old)",
 } as const;
 export type LegacyKind = keyof typeof LEGACY_KINDS;
 

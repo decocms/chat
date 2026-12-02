@@ -661,9 +661,9 @@ app.get("/ws-me", async (c) => {
 app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
   if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
-  c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_room", c.req.raw, c.get("email"), c.req.query("call") === "1" ? "web call" : c.req.query("peek") === "1" ? "web peek" : "web room"));
   // Not a member: maybe your DM, opened for the first time (src/dm.ts).
   if (!(await isMember(c.env.DB, id, c.get("email"))) && !(await openDm(c.env, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_room", c.req.raw, c.get("email"), c.req.query("call") === "1" ? "web call" : c.req.query("peek") === "1" ? "web peek" : "web room"));
   // When you last opened the room: the phone home lists rooms by it.
   // When you last opened the room (the phone home's order) and what you've read: your cached /api/me is stale now.
   // The call's own socket (Book.isCallSocket) is not the person opening the room.

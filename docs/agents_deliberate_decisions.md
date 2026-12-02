@@ -4238,7 +4238,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit.
 - Status: open
 
-## 2026-12-01 · feat/realtime-for-all
+### 2026-12-01 · feat/realtime-for-all · Realtime flow on for everyone, through an outbox
 
 - Decision: the data flow is on for everyone, and the Book sends it through an outbox.
   - `DATAFLOW_WSME` not set = everyone, `off` = nobody (the kill switch), a list = only those people.

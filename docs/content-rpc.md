@@ -213,7 +213,7 @@ The `Book` does not call a `Person` for each event. It has an outbox: for each p
 - A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, and `typing` and `delta` for one message) replaces the older one. Ten streaming chunks of one message are one event.
 - Live events are never logged.
 
-The open room skips its read again when a `state` event comes less than 5 s after a live event of the same kind (`LIVE_COVERS_MS`): it has the change already.
+The open room skips its read again for a `state` event whose live event of the same kind came just before it on the socket (the Book queues the live event first): it has the change already. A resync forgets them.
 
 `room.here` writes `members.opened_at` and pokes `{t:"me"}` only when the room opens, not on each heartbeat.
 
@@ -232,16 +232,16 @@ These routes stay for old clients, the kill switch and the call. Do not add new 
 - `/ws/:id` (the room socket): the app when the flag is off, the call (`?call=1`, its media signalling), and the Home Inbox and task workspace look at one item (`?peek=1`).
 - `/ws-me` (the old name of `/realtime`): the app when the flag is off, and tabs of an older app. It gets no room events.
 
-Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the client (`web room`, `web call`, `web peek`, `web`, or `cli <version>`), the person as a hash (`visitor`), at most once a day per person, client and route (one D1 write per new key and isolate). To see who still uses them, per week:
+Each open of one of them records a `legacy_use` event (`src/legacy.ts` `recordOldRoute`): kind `route_ws_room` or `route_ws_me`, dim `v` = the client (`web room`, `web call`, `web peek`, `web`, `cli <major.minor>`, or `cli old`), the person as a keyed hash (`visitor`, HMAC with `SESSION_SECRET`), at most once a day per person, client and route (one D1 write per new key and isolate). To see who still uses them, per week:
 
 ```sh
 bun scripts/legacy-report.ts --weeks 4
 ```
 
-A route can go when its kind has no people for some weeks, except the uses that are part of the app now (`web call`, `web peek`).
+Remove a route only after its kind has no people for some weeks and the kill switch (`DATAFLOW_WSME=off`) no longer falls back to it. `/ws/:id` also stays while the call (`web call`) and the Home's look at one item (`web peek`) use it.
 
 ## Limits
 
 - The call keeps its own socket (`/ws/:id?call=1`) while you are in a call: the media signalling needs it. The call's events also come live.
 - The live events go only to the people with the flag who have the room open (`room.here`). A tab that stops its heartbeat stops being here after 75 seconds; the room tells the others when its online list changes next.
-- A member's `Person` still gets one call per burst for each room event, also when their app is closed: its log is what a socket that comes back reads.
+- A member's `Person` still gets one call per 150 ms window with room events, also when their app is closed: its log is what a socket that comes back reads.

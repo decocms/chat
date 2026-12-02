@@ -2206,11 +2206,9 @@ export class Book extends DurableObject<Env> {
     if (!flow.on) return;
     // The room's flagged members, read once per DO life (membersChanged forgets it): a room with none pokes nobody
     // and reads D1 once. The order of the events is kept: the outbox is filled in the order they come.
-    const who = to ? to.filter((e) => flow.has(e)) : null;
-    if (who) return this.enqueue(who, event);
-    const members = (this.flaggedMembers ??= this.members().then((m) => m.filter((e) => flow.has(e))));
-    // A members read that is still running would put this event after the next one: wait for it, in order.
-    this.outboxReady = this.outboxReady.then(() => members).then((on) => this.enqueue(on, event)).catch(() => { this.flaggedMembers = null; });
+    const who = to ? Promise.resolve(to.filter((e) => flow.has(e))) : (this.flaggedMembers ??= this.members().then((m) => m.filter((e) => flow.has(e))));
+    // Every event waits for the ones before it (a members read may still run), so each person gets them in order.
+    this.outboxReady = this.outboxReady.then(() => who).then((on) => this.enqueue(on, event)).catch(() => { this.flaggedMembers = null; });
     this.ctx.waitUntil(this.outboxReady);
   }
   /** The outbox (one per room): for each person, the events of the next flush. A burst (a message with its acks,
@@ -2223,7 +2221,8 @@ export class Book extends DurableObject<Env> {
       const key = email.toLowerCase();
       const box = this.outbox.get(key) ?? [];
       this.outbox.set(key, box);
-      coalesce(box, event);
+      // Each person's copy: a merge into one outbox never changes another's.
+      coalesce(box, event.t === "room" ? { ...event, ids: [...event.ids] } : event);
     }
     if (this.outboxTimer) return;
     let done = () => {};
@@ -2267,7 +2266,7 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     const before = this.online().join(",");
     const all = this.httpHere();
-    const opened: boolean = here && !all[email];
+    const opened: boolean = here && this.knownThread(thread) && !all[email];
     if (here && this.knownThread(thread)) all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
     else delete all[email];
     this.set("http_here", JSON.stringify(all));

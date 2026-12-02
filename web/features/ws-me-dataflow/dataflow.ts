@@ -311,8 +311,6 @@ export type DataflowHub = ReturnType<typeof createDataflowHub>;
 
 /** room.here's heartbeat: the room counts this tab as here for 75 s. */
 export const HERE_EVERY_MS = 30_000;
-/** A state notice this soon after a live event of its kind is that event's log entry: the change is applied. */
-export const LIVE_COVERS_MS = 5_000;
 
 /** The open room without its socket: the same surface as createRoomConnection. It reads the room (room.get, resumed
  *  from the room the session has), then applies, in order and only after that read, each /realtime event for this
@@ -337,8 +335,8 @@ export function createHttpRoomConnection(
     tries = 0,
     live = false,
     stop = () => {};
-  // The kinds of the live events that came last, and when: a state change that came live is applied already.
-  const seenLive = new Map<string, number>();
+  // The kinds of the live events not yet followed by their logged state event: that state change is applied already.
+  const pendingLive = new Set<string>();
   // Everything that reaches the session goes through this chain: a read that started later lands later, so an
   // older read never overwrites a newer one, and nothing lands before the room's first read.
   let chain: Promise<void> = Promise.resolve();
@@ -387,11 +385,10 @@ export function createHttpRoomConnection(
       stop = options.hub.listen(roomId, {
         notice(notice) {
           if (notice.change === "state") {
-            // A lasting change that is not a message. Its live event came first (the Book queues it before the
-            // logged one): it is applied, so no read. Else (the tab was away) read the room again (resumed: only
-            // what changed), once for a burst.
-            const at = notice.what ? seenLive.get(notice.what) : undefined;
-            if (at !== undefined && Date.now() - at < LIVE_COVERS_MS) return;
+            // A lasting change that is not a message. Its live event came just before (the Book queues it before
+            // the logged one): it is applied, so no read. Else (a replay after the tab was away) read the room
+            // again (resumed: only what changed), once for a burst.
+            if (notice.what && pendingLive.delete(notice.what)) return;
             if (reread === undefined)
               reread = schedule(() => {
                 reread = undefined;
@@ -407,12 +404,15 @@ export function createHttpRoomConnection(
           });
         },
         live(event) {
-          seenLive.set(event.t, Date.now());
+          pendingLive.add(event.t);
           enqueue(() => {
             if (!disposed && live) options.onEvent(event);
           });
         },
-        resync: () => read(),
+        resync: () => {
+          pendingLive.clear();
+          read();
+        },
       });
       beat();
     },

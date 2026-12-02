@@ -77,7 +77,8 @@ export class Person extends DurableObject<Env> {
     if (body.startsWith("[")) {
       let events: unknown[] = [];
       try { events = JSON.parse(body) as unknown[]; } catch {}
-      for (const event of events) if (event && typeof event === "object") await this.deliver(JSON.stringify(event));
+      for (const event of events)
+        if (event && typeof event === "object") await this.deliver(JSON.stringify(event)).catch((e) => console.error("person deliver", String(e)));
     } else await this.deliver(body);
     return new Response(null, { status: 204 });
   }

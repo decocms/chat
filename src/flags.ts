@@ -4,7 +4,7 @@
  *  content over POST /api/rpc. On for everyone (Gimenes, 2026-12-01). The Worker var `DATAFLOW_WSME`:
  *  - not set or empty: everyone;
  *  - `off`: nobody (the kill switch: the app goes back to the room socket /ws/:id);
- *  - emails, comma-separated: only these people. */
+ *  - emails, comma-separated: only these people (anything else, as `on`, is nobody). */
 export type FlagEnv = { DATAFLOW_WSME?: string };
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
@@ -20,7 +20,7 @@ export function dataflowPeople(env: FlagEnv): Dataflow {
   let flow = EVERYONE;
   if (raw === "off") flow = NOBODY;
   else if (raw) {
-    const set = new Set(raw.split(",").map((x) => x.trim()).filter(Boolean));
+    const set = new Set(raw.split(",").map((x) => x.trim()).filter((x) => x.includes("@")));
     flow = set.size ? { on: true, has: (email) => set.has(email.trim().toLowerCase()) } : NOBODY;
   }
   parsed = { raw: env.DATAFLOW_WSME, flow };

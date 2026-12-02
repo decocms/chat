@@ -190,7 +190,8 @@ test("the browser maps an old room tool and sees an old app key", () => {
 });
 
 test("a deprecated route: once a day per person, client and route; the person is a hash, never the email", async () => {
-  const { env, db, calls } = d1();
+  const { env: base, db, calls } = d1();
+  const env = { ...base, SESSION_SECRET: "secret" };
   const web = new Request("https://chat/ws/abc");
   await recordOldRoute(env, "route_ws_room", web, "a@x.test", "web room");
   await recordOldRoute(env, "route_ws_room", web, "a@x.test", "web room");
@@ -201,7 +202,7 @@ test("a deprecated route: once a day per person, client and route; the person is
   expect(got.map((r) => JSON.parse(r.dims))).toEqual([
     { kind: "route_ws_room", v: "web room" },
     { kind: "route_ws_room", v: "web call" },
-    { kind: "route_ws_me", v: "cli 1.10.18" },
+    { kind: "route_ws_me", v: "cli 1.10" },
   ]);
   expect(got.every((r) => r.user === null && /^[0-9a-f]{16}$/.test(r.visitor))).toBe(true);
   expect(JSON.stringify(got)).not.toContain("a@x.test");

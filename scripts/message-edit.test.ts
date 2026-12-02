@@ -977,14 +977,14 @@ test("data flow outbox: one Person call per person per burst; messages merged by
   expect(pokes.filter((p) => p.event.t === "room")).toHaveLength(40);
   const flowEvent = (p: { event: { t: string } }) => p.event.t === "room" || p.event.t === "live";
   const viewer = pokes.filter((p) => p.who === people[2] && flowEvent(p)).map((p) => p.event);
-  // The members' events wait for the members read (once per DO life), so they land after the viewers' live ones.
+  // In the order they came (the second message merged into the first event).
   expect(viewer).toEqual([
+    { t: "room", book: "abcdef", ids: [first, second], kind: "new" },
     { t: "live", book: "abcdef", event: { t: "ackRows", acks: [] } },
     // Ten streaming chunks of message 1: only the newest text.
     { t: "live", book: "abcdef", event: { t: "delta", id: 1, text: "x".repeat(10) } },
     { t: "live", book: "abcdef", event: { t: "ackRows", acks: [] } },
     { t: "live", book: "abcdef", event: { t: "meta", title: "Nova" } },
-    { t: "room", book: "abcdef", ids: [first, second], kind: "new" },
     // The logged state change comes after its live event, so the open room does not read itself again.
     { t: "room", book: "abcdef", ids: [], kind: "state", what: "meta" },
   ]);
@@ -1002,7 +1002,7 @@ test("data flow flag: everyone by default, off for all, or a list", async () => 
   expect(dataflowOn({ DATAFLOW_WSME: "a@x.test" }, "c@x.test")).toBe(false);
 });
 
-test("room.here: only the open costs a D1 write and an /api/me poke; the heartbeat does not", () => {
+test("room.here: opened only on the open (services writes opened_at and pokes /api/me then), not on a heartbeat", () => {
   const { book } = fixture();
   const open = (here = true): boolean => book.roomHere("abcdef", other, "main", here).opened;
   expect([open(), open(), open(false), open()]).toEqual([true, false, false, true]);
