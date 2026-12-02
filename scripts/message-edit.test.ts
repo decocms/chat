@@ -1000,6 +1000,10 @@ test("data flow flag: everyone by default, off for all, or a list", async () => 
   expect(dataflowOn({ DATAFLOW_WSME: "OFF" }, "gimenes@deco.cx")).toBe(false);
   expect(dataflowOn({ DATAFLOW_WSME: "a@x.test, B@x.test" }, "b@x.test")).toBe(true);
   expect(dataflowOn({ DATAFLOW_WSME: "a@x.test" }, "c@x.test")).toBe(false);
+  // Not an email: nobody (not "on").
+  expect(dataflowPeople({ DATAFLOW_WSME: "on" }).on).toBe(false);
+  expect(dataflowOn({ DATAFLOW_WSME: "a@x.test, junk" }, "a@x.test")).toBe(true);
+  expect(dataflowOn({ DATAFLOW_WSME: "a@x.test, junk" }, "junk")).toBe(false);
 });
 
 test("room.here: opened only on the open (services writes opened_at and pokes /api/me then), not on a heartbeat", () => {

@@ -493,6 +493,9 @@ test("a state change that came live just before is not read again; a replay with
   await flush();
   r.hub.live("room01", { t: "files", files: [] });
   r.hub.receive({ book: "room01", ids: [], change: "state", what: "files", seq: 1 });
+  await flush();
+  // The live event was applied, and no read again.
+  expect(r.session.read().room?.files).toEqual([]);
   expect(r.timers.filter((t) => t.ms === 500)).toHaveLength(0);
   // The same kind again, with no live event before it (a replay after the socket came back): read.
   r.hub.receive({ book: "room01", ids: [], change: "state", what: "files", seq: 2 });

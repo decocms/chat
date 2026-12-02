@@ -213,7 +213,7 @@ The `Book` does not call a `Person` for each event. It has an outbox: for each p
 - A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, and `typing` and `delta` for one message) replaces the older one. Ten streaming chunks of one message are one event.
 - Live events are never logged.
 
-The open room skips its read again for a `state` event whose live event of the same kind came just before it on the socket (the Book queues the live event first): it has the change already. A resync forgets them.
+The open room skips its read again for a `state` event when a live event of the same kind is still pending, not yet matched with its state event (the Book queues the live event first): it has the change already. A resync forgets them.
 
 `room.here` writes `members.opened_at` and pokes `{t:"me"}` only when the room opens, not on each heartbeat.
 

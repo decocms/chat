@@ -4240,6 +4240,9 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 ### 2026-12-01 · feat/realtime-for-all · Realtime flow on for everyone, through an outbox
 
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked to turn the realtime data flow on for everyone and deprecate the old routes; one Person call per viewer per event (#753) was too expensive for everyone.
+
 - Decision: the data flow is on for everyone, and the Book sends it through an outbox.
   - `DATAFLOW_WSME` not set = everyone, `off` = nobody (the kill switch), a list = only those people.
   - The Book keeps, per person, the events of the next 150 ms and sends them in one Person call (a JSON array). Message events of one kind merge their ids, a repeated state change goes once, and a live event that carries the whole value (online, receipts, typing and delta per message…) replaces the older one.
