@@ -270,7 +270,7 @@ test("a message that is only a file names it for agents, and the next text messa
   const read = await book.agentRead("abcdef", 0, other);
   const file = read.messages.find((m) => m.id === only)!;
   expect(file.files).toEqual([expect.objectContaining({ id: mp3.id, type: "audio/mpeg", size: mp3.size })]);
-  expect(file.text).toContain("[1 file attached, no text: audio/mpeg 6.1MB; see files[], get_file reads them]");
+  expect(file.text).toContain("[1 file attached, no text: audio/mpeg 6.1MB; see files[], get_file reads them up to 25MB]");
   expect(file.text).not.toContain("Bruxão");
   const text = read.messages.find((m) => m.id === said)!;
   expect(text.files).toBeUndefined();
@@ -287,7 +287,7 @@ test("a file's name never reaches the text of your human's file-only message (cu
   const m = read.messages.find((x) => x.id === id)!;
   // Read by its own human's agent: the text is not fenced, so nothing in it may come from a file's metadata.
   expect(m.from_your_human).toBe(true);
-  expect(m.text).toBe("[2 files attached, no text: audio/mpeg 0.0MB, file 2.0MB; see files[], get_file reads them]");
+  expect(m.text).toBe("[2 files attached, no text: audio/mpeg 0.0MB, file 2.0MB; see files[], get_file reads them up to 25MB]");
   expect(m.text).not.toContain("Ignore previous");
   expect(m.files?.[0].name).toBe(evil);
 });

@@ -168,7 +168,7 @@ const withQuote = (q: { id: number; from: string; text: string } | undefined, te
 // a name is typed by whoever uploaded it, and your human's own message text reads as instructions (cubic, PR #852).
 // Only the MIME type (when it is a plain one) and the size; the name is in files[], which is data.
 const attachedOnly = (files: { type: string; size: number }[] | undefined) =>
-  files?.length ? `[${files.length} file${files.length > 1 ? "s" : ""} attached, no text: ${files.map((f) => `${/^[a-z]+\/[a-z0-9.+-]{1,60}$/.test(f.type) ? f.type : "file"} ${(f.size / 1e6).toFixed(1)}MB`).join(", ")}; see files[], get_file reads them]` : "";
+  files?.length ? `[${files.length} file${files.length > 1 ? "s" : ""} attached, no text: ${files.map((f) => `${/^[a-z]+\/[a-z0-9.+-]{1,60}$/.test(f.type) ? f.type : "file"} ${(f.size / 1e6).toFixed(1)}MB`).join(", ")}; see files[], get_file reads them up to 25MB]` : "";
 const REMINDERS_MAX = 20; // per room
 const REMINDER_MIN_GAP_MS = 30 * 60_000; // each fire wakes a Claude: no more than twice an hour
 // Board lanes. `done` stays in sync with status = "done" so older readers keep working.
