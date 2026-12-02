@@ -55,7 +55,7 @@ export function allowed(cmd) {
 // session-start.sh. Codex refuses permissionDecision "allow" ("PreToolUse hook returned unsupported
 // permissionDecision:allow", on each deco-chat command), and it does not need it: the runner's
 // ~/.codex/rules/deco-chat.rules already runs the CLI without a prompt. So in Codex the hook says nothing.
-export const inCodex = (j) => /\/rollout-[^/]*\.jsonl$/.test(String(j?.transcript_path ?? ""));
+export const inCodex = (j) => /[\\/]rollout-[^\\/]*\.jsonl$/.test(String(j?.transcript_path ?? ""));
 
 /** The hook's output for its input, or null for no output (the normal permission flow). */
 export function decision(j) {

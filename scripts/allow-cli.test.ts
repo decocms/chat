@@ -16,6 +16,12 @@ test("Codex: the same call gets no output", () => {
   expect(decision(j)).toBeNull();
 });
 
+test("Codex on Windows also gets no hook output", () => {
+  const j = { ...call, transcript_path: "C:\\Users\\x\\.codex\\sessions\\rollout-test.jsonl" };
+  expect(inCodex(j)).toBe(true);
+  expect(decision(j)).toBeNull();
+});
+
 test("another command gets no output", () => {
   expect(decision({ tool_name: "Bash", tool_input: { command: "rm -rf x" } })).toBeNull();
 });

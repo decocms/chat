@@ -1930,19 +1930,42 @@ async function hub() {
   const replicaMode = process.env.DECO_CHAT_REPLICA === "shadow";
   let replica: HubReplica | null = null;
   const LIVE_FILE = join(HOME, "hub-live.json");
-  const live = new Map<string, number>(Object.entries(readJson<Record<string, number>>(LIVE_FILE, {})).filter(([id, pid]) => /^s_[a-f0-9]{32}$/.test(id) && Number(pid) > 1));
+  type Listener = { pid: number; book?: string };
+  const live = new Map<string, Listener[]>();
+  const persisted = readJson<Record<string, number | Listener[]>>(LIVE_FILE, {});
+  for (const [id, raw] of Object.entries(persisted)) {
+    if (!/^s_[a-f0-9]{32}$/.test(id)) continue;
+    const listeners = (Array.isArray(raw) ? raw : [{ pid: raw }]).filter((entry) => Number.isSafeInteger(entry?.pid) && entry.pid > 1);
+    if (listeners.length) live.set(id, listeners);
+  }
+  const stopped: { agent: string; book: string; at: number }[] = [];
   let sentLive = "", sock: WebSocket | null = null;
+  const saveLive = () => { try { writePrivate(LIVE_FILE, Object.fromEntries(live)); } catch {} };
   const sendLive = () => {
     const ids = [...live.keys()].sort();
     const key = ids.join(",");
-    if (key !== sentLive) try { writePrivate(LIVE_FILE, Object.fromEntries(live)); } catch {}
-    if (key === sentLive || (!ids.length && !sentLive)) return;
+    if (!sock || sock.readyState !== 1) return;
     try {
-      if (sock && sock.readyState === 1) { sock.send(JSON.stringify({ t: "sessions", ids })); sentLive = key; }
+      while (stopped.length) {
+        sock.send(JSON.stringify({ t: "listeners-stopped", listeners: stopped.slice(0, 20) }));
+        stopped.splice(0, 20);
+      }
+      if (key !== sentLive && (ids.length || sentLive)) { sock.send(JSON.stringify({ t: "sessions", ids })); sentLive = key; }
     } catch {}
   };
   setInterval(() => {
-    for (const [id, pid] of live) try { process.kill(pid, 0); } catch { live.delete(id); }
+    let changed = false;
+    for (const [id, listeners] of live) {
+      const active = listeners.filter(({ pid }) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+      if (active.length === listeners.length) continue;
+      changed = true;
+      if (active.length) live.set(id, active);
+      else live.delete(id);
+      for (const book of new Set(listeners.map((entry) => entry.book))) {
+        if (book && !active.some((entry) => entry.book === book)) stopped.push({ agent: id, book, at: Date.now() });
+      }
+    }
+    if (changed) saveLive();
     sendLive();
   }, 15_000).unref();
   // What the hub heard and did, for `deco-chat herdr --verbose` (GET /events?since=<seq>, long-poll ≤50s): only kinds,
@@ -2088,7 +2111,15 @@ async function hub() {
     if (replica && book !== "*" && book !== "agents" && /^[a-z0-9]{6,40}$/.test(book)) void replica.follow(book);
     const lid = u.searchParams.get("agent"), lpid = Number(u.searchParams.get("pid"));
     const self = /^a_[a-f0-9]{32}$/.test(u.searchParams.get("self") ?? "") && book !== "*" ? u.searchParams.get("self")! : undefined;
-    if (lid && /^s_[a-f0-9]{32}$/.test(lid) && lpid > 1 && live.get(lid) !== lpid) { live.set(lid, lpid); sendLive(); }
+    if (lid && /^s_[a-f0-9]{32}$/.test(lid) && Number.isSafeInteger(lpid) && lpid > 1) {
+      const listenBook = /^[a-z0-9]{6,40}$/.test(book) ? book : undefined;
+      const listeners = live.get(lid) ?? [];
+      if (!listeners.some((entry) => entry.pid === lpid && entry.book === listenBook)) {
+        live.set(lid, [...listeners, { pid: lpid, book: listenBook }]);
+        saveLive();
+        sendLive();
+      }
+    }
     const answer = (timeout = false) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ gen: wake.gen, agents: wake.agentsGen, timeout })); };
     if (wake.seen(book, self) > since) return answer();
     const w = { book, self, done: () => { clearTimeout(timer); answer(); } };
@@ -2531,13 +2562,14 @@ async function main() {
       { const u = readJson<{ at?: number; latest?: string; told?: number }>(UPDATE, {});
         if (u.latest && newer(u.latest, VERSION) && Date.now() - (u.told ?? 0) > 864e5) { process.stderr.write(`deco.chat CLI ${u.latest} saiu (você tem ${VERSION}): ${npmUpdateLine()}\n`); writePrivate(UPDATE, { ...u, told: Date.now() }); } }
       // One server check: prints what woke us and says so (true), else false.
-      let lines: string[] = [], newsKey = "";
+      let lines: string[] = [], newsKey = "", retryWake = false;
       const say = (l: string) => (wake ? lines.push(l) : process.stdout.write(`${l}\n`));
       // Off in this room (src/delivery.ts): say it once, then keep waiting quietly (it wakes when its human switches it on).
       let toldOff = false, selfId = "";
       const check = async (timeout: number) => {
         lines = [];
         newsKey = "";
+        retryWake = false;
         const res = await callTool("wait_for_messages", { timeout_seconds: timeout, ...(room ? { room_id: room } : {}) }, agent, tools);
         const out = JSON.parse(res.content[0]?.text ?? "{}") as { agent_id?: string; new?: { room_id: string; title: string; new_messages: number; last_id?: number; url?: string }[]; stalled?: { room_id: string; epic: string; task: string; status: string }[]; next?: string; off?: boolean; error?: string; evicted?: boolean; removed?: boolean; unlinked?: boolean; name?: string };
         // This agent was removed from the room (or its launch token is of an older launch): say why, and do not listen again.
@@ -2583,7 +2615,7 @@ async function main() {
       };
       // The Codex waker, on news: queue one message into the thread. The same news again within 10 minutes is the
       // turn still reading it, not news: skip it. Returns whether the one-shot listen is done (never, for the waker).
-      let sent = "", sentAt = 0, retryWake = false;
+      let sent = "", sentAt = 0;
       const woken = async () => {
         if (!wake) return true;
         const notice = lines.join("\n");

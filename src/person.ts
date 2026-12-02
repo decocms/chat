@@ -5,7 +5,7 @@ import type { Env } from "./index";
 import { PersonEventSchemas, type PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
-import { applyLiveSessions, markMachineDown, type HubSocket } from "./agentPresence";
+import { applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket } from "./agentPresence";
 import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 
@@ -163,7 +163,7 @@ export class Person extends DurableObject<Env> {
     if (!machine || typeof raw !== "string" || raw.length > 50_000) return;
     let m: unknown;
     try { m = JSON.parse(raw); } catch { return; }
-    const msg = m as { t?: unknown; ids?: unknown; report?: unknown };
+    const msg = m as { t?: unknown; ids?: unknown; report?: unknown; listeners?: unknown };
     const email = await this.ctx.storage.get<string>("email");
     if (!email) return;
     if (msg?.t === "sessions") {
@@ -173,6 +173,10 @@ export class Person extends DurableObject<Env> {
         await this.pokeAgents();
         await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
       }
+    } else if (msg?.t === "listeners-stopped" && Array.isArray(msg.listeners)) {
+      const rooms = await expireRoomListeners(this.env.DB, email, machine, msg.listeners);
+      await Promise.all(rooms.map((book) => pokeRoom(this.env, book, { t: "agents", book })));
+      if (rooms.length) await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
     } else if (msg?.t === "desired?") await this.sendDesired(email, machine, [ws]);
     else if (msg?.t === "runner") {
       const report = parseReport(msg.report);

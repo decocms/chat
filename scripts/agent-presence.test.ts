@@ -3,8 +3,8 @@
 // whose Claude exited. D1 is a bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { applyLiveSessions, DOWN_AFTER, HUB_PING, machineDown, markMachineDown } from "../src/agentPresence";
-import { AGENT_ENTITY_ALTERS } from "../src/agentEntity";
+import { applyLiveSessions, expireRoomListeners, DOWN_AFTER, HUB_PING, machineDown, markMachineDown } from "../src/agentPresence";
+import { AGENT_ENTITY_ALTERS, AGENT_LISTEN_SCHEMA } from "../src/agentEntity";
 
 const ME = "me@test.local",
   MAC = `m_${"a".repeat(32)}`,
@@ -16,6 +16,9 @@ function world() {
   const sqlite = new Database(":memory:");
   sqlite.run(`CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, machine_id TEXT, created_at INTEGER)`);
   for (const q of AGENT_ENTITY_ALTERS) sqlite.run(q);
+  sqlite.run(AGENT_LISTEN_SCHEMA);
+  sqlite.run("ALTER TABLE agents ADD COLUMN listen_room TEXT");
+  sqlite.run("ALTER TABLE agents ADD COLUMN listening_at INTEGER");
   const ins = `INSERT INTO agents (id, email, machine_id, conn_id, state) VALUES (?, ?, ?, ?, ?)`;
   sqlite.run(ins, ["a_1", ME, MAC, S1, "live"]);
   sqlite.run(ins, ["a_2", ME, MAC, S2, "live"]);
@@ -38,7 +41,7 @@ function world() {
     },
   };
   const states = () => Object.fromEntries((sqlite.query(`SELECT id, state FROM agents WHERE id LIKE 'a!_%' ESCAPE '!' ORDER BY id`).all() as { id: string; state: string }[]).map((r) => [r.id, r.state]));
-  return { db, states };
+  return { db, states, sqlite };
 }
 
 test("a socket that stopped answering pings for DOWN_AFTER is down; one that answers, or just opened, is not", () => {
@@ -81,4 +84,15 @@ test("the hub's live sessions: an agent whose Claude exited ends; a down agent w
   // Every Claude of the machine exited.
   await applyLiveSessions(w.db, ME, MAC, []);
   expect(w.states()).toEqual({ a_1: "ended", a_2: "ended", a_3: "live" });
+});
+
+test("stopping one room keeps the session's other room and any newer heartbeat", async () => {
+  const { db, sqlite } = world();
+  sqlite.run("INSERT INTO agent_listeners VALUES (?, 'roomaa', 10), (?, 'roombb', 20)", [S1, S1]);
+  sqlite.run("UPDATE agents SET listen_room = 'roomaa', listening_at = 10 WHERE id = ?", [S1]);
+  const stop = { agent: S1, book: "roomaa", at: 15 };
+  expect(await expireRoomListeners(db, ME, PC, [stop], 25)).toEqual([]);
+  expect(await expireRoomListeners(db, ME, MAC, [stop, { agent: S1, book: "roombb", at: 15 }], 25)).toEqual(["roomaa"]);
+  expect(sqlite.query("SELECT book_id FROM agent_listeners ORDER BY book_id").all()).toEqual([{ book_id: "roombb" }]);
+  expect(sqlite.query("SELECT listen_room FROM agents WHERE id = ?").get(S1)).toEqual({ listen_room: null });
 });

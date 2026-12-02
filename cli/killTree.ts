@@ -96,8 +96,7 @@ export function orphanRoots(
   const minAge = o.minAge ?? 20;
   // The shared Codex daemon can inherit the launch token of its first room.
   const daemons = table.filter((row) => /[\\/]app-server-daemon[\\/]releases[\\/]/.test(row.command?.split(/\s+--/)[0] ?? "")).map((row) => row.pid);
-  keep = [...keep, ...daemons];
-  const spared = new Set([...processTree(keep, table), ...ancestors(keep, table), ...keep]);
+  const spared = new Set([...processTree([...keep, ...daemons], table), ...ancestors(keep, table), ...keep]);
   const rows = new Map(table.map((r) => [r.pid, r]));
   const candidate = (pid: number) => {
     const r = rows.get(pid);

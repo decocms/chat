@@ -1117,7 +1117,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
          CASE WHEN ag.listen_room IS NOT NULL AND ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END AS listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
        FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
        LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
-       LEFT JOIN books lb ON lb.id = ag.listen_room
+       LEFT JOIN books lb ON lb.id = CASE WHEN ag.listen_room IS NOT NULL AND ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END
        ${seatJoin("?1")}
        WHERE substr(ag.id, 1, 2) != 'n_' AND ((${roomListenAt("ag", "?1")} > ?2) OR r.seen_at > ?3
          OR (ag.email = ?4 AND r.seen_at > ?5))
