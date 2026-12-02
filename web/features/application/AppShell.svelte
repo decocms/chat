@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isDmId } from "../../../shared/dm";
   import { onMount, onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
   import type { Snippet } from "svelte";
@@ -190,6 +191,13 @@
   // Home and settings share one frame: the rail, a sidebar (your DMs, or the settings' sections) and the page.
   const settings = $derived($application.route.kind === "settings"),
     paged = $derived($application.route.kind === "home" || settings);
+  // A DM is drawn in the home's layout on a computer: the same DM list (one instance) at its left, the conversation
+  // where the Inbox was. Inbox ↔ DM and DM ↔ DM swap only the right side (Gimenes: the avatars refreshed).
+  const dmRoute = $derived(
+    $application.route.kind === "room" &&
+      isDmId($application.route.target.roomId),
+  );
+  const framed = $derived(paged || dmRoute);
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
   // from in this app; a Settings page that was the first page loaded goes to Home instead.
   let landing: string | undefined,
@@ -320,7 +328,12 @@
   data-app-shell
   class={[
     $application.route.kind === "room"
-      ? "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:grid-cols-[68px_minmax(0,1fr)] md:bg-sidebar"
+      ? [
+          "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
+          dmRoute
+            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
+            : "md:grid-cols-[68px_minmax(0,1fr)]",
+        ]
       : // Desktop: the same frame as a room, the rail outside it and the page scrolling inside; the home has your DM list beside it.
         [
           "grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] md:h-dvh md:grid-rows-[minmax(0,1fr)] md:overflow-hidden md:bg-sidebar",
@@ -341,14 +354,14 @@
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
         inRoom={$application.route.kind === "room"}
-        accountInSidebar={paged}
+        accountInSidebar={framed}
         onback={settings ? settingsBack : undefined}
         lang={services.language}
         onreload={() => {
           if (current()) services.actions.reload();
         }}
       />{/if}
-    {#if $personal.me && paged}<!-- Desktop: one framed surface under the DM list and the page,
+    {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div
         aria-hidden="true"
@@ -360,7 +373,7 @@
         (data-home-layout="chats") already holds the DMs, so the list is not drawn under it. -->
       <aside
         data-home-dms
-        class="{settings
+        class="{settings || dmRoute
           ? 'hidden md:flex'
           : ''} max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-y-auto md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2 md:[scrollbar-gutter:stable]"
       >
@@ -415,7 +428,10 @@
     <div
       data-application-route
       class={$application.route.kind === "room"
-        ? "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden md:col-start-2"
+        ? [
+            "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",
+            dmRoute ? "md:col-start-3" : "md:col-start-2",
+          ]
         : [
             "col-start-1 row-start-2 min-w-0 md:row-start-1 md:my-2 md:mr-2 md:min-h-0 md:overflow-y-auto md:overscroll-contain",
             paged

@@ -64,6 +64,9 @@ export type RoomLayoutController = {
 export type RoomLayoutProps = {
   controller: RoomLayoutController;
   sidebar: Snippet;
+  /** Desktop: no sidebar of its own; the app shell draws the list beside it (a DM: AppShell's DM list, the same
+   *  instance as on the Inbox, so going between them remounts nothing). */
+  noSidebar?: boolean;
   header: Snippet;
   peek: Snippet;
   attention?: Snippet;

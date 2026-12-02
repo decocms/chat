@@ -190,6 +190,50 @@ test("direct application shell renders Home/Archive and the required room snippe
   expect(h.stopped).toContain("navigation");
   expect(h.stopped).toContain("pop");
 });
+test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same nodes, nothing remounted", async () => {
+  const h = shellFixture(),
+    target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.home();
+  await flush();
+  await waitForView(target, "[data-home-dms] [data-dm-nav]");
+  const nav = target.querySelector("[data-dm-nav]")!;
+  const nodes = () => [
+    ...target.querySelectorAll(
+      "[data-dm-nav] li, [data-dm-nav] img, [data-dm-nav] svg",
+    ),
+  ];
+  const before = nodes();
+  expect(before.length).toBeGreaterThan(0);
+  let remounted = 0;
+  for (const go of [
+    () => h.services.actions.navigate({ roomId: "dm000000000000000000aa" }),
+    () => h.services.actions.navigate({ roomId: `dm${"b".repeat(20)}` }),
+    () => h.services.actions.home(),
+  ]) {
+    go();
+    await flush();
+    expect(target.querySelectorAll("[data-dm-nav]").length).toBe(1);
+    expect(target.querySelector("[data-dm-nav]")).toBe(nav);
+    remounted += before.filter((node) => !node.isConnected).length;
+  }
+  console.log(
+    `DM list across Inbox → DM → DM → Inbox: ${before.length} nodes, ${remounted} remounted`,
+  );
+  expect(remounted).toBe(0);
+});
 test("direct Account composition preserves profile confirmation and supplies real notification/agent snippets", async () => {
   const h = shellFixture(),
     target = document.createElement("div");
@@ -2049,7 +2093,9 @@ test("a DM still loading draws your real DM list beside the placeholder chat; a 
     return target;
   };
   const dm = await draw(`dm${"a".repeat(20)}`);
-  expect(dm.querySelector("[data-room-skeleton] [data-dm-nav]")).not.toBe(null);
+  // A DM's list is AppShell's (the same instance as on the Inbox): its skeleton draws only the conversation.
+  expect(dm.querySelector("[data-room-skeleton]")).not.toBe(null);
+  expect(dm.querySelector("[data-room-skeleton] [data-dm-nav]")).toBe(null);
   const room = await draw("aaaaaa");
   expect(room.querySelector("[data-room-skeleton]")).not.toBe(null);
   expect(room.querySelector("[data-dm-nav]")).toBe(null);
@@ -2093,7 +2139,7 @@ test("a room still loading draws its pane open or closed as the room will open i
   expect((await draw()).textContent).toContain(h.services.t("Sala principal"));
 });
 
-test("a DM still loading is named after the other person and its main thread reads Conversation", async () => {
+test("a DM still loading is named after the other person, never the main-thread label", async () => {
   const { default: RoomSkeleton } =
     await import("../web/features/room-shell/RoomSkeleton.svelte");
   const pair = `dm${"b".repeat(20)}`;
@@ -2132,7 +2178,6 @@ test("a DM still loading is named after the other person and its main thread rea
   const text = target.textContent ?? "";
   expect(text).toContain("Ana Lima");
   expect(text).not.toContain("Me · Ana");
-  expect(text).toContain(h.services.t("Conversa"));
   expect(text).not.toContain(h.services.t("Sala principal"));
   // The peer's picture, from the DM row itself (no shared room, no connection).
   expect(target.innerHTML).toContain("/api/avatar/ana%40test.com?v=7");
