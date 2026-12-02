@@ -33,6 +33,7 @@ for (const name of [
   "cancelAnimationFrame",
   "matchMedia",
   "localStorage",
+  "Image",
 ]) {
   const value =
     name === "window" ? environment : Reflect.get(environment, name);
@@ -432,4 +433,30 @@ test("a chip switch keeps the rows: nothing is created or destroyed, only shown 
   expect(keys.at(-1)).toBe("done");
   expect(visible()).toBe(epics.filter((e) => e.status === "done").length);
   view.done();
+});
+
+test("a picture shown before paints in the first frame of a remount (no blank, no fallback)", async () => {
+  const { default: Avatar, markAvatarShown } =
+    (await import("../web/lib/studio/Avatar.svelte")) as unknown as {
+      default: typeof import("svelte").SvelteComponent;
+      markAvatarShown: (url: string) => void;
+    };
+  const draw = (url: string) => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const app = mount(Avatar as never, {
+      target,
+      props: { url, fallback: "Ana", shape: "circle" },
+    });
+    flushSync();
+    const img = target.querySelector("img")!;
+    const shown =
+      img.getAttribute("style")?.includes("display: block") ?? false;
+    unmount(app);
+    target.remove();
+    return shown;
+  };
+  expect(draw("https://x.test/new.png")).toBe(false); // never seen: hidden until it loads
+  markAvatarShown("https://x.test/seen.png");
+  expect(draw("https://x.test/seen.png")).toBe(true); // seen: visible at once
 });

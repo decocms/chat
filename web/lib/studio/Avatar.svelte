@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  /** Pictures this page already showed. A tile drawn again (a sidebar remounted by a route change, a list rebuilt)
+   *  shows its picture in the first frame: the primitive hides every new image until its own load event, so each
+   *  remount blinked to empty (Gimenes: going from the Inbox to a DM "refreshes" the avatars). */
+  const shown = new Set<string>();
+  /** Tests: a picture this page has shown. */
+  export const markAvatarShown = (url: string) => void shown.add(url);
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
@@ -72,6 +81,8 @@
     }, FALLBACK_DELAY_MS);
     return () => clearTimeout(timer);
   });
+  // Shown before on this page: the image is in the cache, so the tile starts as loaded (no empty frame, no fallback).
+  const known = $derived(!!url && shown.has(url));
   // Typed loosely on the way through: the primitive's prop union is too large for TypeScript to re-check after a spread.
   const passthrough = $derived<Record<string, unknown>>(rest);
 </script>
@@ -79,6 +90,10 @@
 <AvatarRoot
   bind:ref
   {...passthrough}
+  loadingStatus={known ? "loaded" : undefined}
+  onLoadingStatusChange={(status) => {
+    if (status === "loaded" && url) shown.add(url);
+  }}
   class={cn(
     avatarVariants({ shape, size }),
     // A picture, not text: its initials or agent glyph (✻, ✦) never join a copied selection.
@@ -102,7 +117,7 @@
         class={avatarImageVariants({ objectFit })}
       />
     {/if}
-    {#if !url || waited}
+    {#if !url || (waited && !known)}
       <AvatarFallback class={cn(tile, "rounded-none")}>
         {#if typeof fallback === "string"}{getInitials(
             fallback,
