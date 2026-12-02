@@ -37,8 +37,8 @@ import {
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.48" */
-const VERSION = "1.10.48";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.49" */
+const VERSION = "1.10.49";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -112,23 +112,29 @@ type Level = "debug" | "info" | "warn" | "error";
 const LEVEL_COLOR: Record<Level, number> = { debug: 2, info: 32, warn: 33, error: 31 };
 /** Where log() writes: stdout, or stderr under `watch --menu` (its stdout is the menu's JSON lines). */
 let logTo: NodeJS.WriteStream = process.stdout;
+/** `deco-chat watch`: each log line also goes to ~/.deco-chat/runner.log (without colors). */
+let logFd: number | null = null;
+const toLog = (line: string) => {
+  logTo.write(line);
+  if (logFd !== null) try { writeSync(logFd, line.replace(/\x1b\[\d+m/g, "")); } catch {}
+};
 const paint = (code: number, s: string) => (logTo.isTTY && !process.env.NO_COLOR && !flags.json ? `\x1b[${code}m${s}\x1b[0m` : s);
 let lastLog = { key: "", repeats: 0 };
 function flushRepeats() {
-  if (lastLog.repeats) logTo.write(`${paint(2, `${new Date().toTimeString().slice(0, 8)}  ${"".padEnd(5)}  ${"".padEnd(7)}  … repeated ×${lastLog.repeats}`)}\n`);
+  if (lastLog.repeats) toLog(`${paint(2, `${new Date().toTimeString().slice(0, 8)}  ${"".padEnd(5)}  ${"".padEnd(7)}  … repeated ×${lastLog.repeats}`)}\n`);
   lastLog.repeats = 0;
 }
 function log(level: Level, topic: string, msg: string, kv: Record<string, string | number | boolean | undefined> = {}) {
   if (level === "debug" && !flags.verbose) return;
   const pairs = Object.entries(kv).filter(([, v]) => v !== undefined && v !== "");
-  if (flags.json) return void logTo.write(`${JSON.stringify({ at: new Date().toISOString(), level, topic, msg, ...Object.fromEntries(pairs) })}\n`);
+  if (flags.json) return void toLog(`${JSON.stringify({ at: new Date().toISOString(), level, topic, msg, ...Object.fromEntries(pairs) })}\n`);
   const key = `${level}|${topic}|${msg}`;
   if (key === lastLog.key) return void lastLog.repeats++;
   flushRepeats();
   lastLog = { key, repeats: 0 };
   const kvs = pairs.map(([k, v]) => `${k}=${v}`).join(" ");
   const head = `${paint(2, new Date().toTimeString().slice(0, 8))}  ${paint(LEVEL_COLOR[level], level.padEnd(5))}  ${topic.padEnd(7)}  `;
-  logTo.write(`${head}${kvs ? `${msg.padEnd(52)}  ${paint(2, kvs)}` : msg}\n`);
+  toLog(`${head}${kvs ? `${msg.padEnd(52)}  ${paint(2, kvs)}` : msg}\n`);
 }
 /** A folder as you'd type it: ~ for the home folder. */
 const tilde = (f?: string) => (f && f.startsWith(homedir()) ? `~${f.slice(homedir().length)}` : f);
@@ -838,7 +844,8 @@ function hostApp(): string | null {
 function herdrServer() {
   const allowed = new Set([readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN, DEFAULT_ORIGIN]);
   const port = Number(process.env.DECO_CHAT_HERDR_PORT || 47321);
-  createServer((req, res) => {
+  let tries = 5;
+  const server = createServer((req, res) => {
     const origin = req.headers.origin ?? "";
     const send = (code: number, body: unknown) => {
       res.writeHead(code, { "content-type": "application/json", ...(allowed.has(origin) ? { "access-control-allow-origin": origin, "access-control-allow-private-network": "true", vary: "origin" } : {}) });
@@ -877,9 +884,13 @@ function herdrServer() {
       return send(500, { error: String((e as Error).message ?? e) });
     }
   })
-    .on("error", (e) => log("warn", "focus", `the app's ↗ button is off: ${(e as Error).message}`, { port }))
-    .on("listening", () => log("debug", "focus", "local endpoint for the app's ↗ button is up", { addr: `127.0.0.1:${port}` }))
-    .listen(port, "127.0.0.1");
+    .on("error", (e: NodeJS.ErrnoException) => {
+      // Right after a restart, the process before may still hold the port for a moment.
+      if (e.code === "EADDRINUSE" && tries-- > 0) return void setTimeout(() => server.listen(port, "127.0.0.1"), 2_000);
+      log("warn", "focus", `the app's ↗ button is off: ${e.message}`, { port });
+    })
+    .on("listening", () => log("debug", "focus", "local endpoint for the app's ↗ button is up", { addr: `127.0.0.1:${port}` }));
+  server.listen(port, "127.0.0.1");
 }
 /** Once per machine (~/.deco-chat/backfill.json, run by `deco-chat maintain`): send the tokens of the older Claude Code
  *  sessions here (cli/backfill.ts) so the profile counts everything since. A failed send is retried by the next listen;
@@ -1762,8 +1773,6 @@ async function ensureCodexPlugin() {
   await codexAsync(["plugin", "add", `deco-chat@${MARKETPLACE}`], 120_000).catch(() => codexAsync(["plugin", "add", `deco-chat@${OLD_MARKETPLACE}`], 120_000));
   log("info", "codex", "installed the deco-chat plugin in Codex");
 }
-/** The exit code of a runner whose CLI file changed: `deco-chat watch` starts the new one at once. */
-const RUNNER_UPDATED = 75;
 /** The agent CLIs on this machine and their versions (shared/agentKinds.ts), for the check-in: "Adicionar agent" in
  *  the app offers only these. Names and versions only, never a path. Looked up at most once an hour. */
 let kindsMemo: { at: number; kinds: MachineKinds } | null = null;
@@ -2709,113 +2718,58 @@ async function main() {
         }
       }
     }
+    case "herdr": // until 1.10.48 `watch` ran the runner as `herdr --core`: an older watch still in memory starts it
     case "watch": {
-      // One process for this machine (Gimenes #5054, #5117; owner, Dec 2026: only herdr-core): the runner
-      // (`deco-chat herdr --core`, which reconciles the server's desired list) as a child, and with --menu the menu bar
-      // app's core (below). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr
-      // app talks to), else the one the app ships (DECO_CHAT_HERDR_DIR). The runner child gets it in DECO_CHAT_HC.
+      // One process for this machine (Gimenes #5054, #5117, Dec 2026: "watch fica loopando infinitamente. Para
+      // atualizar, restart o process"): the hub, the runner loop (reconciles the server's desired list) and, with
+      // --menu, the menu bar app's core (below). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one
+      // the person's Herdr app talks to), else the one the app ships (DECO_CHAT_HERDR_DIR).
+      const legacy = cmd === "herdr";
       const hcBin = findHc();
       if (!hcBin) return hcMissing();
-      setEnvName(process.env, "HC", hcBin); // the runner child reads it
+      setEnvName(process.env, "HC", hcBin); // the agents it opens read it
       if (process.env.DECO_CHAT_HERDR_DIR) process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
       try { hc("ls"); } catch { return hcMissing(`herdr-core (${hcBin}) não respondeu.`); }
-      process.env.DECO_CHAT_RUNNER = "1"; // the runner child: not a person running `deco-chat herdr` by hand
-      // Its log lines (log()) go to stderr under --menu: stdout is the menu's JSON lines there.
+      // Its log lines (log()) go to stderr under --menu: stdout is the menu's JSON lines there. All of them also go to
+      // ~/.deco-chat/runner.log.
       if (flags.menu) logTo = process.stderr;
+      const RUNNER_LOG = join(HOME, "runner.log");
+      const fd = runnerLog("runner");
+      if (typeof fd === "number") logFd = fd;
       process.on("exit", flushRepeats);
+      for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => process.exit(0));
       const s = readJson<Session | null>(SESSION, null);
       const appVersion = process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
       const install = COMPILED || appVersion ? `app${appVersion ? ` ${appVersion}` : ""}` : OWN_INSTALL ? "install.sh" : SELF_FILE.endsWith(".ts") ? "source" : "npm";
       const machine = hostname().replace(/\.local$/, "");
-      // One line always, so `watch` is never silent; the rest with --verbose.
-      log("info", "start", `deco-chat ${VERSION} (${install}), ${loggedInAs(s) ?? "not logged in"} on ${machine}`, { origin: s?.origin.replace(/^https?:\/\//, "") });
+      log("info", "start", `deco-chat ${VERSION} (${install}), ${loggedInAs(s) ?? "not logged in"} on ${machine}`, { origin: s?.origin.replace(/^https?:\/\//, ""), pid: process.pid, log: tilde(RUNNER_LOG) });
       const detail = (topic: string, msg: string, kv: Record<string, string | number | boolean | undefined> = {}) => { if (flags.verbose) log("info", topic, msg, kv); };
-      detail("start", `this CLI is ${tilde(SELF_FILE)}`, { pid: process.pid });
+      detail("start", `this CLI is ${tilde(SELF_FILE)}`);
       detail("start", `machine ${machine}`, { id: short(machineId(), 10), node: process.versions.node });
-      // The runner as a child: it ends with us (Sair in the menu, or a signal). It gets our --verbose and --json.
-      // Its lines go to ~/.deco-chat/runner.log; with --verbose also here (stderr under --menu).
-      const args = [...SELF, "herdr", "--core", ...(flags.verbose ? ["--verbose"] : []), ...(flags.json ? ["--json"] : [])];
-      const RUNNER_LOG = join(HOME, "runner.log");
-      const start = () => {
-        const out = runnerLog("runner");
-        const tee = !!flags.verbose;
-        const child = spawn(process.execPath, args, { stdio: ["ignore", tee ? "pipe" : out, tee ? "pipe" : out === "ignore" ? "inherit" : out], env: process.env, windowsHide: true });
-        if (tee) {
-          const copy = (d: Buffer) => {
-            flushRepeats();
-            logTo.write(d);
-            if (typeof out === "number") try { writeSync(out, d); } catch {}
-          };
-          child.stdout?.on("data", copy);
-          child.stderr?.on("data", copy);
-          child.on("close", () => { if (typeof out === "number") try { closeSync(out); } catch {} });
-        } else if (typeof out === "number") try { closeSync(out); } catch {}
-        log("info", "runner", "runner started", { pid: child.pid, log: tilde(RUNNER_LOG) });
-        return child;
-      };
-      let runner = start();
-      process.on("exit", () => { try { runner.kill(); } catch {} });
-      process.on("SIGTERM", () => process.exit(0));
-      process.on("SIGINT", () => process.exit(0));
-      // When the runner ends, start it again: at once after an update of the CLI (it exits with RUNNER_UPDATED when its
-      // own file changed), else after 15 s (it crashed, or another runner held the lock). A second runner exits at once,
-      // so this never doubles it.
-      const again = () => runner.on("exit", (code, signal) => {
-        const updated = code === RUNNER_UPDATED;
-        log(updated ? "info" : "warn", "runner", updated ? "the CLI was updated: starting the new runner" : `the runner exited (${code ?? signal}): starting it again in 15 s`, { code: code ?? undefined, signal: signal ?? undefined });
-        // Not unref'd: without --menu nothing else keeps this process up, and it must start the runner again.
-        setTimeout(() => { runner = start(); again(); }, updated ? 1_000 : 15_000);
-      });
-      again();
-      // The rest of the header, in the background (the menu does not wait for it): versions, the hub, and the
-      // agents the server switched on for this machine (one read of the hub's desired list).
       void (async () => {
         const claude = findAgent("claude"), codex = findAgent("codex");
         const [hcV, claudeV, codexV] = await Promise.all([agentVersion(hcBin), claude ? agentVersion(claude) : "", codex ? agentVersion(codex) : ""]);
         detail("start", `herdr-core ${hcV || "?"}`, { path: tilde(hcBin) });
         detail("start", claude ? `claude ${claudeV || "?"}` : "claude is not installed", { path: tilde(claude) });
         detail("start", codex ? `codex ${codexV || "?"}` : "codex is not installed", { path: tilde(codex) });
-        detail("start", pluginVersion() ? `deco-chat plugin ${pluginVersion()}` : "the deco-chat plugin is not installed in Claude Code");
-        // The runner starts the hub (ensureHub); starting it here too could make two. Wait up to 10 s for hub.json.
-        let port = hubPort();
-        for (let i = 0; i < 50 && !port; i++) { await new Promise((r) => setTimeout(r, 200)); port = hubPort(); }
-        const h = readJson<{ pid?: number; v?: string } | null>(HUB, null);
-        if (port) detail("hub", `hub ${h?.v ?? "?"} running`, { pid: h?.pid, port });
-        else detail("hub", "no hub yet (it did not start): every call of the runner needs it, see `deco-chat hub`");
-        // gen -1: the hub has no list yet (it just started): wait up to 10 s for the first one.
-        const d = port ? await hubDesired(port, -1, 10_000) : null;
-        if (!d || d.gen < 0) return log("info", "agents", "the hub has no desired list yet: the runner gets it from the server");
-        if (!d.agents.length) return log("info", "agents", "no agent is switched on for this machine");
-        for (const a of d.agents) log("info", "agents", `${agentLabel(a.name)} in ${a.title} (${a.kind})`, { room: a.room_id });
       })().catch(() => {});
-      if (!flags.menu) return new Promise<void>(() => {});
-      return menuCore();
-    }
-    case "herdr": {
-      // Internal: the machine's runner, that `deco-chat watch` starts (with DECO_CHAT_RUNNER=1). herdr-core only
-      // (owner, Dec 2026). `--core` is accepted. Run by hand it says so in one line and goes on.
-      if (process.env.DECO_CHAT_RUNNER !== "1") console.error("interno: use `deco-chat watch`");
-      const hcBin = findHc();
-      if (!hcBin) return hcMissing();
-      setEnvName(process.env, "HC", hcBin);
-      try { hc("ls"); } catch { return hcMissing(`herdr-core (${hcBin}) não respondeu.`); }
-      // One runner per machine: the pid file is released on exit; a stale one (dead pid) is taken over.
+      // The menu runs beside the loop; the loop never ends (a failed pass is logged, and the next one comes).
+      if (flags.menu) void menuCore().catch((e) => log("error", "menu", String((e as Error)?.message ?? e).slice(0, 200)));
+      // One runner per machine: the pid file is released on exit; a stale one (dead pid) is taken over. A live one
+      // (another watch): wait for it, so the menu still works.
       const lock = join(HOME, "herdr.pid");
-      const other = Number(existsSync(lock) ? readFileSync(lock, "utf8") : 0);
-      if (other && other !== process.pid) {
-        let alive = true;
-        try { process.kill(other, 0); } catch { alive = false; }
-        if (alive) return die(`deco-chat herdr is already running (pid ${other}); one per machine is enough`);
+      for (let said = false; ; said = true) {
+        const other = Number(existsSync(lock) ? readFileSync(lock, "utf8") : 0);
+        let alive = !!other && other !== process.pid;
+        if (alive) try { process.kill(other, 0); } catch { alive = false; }
+        if (!alive) break;
+        if (legacy) return die(`deco-chat watch is already running (pid ${other}); one per machine is enough`);
+        if (!said) log("warn", "start", `another deco-chat watch runs this machine (pid ${other}): waiting for it to end`);
+        await new Promise((r) => setTimeout(r, 15_000));
       }
       writeFileSync(lock, String(process.pid));
       const release = () => { try { if (Number(readFileSync(lock, "utf8")) === process.pid) unlinkSync(lock); } catch {} };
       process.on("exit", release);
-      for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => process.exit(0));
-      process.on("exit", flushRepeats);
-      const s = readJson<Session | null>(SESSION, null);
-      log("info", "start", `deco-chat herdr ${VERSION}, herdr-core${flags.once ? ", one pass" : ""}: runs what the server's desired list says`, { pid: process.pid, verbose: !!flags.verbose || undefined });
-      log("info", "start", `logged in as ${loggedInAs(s) ?? "?"}`, { origin: s?.origin.replace(/^https?:\/\//, "") });
-      log("info", "start", `machine ${hostname().replace(/\.local$/, "")}`, { id: short(machineId(), 10), node: process.versions.node });
       // Without the plugin, every Claude the runner opened answered "Unknown command" to the listen command (Viktor,
       // 25/11). Install it the way llms.txt says; if that fails, the Claudes get the listen prompt in words.
       const ensurePlugin = () => {
@@ -2838,21 +2792,20 @@ async function main() {
       };
       if (findAgent("claude") && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE) ensurePlugin();
       log("info", "start", pluginVersion() ? `deco-chat plugin ${pluginVersion()}` : `deco-chat plugin is not installed in Claude Code: Claudes get the listen prompt in words. To install it: claude plugin marketplace add decocms/chat && claude plugin install deco-chat@${marketplace()}`);
+      if (findAgent("claude") && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE) ensurePlugin();
+      log("info", "start", pluginVersion() ? `deco-chat plugin ${pluginVersion()}` : `deco-chat plugin is not installed in Claude Code: Claudes get the listen prompt in words. To install it: claude plugin marketplace add decocms/chat && claude plugin install deco-chat@${marketplace()}`);
       const tools = await listTools(agent);
       const port = await ensureHub().catch(() => null);
       const h = readJson<{ pid?: number; v?: string } | null>(HUB, null);
       if (port) log("info", "hub", `hub ${h?.v ?? "?"} running`, { pid: h?.pid, port });
       else log("warn", "hub", "the hub did not start: every call of the runner needs it, see `deco-chat hub`");
-      if (flags.verbose && !flags.once) void tailHub();
-      // The page's local server (one port per machine).
-      if (!flags.once) herdrServer();
-      // A new CLI (an update replaced this file): exit, so `deco-chat watch` starts the new runner at once.
-      const born = (() => { try { return statSync(SELF_FILE).mtimeMs; } catch { return 0; } })();
+      if (flags.verbose) void tailHub();
+      herdrServer(); // the page's local server (one port per machine)
       let pluginAt = 0;
       for (;;) {
         // Hourly: pull the deco-chat plugin's new version (Claude Code doesn't auto-update a third-party marketplace);
         // the sync below then restarts each free Claude on it, so new hooks reach Claudes that run for days.
-        if (!flags.once && Date.now() - pluginAt > 3600_000 && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE) {
+        if (Date.now() - pluginAt > 3600_000 && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE) {
           pluginAt = Date.now();
           try {
             const before = pluginVersion();
@@ -2872,13 +2825,6 @@ async function main() {
           log("debug", "herdr", "pass done", { ms: Date.now() - t0 });
         } catch (e) {
           log("error", "herdr", `pass failed: ${String((e as Error)?.message ?? e).split("\n")[0].slice(0, 200)}`, { ms: Date.now() - t0 });
-        }
-        if (flags.once) return;
-        let now = born;
-        try { now = statSync(SELF_FILE).mtimeMs; } catch {}
-        if (born && now !== born) {
-          log("info", "start", "the CLI was updated: the runner exits and deco-chat watch starts the new one");
-          process.exit(RUNNER_UPDATED);
         }
         await waitDesired(15_000);
       }

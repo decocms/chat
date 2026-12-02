@@ -4612,3 +4612,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-02 · cli/watch-single-process · watch is one process that loops forever
+
+- Agent: Claude Opus 5.5
+- Context: `deco-chat watch` was a supervisor: it spawned `deco-chat herdr --core` as a child, started it again at once on exit code 75 (the CLI file changed), else after 15 s. Gimenes: "update é sempre complicado por isso. Faz mais simples. watch fica loopando infinitamente. Para atualizar, restart o process, simples!", then "nada clever dele reiniciar a si mesmo. eu atualizo ele por fora."
+- Decision: `watch` runs the runner loop in its own process (the same pass, hub, lock `~/.deco-chat/herdr.pid`, menu with `--menu`). Each log line goes to the terminal (stderr under `--menu`) and to `~/.deco-chat/runner.log`. A failed pass is logged and the loop goes on. No self-update: no check of the CLI file, no re-exec, no exit on update. Whoever updates the CLI (the app, the person, a package manager) restarts watch. A second `watch` waits for the lock instead of exiting, so the app's menu still works. The `herdr` command is only an alias of `watch` for one release, for an older watch (1.10.48 or before) still in memory that starts `herdr --core`. DECO_CHAT_RUNNER and the exit code 75 are gone. The ↗ endpoint retries its port for 10 s. CLI 1.10.49.
+- Other options: re-exec on a changed CLI file (refused by Gimenes: nothing clever); keep the supervisor (refused by Gimenes).
+- Risk: medium. A crash outside a pass (an uncaught error in the menu or the hub tail) now ends everything, where before the supervisor started the runner again; under the app the app then quits, as when the core crashed before. A watch that nobody restarts keeps the old CLI after an update.
+- Undo: revert the commit.
+- Status: open
