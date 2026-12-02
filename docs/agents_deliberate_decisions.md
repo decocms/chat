@@ -4371,3 +4371,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. One cheap model call for each thread that an ack opens.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-02 · fix/inbox-dupes · resolved Inbox items stay gone; Pra você is one row per thread
+
+- Agent: Claude Opus 5.5
+- Context: Valls (2/12): "o inbox ta bugado pra mim, muita mensagem volta pra cá, e muitos itens da mesma thread". After the one-row-per-thread change above, resolved items still came back, and a thread still showed several rows.
+- Decision:
+  - A task in review you clear (✓, or marking the room read) is no longer written again by the room's next board change while it is still in review (`src/reviewWaits.ts`, meta `review_dismissed`). Its next round of review waits again.
+  - `/api/waits/resolve` and `resolve-many` answer after the `{t:"me"}` poke that marks `/api/me`'s cached copy stale. Before, the app read `/api/me` right after the answer, got the cached waits and showed the rows again.
+  - A message ref sent with `thread` (the app always sends it for a thread's row) also clears that thread's older asks, answers and held @mentions on the server (`src/resolveWaits.ts`). The waits list is capped at 60, so the app never had the older ones. An ask's ✓ also clears its held @mention.
+  - The app removes what the server cleared from its own copy before it drops the hidden keys (`pruneResolved`).
+  - Pra você folds a thread's tasks in review and the thread ready to close into the thread's row (`homeInboxThreadRows`). Your Claude's questions (a/b) stay one row each. ✓ on the row clears the folded tasks in review too. The thread itself is still closed with Concluir (Tarefas tab, or the row when it is all that is left). The rail's Inbox number counts the same rows.
+  - The open item keeps the message it opened on (`openedFocus`): the thread's row moves to its newest message, and following it scrolled the open thread back down (França).
+- Other options: Remove the 60-row cap on waits (larger `/api/me` for everyone). Fold your Claude's questions too (they need their own buttons now).
+- Risk: medium. A ✓ on a thread's row now also clears older asks of that thread that the person never saw in the list. The row said "N mensagens" for the thread, so that matches what was shown.
+- Undo: Revert the commit. The `review_dismissed` meta key can stay.
+- Status: open

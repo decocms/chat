@@ -10,8 +10,9 @@ export const messageWait = (wait: WaitReference) => wait.ref.startsWith("m");
  *  (PO #5172), so the Inbox counts every wait and a room only its messages. */
 export const waitCount = (waits: readonly WaitReference[]) =>
   waits.filter(messageWait).length;
-/** The Inbox's number: its rows, one per thread for the messages (asks, your agent's posts, answers r<msg>), one per
- *  wait for the rest (your Claude's questions, your tasks in review, your threads). The same rows as roomInboxModel. */
+/** The Inbox's number: its rows, one per thread for the messages (asks, your agent's posts, answers r<msg>), your tasks
+ *  in review (t) and your threads (e), one per wait for your Claude's questions (a, b). The same rows as Pra você
+ *  (homeInboxThreadRows). */
 export const inboxCount = (
   waits: readonly Pick<
     MeResult["waits"][number],
@@ -20,7 +21,7 @@ export const inboxCount = (
 ) =>
   new Set(
     waits.map((wait) =>
-      /^[mr]/.test(wait.ref)
+      /^[mrte]/.test(wait.ref)
         ? `${wait.book_id}/${wait.thread}`
         : `${wait.book_id}/${wait.ref}`,
     ),

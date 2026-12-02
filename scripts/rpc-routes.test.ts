@@ -178,9 +178,15 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     sqlBatch: async (query, rows) => {
       writes.push(...rows.map((values) => ({ query, values })));
     },
+    sqlEach: async (statements) => {
+      writes.push(
+        ...statements.map((st) => ({ query: st.query, values: st.binds })),
+      );
+    },
     track: () => {},
     legacy: () => {},
-    pokeMe: () => {},
+    pokeMe: async () => {},
+    reviewsDismissed: async () => {},
     waitCleared: () => {},
     vapidKey: "public-key",
     fcmOn: false,
@@ -904,7 +910,8 @@ test("room and wait mutations validate inputs and scope writes to the signed-in 
     ],
   ] as const)
     expect((await f.json(path, value)).status).toBe(200);
-  expect(f.writes).toHaveLength(9);
+  // An ask (m) also takes its held @mention: 3 for the room, 1 + 2 for the asks, 2 × 2 for the two asks at once.
+  expect(f.writes).toHaveLength(12);
   expect(
     f.writes.every((write) => write.values.includes("test@example.com")),
   ).toBe(true);
@@ -934,6 +941,70 @@ test("room and wait mutations validate inputs and scope writes to the signed-in 
       ["room", 42, "test@example.com"],
     ],
   ]);
+});
+
+test("a ✓ answers once /api/me's cache is stale, takes the thread's older messages and keeps a cleared review out", async () => {
+  // Valls, 2/12: what was resolved came back. The app reads /api/me again as soon as the ✓ answers.
+  const order: string[] = [];
+  const dismissed: [string, string[] | null][] = [];
+  const f = fixture({
+    pokeMe: () =>
+      new Promise<void>((done) =>
+        setTimeout(() => {
+          order.push("poked");
+          done();
+        }, 5),
+      ),
+    reviewsDismissed: async (room, ids) => {
+      dismissed.push([room, ids]);
+    },
+  });
+  const response = await f.json("/api/waits/resolve", {
+    book_id: "room",
+    ref: "m7",
+    thread: "T1",
+  });
+  order.push("answered");
+  expect(response.status).toBe(200);
+  expect(order).toEqual(["poked", "answered"]);
+  expect(f.writes.map((write) => [write.query, write.values])).toEqual([
+    [
+      "DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref = ? OR ((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?))",
+      ["room", "test@example.com", "T1", "m7", 7],
+    ],
+    [
+      "DELETE FROM digest_items WHERE book_id = ? AND email = ? AND thread = ? AND msg_id <= ?",
+      ["room", "test@example.com", "T1", 7],
+    ],
+  ]);
+  // Tasks in review cleared at once go to their rooms; marking a room read clears all of yours there.
+  expect(
+    (
+      await f.json("/api/waits/resolve-many", {
+        items: [
+          { book_id: "room", ref: "tk1" },
+          { book_id: "room", ref: "tk2" },
+          { book_id: "other", ref: "tk3" },
+          { book_id: "room", ref: "m8", thread: "T1" },
+        ],
+      })
+    ).status,
+  ).toBe(200);
+  expect((await f.json("/api/books/room/read", {})).status).toBe(200);
+  expect(dismissed).toEqual([
+    ["room", ["k1", "k2"]],
+    ["other", ["k3"]],
+    ["room", null],
+  ]);
+  expect(
+    (
+      await f.json("/api/waits/resolve", {
+        book_id: "room",
+        ref: "m1",
+        thread: "x".repeat(129),
+      })
+    ).status,
+  ).toBe(400);
 });
 
 test("a forward sends counts only, from a member of the room", async () => {

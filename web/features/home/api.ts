@@ -161,9 +161,15 @@ export function createHomeApi(fetcher?: FetchLike) {
           { init: { signal, body: bytes ?? "{}" } },
         )
         .then((response) => read(response, RoomIconResult)),
-    resolve: (book_id: string, ref: string, signal?: AbortSignal) =>
+    /** `thread`: the Inbox row is the whole thread; older asks and mentions of it go too (src/resolveWaits.ts). */
+    resolve: (
+      book_id: string,
+      ref: string,
+      signal?: AbortSignal,
+      thread?: string,
+    ) =>
       api.waits.resolve
-        .$post({ json: { book_id, ref } }, { init: { signal } })
+        .$post({ json: { book_id, ref, thread } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
     /** "Marcar como feita" on an open thread of yours, from the Inbox. */
     threadDone: (book_id: string, epic: string, signal?: AbortSignal) =>
@@ -174,7 +180,7 @@ export function createHomeApi(fetcher?: FetchLike) {
         )
         .then((response) => read(response, OkResult)),
     resolveMany: (
-      items: { book_id: string; ref: string }[],
+      items: { book_id: string; ref: string; thread?: string }[],
       signal?: AbortSignal,
     ) =>
       api.waits["resolve-many"]

@@ -4,8 +4,14 @@ import type { InboxResult } from "../shared/schemas";
 import type { Wait, InboxMention, InboxTask } from "../web/app/types";
 import {
   inboxAsks,
+  openedFocus,
+  pruneResolved,
   roomInboxModel,
 } from "../web/features/application/roomInboxModel";
+import {
+  homeInboxCleared,
+  homeInboxLists,
+} from "../web/features/application/homeInboxLists";
 import { createApplicationCopy } from "../web/features/application/copy";
 import { inboxCount, waitText } from "../web/features/waits/model";
 import { createApplicationInbox } from "../web/features/application/inbox";
@@ -225,4 +231,90 @@ test("identical canonical refresh retains row identity while unowned clones and 
   expect(h.app.href()).toBe(before);
   owner.dispose();
   h.dispose();
+});
+
+// Valls, 2/12: "o inbox ta bugado pra mim, muita mensagem volta pra cá, e muitos itens da mesma thread".
+test("Pra você: one row per thread, its tasks in review and the thread ready to close folded in; ✓ clears them all", () => {
+  const inT = (ref: string, ts: number, thread = "T1") => ({
+    ...wait(ref, ts),
+    thread,
+  });
+  const data: InboxResult = {
+    waits: [
+      inT("m10", 10),
+      inT("m12", 12),
+      inT("tk1", 11),
+      inT("tk2", 13),
+      { ...inT("eT1", 9), text: "review|2/2", author: "" },
+      inT("a14", 14),
+      inT("m20", 8, "T2"),
+    ],
+    mentions: [{ ...mention(15, 15), thread: "T1" }],
+    tasks: [],
+  };
+  const lists = homeInboxLists({
+    data,
+    hidden: [],
+    me: me(),
+    lang: "pt",
+    t: createApplicationCopy("pt"),
+  });
+  const rows = lists.foryou;
+  // T1: two asks, a mention, two tasks in review, the thread: one row. Your Claude's question stays its own. T2 apart.
+  expect(rows.map((row) => [row.kind, row.thread, row.count ?? 1])).toEqual([
+    ["mention", "T1", 6],
+    ["claude", "T1", 1],
+    ["ask", "T2", 1],
+  ]);
+  expect(rows[0]!.key).toBe("th:aaaaaa:T1");
+  expect(rows[0]!.folded!.map((row) => row.kind).sort()).toEqual([
+    "review",
+    "review",
+    "thread",
+  ]);
+  // ✓ on the row: every ask and task in review of the thread, and its held @mention; the thread itself stays (Concluir).
+  const cleared = homeInboxCleared([rows[0]!]);
+  expect(cleared.waits.map((row) => row.ref).sort()).toEqual([
+    "m10",
+    "m12",
+    "tk1",
+    "tk2",
+  ]);
+  expect(cleared.mentions.map((row) => row.msg_id)).toEqual([15]);
+  // The Inbox's number counts the same rows: T1, the question, T2.
+  expect(inboxCount(data.waits)).toBe(3);
+});
+
+test("a resolved thread leaves the Inbox's copy with its older messages and held @mentions, not the newer ones", () => {
+  const inT = (ref: string, thread = "T1") => ({ ...wait(ref), thread });
+  const data: InboxResult = {
+    waits: [inT("m3"), inT("r4"), inT("m9"), inT("m2", "T2"), inT("tk1")],
+    mentions: [
+      { ...mention(5), thread: "T1" },
+      { ...mention(6), thread: "T1" },
+      { ...mention(8), thread: "T1" },
+      { ...mention(1), thread: "T2" },
+    ],
+    tasks: [],
+  };
+  const next = pruneResolved(data, [
+    { book_id: "aaaaaa", ref: "m6", thread: "T1" },
+    { book_id: "aaaaaa", ref: "tk1" },
+  ]);
+  expect(next.waits.map((row) => row.ref)).toEqual(["m9", "m2"]);
+  expect(next.mentions.map((row) => row.msg_id)).toEqual([8, 1]);
+  // Without a thread, an ask still takes its own held @mention (the Inbox hid it behind the ask).
+  expect(
+    pruneResolved(data, [{ book_id: "aaaaaa", ref: "m5" }]).mentions.map(
+      (row) => row.msg_id,
+    ),
+  ).toEqual([6, 8, 1]);
+  expect(pruneResolved(data, [])).toBe(data);
+});
+
+test("an open item keeps the message it opened on while its thread's row moves to newer ones (França)", () => {
+  let anchor = openedFocus(undefined, 10);
+  for (const next of [12, 15, undefined]) anchor = openedFocus(anchor, next);
+  expect(anchor).toBe(10);
+  expect(openedFocus(undefined, undefined)).toBeUndefined();
 });

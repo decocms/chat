@@ -22,6 +22,7 @@ const wait = {
 async function fixture(
   resolve: HomeApi["resolve"] = async () => ({ ok: true }),
   inboxRead?: HomeApi["inbox"],
+  api: Partial<HomeApi> = {},
 ) {
   const timer = manualClock(),
     documents: string[] = [];
@@ -62,6 +63,7 @@ async function fixture(
       inbox:
         inboxRead ??
         (async () => ({ waits: canonical.waits, mentions: [], tasks: [] })),
+      ...api,
     }),
     pwa: () => ({
       account() {},
@@ -408,5 +410,60 @@ test("edited canonical wait replaces its row identity before old controls can na
   const latest = get(h.inbox.state).data.waits[0]!;
   h.inbox.openWait(binding, latest);
   expect(h.href() !== before).toBe(true);
+  h.dispose();
+});
+
+// Valls, 2/12: resolved items came back. The thread's row sends its thread, so the server also clears what this list
+// never loaded; once the server says ok, the rows stay gone even while the next read is still on its way.
+test("a resolved thread row sends its thread and its held @mention stays gone before the next read", async () => {
+  const held = {
+    book_id: "aaaaaa",
+    room: "Room",
+    msg_id: 2,
+    thread: "main",
+    author: "friend@test",
+    author_name: "Friend",
+    text: "@me look",
+    ts: 2,
+  };
+  const later = deferred<Awaited<ReturnType<HomeApi["inbox"]>>>();
+  let reads = 0;
+  const sent: Parameters<HomeApi["resolveMany"]>[0][] = [];
+  const h = await fixture(
+    undefined,
+    async () =>
+      ++reads === 1
+        ? { waits: [wait], mentions: [held], tasks: [] }
+        : later.promise,
+    {
+      resolveMany: async (items) => {
+        sent.push(items);
+        return { ok: true };
+      },
+    },
+  );
+  h.inbox.open();
+  await settle();
+  const binding = get(h.inbox.state).binding!;
+  const data = get(h.inbox.state).data;
+  expect(data.mentions).toHaveLength(1);
+  h.inbox.resolveLater(binding, data.waits, data.mentions);
+  expect(get(h.inbox.state).hidden).toEqual(["aaaaaa/m1", "aaaaaa/d2"]);
+  // The server still has the ask until the ✓ is sent: /api/me answers without it after.
+  h.canonical(me({ waits: [] }));
+  h.timer.advance(5000);
+  await settle();
+  expect(sent).toEqual([
+    [
+      { book_id: "aaaaaa", ref: "m1", thread: "main" },
+      { book_id: "aaaaaa", ref: "d2", thread: "main" },
+    ],
+  ]);
+  const after = get(h.inbox.state);
+  expect(after.hidden).toEqual([]);
+  expect(after.data.waits).toEqual([]);
+  expect(after.data.mentions).toEqual([]);
+  later.resolve({ waits: [], mentions: [], tasks: [] });
+  await settle();
   h.dispose();
 });

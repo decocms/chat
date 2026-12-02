@@ -12,6 +12,7 @@ import { createSendIds } from "../../lib/client/sendIds";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { choicesOf } from "../chat-interactive/eligibility";
 import type { RoomCommand } from "../../../shared/commands";
+import { pruneResolved, type InboxCleared } from "./roomInboxModel";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -63,7 +64,7 @@ export function createApplicationInbox(
   // A reply that failed keeps its client_id: replying again with the same text is the same send.
   const sends = createSendIds();
   /** What a ✓ clears: a wait, or a held @mention as d<message id> (the server's /api/waits/resolve). */
-  type Cleared = Pick<Wait, "book_id" | "ref">;
+  type Cleared = InboxCleared;
   const waitsKey = (wait: Cleared) => `${wait.book_id}/${wait.ref}`;
   const empty = (): InboxResult => ({
     waits: [],
@@ -87,9 +88,18 @@ export function createApplicationInbox(
   async function send(waits: Cleared[]) {
     try {
       await (waits.length === 1
-        ? services.personal.api.resolve(waits[0]!.book_id, waits[0]!.ref)
+        ? services.personal.api.resolve(
+            waits[0]!.book_id,
+            waits[0]!.ref,
+            undefined,
+            waits[0]!.thread,
+          )
         : services.personal.api.resolveMany(
-            waits.map((wait) => ({ book_id: wait.book_id, ref: wait.ref })),
+            waits.map((wait) => ({
+              book_id: wait.book_id,
+              ref: wait.ref,
+              thread: wait.thread,
+            })),
           ));
     } catch (error) {
       if (error instanceof HomeFailure && error.status === 401)
@@ -103,13 +113,22 @@ export function createApplicationInbox(
       return;
     }
     if (!active) return;
+    // The server cleared them: out of this copy too (its held @mentions and the thread's older messages), so dropping
+    // the hidden keys below cannot bring a row back before the next read.
+    state.update((value) => ({
+      ...value,
+      data: pruneResolved(value.data, waits),
+    }));
     services.personal.invalidate();
     await services.personal.refresh();
     const keys = new Set(waits.map(waitsKey));
     state.update((value) => ({
       ...value,
+      data: pruneResolved(value.data, waits),
       hidden: value.hidden.filter((key) => !keys.has(key)),
     }));
+    const binding = get(state).binding;
+    if (binding && owns(binding)) void refresh(binding);
   }
   /** Close the Undo window now: the resolved asks go to the server. */
   function flush() {
@@ -471,18 +490,27 @@ export function createApplicationInbox(
       if (!owns(binding)) return;
       const data = get(state).data,
         hidden = new Set(get(state).hidden);
+      // A message's row is its thread (roomInboxModel): its ✓ also takes the thread's older messages on the server,
+      // the ones this list never loaded (src/resolveWaits.ts).
       const picked: Cleared[] = [
-        ...waits.filter(
-          (wait) =>
-            /^(?:[mabr]\d|t)/.test(wait.ref) &&
-            data.waits.includes(wait) &&
-            canonical(wait),
-        ),
+        ...waits
+          .filter(
+            (wait) =>
+              /^(?:[mabr]\d|t)/.test(wait.ref) &&
+              data.waits.includes(wait) &&
+              canonical(wait),
+          )
+          .map((wait) =>
+            /^[mr]\d/.test(wait.ref)
+              ? { book_id: wait.book_id, ref: wait.ref, thread: wait.thread }
+              : { book_id: wait.book_id, ref: wait.ref },
+          ),
         ...mentions
           .filter((mention) => data.mentions.includes(mention))
           .map((mention) => ({
             book_id: mention.book_id,
             ref: `d${mention.msg_id}`,
+            thread: mention.thread,
           })),
       ].filter((item) => !hidden.has(waitsKey(item)));
       if (!picked.length) return;
