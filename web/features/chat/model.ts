@@ -335,61 +335,84 @@ function ackEpic(
   }
   return undefined;
 }
-/** Fresh "doing" acks (the latest per message and agent, under 20 minutes) on messages of other threads whose work
- * moved to this epic: the epic shows who works in it even when they took the message from the main thread. */
-function latestAcks(room: Room) {
-  const latest = new Map<string, NonNullable<Room["acks"]>[number]>();
+/** What threadWorkers reads from the whole room, kept for one room snapshot. The sidebar asks threadWorkers for each
+ *  thread: with one memo for all of them, the room is read once, not once per thread. Do not keep a memo after the
+ *  room changes. */
+export type WorkerMemo = {
+  messages?: Room["messages"];
+  newest?: Ack[];
+  latest?: Ack[];
+  finished?: Set<string | undefined>;
+  moved: Map<Ack, string | undefined>;
+};
+export const workerMemo = (): WorkerMemo => ({ moved: new Map() });
+function latestAcks(room: Room, memo: WorkerMemo) {
+  if (memo.latest) return memo.latest;
+  const latest = new Map<string, Ack>();
   for (const ack of room.acks || []) {
     const key = `${ack.msg_id}|${agentOf(ack)}|${ack.email}`;
     const prior = latest.get(key);
     if (!prior || ack.ts > prior.ts) latest.set(key, ack);
   }
-  return [...latest.values()];
+  return (memo.latest = [...latest.values()]);
 }
 /** Whether a message taken to this epic was marked done (or dismissed): its agent's recent posts stop reading as work. */
-function movedFinished(room: Room, epic: string) {
-  return latestAcks(room).some((ack) => {
-    if (ack.status !== "done" && ack.status !== "dismissed") return false;
-    // Where the work went is read from when it started: the first ack of this agent on this message.
-    const started = Math.min(
-      ...(room.acks || [])
-        .filter(
-          (a) =>
-            a.msg_id === ack.msg_id &&
-            agentOf(a) === agentOf(ack) &&
-            a.email === ack.email,
-        )
-        .map((a) => a.ts),
-    );
-    return ackEpic(room, { ...ack, ts: started })?.id === epic;
-  });
+function movedFinished(room: Room, epic: string, memo: WorkerMemo) {
+  if (!memo.finished) {
+    memo.finished = new Set();
+    for (const ack of latestAcks(room, memo)) {
+      if (ack.status !== "done" && ack.status !== "dismissed") continue;
+      // Where the work went is read from when it started: the first ack of this agent on this message.
+      const started = Math.min(
+        ...(room.acks || [])
+          .filter(
+            (a) =>
+              a.msg_id === ack.msg_id &&
+              agentOf(a) === agentOf(ack) &&
+              a.email === ack.email,
+          )
+          .map((a) => a.ts),
+      );
+      memo.finished.add(ackEpic(room, { ...ack, ts: started })?.id);
+    }
+  }
+  return memo.finished.has(epic);
 }
-function movedWorkers(room: Room, epic: string, now: number): Worker[] {
+/** Fresh "doing" acks (the latest per message and agent, under 20 minutes) on messages of other threads whose work
+ * moved to this epic: the epic shows who works in it even when they took the message from the main thread. */
+function movedWorkers(
+  room: Room,
+  epic: string,
+  now: number,
+  memo: WorkerMemo,
+): Worker[] {
   const out: Worker[] = [];
-  for (const ack of latestAcks(room))
+  for (const ack of latestAcks(room, memo)) {
+    if (ack.status !== "doing" || now - ack.ts >= 20 * 60_000) continue;
+    if (!memo.moved.has(ack)) memo.moved.set(ack, ackEpic(room, ack)?.id);
     if (
-      ack.status === "doing" &&
-      now - ack.ts < 20 * 60_000 &&
-      ackEpic(room, ack)?.id === epic &&
+      memo.moved.get(ack) === epic &&
       !out.some((w) => agentOf(w) === agentOf(ack) && w.email === ack.email)
     )
       out.push(workerOf(ack));
+  }
   return out;
 }
 export function threadWorkers(
   room: Room,
   thread: string,
   now: number,
+  memo = workerMemo(),
 ): Worker[] {
   if (thread.startsWith("pre:")) return [];
   const epic = room.epics.find((e) => e.id === thread);
   if (epic?.done) return [];
-  const messages = [
+  const messages = (memo.messages ??= [
     ...room.messages,
     ...(room.origins || []).filter(
       (o) => !room.messages.some((m) => m.id === o.id),
     ),
-  ];
+  ]);
   const branched = new Set(
     room.epics.filter((e) => e.id !== epic?.id).map((e) => e.from_msg),
   );
@@ -400,9 +423,11 @@ export function threadWorkers(
   );
   if (epic?.from_msg) ids.add(epic.from_msg);
   const logical = new Set<string>();
-  const latest = [...(room.acks || [])]
+  // Newest first; a stable sort, so acks with the same time keep their order.
+  const latest = (memo.newest ??= [...(room.acks || [])].sort(
+    (a, b) => b.ts - a.ts,
+  ))
     .filter((a) => ids.has(a.msg_id))
-    .sort((a, b) => b.ts - a.ts)
     .filter((a) => {
       const key = `${a.msg_id}|${agentOf(a)}|${a.email}`;
       if (logical.has(key)) return false;
@@ -434,7 +459,7 @@ export function threadWorkers(
     }
   }
   if (epic)
-    for (const worker of movedWorkers(room, epic.id, now))
+    for (const worker of movedWorkers(room, epic.id, now, memo))
       if (!seen.has(`${agentOf(worker)}|${worker.email}`)) {
         seen.add(`${agentOf(worker)}|${worker.email}`);
         workers.push(worker);
@@ -447,7 +472,7 @@ export function threadWorkers(
   if (
     latest[0]?.status === "done" ||
     latest[0]?.status === "dismissed" ||
-    movedFinished(room, epic.id)
+    movedFinished(room, epic.id, memo)
   )
     return [];
   const last = lastWhere(
