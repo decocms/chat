@@ -4521,3 +4521,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The agent loses the old context, which remains in Codex history.
 - Undo: Remove the `OPEN_ELSEWHERE` block and the `heldElsewhere` check in `sessionFor`.
 - Status: open
+
+### 2026-12-02 · perf/chat-first-draw · A computer's chat draws 20 messages at first, not 60
+
+- Agent: claude-opus-5-5
+- Context: The human asked to make the room switch faster (#845 thread, "boa atacante"). A local CPU profile of 8 switches between a big room (556 threads, 5700 messages) and a small room showed no single hot spot: a switch builds the whole room again, and the chat's 60 messages were the largest part. With the first draw at 20, the longest frame of a switch went from 150-180 ms to 82-88 ms, and the busy time of the 8 switches from about 1.6 s to about 1.1 s (3 runs of each).
+- Decision: The chat on a computer uses the phone's window (`CHAT_WINDOW_DRAW = 20`): it draws 20, then 20 more each time the "Carregando…" line comes into view (the chat is not full, or the person scrolls up). 20 messages fill a 2560 x 1440 chat in the big room. `CHAT_WINDOW` (60) still sets when the chat asks the server for older messages.
+- Other options: 30 or 40 (a smaller gain). Draw 20, then the other 40 after the first frame (the same total work, in more steps). Keep the room mounted across switches (the largest gain, but a large change: state can leak from one room into the next).
+- Risk: low. On a very tall screen with very short messages, 20 may not fill the chat: it grows on the next frames, as on a phone.
+- Undo: Set the computer's size in `web/features/room-scope/controller.ts` back to `CHAT_WINDOW`.
+- Status: open
