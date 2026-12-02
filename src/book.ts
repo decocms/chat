@@ -1697,11 +1697,12 @@ export class Book extends DurableObject<Env> {
   /** A person wrote in this thread: what was asked of them earlier in it counts as answered (Gui, 13/11: the count
    * should go when you reply, not when Jev agrees you did). Only asks (m<id>); their tasks (t<id>) stay. */
   /** A person reacted to a message: if it was an ask to them (m<id>), it counts as answered. */
-  /** It also answers the answers to that person's Home requests in the same thread (r<msg>). */
+  /** It also answers the answers to that person's Home requests in the same thread (r<msg>), and the thread's "ready
+   *  to close" (e<thread>, review|…) like a reply does. Agents react through agentReact, never here. */
   async reactedHere(email: string, id: number) {
     const bookId = this.get("book_id"); if (!bookId) return;
     const thread = this.sql.exec<{ thread: string }>(`SELECT thread FROM messages WHERE id = ?`, id).toArray()[0]?.thread ?? null;
-    const r = await this.env.DB.prepare(`DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref LIKE 'r%' AND thread = ?))`).bind(bookId, email, `m${id}`, thread).run();
+    const r = await this.env.DB.prepare(`DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref LIKE 'r%' AND thread = ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`).bind(bookId, email, `m${id}`, thread, thread).run();
     if (r.meta.changes) await poke(this.env, [email], { t: "me" });
   }
   async answeredHere(email: string, thread: string, id: number) {
