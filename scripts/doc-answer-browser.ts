@@ -12,6 +12,8 @@ import {
 import * as z from "zod/mini";
 import { CreateRoomResult, MeResult, OkResult } from "../shared/schemas";
 import { testAgent } from "./test-mcp";
+import { parsePersonEvent } from "../shared/person";
+import { record } from "../shared/validation";
 import { localBrowserError } from "./browser-fixtures";
 import { appProbeDocument } from "./app-probe-documents";
 import type { ApplicationAuditFixture } from "./application-browser-types";
@@ -197,7 +199,40 @@ export async function auditDocumentAnswers(
         if (window.top !== window) return;
         localStorage.setItem("vb.docView", "preview");
       });
-      const watchWire = (owned: Page) =>
+      const watchWire = (owned: Page) => {
+        // The realtime data flow (docs/content-rpc.md, on for everyone since #764): the open room has no /ws/:id
+        // socket. Its commands go over POST /api/rpc (room.command) and its events come as live events over /realtime.
+        owned.on("request", (request) => {
+          if (
+            request.method() !== "POST" ||
+            new URL(request.url()).pathname !== "/api/rpc"
+          )
+            return;
+          const body: unknown = request.postDataJSON();
+          for (const call of Array.isArray(body) ? body : [body])
+            if (
+              record(call) &&
+              call.method === "room.command" &&
+              record(call.params) &&
+              call.params.room === roomId &&
+              record(call.params.command) &&
+              call.params.command.t === "msg"
+            )
+              result.browserMessageCommands++;
+        });
+        owned.on("websocket", (socket) => {
+          if (new URL(socket.url()).pathname !== "/realtime") return;
+          socket.on("framereceived", (frame) => {
+            const notice = parsePersonEvent(frame.payload.toString());
+            if (
+              notice?.t === "live" &&
+              notice.book === roomId &&
+              record(notice.event) &&
+              notice.event.t === "openDoc"
+            )
+              result.openDocEvents++;
+          });
+        });
         owned.on("websocket", (socket) => {
           if (new URL(socket.url()).pathname !== `/ws/${roomId}`) return;
           socket.on("framereceived", (frame) => {
@@ -209,6 +244,7 @@ export async function auditDocumentAnswers(
               result.browserMessageCommands++;
           });
         });
+      };
       watchWire(page);
       const second = await context.newPage();
       watchErrors(second);
@@ -226,7 +262,9 @@ export async function auditDocumentAnswers(
         const openedEpic = opened.parse(
           await agent("open_doc", { room_id: roomId, epic_id: epic }),
         );
-        assert(openedEpic.opened_in_tabs >= 2);
+        // Each room socket counts once; with the data flow all of the person's HTTP tabs count once together (the
+        // Book sees one room.here per person). Both tabs showing the doc below is the delivery check.
+        assert(openedEpic.opened_in_tabs >= 1);
         result.ownTabs = openedEpic.opened_in_tabs;
         for (const tab of [page, second]) {
           await documentVisible(tab);

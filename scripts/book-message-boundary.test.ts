@@ -398,9 +398,18 @@ test("actual open_file validates stored metadata and targets only the requesting
       },
     };
   let raw: unknown = file;
-  const args: unknown[][] = [];
+  const args: unknown[][] = [],
+    dataflow: unknown[][] = [];
   const receiver = {
     sendTo,
+    // The actual per-person send: room sockets plus the data flow's HTTP tabs (none here).
+    sendToPerson: (email: string, data: unknown) =>
+      invoke("sendToPerson", receiver, email, data),
+    socketsOf: (email: string) => invoke("socketsOf", receiver, email),
+    dataflowBroadcast: (data: { t: string }, only?: string) =>
+      dataflow.push([data.t, only]),
+    httpHere: () => ({}),
+    env: {},
     bind: (id: string) => expect(id).toBe("abcdef"),
     sql: {
       exec: (...values: unknown[]) => {
@@ -419,6 +428,7 @@ test("actual open_file validates stored metadata and targets only the requesting
     invoke("agentOpenFile", receiver, "abcdef", "member@example.test", file.id),
   ).toMatchObject({ ok: true, opened_in_tabs: 1 });
   expect(notification(frames[0])).toEqual({ t: "openSide", file });
+  expect(dataflow).toEqual([["openSide", "member@example.test"]]);
   expect(args[0][1]).toBe(file.id);
   for (const value of [
     { ...file, size: "4" },
@@ -525,6 +535,11 @@ async function openDocFixture() {
     };
   const receiver = {
     sendTo,
+    sendToPerson: (email: string, data: unknown) =>
+      invoke("sendToPerson", receiver, email, data),
+    socketsOf: (email: string) => invoke("socketsOf", receiver, email),
+    dataflowBroadcast: () => {},
+    httpHere: () => ({}),
     bind: (id: string) => {
       bound = id;
     },

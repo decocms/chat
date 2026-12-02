@@ -22,6 +22,8 @@ import {
 } from "../shared/schemas";
 import { parseRoomEvent, record, toRoomEvent } from "../shared/validation";
 import { createRoomStore } from "../web/app/roomStore";
+import { parsePersonEvent } from "../shared/person";
+import { batchEvents } from "../shared/replica/sync";
 import { createRoomApi } from "../web/app/transport";
 import type { FetchLike } from "../web/app/transport";
 import type { DocumentPane } from "../web/features/documents/types";
@@ -198,7 +200,7 @@ async function identity(
       const path = url.pathname;
       if (
         !local ||
-        !/^\/(?:ws\/[a-f0-9]{6,40}|yjs\/[a-f0-9]{6,40}(?:~[\w-]+)?|ws-me)$/.test(
+        !/^\/(?:ws\/[a-f0-9]{6,40}|yjs\/[a-f0-9]{6,40}(?:~[\w-]+)?|ws-me|realtime)$/.test(
           path,
         )
       )
@@ -272,6 +274,58 @@ function observe(page: Page, roomId: string) {
       errors.push({ name: "InvalidRealBookSnapshot", locations: [] });
     }
   });
+  // The realtime data flow (docs/content-rpc.md, on for everyone since #764): the open room has no /ws/:id socket.
+  // Its state comes from room.get, its messages from messages.getMany, the answers to its commands from room.command
+  // (all POST /api/rpc), and its live events over /realtime. The store takes those too, as the app does.
+  page.on("response", async (response) => {
+    const request = response.request();
+    if (
+      request.method() !== "POST" ||
+      new URL(response.url()).pathname !== "/api/rpc" ||
+      response.status() !== 200
+    )
+      return;
+    try {
+      const sentBody: unknown = request.postDataJSON(),
+        answerBody: unknown = await response.json();
+      const calls = Array.isArray(sentBody) ? sentBody : [sentBody],
+        answers = Array.isArray(answerBody) ? answerBody : [answerBody];
+      for (const call of calls) {
+        if (!record(call) || !record(call.params)) continue;
+        if (call.params.room !== roomId) continue;
+        const answer = answers.find(
+          (item) =>
+            record(item) && call.id !== undefined && item.id === call.id,
+        );
+        if (call.method === "room.command" && record(call.params.command)) {
+          const t = call.params.command.t;
+          if (typeof t === "string") sent[t] = (sent[t] ?? 0) + 1;
+        }
+        if (!record(answer) || !("result" in answer)) continue;
+        const result = answer.result;
+        const events =
+          call.method === "room.get"
+            ? [toRoomEvent(result)]
+            : call.method === "messages.getMany" && record(result)
+              ? batchEvents({
+                  messages: Array.isArray(result.items) ? result.items : [],
+                  acks: Array.isArray(result.acks) ? result.acks : [],
+                  missing: [],
+                }).map(toRoomEvent)
+              : call.method === "room.command" &&
+                  record(result) &&
+                  Array.isArray(result.events)
+                ? result.events.map(toRoomEvent)
+                : [];
+        for (const event of events) {
+          received[event.t] = (received[event.t] ?? 0) + 1;
+          store.apply(event, roomId);
+        }
+      }
+    } catch {
+      errors.push({ name: "InvalidRealContentRpc", locations: [] });
+    }
+  });
   const active = new Map<object, keyof ApplicationSockets>();
   const activeCounts: ApplicationSockets = { book: 0, personal: 0, yjs: 0 };
   const observedAt = Date.now();
@@ -285,7 +339,7 @@ function observe(page: Page, roomId: string) {
   page.on("websocket", (socket) => {
     const path = new URL(socket.url()).pathname;
     const kind =
-      path === "/ws-me"
+      path === "/realtime" || path === "/ws-me"
         ? "personal"
         : path.startsWith("/ws/")
           ? "book"
@@ -298,7 +352,7 @@ function observe(page: Page, roomId: string) {
       // Only these known local route shapes are retained; never URL queries,
       // cookies, access codes, frames, userinfo or arbitrary remote paths.
       const safePath =
-        /^\/(?:ws\/[a-f0-9]{6,40}|yjs\/[a-f0-9]{6,40}(?:~[\w-]+)?|ws-me)$/.test(
+        /^\/(?:ws\/[a-f0-9]{6,40}|yjs\/[a-f0-9]{6,40}(?:~[\w-]+)?|ws-me|realtime)$/.test(
           path,
         )
           ? path
@@ -316,6 +370,20 @@ function observe(page: Page, roomId: string) {
         event.closedMs = Date.now() - observedAt;
         event.lifetimeMs = event.closedMs - event.createdMs;
       });
+    }
+    if (path === "/realtime") {
+      socket.on("framereceived", ({ payload }) => {
+        const notice = parsePersonEvent(payload.toString());
+        if (notice?.t !== "live" || notice.book !== roomId) return;
+        try {
+          const event = toRoomEvent(notice.event);
+          received[event.t] = (received[event.t] ?? 0) + 1;
+          store.apply(event, roomId);
+        } catch {
+          errors.push({ name: "InvalidRealLiveEvent", locations: [] });
+        }
+      });
+      return;
     }
     if (path !== `/ws/${roomId}`) return;
     socket.on("framesent", ({ payload }) => {
@@ -1105,6 +1173,7 @@ try {
       roomId: roomA,
       secondRoomId: roomB,
       epicId: epic,
+      bookSockets: owner.me.flags?.dataflow === "wsme" ? 0 : 1,
       async openRoom(id, thread) {
         // Preserve this document and application heap across real router cycles.
         await a
