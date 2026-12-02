@@ -16,14 +16,22 @@ export type InboxRow = {
   need: boolean;
   mentioned: boolean;
   unread: number;
-  last: Pick<Message, "author" | "text" | "kind" | "agent_name" | "via"> | null;
+  last: Pick<
+    Message,
+    "author" | "text" | "kind" | "agent_name" | "via" | "agent_kind"
+  > | null;
+  /** Who made the thread (the row's avatar, stable): its first message's author, an agent when an agent posted it. */
+  creator: {
+    author: string | null;
+    agent: Pick<Message, "agent_kind" | "via"> | null;
+  };
   /** Last interaction: the thread's last message, else its `last`, else when it was made. */
   at: number;
   progress: { done: number; total: number; width: number };
   signal: InboxSignal;
 };
 type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
-  Partial<Pick<Room, "unread" | "receipts" | "handles">>;
+  Partial<Pick<Room, "unread" | "receipts" | "handles" | "origins">>;
 
 const MENTION = /(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu;
 /** Does this text @mention me (my @handle, or my email's local part)? */
@@ -106,6 +114,7 @@ export function inboxRows(
     if (list) list.push(message);
     else byThread.set(message.thread, [message]);
   }
+  const byId = new Map(room.messages.map((m) => [m.id, m]));
   return room.epics.map((epic) => {
     const messages = (byThread.get(epic.id) ?? []).filter((m) => !m.deleted);
     let wrote = false,
@@ -132,6 +141,16 @@ export function inboxRows(
     // A mention I already read no longer shows its @ (it stays "for you").
     const mentionedNow = mentioned && unreadIds.has(epic.id);
     const last = messages[messages.length - 1] ?? null;
+    const origin =
+      epic.from_msg == null
+        ? undefined
+        : (byId.get(epic.from_msg) ??
+          room.origins?.find((m) => m.id === epic.from_msg));
+    const first = origin ?? messages[0];
+    const creator = {
+      author: epic.owner ?? first?.author ?? null,
+      agent: first && isAgent(first) ? first : null,
+    };
     const row = {
       epic,
       status,
@@ -140,6 +159,7 @@ export function inboxRows(
       mentioned: mentionedNow,
       unread,
       last,
+      creator,
       at: last?.ts ?? epic.last ?? epic.created ?? 0,
       progress: inboxProgress(epic),
       forYou: forYou({ done, wrote, mentioned, agentWrote, need }),
