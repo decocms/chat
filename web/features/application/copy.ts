@@ -1203,6 +1203,9 @@ const EN: Readonly<Record<string, string>> = {
   "Abrir este app pode executar ferramentas na sua conta.":
     "Opening this app may run tools on your account.",
   "App não aberto.": "App not opened.",
+  "Entre pra abrir este app": "Sign in to open this app",
+  "{conn} pede que você entre com a sua conta do {host}. Depois o app abre aqui.":
+    "{conn} asks you to sign in with your {host} account. Then the app opens here.",
   Reabrir: "Reopen",
   Permitir: "Allow",
   postar: "post",
