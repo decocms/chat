@@ -37,8 +37,10 @@ export function dataflowPeople(env: FlagEnv): Dataflow {
 export function dataflowOn(env: FlagEnv, email: string) {
   return dataflowPeople(env).has(email);
 }
-/** The room sidebar as an in-room inbox (web/features/room-sidebar/inbox.ts): only Gimenes while it is tried. */
-const SIDEBAR_INBOX = new Set(["gimenes@deco.cx"]);
+/** The room sidebar as an in-room inbox (web/features/room-sidebar/inbox.ts): only the people below while it is tried. */
+/** Who has it: one email per line. */
+const SIDEBAR_INBOX_PEOPLE = ["gimenes@deco.cx", "leandro@deco.cx"];
+const SIDEBAR_INBOX = new Set(SIDEBAR_INBOX_PEOPLE);
 export function sidebarInboxOn(email: string) {
   return SIDEBAR_INBOX.has(email.trim().toLowerCase());
 }
