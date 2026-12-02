@@ -11,7 +11,18 @@ import * as z from "zod/mini";
 import { LISTEN_FRESH, poke, pokeRoommates } from "./person";
 import { EMAIL_RE } from "./auth";
 import { cookieLang, reqLang } from "./lang";
-import { MeBook, MeData, MeFolder, MeFriend, MeFriendRequest, MeInvite, MePerson, MeResult, MeSentRequest, MeWait } from "../shared/schemas";
+import {
+  MeBook,
+  MeData,
+  MeFolder,
+  MeFriend,
+  MeFriendRequest,
+  MeInvite,
+  MePerson,
+  MeResult,
+  MeSentRequest,
+  MeWait,
+} from "../shared/schemas";
 import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
@@ -19,11 +30,37 @@ import { canDm, dmIds, openDm, openDmWith } from "./dm";
 import { findSecret } from "./secrets";
 import { isDmId, MUTUAL } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
-import { answerInvite, befriend, bookStub, invitesFor, removeMember, joinRoom, createBook, FILE_TYPES, inbox, inviteMember, isMember, maxBytes, searchRooms, sizeError, setRoomIcon, storeFile, typesError, waitsFor } from "./rooms";
+import {
+  answerInvite,
+  befriend,
+  bookStub,
+  invitesFor,
+  removeMember,
+  joinRoom,
+  createBook,
+  FILE_TYPES,
+  inbox,
+  inviteMember,
+  isMember,
+  maxBytes,
+  searchRooms,
+  sizeError,
+  setRoomIcon,
+  storeFile,
+  typesError,
+  waitsFor,
+} from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
 import { recordLegacy } from "./legacy";
-import { callAnswer, callClose, callJoin, callsOn, callTracks, startRecorder } from "./calls";
+import {
+  callAnswer,
+  callClose,
+  callJoin,
+  callsOn,
+  callTracks,
+  startRecorder,
+} from "./calls";
 import { pushTo } from "./webpush";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
@@ -38,7 +75,13 @@ import { resolveLink } from "./linkTarget";
 import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
 import { seatSwitch } from "./seatSwitch";
 import { settleSwitches } from "./switchSettle";
-import { orgRooms, requestAccess, roomOrg, seeOrgRooms, setRoomOrg } from "./orgRooms";
+import {
+  orgRooms,
+  requestAccess,
+  roomOrg,
+  seeOrgRooms,
+  setRoomOrg,
+} from "./orgRooms";
 import { railFolders, saveRail, setRailFolder } from "./railFolders";
 import type { HubSocket } from "./agentPresence";
 
@@ -47,10 +90,29 @@ let appVersion: string | undefined;
 const ProfileName = z.pick(MeData, { name: true });
 const ProfileAvatar = z.pick(MeData, { avatar: true });
 async function currentVersion(env: Env, url: string) {
-  appVersion ??= ((await env.ASSETS.fetch(new Request(new URL("/", url), { method: "HEAD" }))).headers.get("etag") ?? "").replace(/[^\w-]/g, "");
+  appVersion ??= (
+    (
+      await env.ASSETS.fetch(new Request(new URL("/", url), { method: "HEAD" }))
+    ).headers.get("etag") ?? ""
+  ).replace(/[^\w-]/g, "");
   return appVersion;
 }
 
+/** Rows whose newest message is an agent's but were summarised before books.last_agent_name: read the name from the
+ *  room (its newest message) and backfill it, so a DM shows "claude-2" now, not "agent" until its next message. */
+async function withAgentNames(env: Env, rows: Record<string, unknown>[]) {
+  const gaps = rows
+    .filter((r) => r.last_agent === 1 && !r.last_agent_name)
+    .slice(0, 20);
+  await Promise.all(
+    gaps.map(async (r) => {
+      r.last_agent_name = await bookStub(env, String(r.id))
+        .lastAgentName(String(r.id))
+        .catch(() => null);
+    }),
+  );
+  return rows;
+}
 /** GET /api/me: served from your Person DO while nothing changed (rooms, waits and your own writes poke it stale). */
 /** You and `col` share a room (both joined, not a DM); binds ?1 = you. */
 const SHARED = (col: string) =>
@@ -58,29 +120,56 @@ const SHARED = (col: string) =>
 const roomTitles = (json: string) => {
   try {
     const list: unknown = JSON.parse(json);
-    return Array.isArray(list) ? list.filter((t): t is string => typeof t === "string").slice(0, 2) : [];
+    return Array.isArray(list)
+      ? list.filter((t): t is string => typeof t === "string").slice(0, 2)
+      : [];
   } catch {
     return [];
   }
 };
 
-export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, req: Request): Promise<MeResult> {
+export async function meFor(
+  env: Env,
+  ctx: { waitUntil(p: Promise<unknown>): void },
+  email: string,
+  req: Request,
+): Promise<MeResult> {
   const db = env.DB;
   const person = env.PEOPLE.get(env.PEOPLE.idFromName(email));
   const cached = await person.fetch("https://person/me").catch(() => null);
   if (cached?.ok) {
     // A cache written by an older deploy that no longer fits the schema is recomputed, not served.
     const hit = MeData.safeParse(await cached.json().catch(() => null));
-    if (hit.success) return { ...hit.data, v: await currentVersion(env, req.url), cached: true, flags: flagsFor(env, email) };
+    if (hit.success)
+      return {
+        ...hit.data,
+        v: await currentVersion(env, req.url),
+        cached: true,
+        flags: flagsFor(env, email),
+      };
   }
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
   // people from your rooms. Free providers (gmail.com…) have none (Gimenes #5006).
   const domain = await orgDomain(db, email);
-  const domains = domain ? JSON.stringify(await orgDomainsOf(db, domain)) : null;
+  const domains = domain
+    ? JSON.stringify(await orgDomainsOf(db, domain))
+    : null;
   // One round trip's worth: the reads run together.
-  const [books, friends, requests, sent, invites, people, me, waits, colleagues, folders] = await Promise.all([
-    db.prepare(
-      `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+  const [
+    books,
+    friends,
+    requests,
+    sent,
+    invites,
+    people,
+    me,
+    waits,
+    colleagues,
+    folders,
+  ] = await Promise.all([
+    db
+      .prepare(
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_agent, b.last_agent_name,
          (SELECT u.name FROM users u WHERE u.email = b.last_by) AS last_by_name,
          (SELECT count(*) FROM sandboxes s WHERE s.book_id = b.id AND s.state = 'running') AS sandboxes_running,
@@ -93,50 +182,97 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
        WHERE m.email = ? AND m.archived_at IS NULL AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
-    ).bind(email).all(),
-    db.prepare(
-      `SELECT f.b AS email, u.name, u.avatar, u.email IS NOT NULL AS joined,
+      )
+      .bind(email)
+      .all(),
+    db
+      .prepare(
+        `SELECT f.b AS email, u.name, u.avatar, u.email IS NOT NULL AS joined,
          (SELECT count(*) FROM members x JOIN members y ON x.book_id = y.book_id
            WHERE x.email = f.a AND y.email = f.b) AS shared
        FROM friends f LEFT JOIN users u ON u.email = f.b
        WHERE f.a = ? AND ${MUTUAL} ORDER BY shared DESC, f.b`,
-    ).bind(email).all(),
+      )
+      .bind(email)
+      .all(),
     // Message requests: people outside your rooms who wrote to you and you haven't answered. A request from someone
     // you now share a room with is moot (you can just talk), so it's left out, like the rows old room invites wrote.
-    db.prepare(
-      `SELECT f.a AS email, u.name, u.avatar, f.msg FROM friends f LEFT JOIN users u ON u.email = f.a
+    db
+      .prepare(
+        `SELECT f.a AS email, u.name, u.avatar, f.msg FROM friends f LEFT JOIN users u ON u.email = f.a
        WHERE f.b = ?1 AND f.declined_at IS NULL AND NOT ${MUTUAL} AND NOT ${SHARED("f.a")} ORDER BY f.created_at DESC LIMIT 20`,
-    ).bind(email).all(),
-    db.prepare(`SELECT f.b AS email, f.msg, f.declined_at IS NOT NULL AS declined FROM friends f WHERE f.a = ?1 AND NOT ${MUTUAL} AND NOT ${SHARED("f.b")} ORDER BY f.created_at DESC LIMIT 50`).bind(email).all(),
+      )
+      .bind(email)
+      .all(),
+    db
+      .prepare(
+        `SELECT f.b AS email, f.msg, f.declined_at IS NOT NULL AS declined FROM friends f WHERE f.a = ?1 AND NOT ${MUTUAL} AND NOT ${SHARED("f.b")} ORDER BY f.created_at DESC LIMIT 50`,
+      )
+      .bind(email)
+      .all(),
     invitesFor(db, email),
     // People you share a room with (both joined), for "Nova mensagem": the rooms you share, most recent first.
-    db.prepare(
-      `SELECT y.email, u.name, u.avatar, max(k.updated_at) AS last,
+    db
+      .prepare(
+        `SELECT y.email, u.name, u.avatar, max(k.updated_at) AS last,
               (SELECT json_group_array(t) FROM (SELECT k2.title AS t FROM members x2 JOIN members y2 ON y2.book_id = x2.book_id
                  JOIN books k2 ON k2.id = x2.book_id AND k2.dm IS NULL WHERE x2.email = ?1 AND y2.email = y.email ORDER BY k2.updated_at DESC LIMIT 2)) AS rooms
          FROM members x JOIN members y ON y.book_id = x.book_id AND y.email != x.email
          JOIN books k ON k.id = x.book_id AND k.dm IS NULL LEFT JOIN users u ON u.email = y.email
         WHERE x.email = ?1 GROUP BY y.email ORDER BY last DESC LIMIT 200`,
-    ).bind(email).all<{ email: string; name: string | null; avatar: number | null; rooms: string }>(),
-    db.prepare(`SELECT name, avatar, lang, read_receipts, auto_approve, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`).bind(email).first<Record<string, unknown>>(),
+      )
+      .bind(email)
+      .all<{
+        email: string;
+        name: string | null;
+        avatar: number | null;
+        rooms: string;
+      }>(),
+    db
+      .prepare(
+        `SELECT name, avatar, lang, read_receipts, auto_approve, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
+      )
+      .bind(email)
+      .first<Record<string, unknown>>(),
     waitsFor(db, email),
     domain
-      ? db.prepare(`SELECT u.email, u.name, u.avatar FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`)
-          .bind(email, domains).all<{ email: string; name: string | null; avatar: number | null }>().then((r) => r.results)
+      ? db
+          .prepare(
+            `SELECT u.email, u.name, u.avatar FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`,
+          )
+          .bind(email, domains)
+          .all<{ email: string; name: string | null; avatar: number | null }>()
+          .then((r) => r.results)
       : Promise.resolve([]),
     railFolders(db, email),
   ]);
   const inRooms = new Set(people.results.map((r) => r.email));
   // Remember the language for emails sent later (mentions, invites): an explicit choice wins, else the browser's, once.
   // Your DM with each friend and your own ("Você"): src/dm.ts. An empty DM is left out of `books` above.
-  const dms = await dmIds(env, email, friends.results.map((f) => String(f.email)));
+  const dms = await dmIds(
+    env,
+    email,
+    friends.results.map((f) => String(f.email)),
+  );
   const lang = cookieLang(req) ?? (me?.lang ? null : reqLang(req));
-  if (me && lang && lang !== me.lang) ctx.waitUntil(db.prepare(`UPDATE users SET lang = ? WHERE email = ?`).bind(lang, email).run());
+  if (me && lang && lang !== me.lang)
+    ctx.waitUntil(
+      db
+        .prepare(`UPDATE users SET lang = ? WHERE email = ?`)
+        .bind(lang, email)
+        .run(),
+    );
   // Every D1 column is nullable: the columns a legacy row may leave empty get their neutral value, then each row is
   // checked on its own. A row that still doesn't fit is dropped and logged (never served or cached unchecked), so one
   // bad row costs that row, not the whole home.
   const dropped: string[] = [];
-  const keep = <T>(list: string, schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } }, rows: unknown[]) =>
+  const keep = <T>(
+    list: string,
+    schema: {
+      safeParse(v: unknown): { success: true; data: T } | { success: false };
+    },
+    rows: unknown[],
+  ) =>
     rows.flatMap((row) => {
       const r = schema.safeParse(row);
       if (r.success) return [r.data];
@@ -153,110 +289,261 @@ export async function meFor(env: Env, ctx: { waitUntil(p: Promise<unknown>): voi
     email,
     name: name.success ? name.data.name : null,
     avatar: avatar.success ? avatar.data.avatar : null,
-    books: keep("books", MeBook, books.results),
+    books: keep("books", MeBook, await withAgentNames(env, books.results)),
     dm: dms.get(email.toLowerCase())!,
-    friends: keep("friends", MeFriend, friends.results.map((f) => ({ ...f, joined: Number(f.joined ?? 0), shared: Number(f.shared ?? 0), dm: dms.get(String(f.email).toLowerCase()) }))),
+    friends: keep(
+      "friends",
+      MeFriend,
+      friends.results.map((f) => ({
+        ...f,
+        joined: Number(f.joined ?? 0),
+        shared: Number(f.shared ?? 0),
+        dm: dms.get(String(f.email).toLowerCase()),
+      })),
+    ),
     requests: keep("requests", MeFriendRequest, requests.results),
-    sent: keep("sent", MeSentRequest, sent.results.map((r) => ({ ...r, declined: Number(r.declined ?? 0) }))),
+    sent: keep(
+      "sent",
+      MeSentRequest,
+      sent.results.map((r) => ({ ...r, declined: Number(r.declined ?? 0) })),
+    ),
     invites: keep("invites", MeInvite, invites),
     people: keep("people", MePerson, [
       ...people.results.map((r) => ({ ...r, rooms: roomTitles(r.rooms) })),
-      ...colleagues.filter((r) => !inRooms.has(r.email)).map((r) => ({ ...r, rooms: [], domain: true })),
+      ...colleagues
+        .filter((r) => !inRooms.has(r.email))
+        .map((r) => ({ ...r, rooms: [], domain: true })),
     ]),
     folders: keep("folders", MeFolder, folders),
     read_receipts: me?.read_receipts !== 0,
     auto_approve: me?.auto_approve === 1,
     archived_dms: Number(me?.archived_dms ?? 0),
-    waits: keep("waits", MeWait, waits.map((w) => ({ ...w, room: w.room ?? "", thread: w.thread ?? "main", author: w.author ?? "", text: w.text ?? "", ts: w.ts ?? 0 }))),
+    waits: keep(
+      "waits",
+      MeWait,
+      waits.map((w) => ({
+        ...w,
+        room: w.room ?? "",
+        thread: w.thread ?? "main",
+        author: w.author ?? "",
+        text: w.text ?? "",
+        ts: w.ts ?? 0,
+      })),
+    ),
   });
   if (dropped.length) console.error("/api/me dropped rows off schema", dropped);
   const gen = cached?.headers.get("x-gen");
-  if (gen) ctx.waitUntil(person.fetch("https://person/me", { method: "PUT", body: JSON.stringify(out), headers: { "x-gen": gen } }).then(() => {}, () => {}));
-  return MeResult.parse({ ...out, v: await currentVersion(env, req.url), flags: flagsFor(env, email) });
+  if (gen)
+    ctx.waitUntil(
+      person
+        .fetch("https://person/me", {
+          method: "PUT",
+          body: JSON.stringify(out),
+          headers: { "x-gen": gen },
+        })
+        .then(
+          () => {},
+          () => {},
+        ),
+    );
+  return MeResult.parse({
+    ...out,
+    v: await currentVersion(env, req.url),
+    flags: flagsFor(env, email),
+  });
 }
 
 /** opts.agentRpc: the caller is a CLI's agent grant on POST /api/rpc (src/index.ts): only the content API's reads. */
-export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, req0: Request, opts: { agentRpc?: boolean } = {}): ApiServices {
+export function services(
+  env: Env,
+  ctx: { waitUntil(p: Promise<unknown>): void },
+  email: string,
+  req0: Request,
+  opts: { agentRpc?: boolean } = {},
+): ApiServices {
   const en = reqLang(req0) === "en";
   return {
     en,
     isMember: (roomId) => isMember(env.DB, roomId, email),
-    allowStt:async()=> (await env.UPLOAD_LIMIT.limit({key:`stt:${email}`})).success,
-    transcribe:(audio,query)=>transcribeSpeech(audio,query,input=>env.AI.run(WHISPER_MODEL,input)),
+    allowStt: async () =>
+      (await env.UPLOAD_LIMIT.limit({ key: `stt:${email}` })).success,
+    transcribe: (audio, query) =>
+      transcribeSpeech(audio, query, (input) =>
+        env.AI.run(WHISPER_MODEL, input),
+      ),
     callsOn: callsOn(env),
-    allowCall: async () => (await env.AGENT_LIMIT.limit({ key: `call:${email}` })).success,
+    allowCall: async () =>
+      (await env.AGENT_LIMIT.limit({ key: `call:${email}` })).success,
     // The thread the person has open is not the call's: the call is the room's, its chat the room's call chat.
     callJoin: async (roomId, _thread, noRecord) => {
-      const { session, record } = await callJoin(env, roomId, email, new URL(req0.url).origin, noRecord);
+      const { session, record } = await callJoin(
+        env,
+        roomId,
+        email,
+        new URL(req0.url).origin,
+        noRecord,
+      );
       // The second person makes it a call to record: the recorder joins it, after the response.
-      if (record) ctx.waitUntil(startRecorder(env, new URL(req0.url).origin, roomId));
+      if (record)
+        ctx.waitUntil(startRecorder(env, new URL(req0.url).origin, roomId));
       return { session };
     },
     callTracks: (roomId, body) => callTracks(env, roomId, email, body),
-    callAnswer: (roomId, session, answer) => callAnswer(env, roomId, email, session, answer),
-    callClose: (roomId, session, mids, names) => callClose(env, roomId, email, session, mids, names),
-    callLeave: (roomId, session) => bookStub(env, roomId).callLeave(email, session),
+    callAnswer: (roomId, session, answer) =>
+      callAnswer(env, roomId, email, session, answer),
+    callClose: (roomId, session, mids, names) =>
+      callClose(env, roomId, email, session, mids, names),
+    callLeave: (roomId, session) =>
+      bookStub(env, roomId).callLeave(email, session),
     callDecline: (roomId) => bookStub(env, roomId).callDecline(roomId, email),
-    humanPost: (roomId, text, thread, clientId, extra) => bookStub(env, roomId).humanPost(roomId, email, text, thread, en, { clientId, ...extra }),
-    roomMessages: (roomId, query) => bookStub(env, roomId).roomMessages(roomId, query, email),
+    humanPost: (roomId, text, thread, clientId, extra) =>
+      bookStub(env, roomId).humanPost(roomId, email, text, thread, en, {
+        clientId,
+        ...extra,
+      }),
+    roomMessages: (roomId, query) =>
+      bookStub(env, roomId).roomMessages(roomId, query, email),
     content: {
       enabled: dataflowOn(env, email),
       ...(opts.agentRpc ? { only: CONTENT_READS } : {}),
-      limited: async () => !!env.RPC_LIMIT && !(await env.RPC_LIMIT.limit({ key: email })).success,
+      limited: async () =>
+        !!env.RPC_LIMIT && !(await env.RPC_LIMIT.limit({ key: email })).success,
       isMember: (roomId) => isMember(env.DB, roomId, email),
-      byIds: (roomId, ids) => bookStub(env, roomId).messagesByIds(roomId, ids, email),
+      byIds: (roomId, ids) =>
+        bookStub(env, roomId).messagesByIds(roomId, ids, email),
       page: (roomId, q) => bookStub(env, roomId).roomMessages(roomId, q, email),
       eventsSince: async (seq) => {
-        const r = await env.PEOPLE.get(env.PEOPLE.idFromName(email)).fetch(`https://person/events?since=${seq}`);
+        const r = await env.PEOPLE.get(env.PEOPLE.idFromName(email)).fetch(
+          `https://person/events?since=${seq}`,
+        );
         if (!r.ok) throw Error(`person events ${r.status}`);
-        return (await r.json()) as Awaited<ReturnType<ContentPorts["eventsSince"]>>;
+        return (await r.json()) as Awaited<
+          ReturnType<ContentPorts["eventsSince"]>
+        >;
       },
-      roomState: (roomId, q) => bookStub(env, roomId).roomState(roomId, email, q),
-      command: (roomId, command) => bookStub(env, roomId).httpCommand(roomId, email, command),
+      roomState: (roomId, q) =>
+        bookStub(env, roomId).roomState(roomId, email, q),
+      command: (roomId, command) =>
+        bookStub(env, roomId).httpCommand(roomId, email, command),
       here: async (roomId, thread, here, peek) => {
-        const out = await bookStub(env, roomId).roomHere(roomId, email, thread, here, peek);
+        const out = await bookStub(env, roomId).roomHere(
+          roomId,
+          email,
+          thread,
+          here,
+          peek,
+        );
         // As a room socket's open (src/index.ts /ws/:id): when you last opened the room, and your /api/me is stale.
         // Only on the open: the heartbeat every 30 s cost a D1 write and a Person call each time.
-        if (out.opened) ctx.waitUntil(env.DB.prepare(`UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`).bind(Date.now(), roomId, email).run().then(() => poke(env, [email], { t: "me" })));
+        if (out.opened)
+          ctx.waitUntil(
+            env.DB.prepare(
+              `UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`,
+            )
+              .bind(Date.now(), roomId, email)
+              .run()
+              .then(() => poke(env, [email], { t: "me" })),
+          );
         return { online: out.online };
       },
       call: (roomId) => bookStub(env, roomId).callState(roomId),
       // As /ws/:id: the first open of your DM makes it. Not for a CLI hub's grant (it only reads).
-      ...(opts.agentRpc ? {} : { openDm: (roomId: string) => openDm(env, roomId, email) }),
+      ...(opts.agentRpc
+        ? {}
+        : { openDm: (roomId: string) => openDm(env, roomId, email) }),
     },
-    roomState: (roomId, query) => bookStub(env, roomId).roomState(roomId, email, query),
+    roomState: (roomId, query) =>
+      bookStub(env, roomId).roomState(roomId, email, query),
     linkTarget: (roomId, query) =>
       resolveLink(
         {
           isMember: () => isMember(env.DB, roomId, email),
-          book: () => env.DB.prepare(`SELECT title, dm, icon FROM books WHERE id = ?`).bind(roomId).first<{ title: string | null; dm: string | null; icon: number | null }>().then((b) => (b ? { title: b.title ?? "", dm: b.dm, icon: b.icon } : null)),
+          book: () =>
+            env.DB.prepare(`SELECT title, dm, icon FROM books WHERE id = ?`)
+              .bind(roomId)
+              .first<{
+                title: string | null;
+                dm: string | null;
+                icon: number | null;
+              }>()
+              .then((b) =>
+                b ? { title: b.title ?? "", dm: b.dm, icon: b.icon } : null,
+              ),
           peek: (q) => bookStub(env, roomId).linkPeek(roomId, q),
           people: async (emails) =>
             Object.fromEntries(
-              (await env.DB.prepare(`SELECT email, name, avatar FROM users WHERE email IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(emails)).all<{ email: string; name: string | null; avatar: number | null }>()).results.map((u) => [u.email, { name: u.name, avatar: u.avatar }]),
+              (
+                await env.DB.prepare(
+                  `SELECT email, name, avatar FROM users WHERE email IN (SELECT value FROM json_each(?))`,
+                )
+                  .bind(JSON.stringify(emails))
+                  .all<{
+                    email: string;
+                    name: string | null;
+                    avatar: number | null;
+                  }>()
+              ).results.map((u) => [
+                u.email,
+                { name: u.name, avatar: u.avatar },
+              ]),
             ),
         },
         roomId,
         email,
         query,
       ),
-    storeFile: (roomId, type, body, name) => storeFile(env, roomId, email, type, body, name, { requireMember: true }, en),
+    storeFile: (roomId, type, body, name) =>
+      storeFile(
+        env,
+        roomId,
+        email,
+        type,
+        body,
+        name,
+        { requireMember: true },
+        en,
+      ),
     fileTypes: FILE_TYPES,
     maxBytes,
     sizeError: (type) => sizeError(type, en),
     typesError: typesError(en),
-    sql: async (query, ...binds) => { await env.DB.prepare(query).bind(...binds).run(); },
-    sqlBatch: async (query, rows) => { const st = env.DB.prepare(query); await env.DB.batch(rows.map((r) => st.bind(...r))); return; },
-    sqlEach: async (statements) => { if (statements.length) await env.DB.batch(statements.map((st) => env.DB.prepare(st.query).bind(...st.binds))); },
-    track: (name, dims) => ctx.waitUntil(track(env, name, { user: email, ...(dims ? { dims } : {}) })),
-    legacy: (kind) => ctx.waitUntil(recordLegacy(env, { kind }, { user: email })),
+    sql: async (query, ...binds) => {
+      await env.DB.prepare(query)
+        .bind(...binds)
+        .run();
+    },
+    sqlBatch: async (query, rows) => {
+      const st = env.DB.prepare(query);
+      await env.DB.batch(rows.map((r) => st.bind(...r)));
+      return;
+    },
+    sqlEach: async (statements) => {
+      if (statements.length)
+        await env.DB.batch(
+          statements.map((st) => env.DB.prepare(st.query).bind(...st.binds)),
+        );
+    },
+    track: (name, dims) =>
+      ctx.waitUntil(
+        track(env, name, { user: email, ...(dims ? { dims } : {}) }),
+      ),
+    legacy: (kind) =>
+      ctx.waitUntil(recordLegacy(env, { kind }, { user: email })),
     pokeMe: () => {
       const done = poke(env, [email], { t: "me" }).then(() => {});
       ctx.waitUntil(done);
       return done;
     },
-    reviewsDismissed: (bookId, taskIds) => bookStub(env, bookId).dismissReviews(email, taskIds).catch((e) => console.error("reviews dismissed", String(e))),
-    waitCleared: (bookId, ref) => ctx.waitUntil(bookStub(env, bookId).waitCleared(ref, email).catch((e) => console.error("wait cleared", String(e)))),
+    reviewsDismissed: (bookId, taskIds) =>
+      bookStub(env, bookId)
+        .dismissReviews(email, taskIds)
+        .catch((e) => console.error("reviews dismissed", String(e))),
+    waitCleared: (bookId, ref) =>
+      ctx.waitUntil(
+        bookStub(env, bookId)
+          .waitCleared(ref, email)
+          .catch((e) => console.error("wait cleared", String(e))),
+      ),
     vapidKey: env.VAPID_PUBLIC_KEY ?? null,
     fcmOn: fcmOn(env),
     // With a target, only the devices named: an endpoint alone sends no FCM, an FCM token alone sends no web push.
@@ -267,102 +554,204 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       ]);
       return web + android;
     },
-    sqlAll: async (query, ...binds) => (await env.DB.prepare(query).bind(...binds).all()).results,
+    sqlAll: async (query, ...binds) =>
+      (
+        await env.DB.prepare(query)
+          .bind(...binds)
+          .all()
+      ).results,
     roomAgents: {
       add: (book, input) => addAgent(env.DB, email, { ...input, book }),
       rename: (book, id, name) => renameAgent(env.DB, email, book, id, name),
       remove: (book, id) => removeAgent(env.DB, email, book, id),
     },
     seats: {
-      mine: (book, on, every) => seatSwitch.mine(env.DB, email, book, on, every),
-      machine: (book, machine, on, sandboxName) => seatSwitch.machine(env.DB, email, machine, book, on, sandboxName),
-      agent: (book, agent, on) => seatSwitch.agent(env.DB, email, agent, book, on),
+      mine: (book, on, every) =>
+        seatSwitch.mine(env.DB, email, book, on, every),
+      machine: (book, machine, on, sandboxName) =>
+        seatSwitch.machine(env.DB, email, machine, book, on, sandboxName),
+      agent: (book, agent, on) =>
+        seatSwitch.agent(env.DB, email, agent, book, on),
       settle: async (book, downSince) => {
-        const n = await settleSwitches(env.DB, { email, book }, Date.now(), { downSince });
+        const n = await settleSwitches(env.DB, { email, book }, Date.now(), {
+          downSince,
+        });
         // The machines' runners get their desired list again (the Person DO pushes it on this poke), and the apps read again.
         if (n) ctx.waitUntil(poke(env, [email], { t: "agents", book }));
         return n;
       },
     },
     search: async (q) => {
-      if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success) return false;
+      if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success)
+        return false;
       const out = await searchRooms(env, email, q);
-      ctx.waitUntil(track(env, "search", { user: email, dims: { via: "app", hits: out.messages.length + out.epics.length, rooms: out.rooms } }));
+      ctx.waitUntil(
+        track(env, "search", {
+          user: email,
+          dims: {
+            via: "app",
+            hits: out.messages.length + out.epics.length,
+            rooms: out.rooms,
+          },
+        }),
+      );
       return out;
     },
     roomSearch: async (roomId, q, from, before) => {
-      if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success) return false;
-      const { messages, more } = await bookStub(env, roomId).search(roomId, q, 30, email, { from, before });
+      if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success)
+        return false;
+      const { messages, more } = await bookStub(env, roomId).search(
+        roomId,
+        q,
+        30,
+        email,
+        { from, before },
+      );
       return { messages, more };
     },
     tweet: async (id) => {
-      if (!(await env.AGENT_LIMIT.limit({ key: `tweet:${email}` })).success) return false;
+      if (!(await env.AGENT_LIMIT.limit({ key: `tweet:${email}` })).success)
+        return false;
       const out = await readTweet(id);
-      ctx.waitUntil(track(env, "tweet_preview", { user: email, dims: { ok: !!out, media: out?.media[0]?.kind ?? "none" } }));
+      ctx.waitUntil(
+        track(env, "tweet_preview", {
+          user: email,
+          dims: { ok: !!out, media: out?.media[0]?.kind ?? "none" },
+        }),
+      );
       return out;
     },
     records: () => readRecords(),
     inbox: () => inbox(env, email),
-    threadDone: (roomId, epicId) => bookStub(env, roomId).inboxDone(roomId, epicId, email),
+    threadDone: (roomId, epicId) =>
+      bookStub(env, roomId).inboxDone(roomId, epicId, email),
     isEmail: (s) => EMAIL_RE.test(s),
     // Writing to someone (the + "Nova mensagem"): their request to you → accept it (their first message lands in the DM);
     // someone you can DM (a room in common, a connection, yourself) → the DM opens now; anyone else → a message request
     // that waits for their yes. The answer never says whether that email has an account.
     connect: async (who, text) => {
       const msg = (text ?? "").trim().slice(0, 2000);
-      if (msg && findSecret(msg)) return { error: en ? "Not sent: it looks like a secret. Secrets don't go in the conversation." : "Não enviei: parece um segredo. Segredo não entra na conversa." };
+      if (msg && findSecret(msg))
+        return {
+          error: en
+            ? "Not sent: it looks like a secret. Secrets don't go in the conversation."
+            : "Não enviei: parece um segredo. Segredo não entra na conversa.",
+        };
       // Sharing a room already lets you talk: an old request between you is moot and its message isn't replayed.
       const shared = await canDm(env.DB, email, who);
-      const theirs = await env.DB.prepare(`SELECT 1 FROM friends WHERE a = ? AND b = ? AND declined_at IS NULL`).bind(who, email).first();
+      const theirs = await env.DB.prepare(
+        `SELECT 1 FROM friends WHERE a = ? AND b = ? AND declined_at IS NULL`,
+      )
+        .bind(who, email)
+        .first();
       if (theirs && !shared) await befriend(env.DB, email, who);
       const id = await openDmWith(env, email, who);
       if (id) {
         const dm = bookStub(env, id);
         // Taken once (a double accept can't post it twice), then posted as them.
-        const first = theirs ? await env.DB.prepare(`SELECT msg FROM friends WHERE a = ? AND b = ? AND msg IS NOT NULL`).bind(who, email).first<{ msg: string }>() : null;
-        const took = first && (await env.DB.prepare(`UPDATE friends SET msg = NULL WHERE a = ? AND b = ? AND msg = ?`).bind(who, email, first.msg).run()).meta.changes === 1;
+        const first = theirs
+          ? await env.DB.prepare(
+              `SELECT msg FROM friends WHERE a = ? AND b = ? AND msg IS NOT NULL`,
+            )
+              .bind(who, email)
+              .first<{ msg: string }>()
+          : null;
+        const took =
+          first &&
+          (
+            await env.DB.prepare(
+              `UPDATE friends SET msg = NULL WHERE a = ? AND b = ? AND msg = ?`,
+            )
+              .bind(who, email, first.msg)
+              .run()
+          ).meta.changes === 1;
         if (took && !shared) await dm.humanPost(id, who, first.msg);
         if (msg) await dm.humanPost(id, email, msg);
         ctx.waitUntil(poke(env, [email, who], { t: "me" }));
-        ctx.waitUntil(track(env, theirs ? "dm_request_accepted" : "dm_opened", { user: email }));
+        ctx.waitUntil(
+          track(env, theirs ? "dm_request_accepted" : "dm_opened", {
+            user: email,
+          }),
+        );
         return { id };
       }
-      if (!(await env.LOGIN_LIMIT.limit({ key: `dmreq:${email}` })).success) return { error: "rate" };
+      if (!(await env.LOGIN_LIMIT.limit({ key: `dmreq:${email}` })).success)
+        return { error: "rate" };
       // A request they turned down stays closed; sending again changes nothing (and says nothing).
-      const before = await env.DB.prepare(`SELECT 1 FROM friends WHERE a = ? AND b = ?`).bind(email, who).first();
-      await env.DB.prepare(`INSERT INTO friends (a, b, created_at, msg) VALUES (?, ?, ?, ?) ON CONFLICT (a, b) DO UPDATE SET msg = excluded.msg, created_at = excluded.created_at WHERE friends.declined_at IS NULL`)
+      const before = await env.DB.prepare(
+        `SELECT 1 FROM friends WHERE a = ? AND b = ?`,
+      )
+        .bind(email, who)
+        .first();
+      await env.DB.prepare(
+        `INSERT INTO friends (a, b, created_at, msg) VALUES (?, ?, ?, ?) ON CONFLICT (a, b) DO UPDATE SET msg = excluded.msg, created_at = excluded.created_at WHERE friends.declined_at IS NULL`,
+      )
         .bind(email, who, Date.now(), msg || null)
         .run();
       ctx.waitUntil(poke(env, [email, who], { t: "me" }));
       // Someone not on deco.chat yet can't see Pedidos: the first request to them goes out as an invite email
       // (src/invite-mail.ts). The answer here is the same either way, so it never says whether the email has an account.
-      if (!before && !(await env.DB.prepare(`SELECT 1 FROM users WHERE email = ?`).bind(who).first()))
-        ctx.waitUntil(sendInviteEmail(env, ctx, { origin: new URL(req0.url).origin, inviter: email, who, lang: reqLang(req0) }));
+      if (
+        !before &&
+        !(await env.DB.prepare(`SELECT 1 FROM users WHERE email = ?`)
+          .bind(who)
+          .first())
+      )
+        ctx.waitUntil(
+          sendInviteEmail(env, ctx, {
+            origin: new URL(req0.url).origin,
+            inviter: email,
+            who,
+            lang: reqLang(req0),
+          }),
+        );
       ctx.waitUntil(track(env, "dm_request_sent", { user: email }));
       return {};
     },
     // Declines their message request, or cancels yours. A conversation that already exists isn't touched.
     dismiss: async (who) => {
       await env.DB.batch([
-        env.DB.prepare(`UPDATE friends SET declined_at = ?3 WHERE a = ?1 AND b = ?2 AND declined_at IS NULL AND NOT EXISTS (SELECT 1 FROM friends r WHERE r.a = ?2 AND r.b = ?1)`).bind(who, email, Date.now()),
-        env.DB.prepare(`DELETE FROM friends WHERE a = ?1 AND b = ?2 AND declined_at IS NULL AND NOT EXISTS (SELECT 1 FROM friends r WHERE r.a = ?2 AND r.b = ?1)`).bind(email, who),
+        env.DB.prepare(
+          `UPDATE friends SET declined_at = ?3 WHERE a = ?1 AND b = ?2 AND declined_at IS NULL AND NOT EXISTS (SELECT 1 FROM friends r WHERE r.a = ?2 AND r.b = ?1)`,
+        ).bind(who, email, Date.now()),
+        env.DB.prepare(
+          `DELETE FROM friends WHERE a = ?1 AND b = ?2 AND declined_at IS NULL AND NOT EXISTS (SELECT 1 FROM friends r WHERE r.a = ?2 AND r.b = ?1)`,
+        ).bind(email, who),
       ]);
       ctx.waitUntil(poke(env, [email, who], { t: "me" }));
     },
     answerInvite: async (roomId, yes) => {
       const done = await answerInvite(env, roomId, email, yes);
-      if (done) ctx.waitUntil(track(env, yes ? "invite_accepted" : "invite_declined", { user: email, dims: { book: roomId } }));
+      if (done)
+        ctx.waitUntil(
+          track(env, yes ? "invite_accepted" : "invite_declined", {
+            user: email,
+            dims: { book: roomId },
+          }),
+        );
       return done;
     },
-    invite: (roomId, who) => inviteMember(env, ctx, new URL(req0.url).origin, email, roomId, who, reqLang(req0)),
+    invite: (roomId, who) =>
+      inviteMember(
+        env,
+        ctx,
+        new URL(req0.url).origin,
+        email,
+        roomId,
+        who,
+        reqLang(req0),
+      ),
     removeMember: async (roomId, who) => {
       const no = await removeMember(env, roomId, who, en);
       if (!no) ctx.waitUntil(poke(env, [who], { t: "me" }));
       return no;
     },
-    pokeAgents: (roomId) => ctx.waitUntil(poke(env, [email], { t: "agents", book: roomId })),
-    pokeListeners: (roomId) => ctx.waitUntil(poke(env, [email], { t: "me", book: roomId })),
-    pokeFocus: (roomId) => ctx.waitUntil(poke(env, [email], { t: "focus", book: roomId })),
+    pokeAgents: (roomId) =>
+      ctx.waitUntil(poke(env, [email], { t: "agents", book: roomId })),
+    pokeListeners: (roomId) =>
+      ctx.waitUntil(poke(env, [email], { t: "me", book: roomId })),
+    pokeFocus: (roomId) =>
+      ctx.waitUntil(poke(env, [email], { t: "focus", book: roomId })),
     requestAccess: (roomId) =>
       requestAccess(
         {
@@ -373,12 +762,24 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
             await joinRoom(env, id, email);
             ctx.waitUntil(poke(env, [email], { t: "me" }));
           },
-          allowAsk: async () => (await env.LOGIN_LIMIT.limit({ key: `ask:${email}` })).success,
+          allowAsk: async () =>
+            (await env.LOGIN_LIMIT.limit({ key: `ask:${email}` })).success,
           told: async (id) => {
-            const name = (await env.DB.prepare(`SELECT name FROM users WHERE email = ?`).bind(email).first<{ name: string | null }>())?.name ?? undefined;
-            await bookStub(env, id).fetch(`https://book/access-requested?book=${id}`, { method: "POST", body: JSON.stringify({ who: email, name }) });
+            const name =
+              (
+                await env.DB.prepare(`SELECT name FROM users WHERE email = ?`)
+                  .bind(email)
+                  .first<{ name: string | null }>()
+              )?.name ?? undefined;
+            await bookStub(env, id).fetch(
+              `https://book/access-requested?book=${id}`,
+              { method: "POST", body: JSON.stringify({ who: email, name }) },
+            );
           },
-          track: (name, id) => ctx.waitUntil(track(env, name, { user: email, dims: { book: id } })),
+          track: (name, id) =>
+            ctx.waitUntil(
+              track(env, name, { user: email, dims: { book: id } }),
+            ),
         },
         roomId,
         email,
@@ -391,22 +792,64 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
       if (isDmId(roomId)) return false;
-      const req = await env.DB.prepare(`SELECT email FROM access_requests WHERE book_id = ? AND email = ? AND denied = 0`).bind(roomId, who).first<{ email: string }>();
+      const req = await env.DB.prepare(
+        `SELECT email FROM access_requests WHERE book_id = ? AND email = ? AND denied = 0`,
+      )
+        .bind(roomId, who)
+        .first<{ email: string }>();
       if (!req) return false;
       if (approve) {
-        await env.DB.prepare(`DELETE FROM access_requests WHERE book_id = ? AND email = ?`).bind(roomId, req.email).run();
+        await env.DB.prepare(
+          `DELETE FROM access_requests WHERE book_id = ? AND email = ?`,
+        )
+          .bind(roomId, req.email)
+          .run();
         // Asking to join was their yes: they're in now (the page they asked from opens the room, the email tells them).
         await joinRoom(env, roomId, req.email);
-        await inviteMember(env, ctx, new URL(req0.url).origin, email, roomId, req.email, reqLang(req0), { joined: true });
-      } else await env.DB.prepare(`UPDATE access_requests SET denied = 1 WHERE book_id = ? AND email = ?`).bind(roomId, req.email).run();
-      await bookStub(env, roomId).fetch("https://book/requests-changed", { method: "POST" });
+        await inviteMember(
+          env,
+          ctx,
+          new URL(req0.url).origin,
+          email,
+          roomId,
+          req.email,
+          reqLang(req0),
+          { joined: true },
+        );
+      } else
+        await env.DB.prepare(
+          `UPDATE access_requests SET denied = 1 WHERE book_id = ? AND email = ?`,
+        )
+          .bind(roomId, req.email)
+          .run();
+      await bookStub(env, roomId).fetch("https://book/requests-changed", {
+        method: "POST",
+      });
       return true;
     },
     createRoom: (title) => createBook(env, email, title),
     startRoom: async (text) => {
       if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
-      const out = await startRoom(env, ctx, new URL(req0.url).origin, email, text, reqLang(req0));
-      ctx.waitUntil(track(env, "book_created", { user: email, dims: { book: out.id, start: true, invited: out.invited.length, unknown: out.unknown.length, cost: out.cost } }));
+      const out = await startRoom(
+        env,
+        ctx,
+        new URL(req0.url).origin,
+        email,
+        text,
+        reqLang(req0),
+      );
+      ctx.waitUntil(
+        track(env, "book_created", {
+          user: email,
+          dims: {
+            book: out.id,
+            start: true,
+            invited: out.invited.length,
+            unknown: out.unknown.length,
+            cost: out.cost,
+          },
+        }),
+      );
       return out;
     },
     routeHome: async (text) => {
@@ -414,31 +857,64 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
       const started = Date.now();
       try {
         const out = await routeMessage(env, email, text);
-        ctx.waitUntil(track(env, "home_route", { user: email, dims: { ok: true, picked: !!out.pick, epic: !!out.pick?.epic_id, ms: Date.now() - started, cost: +out.cost.toFixed(6), model: env.MODEL_ROUTE } }));
+        ctx.waitUntil(
+          track(env, "home_route", {
+            user: email,
+            dims: {
+              ok: true,
+              picked: !!out.pick,
+              epic: !!out.pick?.epic_id,
+              ms: Date.now() - started,
+              cost: +out.cost.toFixed(6),
+              model: env.MODEL_ROUTE,
+            },
+          }),
+        );
         return out;
       } catch (e) {
         console.error("home route failed", String(e));
-        ctx.waitUntil(track(env, "home_route", { user: email, dims: { ok: false, ms: Date.now() - started } }));
+        ctx.waitUntil(
+          track(env, "home_route", {
+            user: email,
+            dims: { ok: false, ms: Date.now() - started },
+          }),
+        );
         throw e;
       }
     },
-    sameOrigin: !req0.headers.get("origin") || req0.headers.get("origin") === new URL(req0.url).origin,
-    allowSecretTry: async (key) => (await env.LOGIN_LIMIT.limit({ key })).success,
+    sameOrigin:
+      !req0.headers.get("origin") ||
+      req0.headers.get("origin") === new URL(req0.url).origin,
+    allowSecretTry: async (key) =>
+      (await env.LOGIN_LIMIT.limit({ key })).success,
     saveSecret: (table, value) => saveKey(env, email, value, table),
     checkFreestyleKey: (key) => checkFreestyleKey(env, key),
-    studio: { disconnect: () => studioSignOut(env, email), projects: (org) => studioProjects(env, new URL(req0.url).origin, email, org) },
+    studio: {
+      disconnect: () => studioSignOut(env, email),
+      projects: (org) =>
+        studioProjects(env, new URL(req0.url).origin, email, org),
+    },
     listenFresh: LISTEN_FRESH,
     hubSockets: async () => {
-      const r = await env.PEOPLE.get(env.PEOPLE.idFromName(email.toLowerCase())).fetch("https://person/hubs");
+      const r = await env.PEOPLE.get(
+        env.PEOPLE.idFromName(email.toLowerCase()),
+      ).fetch("https://person/hubs");
       return r.ok ? ((await r.json()) as HubSocket[]) : [];
     },
     sandboxes: sandboxOps(env, ctx, email, new URL(req0.url).origin, en),
     me: () => meFor(env, ctx, email, req0),
-    allowUpload: async () => (await env.UPLOAD_LIMIT.limit({ key: email })).success,
+    allowUpload: async () =>
+      (await env.UPLOAD_LIMIT.limit({ key: email })).success,
     saveAvatar: async (type, bytes) => {
-      await env.FILES.put(`avatars/${email}`, bytes, { httpMetadata: { contentType: type } });
+      await env.FILES.put(`avatars/${email}`, bytes, {
+        httpMetadata: { contentType: type },
+      });
       const v = Date.now();
-      await env.DB.prepare(`UPDATE users SET avatar = ?, avatar_src = 'own' WHERE email = ?`).bind(v, email).run();
+      await env.DB.prepare(
+        `UPDATE users SET avatar = ?, avatar_src = 'own' WHERE email = ?`,
+      )
+        .bind(v, email)
+        .run();
       // Everyone who draws you (their rail, DM list, skeleton) carries the version in their own /api/me.
       ctx.waitUntil(pokeRoommates(env, email, { t: "me" }));
       return v;
@@ -450,20 +926,40 @@ export function services(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }
     routerStats: (room) => routerStats(env.DB, email, room),
     setProfilePublic: (on) => setProfilePublic(env.DB, email, on),
     setReadReceipts: async (on) => {
-      await env.DB.prepare(`UPDATE users SET read_receipts = ? WHERE email = ?`).bind(on ? 1 : 0, email).run();
+      await env.DB.prepare(`UPDATE users SET read_receipts = ? WHERE email = ?`)
+        .bind(on ? 1 : 0, email)
+        .run();
       // Your DMs push their receipts again: the other person's tab drops (or gets back) your face and theirs at once.
-      const dms = await env.DB.prepare(`SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND b.dm IS NOT NULL`).bind(email).all<{ book_id: string }>();
-      ctx.waitUntil(Promise.all(dms.results.map((r) => bookStub(env, r.book_id).pushReceipts().catch(() => {}))));
+      const dms = await env.DB.prepare(
+        `SELECT m.book_id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND b.dm IS NOT NULL`,
+      )
+        .bind(email)
+        .all<{ book_id: string }>();
+      ctx.waitUntil(
+        Promise.all(
+          dms.results.map((r) =>
+            bookStub(env, r.book_id)
+              .pushReceipts()
+              .catch(() => {}),
+          ),
+        ),
+      );
       ctx.waitUntil(poke(env, [email], { t: "me" }));
       return { on };
     },
     setAutoApprove: async (on) => {
-      await env.DB.prepare(`UPDATE users SET auto_approve = ? WHERE email = ?`).bind(on ? 1 : 0, email).run();
+      await env.DB.prepare(`UPDATE users SET auto_approve = ? WHERE email = ?`)
+        .bind(on ? 1 : 0, email)
+        .run();
       ctx.waitUntil(poke(env, [email], { t: "me" }));
       return { on };
     },
     setHandle: (handle) => setHandle(env.DB, email, handle),
-    reportRoom: (room) => (env.METRICS_ROOMS ?? "").split(",").map((x) => x.trim()).includes(room),
+    reportRoom: (room) =>
+      (env.METRICS_ROOMS ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .includes(room),
     aiSpend: () => aiSpend(env),
     infraMonitor: (window) => infraMonitor(env, window),
     growthMetrics: (window) => growthMetrics(env, window),

@@ -336,7 +336,10 @@
           class="grid size-5 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent"
           onclick={closeSearch}><Icon icon="x" size={12} /></button
         >
-      </div>{:else}<div class="flex min-w-0 gap-1.5" role="tablist">
+      </div>{:else}<div
+        class="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]"
+        role="tablist"
+      >
         {#each chips.filter(([key]) => loading || chipState.chips.includes(key)) as [key, label] (key)}<button
             type="button"
             role="tab"
@@ -344,21 +347,15 @@
             data-inbox-chip={key}
             class={cn(
               // As tall as the magnifier and pin buttons beside them (26px): one compact row.
-              "flex h-[26px] cursor-pointer items-center rounded-full border border-sidebar-border px-2 text-[11px] leading-none",
+              "flex h-[26px] shrink-0 cursor-pointer items-center rounded-full whitespace-nowrap border border-sidebar-border px-2 text-[11px] leading-none",
               active === key
                 ? "bg-foreground text-background"
                 : "bg-muted text-foreground hover:bg-accent",
             )}
-            onclick={() => (filter = key)}
-            >{label}{#if loading}<!-- Inline in the chip (a button holds no div): Skeleton's look on a span. --><span
-                data-slot="skeleton"
-                class="ml-1 inline-block h-2.5 w-3 animate-pulse rounded-md bg-secondary-hover align-middle motion-reduce:[animation-duration:0.01ms] motion-reduce:[animation-iteration-count:1]"
-              ></span>{:else}<span class="ml-1 opacity-60"
-                >{view.counts[key]}</span
-              >{/if}</button
+            onclick={() => (filter = key)}>{label}</button
           >{/each}
       </div>
-      <div class="ml-auto flex gap-0.5">
+      <div class="ml-auto flex shrink-0 gap-0.5">
         <button
           type="button"
           data-inbox-search-open

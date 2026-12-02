@@ -44,7 +44,7 @@ for (const name of [
         "requestAnimationFrame",
         "cancelAnimationFrame",
         "matchMedia",
-  "localStorage",
+        "localStorage",
       ].includes(name)
         ? value.bind(environment)
         : value,
@@ -164,6 +164,14 @@ test("the skeleton has the real row's shape", () => {
   );
   const row = real.target.querySelector("[data-inbox-row]")!;
   expect(row).toBeTruthy();
+  // The preview line keeps one height with or without its 18px badge: opening a DM (its count gone) moves nothing.
+  expect(
+    classes(row.querySelector("[data-inbox-preview-line]")!).has("h-[18px]"),
+  ).toBe(true);
+  // Chips never wrap ("Pra você") nor squeeze: the bar scrolls sideways instead.
+  for (const chip of real.target.querySelectorAll("[data-inbox-chip]"))
+    for (const name of ["whitespace-nowrap", "shrink-0"])
+      expect(classes(chip).has(name)).toBe(true);
   // Same box: padding, gap, no divider.
   for (const name of ["px-3", "py-2.5", "gap-2.5"])
     expect(classes(skeleton).has(name)).toBe(classes(row).has(name));
@@ -193,12 +201,14 @@ test("the skeleton has the real row's shape", () => {
   real.done();
 });
 
-test("chip count placeholders sit inline in the chip; a cached room draws no skeleton", () => {
+test("chips carry only their label, no count nor its placeholder; a cached room draws no skeleton", () => {
   const loading = render(baseRoom({}));
-  const placeholder = loading.target.querySelector(
-    "[data-inbox-chip] [data-slot=skeleton]",
-  )!;
-  expect(placeholder.tagName).toBe("SPAN");
+  expect(
+    loading.target.querySelector("[data-inbox-chip] [data-slot=skeleton]"),
+  ).toBeNull();
+  expect(
+    loading.target.querySelector("[data-inbox-chip]")?.textContent?.trim(),
+  ).toBe("Pra você");
   loading.done();
   const cached = render(baseRoom({ at: 5 }));
   expect(cached.target.querySelector("[data-inbox-skeleton]")).toBeNull();
