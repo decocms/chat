@@ -27,7 +27,7 @@ The app's menu bar part only draws the menu. The logic is in the deco-chat CLI (
 
 The words of the menu are in Portuguese or English. The CLI selects the language from `DECO_CHAT_LANG`, `LANG` or, on macOS, the system locale.
 
-To test the core without the app, run `deco-chat tray`. To use another core, set `DECO_CHAT_TRAY_CORE` (for example `bun cli/deco-chat.ts tray`).
+To test the core without the app, run `deco-chat watch --menu`. It writes the menu lines to stdout and its own log lines to stderr. To use another core, set `DECO_CHAT_TRAY_CORE` to the full command (for example `bun cli/deco-chat.ts watch --menu`). There is no `deco-chat tray` command.
 
 ## Updates
 
