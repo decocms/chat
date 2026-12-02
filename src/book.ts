@@ -1153,9 +1153,13 @@ export class Book extends DurableObject<Env> {
   private callEvent(): Extract<RoomEvent, { t: "call" }> {
     return { t: "call", noRecord: this.get("call_norec") === "1", call: this.callPeers(), thread: this.liveCallThread(), ring: this.ringState(), ...(this.isDm ? { consent: this.callConsent() } : {}), transcriptOff: this.transcriptOff };
   }
-  /** Every socket of the room hears it, the call's own sockets too (isCallSocket). */
+  /** Every socket of the room hears it, the call's own sockets too (isCallSocket). So do the tabs that show the
+   *  room over HTTP (the data flow, room.here): they have no room socket, and the call's own socket feeds only the
+   *  call session, so without the live event the stage draws the roster of the room's last read. */
   private broadcastCall() {
-    this.sendTo(this.sockets(undefined, true), this.callEvent());
+    const event = this.callEvent();
+    this.sendTo(this.sockets(undefined, true), event);
+    this.dataflowBroadcast(event);
   }
   /** A DM's call: who said yes or no to the recording, for this call only (Jonas, 2026-11-25: a DM has the notice,
    *  and is recorded only if both accept). A room's call is always recorded, with the notice on the stage. */
