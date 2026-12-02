@@ -63,7 +63,7 @@ export type Env = {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   AGENT_LIMIT: RateLimit;
-  /** Every /mcp call, per person (src/agent.ts handleAgentMcp). */
+  /** /mcp JSON-RPC requests (POST with an id) per person (src/agent.ts handleAgentMcp). */
   MCP_LIMIT: RateLimit;
   EMAIL: SendEmail;
   AI_LIMIT: RateLimit;

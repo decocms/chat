@@ -538,7 +538,7 @@ async function rpc(method: string, params: unknown, agent: string): Promise<any>
   });
   if (r.status === 401) return die("Session rejected. Ask your human to run, in their own terminal: deco-chat login");
   // 429: over the per-person cap (src/agent.ts MCP_LIMIT); loops wait and try again like on a 5xx.
-  if (r.status >= 500 || r.status === 429) throw Object.assign(new Error(`deco.chat ${r.status}`), { transient: true });
+  if (r.status >= 500 || r.status === 429) throw Object.assign(new Error(r.status === 429 ? "deco.chat 429: too many calls from your account this minute; wait a few seconds and try again" : `deco.chat ${r.status}`), { transient: true });
   const j = (await r.json()) as { result?: any; error?: { message: string } };
   if (j.error) die(j.error.message);
   return j.result;

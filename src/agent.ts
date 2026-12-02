@@ -3499,7 +3499,10 @@ export async function handleAgentMcp(
           },
         }),
       );
-    return rpcError(body.id ?? null, -32000, "Too many deco.chat calls from your account this minute: wait a few seconds and try again.", 429);
+    return Response.json(
+      { jsonrpc: "2.0", id: body.id ?? null, error: { code: -32000, message: "Too many deco.chat calls from your account this minute: wait a few seconds and try again." } },
+      { status: 429, headers: { "retry-after": "15" } },
+    );
   }
   const origin = new URL(request.url).origin;
   // The agent = this MCP session (Mcp-Session-Id, issued at initialize and owned by this person); clients that
