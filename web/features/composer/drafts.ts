@@ -31,7 +31,7 @@ import {
   type OutboxItem,
   type OutboxStore,
 } from "./outbox";
-import { optimisticWaits } from "../waits/optimistic";
+import { answeredBy, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { attempt, CONFIRM_MS, createAction } from "../optimistic";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
@@ -439,14 +439,9 @@ export function createComposerDrafts(
       const send = request;
       // Your reply answers what waited on you (the orange message, the red number): it goes at once (waits/optimistic.ts),
       // as the room clears it (src/book.ts answeredHere): the replied message's wait, and the asks and the answers to
-      // your Home requests in its thread.
+      // your Home requests in its thread, and the thread's "ready to close".
       const hidden = optimisticWaits.hide(
-        (wait) =>
-          wait.book_id === scope.roomId &&
-          ((item.replyId !== undefined &&
-            (wait.ref === `m${item.replyId}` ||
-              wait.ref === `a${item.replyId}`)) ||
-            (/^[mr]/.test(wait.ref) && wait.thread === item.thread)),
+        answeredBy(scope.roomId, item.thread, item.replyId),
       );
       const { outcome, answer, error } = await attempt(() => {
         if (!send) throw new Error("offline");

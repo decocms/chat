@@ -1706,7 +1706,11 @@ export class Book extends DurableObject<Env> {
   }
   async answeredHere(email: string, thread: string, id: number) {
     const bookId = this.get("book_id"); if (!bookId) return;
-    const r = await this.env.DB.prepare(`DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) < ?`).bind(bookId, email, thread, id).run();
+    // Their thread's "Pronta pra fechar" (e<thread>, review|…) goes too (Gimenes): replying there is acting on it.
+    // Only a person's post calls this, so an agent's delivery doesn't clear it. Same as waits/optimistic.ts answeredBy.
+    const r = await this.env.DB.prepare(
+      `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) < ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`,
+    ).bind(bookId, email, thread, id, thread).run();
     if (r.meta.changes) await poke(this.env, [email], { t: "me" });
   }
   /** Someone (a person, an agent, @vibe) wrote in a thread where a person's Home request (routed) is still their last
