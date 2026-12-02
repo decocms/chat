@@ -92,6 +92,7 @@
   <li
     data-dm={entry.room.id}
     data-presence={online ? "online" : "offline"}
+    class={inbox ? "-mx-2 max-md:-mx-4" : undefined}
     use:roomMenuTrigger={(trigger, point) =>
       controller.openMenu(entry.room.id, trigger, point)}
   >
@@ -169,7 +170,14 @@
         ondismiss={controller.callbacks.dismiss}
       />{/if}</SidebarHeader
   >
-  <ul class="m-0 flex min-h-0 list-none flex-col gap-0.5 overflow-y-auto p-0">
+  <!-- With sidebarInbox the DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
+       edges and the other rows keep their inset. -->
+  <ul
+    class={[
+      "m-0 flex min-h-0 list-none flex-col overflow-y-auto",
+      inbox ? "-mx-2 px-2 max-md:-mx-4 max-md:px-4" : "gap-0.5 p-0",
+    ]}
+  >
     <!-- Desktop: Home is the Caixa de entrada (Gimenes #3967), one row with its count. -->
     <li data-home-inbox-desk class="max-md:hidden">
       <InboxRow

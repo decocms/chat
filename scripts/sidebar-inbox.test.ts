@@ -5,7 +5,10 @@ import { flagsFor } from "../src/flags";
 import {
   forYou,
   dmInbox,
+  inboxDiff,
   inboxLoading,
+  keepForYou,
+  withLeaving,
   inboxOrder,
   inboxProgress,
   inboxRows,
@@ -216,4 +219,32 @@ test("DM rows: who wrote last, one signal (mention > need > unread > agent dot)"
     kind: "need",
   });
   expect(dmInbox({}, ME, "Zip", [], null).preview).toBeNull();
+});
+
+test("motion: diff and leaving rows kept in place", () => {
+  expect(inboxDiff(["a", "b", "c"], ["b", "d", "c"])).toEqual({
+    entered: ["d"],
+    left: ["a"],
+  });
+  const r = (id: string) => ({ epic: { id } });
+  const leaving = new Map([
+    ["a", { row: r("a"), index: 0 }],
+    ["x", { row: r("x"), index: 9 }],
+  ]);
+  expect(
+    withLeaving([r("b"), r("c")], leaving).map((row) => row.epic.id),
+  ).toEqual(["a", "b", "c", "x"]);
+});
+
+test("for you is kept while loaded messages change (no flicker on select), until done", () => {
+  const kept = new Set<string>();
+  const row = (forYou: boolean, done = false) => ({
+    epic: { id: "a" },
+    forYou,
+    done,
+  });
+  expect(keepForYou([row(true)], kept)[0]!.forYou).toBe(true);
+  expect(keepForYou([row(false)], kept)[0]!.forYou).toBe(true); // its messages were dropped by a reload
+  expect(keepForYou([row(false, true)], kept)[0]!.forYou).toBe(false);
+  expect(keepForYou([row(false)], kept)[0]!.forYou).toBe(false);
 });
