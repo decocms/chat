@@ -15,7 +15,7 @@ import { menuOf } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
 import { codexShellArgs, readCodexIncludeOnly } from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
-import { cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
+import { checkEvery, cliUpdate as cliUpdateSteps, inApp, linkCli, ownerApp, PKG, setupCommand, updateSteps, userCli } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
 import { codexNewsKey, codexWakeFallbackDelay, deliverCodexWake } from "./codexWake";
@@ -2273,7 +2273,7 @@ async function menuCore(): Promise<void> {
     if (!who) return out({ icon: "off", menu: [{ id: "login", label: tr.login }, { sep: true }, { id: "quit", label: tr.quit }] });
     const newest = [appBehind() && `deco.chat ${deco.appLatest}`, cliBehind() && `CLI ${deco.cliLatest}`].filter(Boolean).join(" · ");
     // As macOS apps do (Sparkle): "Procurar atualizações"; a click checks, then "Instalar atualização · <version>"
-    // or "Atualizado" (Gimenes #5640). Nothing is checked before the click. The version line already names the
+    // or "Atualizado" (Gimenes #5640). A check without a click (quietCheck, every 4 h) shows only the Install line. The version line already names the
     // version that runs: "Atualizado" adds only a version it does not show, the CLI after a CLI update (#6073).
     const version = appVersion ? `deco.chat ${appVersion}` : `CLI ${VERSION}`;
     const waiting = deco.state === "updating" ? "" : onDisk();
@@ -2409,6 +2409,22 @@ async function menuCore(): Promise<void> {
   }
   draw();
   const timer = setInterval(() => draw(), 15_000);
+  // Without a click too (Thales, 2026-12-02): on start and every 4 h, the same scan as "Procurar atualizações". It only
+  // shows a newer version ("Instalar atualização · <version>"), it installs nothing. It does not show "Procurando…" or
+  // "Atualizado", and it leaves a click's check, an update and a failed line alone. A read that fails changes nothing:
+  // the next tick reads again.
+  const quietCheck = async () => {
+    const idle = () => deco.state === "" || deco.state === "checked";
+    if (!idle()) return;
+    await scan(readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN);
+    if (!idle() || (!appBehind() && !cliBehind())) return;
+    clearTimeout(rest);
+    deco.state = "checked";
+    deco.installed = "";
+    deco.why = "";
+    draw();
+  };
+  const stopChecks = checkEvery(quietCheck, (e) => process.stderr.write(`deco.chat: update check failed: ${e instanceof Error ? e.message : String(e)}\n`));
   let buf = "";
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", async (chunk: string) => {
@@ -2419,13 +2435,14 @@ async function menuCore(): Promise<void> {
       let click = "";
       try { click = String((JSON.parse(line) as { click?: unknown }).click ?? ""); } catch { continue; }
       const origin = readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN;
-      if (click === "quit") { clearInterval(timer); process.exit(0); }
+      if (click === "quit") { clearInterval(timer); stopChecks(); process.exit(0); }
       if (click === "open") { openBrowser(origin); continue; }
       if (click === "login") { await login(DEFAULT_ORIGIN).catch(() => {}); draw(); continue; }
       if (click === "relaunch" && bundle) {
         // The shell quits when this core ends; the new app opens a moment later.
         spawn("sh", ["-c", `sleep 1; open ${JSON.stringify(bundle)}`], { stdio: "ignore", detached: true }).unref();
         clearInterval(timer);
+        stopChecks();
         process.exit(0);
       }
       if (click === "update" && deco.state !== "updating") void update(origin);

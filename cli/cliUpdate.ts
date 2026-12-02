@@ -138,3 +138,32 @@ export function installCommand(origin: string): string {
   const url = `${origin.replace(/\/+$/, "")}/install.sh`;
   return `f=$(mktemp) && curl -fsSL '${url.replace(/'/g, "")}' -o "$f" && sh "$f"; c=$?; rm -f "$f"; exit $c`;
 }
+
+/** How often the menu checks for a newer version without a click. /api/tray/latest has a 5-minute edge cache. */
+export const UPDATE_CHECK_EVERY = 4 * 60 * 60_000;
+
+/**
+ * Runs `check` now and then each `every` ms, until the returned function stops it. A check that throws is given to
+ * `fail` and the next tick tries again; a tick while a check still runs is skipped. The timer is unref'd, so it never
+ * keeps the process alive. `timers` is for the tests.
+ */
+export function checkEvery(
+  check: () => Promise<void>,
+  fail: (e: unknown) => void,
+  every = UPDATE_CHECK_EVERY,
+  timers: { set: (fn: () => void, ms: number) => unknown; clear: (t: unknown) => void } = {
+    set: (fn, ms) => setInterval(fn, ms),
+    clear: (t) => clearInterval(t as ReturnType<typeof setInterval>),
+  },
+): () => void {
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try { await check(); } catch (e) { fail(e); } finally { busy = false; }
+  };
+  void tick();
+  const timer = timers.set(() => void tick(), every);
+  (timer as { unref?: () => void } | undefined)?.unref?.();
+  return () => timers.clear(timer);
+}

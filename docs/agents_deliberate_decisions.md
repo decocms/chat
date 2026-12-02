@@ -4541,3 +4541,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. People who did not try the inbox lose drag ordering of threads and the tree's thread menu.
 - Undo: Revert this PR.
 - Status: open
+
+### 2026-12-02 · feat/update-check-every-4h · The quiet update check shows only Install
+
+- Agent: Claude Opus 5.5
+- Context: Thales approved an update check without a click in the menu core (`deco-chat watch --menu`): on start and every 4 hours, with the same reads as "Procurar atualizações", to show a newer version and install nothing. He did not say what the line shows during and after a check without a click.
+- Decision:
+  - The check without a click calls the same `scan` as a click. It changes the line only when a newer version exists: then the line is "Instalar atualização · <version>", as after a click.
+  - It does not show "Procurando atualizações…", "Atualizado" or "Não deu para ler a versão nova". A failed read changes nothing, and the next tick reads again (an error that throws goes to stderr).
+  - It does nothing while a click's check or an update runs, and it does not replace a failed line (its reason stays until the person clicks).
+  - A tick while a check still runs is skipped. The timer is unref'd and stops on "Sair" and "Reabrir".
+- Other options: Call the click's `check` (the line flickers to "Procurando…" and "Atualizado" every 4 hours, and an offline machine shows a failed line). Replace a failed line with the Install line.
+- Risk: low. The worst case is a line that shows a newer version up to 4 hours late, as before.
+- Undo: Revert the commit.
+- Status: open
