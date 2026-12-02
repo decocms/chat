@@ -3,7 +3,6 @@ import type { HomeLanguage } from "../features/home/copy";
 import type { Room, Epic, Attachment } from "../../shared/room";
 import type { RequestRoomCommand } from "./roomConnection";
 import type { SendRoomCommand } from "../../shared/commands";
-import type { NavigationSession } from "../features/navigation/session";
 import type { PinsSession } from "../features/pins/session";
 import type { PinAppTarget } from "../features/pins/model";
 
@@ -49,26 +48,19 @@ export type SidebarProps = {
     [collapsed: boolean, rows?: import("svelte").Snippet]
   >;
   friends?: string[];
-  /** The flag sidebarInbox (src/flags.ts): the threads as an in-room inbox (InboxList) in place of the tabs and tree. */
-  inbox?: boolean;
-  /** With the inbox: the room's message search for its inline results (the top bar's, GET /api/books/:id/search). */
+  /** The room's message search for its inline results (the top bar's, GET /api/books/:id/search). */
   search?: (
     filter: import("../features/chat/roomSearch").SearchFilter & {
       before?: number;
     },
     signal: AbortSignal,
   ) => Promise<import("../../shared/schemas").RoomSearchResult>;
-  /** With the inbox: open a message the search found, in its thread. */
+  /** Open a message the search found, in its thread. */
   onjump?: (id: number, thread: string) => void;
   vb: SidebarBridge;
   send: SendRoomCommand;
   request: RequestRoomCommand;
   onopen: (id: string) => void;
-  /** The person picked a threads tab (Mine, Open, Done). */
-  onviewchange: (
-    view: import("../features/navigation/model").ThreadView,
-  ) => void;
-  navigation: NavigationSession;
   pins: PinsSession;
   onopenpinfile: (file: Attachment) => void;
   onopenpinapp: (app: PinAppTarget) => void;

@@ -1,4 +1,4 @@
-// The room sidebar's inbox (flag sidebarInbox) in happy-dom: its loading skeleton has the real row's shape, the chip
+// The room sidebar's inbox in happy-dom: its loading skeleton has the real row's shape, the chip
 // placeholders sit inline, and a room that already has its state (a cached one) never draws the skeleton.
 import { expect, test } from "bun:test";
 import { plugin } from "bun";
@@ -216,21 +216,6 @@ test("chips carry only their label, no count nor its placeholder; a cached room 
     cached.target.querySelector("[data-inbox-chip] [data-slot=skeleton]"),
   ).toBeNull();
   cached.done();
-});
-
-test("the flag is known before /api/me from the last answer", async () => {
-  const { sidebarInbox } =
-    await import("../web/features/room-sidebar/inboxFlag");
-  const data = new Map<string, string>();
-  const store = {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, v),
-  } as Storage;
-  expect(sidebarInbox(null, store)).toBe(false);
-  expect(sidebarInbox({ flags: { sidebarInbox: true } }, store)).toBe(true);
-  expect(sidebarInbox(null, store)).toBe(true); // a reload, /api/me not here yet: the inbox, never the old list
-  expect(sidebarInbox({ flags: {} }, store)).toBe(false);
-  expect(sidebarInbox(null, store)).toBe(false);
 });
 
 const epic = (

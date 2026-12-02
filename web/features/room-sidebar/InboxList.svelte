@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The room's threads as an inbox (flag sidebarInbox): chips, then one row per thread (inbox.ts).
+  // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import AgentMark from "../../lib/components/AgentMark.svelte";

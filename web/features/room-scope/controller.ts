@@ -41,10 +41,6 @@ import {
 import { knownViewerFiles, sameFile, fileVersions } from "../file-viewer/model";
 import { consumeFileViewerPop } from "../file-viewer/navigation";
 import {
-  createNavigationSession,
-  syncNavigationSession,
-} from "../navigation/session";
-import {
   createPinsSession,
   syncPinsSession,
   disposePinsSession,
@@ -201,11 +197,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? `${Math.round(m / 60)} h`
           : `${Math.round(m / 1440)} d`;
   };
-  const navigation = createNavigationSession(
-    scope.roomId,
-    null,
-    browser.storage,
-  );
   const pins = createPinsSession(scope.roomId),
     files = createFilesSession(scope.roomId, browser.clock);
   const mutations = createRoomMutations(
@@ -907,7 +898,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       syncPinsSession(pins, value);
       if (fresh) pins.filesRequested = false;
       if (snapshot.phase === "live") requestPinnedFiles(pins, value, send);
-      syncNavigationSession(navigation, value, snapshot.thread);
       mutations.sync(value, request);
       viewer.sync(value, request, fresh);
       side.sync(value, request, fresh);
@@ -1306,7 +1296,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             mutations,
             presence: data ?? undefined,
             vb: sidebarBridge,
-            navigation,
             pins,
             send,
             request,
@@ -1323,12 +1312,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             },
             onopen: (target) => {
               if (current()) pickThread(target);
-            },
-            onviewchange: (view) => {
-              if (current()) {
-                navigation.state.update((before) => ({ ...before, view }));
-                project("stay");
-              }
             },
             onopenpinfile: (file) => {
               if (current()) openFile(file);

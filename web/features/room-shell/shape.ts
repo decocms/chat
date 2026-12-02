@@ -10,7 +10,3 @@ export const MESSAGE_ROW = "flex items-start gap-4";
  *  ended 3px below its text, so its run's second message sat farther than the third (Valls). What sticks out (an
  *  agent's corner face) only draws over the gap. */
 export const MESSAGE_AVATAR = "w-10 shrink-0 max-h-10";
-
-/** An epic row's task progress (navigation/EpicTree.svelte): a 2px bar under the title, on a gray track. */
-export const EPIC_PROGRESS =
-  "pointer-events-none absolute right-3 bottom-1 left-11 h-[3px] w-auto rounded-full bg-foreground/10";

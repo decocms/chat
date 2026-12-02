@@ -1,4 +1,4 @@
-// The room sidebar as an in-room inbox (flag sidebarInbox, src/flags.ts): one row per thread (thread = epic), with the
+// The room sidebar as an in-room inbox: one row per thread (thread = epic), with the
 // chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
@@ -223,7 +223,7 @@ export function shortAgo(ts: number, now: number, en = false) {
   if (min < 2880) return en ? "yesterday" : "ontem";
   return `${Math.round(min / 1440)} d`;
 }
-/** A DM's row (DmNav with sidebarInbox): who wrote last and its one signal, from the room's summary in /api/me. */
+/** A DM's row (DmNav): who wrote last and its one signal, from the room's summary in /api/me. */
 export function dmInbox(
   room: {
     last_by?: string | null;

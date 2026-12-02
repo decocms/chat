@@ -4531,3 +4531,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a very tall screen with very short messages, 20 may not fill the chat: it grows on the next frames, as on a phone.
 - Undo: Set the computer's size in `web/features/room-scope/controller.ts` back to `CHAT_WINDOW`.
 - Status: open
+
+### 2026-12-02 · feat/inbox-ga · The room inbox is the sidebar for everyone
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved GA of the in-room inbox ("GA, remover as flags e lançar pra todo mundo, remover legacy code etc."). Until now it was behind the `sidebarInbox` flag for two people.
+- Decision: The flag is gone (`src/flags.ts`, `/api/me` `flags.sidebarInbox`, the `vb:sidebarInbox` cache). Every room sidebar is `InboxList`: chips Pra você · Todas · Done, inline search, and the pinned items behind its pin button. Every DM list is `InboxRow` rows. Deleted: `EpicTree` and its Mine · Open · Done tabs, `ThreadMenu`, the navigation session and model (`web/features/navigation/model.ts`, `session.ts`), the old skeleton sidebar, the old DM rows in `DmNav`, and the room search field in the desktop top bar. A DM keeps its search field in the bar, because a DM has no inbox. The phone keeps the Search pane button in the bar. The deleted tests are the ones for the old list; the inbox tests cover the new one.
+- Other options: Keep the old list as a setting (two code paths for one job).
+- Risk: medium. People who did not try the inbox lose drag ordering of threads and the tree's thread menu.
+- Undo: Revert this PR.
+- Status: open

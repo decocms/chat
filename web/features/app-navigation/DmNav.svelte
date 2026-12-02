@@ -47,13 +47,11 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import InboxItem from "../room-sidebar/InboxRow.svelte";
   import { dmInbox, shortAgo } from "../room-sidebar/inbox";
-  import { sidebarInbox } from "../room-sidebar/inboxFlag";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
-  import RoomLink from "./RoomLink.svelte";
   import RoomRow from "./RoomRow.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
@@ -83,74 +81,60 @@
   const waits = $derived(waitsByRoom($personal.me?.waits ?? []));
   const current = $derived($nav.roomId ?? null);
   const archivedDms = $derived($personal.me?.archived_dms ?? 0);
-  /** The flag sidebarInbox (src/flags.ts): DMs as inbox rows (InboxRow); off, the rows of today. */
-  const inbox = $derived(sidebarInbox($personal.me));
 </script>
 
 {#snippet dm(entry: DmEntry)}
   <!-- You are always online to yourself: this page is connected. -->
   {@const online = entry.self || $personal.online[entry.email] === true}
+  {@const row = dmInbox(
+    entry.room,
+    $personal.me?.email ?? "",
+    entry.name,
+    waits.get(entry.room.id) ?? [],
+    current === entry.room.id
+      ? null
+      : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
+  )}{@const title = entry.self ? homeText(lang, "you") : entry.name}
   <li
     data-dm={entry.room.id}
     data-presence={online ? "online" : "offline"}
-    class={inbox ? "-mx-2 max-md:-mx-4" : undefined}
+    class="-mx-2 max-md:-mx-4"
     use:roomMenuTrigger={(trigger, point) =>
       controller.openMenu(entry.room.id, trigger, point)}
   >
-    {#if inbox}{@const row = dmInbox(
-        entry.room,
-        $personal.me?.email ?? "",
-        entry.name,
-        waits.get(entry.room.id) ?? [],
-        current === entry.room.id
-          ? null
-          : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
-      )}{@const title = entry.self
-        ? homeText(lang, "you")
-        : entry.name}<InboxItem
-        href={targetHref({ roomId: entry.room.id })}
-        selected={current === entry.room.id}
-        {title}
-        time={entry.room.updated_at
-          ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
-          : null}
-        strong={!!row.signal}
-        preview={row.preview}
-        signal={row.signal}
-        labels={{
-          you: homeText(lang, "you"),
-          need: homeText(lang, "mentionsYou"),
-          mention: homeText(lang, "mentionsYou"),
-        }}
-        onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
-      >
-        {#snippet avatar()}<RoomAvatar
-            size="sm"
-            {title}
-            person={entry}
-            presence={{
-              online,
-              label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
-            }}
-            {lang}
-            surface="sidebar"
-            unread={null}
-            busy={false}
-            waits={[]}
-            call={null}
-          />{/snippet}
-      </InboxItem>{:else}<RoomLink
-        room={entry.room}
-        dm={entry}
-        selfLabel={homeText(lang, "you")}
-        {online}
-        seen={$personal.seen[entry.room.id] ?? 0}
-        waits={waits.get(entry.room.id) ?? []}
-        now={$personal.now}
-        {lang}
-        selected={current === entry.room.id}
-        onnavigate={controller.callbacks.navigate}
-      />{/if}
+    <InboxItem
+      href={targetHref({ roomId: entry.room.id })}
+      selected={current === entry.room.id}
+      {title}
+      time={entry.room.updated_at
+        ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
+        : null}
+      strong={!!row.signal}
+      preview={row.preview}
+      signal={row.signal}
+      labels={{
+        you: homeText(lang, "you"),
+        need: homeText(lang, "mentionsYou"),
+        mention: homeText(lang, "mentionsYou"),
+      }}
+      onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
+    >
+      {#snippet avatar()}<RoomAvatar
+          size="sm"
+          {title}
+          person={entry}
+          presence={{
+            online,
+            label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
+          }}
+          {lang}
+          surface="sidebar"
+          unread={null}
+          busy={false}
+          waits={[]}
+          call={null}
+        />{/snippet}
+    </InboxItem>
   </li>{/snippet}
 
 <nav
@@ -161,7 +145,7 @@
     // Its own type: the home's aside inherits the shell's leading-6 (24px), a DM's room sidebar leading-5 (20px).
     // Inherited, every row was 4px taller at home, so Inbox ↔ Você moved the list (Gimenes).
     "flex min-h-0 flex-col gap-3 font-sans text-sm leading-5",
-    inbox && "md:shrink-0",
+    "md:shrink-0",
   ]}
 >
   <!-- The sidebar's name, like a room's, with a new message (+) at its end. -->
@@ -176,15 +160,13 @@
         ondismiss={controller.callbacks.dismiss}
       />{/if}</SidebarHeader
   >
-  <!-- With sidebarInbox the DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
+  <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul
     class={[
       "m-0 flex min-h-0 list-none flex-col overflow-y-auto",
-      // With the inbox the desktop sidebar scrolls whole, so the list runs behind the user center (like a room's).
-      inbox
-        ? "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:overflow-visible"
-        : "gap-0.5 p-0",
+      // The desktop sidebar scrolls whole, so the list runs behind the user center (like a room's).
+      "-mx-2 px-2 max-md:-mx-4 max-md:px-4 md:overflow-visible",
     ]}
   >
     <!-- Desktop: Home is the Caixa de entrada (Gimenes #3967), one row with its count. -->

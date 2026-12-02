@@ -2089,10 +2089,8 @@ test("a room still loading draws its pane open or closed as the room will open i
   expect(
     (await draw()).querySelector("[data-room-skeleton-document]"),
   ).not.toBe(null);
-  // The main thread's bar holds the room's search, as RoomHeader draws it (#318).
-  expect((await draw()).textContent).toContain(
-    h.services.t("Buscar nesta sala").slice(0, 6),
-  );
+  // The main thread's bar reads "Main thread", as RoomHeader draws it; the search is in the inbox.
+  expect((await draw()).textContent).toContain(h.services.t("Sala principal"));
 });
 
 test("a DM still loading is named after the other person and its main thread reads Conversation", async () => {

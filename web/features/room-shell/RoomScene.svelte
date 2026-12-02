@@ -14,7 +14,6 @@
   import { createRoomLayoutBrowser } from "../room-layout/browser";
   import RoomLayout from "../room-layout/RoomLayout.svelte";
   import Sidebar from "../room-sidebar/Sidebar.svelte";
-  import { sidebarInbox } from "../room-sidebar/inboxFlag";
   import Chat from "../chat/Chat.svelte";
   import Composer from "../composer/Composer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
@@ -499,7 +498,6 @@
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
-        inbox={sidebarInbox($personal.me)}
         search={(filter, signal) =>
           services.personal.api.roomSearch(
             $view!.sidebar.room.id,
@@ -564,7 +562,6 @@
         {layout}
         {current}
         {back}
-        noSearch={sidebarInbox($personal.me)}
         tabs={$view.toolbar}
         viewControls={callReady && !callIdle ? callControls : undefined}
         agentsOnline={$view.sidebar.presence?.agents.filter(
