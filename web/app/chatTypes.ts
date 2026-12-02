@@ -6,7 +6,27 @@ import type {
 } from "../features/rich-text/types";
 import type { AppLink } from "../features/rich-text/appLinks";
 import type { ForwardPort } from "../features/forward/types";
-export type ChatMessage = Message & { runs?: number[]; group?: ChatMessage[] };
+import type { OutboxItem } from "../features/composer/outbox";
+import type { Readable } from "svelte/store";
+export type ChatMessage = Message & {
+  runs?: number[];
+  group?: ChatMessage[];
+  /** A message you sent that the room did not echo yet (composer/outbox.ts): only on this device. */
+  outgoing?: {
+    clientId: string;
+    status: "sending" | "failed";
+    error?: string;
+    baseline: number;
+  };
+};
+/** The unsent messages of the chat's thread (composer/outbox.ts) and their actions. */
+export type ChatOutbox = {
+  items: Readable<readonly OutboxItem[]>;
+  /** Sends it again with the same client_id (a new one only after "idempotency conflict": nothing was stored). */
+  retry(clientId: string): void;
+  /** Removes it from this device only (the room may still have it, when its send was unclear). */
+  discard(clientId: string): void;
+};
 /** Formatting data only; all message presentation is done by components. */
 export type ChatBridge = {
   t: (text: string, vars?: Record<string, string | number>) => string;
@@ -79,4 +99,6 @@ export type ChatProps = {
   onloadolder: () => void;
   /** The room is live (its socket's state), not the copy from IndexedDB: only then do new rows pop in. Default: true. */
   live?: boolean;
+  /** Your unsent messages of this thread, drawn at its end. None in a read-only chat. */
+  outbox?: ChatOutbox;
 };

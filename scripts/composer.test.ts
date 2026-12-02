@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import {
   createComposerDrafts,
-  definiteMessageFailure,
   type ComposerClock,
 } from "../web/features/composer/drafts";
+import { storageOutbox } from "../web/features/composer/outbox";
 import { MAX_STORED, storageDrafts } from "../web/features/composer/draftStore";
 import {
   mediaType,
@@ -262,123 +262,6 @@ test("account room/thread draft scopes stay separate and reset invalidates old o
   h.entry.edit("late");
   expect(get(h.entry.state).text).toBe("");
   expect(get(h.drafts.entry(h.scope).state).text).toBe("");
-});
-test("the box empties as a message is sent; ACK and the exact new canonical row settle it", async () => {
-  const h = harness();
-  h.entry.edit("post me");
-  const pending = h.entry.submit();
-  h.reply.resolve({ ok: true });
-  await pending;
-  expect(get(h.entry.state).phase).toBe("pending");
-  expect(get(h.entry.state).text).toBe("");
-  h.entry.sync(
-    {
-      ...room(),
-      messages: [
-        message(10, "post me"),
-        message(11, "post me", { author: "you@test" }),
-        message(12, "post me", { thread: "epic" }),
-      ],
-    },
-    h.request,
-    h.upload,
-  );
-  expect(get(h.entry.state).phase).toBe("pending");
-  h.entry.sync(
-    { ...room(), messages: [message(13, "post me")] },
-    h.request,
-    h.upload,
-  );
-  expect(get(h.entry.state).text).toBe("");
-  expect(get(h.entry.state).phase).toBe("idle");
-  expect(h.timer.jobs.size).toBe(0);
-  expect(h.commands).toHaveLength(1);
-});
-test("canonical-before-ACK settles only after ACK and keeps edits made while sending", async () => {
-  const h = harness();
-  h.entry.edit("submitted");
-  const pending = h.entry.submit();
-  h.entry.sync(
-    { ...room(), messages: [message(11, "submitted")] },
-    h.request,
-    h.upload,
-  );
-  expect(get(h.entry.state).text).toBe("");
-  h.entry.edit("next draft");
-  h.reply.resolve({ ok: true });
-  await pending;
-  expect(get(h.entry.state).text).toBe("next draft");
-  expect(get(h.entry.state).notice).toBe("sent-edited");
-});
-test("an input event with the same text while sending (phone autocorrect) still clears the sent draft", async () => {
-  for (const after of ["melhor dia", "melhor dia "]) {
-    const h = harness();
-    h.entry.edit("melhor dia");
-    const pending = h.entry.submit();
-    h.entry.edit(after);
-    h.reply.resolve({ ok: true });
-    await pending;
-    h.entry.sync(
-      { ...room(), messages: [message(11, "melhor dia")] },
-      h.request,
-      h.upload,
-    );
-    expect(get(h.entry.state).text).toBe("");
-    expect(get(h.entry.state).notice).toBe("sent");
-    expect(h.commands).toHaveLength(1);
-    h.drafts.dispose();
-  }
-});
-test("same-text row after lost ACK remains ambiguous and cannot auto-clear or auto-resend", async () => {
-  for (const error of ["timeout", "disconnected", "server error"]) {
-    const h = harness();
-    h.entry.edit("same text");
-    const pending = h.entry.submit();
-    h.entry.sync(
-      { ...room(), messages: [message(11, "same text")] },
-      h.request,
-      h.upload,
-    );
-    h.reply.resolve({ ok: false, error });
-    await pending;
-    expect(get(h.entry.state).phase).toBe("unconfirmed");
-    expect(get(h.entry.state).text).toBe("same text");
-    expect(get(h.entry.state).candidate).toBe(11);
-    await h.entry.submit();
-    expect(h.commands).toHaveLength(1);
-    h.entry.review(true);
-    expect(get(h.entry.state).text).toBe("same text");
-    expect(get(h.entry.state).phase).toBe("idle");
-    h.drafts.dispose();
-  }
-});
-test("definite prewrite failures retain editable draft; post-ACK wait is bounded", async () => {
-  for (const reason of [
-    "offline",
-    "invalid command",
-    "empty message",
-    "unknown thread",
-    "blocked: secret",
-  ]) {
-    expect(definiteMessageFailure(reason)).toBe(true);
-    const h = harness();
-    h.entry.edit("retain");
-    const pending = h.entry.submit();
-    h.reply.resolve({ ok: false, error: reason });
-    await pending;
-    expect(get(h.entry.state).phase).toBe("error");
-    expect(get(h.entry.state).text).toBe("retain");
-  }
-  const h = harness();
-  h.entry.edit("wait");
-  const pending = h.entry.submit();
-  h.reply.resolve({ ok: true });
-  await pending;
-  h.timer.fire();
-  expect(get(h.entry.state).phase).toBe("unconfirmed");
-  expect(h.commands).toHaveLength(1);
-  expect(get(h.entry.state).text).toBe("wait");
-  h.drafts.dispose();
 });
 test("exact file/reply snapshots reject unrelated canonical messages", () => {
   const r = room(),
@@ -732,107 +615,6 @@ test("deleted-thread drafts remain reviewable only in their original account/roo
   expect(bag.orphans(removed)).toEqual([]);
   bag.dispose();
 });
-test("each send carries a client_id; a resend of the unchanged draft reuses it, an edited draft gets a new one", async () => {
-  const timer = clock(),
-    drafts = createComposerDrafts(timer.api),
-    entry = drafts.entry({
-      account: "me@test",
-      roomId: "abc123",
-      thread: "main",
-    }),
-    sent: Extract<RoomCommand, { t: "msg" }>[] = [],
-    replies: ReturnType<typeof deferred<CommandOutcome>>[] = [];
-  const request = (command: RoomCommand) => {
-    if (command.t === "msg") sent.push(command);
-    const reply = deferred<CommandOutcome>();
-    replies.push(reply);
-    return reply.promise;
-  };
-  const upload = async () => meta();
-  entry.sync(room(), request, upload);
-  const unconfirmed = async () => {
-    const pending = entry.submit();
-    replies.at(-1)?.resolve({ ok: false, error: "timeout" });
-    await pending;
-    expect(get(entry.state).phase).toBe("unconfirmed");
-    entry.review(true);
-  };
-  entry.edit("oi");
-  await unconfirmed();
-  expect(sent[0].client_id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
-  // Sent again without a change: the same id, so the room answers with the first message if it got there.
-  await unconfirmed();
-  expect(sent[1].client_id).toBe(sent[0].client_id);
-  // A changed draft is another message.
-  entry.edit("oi!");
-  await unconfirmed();
-  expect(sent[2].client_id).not.toBe(sent[0].client_id);
-  // The room had the first "oi!" (older than this send's baseline): its client_id settles this resend.
-  const pending = entry.submit();
-  expect(sent[3].client_id).toBe(sent[2].client_id);
-  replies.at(-1)?.resolve({ ok: true });
-  await pending;
-  entry.sync(
-    {
-      ...room(),
-      messages: [message(10, "oi!", { client_id: sent[2].client_id })],
-    },
-    request,
-    upload,
-  );
-  expect(get(entry.state).text).toBe("");
-  expect(get(entry.state).notice).toBe("sent");
-  // After a send that is in the room, the same text again is a new message.
-  entry.edit("oi!");
-  void entry.submit();
-  expect(sent[4].client_id).not.toBe(sent[2].client_id);
-  drafts.dispose();
-});
-test("a resend refused as an idempotency conflict is a definite failure, and the next send gets a new id", async () => {
-  expect(definiteMessageFailure("idempotency conflict")).toBe(true);
-  const timer = clock(),
-    drafts = createComposerDrafts(timer.api),
-    entry = drafts.entry({
-      account: "me@test",
-      roomId: "abc123",
-      thread: "main",
-    }),
-    sent: Extract<RoomCommand, { t: "msg" }>[] = [],
-    outcomes: CommandOutcome[] = [
-      { ok: false, error: "timeout" },
-      { ok: false, error: "idempotency conflict" },
-      { ok: false, error: "timeout" },
-    ];
-  const request = async (command: RoomCommand) => {
-    if (command.t === "msg") sent.push(command);
-    return outcomes.shift() ?? { ok: true };
-  };
-  entry.sync(room(), request, async () => meta());
-  entry.edit("oi");
-  await entry.submit();
-  entry.review(true);
-  await entry.submit();
-  expect(sent[1].client_id).toBe(sent[0].client_id);
-  expect(get(entry.state).phase).toBe("error");
-  expect(get(entry.state).text).toBe("oi");
-  await entry.submit();
-  expect(sent[2].client_id).not.toBe(sent[0].client_id);
-  drafts.dispose();
-});
-test("a discarded unconfirmed draft does not lend its client_id to the same text typed again", async () => {
-  const h = harness();
-  h.entry.edit("de novo");
-  const pending = h.entry.submit();
-  h.reply.resolve({ ok: false, error: "timeout" });
-  await pending;
-  h.entry.review(false);
-  h.entry.edit("de novo");
-  await h.entry.submit();
-  const ids = h.commands.map((c) => (c.t === "msg" ? c.client_id : ""));
-  expect(ids).toHaveLength(2);
-  expect(ids[1]).not.toBe(ids[0]);
-  h.drafts.dispose();
-});
 test("matching by client_id: another tab's row with the same text is not this send", () => {
   const r = room(),
     snapshot = {
@@ -902,7 +684,7 @@ test("a draft's text and reply come back from storage after the drafts are gone 
   expect(storage.length).toBe(0);
 });
 
-test("an app's quotes are chips: sent before the typed text, put back on a failure, kept in storage", async () => {
+test("an app's quotes are chips: sent before the typed text, put back when the room refuses the text, kept in storage", async () => {
   const h = harness();
   const quote = {
     label: "«o medo mais comum»",
@@ -916,7 +698,7 @@ test("an app's quotes are chips: sent before the typed text, put back on a failu
   h.entry.edit("  trocaria por outra frase ");
   const failing = h.entry.submit();
   expect(get(h.entry.state).quotes).toEqual([]);
-  h.reply.resolve({ ok: false, error: "offline" });
+  h.reply.resolve({ ok: false, error: "blocked: secret" });
   await failing;
   expect(get(h.entry.state).quotes).toEqual([quote]);
   expect(get(h.entry.state).text).toBe("  trocaria por outra frase ");
@@ -1306,4 +1088,279 @@ test("Enter sends on a computer and is a new line on a touch-only screen (Gimene
     false,
   );
   expect(touchOnly(media(["(any-pointer: fine)"]))).toBe(false);
+});
+/** Drafts whose request answers each send with the next outcome (a deferred one when none is queued). */
+function sendHarness(
+  outcomes: (CommandOutcome | Error | "hang")[] = [],
+  options: { storage?: Storage } = {},
+) {
+  const timer = clock(),
+    drafts = createComposerDrafts(
+      timer.api,
+      undefined,
+      options.storage ? storageOutbox(options.storage) : undefined,
+    ),
+    scope = { account: "me@test", roomId: "abc123", thread: "main" },
+    entry = drafts.entry(scope),
+    sent: Extract<RoomCommand, { t: "msg" }>[] = [],
+    replies: ReturnType<typeof deferred<CommandOutcome>>[] = [];
+  const request = (command: RoomCommand) => {
+    if (command.t === "msg") sent.push(command);
+    const next = outcomes.shift();
+    if (next instanceof Error) return Promise.reject(next);
+    if (next && next !== "hang") return Promise.resolve(next);
+    const reply = deferred<CommandOutcome>();
+    replies.push(reply);
+    return reply.promise;
+  };
+  const upload = async () => meta();
+  entry.sync(room(), request, upload);
+  const echo = (...rows: Message[]) =>
+    entry.sync({ ...room(), messages: rows }, request, upload);
+  return { timer, drafts, scope, entry, sent, replies, request, upload, echo };
+}
+test("optimistic send: the box empties at once, the message waits in the outbox, and the room's copy (same client_id) replaces it", async () => {
+  const h = sendHarness();
+  h.entry.edit("post me");
+  const pending = h.entry.submit();
+  expect(get(h.entry.state).text).toBe("");
+  const [item] = get(h.entry.outbox);
+  expect(item).toMatchObject({
+    text: "post me",
+    status: "sending",
+    thread: "main",
+    baseline: 10,
+  });
+  expect(h.sent).toHaveLength(1);
+  expect(h.sent[0].client_id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+  expect(item.clientId).toBe(h.sent[0].client_id!);
+  h.replies[0].resolve({ ok: true });
+  await pending;
+  // Another person's row and another send of the same text are not its copy.
+  h.echo(
+    message(11, "post me", { author: "you@test" }),
+    message(12, "post me", { client_id: "other-1234" }),
+  );
+  expect(get(h.entry.outbox)).toHaveLength(1);
+  h.echo(message(13, "post me", { client_id: item.clientId }));
+  expect(get(h.entry.outbox)).toEqual([]);
+  expect(get(h.entry.state).notice).toBe("sent");
+  expect(h.timer.jobs.size).toBe(0);
+  expect(h.sent).toHaveLength(1);
+});
+test("the box never locks: a second message goes while the first is still sending", async () => {
+  const h = sendHarness();
+  h.entry.edit("um");
+  void h.entry.submit();
+  h.entry.edit("dois");
+  void h.entry.submit();
+  expect(h.sent.map((c) => c.text)).toEqual(["um", "dois"]);
+  expect(h.sent[0].client_id).not.toBe(h.sent[1].client_id);
+  expect(get(h.entry.outbox).map((item) => item.text)).toEqual(["um", "dois"]);
+  h.drafts.dispose();
+});
+test("the room's copy that arrives before the room's answer: no duplicate, and the late answer changes nothing", async () => {
+  const h = sendHarness();
+  h.entry.edit("rápido");
+  const pending = h.entry.submit();
+  h.echo(message(11, "rápido", { client_id: h.sent[0].client_id }));
+  expect(get(h.entry.outbox)).toEqual([]);
+  h.entry.edit("next draft");
+  h.replies[0].resolve({ ok: true });
+  await pending;
+  expect(get(h.entry.outbox)).toEqual([]);
+  expect(get(h.entry.state).text).toBe("next draft");
+  expect(h.timer.jobs.size).toBe(0);
+  expect(h.sent).toHaveLength(1);
+});
+test("a failed send stays as Não enviada; Tentar de novo resends with the same client_id and the copy replaces it", async () => {
+  for (const failure of [
+    { ok: false as const, error: "timeout" },
+    { ok: false as const, error: "disconnected" },
+    { ok: false as const, error: "server error" },
+    { ok: false as const, error: "offline" },
+    new Error("network"),
+  ]) {
+    const h = sendHarness([failure]);
+    h.entry.edit("de novo");
+    await h.entry.submit();
+    const [failed] = get(h.entry.outbox);
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toBe(
+      failure instanceof Error ? "network" : failure.error,
+    );
+    // The box stays empty: the message is in the thread, not back in the composer.
+    expect(get(h.entry.state).text).toBe("");
+    h.entry.retry(failed.clientId);
+    expect(get(h.entry.outbox)[0].status).toBe("sending");
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[1].client_id).toBe(h.sent[0].client_id);
+    expect(h.sent[1].text).toBe("de novo");
+    h.replies[0].resolve({ ok: true });
+    await flush();
+    h.echo(message(11, "de novo", { client_id: failed.clientId }));
+    expect(get(h.entry.outbox)).toEqual([]);
+    h.drafts.dispose();
+  }
+});
+test("an ok answer without the room's copy in time is Não enviada (unclear); its retry is the same send", async () => {
+  const h = sendHarness([{ ok: true }, { ok: true }]);
+  h.entry.edit("espera");
+  await h.entry.submit();
+  expect(get(h.entry.outbox)[0].status).toBe("sending");
+  h.timer.fire();
+  const [item] = get(h.entry.outbox);
+  expect(item).toMatchObject({ status: "failed", error: "unconfirmed" });
+  h.entry.retry(item.clientId);
+  await flush();
+  expect(h.sent[1].client_id).toBe(h.sent[0].client_id);
+  // The room had it all along: its copy (older than the newest row) settles the retry.
+  h.echo(message(9, "espera", { client_id: item.clientId }), message(10, "x"));
+  expect(get(h.entry.outbox)).toEqual([]);
+  h.drafts.dispose();
+});
+test("Apagar removes a failed message from this device only; a message that is sending cannot be removed", async () => {
+  const h = sendHarness([{ ok: false, error: "timeout" }]);
+  h.entry.edit("apaga");
+  await h.entry.submit();
+  h.entry.edit("vai");
+  void h.entry.submit();
+  const [failed, sending] = get(h.entry.outbox);
+  h.entry.discard(sending.clientId);
+  expect(get(h.entry.outbox)).toHaveLength(2);
+  h.entry.discard(failed.clientId);
+  expect(get(h.entry.outbox).map((item) => item.text)).toEqual(["vai"]);
+  expect(h.sent).toHaveLength(2);
+  h.drafts.dispose();
+});
+test("a text the room refuses for good goes back to an empty box with its error; with a new draft there it stays as Não enviada", async () => {
+  for (const error of [
+    "invalid command",
+    "empty message",
+    "unknown thread",
+    "blocked: secret",
+  ]) {
+    const h = sendHarness([{ ok: false, error }]);
+    h.entry.edit("retain");
+    await h.entry.submit();
+    expect(get(h.entry.outbox)).toEqual([]);
+    expect(get(h.entry.state).text).toBe("retain");
+    expect(get(h.entry.state).error).toBe(error);
+    h.drafts.dispose();
+  }
+  const h = sendHarness();
+  h.entry.edit("blocked text");
+  const pending = h.entry.submit();
+  h.entry.edit("new draft");
+  h.replies[0].resolve({ ok: false, error: "blocked: secret" });
+  await pending;
+  expect(get(h.entry.state).text).toBe("new draft");
+  expect(get(h.entry.outbox)[0]).toMatchObject({
+    text: "blocked text",
+    status: "failed",
+    error: "blocked: secret",
+  });
+  h.drafts.dispose();
+});
+test("an idempotency conflict is retried under a new client_id (the room stored nothing under the old one)", async () => {
+  const h = sendHarness([{ ok: false, error: "idempotency conflict" }]);
+  h.entry.edit("oi");
+  await h.entry.submit();
+  const [item] = get(h.entry.outbox);
+  expect(item.status).toBe("failed");
+  h.entry.retry(item.clientId);
+  expect(h.sent[1].client_id).not.toBe(h.sent[0].client_id);
+  expect(get(h.entry.outbox)[0].clientId).toBe(h.sent[1].client_id!);
+  h.drafts.dispose();
+});
+test("the outbox survives a reload: sending messages go once more when the room is live, failed ones wait for a retry by hand", async () => {
+  const storage = memoryStorage();
+  const before = sendHarness(["hang", { ok: false, error: "server error" }], {
+    storage,
+  });
+  before.entry.edit("a caminho");
+  void before.entry.submit();
+  before.entry.edit("falhou");
+  await before.entry.submit();
+  const ids = before.sent.map((c) => c.client_id);
+  // The page goes away (a reload): what was in the outbox stays in the browser.
+  before.drafts.dispose();
+  const after = sendHarness([], { storage });
+  expect(
+    get(after.entry.outbox).map((item) => [item.text, item.status]),
+  ).toEqual([
+    ["a caminho", "sending"],
+    ["falhou", "failed"],
+  ]);
+  // The copy from IndexedDB first: nothing goes yet.
+  after.entry.sync(room(), after.request, after.upload, false);
+  expect(after.sent).toHaveLength(0);
+  // Live: the one that was sending goes again, with its client_id; the failed one does not.
+  after.entry.sync(room(), after.request, after.upload, true);
+  expect(after.sent.map((c) => [c.text, c.client_id])).toEqual([
+    ["a caminho", ids[0]],
+  ]);
+  // A reconnect does not send it a second time while it is on its way.
+  after.entry.sync(room(), after.request, after.upload, false);
+  after.entry.sync(room(), after.request, after.upload, true);
+  expect(after.sent).toHaveLength(1);
+  after.echo(message(11, "a caminho", { client_id: ids[0] }));
+  expect(get(after.entry.outbox).map((item) => item.text)).toEqual(["falhou"]);
+  after.drafts.dispose();
+  // Reloaded during its one automatic retry: it is a failure to retry by hand, not a second automatic send.
+  const again = sendHarness([], { storage });
+  expect(get(again.entry.outbox).map((item) => item.text)).toEqual(["falhou"]);
+  again.drafts.dispose();
+  const stuck = memoryStorage();
+  storageOutbox(stuck).write(JSON.stringify(["me@test", "abc123", "main"]), [
+    {
+      clientId: "stuck-1234",
+      thread: "main",
+      text: "presa",
+      files: [],
+      ts: 1,
+      baseline: 10,
+      status: "sending",
+      retried: true,
+    },
+  ]);
+  const last = sendHarness([], { storage: stuck });
+  expect(get(last.entry.outbox)[0]).toMatchObject({
+    status: "failed",
+    error: "unconfirmed",
+  });
+  last.entry.sync(room(), last.request, last.upload, true);
+  expect(last.sent).toHaveLength(0);
+  last.drafts.dispose();
+});
+test("a send that failed on the connection goes once more when the room is live again", async () => {
+  const h = sendHarness([{ ok: false, error: "offline" }, "hang"]);
+  h.entry.sync(room(), h.request, h.upload, true);
+  h.entry.edit("sem rede");
+  await h.entry.submit();
+  expect(get(h.entry.outbox)[0].status).toBe("failed");
+  h.entry.sync(room(), h.request, h.upload, false);
+  h.entry.sync(room(), h.request, h.upload, true);
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1].client_id).toBe(h.sent[0].client_id);
+  expect(get(h.entry.outbox)[0]).toMatchObject({
+    status: "sending",
+    retried: true,
+  });
+  h.drafts.dispose();
+});
+test("a failure on the connection while you were in another thread gets its retry when you come back to its thread", async () => {
+  const h = sendHarness([{ ok: false, error: "disconnected" }, "hang"]);
+  h.entry.sync(room(), h.request, h.upload, true);
+  const detach = h.entry.attachFocus(() => {});
+  h.entry.edit("fora");
+  await h.entry.submit();
+  expect(get(h.entry.outbox)[0].status).toBe("failed");
+  // You leave the thread (its composer unmounts), then come back while the room is live.
+  detach();
+  h.entry.attachFocus(() => {});
+  h.entry.sync(room(), h.request, h.upload, true);
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1].client_id).toBe(h.sent[0].client_id);
+  h.drafts.dispose();
 });

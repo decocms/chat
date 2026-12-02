@@ -12,6 +12,9 @@
   import CallLine from "./CallLine.svelte";
   import AskLine from "./AskLine.svelte";
   import { askDone, composerAsks, threadBody } from "../composer/asks";
+  import { rowKey, withOutbox, type OutboxItem } from "../composer/outbox";
+  import { readable } from "svelte/store";
+  import { optimisticReactions } from "./optimisticReactions";
   import type { ChatProps } from "../../app/chatTypes";
   import {
     foldMessages,
@@ -52,7 +55,10 @@
     actions,
     onloadolder,
     live = true,
+    outbox,
   }: ChatProps = $props();
+  const none = readable<readonly OutboxItem[]>([]);
+  const unsent = $derived(outbox?.items ?? none);
   let now = $state(Date.now());
   onMount(() => {
     const timer = setInterval(() => {
@@ -62,11 +68,24 @@
   });
   // Your Claude's questions: one that waits is in the composer (ComposerAsk), not here; an answered one is a compact
   // line (AskLine) that also says your answer, so the answer's own message is left out.
-  const rows = $derived(foldMessages(threadBody(room, list)));
+  // Your unsent messages (optimistic send, composer/outbox.ts) come last, dimmed, until the room's copy takes their
+  // place: the same row (keyed by client_id), so it neither flickers nor pops in again.
+  // Your reactions that wait on the room (optimisticReactions.ts) are drawn over its copy, so their chips move at once.
+  const rows = $derived(
+    optimisticReactions.apply(
+      room.id,
+      withOutbox(foldMessages(threadBody(room, list)), $unsent, room.me),
+      room.me,
+      $optimisticReactions.pending,
+    ),
+  );
+  $effect(() => {
+    optimisticReactions.sync(room.id, list, room.me);
+  });
   // The rows that pop in: appended after the first draw of this room and thread (arrivals.ts). `settled`: their
   // motion ended, so the row is a plain row again (no clip).
   const arrivals = createArrivals(),
-    settled = new SvelteSet<number>();
+    settled = new SvelteSet<string | number>();
   // Rows and chips in one derived: each row's class reads it, so it runs on every change (a lazy one first ran at the
   // first reaction, and that reaction was then already "known").
   const chipArrivals = createChipArrivals();
@@ -74,7 +93,16 @@
     const key = `${room.id}:${thread}`,
       options = { motion: motionAllowed(), live };
     return {
-      rows: arrivals.see(key, rows, options),
+      // An unsent row arrives as if it came right after the room's newest message when it was sent.
+      rows: arrivals.see(
+        key,
+        rows.map((row) => ({
+          id: row.outgoing ? row.outgoing.baseline + 0.5 : row.id,
+          key: rowKey(row, room.me),
+          group: row.group,
+        })),
+        options,
+      ),
       chips: chipArrivals.see(key, rows, { live }),
     };
   });
@@ -87,7 +115,9 @@
   );
   // A compact line of your Claude's question (AskLine) is not a message to forward.
   const pickable = $derived(
-    rows.filter((row) => forwardable(row) && !askDone(room, row)),
+    rows.filter(
+      (row) => !row.outgoing && forwardable(row) && !askDone(room, row),
+    ),
   );
   const picked = $derived(
     selection
@@ -274,11 +304,12 @@
           >
         </div>
       </div>{/if}
-    {#if rows.length}{#each rows as message, i (message.id)}{@const before = i
-          ? rows[i - 1]
-          : previous}{@const arriving =
-          arrived.rows.has(message.id) &&
-          !settled.has(message.id)}{@const done = askDone(
+    {#if rows.length}{#each rows as message, i (rowKey(message, room.me))}{@const before =
+          i ? rows[i - 1] : previous}{@const key = rowKey(
+          message,
+          room.me,
+        )}{@const arriving =
+          arrived.rows.has(key) && !settled.has(key)}{@const done = askDone(
           room,
           message,
         )}<!-- Each row in a grid of one track: a row that arrives opens its height from 0
@@ -292,7 +323,7 @@
             arriving && "animate-row-arrive motion-reduce:animate-none",
           ]}
           onanimationend={(event) => {
-            if (event.target === event.currentTarget) settled.add(message.id);
+            if (event.target === event.currentTarget) settled.add(key);
           }}
         >
           <div class={["min-h-0", arriving && "overflow-hidden"]}>
@@ -325,6 +356,10 @@
                 footer={footers.get(message.id)}
                 onpick={(id, shift) => clickForward(pickable, id, shift)}
                 chipMotion={arrived.chips.get(message.id)}
+                quiet={message.outgoing?.status === "sending" &&
+                  rows[i + 1]?.outgoing?.status === "sending"}
+                onretry={outbox?.retry}
+                ondiscard={outbox?.discard}
               />{/if}
           </div>
         </div>{/each}

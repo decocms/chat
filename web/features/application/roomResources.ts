@@ -1,10 +1,15 @@
 import { createComposerDrafts } from "../composer/drafts";
 import { browserDrafts } from "../composer/draftStore";
+import { browserOutbox } from "../composer/outbox";
 import { createDocumentDrafts } from "../documents/session";
 
 /** Drafts belong to this application/account, rather than a mounted room. */
 export function createRoomResources() {
-  const composer = createComposerDrafts(undefined, browserDrafts());
+  const composer = createComposerDrafts(
+    undefined,
+    browserDrafts(),
+    browserOutbox(),
+  );
   const documents = createDocumentDrafts();
   let active = true;
   return {

@@ -51,6 +51,8 @@ import type {
 } from "./types";
 import type { FetchLike } from "../../app/transport";
 import { browserDrafts } from "../composer/draftStore";
+import { browserOutbox } from "../composer/outbox";
+import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 
@@ -473,9 +475,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     failure: browser.logoutFailure,
     reload: browser.reload,
     // Signed out: the login page (out=1), not "/", which goes on to Studio and can sign the same person in again.
-    // Drafts kept in the browser (composer/draftStore.ts) leave with the session, so a shared device keeps none.
+    // Drafts and unsent messages kept in the browser (composer/draftStore.ts, outbox.ts) leave with the session, so a
+    // shared device keeps none.
     success: () => {
       browserDrafts().clear();
+      browserOutbox().clear();
       options.roomCache?.clear();
       browser.navigateDocument("/login?out=1");
     },
@@ -706,6 +710,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     account.close();
     options.device?.cancel();
     prior?.adapter.reset("identity");
+    // Reactions of the old account that wait on a room are not the new account's.
+    optimisticReactions.clear();
     options.onIdentityReset?.();
     resettingIdentity = false;
     const queued = queuedNavigation;
