@@ -4551,6 +4551,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - It does not show "Procurando atualizações…", "Atualizado" or "Não deu para ler a versão nova". A failed read changes nothing, and the next tick reads again (an error that throws goes to stderr).
   - It does nothing while a click's check or an update runs, and it does not replace a failed line (its reason stays until the person clicks).
   - A tick while a check still runs is skipped. The timer is unref'd and stops on "Sair" and "Reabrir".
+  - It reads into a copy. An empty read keeps the version read before, and the result is dropped when a click's check or an update scanned meanwhile. If an Install line is no longer true (the CLI was updated outside the menu), the line goes back to "Procurar atualizações" after 30 seconds.
 - Other options: Call the click's `check` (the line flickers to "Procurando…" and "Atualizado" every 4 hours, and an offline machine shows a failed line). Replace a failed line with the Install line.
 - Risk: low. The worst case is a line that shows a newer version up to 4 hours late, as before.
 - Undo: Revert the commit.

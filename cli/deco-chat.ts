@@ -2241,19 +2241,23 @@ async function menuCore(): Promise<void> {
     if (changed.length) process.stderr.write(`deco.chat: linked ${changed.join(", ")} to this app's deco-chat\n`);
   }
   // On "Procurar atualizações", and again after an update.
-  const scan = async (origin: string) => {
+  // `into`: where the versions go. The check without a click reads into a copy (quietCheck). `scans` counts the
+  // other scans, so a quiet result older than a click's scan is dropped.
+  let scans = 0;
+  const scan = async (origin: string, into: Pick<typeof deco, "cli" | "cliVersion" | "cliLatest" | "appLatest"> = deco) => {
+    if (into === deco) scans++;
     // The person's CLI, never the app's own copy (cli/cliUpdate.ts userCli): with only that one, no CLI step. On
     // macOS the app owns the CLI: no CLI step at all.
-    deco.cli = OWNER_APP ? "" : userCli(
+    into.cli = OWNER_APP ? "" : userCli(
       ["deco-chat", OLD_CLI].flatMap((cmd) => (process.platform === "win32" ? [`${cmd}.exe`, `${cmd}.cmd`] : [cmd])),
       agentDirs(),
       (bin) => { try { return realpathSync(bin); } catch { return undefined; } },
       [process.env.DECO_CHAT_HERDR_DIR ?? "", process.env.APPDIR ?? ""],
     ) ?? "";
     await Promise.all([
-      appVersion ? trayLatest(origin).then((v) => (deco.appLatest = v)) : Promise.resolve(),
-      deco.cli ? agentVersion(deco.cli).then((v) => (deco.cliVersion = v)) : Promise.resolve(),
-      deco.cli ? npmLatest(PKG).then((v) => (deco.cliLatest = v)) : Promise.resolve(),
+      appVersion ? trayLatest(origin).then((v) => (into.appLatest = v)) : Promise.resolve(),
+      into.cli ? agentVersion(into.cli).then((v) => (into.cliVersion = v)) : Promise.resolve(),
+      into.cli ? npmLatest(PKG).then((v) => (into.cliLatest = v)) : Promise.resolve(),
     ]);
   };
   // macOS: the app bundle this core runs from. A newer version there than the running app means an install
@@ -2412,12 +2416,22 @@ async function menuCore(): Promise<void> {
   // Without a click too (Thales, 2026-12-02): on start and every 4 h, the same scan as "Procurar atualizações". It only
   // shows a newer version ("Instalar atualização · <version>"), it installs nothing. It does not show "Procurando…" or
   // "Atualizado", and it leaves a click's check, an update and a failed line alone. A read that fails changes nothing:
-  // the next tick reads again.
+  // the next tick reads again (an empty read keeps the version read before).
   const quietCheck = async () => {
     const idle = () => deco.state === "" || deco.state === "checked";
     if (!idle()) return;
-    await scan(readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN);
-    if (!idle() || (!appBehind() && !cliBehind())) return;
+    const seen = scans;
+    const got = { cli: deco.cli, cliVersion: deco.cliVersion, cliLatest: deco.cliLatest, appLatest: deco.appLatest };
+    await scan(readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN, got);
+    // A click's check or an update ran meanwhile: its reads are newer.
+    if (!idle() || scans !== seen) return;
+    for (const k of ["cli", "cliVersion", "cliLatest", "appLatest"] as const) if (got[k]) deco[k] = got[k];
+    if (!appBehind() && !cliBehind()) {
+      // An Install line whose version came in another way (the CLI updated outside the menu): back to "Procurar
+      // atualizações" (restSoon), not a disabled "Atualizado" that stays.
+      if (deco.state === "checked") { restSoon(); draw(); }
+      return;
+    }
     clearTimeout(rest);
     deco.state = "checked";
     deco.installed = "";
