@@ -48,6 +48,38 @@ const tags = (nodes: readonly RichNode[]) =>
   walk(nodes)
     .filter((node) => node.kind === "element")
     .map((node) => String(node.tag));
+test("only a double tilde strikes text: one ~ is the 'about' sign, in a message and in a document", () => {
+  const about =
+    "o ritmo de dez é ~US$9,7k. Economiza ~US$0–200/mês. Eu venderia a RI (~US$6,7k restantes) ~ ok";
+  const struck = (nodes: readonly RichNode[]) =>
+    walk(nodes)
+      .filter((node) => node.kind === "element" && node.tag === "del")
+      .map((node) => text("children" in node ? node.children : []));
+  for (const policy of [undefined, "document"] as const) {
+    const at = { ...context, ...(policy ? { policy } : {}) };
+    const plain = richText(about, "markdown", at);
+    expect(struck(plain)).toEqual([]);
+    expect(text(plain)).toBe(about);
+    expect(
+      struck(
+        richText("a ~~gone~~ b ~~two words~~ ~x~ ~~about~", "markdown", at),
+      ),
+    ).toEqual(["gone", "two words"]);
+    const both = richText("**~~both~~**", "markdown", at);
+    expect(struck(both)).toEqual(["both"]);
+    // The strikethrough stays inside the bold.
+    expect(
+      walk(both).some(
+        (node) =>
+          node.kind === "element" &&
+          node.tag === "strong" &&
+          node.children.some(
+            (child) => child.kind === "element" && child.tag === "del",
+          ),
+      ),
+    ).toBe(true);
+  }
+});
 test("GFM blocks, inline syntax, code, tables, lists, references and soft breaks remain typed nodes", () => {
   const ast = richText(
     '# Heading\n\n> quoted **strong** and *em* ~~gone~~ `x < y`\n\n3. three\n4. four\n\n- [x] checked\n- [ ] open\n\n| A | B |\n|:-|--:|\n| one | two |\n\n```ts\nconst x = "<script>";\n```\n\n[reference][r]\n\n[r]: https://example.org "Title"\n\nfirst\nsecond\n\n---',

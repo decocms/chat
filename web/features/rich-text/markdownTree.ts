@@ -1,5 +1,5 @@
 import { Lexer, type Tokens } from "marked";
-import { markdownSource } from "./markdownSource";
+import { MarkdownTokenizer, markdownSource } from "./markdownSource";
 import {
   Parser,
   Token,
@@ -48,7 +48,11 @@ export function markdownTree(source: string, documentImages = false) {
   const parsedSource = documentImages
     ? markdownSource(source)
     : {
-        tokens: Lexer.lex(source, { gfm: true, breaks: true }),
+        tokens: Lexer.lex(source, {
+          gfm: true,
+          breaks: true,
+          tokenizer: new MarkdownTokenizer(),
+        }),
         spans: new WeakMap<object, { start: number; end: number }>(),
       };
   let emitted = 0,

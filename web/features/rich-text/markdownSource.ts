@@ -60,12 +60,20 @@ function containerView(parent: SourceView, text: string): SourceView | null {
   }
   return offsets.length === text.length + 1 ? { text, offsets } : null;
 }
+/** Strikethrough is `~~text~~` only, as in a person's message (shared/inlineMarks.ts). Marked's GFM rule also takes
+ *  one `~`, so an agent's "~US$9k ... (~US$6k" struck everything between the two "about" marks; one `~` is text. */
+export class MarkdownTokenizer extends Tokenizer {
+  override del(source: string) {
+    const token = super.del(source);
+    return token?.raw.startsWith("~~") ? token : undefined;
+  }
+}
 export function markdownSource(source: string) {
   const normalized = markdownSourceOffsets(source),
     remaining = new WeakMap<object, number>();
   // Public tokenizer hooks retain the remaining input length. This includes
   // skipped link definitions; summing emitted token.raw lengths would not.
-  class SourceTokenizer extends Tokenizer {
+  class SourceTokenizer extends MarkdownTokenizer {
     override paragraph(source: string) {
       const token = super.paragraph(source);
       if (token) remaining.set(token, source.length);
