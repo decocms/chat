@@ -2,6 +2,8 @@
   // The room's threads as an inbox (flag sidebarInbox): chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
+  import AgentMark from "../../lib/components/AgentMark.svelte";
+  import { agentVia } from "../../lib/components/agent";
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
   import { epicStatusLook } from "./model";
@@ -71,18 +73,29 @@
       >
         {#if thread === row.epic.id}<span
             aria-hidden="true"
-            class="absolute inset-y-0 left-0 w-[3px] bg-brand"
+            class="absolute inset-y-0 left-0 z-[1] w-[3px] bg-brand"
           ></span>{/if}
-        {#if agent}<span
-            aria-hidden="true"
-            class="grid size-8 shrink-0 place-items-center rounded-lg bg-warning text-xs font-semibold text-warning-foreground max-md:size-10"
-            >✳</span
+        {#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
+          <span class="relative z-[1] size-8 shrink-0 max-md:size-10"
+            ><AgentMark
+              via={agentVia(row.creator.agent)}
+              tint
+              size="sm"
+              class="text-base"
+            /><PersonAvatar
+              size="xs"
+              email={row.creator.author}
+              version={vb.avatarVersion(row.creator.author)}
+              class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
+            /></span
           >{:else}<PersonAvatar
-            email={row.last?.author ?? row.epic.owner}
-            version={vb.avatarVersion(row.last?.author ?? row.epic.owner ?? "")}
-            class="size-8 shrink-0 max-md:size-10"
+            email={row.creator.author ?? undefined}
+            version={row.creator.author
+              ? vb.avatarVersion(row.creator.author)
+              : undefined}
+            class="relative z-[1] size-8 shrink-0 max-md:size-10"
           />{/if}
-        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
           <span class="flex min-w-0 items-center gap-1.5">
             <span
               class={cn(
@@ -130,18 +143,15 @@
                 >✓</span
               >{/if}
           </span>
-          {#if !row.progress.total}<span
-              class={cn("text-[10.5px] font-medium", look.text)}
-              >{look.label}</span
-            >{/if}
         </span>
-        <!-- The bottom border is the progress, in the status color (a native value: no inline styles here). -->
+        <!-- The row's background is the progress: a light fill in the status color, left to right (done/total, full
+             with no tasks). A native value: no inline styles here. -->
         <progress
           aria-hidden="true"
           value={row.progress.width * 100}
           max="100"
           class={cn(
-            "absolute -bottom-px left-0 block h-0.5 w-full appearance-none border-0 bg-transparent transition-[height] duration-200 group-hover/row:h-[3px] [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-current",
+            "pointer-events-none absolute inset-0 block size-full appearance-none border-0 bg-transparent opacity-10 [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-current",
             look.text,
           )}
         ></progress>

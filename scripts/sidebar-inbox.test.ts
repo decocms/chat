@@ -148,3 +148,23 @@ test("progress", () => {
     width: 2 / 3,
   });
 });
+
+test("avatar: the thread's creator, stable while others reply", () => {
+  const origin = msg("main", "zip@deco.cx", "faz isso", {
+    kind: "agent",
+    agent_kind: "claude",
+  });
+  const rows = inboxRows(
+    {
+      me: ME,
+      epics: [
+        epic("c", { owner: "zip@deco.cx", from_msg: origin.id }),
+        epic("p", { owner: "gui@deco.cx" }),
+      ],
+      messages: [origin, msg("c", ME, "ok"), msg("p", ME, "oi")],
+    },
+    () => false,
+  );
+  expect(rows[0]!.creator).toEqual({ author: "zip@deco.cx", agent: origin });
+  expect(rows[1]!.creator).toEqual({ author: "gui@deco.cx", agent: null });
+});
