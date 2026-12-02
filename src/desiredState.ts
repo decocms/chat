@@ -154,15 +154,17 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
 /** A runner's report of one agent: the terminal it runs in, and the epoch it was opened with. state: `opening` (the
  *  terminal was started), `running` (the agent's process runs there), `closing`, `failed` (it could not open), `killed`
  *  (an agent of the kill list: its process tree is gone, or it had none), `kill_failed` (an agent of the kill list: a
- *  pid of it still runs after SIGKILL; `error` says which). */
+ *  pid of it still runs after SIGKILL; `error` says which), `asking` (its terminal waits at a menu whose question the
+ *  runner posted in the room, a Codex's "Hooks need review" for one: the start counts from now, so the stage does not
+ *  fail while a person answers; the runner sends it each pass, for at most ASK_HOLD in cli/deco-chat.ts). */
 export type RunnerAgentReport = {
   agent_id: string;
   epoch: number;
   terminal?: string;
-  state: "opening" | "running" | "closing" | "failed" | "killed" | "kill_failed";
+  state: "opening" | "running" | "asking" | "closing" | "failed" | "killed" | "kill_failed";
   error?: string;
 };
-const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "closing", "failed", "killed", "kill_failed"]);
+const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "closing", "failed", "killed", "kill_failed"]);
 export type RunnerReport = { v: string; agents: RunnerAgentReport[] };
 
 const AGENT = /^a_[a-f0-9]{32}$/;
@@ -220,13 +222,14 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     // Only the agent's current epoch on this machine: a report about an older launch changes nothing.
     const mine = `agent_id = ?2 AND email = ?3 AND on_ = 1 AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(launch_epoch, 0) = ?4 AND coalesce(machine_id, ?5) = ?5)`;
     writes.push(db.prepare(`UPDATE room_agents SET runner_at = ?1 WHERE ${mine} AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`).bind(now, a.agent_id, email, a.epoch, machine));
-    // opening: a terminal it just opened (also a reopen after its Claude exited): the start is now. running: a terminal
-    // it opened before (a report after a restart of the runner): the start only when none is known for this switch.
-    if (a.state === "running" || a.state === "opening")
+    // opening: a terminal it just opened (also a reopen after its Claude exited): the start is now. asking: its menu
+    // waits for an answer in the room: the start is now too. running: a terminal it opened before (a report after a
+    // restart of the runner): the start only when none is known for this switch.
+    if (a.state === "running" || a.state === "opening" || a.state === "asking")
       writes.push(
         db
           .prepare(
-            `UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine}${a.state === "opening" ? "" : " AND (started_at IS NULL OR started_at < coalesce(switched_at, 0))"}`,
+            `UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine}${a.state === "running" ? " AND (started_at IS NULL OR started_at < coalesce(switched_at, 0))" : ""}`,
           )
           .bind(now, a.agent_id, email, a.epoch, machine),
       );

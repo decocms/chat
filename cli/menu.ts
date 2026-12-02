@@ -1,12 +1,17 @@
-/** A Claude Code menu at the foot of the screen: the question above the options, then `1. …`, `2. …`. */
-export function menuOf(screen: string): { question: string; options: string[] } | null {
+/** An option row of a menu: `1. …`, with the cursor of Claude Code (`❯`) or of Codex (`›`) on the selected one. */
+const OPTION = /^\s*([❯›]\s*)?\d\.\s+\S/;
+const OPTION_PREFIX = /^\s*([❯›]\s*)?\d\.\s+/;
+/** A menu at the foot of an agent's screen (Claude Code or Codex): the question above the options, the options, and the
+ *  index of the option that the cursor is on (0 when no row shows the cursor). */
+export function menuOf(screen: string): { question: string; options: string[]; selected: number } | null {
   const lines = screen.split("\n").map((l) => l.replace(/\s+$/, ""));
   let last = -1;
-  for (let i = lines.length - 1; i >= 0; i--) if (/^\s*(❯\s*)?\d\.\s+\S/.test(lines[i])) { last = i; break; }
+  for (let i = lines.length - 1; i >= 0; i--) if (OPTION.test(lines[i])) { last = i; break; }
   if (last < 0) return null;
   let first = last;
-  while (first > 0 && /^\s*(❯\s*)?\d\.\s+\S/.test(lines[first - 1])) first--;
-  const options = lines.slice(first, last + 1).map((l) => l.replace(/^\s*(❯\s*)?\d\.\s+/, "").trim());
+  while (first > 0 && OPTION.test(lines[first - 1])) first--;
+  const rows = lines.slice(first, last + 1);
+  const options = rows.map((l) => l.replace(OPTION_PREFIX, "").trim());
   if (options.length < 2 || options.length > 9) return null;
   // The question: the text lines above the options, up to a rule (─ ╌) or a blank gap, read top-down.
   const above: string[] = [];
@@ -18,5 +23,6 @@ export function menuOf(screen: string): { question: string; options: string[] } 
     above.unshift(l);
   }
   const question = above.join(" ").replace(/\s+/g, " ").slice(0, 400);
-  return question ? { question, options } : null;
+  const selected = Math.max(0, rows.findIndex((l) => /^\s*[❯›]/.test(l)));
+  return question ? { question, options, selected } : null;
 }

@@ -17,7 +17,7 @@
 // the same agent (same name, epoch + 1). The machine's desired list (src/desiredState.ts) carries the token and the
 // agent's last session, which the runner resumes with --resume.
 
-import { AGENTS_CONN_INDEX } from "./agentEntity";
+import { AGENTS_CONN_INDEX, AGENT_LISTEN_SCHEMA, roomListenAt } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 
@@ -37,7 +37,7 @@ export const ROOM_AGENTS_INDEXES = [
   `CREATE INDEX IF NOT EXISTS room_agents_machine ON room_agents (machine_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_persona ON room_agents (book_id, persona_id) WHERE persona_id IS NOT NULL`,
 ];
-export const ROOM_AGENTS_SCHEMA = [`CREATE TABLE IF NOT EXISTS room_agents ${ROOM_AGENTS_TABLE}`, ...ROOM_AGENTS_INDEXES];
+export const ROOM_AGENTS_SCHEMA = [`CREATE TABLE IF NOT EXISTS room_agents ${ROOM_AGENTS_TABLE}`, ...ROOM_AGENTS_INDEXES, AGENT_LISTEN_SCHEMA];
 
 /** Cleanup step 2 (owner, Dec 1 2026: "ok, vamos drop"), once (schema_v k = ROOM_AGENTS_REBUILD_KEY): room_agents in
  *  its final shape (SQLite adds a foreign key only by rebuilding the table): copy every row, drop the old table, rename,
@@ -122,7 +122,7 @@ async function seatRows(db: D1Database, book: string, now: number, email?: strin
     await db
       .prepare(
         `SELECT ra.id, ra.email, ra.agent_id, ra.name, ra.role, ra.kind, e.conn_id AS agent, ra.on_,
-           (ag.id IS NOT NULL AND e.state = 'live' AND max(coalesce(ag.seen_at, 0), coalesce(ag.listening_at, 0)) > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)) AS online,
+           (ag.id IS NOT NULL AND e.state = 'live' AND (${roomListenAt("ag", "?2")} > ?3 OR (ag.seen_at > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)))) AS online,
            (coalesce(e.managed, 0) = 1 AND coalesce(mc.seen_at, 0) > ?4) AS resumes
          FROM room_agents ra LEFT JOIN agents e ON e.id = ra.agent_id LEFT JOIN agents ag ON ag.id = e.conn_id LEFT JOIN machines mc ON mc.id = coalesce(e.machine_id, ra.machine_id)
          WHERE ${email === undefined ? "?1 IS NULL" : "ra.email = ?1"} AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,

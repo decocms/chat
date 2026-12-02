@@ -171,3 +171,12 @@ test("the tree of a terminal: its program, its listen, its MCP servers and their
   // Two roots (the program and its foreground) share a tree once.
   expect(processTree([500, 520], table)).toEqual([500, 520, 510, 521]);
 });
+
+test("closing the first Codex room spares its shared daemon and other rooms", () => {
+  const table = [...SWEEP,
+    { pid: 910, ppid: 1, age: 40, command: "/home/user/.codex/packages/app-server-daemon/releases/v1/codex app-server-daemon" },
+    { pid: 911, ppid: 910, age: 40, command: "codex app-server" },
+  ];
+  const marked = new Map([...MARKED, [910, B], [911, B]]);
+  expect(orphanRoots(table, marked, [900, 200]).map((o) => o.pid)).toEqual([500, 600, 700]);
+});

@@ -372,7 +372,14 @@ export const SESSION_FRESH = 12 * 60_000;
 export const agentWorking = (e: string, since: string) =>
   `(${e}.state = 'live' AND ${e}.conn_id IS NOT NULL AND (coalesce(${e}.managed, 0) = 1 OR EXISTS (SELECT 1 FROM agents wc WHERE wc.id = ${e}.conn_id AND max(coalesce(wc.seen_at, 0), coalesce(wc.listening_at, 0)) > ${since})))`;
 
+export const AGENT_LISTEN_SCHEMA = `CREATE TABLE IF NOT EXISTS agent_listeners (agent TEXT, book_id TEXT, listening_at INTEGER NOT NULL, PRIMARY KEY (agent, book_id))`;
+
+/** A room heartbeat or the legacy global listener. Keep reading the last-room field during rollout. */
+export const roomListenAt = (a: string, book: string) =>
+  `max(coalesce((SELECT al.listening_at FROM agent_listeners al WHERE al.agent = ${a}.id AND al.book_id = ${book}), 0),
+    CASE WHEN ${a}.listen_room IS NULL OR ${a}.listen_room = ${book} THEN coalesce(${a}.listening_at, 0) ELSE 0 END)`;
+
 /** The SQL condition "agent `e` runs now and its connection `ag` listens to room `book`" (the app's "ouvindo", the
  *  runner's `listening`): only the agent's own live session counts, never another process of its person. */
 export const agentListens = (e: string, book: string, since: string) =>
-  `EXISTS (SELECT 1 FROM agents lc WHERE lc.id = ${e}.conn_id AND ${e}.state = 'live' AND lc.listening_at > ${since} AND (lc.listen_room = ${book} OR lc.listen_room IS NULL))`;
+  `EXISTS (SELECT 1 FROM agents lc WHERE lc.id = ${e}.conn_id AND ${e}.state = 'live' AND ${roomListenAt("lc", book)} > ${since})`;

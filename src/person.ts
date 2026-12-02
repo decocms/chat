@@ -358,9 +358,13 @@ export async function markListening(env: Env, agent: string, email: string, room
   const now = Date.now();
   const was = await env.DB.prepare(`SELECT listening_at, listen_room FROM agents WHERE id = ?`).bind(agent).first<{ listening_at: number | null; listen_room: string | null }>();
   await env.DB.prepare(`UPDATE agents SET listening_at = ?, listen_room = ?${seen ? ", seen_at = ?1" : ""} WHERE id = ?`).bind(now, room || null, agent).run();
-  // Also when it moved to another room (Dex #7249): a Claude listening elsewhere that starts listening here is news.
-  const moved = !!was?.listening_at && (was.listen_room ?? null) !== (room || null);
-  if (!was?.listening_at || now - was.listening_at > LISTEN_FRESH || moved) await (room ? pokeRoom(env, room, { t: "agents", book: room }) : poke(env, [email], { t: "agents", book: "*" }));
-  // The room it left stops showing it as listening.
-  if (moved && was?.listen_room) await pokeRoom(env, was.listen_room, { t: "agents", book: was.listen_room });
+  if (room) {
+    const previous = await env.DB.prepare(`SELECT listening_at FROM agent_listeners WHERE agent = ? AND book_id = ?`)
+      .bind(agent, room).first<{ listening_at: number }>();
+    await env.DB.prepare(`INSERT INTO agent_listeners (agent, book_id, listening_at) VALUES (?, ?, ?)
+      ON CONFLICT(agent, book_id) DO UPDATE SET listening_at = max(listening_at, excluded.listening_at)`).bind(agent, room, now).run();
+    if (!previous || now - previous.listening_at > LISTEN_FRESH) await pokeRoom(env, room, { t: "agents", book: room });
+  } else if (!was?.listening_at || now - was.listening_at > LISTEN_FRESH || was.listen_room) {
+    await poke(env, [email], { t: "agents", book: "*" });
+  }
 }
