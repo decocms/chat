@@ -202,6 +202,8 @@ export function saveCleanup(next: MicCleanup) {
 }
 // The most that each kind of track sends. A voice is clear at 24 kbps; a 720p screen at 1.5 Mbps.
 const MIC_MAX_BPS = 32_000,
+  // The sound of a shared tab (a video, music) is richer than a voice.
+  SCREEN_AUDIO_MAX_BPS = 64_000,
   SCREEN_MAX_BPS = 2_500_000;
 // The camera is taken at 720p for my own view and sent at half of that (360p), 24 frames a second, 500 kbps at
 // most: each person in the call receives one copy of each camera, so this number is the cost of a camera.
@@ -238,9 +240,11 @@ export function planTracks(
   for (const peer of peers)
     if (peer.session !== mySession)
       for (const name of peer.tracks) {
+        // The sound of a shared screen follows its picture (and goes on while this tab is hidden: screenFrom null).
         if (
-          name === "screen" &&
+          (name === "screen" || name === "screenaudio") &&
           screenFrom !== undefined &&
+          (name === "screen" || screenFrom !== null) &&
           peer.session !== screenFrom
         )
           continue;
@@ -278,6 +282,7 @@ export function createCallSession(
     micSender: RTCRtpSender | null = null,
     screen: MediaStream | null = null,
     screenMid = "",
+    screenAudioMid = "",
     cam: MediaStream | null = null,
     camMid = "",
     camStop: (() => void) | undefined,
@@ -488,7 +493,7 @@ export function createCallSession(
     camStop = undefined;
     mic = screen = cam = null;
     camMid = "";
-    session = screenMid = "";
+    session = screenMid = screenAudioMid = "";
     reported = 0;
     pulled.clear();
     owners.clear();
@@ -524,7 +529,11 @@ export function createCallSession(
       if (name === "cam") Object.assign(params.encodings[0], CAM_SEND);
       else
         params.encodings[0].maxBitrate =
-          name === "mic" ? MIC_MAX_BPS : SCREEN_MAX_BPS;
+          name === "mic"
+            ? MIC_MAX_BPS
+            : name === "screenaudio"
+              ? SCREEN_AUDIO_MAX_BPS
+              : SCREEN_MAX_BPS;
       // With little bandwidth, a screen keeps its sharpness (text) and a camera keeps its motion.
       params.degradationPreference =
         name === "screen" ? "maintain-resolution" : "balanced";
@@ -628,7 +637,9 @@ export function createCallSession(
     void player.play().catch(() => {});
     players.set(mid, player);
     loudness(mid);
-    listen(mid, email, stream);
+    // The sound of a shared screen is no voice: it does not light the sharer's speaking mark.
+    if (!owners.get(mid)?.key.endsWith("/screenaudio"))
+      listen(mid, email, stream);
   }
   /** The bytes this tab received since its last report, for the month's traffic budget (src/calls.ts). */
   async function reportUsage() {
@@ -660,13 +671,15 @@ export function createCallSession(
   }
   function stopShare(notice: CallView["notice"] = "") {
     if (!get(state).sharing) return;
-    const mid = screenMid;
+    const mids = [screenMid, screenAudioMid].filter(Boolean);
     screen?.getTracks().forEach((track) => track.stop());
     screen = null;
-    screenMid = "";
+    screenMid = screenAudioMid = "";
     idleReports = 0;
     patch({ sharing: false, own: null, notice });
-    void enqueue(() => api.close(roomId, session, [mid], ["screen"]));
+    void enqueue(() =>
+      api.close(roomId, session, mids, ["screen", "screenaudio"]),
+    );
     void enqueue(sync);
   }
   const onVisibility = () => void enqueue(sync);
@@ -1008,9 +1021,20 @@ export function createCallSession(
       // A screen is for someone to see: alone in the call, there is no share.
       if (peers.length < 2) return patch({ notice: "alone" });
       patch({ notice: "" });
+      // With the sound of the tab, when the person ticks "share tab audio" in the picker (Chrome; Firefox and Safari
+      // give none). It goes to the call as its own track and, since the recorder hears every audio track, to the
+      // recording. The call's own tab is left out of the picker and no system sound is offered: both would send
+      // the voices of the call back to it.
       const media = navigator.mediaDevices.getDisplayMedia({
         video: SCREEN_LIMITS,
-      });
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        selfBrowserSurface: "exclude",
+        systemAudio: "exclude",
+      } as DisplayMediaStreamOptions);
       void enqueue(async () => {
         let stream: MediaStream;
         try {
@@ -1027,6 +1051,12 @@ export function createCallSession(
         }
         screen = stream;
         screenMid = mid;
+        // The sound is not worth a failed share: without it, the screen goes on alone.
+        const [sound] = stream.getAudioTracks();
+        if (sound) {
+          const audioMid = await push(sound, "screenaudio").catch(() => "");
+          if (audioMid && audioMid !== "limit") screenAudioMid = audioMid;
+        }
         // The browser's own "stop sharing" button.
         track.onended = () => stopShare();
         // Text first: the browser keeps the picture sharp and sends fewer frames.

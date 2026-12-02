@@ -964,3 +964,19 @@ test("the call counts the others: not me in another tab, not the recorder (the h
   call.setPeers([me], "me@x.test");
   expect(get(call.state).others).toBe(0);
 });
+
+test("planTracks: the sound of a shared screen follows its picture, and stays while the tab is hidden", () => {
+  const both = [
+    { email: "me@x.test", session: "s-me", tracks: [] },
+    { email: "ana@x.test", session: "s-ana", tracks: ["mic", "screen", "screenaudio"] },
+    { email: "bia@x.test", session: "s-bia", tracks: ["screen", "screenaudio"] },
+  ];
+  const names = (screenFrom?: string | null) =>
+    planTracks(both, "s-me", [], screenFrom).pull.map((t) => `${t.session}/${t.name}`);
+  // The chosen screen: its picture and its sound, not the other's.
+  expect(names("s-ana")).toEqual(["s-ana/mic", "s-ana/screen", "s-ana/screenaudio"]);
+  // Hidden tab (no picture): the sound of each screen still comes.
+  expect(names(null)).toEqual(["s-ana/mic", "s-ana/screenaudio", "s-bia/screenaudio"]);
+  // Not asked (null is "none", undefined is "all").
+  expect(names()).toHaveLength(5);
+});
