@@ -5,12 +5,33 @@
 // rule. Isomorphic: no DOM, no node:.
 import type { Message, Room } from "../room";
 
+const positions = new WeakMap<
+  readonly Message[],
+  { length: number; at: Map<number, number> }
+>();
+/** The first message with this id in `list`, like `list.find`, in O(1): one id → position map per array. Each hit is
+ * checked and a miss after the array changed length rebuilds the map, so an array changed in place never answers
+ * stale. ponytail: an id written in place over another at the same length is missed until the length changes. */
+export const lineById = (
+  list: readonly Message[] | undefined,
+  id: number,
+): Message | undefined => {
+  if (!list) return undefined;
+  let index = positions.get(list);
+  let at = index?.at.get(id);
+  if (at === undefined ? index?.length !== list.length : list[at]?.id !== id) {
+    index = { length: list.length, at: new Map() };
+    list.forEach((m, i) => index!.at.has(m.id) || index!.at.set(m.id, i));
+    positions.set(list, index);
+    at = index.at.get(id);
+  }
+  return at === undefined ? undefined : list[at];
+};
 export const messageById = (
   room: Pick<Room, "messages" | "origins">,
   id: number,
 ): Message | undefined =>
-  room.messages.find((message) => message.id === id) ||
-  room.origins?.find((message) => message.id === id);
+  lineById(room.messages, id) || lineById(room.origins, id);
 /** Another person's Claude asking its own human (a ⏸ permission ask or a ❓ question). */
 export const privateAskForOther = (
   room: Pick<Room, "me">,

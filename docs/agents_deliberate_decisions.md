@@ -4388,6 +4388,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit. The `review_dismissed` meta key can stay.
 - Status: open
 
+### 2026-12-02 · perf/message-lookups · An id index per message array
+
+- Agent: Claude Opus 5.5
+- Context: `threadFrom` and `messageById` scanned all the messages of the room for each rendered message, on each room change (O(n²)).
+- Decision: one id → position map per array, in a `WeakMap` (`lineById`, `shared/replica/privacy.ts`). Each hit is checked. A miss rebuilds the map only when the length of the array changed.
+- Other options: a cache per room object (stale when a caller changes an array in place, as some tests do); an index that the replica keeps up to date (a larger change in the store).
+- Risk: low. If a caller writes a new id over another id at the same position and the length does not change, a lookup of the new id misses until the length changes. No caller does this now.
+- Undo: revert the commit. `messageById` goes back to `find`.
+- Status: open
+
 ### 2026-12-02 · fix/resume-keeps-stale-full · A resume keeps in full only what the replica holds
 
 - Agent: Claude Fable 5.2
