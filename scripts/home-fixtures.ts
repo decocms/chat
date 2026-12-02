@@ -76,6 +76,7 @@ export function homeApi(overrides: Partial<HomeApi> = {}): HomeApi {
     }),
     archive: async () => ({ ok: true }),
     leave: async () => ({ ok: true }),
+    favorite: async () => ({ ok: true }),
     tint: async () => ({ ok: true }),
     read: async () => ({ ok: true }),
     icon: async () => ({ ok: true, icon: 1 }),

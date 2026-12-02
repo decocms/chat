@@ -187,8 +187,7 @@ export function createRoomsSession(
       return run(
         `favorite:${id}`,
         (signal) => personal.api.favorite(id, on, signal),
-        (me) =>
-          !!me.books.find((room) => room.id === id)?.favorite_at === on,
+        (me) => !!me.books.find((room) => room.id === id)?.favorite_at === on,
         id,
         () => {
           starred.update((map) => ({ ...map, [id]: on }));
