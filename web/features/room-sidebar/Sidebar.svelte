@@ -93,6 +93,8 @@
       ? "items-center gap-2 overflow-y-auto overscroll-contain"
       : // The section titles stick under the room's name bar (52px, less the sidebar's 8px padding).
         "gap-6 overflow-y-auto overscroll-contain max-md:min-h-0 max-md:overflow-y-hidden",
+    // A room on a computer: only its thread list scrolls (InboxList); the name, the chip bar and Fixados stay put.
+    !collapsed && !dm && "md:overflow-y-hidden",
     !collapsed && !(dm && appNavigation) && "md:[--sidebar-sticky-top:2.75rem]",
   )}
 >
@@ -220,7 +222,9 @@
           controller={appNavigation.controller}
           lang={appNavigation.lang}
         />{:else}<!-- Its full height, like Pinned and People below: the sidebar scrolls whole (one scroll, never two). -->
-        <div class="flex shrink-0 flex-col gap-3 max-md:min-h-0 max-md:shrink">
+        <div
+          class="flex shrink-0 flex-col gap-3 max-md:min-h-0 max-md:shrink md:min-h-0 md:flex-1 md:shrink"
+        >
           {#if call}<div class="max-md:hidden">
               {@render call(false)}
             </div>{/if}{@render roomThreads()}
