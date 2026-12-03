@@ -414,9 +414,12 @@
       >
     </div>
   </div>
+  <!-- Its own scroller (#869): "Fixados" sticks at its top, 0px. The sidebar's --sidebar-sticky-top (2.75rem, for a
+       sidebar that scrolls under the room's name) would hold it 44px down here, and the rows scrolled up showed in
+       that gap above it (Gimenes #8683). -->
   {#if pinsOpen && pinned && !searching}<div
       data-inbox-pinned
-      class="mx-2 mb-1.5 max-h-[40vh] shrink-0 overflow-y-auto overscroll-contain border-b border-sidebar-border px-1 pb-1.5"
+      class="mx-2 mb-1.5 max-h-[40vh] shrink-0 overflow-y-auto overscroll-contain border-b border-sidebar-border px-1 pb-1.5 [--sidebar-sticky-top:0px]"
     >
       {@render pinned()}
     </div>{/if}
