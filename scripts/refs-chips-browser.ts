@@ -204,6 +204,11 @@ try {
         server.send(message);
       });
     });
+    // A send may also go over HTTP when the socket is not open yet.
+    bia.on("request", (request) => {
+      const body = request.postData();
+      if (body && body.includes("olha isso")) frames.push(body);
+    });
     await open(bia, room);
     const field = bia.locator("[data-composer] textarea").first();
     const option = bia.locator(
@@ -228,10 +233,13 @@ try {
       frames
         .map((f) => {
           try {
-            return JSON.parse(f) as {
+            const v = JSON.parse(f) as {
               method?: string;
+              text?: string;
               params?: { text?: string; mentions?: { agents?: unknown } };
             };
+            // HTTP: the body is the command itself.
+            return v.method ? v : { method: "msg", params: v };
           } catch {
             return null;
           }
@@ -239,12 +247,18 @@ try {
         .find(
           (f) => f?.method === "msg" && f.params?.text?.includes("olha isso"),
         );
-    await expect.poll(() => !!sentMsg()).toBe(true);
+    await bia.screenshot({ path: `${output}/d.png` });
+    await expect
+      .poll(
+        () =>
+          !!sentMsg() ||
+          `no msg; sent: ${frames.map((f) => f.slice(0, 60)).join(" | ")}`,
+      )
+      .toBe(true);
     const frame = sentMsg()?.params;
     assert.deepEqual(frame?.mentions?.agents, [
       { agent_id: agent, start: 0, end: handle.length },
     ]);
-    await bia.screenshot({ path: `${output}/d.png` });
     return { handle };
   });
 } finally {
