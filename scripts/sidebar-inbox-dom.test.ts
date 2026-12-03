@@ -600,3 +600,29 @@ test("phone drawer (Gimenes #8556): no search in the chip bar and no message cou
   expect(dot.textContent).toBe("");
   view.done();
 });
+
+test("Fixados sticks at 0 in its own scroller: no row can show above its header (Gimenes #8683)", () => {
+  localStorage.setItem("vb:inboxPins:r", "1");
+  const target = document.createElement("div");
+  document.body.append(target);
+  const { createRawSnippet } = require("svelte") as typeof import("svelte");
+  const app = mount(InboxList, {
+    target,
+    props: {
+      room: baseRoom({ at: 1 }),
+      thread: "main",
+      vb,
+      onopen: () => {},
+      pinned: createRawSnippet(() => ({
+        render: () => "<section data-pins></section>",
+      })),
+    },
+  });
+  flushSync();
+  const box = target.querySelector("[data-inbox-pinned]")!;
+  expect(classes(box).has("overflow-y-auto")).toBe(true);
+  expect(classes(box).has("[--sidebar-sticky-top:0px]")).toBe(true);
+  unmount(app);
+  target.remove();
+  localStorage.removeItem("vb:inboxPins:r");
+});
