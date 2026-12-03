@@ -41,7 +41,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder | Contents |
 |---|---|
 | `recorder/` | The call recorder: a Worker of its own (`src/index.ts`) and its container (`container/`), a browser that joins a call and sends the recording to Grain. |
-| `cli/` | The `deco-chat` CLI (`deco-chat.ts`), its old names and its folder move (`legacy.ts`), its room replicas on disk (`replicaStore.ts`), and its npm package. |
+| `cli/` | The `deco-chat` CLI (`deco-chat.ts`), its old names and its folder move (`legacy.ts`), its room replicas on disk (`replicaStore.ts`), the agent browser of the hub (`browser*.ts`, [agent-browser.md](agent-browser.md)), and its npm package. |
 | `claude-plugin/` | The Claude Code plugin `deco-chat`: hooks, the `deco-chat` skill, the `/deco-chat:setup` and `/deco-chat:listen` commands. |
 | `claude-plugin-legacy/` | The stub that keeps the old plugin name `vibebook`: it installs the `deco-chat` plugin and points `/vibebook:listen` and `/vibebook:setup` to the new commands. |
 | `herdr-plugin/` | The herdr plugin. It opens one Claude Code for each room. |

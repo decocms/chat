@@ -4598,3 +4598,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a phone, a long press on a thread row opens the menu and does not open the thread, as before #863.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · feat/agent-browser-hub · Agent browser: hub-side Playwright, downloaded on use
+
+- Agent: Claude Opus 5.5
+- Context: The owner approved v1 of "Agent browser access" like T3 Code's remote mode: a headed Chrome for Testing driven by the local hub with Playwright, only for the agents of this computer, a persistent profile, permission per room until revoked, a computer switch on by default (room f94aedb83899, epics 48ea7b0d and 57b2a4b4). The owner did not give the details below ([docs/agent-browser.md](agent-browser.md)).
+- Decision:
+  - Dependency: playwright-core 1.65.0, pinned. It is not bundled into `cli.mjs` (about 10 MB more for every install, and its bundle reads files next to itself). The hub downloads the npm tarball on the first `preview_open`, checks the sha512 that the code pins (the same as `bun.lock`, a test checks it), unpacks it with the system `tar` and `require`s it. It is also a dev dependency, pinned, for the types and the tests.
+  - Chrome for Testing: the hub downloads the zip that playwright-core's registry names and unpacks it itself (`ditto`, `tar`, `unzip`). Playwright's installer forks `process.execPath`, which in the deco.chat app is the app's binary, not Node. The zip has no checksum to check (Playwright's installer checks none either): HTTPS only.
+  - Permission ask: a post that opens like the plugin's permission asks ("⏸ Seu Claude pede permissão: **browser deste computador** …", Aprovar / Negar). Thus the room keeps it private to the human, the existing approval UI and `permission_wait` work, and "Aprovar tudo" approves it too. A call waits up to 40 s for the answer, then answers `pending`; one ask per room at a time; an ask with no answer for 15 minutes is asked again; "Negar" blocks the room for 10 minutes. No command grants a room (only revoke, on, off).
+  - Analytics (AGENTS.md rule 9): a new server tool `hub_tool_used` (tool name, ok, ms) that the hub calls after each `preview_*` call. The server records it as `agent_call` with `local: true`, the same event as every other tool, and does not record the `hub_tool_used` call itself.
+  - Tabs: one window for the computer; each MCP session has a current tab; `preview_open` opens a new tab (or takes the window's first empty tab). No "take control" state in v1: the person uses the window freely.
+  - Refs: Playwright's own refs (`e12`), valid only for the tab's last snapshot and cleared on a main-frame navigation, so a stale ref fails at once (Playwright waits until its timeout). Password values are masked in the snapshot.
+  - URLs: any site, but only `http`, `https`, `file` and `about:blank`; a bare host gets `https://`, a local one `http://`.
+  - Lifetime: the hub stays up while the window is open; it closes a browser with no window at the next minute; the window closes when the hub stops (an update).
+  - Screenshots: `preview_screenshot` saves to `~/.deco-chat/shots/` and returns the path. No upload to the room from the tool: the agent runs `deco-chat upload <path>`.
+- Other options: Bundle playwright-core into the CLI. `@puppeteer/browsers` for the download (one more dependency for what the registry already knows). A new prompt kind in the app for the ask (more scope, a protocol change). A browser launched with `--remote-debugging-port` that outlives the hub (a debug port on the machine, more state). A `deco-chat browser allow` command.
+- Risk: medium. A page can carry a prompt injection into an agent that can type on signed-in pages; the mitigations are the room's ask, the switch, the fence on page text, and the tool descriptions. "Aprovar tudo" also approves this ask.
+- Undo: Revert the commit. `rm -rf ~/.deco-chat/browsers ~/.deco-chat/browser-profile ~/.deco-chat/browser.json` removes what it left on a computer.
+- Status: open
