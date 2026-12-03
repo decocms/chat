@@ -41,11 +41,13 @@ import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_ALTERS, ROOM_AGEN
 import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
-import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
+import { cachedTrayLatest, peekTrayLatest, type TrayLatest } from "./trayLatest";
+import { downloadMeta } from "./downloadMeta";
 import guideMd from "../docs/guide.md";
 import { guideRoom, parseGuide } from "./guide";
 // Parsed once per isolate: the guide is part of this deploy.
 const GUIDE = parseGuide(guideMd);
+import { publicOrigin } from "./host";
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -400,7 +402,15 @@ app.get("/u/:handle/avatar", async (c) => {
   return obj ? new Response(obj.body, { headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "public, max-age=300" } }) : c.notFound();
 });
 // The download page of the deco.chat app (web/features/download): public, the newest release from /auth/app.
-app.get("/download", async (c) => pageview(c, await authPage(c.env, c.req.raw, "download"), (await identify(c)) ?? undefined));
+// Its head (title, description, og:*, JSON-LD) is written here for search engines and link previews (src/downloadMeta.ts).
+app.get("/download", async (c) => {
+  // Canonical and image URLs on the public origin (a preview or workers.dev host must not be canonical); the release
+  // cache is keyed by the host that served it.
+  const page = await authPage(c.env, c.req.raw, "download");
+  const head = downloadMeta(publicOrigin(c.env), reqLang(c.req.raw), (await peekTrayLatest(new URL(c.req.url).origin))?.version);
+  const res = page.status === 503 ? page : new HTMLRewriter().on("title", { element: (el) => { el.replace(head, { html: true }); } }).transform(page);
+  return pageview(c, res, (await identify(c)) ?? undefined);
+});
 app.get("/u/:handle", async (c) => pageview(c, await authPage(c.env, c.req.raw, "profile"), (await identify(c)) ?? undefined));
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.

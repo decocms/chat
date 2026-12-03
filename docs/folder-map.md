@@ -47,7 +47,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | `herdr-plugin/` | The herdr plugin. It opens one Claude Code for each room. |
 | `tray-bins/` | Not in git: the compiled CLI and herdr-core that `scripts/tray-bins.ts` puts there for the deco.chat app. The app itself is [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (Rust; it draws the menu of `deco-chat watch --menu`); `release-tray.yml` builds it. See `docs/app.md`. |
 | `.claude-plugin/` | The plugin marketplace file. |
-| `og/` | HTML that makes `public/og.png` and `public/email-logo.png`. The app icons are the capybara PNGs in `public/` (see the decision log, 2026-11-27). |
+| `og/` | HTML that makes `public/og.png`, `public/og-download.png` (with `?lang=en`: the `-en` file) and `public/email-logo.png`. The app icons are the capybara PNGs in `public/` (see the decision log, 2026-11-27). |
 
 ## Documents
 
