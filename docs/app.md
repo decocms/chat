@@ -45,7 +45,7 @@ Nothing runs without a click.
 
 On macOS the app owns the `deco-chat` CLI (owner, Dec 2026): the app's binary `Contents/MacOS/deco-chat` is the CLI, and the CLI updates only with the app.
 
-- `setup.sh` and the app (on each start) make `~/.local/bin/deco-chat` (and the old name of the command) links to `~/Applications/deco.chat.app/Contents/MacOS/deco-chat`. The room Claudes (they start through the login shell) and the hooks of the plugin run it from `PATH`.
+- `setup.sh` and the app (on each start) make `~/.local/bin/deco-chat` (and the old name of the command) links to `Contents/MacOS/deco-chat` in the app it installed or that runs: `~/Applications/deco.chat.app`, or `/Applications/deco.chat.app` when the app is there (see the table in "Install"). The room Claudes (they start through the login shell) and the hooks of the plugin run it from `PATH`.
 - `setup.sh` adds `~/.local/bin` to `PATH` in the profile of the login shell (`~/.zshrc`; bash: `~/.bash_profile`, `~/.bash_login` or `~/.profile`; fish: `conf.d/deco-chat.fish`), once, when the login shell does not have it.
 - `setup.sh` removes each other `deco-chat` that the login shell can find: a bun or npm install of `@decocms/chat` (or of the old package) with `bun remove -g` or `npm rm -g`, by the manager that installed it. The commands of `install.sh` in `~/.deco-chat/bin` become links to the app too. Thus there is one CLI, whatever the order of `PATH`. Removal is safer than an order of `PATH`: another installer (bun's, for example) can put its folder first again later.
 - The binary knows that it is the app's from its own path (`process.execPath` is the real path, also through the link). An app in another folder (a build in a chat-desktop checkout) owns nothing.
