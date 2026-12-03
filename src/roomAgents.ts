@@ -242,3 +242,22 @@ export async function agentNamesById(
   // A live seat's name wins over an old removed row's (ordered last).
   return new Map(rows.map((r) => [r.agent_id, r.name]));
 }
+/** The refs backfill's evidence (src/book.ts backfillRefs, refs plan item 9): for each connection id, the agent seats
+ *  of this room whose agent is that connection, runs it, or ran it before (agents.id, conn_id, prev_conn_id). Removed
+ *  seats too: an old row may be a removed agent's. */
+export async function refsEvidence(
+  db: D1Database,
+  book: string,
+  conns: readonly string[],
+): Promise<{ conn: string; email: string; agent_id: string }[]> {
+  if (!conns.length) return [];
+  return (
+    await db
+      .prepare(
+        `SELECT c.value AS conn, ra.email, ra.agent_id FROM json_each(?2) c JOIN agents e ON (e.id = c.value OR e.conn_id = c.value OR e.prev_conn_id = c.value)
+         JOIN room_agents ra ON ra.agent_id = e.id AND ra.book_id = ?1 /* removed seats included: evidence for old rows */`,
+      )
+      .bind(book, JSON.stringify([...new Set(conns)]))
+      .all<{ conn: string; email: string; agent_id: string }>()
+  ).results;
+}

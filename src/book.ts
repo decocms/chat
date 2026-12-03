@@ -261,7 +261,12 @@ import {
   type Address,
 } from "./router-rule";
 import { decideMessage, type Routed } from "./router";
-import { agentNamesById, roomSeats, seatIdsOf } from "./roomAgents";
+import {
+  agentNamesById,
+  refsEvidence,
+  roomSeats,
+  seatIdsOf,
+} from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -376,6 +381,11 @@ const AGENT_READ_MAX = 60;
 /** Post-time router decisions per person and room each minute (Book.routeBudget). */
 const ROUTE_PER_MIN = 8;
 /** One member's wake for a new message (Book.wakePlan). */
+/** The refs backfill's meta keys (refs plan, item 9): done, the last message id done, and how many posts got an id. */
+const REFS_BACKFILL_DONE = "refs_backfill_done",
+  REFS_BACKFILL_AT = "refs_backfill_at",
+  REFS_BACKFILL_FILLED = "refs_backfill_filled";
+export const REFS_BACKFILL_BATCH = 500;
 type WakePlan =
   | { to: string[] }
   | {
@@ -3432,6 +3442,7 @@ export class Book extends DurableObject<Env> {
           text: previewText(text, extra.card, files),
           agent: extra.kind === "agent",
           name: extra.kind === "agent" ? (extra.agentName ?? null) : null,
+          agentId: extra.kind === "agent" ? (extra.agentId ?? null) : null,
         };
     if (!extra.quiet && !privateTo)
       this.ctx.waitUntil(
@@ -5774,7 +5785,13 @@ export class Book extends DurableObject<Env> {
       lastId?: number;
       human?: number;
       agent?: number;
-      last?: { by: string; text: string; agent: boolean; name?: string | null };
+      last?: {
+        by: string;
+        text: string;
+        agent: boolean;
+        name?: string | null;
+        agentId?: string | null;
+      };
       msg?: Parameters<Book["addrInput"]>[1];
     } = {},
   ) {
@@ -5788,6 +5805,7 @@ export class Book extends DurableObject<Env> {
          last_text = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?10 ELSE last_text END,
          last_agent = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?11 ELSE last_agent END,
          last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
+         last_agent_agent_id = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?13 ELSE last_agent_agent_id END,
          last_msg_id = max(coalesce(last_msg_id, 0), coalesce(?5, 0)),
          last_human_id = max(coalesce(last_human_id, 0), coalesce(?6, 0)), last_agent_id = max(coalesce(last_agent_id, 0), coalesce(?7, 0)) WHERE id = ?8`,
     )
@@ -5804,6 +5822,7 @@ export class Book extends DurableObject<Env> {
         fields.last?.text ?? null,
         fields.last?.agent ? 1 : 0,
         fields.last?.agent ? (fields.last.name ?? null) : null,
+        fields.last?.agent ? (fields.last.agentId ?? null) : null,
       )
       .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
@@ -5983,6 +6002,206 @@ export class Book extends DurableObject<Env> {
   // ---- agents (MCP, called over RPC by the Worker after it checked membership) ----
   bind(bookId: string) {
     if (!this.get("book_id")) this.set("book_id", bookId);
+    // The ids of rows from before them (refs plan, item 9): started lazily, then chained by the alarm.
+    if (!this.backfillAsked && this.get(REFS_BACKFILL_DONE) !== "1") {
+      this.backfillAsked = true;
+      this.ctx.waitUntil(this.wakeAt(Date.now() + 5_000).catch(() => {}));
+    }
+  }
+  private backfillAsked = false;
+  /** One batch of the refs backfill (refs plan, item 9): REFS_BACKFILL_BATCH messages after the cursor get the agent
+   *  id of the agent that wrote them, and their acks and claims theirs, from evidence only: the connection id the row
+   *  keeps (a post's client_id `<conn>:<id>`, an ack's or claim's agent) that maps to exactly one agent seat of this
+   *  room (agents.id, conn_id or prev_conn_id; removed seats too). No names. A message with no refs gets its tokens
+   *  as unresolved: today's room is not the one it was written in. Only agent_id and refs are written (no rev,
+   *  src/bookChanges.ts UNLOGGED_COLUMNS). Idempotent (only NULLs are filled) and resumable (meta cursor). true =
+   *  more to do. */
+  async backfillRefs(): Promise<boolean> {
+    if (this.get(REFS_BACKFILL_DONE) === "1") return false;
+    const book = this.get("book_id");
+    if (!book) return false;
+    const from = Number(this.get(REFS_BACKFILL_AT) ?? 0);
+    const msgs = this.sql
+      .exec<{
+        id: number;
+        kind: string | null;
+        client_id: string | null;
+        agent_id: string | null;
+        refs: string | null;
+        text: string | null;
+        author: string;
+      }>(
+        `SELECT id, kind, client_id, agent_id, refs, text, author FROM messages WHERE id > ? ORDER BY id LIMIT ?`,
+        from,
+        REFS_BACKFILL_BATCH,
+      )
+      .toArray();
+    const ids = msgs.map((m) => m.id);
+    const acks = ids.length
+      ? this.sql
+          .exec<{ msg_id: number; agent: string; email: string }>(
+            `SELECT msg_id, agent, email FROM acks WHERE agent_id IS NULL AND msg_id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify(ids),
+          )
+          .toArray()
+      : [];
+    const claims = ids.length
+      ? this.sql
+          .exec<{ msg_id: number; agent: string; email: string }>(
+            `SELECT msg_id, agent, email FROM claims WHERE agent_id IS NULL AND msg_id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify(ids),
+          )
+          .toArray()
+      : [];
+    // Receipts are one row per connection: all of them with the first batch.
+    const receipts = !from
+      ? this.sql
+          .exec<{ agent: string; email: string }>(
+            `SELECT agent, email FROM receipts WHERE agent_id IS NULL`,
+          )
+          .toArray()
+      : [];
+    const posts = msgs.flatMap((m) =>
+      m.kind === "agent" && !m.agent_id && m.client_id?.includes(":")
+        ? [{ id: m.id, conn: m.client_id.split(":")[0]!, email: m.author }]
+        : [],
+    );
+    const conns = [
+      ...new Set(
+        [...posts, ...acks, ...claims, ...receipts].map((x) =>
+          "conn" in x ? x.conn : x.agent,
+        ),
+      ),
+    ];
+    const seats = await refsEvidence(this.env.DB, book, conns);
+    // Exactly one seat of that person for that connection, or nothing.
+    const one = (conn: string, email: string) => {
+      const hit = [
+        ...new Set(
+          seats
+            .filter((x) => x.conn === conn && x.email === email)
+            .map((x) => x.agent_id),
+        ),
+      ];
+      return hit.length === 1 ? hit[0]! : null;
+    };
+    let n = 0;
+    for (const p of posts) {
+      const id = one(p.conn, p.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE messages SET agent_id = ? WHERE id = ? AND agent_id IS NULL`,
+          id,
+          p.id,
+        ).rowsWritten;
+    }
+    for (const a of acks) {
+      const id = one(a.agent, a.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE acks SET agent_id = ? WHERE msg_id = ? AND agent = ? AND agent_id IS NULL`,
+          id,
+          a.msg_id,
+          a.agent,
+        ).rowsWritten;
+    }
+    for (const c of claims) {
+      const id = one(c.agent, c.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE claims SET agent_id = ? WHERE msg_id = ? AND agent_id IS NULL`,
+          id,
+          c.msg_id,
+        ).rowsWritten;
+    }
+    for (const r of receipts) {
+      const id = one(r.agent, r.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE receipts SET agent_id = ? WHERE agent = ? AND agent_id IS NULL`,
+          id,
+          r.agent,
+        ).rowsWritten;
+    }
+    for (const m of msgs)
+      if (m.refs == null) {
+        const tokens = parseRefs(m.text ?? "");
+        this.sql.exec(
+          `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
+          JSON.stringify({
+            people: [],
+            agents: [],
+            unresolved: tokens.map((t) => ({
+              raw: t.raw,
+              start: t.start,
+              end: t.end,
+            })),
+          }),
+          m.id,
+        );
+      }
+    const filled = Number(this.get(REFS_BACKFILL_FILLED) ?? 0) + n;
+    this.set(REFS_BACKFILL_FILLED, String(filled));
+    if (msgs.length === REFS_BACKFILL_BATCH) {
+      this.set(REFS_BACKFILL_AT, String(msgs[msgs.length - 1]!.id));
+      return true;
+    }
+    // Done: the D1 rows that point at this room's messages, then the metric.
+    await this.backfillD1(book).catch((e) =>
+      console.error("refs backfill d1", String(e)),
+    );
+    this.set(REFS_BACKFILL_DONE, "1");
+    const agentPosts = this.sql
+      .exec<{ n: number; with_id: number }>(
+        `SELECT count(*) AS n, count(agent_id) AS with_id FROM messages WHERE kind = 'agent'`,
+      )
+      .one();
+    this.ctx.waitUntil(
+      track(this.env, "refs_backfill", {
+        dims: {
+          book,
+          agent_posts: String(agentPosts.n),
+          with_id: String(agentPosts.with_id),
+          filled: String(filled),
+        },
+      }).catch(() => {}),
+    );
+    return false;
+  }
+  /** router_feedback, router_cases and books.last_agent_agent_id from this room's messages' agent ids (refs plan, item
+   *  9): only where the message is an agent's and its id is known. */
+  private async backfillD1(book: string) {
+    const known = this.sql
+      .exec<{ id: number; agent_id: string }>(
+        `SELECT id, agent_id FROM messages WHERE kind = 'agent' AND agent_id IS NOT NULL`,
+      )
+      .toArray();
+    const last = this.sql
+      .exec<{ agent_id: string | null; kind: string | null }>(
+        `SELECT agent_id, kind FROM messages WHERE for_who IS NULL AND private_to IS NULL ORDER BY id DESC LIMIT 1`,
+      )
+      .toArray()[0];
+    const db = this.env.DB;
+    const pairs = JSON.stringify(known.map((k) => [k.id, k.agent_id]));
+    const set = (table: string) =>
+      db
+        .prepare(
+          `UPDATE ${table} SET agent_id = (SELECT json_extract(p.value, '$[1]') FROM json_each(?2) p WHERE json_extract(p.value, '$[0]') = ${table}.msg_id)
+           WHERE book_id = ?1 AND agent_id IS NULL AND msg_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?2))`,
+        )
+        .bind(book, pairs);
+    await db.batch([
+      ...(known.length ? [set("router_feedback"), set("router_cases")] : []),
+      ...(last?.kind === "agent" && last.agent_id
+        ? [
+            db
+              .prepare(
+                `UPDATE books SET last_agent_agent_id = ?2 WHERE id = ?1 AND last_agent = 1 AND last_agent_agent_id IS NULL`,
+              )
+              .bind(book, last.agent_id),
+          ]
+        : []),
+    ]);
   }
   /** The room's language = its owner's (users.lang), for what @vibe writes here: notes, nudges, suggestions. */
   get en() {
@@ -10464,6 +10683,10 @@ export class Book extends DurableObject<Env> {
   }
 
   async alarm() {
+    // The refs backfill, one batch per alarm, chained while there is more (refs plan, item 9).
+    await this.backfillRefs()
+      .then((more) => (more ? this.wakeAt(Date.now() + 1_000) : undefined))
+      .catch((e) => console.error("refs backfill", String(e)));
     this.ringTimeout();
     this.dropGhosts();
     await this.refreshLang().catch(() => {});
