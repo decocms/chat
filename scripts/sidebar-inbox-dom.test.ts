@@ -483,3 +483,75 @@ test("only the thread list scrolls: the chip bar and Fixados are fixed above it"
   expect(scroller.contains(bar)).toBe(false);
   view.done();
 });
+
+test("skeletons match their real rows pixel for pixel: the same height-affecting classes", async () => {
+  // Height-affecting: heights, min-heights, vertical padding/margins, gaps, line heights, text sizes, avatar sizes.
+  const tall = (el: Element | null | undefined) =>
+    [...classes(el)]
+      .filter((c) =>
+        /^(max-md:)?(h-|min-h-|py-|pt-|pb-|my-|mt-|mb-|gap-|leading-|text-(xs|sm|base|\[)|size-)/.test(
+          c,
+        ),
+      )
+      .sort();
+  // Inbox: the row box, the title line and the preview line.
+  const loading = render(baseRoom({}));
+  const sk = loading.target.querySelector("[data-inbox-skeleton]")!;
+  const lines = sk.querySelectorAll(":scope > div > div");
+  const real = render(
+    baseRoom({
+      at: 1,
+      epics: [
+        {
+          id: "e1",
+          title: "T",
+          tasks: [],
+          owner: ME,
+          from_msg: null,
+          parent: null,
+          status: null,
+          prod: null,
+          created: 1,
+          last: 2,
+        },
+      ] as unknown as Room["epics"],
+    }),
+  );
+  const row = real.target.querySelector("[data-inbox-row]")!;
+  expect(tall(sk).filter((c) => !c.startsWith("size-"))).toEqual(
+    tall(row).filter((c) => !c.startsWith("size-")),
+  );
+  expect(tall(lines[0])).toContain("h-5");
+  expect(tall(row.querySelector("[data-inbox-title-line]"))).toContain("h-5");
+  expect(tall(lines[1])).toContain("h-[18px]");
+  expect(tall(row.querySelector("[data-inbox-preview-line]"))).toContain(
+    "h-[18px]",
+  );
+  loading.done();
+  real.done();
+  // Your agents: the skeleton row is the summary row's box (footShape.ts) with line boxes of the text's height.
+  const { FOOT_ROW, FOOT_TITLE, FOOT_SUB } =
+    await import("../web/features/agents/footShape");
+  const { default: AgentFootSkeleton } =
+    await import("../web/features/agents/AgentFootSkeleton.svelte");
+  const target = document.createElement("div");
+  document.body.append(target);
+  const app = mount(AgentFootSkeleton, {
+    target,
+    props: { title: "Your agents" },
+  });
+  flushSync();
+  const foot = target.querySelector('[data-agent-foot="loading"]')!;
+  const set = (value: string) =>
+    [...new Set(value.split(/\s+/))]
+      .filter((c) => /^(h-|min-h-|py-|gap-|leading-|text-(xs|sm))/.test(c))
+      .sort();
+  expect(tall(foot)).toEqual(set(FOOT_ROW));
+  expect(tall(foot.querySelector("[data-foot-title]"))).toEqual(
+    set(FOOT_TITLE),
+  );
+  expect(tall(foot.querySelector("[data-foot-sub]"))).toEqual(set(FOOT_SUB));
+  expect(classes(foot.querySelector(":scope > *")).has("size-7")).toBe(true);
+  unmount(app);
+  target.remove();
+});

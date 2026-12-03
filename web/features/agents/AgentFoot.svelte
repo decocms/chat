@@ -1,5 +1,6 @@
 <script lang="ts">
   import AgentFootSkeleton from "./AgentFootSkeleton.svelte";
+  import { FOOT_ROW, FOOT_SUB, FOOT_TEXT, FOOT_TITLE } from "./footShape";
   import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -261,10 +262,11 @@
           DOT[foot],
         )}
       ></span>{/if}</span
-  ><span class="grid min-w-0 flex-1"
-    ><span class="truncate text-sm font-medium">{rowTitle}</span><span
+  ><span class={FOOT_TEXT}
+    ><span data-foot-title class={FOOT_TITLE}>{rowTitle}</span><span
+      data-foot-sub
       class={cn(
-        "truncate text-xs",
+        FOOT_SUB,
         // Down: its dot is the warning colour; the words stay readable (the warning colour fails AA as small text).
         foot === "down" ? "text-foreground" : "text-muted-foreground",
       )}>{rowSub}</span
@@ -280,9 +282,7 @@
     data-agent-status={foot}
     class="flex min-w-0 animate-in items-center gap-1 duration-150 fade-in motion-reduce:animate-none"
   >
-    <div
-      class="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 font-sans text-foreground"
-    >
+    <div class={cn(FOOT_ROW, "flex-1")}>
       {@render face()}
     </div>
     <Button size="xs" data-agent-connect onclick={startAdd}
@@ -303,7 +303,10 @@
               {...props}
               type="button"
               data-agent-summary
-              class="group flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring"
+              class={cn(
+                FOOT_ROW,
+                "group flex-1 cursor-pointer rounded-lg border-0 bg-transparent text-left hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring",
+              )}
               >{@render face()}<Icon
                 icon="chevron-up"
                 class="size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[state=open]:rotate-180 motion-reduce:transition-none"

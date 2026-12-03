@@ -61,10 +61,10 @@
 {#snippet body()}
   <span class="relative z-[1] shrink-0">{@render avatar()}</span>
   <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
-    <span class="flex min-w-0 items-center gap-1.5">
+    <span data-inbox-title-line class="flex h-5 min-w-0 items-center gap-1.5">
       <span
         class={cn(
-          "min-w-0 flex-1 truncate text-[13px]",
+          "min-w-0 flex-1 truncate text-[13px] leading-5",
           strong ? "font-semibold" : "font-medium",
           muted && "text-muted-foreground",
         )}>{title}</span
