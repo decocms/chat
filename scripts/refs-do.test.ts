@@ -368,3 +368,78 @@ test("privacy: a private message's people stay out of read_room, search, msgEdit
     { email: OTHER, start: 0, end: 6 },
   ]);
 });
+
+// ---- item 8: dedupe and ownership by id ----
+test("claims store the agent id; the same seat in a new session (renamed) keeps its claim; another agent does not", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  const m = f.book.addMessage("t1", ME, "alguém revisa?");
+  const ack = (
+    conn: string,
+    self: { name: string; kind: string; id?: string },
+  ) =>
+    f.book.agentAck(
+      ROOM,
+      conn,
+      ME,
+      "Claude",
+      m.id,
+      "doing",
+      "",
+      self,
+      true,
+    ) as { claimed?: boolean };
+  expect(ack("s_a", { name: "claude", kind: "claude", id: a }).claimed).toBe(
+    true,
+  );
+  expect(
+    f.room
+      .query(`SELECT agent, name, agent_id FROM claims WHERE msg_id = ?`)
+      .get(m.id),
+  ).toEqual({ agent: "s_a", name: "claude", agent_id: a });
+  // Renamed and reconnected: a new session, a new name, the same agent.
+  expect(ack("s_a2", { name: "revisor", kind: "claude", id: a }).claimed).toBe(
+    true,
+  );
+  // Another agent of the same person, under the claim's old name: by id it is not the owner.
+  expect(
+    ack("s_b", { name: "claude", kind: "claude", id: "a_other" }).claimed,
+  ).toBe(false);
+});
+
+test("ack dedupe: one ack per agent id; a row from before ids goes by name", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  const m = f.book.addMessage("t1", ME, "faz isso");
+  // A row from before ids (agent_id NULL), then the same seat with its id: the old row goes.
+  f.room.run(
+    `INSERT INTO acks (msg_id, agent, email, who, status, ts, name) VALUES (?, 's_old', ?, 'Claude', 'doing', 1, 'claude')`,
+    [m.id, ME],
+  );
+  f.book.agentAck(ROOM, "s_a", ME, "Claude", m.id, "doing", "", {
+    name: "claude",
+    kind: "claude",
+    id: a,
+  });
+  expect(
+    f.room.query(`SELECT agent FROM acks WHERE msg_id = ?`).all(m.id),
+  ).toEqual([{ agent: "s_a" }]);
+  // Renamed, new session: still one ack (by id, though the name changed).
+  f.book.agentAck(ROOM, "s_a2", ME, "Claude", m.id, "done", "", {
+    name: "revisor",
+    kind: "claude",
+    id: a,
+  });
+  expect(
+    f.room.query(`SELECT agent, name FROM acks WHERE msg_id = ?`).all(m.id),
+  ).toEqual([{ agent: "s_a2", name: "revisor" }]);
+  // Another agent that happens to have the old name keeps its own ack beside it.
+  f.book.agentAck(ROOM, "s_b", ME, "Claude", m.id, "doing", "", {
+    name: "revisor",
+    kind: "claude",
+    id: "a_other",
+  });
+  expect(
+    f.room.query(`SELECT count(*) AS n FROM acks WHERE msg_id = ?`).get(m.id),
+  ).toEqual({ n: 2 });
+});

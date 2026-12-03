@@ -751,3 +751,33 @@ test("router by id (refs plan, item 7): the @ step reads the refs; reply and own
   );
   expect(await f.to(mine)).toMatchObject({ names: ["claude"], by: "any" });
 });
+
+test("thread owner and reply by agent id (refs plan, item 8): a rename keeps them; a row from before ids goes by name", async () => {
+  const f = fixture();
+  f.seat("claude");
+  f.seat("claude-2");
+  const room = (
+    f.book as unknown as {
+      sql: { exec: (q: string, ...p: unknown[]) => unknown };
+    }
+  ).sql;
+  // claude-2's post (with its id) and its ack in t1, then a rename.
+  const said = f.post("main", ME, "feito", { agent: "claude-2" });
+  room.exec(`UPDATE messages SET agent_id = 'a_idclaude2' WHERE id = ?`, said);
+  const work = f.post("t1", ME, "faz a migração");
+  f.ack(work, "claude-2");
+  room.exec(`UPDATE acks SET agent_id = 'a_idclaude2' WHERE msg_id = ?`, work);
+  f.db.run(`UPDATE room_agents SET name = 'revisor' WHERE id = 'id-claude-2'`);
+  expect(
+    (await f.to(f.post("main", OTHER, "valeu", { reply: said })))?.names,
+  ).toEqual(["revisor"]);
+  expect(await f.to(f.post("t1", OTHER, "inclui o rollback"))).toMatchObject({
+    names: ["revisor"],
+    by: "owner",
+  });
+  // A row from before ids: by its stored name (claude), as before.
+  const old = f.post("main", ME, "ok", { agent: "claude" });
+  expect(
+    (await f.to(f.post("main", OTHER, "boa", { reply: old })))?.names,
+  ).toEqual(["claude"]);
+});

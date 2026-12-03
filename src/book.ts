@@ -261,7 +261,7 @@ import {
   type Address,
 } from "./router-rule";
 import { decideMessage, type Routed } from "./router";
-import { roomSeats, seatIdsOf } from "./roomAgents";
+import { agentNamesById, roomSeats, seatIdsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -5816,11 +5816,23 @@ export class Book extends DurableObject<Env> {
   async lastAgentName(bookId: string): Promise<string | null> {
     this.bind(bookId);
     const r = this.sql
-      .exec<{ kind: string | null; agent_name: string | null }>(
-        `SELECT kind, agent_name FROM messages WHERE for_who IS NULL AND private_to IS NULL ORDER BY id DESC LIMIT 1`,
+      .exec<{
+        kind: string | null;
+        agent_name: string | null;
+        agent_id: string | null;
+      }>(
+        `SELECT kind, agent_name, agent_id FROM messages WHERE for_who IS NULL AND private_to IS NULL ORDER BY id DESC LIMIT 1`,
       )
       .toArray()[0];
-    const name = r?.kind === "agent" ? r.agent_name : null;
+    // Through its agent id (refs plan, item 8), the stored name for a row from before ids.
+    const name =
+      r?.kind === "agent"
+        ? ((r.agent_id
+            ? (await agentNamesById(this.env.DB, bookId, [r.agent_id])).get(
+                r.agent_id,
+              )
+            : undefined) ?? r.agent_name)
+        : null;
     if (name)
       await this.env.DB.prepare(
         `UPDATE books SET last_agent_name = ?1 WHERE id = ?2 AND last_agent = 1 AND last_agent_name IS NULL`,
@@ -6033,6 +6045,8 @@ export class Book extends DurableObject<Env> {
       text: string | null;
       reply_to: number | null;
       agent_name: string | null;
+      /** The agent that wrote it (refs plan, items 5 and 8). */
+      agent_id?: string | null;
       ts: number;
       /** messages.refs (JSON or parsed): the @ step by id (refs plan, item 7). */
       refs?: MessageRefs | string | null;
@@ -6054,8 +6068,9 @@ export class Book extends DurableObject<Env> {
             author: string;
             kind: string | null;
             agent_name: string | null;
+            agent_id: string | null;
           }>(
-            `SELECT author, kind, agent_name FROM messages WHERE id = ?`,
+            `SELECT author, kind, agent_name, agent_id FROM messages WHERE id = ?`,
             m.reply_to,
           )
           .toArray()[0]
@@ -6064,28 +6079,33 @@ export class Book extends DurableObject<Env> {
       m.thread === "main" || m.thread === CALL_THREAD
         ? undefined
         : this.sql
-            .exec<{ name: string }>(
-              `SELECT name FROM (
-                 SELECT agent_name AS name, ts FROM messages WHERE thread = ?1 AND author = ?2 AND kind = 'agent' AND agent_name IS NOT NULL AND id < ?3
+            .exec<{ name: string | null; agent_id: string | null }>(
+              `SELECT name, agent_id FROM (
+                 SELECT agent_name AS name, agent_id, ts FROM messages WHERE thread = ?1 AND author = ?2 AND kind = 'agent' AND (agent_id IS NOT NULL OR agent_name IS NOT NULL) AND id < ?3
                  UNION ALL
-                 SELECT a.name, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
-                 WHERE x.thread = ?1 AND a.email = ?2 AND a.name IS NOT NULL AND a.status IN ('doing', 'done', 'blocked') AND a.ts < ?4
+                 SELECT a.name, a.agent_id, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
+                 WHERE x.thread = ?1 AND a.email = ?2 AND (a.agent_id IS NOT NULL OR a.name IS NOT NULL) AND a.status IN ('doing', 'done', 'blocked') AND a.ts < ?4
                ) ORDER BY ts DESC LIMIT 1`,
               m.thread,
               email,
               m.id,
               m.ts,
             )
-            .toArray()[0]?.name;
+            .toArray()[0];
+    const replyAgent =
+      replied && replied.author === email && replied.kind === "agent"
+        ? replied
+        : null;
     return {
       from,
       at: handlesOf(m.text ?? ""),
-      reply_agent:
-        replied && replied.author === email && replied.kind === "agent"
-          ? replied.agent_name
-          : null,
-      thread_owner: owner ?? null,
+      reply_agent: replyAgent?.agent_name ?? null,
+      thread_owner: owner?.name ?? null,
       agent_name: from === "own_agent" ? m.agent_name : null,
+      // The same by agent id (refs plan, item 8): address() matches these first; a row from before ids has none.
+      reply_agent_id: replyAgent?.agent_id ?? null,
+      thread_owner_id: owner?.agent_id ?? null,
+      agent_id: from === "own_agent" ? (m.agent_id ?? null) : null,
       handles,
       at_ids: addressedIds(m.refs),
     };
@@ -6103,10 +6123,10 @@ export class Book extends DurableObject<Env> {
     const rows = this.sql
       .exec<{ name: string; thread: string; ts: number }>(
         `SELECT name, thread, max(ts) AS ts FROM (
-           SELECT agent_name AS name, thread, ts FROM messages WHERE author = ?1 AND kind = 'agent' AND agent_name IS NOT NULL AND ts > ?2
+           SELECT coalesce(agent_id, agent_name) AS name, thread, ts FROM messages WHERE author = ?1 AND kind = 'agent' AND (agent_id IS NOT NULL OR agent_name IS NOT NULL) AND ts > ?2
            UNION ALL
-           SELECT a.name, x.thread, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
-           WHERE a.email = ?1 AND a.name IS NOT NULL AND a.status IN ('doing', 'done', 'blocked') AND a.ts > ?2
+           SELECT coalesce(a.agent_id, a.name), x.thread, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
+           WHERE a.email = ?1 AND (a.agent_id IS NOT NULL OR a.name IS NOT NULL) AND a.status IN ('doing', 'done', 'blocked') AND a.ts > ?2
          ) WHERE thread != 'main' AND thread != ?3 GROUP BY name, thread ORDER BY ts DESC LIMIT 60`,
         email,
         now - 7 * 86400_000,
@@ -6234,7 +6254,7 @@ export class Book extends DurableObject<Env> {
         agent_name: string | null;
         ts: number;
       }>(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
         since,
       )
       .toArray();
@@ -6308,7 +6328,7 @@ export class Book extends DurableObject<Env> {
     const epics = this.epics().filter((e) => !(Number(e.done) > 0));
     const rows = this.sql
       .exec(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
         since,
       )
       .toArray();
@@ -6510,6 +6530,7 @@ export class Book extends DurableObject<Env> {
               text: m.text ?? null,
               reply_to: m.reply_to ?? null,
               agent_name: m.agent_name ?? null,
+              agent_id: m.agent_id ?? null,
               ts: m.ts,
               refs: m.refs ?? null,
             })),
@@ -7200,10 +7221,12 @@ export class Book extends DurableObject<Env> {
    *  several of their agents. */
   claimOf(id: number) {
     return this.sql
-      .exec<{ agent: string; email: string; name: string | null }>(
-        `SELECT agent, email, name FROM claims WHERE msg_id = ?`,
-        id,
-      )
+      .exec<{
+        agent: string;
+        email: string;
+        name: string | null;
+        agent_id: string | null;
+      }>(`SELECT agent, email, name, agent_id FROM claims WHERE msg_id = ?`, id)
       .toArray()[0];
   }
   /** The claims of these messages, by message id. */
@@ -7268,9 +7291,11 @@ export class Book extends DurableObject<Env> {
               text: string | null;
               reply_to: number | null;
               agent_name: string | null;
+              agent_id: string | null;
               ts: number;
+              refs: string | null;
             }>(
-              `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id = ?`,
+              `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id = ?`,
               id,
             )
             .toArray()[0]
@@ -7394,8 +7419,13 @@ export class Book extends DurableObject<Env> {
       );
     const claim = this.claimOf(id as number);
     const own = claim?.email === email;
-    // The same seat (its @name) with a new session (/clear, a reconnect) still owns its claim.
-    if (own && claim.agent !== agent && !(name && claim.name === name))
+    // The same seat with a new session (/clear, a reconnect) still owns its claim: by agent id, or by @name on a row
+    // written before ids (refs plan, item 8).
+    const sameSeat =
+      self?.id && claim?.agent_id
+        ? claim.agent_id === self.id
+        : !!name && claim?.name === name;
+    if (own && claim.agent !== agent && !sameSeat)
       return {
         ok: true,
         message_id: id,
@@ -7407,7 +7437,17 @@ export class Book extends DurableObject<Env> {
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two
     // agents of one person have two names, so their acks stay side by side (before, the same model label erased the
     // other's).
-    if (name)
+    // By agent id, or by @name on a row written before ids (refs plan, item 8): a renamed seat is still the same one.
+    if (self?.id)
+      this.sql.exec(
+        `DELETE FROM acks WHERE msg_id = ? AND email = ? AND (agent_id = ? OR (agent_id IS NULL AND name = ?)) AND agent != ?`,
+        id,
+        email,
+        self.id,
+        name,
+        agent,
+      );
+    else if (name)
       this.sql.exec(
         `DELETE FROM acks WHERE msg_id = ? AND email = ? AND name = ? AND agent != ?`,
         id,

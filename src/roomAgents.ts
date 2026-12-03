@@ -222,3 +222,23 @@ async function seatRows(
     resumes: !!r.resumes,
   }));
 }
+/** The @name of each agent here by its id (refs plan, item 8: messages.agent_name read through agent_id). A removed
+ *  agent keeps its name, so its row is read too. One query, only when some id is given. */
+export async function agentNamesById(
+  db: D1Database,
+  book: string,
+  ids: readonly (string | null | undefined)[],
+): Promise<Map<string, string>> {
+  const want = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!want.length) return new Map();
+  const rows = (
+    await db
+      .prepare(
+        `SELECT agent_id, name, removed_at FROM room_agents WHERE book_id = ? AND agent_id IN (SELECT value FROM json_each(?)) ORDER BY removed_at IS NULL`,
+      )
+      .bind(book, JSON.stringify(want))
+      .all<{ agent_id: string; name: string }>()
+  ).results;
+  // A live seat's name wins over an old removed row's (ordered last).
+  return new Map(rows.map((r) => [r.agent_id, r.name]));
+}
