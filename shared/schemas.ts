@@ -1054,6 +1054,9 @@ export const AppRelease = z.object({
   tag: z.string(),
   /** The download link of each file, by the name after `deco.chat-` (docs/app.md, "Release"). */
   assets: z.record(z.string(), z.string()),
+  /** The deco-chat CLI version inside this release (decocms/chat-desktop's release.json; a tray-v release of decocms/chat
+   *  carries its own version). Absent when it could not be read. src/updateHint.ts compares the app's CLI with it. */
+  cli: z.optional(z.string()),
 });
 export type AppRelease = z.infer<typeof AppRelease>;
 export const LoginContextQuery = z.object({

@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { OLD_CLI, OLD_HEADER_PREFIX, OLD_MARKETPLACE } from "../shared/legacy";
 import { RELEASE } from "../shared/release";
-import { PLUGIN_HEADER_MIN, UPDATE_HINT_TOOLS, updateHint } from "../src/updateHint";
+import { APP_HEADER, PLUGIN_HEADER_MIN, runsInApp, UPDATE_HINT_TOOLS, updateHint } from "../src/updateHint";
 
 const h = (o: Record<string, string>) => new Headers(o);
 const cli = (o: Record<string, string> = {}) => h({ "x-deco-chat-machine": "m", ...o });
@@ -65,4 +65,44 @@ test("no plugin at all (Codex, MCP only) is not nagged about one", () => {
 
 test("the hint rides on the answers a Claude reads each session and wake", () => {
   expect([...UPDATE_HINT_TOOLS].sort()).toEqual(["inbox", "pending", "read_room"]);
+});
+
+// The CLI inside the deco.chat app (x-deco-chat-app, Dec 2026): it updates only with the app, which decocms/chat-desktop
+// releases with the newest CLI from npm. So it is compared with the CLI of the newest app release, never with this one.
+const app = (o: Record<string, string> = {}) => cli({ [APP_HEADER]: "1.11.0", ...o });
+
+test("the app's CLI is not told to update before an app with a newer CLI exists", () => {
+  expect(runsInApp(app())).toBe(true);
+  expect(runsInApp(cli())).toBe(false);
+  // This release is 1.12.0, but the newest app still carries CLI 1.11.5: nothing to say.
+  expect(updateHint(app({ "x-deco-chat-cli": "1.11.5" }), "1.12.0", "1.11.5")).toBeNull();
+  // The newest app's CLI is unknown (GitHub did not answer, or no release.json): never a hint about the CLI.
+  expect(updateHint(app({ "x-deco-chat-cli": "1.11.5" }), "1.12.0", null)).toBeNull();
+  expect(updateHint(app({ "x-deco-chat-cli": "1.11.5" }), "1.12.0")).toBeNull();
+});
+
+test("the app's CLI behind the newest app's CLI is told the app's update, not npm", () => {
+  const u = updateHint(app({ "x-deco-chat-cli": "1.11.5" }), "1.12.0", "1.12.0")!;
+  expect(u.cli).toBe("1.11.5");
+  expect(u.latest).toBe("1.12.0");
+  expect(u.tell_your_human).toContain("a deco.chat app with CLI 1.12.0 is out");
+  expect(u.tell_your_human).toContain("app's CLI 1.11.5");
+  expect(u.tell_your_human).toContain("Instalar atualização");
+  expect(u.tell_your_human).not.toContain("npm i -g");
+});
+
+test("an npm CLI keeps the old rule, whatever the app has", () => {
+  const u = updateHint(cli({ "x-deco-chat-cli": "1.11.5" }), "1.12.0", "1.11.5")!;
+  expect(u.cli).toBe("1.11.5");
+  expect(u.tell_your_human).toContain("deco.chat 1.12.0 is out");
+  expect(u.tell_your_human).toContain("`npm i -g @decocms/chat@latest`");
+});
+
+test("the app's CLI is current but its plugin is behind: the plugin hint, against this release", () => {
+  const u = updateHint(app({ "x-deco-chat-cli": "1.11.5", "x-deco-chat-plugin": "1.11.0" }), "1.12.0", "1.11.5")!;
+  expect(u.cli).toBeUndefined();
+  expect(u.plugin).toBe("1.11.0");
+  expect(u.latest).toBe("1.12.0");
+  expect(u.tell_your_human).toContain("deco.chat 1.12.0 is out");
+  expect(u.tell_your_human).not.toContain("Instalar atualização");
 });

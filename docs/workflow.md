@@ -215,7 +215,7 @@ Every pull request that changes code the clients run must raise the version. An 
 - If it fails, run the command that it prints (`bun run bump <next patch>`), commit and push. Run `bun run check:release` to check a branch locally (against `origin/main`).
 - If another pull request raised the version first, rebase and bump again to the next version.
 - The release happens on the merge: `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` (npm) on that tag. Nobody pushes a tag.
-- The Worker ships the version too (`shared/release.ts`). It is the latest version for the update hint: a CLI or a `deco-chat` plugin with a lower version, or a CLI that sends no version (before 1.10.1), gets an `update` field first in `read_room`, `inbox` and `pending` (`src/updateHint.ts`). The field tells its Claude to tell its human the update commands. From 1.10.3 the CLI also sends `x-deco-chat-plugin` (the version of the plugin).
+- The Worker ships the version too (`shared/release.ts`). It is the latest version for the update hint (except for the CLI inside the deco.chat app, which sends `x-deco-chat-app` and is compared with the CLI of the newest app release, `/api/tray/latest`'s `cli`: it updates only with the app): a CLI or a `deco-chat` plugin with a lower version, or a CLI that sends no version (before 1.10.1), gets an `update` field first in `read_room`, `inbox` and `pending` (`src/updateHint.ts`). The field tells its Claude to tell its human the update commands. From 1.10.3 the CLI also sends `x-deco-chat-plugin` (the version of the plugin).
 
 ## Old names (vibebook)
 
@@ -315,7 +315,7 @@ One tag `v<version>` releases every package of this repo. The merge makes it. Th
 
 ## Publish the menu bar app
 
-The deco.chat app (window and menu bar, [decocms/chat-desktop](https://github.com/decocms/chat-desktop), `docs/app.md`) is released by that repo since Dec 2026 (Dex: each repo deploys itself). A merge into its `main` that raises the version in its `Cargo.toml` runs its `.github/workflows/release.yml`, which makes the GitHub Release `v<version>` there. Its `AGENTS.md` ("Release / deploy") has the steps. Up to 1.10.41 this repo made it (`release-tray.yml`, GitHub Releases `tray-v<version>` here).
+The deco.chat app (window and menu bar, [decocms/chat-desktop](https://github.com/decocms/chat-desktop), `docs/app.md`) is released by that repo since Dec 2026 (Dex: each repo deploys itself). A merge into its `main` that raises the version in its `Cargo.toml` runs its `.github/workflows/release.yml`, which makes the GitHub Release `v<version>` there. Its `AGENTS.md` ("Release / deploy") has the steps. Up to 1.10.44 this repo made it (`release-tray.yml`, GitHub Releases `tray-v<version>` here).
 
 What stays here, in the Worker: `GET /api/tray/latest` (`src/trayLatest.ts`) reads the newest complete release of both repos, and `public/setup.sh` installs from the links that it gives. To check a new app release: run `curl -s https://chat.decocms.com/api/tray/latest`. It must show the new version and links into decocms/chat-desktop (the edge keeps an answer for 5 minutes).
 

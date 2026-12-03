@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { trayLatest } from "../src/trayLatest";
 
-type Repo = { latest: string | null; done: string[] };
+type Repo = { latest: string | null; done: string[]; cli?: Record<string, string> };
 
 /** A github.com where each repo marks `latest` as Latest and has the complete releases `done` (with SHA256SUMS.txt). */
 function github(repos: Record<string, Repo>, calls: string[] = []): typeof fetch {
@@ -19,6 +19,8 @@ function github(repos: Record<string, Repo>, calls: string[] = []): typeof fetch
       return repo.latest
         ? new Response(null, { status: 302, headers: { location: `https://github.com/${m[1]}/releases/tag/${repo.latest}` } })
         : new Response("", { status: 404 });
+    const manifest = m[2]!.match(/^download\/([^/]+)\/release\.json$/)?.[1];
+    if (manifest && repo.cli?.[manifest]) return Response.json({ version: manifest.slice(1), cli: repo.cli[manifest] });
     const tag = m[2]!.match(/^download\/([^/]+)\/SHA256SUMS\.txt$/)?.[1];
     if (tag && repo.done.includes(tag)) return new Response(null, { status: 302, headers: { location: "https://objects.example.test/x" } });
     return new Response("", { status: 404 });
@@ -74,4 +76,14 @@ test("GitHub does not answer: null (the route answers 503, setup.sh stops with a
 
 test("a Latest with another tag name is ignored (a tray-v tag in chat-desktop, a v tag here)", async () => {
   expect(await trayLatest(github({ "decocms/chat": chat("v2.0.0"), "decocms/chat-desktop": chat("tray-v2.0.0") }))).toBeNull();
+});
+
+test("the CLI inside the release: chat-desktop's release.json, or a tray-v release's own version", async () => {
+  const desktop = { latest: "v1.11.1", done: ["v1.11.1"], cli: { "v1.11.1": "1.10.46" } };
+  expect((await trayLatest(github({ "decocms/chat": chat("tray-v1.10.44"), "decocms/chat-desktop": desktop })))?.cli).toBe("1.10.46");
+  expect((await trayLatest(github({ "decocms/chat": chat("tray-v1.10.44"), "decocms/chat-desktop": chat("v0.4.1") })))?.cli).toBe("1.10.44");
+  // No release.json (or not readable): no cli, so the app's CLI gets no update hint (src/updateHint.ts).
+  const r = await trayLatest(github({ "decocms/chat-desktop": chat("v1.11.0") }));
+  expect(r?.version).toBe("1.11.0");
+  expect(r?.cli).toBeUndefined();
 });

@@ -991,6 +991,13 @@ async function rpc(
 /** x-deco-chat-cli and x-deco-chat-legacy (cli/legacy.ts), and x-deco-chat-plugin: the version of the deco-chat Claude
  *  Code plugin on this machine, so the Worker can say when it is behind (src/updateHint.ts). The plugins are looked up
  *  once a process. */
+/** x-deco-chat-app: this CLI is the deco.chat app's own copy (compiled: only the app ships a compiled CLI; install.sh,
+ *  npm and bun run cli.mjs). It updates only with the app, so the Worker compares it with the CLI of the newest app
+ *  release, not with its own release (src/updateHint.ts). The value is the app's version when the app started this
+ *  process (DECO_CHAT_TRAY_VERSION), else "1". */
+const APP_HEADER: Record<string, string> = COMPILED
+  ? { "x-deco-chat-app": process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ?? "1" }
+  : {};
 let oldPluginChecked = false;
 let pluginHeader: Record<string, string> = {};
 function cliLegacyHeaders() {
@@ -1002,7 +1009,7 @@ function cliLegacyHeaders() {
     if (/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v))
       pluginHeader = { "x-deco-chat-plugin": v };
   }
-  return { ...legacyHeaders(VERSION, FALLBACKS), ...pluginHeader };
+  return { ...legacyHeaders(VERSION, FALLBACKS), ...pluginHeader, ...APP_HEADER };
 }
 const listTools = async (agent: string) =>
   ((await rpc("tools/list", {}, agent)) as { tools: Tool[] }).tools;
