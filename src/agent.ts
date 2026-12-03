@@ -86,6 +86,7 @@ import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../sh
 import { isTestEmail } from "../shared/testPeople";
 import { overCap } from "./mcpCap";
 import { addOrgDomain, listOrgDomains, orgDomain, removeOrgDomain, verifyOrgDomain } from "./orgDomains";
+import { agentLabel, youAre } from "../shared/refs";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -1624,12 +1625,12 @@ async function call(
           throw new Error(`not a member of ${only}`);
         // Another session took this agent's seat here (src/roomAgents.ts): its listen ends instead of waiting.
         const removed = only && !me.sandbox ? await removedIn(db, { agent: me.agent, email: me.email, nonce: me.seat?.nonce ?? null }, only) : null;
-        if (removed) return { evicted: true, removed: true, name: `@${removed}`, error: removedWords(removed) };
+        if (removed) return { evicted: true, removed: true, name: agentLabel(removed), error: removedWords(removed) };
         const lost = only && !me.sandbox ? await evictedIn(db, me, only) : null;
         if (lost)
           return {
             evicted: true,
-            name: `@${lost}`,
+            name: agentLabel(lost),
             error: `another session of your human took @${lost} in this room (a newer session, or --take); this one stops listening here`,
           };
         // The runner's Claude binds its agent before it waits, so its switch and its wakes are its agent's.
@@ -2065,7 +2066,7 @@ async function call(
       if (!(await isMember(db, room, me.email))) throw new Error(`not a member of ${room}`);
       const self = await selfIn(db, me, room, Date.now(), { take: want });
       if (!self) throw new Error(`no agent @${want} in this room: add it in the room's agents list in the app first`);
-      return { you_are: { name: `@${self.name}` }, took: self.name === want };
+      return { you_are: { name: agentLabel(self.name) }, took: self.name === want };
     }
     case "claude_rooms": {
       // A machine's runner checks in (machines.seen_at, its kinds) and gets the machine's desired agents
@@ -2533,15 +2534,7 @@ async function call(
           : {}),
         ...(self
           ? {
-              you_are: {
-                name: `@${self.name}`,
-                // No `primary` field (msg 7268, PR 3: there is no Primary). It was kept as `true` for older CLIs, but no CLI
-                // reads it and agents with an older plugin text took it as "I am the Primary" (msg 7390).
-                ...(self.evicted ? { evicted: true } : {}),
-                note: self.evicted
-                  ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`
-                  : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.",
-              },
+              you_are: youAre(self),
             }
           : self === null
             ? { you_are: { unlinked: true, note: `${unlinkedWords()} Read only: do not ack or act on messages here.` } }

@@ -1,5 +1,6 @@
 import type { DefaultTreeAdapterTypes as Tree } from "parse5";
 import { emojify } from "../../../shared/emoji";
+import { parseRefs } from "../../../shared/refs";
 import { FENCE_LINE, INLINE_MARK } from "../../../shared/inlineMarks";
 import {
   HTML_TAGS,
@@ -45,13 +46,13 @@ function visibleText(nodes: readonly RichNode[]): string {
 function mentions(text: string, context: RichContext): RichNode[] {
   const out: RichNode[] = [];
   let at = 0;
-  for (const match of text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)) {
-    const start = match.index + match[1].length;
+  for (const token of parseRefs(text)) {
+    const start = token.start;
     // The author's own agent (`@claude` in Gimenes's message is Gimenes's claude). An agent's name (`claude`) is never
     // a person's, so it wins over a member whose first name is Claude; another known name (`reviewer`) comes after
     // the people.
-    const named = agentMentionTarget(match[2], context.author);
-    const who = named?.generic ? null : mentionTarget(match[2], context);
+    const named = agentMentionTarget(token.raw, context.author);
+    const who = named?.generic ? null : mentionTarget(token.raw, context);
     const agent = who ? null : named;
     if (!who && !agent) continue;
     if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
@@ -71,11 +72,11 @@ function mentions(text: string, context: RichContext): RichNode[] {
     const current = who === "ai" ? null : context.room.handles?.[who!];
     out.push({
       kind: "mention",
-      text: `@${current || match[2]}`,
+      text: `@${current || token.raw}`,
       who: who!,
       mine: who === context.room.me,
     });
-    at = start + match[2].length + 1;
+    at = start + token.raw.length + 1;
   }
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
   return out;

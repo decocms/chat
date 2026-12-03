@@ -2,6 +2,7 @@
 // chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
+import { mentionTags } from "../../../shared/refs";
 import { epicStatus } from "./model";
 
 export type InboxFilter = "you" | "all" | "done";
@@ -54,14 +55,13 @@ export const inboxLoading = (room: RoomPart) =>
   room.at == null &&
   room.rev == null;
 
-const MENTION = /(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu;
 /** Does this text @mention me (my @handle, or my email's local part)? */
 export function mentionsMe(text: string, me: string, handle?: string) {
   const names = new Set(
     [handle, me.split("@")[0]].filter(Boolean).map((x) => x!.toLowerCase()),
   );
-  for (const match of text.matchAll(MENTION))
-    if (names.has(match[1]!.toLowerCase())) return true;
+  for (const tag of mentionTags(text))
+    if (names.has(tag.toLowerCase())) return true;
   return false;
 }
 const isAgent = (message: Pick<Message, "kind" | "author">) =>

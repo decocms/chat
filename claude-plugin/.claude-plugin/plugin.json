@@ -1,7 +1,7 @@
 {
   "name": "deco-chat",
   "description": "deco.chat for Claude Code, through the deco-chat CLI (one login per machine): links a repo to its room (.deco-chat), listens to it in the background and reports progress there (commits, PRs ready for review, deploys). Start with /deco-chat:setup.",
-  "version": "1.10.41",
+  "version": "1.10.42",
   "author": {
     "name": "deco.chat",
     "email": "gui@deco.cx"

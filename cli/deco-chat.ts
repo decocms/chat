@@ -35,9 +35,10 @@ import {
   resolveHome, ROOM_FILES, ROOM_LINK, setEnvName, useBothEnvNames, type Fallback,
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
+import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.41" */
-const VERSION = "1.10.41";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.42" */
+const VERSION = "1.10.42";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1086,7 +1087,7 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
       const move = i - (menu?.selected ?? 0);
       hc("keys", address, ...Array<string>(Math.abs(move)).fill(move > 0 ? "down" : "up"), "enter");
     } else hc("keys", address, String(i + 1));
-    log("info", "claude", `@${d.name}: answered "${short(menu?.question, 60)}" from the room: ${answer}`, { room: d.room_id });
+    log("info", "claude", `${agentLabel(d.name)}: answered "${short(menu?.question, 60)}" from the room: ${answer}`, { room: d.room_id });
     delete e.ask;
     return true;
   }
@@ -1094,7 +1095,7 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
   const posted = call("post", { text: `❓ Seu ${kindName(d.kind)} pergunta no terminal: ${menu.question}`, choices: menu.options });
   if (!posted.ok || !posted.id) return false;
   e.ask = { id: posted.id, sig, options: menu.options };
-  log("info", "claude", `@${d.name}: asked the room: "${short(menu.question, 60)}"`, { room: d.room_id });
+  log("info", "claude", `${agentLabel(d.name)}: asked the room: "${short(menu.question, 60)}"`, { room: d.room_id });
   return true;
 }
 /** The live terminals of herdr-core, and the runner's own (cli/reconcile.ts ownTerminal) with their labels. */
@@ -1310,11 +1311,11 @@ async function openAgent(d: DesiredAgent, why: string, spaces: AppSpace[] | null
     const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
     tended.set(address, { opened_at: Date.now(), prompted_at: Date.now(), session: o.session });
-    log("info", "reconcile", `@${d.name} (${d.title}): opened a ${kindName(d.kind)}${o.session && !o.fresh ? " (resumed its conversation)" : ""}: ${why}`, { room: d.room_id, agent: short(d.agent_id, 10), epoch: d.epoch, terminal: address, folder: tilde(folder) });
+    log("info", "reconcile", `${agentLabel(d.name)} (${d.title}): opened a ${kindName(d.kind)}${o.session && !o.fresh ? " (resumed its conversation)" : ""}: ${why}`, { room: d.room_id, agent: short(d.agent_id, 10), epoch: d.epoch, terminal: address, folder: tilde(folder) });
     return true;
   } catch (err) {
     lastError.set(d.agent_id, String((err as { stderr?: Buffer }).stderr ?? (err as Error).message ?? err).split("\n")[0].slice(0, 160));
-    log("error", "reconcile", `@${d.name} (${d.title}): could not open a ${kindName(d.kind)}: ${lastError.get(d.agent_id)}`, { room: d.room_id, agent: short(d.agent_id, 10) });
+    log("error", "reconcile", `${agentLabel(d.name)} (${d.title}): could not open a ${kindName(d.kind)}: ${lastError.get(d.agent_id)}`, { room: d.room_id, agent: short(d.agent_id, 10) });
     return false;
   }
 }
@@ -1371,7 +1372,7 @@ function placed(d: DesiredAgent, address: string, folder: string, p: Extract<Ret
     spaces.push({ id: p.space, name: p.name, folder: realFolder(folder) }); // a second agent of the room this pass joins it
     spaceNames.set(p.space, { name: p.name, tries: 0 });
   }
-  log("info", "reconcile", `@${d.name} (${d.title}): shown in the Herdr app, space "${p.name}": ${p.why}`, { room: d.room_id, terminal: address, space: p.space });
+  log("info", "reconcile", `${agentLabel(d.name)} (${d.title}): shown in the Herdr app, space "${p.name}": ${p.why}`, { room: d.room_id, terminal: address, space: p.space });
 }
 /** A kept terminal of the runner with no space (opened before, or while the app was closed): into its room's space now.
  *  Only a label: its program goes on. */
@@ -1383,7 +1384,7 @@ function placeKept(d: DesiredAgent, t: { address: string; space: string | null; 
     hc("label", t.address, `herdr.space=${p.space}`);
     placed(d, t.address, folder, p, spaces);
   } catch (err) {
-    log("warn", "reconcile", `@${d.name} (${d.title}): could not show terminal ${t.address} in the Herdr app: ${String((err as { stderr?: Buffer }).stderr ?? (err as Error).message ?? err).split("\n")[0].slice(0, 120)}`, { room: d.room_id });
+    log("warn", "reconcile", `${agentLabel(d.name)} (${d.title}): could not show terminal ${t.address} in the Herdr app: ${String((err as { stderr?: Buffer }).stderr ?? (err as Error).message ?? err).split("\n")[0].slice(0, 120)}`, { room: d.room_id });
   }
 }
 /** A kept terminal: its agent's program ended (a shell is left), a question nobody sees, a full context, or a free
@@ -1391,7 +1392,7 @@ function placeKept(d: DesiredAgent, t: { address: string; space: string | null; 
 function tend(d: DesiredAgent, t: CoreTerminal) {
   const e = tended.get(t.address) ?? { opened_at: 0 };
   tended.set(t.address, e);
-  const label = `@${d.name} (${d.title})`;
+  const label = `${agentLabel(d.name)} (${d.title})`;
   try {
     // A resumed Codex whose conversation another Codex process holds waits for "press R" forever: a new conversation.
     const resumed = e.session ?? d.session ?? undefined;
@@ -1535,7 +1536,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
   if (key !== desiredKey) {
     desiredKey = key;
     const want = list.filter((d) => d.machine === machine);
-    log("info", "reconcile", `desired: ${want.length} agent(s)${want.length ? ` (${want.map((d) => `@${d.name} in ${d.title.slice(0, 20)}`).join(", ")})` : ""}; running: ${mine.length} terminal(s) of the runner${mine.length ? ` (${mine.map((t) => `${t.address}${t.agent_id ? ` ${short(t.agent_id, 10)}#${t.epoch}` : " no agent id"}`).join(", ")})` : ""}`, { from: port && hubGen >= 0 ? "hub" : "server" });
+    log("info", "reconcile", `desired: ${want.length} agent(s)${want.length ? ` (${want.map((d) => `${agentLabel(d.name)} in ${d.title.slice(0, 20)}`).join(", ")})` : ""}; running: ${mine.length} terminal(s) of the runner${mine.length ? ` (${mine.map((t) => `${t.address}${t.agent_id ? ` ${short(t.agent_id, 10)}#${t.epoch}` : " no agent id"}`).join(", ")})` : ""}`, { from: port && hubGen >= 0 ? "hub" : "server" });
   }
   roomTerminal.clear();
   const map: Record<string, string> = {};
@@ -1557,7 +1558,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
     }
     else if (a.do === "close") await closeTerminal(a.terminal, a.why, a.terminal.room ? roomName(a.terminal.room) : a.terminal.address);
     else if (a.do === "reopen") {
-      await closeTerminal(a.terminal, `reopen: ${a.why}`, `@${a.agent.name} (${a.agent.title})`);
+      await closeTerminal(a.terminal, `reopen: ${a.why}`, `${agentLabel(a.agent.name)} (${a.agent.title})`);
       pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: "closing" });
     } else if (a.do === "open") {
       const ok = await openAgent(a.agent, a.why, spaces);
@@ -2785,7 +2786,7 @@ async function main() {
         const d = port ? await hubDesired(port, -1, 10_000) : null;
         if (!d || d.gen < 0) return log("info", "agents", "the hub has no desired list yet: the runner gets it from the server");
         if (!d.agents.length) return log("info", "agents", "no agent is switched on for this machine");
-        for (const a of d.agents) log("info", "agents", `@${a.name} in ${a.title} (${a.kind})`, { room: a.room_id });
+        for (const a of d.agents) log("info", "agents", `${agentLabel(a.name)} in ${a.title} (${a.kind})`, { room: a.room_id });
       })().catch(() => {});
       if (!flags.menu) return new Promise<void>(() => {});
       return menuCore();

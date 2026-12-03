@@ -162,6 +162,7 @@ import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
+import { agentLabel, mentionTags, viaLabel } from "../shared/refs";
 import {
   MAIL_DAY_MAX,
   MAIL_DELAY_MS,
@@ -3368,9 +3369,7 @@ export class Book extends DurableObject<Env> {
     const agents = await studioAgentsIn(this.env, bookId, m.author);
     if (!agents.length) return;
     const named = new Set(
-      [...m.text.matchAll(/(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu)].map((x) =>
-        foldHandle(x[1]),
-      ),
+      mentionTags(m.text).map((x) => foldHandle(x)),
     );
     const origin = publicOrigin(this.env);
     const book = await this.env.DB.prepare(
@@ -3723,7 +3722,7 @@ export class Book extends DurableObject<Env> {
           r.author === "ai"
             ? "@vibe"
             : r.kind === "agent"
-              ? `${r.via || "Claude"} de ${names[r.author] ?? r.author.split("@")[0]}`
+              ? viaLabel(r.via, names[r.author] ?? r.author.split("@")[0])
               : (names[r.author] ?? r.author.split("@")[0]);
         await db.batch(
           later.map((r) =>
@@ -3859,7 +3858,7 @@ export class Book extends DurableObject<Env> {
       r.kind === "agent"
         ? lang === "en"
           ? `${nm(r.author as string)}'s ${r.via || "Claude"}`
-          : `${r.via || "Claude"} de ${nm(r.author as string)}`
+          : viaLabel(r.via as string | null, nm(r.author as string))
         : nm(r.author as string);
     const recent = this.messages(thread, 14, to).filter((x) => x.text);
     const facts: MailFacts = {
@@ -3875,7 +3874,7 @@ export class Book extends DurableObject<Env> {
       context: recent
         .map(
           (x) =>
-            `${x.kind === "agent" ? `${x.via || "Claude"} de ${nm(x.author)}` : nm(x.author)}: ${x.text.slice(0, 400)}`,
+            `${x.kind === "agent" ? viaLabel(x.via, nm(x.author)) : nm(x.author)}: ${x.text.slice(0, 400)}`,
         )
         .join("\n"),
       people: [...new Set(recent.map((x) => nm(x.author)).concat(toName))],
@@ -6245,8 +6244,8 @@ export class Book extends DurableObject<Env> {
     // @<sandbox name> in your human's message addresses that one agent; the others leave it alone.
     const toAgents = (t: string) => [
       ...new Set(
-        [...t.matchAll(/(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu)]
-          .map((m) => foldHandle(m[1]))
+        mentionTags(t)
+          .map((m) => foldHandle(m))
           .filter((h) => to.agents.includes(h)),
       ),
     ];
@@ -6393,14 +6392,14 @@ export class Book extends DurableObject<Env> {
             : undefined,
         claimed_by:
           m.author === email && !m.kind && claimedBy(m.id)
-            ? `@${claimedBy(m.id)}`
+            ? agentLabel(claimedBy(m.id)!)
             : undefined,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
         queued:
           m.author === email && !m.kind && addr?.get(m.id)?.offline?.length
             ? `${addr
                 .get(m.id)!
-                .offline!.map((n) => `@${n}`)
+                .offline!.map((n) => agentLabel(n))
                 .join(", ")} offline: queued until it is back`
             : undefined,
         not_for_you:
@@ -7159,8 +7158,8 @@ export class Book extends DurableObject<Env> {
         ok: true,
         message_id: id,
         claimed: false,
-        by: `@${claim.name ?? "agent"}`,
-        how: `@${claim.name ?? "another agent"} of your human took this message first. Do not act on it and do not reply to it.`,
+        by: agentLabel(claim.name ?? "agent"),
+        how: `${agentLabel(claim.name ?? "another agent")} of your human took this message first. Do not act on it and do not reply to it.`,
       };
     const claimed = own ? { claimed: true } : {};
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two
