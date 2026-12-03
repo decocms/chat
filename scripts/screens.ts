@@ -5342,11 +5342,7 @@ async function dmUnreadScreens(
     dm: string;
   };
   const bia = await colleagueIn(room, email);
-  const secret = (await Bun.file(".dev.vars").text()).match(
-    /^SESSION_SECRET=["']?([^"'\n]+)/m,
-  )?.[1];
-  if (!secret) throw new Error("dmunread: SESSION_SECRET is not in .dev.vars");
-  const dm = await dmId({ SESSION_SECRET: secret } as never, email, bia);
+  const dm = await dmWith(email, bia, "dmunread");
   const other = await browser.newContext({
     viewport: { width: 1440, height: 900 },
   });
@@ -5381,6 +5377,15 @@ async function dmUnreadScreens(
     throw new Error("dmunread: the DM row still has the left dot");
 }
 
+/** The id of two people's DM, as the local Worker makes it (the SESSION_SECRET of .dev.vars). */
+async function dmWith(a: string, b: string, state: string) {
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error(`${state}: SESSION_SECRET is not in .dev.vars`);
+  return dmId({ SESSION_SECRET: secret } as never, a, b);
+}
+
 /** Bia de Teste, a colleague on the test email's domain, as a member of the room (local D1): her email. */
 async function colleagueIn(room: string, email: string) {
   const bia = `bia@${email.split("@")[1]}`;
@@ -5391,7 +5396,7 @@ async function colleagueIn(room: string, email: string) {
 /**
  * A person's name over a message opens your DM with them (--authordm, Hugo): Bia writes in the test room, the test
  * email hovers her name at 1440 px, clicks it and lands in the DM. The run fails if her name is not a link, if your
- * own name is one, or if the click does not open a DM.
+ * own name is one, or if the click does not open the DM with her.
  */
 async function authorDmScreens(
   browser: Awaited<ReturnType<typeof chromium.launch>>,
@@ -5400,6 +5405,7 @@ async function authorDmScreens(
 ) {
   const { email } = (await me.clone().json()) as { email: string };
   const bia = await colleagueIn(room, email);
+  const dm = await dmWith(email, bia, "authordm");
   const other = await browser.newContext({
     viewport: { width: 1440, height: 900 },
   });
@@ -5422,8 +5428,10 @@ async function authorDmScreens(
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(out, "author-dm-hover-1440.png") });
   await name.click();
-  await page.waitForURL(/\/b\/dm[0-9a-f]{20}/, { timeout: 8000 }).catch(() => {
-    throw new Error(`authordm: the click did not open a DM (${page.url()})`);
+  await page.waitForURL(`${base}/b/${dm}**`, { timeout: 8000 }).catch(() => {
+    throw new Error(
+      `authordm: the click did not open the DM with Bia (${page.url()})`,
+    );
   });
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(out, "author-dm-open-1440.png") });

@@ -4590,7 +4590,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - The name over a person's message is a button that opens the DM with `openPerson`, the action of a person's @mention (Gimenes #5298). Not an agent's name, not @vibe, not your own name, and only a member's: with someone who left the room, `POST /api/friends` would send a DM request that the person who clicked does not see (review of #878).
   - The photo keeps its profile card.
-  - No new `track()` event: the server already sends `dm_opened` for each DM that `POST /api/friends` opens, and the @mention link added none.
+  - No new `track()` event: `POST /api/friends` already sends `dm_opened` when it opens a DM, or `dm_request_accepted` when it accepts their request to you, and the @mention link added none.
 - Other options: The photo opens the DM too (the desktop does that: it has no profile card), but then the web loses the card. A "Mensagem" button in the profile card, as Discord has: a second change, not asked.
 - Risk: low. It only adds a link; the name text and its place do not change.
 - Undo: Revert the commit.
