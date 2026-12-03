@@ -5307,10 +5307,20 @@ describe("stable sidebar integration", () => {
     add.click();
     await tick();
     flushSync();
-    expect(pins.querySelector("form input[name=url]")).not.toBeNull();
-    expect(header.querySelector('button[aria-label="Fixar um link"]')).toBe(
-      null,
-    );
+    // The form is the app's Dialog (Gimenes #8699): modal, so the composer's paste guard leaves a paste in it.
+    const dialog = window.document.querySelector('[role="dialog"]')!;
+    expect(
+      dialog.querySelector("[data-pin-form] input[name=url]"),
+    ).not.toBeNull();
+    expect(pins.querySelector("form")).toBe(null);
+    // The + sits under the inbox's pin toggle: the same 26px button in the same px-3 right column; the label at 12px.
+    const cls = (el: Element | null) =>
+      new Set((el?.getAttribute("class") ?? "").split(/\s+/));
+    expect(cls(header).has("px-3")).toBe(true);
+    expect(cls(add).has("size-[26px]")).toBe(true);
+    const toggle = rendered.target.querySelector("[data-inbox-pins]")!;
+    expect(cls(toggle).has("size-[26px]")).toBe(true);
+    expect(cls(toggle.closest(".px-3")).has("px-3")).toBe(true);
     rendered.destroy();
   });
   test("on a desktop the room's name is the main thread: no separate row, no message count, what waits on you (Gimenes #3989)", async () => {
@@ -5370,13 +5380,13 @@ describe("stable sidebar integration", () => {
       .click();
     await tick();
     flushSync();
-    const oldInput = first.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=url]",
+    const oldInput = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=url]",
     )!;
     oldInput.value = "example.com";
     oldInput.dispatchEvent(new window.Event("input", { bubbles: true }));
     const oldForm =
-      first.target.querySelector<HTMLFormElement>("[data-pins] form")!;
+      window.document.querySelector<HTMLFormElement>("[data-pin-form]")!;
     const session = first.props.pins;
     first.destroy();
     expect(session.active).toBe(true);
@@ -5390,11 +5400,12 @@ describe("stable sidebar integration", () => {
     expect(first.events).toEqual([]);
     expect(next.events).toEqual([]);
     expect(
-      next.target.querySelector<HTMLInputElement>("[data-pins] input[name=url]")
-        ?.value,
+      window.document.querySelector<HTMLInputElement>(
+        "[data-pin-form] input[name=url]",
+      )?.value,
     ).toBe("example.com");
-    next.target
-      .querySelector<HTMLFormElement>("[data-pins] form")!
+    window.document
+      .querySelector<HTMLFormElement>("[data-pin-form]")!
       .dispatchEvent(
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
@@ -5414,18 +5425,18 @@ describe("stable sidebar integration", () => {
       .click();
     await tick();
     flushSync();
-    const url = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=url]",
+    const url = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=url]",
     )!;
-    const title = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=title]",
+    const title = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=title]",
     )!;
     url.value = "example.com";
     url.dispatchEvent(new window.Event("input", { bubbles: true }));
     title.value = "Example";
     title.dispatchEvent(new window.Event("input", { bubbles: true }));
     const form =
-      rendered.target.querySelector<HTMLFormElement>("[data-pins] form")!;
+      window.document.querySelector<HTMLFormElement>("[data-pin-form]")!;
     form.dispatchEvent(
       new window.Event("submit", { bubbles: true, cancelable: true }),
     );
@@ -5458,8 +5469,8 @@ describe("stable sidebar integration", () => {
     syncPinsSession(rendered.props.pins, next);
     rendered.view.update({ ...rendered.props, room: next });
     expect(
-      rendered.target.querySelector<HTMLInputElement>(
-        "[data-pins] input[name=title]",
+      window.document.querySelector<HTMLInputElement>(
+        "[data-pin-form] input[name=title]",
       )?.value,
     ).toBe("Edited while waiting");
     expect(rendered.target.querySelectorAll("[data-pin-id]")).toHaveLength(1);
@@ -5489,14 +5500,14 @@ describe("stable sidebar integration", () => {
     rendered.view.update({ ...rendered.props, room: { ...next, pins: [] } });
     expect(rendered.target.querySelectorAll("[data-pin-id]")).toHaveLength(0);
     expect(
-      rendered.target.querySelector<HTMLButtonElement>(
-        "[data-pins] button[type=submit]",
+      window.document.querySelector<HTMLButtonElement>(
+        "[data-pin-form] button[type=submit]",
       )?.disabled,
     ).toBe(true);
     await rendered.settle(1, { ok: true });
     expect(
-      rendered.target.querySelector<HTMLButtonElement>(
-        "[data-pins] button[type=submit]",
+      window.document.querySelector<HTMLButtonElement>(
+        "[data-pin-form] button[type=submit]",
       )?.disabled,
     ).toBe(false);
     disposePinsSession(rendered.props.pins);
@@ -5514,18 +5525,18 @@ describe("stable sidebar integration", () => {
       .click();
     await tick();
     flushSync();
-    const input = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=url]",
+    const input = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=url]",
     )!;
-    const name = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=title]",
+    const name = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=title]",
     )!;
     input.value = url;
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     name.value = title;
     name.dispatchEvent(new window.Event("input", { bubbles: true }));
     const form =
-      rendered.target.querySelector<HTMLFormElement>("[data-pins] form")!;
+      window.document.querySelector<HTMLFormElement>("[data-pin-form]")!;
     return {
       input,
       name,
@@ -5544,7 +5555,7 @@ describe("stable sidebar integration", () => {
     form.submit();
     expect(rendered.events).toHaveLength(1);
     await rendered.settle(0, { ok: true });
-    expect(rendered.target.querySelector("[data-pins] form")).toBeNull();
+    expect(window.document.querySelector("[data-pin-form]")).toBeNull();
     expect(rendered.target.querySelectorAll("[data-pin-id]")).toHaveLength(0);
     const next = {
       ...room,
@@ -5605,12 +5616,12 @@ describe("stable sidebar integration", () => {
     expect(current.input.value).toBe("next.example.com");
     expect(current.name.value).toBe("Next");
     expect(
-      next.target.querySelector<HTMLButtonElement>(
-        "[data-pins] button[type=submit]",
+      window.document.querySelector<HTMLButtonElement>(
+        "[data-pin-form] button[type=submit]",
       )?.disabled,
     ).toBe(true);
     await next.settle(0, { ok: true });
-    expect(next.target.querySelector("[data-pins] form")).toBeNull();
+    expect(window.document.querySelector("[data-pin-form]")).toBeNull();
   }, 30_000);
   test("duplicate explicit pin submit reports a no-op without calling the Promise request", async () => {
     const room = {
@@ -5638,7 +5649,7 @@ describe("stable sidebar integration", () => {
     expect(
       rendered.target.querySelector("[data-pins] [role=status]")?.textContent,
     ).toContain("Este link já está nos fixados");
-    expect(rendered.target.querySelector("[data-pins] form")).toBeNull();
+    expect(window.document.querySelector("[data-pin-form]")).toBeNull();
   }, 30_000);
 
   test("file/app pins open typed targets and disposed room actions stay inert", async () => {

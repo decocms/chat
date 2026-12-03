@@ -417,11 +417,30 @@
   <!-- Its own scroller (#869): "Fixados" sticks at its top, 0px. The sidebar's --sidebar-sticky-top (2.75rem, for a
        sidebar that scrolls under the room's name) would hold it 44px down here, and the rows scrolled up showed in
        that gap above it (Gimenes #8683). -->
-  {#if pinsOpen && pinned && !searching}<div
-      data-inbox-pinned
-      class="mb-1.5 max-h-[40vh] shrink-0 overflow-y-auto overscroll-contain border-b border-sidebar-border pb-1.5 [--sidebar-sticky-top:0px]"
+  {#if pinned}{@const shown =
+      pinsOpen &&
+      !searching}<!-- Always mounted: the pin button slides it open and shut
+      (height 0fr ↔ 1fr, a fade and 4px of travel, 200ms; Gimenes #8702), pushing the list smoothly. -->
+    <div
+      data-inbox-pins-slide
+      data-open={shown || undefined}
+      inert={!shown}
+      aria-hidden={shown ? undefined : "true"}
+      class={cn(
+        "grid shrink-0 transition-[grid-template-rows,opacity,translate] duration-200 ease-out motion-reduce:transition-none",
+        shown
+          ? "grid-rows-[1fr] translate-y-0 opacity-100"
+          : "pointer-events-none grid-rows-[0fr] -translate-y-1 opacity-0",
+      )}
     >
-      {@render pinned()}
+      <div class="min-h-0 overflow-hidden">
+        <div
+          data-inbox-pinned
+          class="mb-1.5 max-h-[40vh] overflow-y-auto overscroll-contain border-b border-sidebar-border pb-1.5 [--sidebar-sticky-top:0px]"
+        >
+          {@render pinned()}
+        </div>
+      </div>
     </div>{/if}
   <!-- The one part that scrolls (desktop and phone): the bar and Fixados above stay in place. -->
   <div
