@@ -2,7 +2,14 @@ import { handleContentRpc, type ContentPorts } from "./contentRpc";
 import type { ContentMethod } from "../shared/contentRpc";
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows, rosterOf } from "../shared/callable";
-import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine, seatJoin, seatOn } from "./delivery";
+import {
+  APP_FRESH,
+  APP_SQL,
+  MACHINE_FRESH,
+  sandboxMachine,
+  seatJoin,
+  seatOn,
+} from "./delivery";
 import { agentListens, agentWorking, roomListenAt } from "./agentEntity";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
@@ -21,7 +28,20 @@ const kindsOf = (raw: unknown) => {
 };
 import { requestBytes, RequestBytesError } from "./requestBytes";
 import type { LegacyClientKind } from "../shared/legacy";
-import { SttQuery, SttResult, CallJoinResult, CallTracksBody, CallAnswerBody, CallCloseBody, CallLeaveBody, CALL_LIMIT, type CallSfuResult, type CallDescription, type CallTracksBody as CallTracksBodyType, type SttQuery as SttQueryType } from "../shared/schemas";
+import {
+  SttQuery,
+  SttResult,
+  CallJoinResult,
+  CallTracksBody,
+  CallAnswerBody,
+  CallCloseBody,
+  CallLeaveBody,
+  CALL_LIMIT,
+  type CallSfuResult,
+  type CallDescription,
+  type CallTracksBody as CallTracksBodyType,
+  type SttQuery as SttQueryType,
+} from "../shared/schemas";
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
@@ -170,20 +190,47 @@ export interface ApiServices {
   hubSockets?(): Promise<HubSocket[]>;
   /** Is the signed-in person a member of this room? */
   isMember(roomId: string): Promise<boolean>;
-  allowStt():Promise<boolean>;
-  transcribe(audio:Uint8Array,query:SttQueryType):Promise<unknown>;
+  allowStt(): Promise<boolean>;
+  transcribe(audio: Uint8Array, query: SttQueryType): Promise<unknown>;
   /** The room's call (src/calls.ts). Each one checks that the session is the signed-in person's. */
   callsOn: boolean;
   allowCall(): Promise<boolean>;
-  callJoin(roomId: string, thread: string, noRecord: boolean): Promise<CallJoinResult>;
-  callTracks(roomId: string, body: CallTracksBodyType): Promise<CallSfuResult | "forbidden" | "limit">;
-  callAnswer(roomId: string, session: string, answer: CallDescription): Promise<boolean>;
-  callClose(roomId: string, session: string, mids: string[], names: string[]): Promise<boolean>;
+  callJoin(
+    roomId: string,
+    thread: string,
+    noRecord: boolean,
+  ): Promise<CallJoinResult>;
+  callTracks(
+    roomId: string,
+    body: CallTracksBodyType,
+  ): Promise<CallSfuResult | "forbidden" | "limit">;
+  callAnswer(
+    roomId: string,
+    session: string,
+    answer: CallDescription,
+  ): Promise<boolean>;
+  callClose(
+    roomId: string,
+    session: string,
+    mids: string[],
+    names: string[],
+  ): Promise<boolean>;
   /** Hang up: this session leaves the room's call at once (the socket's call.leave can be lost on a reconnect). */
   callLeave(roomId: string, session: string): Promise<void>;
   /** A DM's call rings me: I say no (the ring stops; the caller stays in the call). */
   callDecline(roomId: string): Promise<void>;
-  humanPost(roomId: string, text: string, thread: string, clientId?: string, extra?: { routed?: boolean; files?: string[]; poll?: PostMessageBody["poll"] }): Promise<PostMessageResult>;
+  humanPost(
+    roomId: string,
+    text: string,
+    thread: string,
+    clientId?: string,
+    extra?: {
+      routed?: boolean;
+      files?: string[];
+      poll?: PostMessageBody["poll"];
+      mentions?: PostMessageBody["mentions"];
+    },
+  ): Promise<PostMessageResult>;
   /** One page of a thread (GET /api/books/:id/messages). The route checks membership first. */
   roomMessages(roomId: string, query: MessagesQuery): Promise<MessagesPage>;
   /** The content API's reads for the signed-in person (POST /api/rpc, src/contentRpc.ts). */
@@ -199,7 +246,12 @@ export interface ApiServices {
   /** Where a link to this app goes (GET /api/books/:id/link): `private` unless you are a member (src/linkTarget.ts). */
   linkTarget(roomId: string, query: LinkQuery): Promise<LinkResolution>;
   /** Validates type/size/secrets and stores the file; throws an Error whose message is user-facing. */
-  storeFile(roomId: string, type: string, body: ArrayBuffer, name: string): Promise<UploadFileResult>;
+  storeFile(
+    roomId: string,
+    type: string,
+    body: ArrayBuffer,
+    name: string,
+  ): Promise<UploadFileResult>;
   fileTypes: readonly string[];
   maxBytes(type: string): number;
   sizeError(type: string): string;
@@ -210,7 +262,10 @@ export interface ApiServices {
   /** Several statements in one batch (nothing when the list is empty). */
   sqlEach(statements: { query: string; binds: Bind[] }[]): Promise<void>;
   /** First-party analytics for the signed-in person (runs after the response). */
-  track(name: string, dims?: Record<string, string | number | boolean | undefined>): void;
+  track(
+    name: string,
+    dims?: Record<string, string | number | boolean | undefined>,
+  ): void;
   /** The browser saw an old name (shared/legacy.ts): at most one event per kind, person and day. */
   legacy(kind: LegacyClientKind): void;
   /** Tell the person's tabs and devices to refetch /api/me, and mark its cached copy stale. Await it before answering a
@@ -224,13 +279,21 @@ export interface ApiServices {
   /** FCM_SERVICE_ACCOUNT is set: the Android app can get pushes (src/fcm.ts). */
   fcmOn: boolean;
   /** Push to your devices (web push and the Android app). With `endpoint` and/or `fcmToken`, only to those devices. */
-  pushToMe(p: { title: string; body: string; url: string; tag: string }, to?: { endpoint?: string; fcmToken?: string }): Promise<number>;
+  pushToMe(
+    p: { title: string; body: string; url: string; tag: string },
+    to?: { endpoint?: string; fcmToken?: string },
+  ): Promise<number>;
   /** Rows of one query, as the database returns them (routes parse them with a schema before answering). */
   sqlAll(query: string, ...binds: Bind[]): Promise<unknown[]>;
   /** Search the person's rooms (rate-limited per person: false = over the limit). */
   search(q: string): Promise<SearchResult | false>;
   /** Search one room by text, by author, or both (the same limit as `search`). The route checks membership. */
-  roomSearch(roomId: string, q: string, from?: string, before?: number): Promise<RoomSearchResult | false>;
+  roomSearch(
+    roomId: string,
+    q: string,
+    from?: string,
+    before?: number,
+  ): Promise<RoomSearchResult | false>;
   /** One post on X for the card under a message that links to it (src/tweets.ts). Null: X has no visible post with this
    *  id. False: over the person's limit. */
   tweet(id: string): Promise<TweetResult | null | false>;
@@ -244,48 +307,88 @@ export interface ApiServices {
   isEmail(s: string): boolean;
   /** Write to someone: `id` = the DM is open (a room in common, a connection, or their request accepted); `{}` = it
    *  went as a message request. Never says whether the email has an account. */
-  connect(email: string, text?: string): Promise<{ id?: string; error?: string }>;
+  connect(
+    email: string,
+    text?: string,
+  ): Promise<{ id?: string; error?: string }>;
   /** Decline their message request, or cancel yours. */
   dismiss(email: string): Promise<void>;
   /** Your answer to a room invite; false = no invite waiting. */
   answerInvite(roomId: string, yes: boolean): Promise<boolean>;
   invite(roomId: string, email: string): Promise<void>;
   /** Remove someone from a room: any member removes anyone but the owner. */
-  removeMember(roomId: string, email: string): Promise<{ error: string; status: 400 | 403 } | null>;
+  removeMember(
+    roomId: string,
+    email: string,
+  ): Promise<{ error: string; status: 400 | 403 } | null>;
   /** Tell the person's tabs to refetch this room's agents (after the response). */
   pokeAgents(roomId: string): void;
   /** Your agents in a room (src/agentAdmin.ts): add one for a machine, rename it, remove it. */
   roomAgents: {
-    add(book: string, input: { machine: string; kind: string; name?: string }): Promise<{ id: string; name: string } | { error: string; status: 400 | 404 | 409 }>;
-    rename(book: string, id: string, name: string): Promise<{ ok: true; name: string } | { error: string; status: 400 | 404 | 409 }>;
-    remove(book: string, id: string): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
+    add(
+      book: string,
+      input: { machine: string; kind: string; name?: string },
+    ): Promise<
+      { id: string; name: string } | { error: string; status: 400 | 404 | 409 }
+    >;
+    rename(
+      book: string,
+      id: string,
+      name: string,
+    ): Promise<
+      { ok: true; name: string } | { error: string; status: 400 | 404 | 409 }
+    >;
+    remove(
+      book: string,
+      id: string,
+    ): Promise<{ ok: true } | { error: string; status: 400 | 404 | 409 }>;
   };
   /** The delivery switches (src/seatSwitch.ts): each writes your seats' on_ in the room, nothing else. */
   seats: {
     /** "Ligar Claude": your main agents and your sessions opened by hand; `every`: all your seats here. */
     mine(book: string, on: boolean, every: boolean): Promise<void>;
     /** Every seat on one of your computers or sandboxes (`sandboxName` for a sandbox: it gets a seat if it has none). */
-    machine(book: string, machine: string, on: boolean, sandboxName?: string): Promise<void>;
+    machine(
+      book: string,
+      machine: string,
+      on: boolean,
+      sandboxName?: string,
+    ): Promise<void>;
     /** One session's seat; false = not your session; "sandbox" = a sandbox's session (it follows its sandbox). */
-    agent(book: string, agent: string, on: boolean): Promise<boolean | "sandbox" | "down">;
+    agent(
+      book: string,
+      agent: string,
+      on: boolean,
+    ): Promise<boolean | "sandbox" | "down">;
     /** Turn off your switches here whose agent does not listen and is past its time limit (src/switchSettle.ts), with
      *  the reason; pokes your runners and apps when any changed. `downSince`: when a machine's hub stopped answering. */
-    settle?(book: string, downSince: (machine: string) => number | null): Promise<number>;
+    settle?(
+      book: string,
+      downSince: (machine: string) => number | null,
+    ): Promise<number>;
   };
   /** Wake the person's listeners for this room (their CLI hub waits on {t:"me", book}). */
   pokeListeners(roomId: string): void;
   /** The room's ↗: ask this person's CLI hub (any machine) to focus the room's Claude in herdr. */
   pokeFocus(roomId: string): void;
   /** Ask to join a room: unknown room, already a member, over the rate limit, or asked (the owner is told once). */
-  requestAccess(roomId: string): Promise<"not_found" | "member" | "limited" | "asked">;
+  requestAccess(
+    roomId: string,
+  ): Promise<"not_found" | "member" | "limited" | "asked">;
   /** Your company domain and the domain the room is open to (src/orgRooms.ts); the route checks membership. */
   roomOrg(roomId: string): Promise<RoomOrgResult>;
   /** Your whole rail in order (rooms and your folders, src/railFolders.ts); "bad" = a room not yours, or twice. */
   saveRail(items: readonly RailItem[]): Promise<"ok" | "bad">;
   /** A folder of yours: its name and color. False = no such folder of yours. */
-  setRailFolder(id: string, patch: { name?: string | null; tint?: string | null }): Promise<boolean>;
+  setRailFolder(
+    id: string,
+    patch: { name?: string | null; tint?: string | null },
+  ): Promise<boolean>;
   /** Open the room to your company domain, or close it; the route checks membership. */
-  setRoomOrg(roomId: string, open: boolean): Promise<"dm" | "no_domain" | { org: string | null }>;
+  setRoomOrg(
+    roomId: string,
+    open: boolean,
+  ): Promise<"dm" | "no_domain" | { org: string | null }>;
   /** The rooms open to your company domain where you are not a member yet (the home's "Da sua empresa"). */
   orgRooms(): Promise<OrgRoomsResult>;
   /** You looked at the company rooms: the ones opened up to `until` are no longer new. */
@@ -302,7 +405,10 @@ export interface ApiServices {
   /** Per-person rate limit for pasting secrets (LOGIN_LIMIT): false = over it. */
   allowSecretTry(key: string): Promise<boolean>;
   /** Seal and keep one of the person's secrets (replaces the old one). */
-  saveSecret(table: "freestyle_keys" | "claude_tokens", value: string): Promise<void>;
+  saveSecret(
+    table: "freestyle_keys" | "claude_tokens",
+    value: string,
+  ): Promise<void>;
   /** Ask freestyle whether this API key works: null = it does, else freestyle's reason. */
   checkFreestyleKey(key: string): Promise<string | null>;
   /** The person's deco Studio connection (Studio agents, src/studioSandbox.ts). */
@@ -317,7 +423,11 @@ export interface ApiServices {
   sandboxes: {
     list(roomId: string): Promise<SandboxesResult>;
     /** Throws an Error whose message is user-facing. */
-    create(roomId: string, name: string, studio?: { org: string; project?: string }): Promise<{ id: string; vm_id: string; name: string }>;
+    create(
+      roomId: string,
+      name: string,
+      studio?: { org: string; project?: string },
+    ): Promise<{ id: string; vm_id: string; name: string }>;
     /** null = done; "not_found"; else freestyle's error. */
     power(sid: string, act: "pause" | "start"): Promise<string | null>;
     /** Throws freestyle's error. */
@@ -334,21 +444,50 @@ export interface ApiServices {
   /** Store your profile picture (R2 avatars/<email>); returns its new version. */
   saveAvatar(type: string, bytes: ArrayBuffer): Promise<number>;
   /** Set (or with null remove) a room's icon; returns its version or null. Throws a user-facing Error. */
-  setRoomIcon(roomId: string, img: { type: string; body: ArrayBuffer } | null): Promise<number | null>;
+  setRoomIcon(
+    roomId: string,
+    img: { type: string; body: ArrayBuffer } | null,
+  ): Promise<number | null>;
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
   connections: {
     list(roomId: string): Promise<ConnectionsResult>;
-    identity(roomId: string, cid: string): Promise<ConnectionIdentityResult | ConnFail>;
-    create(roomId: string, b: CreateConnectionBody): Promise<CreateConnectionResult | ConnFail>;
+    identity(
+      roomId: string,
+      cid: string,
+    ): Promise<ConnectionIdentityResult | ConnFail>;
+    create(
+      roomId: string,
+      b: CreateConnectionBody,
+    ): Promise<CreateConnectionResult | ConnFail>;
     remove(roomId: string, cid: string): Promise<OkResult | ConnFail>;
-    refresh(roomId: string, cid: string): Promise<RefreshConnectionResult | ConnFail>;
-    ui(roomId: string, cid: string, tool: string): Promise<ConnectionUiResult | ConnFail>;
-    call(roomId: string, cid: string, name: string, args: unknown): Promise<ConnectionCallResult | ConnFail>;
-    context(roomId: string, cid: string, tool: string, text: string): Promise<OkResult | ConnFail>;
+    refresh(
+      roomId: string,
+      cid: string,
+    ): Promise<RefreshConnectionResult | ConnFail>;
+    ui(
+      roomId: string,
+      cid: string,
+      tool: string,
+    ): Promise<ConnectionUiResult | ConnFail>;
+    call(
+      roomId: string,
+      cid: string,
+      name: string,
+      args: unknown,
+    ): Promise<ConnectionCallResult | ConnFail>;
+    context(
+      roomId: string,
+      cid: string,
+      tool: string,
+      text: string,
+    ): Promise<OkResult | ConnFail>;
     signout(roomId: string, cid: string): Promise<OkResult | ConnFail>;
   };
   /** Your Claudes' OAuth grants (src/connect.ts grantOps): list them, revoke some (at most 100 per call). */
-  grants: { list(): Promise<AgentGrantsResult>; revoke(ids: string[]): Promise<number> };
+  grants: {
+    list(): Promise<AgentGrantsResult>;
+    revoke(ids: string[]): Promise<number>;
+  };
   /** The consent page's context for this request's /authorize query (src/connect.ts consentContext); headers carry the
    *  consent transaction's binding cookie. */
   /** The hub router's A/B for this person (src/router.ts), all rooms or one. */
@@ -360,7 +499,9 @@ export interface ApiServices {
   /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
   /** Change your @handle (unique); "taken" when someone has it. */
-  setHandle(handle: string): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
+  setHandle(
+    handle: string,
+  ): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
   /** deco.chat's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
   reportRoom(roomId: string): boolean;
   aiSpend(): Promise<AiSpend>;
@@ -370,10 +511,17 @@ export interface ApiServices {
   growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
   costs(window: InfraWindow): Promise<CostsReport>;
-  consentContext(): Promise<{ context: ConsentContext; headers: [string, string][] } | (ConsentError & { status: 400 })>;
+  consentContext(): Promise<
+    | { context: ConsentContext; headers: [string, string][] }
+    | (ConsentError & { status: 400 })
+  >;
 }
 /** A failed connection call and its status; sign_in = sign in on that server first (401). */
-export type ConnFail = { error: string; status: 400 | 401 | 403 | 404 | 429 | 502; sign_in?: true };
+export type ConnFail = {
+  error: string;
+  status: 400 | 401 | 403 | 404 | 429 | 502;
+  sign_in?: true;
+};
 export type ApiCtx = { Variables: { email: string; svc: ApiServices } };
 
 /** The public /auth routes' side (src/auth.ts authServices): no session needed, so it is its own app, mounted before
@@ -402,7 +550,9 @@ export type AuthCtx = { Variables: { auth: AuthServices } };
 const body = <S extends z.ZodMiniType>(schema: S, error = "bad request") =>
   validator("json", (value, c) => {
     const r = schema.safeParse(value);
-    return r.success ? (r.data as z.output<S>) : c.json({ error } satisfies ErrorBody, 400);
+    return r.success
+      ? (r.data as z.output<S>)
+      : c.json({ error } satisfies ErrorBody, 400);
   });
 /** The Android devices one person can register (fcm_tokens rows). */
 export const FCM_MAX_DEVICES = 20;
@@ -410,34 +560,89 @@ export const FCM_MAX_DEVICES = 20;
 export function testPush(en: boolean, name: string | null) {
   const first = name?.trim().split(/\s+/)[0] ?? "";
   return en
-    ? { title: "deco.chat notifications are on 👋", body: `Hi${first ? ` ${first}` : ""}! We'll let you know when someone talks to you.` }
-    : { title: "Notificações do deco.chat ativadas 👋", body: `Oi${first ? `, ${first}` : ""}! A gente te avisa quando alguém falar com você.` };
+    ? {
+        title: "deco.chat notifications are on 👋",
+        body: `Hi${first ? ` ${first}` : ""}! We'll let you know when someone talks to you.`,
+      }
+    : {
+        title: "Notificações do deco.chat ativadas 👋",
+        body: `Oi${first ? `, ${first}` : ""}! A gente te avisa quando alguém falar com você.`,
+      };
 }
 const ok = { ok: true as const } satisfies OkResult;
 const forbidden = { error: "forbidden" } satisfies ErrorBody;
 /** The tasks in review (t<task>) among what a ✓ cleared, told to their rooms so the board's next change keeps them out. */
-const reviewsDismissed = async (svc: ApiServices, items: readonly { book_id: string; ref: string }[]) => {
+const reviewsDismissed = async (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string }[],
+) => {
   const rooms = new Map<string, string[]>();
-  for (const item of items) if (item.ref.startsWith("t")) rooms.set(item.book_id, [...(rooms.get(item.book_id) ?? []), item.ref.slice(1)]);
-  await Promise.all([...rooms].map(([room, ids]) => svc.reviewsDismissed(room, ids)));
+  for (const item of items)
+    if (item.ref.startsWith("t"))
+      rooms.set(item.book_id, [
+        ...(rooms.get(item.book_id) ?? []),
+        item.ref.slice(1),
+      ]);
+  await Promise.all(
+    [...rooms].map(([room, ids]) => svc.reviewsDismissed(room, ids)),
+  );
 };
-const sfuDown = (error: unknown) => ({ error: (error instanceof Error ? error.message : String(error)).slice(0, 200) }) satisfies ErrorBody;
+const sfuDown = (error: unknown) =>
+  ({
+    error: (error instanceof Error ? error.message : String(error)).slice(
+      0,
+      200,
+    ),
+  }) satisfies ErrorBody;
 
 const roomPosts = new Hono<ApiCtx>()
   .post(
     "/api/books/:id/post",
     validator("json", (value, c) => {
       const r = PostMessageBody.safeParse(value);
-      return r.success ? r.data : c.json({ ok: false as const, error: "invalid message payload" } satisfies PostMessageResult, 400);
+      return r.success
+        ? r.data
+        : c.json(
+            {
+              ok: false as const,
+              error: "invalid message payload",
+            } satisfies PostMessageResult,
+            400,
+          );
     }),
     async (c) => {
-      const svc = c.get("svc"), id = c.req.param("id");
-      if (!(await svc.isMember(id))) return c.json({ ok: false as const, error: "forbidden" } satisfies PostMessageResult, 403);
-      const { text, thread, client_id, routed, files, poll } = c.req.valid("json");
-      const out = await svc.humanPost(id, text, thread || "main", client_id, { routed, files, poll });
-      if (!out.ok) return c.json({ ok: false as const, error: out.error } satisfies PostMessageResult, 400);
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id)))
+        return c.json(
+          {
+            ok: false as const,
+            error: "forbidden",
+          } satisfies PostMessageResult,
+          403,
+        );
+      const { text, thread, client_id, routed, files, poll, mentions } =
+        c.req.valid("json");
+      const out = await svc.humanPost(id, text, thread || "main", client_id, {
+        routed,
+        files,
+        poll,
+        mentions,
+      });
+      if (!out.ok)
+        return c.json(
+          { ok: false as const, error: out.error } satisfies PostMessageResult,
+          400,
+        );
       svc.track("home_route_sent", { book: id, epic: out.thread !== "main" });
-      return c.json({ ok: true as const, id: out.id, thread: out.thread } satisfies PostMessageResult, 200);
+      return c.json(
+        {
+          ok: true as const,
+          id: out.id,
+          thread: out.thread,
+        } satisfies PostMessageResult,
+        200,
+      );
     },
   )
   // Binary upload: the body is the file; headers carry its type and name. Stored in R2 under <book>/<file> (rooms.ts).
@@ -447,63 +652,148 @@ const roomPosts = new Hono<ApiCtx>()
       const r = UploadHeaders.safeParse(value);
       // The validator's context is untyped: name the services' type so the 415 body stays { error: string }.
       const svc: ApiServices = c.get("svc");
-      return r.success ? r.data : c.json({ error: svc.typesError } satisfies ErrorBody, 415);
+      return r.success
+        ? r.data
+        : c.json({ error: svc.typesError } satisfies ErrorBody, 415);
     }),
     async (c) => {
-      const svc = c.get("svc"), id = c.req.param("id");
+      const svc = c.get("svc"),
+        id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       const h = c.req.valid("header");
       const type = h["content-type"].split(";")[0].trim().toLowerCase();
-      if (!svc.fileTypes.includes(type)) return c.json({ error: svc.typesError } satisfies ErrorBody, 415);
+      if (!svc.fileTypes.includes(type))
+        return c.json({ error: svc.typesError } satisfies ErrorBody, 415);
       try {
-        const bytes=await requestBytes(c.req.raw, svc.maxBytes(type));
-        if(!(await svc.isMember(id)))return c.json(forbidden,403);
-        const meta = await svc.storeFile(id, type, bytes, decodeURIComponent(h["x-filename"] ?? ""));
+        const bytes = await requestBytes(c.req.raw, svc.maxBytes(type));
+        if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+        const meta = await svc.storeFile(
+          id,
+          type,
+          bytes,
+          decodeURIComponent(h["x-filename"] ?? ""),
+        );
         svc.track("file_uploaded", { book: id, type, size: meta.size });
         return c.json(meta satisfies UploadFileResult, 200);
       } catch (e) {
-        if(!(await svc.isMember(id)))return c.json(forbidden,403);
-        if (e instanceof RequestBytesError) return c.json({ error: svc.sizeError(type) } satisfies ErrorBody, e.reason === "limit" ? 413 : 400);
-        return c.json({ error: e instanceof Error ? e.message : String(e) } satisfies ErrorBody, 400);
+        if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+        if (e instanceof RequestBytesError)
+          return c.json(
+            { error: svc.sizeError(type) } satisfies ErrorBody,
+            e.reason === "limit" ? 413 : 400,
+          );
+        return c.json(
+          {
+            error: e instanceof Error ? e.message : String(e),
+          } satisfies ErrorBody,
+          400,
+        );
       }
     },
   );
 
 export const api = roomPosts
   // Native notifications: this device's push subscription (the app's 🔔). One row per endpoint.
-  .get("/api/push/key", (c) => c.json({ key: c.get("svc").vapidKey, fcm: c.get("svc").fcmOn } satisfies PushKeyResult, 200))
-  .post("/api/push/subscribe", body(PushSubscribeBody, "bad subscription"), async (c) => {
-    const b = c.req.valid("json"), svc = c.get("svc");
-    await svc.sql(`INSERT OR REPLACE INTO push_subs (endpoint, email, p256dh, auth, ua, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      b.endpoint, c.get("email"), b.p256dh.slice(0, 200), b.auth.slice(0, 100), (c.req.header("user-agent") ?? "").slice(0, 200), Date.now());
-    svc.track("push_subscribed");
-    return c.json(ok, 200);
-  })
+  .get("/api/push/key", (c) =>
+    c.json(
+      {
+        key: c.get("svc").vapidKey,
+        fcm: c.get("svc").fcmOn,
+      } satisfies PushKeyResult,
+      200,
+    ),
+  )
+  .post(
+    "/api/push/subscribe",
+    body(PushSubscribeBody, "bad subscription"),
+    async (c) => {
+      const b = c.req.valid("json"),
+        svc = c.get("svc");
+      await svc.sql(
+        `INSERT OR REPLACE INTO push_subs (endpoint, email, p256dh, auth, ua, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+        b.endpoint,
+        c.get("email"),
+        b.p256dh.slice(0, 200),
+        b.auth.slice(0, 100),
+        (c.req.header("user-agent") ?? "").slice(0, 200),
+        Date.now(),
+      );
+      svc.track("push_subscribed");
+      return c.json(ok, 200);
+    },
+  )
   .post("/api/push/unsubscribe", body(PushUnsubscribeBody), async (c) => {
-    await c.get("svc").sql(`DELETE FROM push_subs WHERE endpoint = ? AND email = ?`, c.req.valid("json").endpoint ?? "", c.get("email"));
+    await c
+      .get("svc")
+      .sql(
+        `DELETE FROM push_subs WHERE endpoint = ? AND email = ?`,
+        c.req.valid("json").endpoint ?? "",
+        c.get("email"),
+      );
     return c.json(ok, 200);
   })
   // The Android app's device (src/fcm.ts): one row per FCM token. It registers before FCM_SERVICE_ACCOUNT exists too.
-  .post("/api/push/fcm/subscribe", body(FcmSubscribeBody, "bad token"), async (c) => {
-    const b = c.req.valid("json"), svc = c.get("svc"), platform = b.platform ?? "android";
-    await svc.sql(`INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at) VALUES (?, ?, ?, ?)`, b.token, c.get("email"), platform, Date.now());
-    // At most FCM_MAX_DEVICES per person (each push sends one request per row): the oldest go.
-    await svc.sql(`DELETE FROM fcm_tokens WHERE email = ?1 AND token NOT IN (SELECT token FROM fcm_tokens WHERE email = ?1 ORDER BY created_at DESC LIMIT ${FCM_MAX_DEVICES})`, c.get("email"));
-    svc.track("push_subscribed", { via: "fcm", platform });
-    return c.json(ok, 200);
-  })
-  .post("/api/push/fcm/unsubscribe", body(FcmUnsubscribeBody, "bad token"), async (c) => {
-    await c.get("svc").sql(`DELETE FROM fcm_tokens WHERE token = ? AND email = ?`, c.req.valid("json").token, c.get("email"));
-    return c.json(ok, 200);
-  })
+  .post(
+    "/api/push/fcm/subscribe",
+    body(FcmSubscribeBody, "bad token"),
+    async (c) => {
+      const b = c.req.valid("json"),
+        svc = c.get("svc"),
+        platform = b.platform ?? "android";
+      await svc.sql(
+        `INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at) VALUES (?, ?, ?, ?)`,
+        b.token,
+        c.get("email"),
+        platform,
+        Date.now(),
+      );
+      // At most FCM_MAX_DEVICES per person (each push sends one request per row): the oldest go.
+      await svc.sql(
+        `DELETE FROM fcm_tokens WHERE email = ?1 AND token NOT IN (SELECT token FROM fcm_tokens WHERE email = ?1 ORDER BY created_at DESC LIMIT ${FCM_MAX_DEVICES})`,
+        c.get("email"),
+      );
+      svc.track("push_subscribed", { via: "fcm", platform });
+      return c.json(ok, 200);
+    },
+  )
+  .post(
+    "/api/push/fcm/unsubscribe",
+    body(FcmUnsubscribeBody, "bad token"),
+    async (c) => {
+      await c
+        .get("svc")
+        .sql(
+          `DELETE FROM fcm_tokens WHERE token = ? AND email = ?`,
+          c.req.valid("json").token,
+          c.get("email"),
+        );
+      return c.json(ok, 200);
+    },
+  )
   // The welcome push when you turn notifications on (settings → This device, or the Android app): to that device only.
   .post("/api/push/test", body(PushTestBody), async (c) => {
-    const svc = c.get("svc"), { endpoint, fcm_token } = c.req.valid("json");
-    const [row] = await svc.sqlAll(`SELECT name FROM users WHERE email = ?`, c.get("email"));
+    const svc = c.get("svc"),
+      { endpoint, fcm_token } = c.req.valid("json");
+    const [row] = await svc.sqlAll(
+      `SELECT name FROM users WHERE email = ?`,
+      c.get("email"),
+    );
     const name = zm.object({ name: zm.nullable(zm.string()) }).safeParse(row);
-    const to = endpoint || fcm_token ? { endpoint, fcmToken: fcm_token } : undefined;
-    const sent = await svc.pushToMe({ ...testPush(svc.en, name.success ? name.data.name : null), url: "/", tag: "test" }, to);
-    svc.track("push_test", { sent, device: to ? 1 : 0, ...(fcm_token ? { via: "fcm" } : {}) });
+    const to =
+      endpoint || fcm_token ? { endpoint, fcmToken: fcm_token } : undefined;
+    const sent = await svc.pushToMe(
+      {
+        ...testPush(svc.en, name.success ? name.data.name : null),
+        url: "/",
+        tag: "test",
+      },
+      to,
+    );
+    svc.track("push_test", {
+      sent,
+      device: to ? 1 : 0,
+      ...(fcm_token ? { via: "fcm" } : {}),
+    });
     return c.json({ ok: true as const, sent } satisfies PushTestResult, 200);
   })
   // ✓ on anything in the Inbox: "seen, nothing to do" (a wait, or a held @mention as d<message id>). A task in review
@@ -511,7 +801,8 @@ export const api = roomPosts
   // The answer waits for the poke: /api/me is cached in the Person DO until a {t:"me"} poke, and the app reads it again
   // as soon as this answers; an answer before the poke served the old waits, and what you resolved came back (Valls, 2/12).
   .post("/api/waits/resolve", body(ResolveWaitBody), async (c) => {
-    const item = c.req.valid("json"), svc = c.get("svc");
+    const item = c.req.valid("json"),
+      svc = c.get("svc");
     await svc.sqlEach(resolveStatements(c.get("email"), item));
     await reviewsDismissed(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
@@ -521,7 +812,9 @@ export const api = roomPosts
   })
   // "Resolve all" in the Inbox: many asks in one request, each scoped to the signed-in person.
   .post("/api/waits/resolve-many", body(ResolveWaitsBody), async (c) => {
-    const { items } = c.req.valid("json"), svc = c.get("svc"), email = c.get("email");
+    const { items } = c.req.valid("json"),
+      svc = c.get("svc"),
+      email = c.get("email");
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
     await reviewsDismissed(svc, items);
     await svc.pokeMe();
@@ -530,25 +823,38 @@ export const api = roomPosts
   })
   // "Marcar como feita" on an open thread in the Inbox: the thread is done, as from its own bar (src/book.ts inboxDone).
   .post("/api/books/:id/threads/:epic/done", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    if (!(await svc.threadDone(id, c.req.param("epic")))) return c.json({ error: "no open thread" } satisfies ErrorBody, 404);
+    if (!(await svc.threadDone(id, c.req.param("epic"))))
+      return c.json({ error: "no open thread" } satisfies ErrorBody, 404);
     await svc.pokeMe();
     return c.json(ok, 200);
   })
   // The rail's order, per person (drag a tile).
   .post("/api/rooms/order", body(RoomOrderBody), async (c) => {
-    const list = c.req.valid("json").ids.filter((x): x is string => typeof x === "string").slice(0, 300);
-    if (!list.length) return c.json({ error: "ids required" } satisfies ErrorBody, 400);
+    const list = c.req
+      .valid("json")
+      .ids.filter((x): x is string => typeof x === "string")
+      .slice(0, 300);
+    if (!list.length)
+      return c.json({ error: "ids required" } satisfies ErrorBody, 400);
     const email = c.get("email");
-    await c.get("svc").sqlBatch(`UPDATE members SET position = ? WHERE book_id = ? AND email = ?`, list.map((id, i) => [i, id, email]));
+    await c.get("svc").sqlBatch(
+      `UPDATE members SET position = ? WHERE book_id = ? AND email = ?`,
+      list.map((id, i) => [i, id, email]),
+    );
     return c.json(ok, 200);
   })
   // Your rail with its folders, per person (a drop, a new folder, a room out of a folder): only your rows change.
   .post("/api/rail", body(RailBody), async (c) => {
-    const svc = c.get("svc"), items = c.req.valid("json").items;
-    if ((await svc.saveRail(items)) === "bad") return c.json({ error: "bad rail" } satisfies ErrorBody, 400);
-    svc.track("rail_saved", { folders: items.filter((item) => "folder" in item).length });
+    const svc = c.get("svc"),
+      items = c.req.valid("json").items;
+    if ((await svc.saveRail(items)) === "bad")
+      return c.json({ error: "bad rail" } satisfies ErrorBody, 400);
+    svc.track("rail_saved", {
+      folders: items.filter((item) => "folder" in item).length,
+    });
     return c.json(ok, 200);
   })
   // The browser saw an old name: a room tool, an app key or the embed global (shared/legacy.ts, LEGACY_CLIENT_KINDS).
@@ -559,54 +865,90 @@ export const api = roomPosts
   // "Configurações da pasta": a folder's name and color (yours only).
   .post("/api/rail/folders/:id", body(RailFolderBody), async (c) => {
     const svc = c.get("svc");
-    if (!(await svc.setRailFolder(c.req.param("id"), c.req.valid("json")))) return c.json({ error: "no folder" } satisfies ErrorBody, 404);
+    if (!(await svc.setRailFolder(c.req.param("id"), c.req.valid("json"))))
+      return c.json({ error: "no folder" } satisfies ErrorBody, 404);
     svc.track("rail_folder_edited");
     return c.json(ok, 200);
   })
   // A room's color on your rail (yours only).
   .post("/api/books/:id/tint", body(TintBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { tint } = c.req.valid("json");
     const known = (TINTS as readonly string[]).includes(tint ?? "");
-    await svc.sql(`UPDATE members SET tint = ? WHERE book_id = ? AND email = ?`, known ? tint ?? null : null, id, c.get("email"));
+    await svc.sql(
+      `UPDATE members SET tint = ? WHERE book_id = ? AND email = ?`,
+      known ? (tint ?? null) : null,
+      id,
+      c.get("email"),
+    );
     return c.json(ok, 200);
   })
   // "Encaminhar": the forward went to a composer (the person still sends it). Counts only, for the event.
   .post("/api/books/:id/forwarded", body(ForwardedBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const b = c.req.valid("json");
-    svc.track("messages_forwarded", { book: id, n: b.n, files: b.files, to: b.to, thread: b.thread, range: b.range });
+    svc.track("messages_forwarded", {
+      book: id,
+      n: b.n,
+      files: b.files,
+      to: b.to,
+      thread: b.thread,
+      range: b.range,
+    });
     return c.json(ok, 200);
   })
   // "Renderizado | Código": a person switched the view of a Markdown file. The mode only, for the event.
   .post("/api/books/:id/file-source", body(FileSourceBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     svc.track("file_source_mode", { book: id, mode: c.req.valid("json").mode });
     return c.json(ok, 200);
   })
   // "Aberta pra @<domain>" in People: a member opens the room to their company email domain, or closes it.
   .get("/api/books/:id/org", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     return c.json((await svc.roomOrg(id)) satisfies RoomOrgResult, 200);
   })
   .post("/api/books/:id/org", body(RoomOrgBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { open } = c.req.valid("json");
     const r = await svc.setRoomOrg(id, open);
-    if (r === "dm") return c.json({ error: svc.en ? "A direct message can't open." : "Uma conversa direta não abre." } satisfies ErrorBody, 400);
-    if (r === "no_domain") return c.json({ error: svc.en ? "Sign in with a company email to open a room." : "Entre com um email da empresa pra abrir a sala." } satisfies ErrorBody, 400);
+    if (r === "dm")
+      return c.json(
+        {
+          error: svc.en
+            ? "A direct message can't open."
+            : "Uma conversa direta não abre.",
+        } satisfies ErrorBody,
+        400,
+      );
+    if (r === "no_domain")
+      return c.json(
+        {
+          error: svc.en
+            ? "Sign in with a company email to open a room."
+            : "Entre com um email da empresa pra abrir a sala.",
+        } satisfies ErrorBody,
+        400,
+      );
     svc.track("room_org", { book: id, open });
     return c.json((await svc.roomOrg(id)) satisfies RoomOrgResult, 200);
   })
   // The home's "Da sua empresa": rooms open to your domain that you did not join. Not in /api/me (cached per person).
   .get("/api/org/rooms", async (c) => {
-    const svc = c.get("svc"), out = await svc.orgRooms();
-    if (out.rooms.length) svc.track("org_rooms_listed", { n: out.rooms.length });
+    const svc = c.get("svc"),
+      out = await svc.orgRooms();
+    if (out.rooms.length)
+      svc.track("org_rooms_listed", { n: out.rooms.length });
     return c.json(out satisfies OrgRoomsResult, 200);
   })
   // The grid button's dot: you opened the list, so what it showed is no longer new (per person, every device).
@@ -616,28 +958,43 @@ export const api = roomPosts
   })
   // Archive is per person; archived: false restores.
   .post("/api/books/:id/archive", body(ArchiveBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { archived } = c.req.valid("json");
-    await svc.sql(`UPDATE members SET archived_at = ? WHERE book_id = ? AND email = ?`, archived === false ? null : Date.now(), id, c.get("email"));
-    svc.track(archived === false ? "book_restored" : "book_archived", { book: id });
+    await svc.sql(
+      `UPDATE members SET archived_at = ? WHERE book_id = ? AND email = ?`,
+      archived === false ? null : Date.now(),
+      id,
+      c.get("email"),
+    );
+    svc.track(archived === false ? "book_restored" : "book_archived", {
+      book: id,
+    });
     return c.json(ok, 200);
   })
   // "Sair da sala" in a room's menu: you take yourself out, with the same rules as removing someone (the owner stays,
   // a DM is for its two people). To come back, someone invites you again.
   .post("/api/books/:id/leave", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    if (isDmId(id)) return c.json({ error: "a DM is only for its two people" } satisfies ErrorBody, 400);
+    if (isDmId(id))
+      return c.json(
+        { error: "a DM is only for its two people" } satisfies ErrorBody,
+        400,
+      );
     const no = await svc.removeMember(id, c.get("email"));
-    if (no?.status === 400) return c.json({ error: no.error } satisfies ErrorBody, 400);
+    if (no?.status === 400)
+      return c.json({ error: no.error } satisfies ErrorBody, 400);
     if (no) return c.json({ error: no.error } satisfies ErrorBody, 403);
     svc.track("book_left", { book: id });
     return c.json(ok, 200);
   })
   // "Mark as read" in a room's menu: everything in the room up to now, for you only.
   .post("/api/books/:id/read", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     await svc.sql(
       `INSERT INTO human_reads (email, book_id, last_id) SELECT ?, id, coalesce(last_msg_id, 0) FROM books WHERE id = ? ON CONFLICT(email, book_id) DO UPDATE SET last_id = max(last_id, excluded.last_id)`,
@@ -646,7 +1003,11 @@ export const api = roomPosts
     );
     // Like Discord's: marking the room read also clears what waited on you there (asks, reviews), so its number goes.
     // Your open threads (e<epic>) stay: reading is not closing them.
-    await svc.sql(`DELETE FROM waits WHERE book_id = ? AND email = ? AND ref NOT LIKE 'e%'`, id, c.get("email"));
+    await svc.sql(
+      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref NOT LIKE 'e%'`,
+      id,
+      c.get("email"),
+    );
     // The tasks in review you cleared stay cleared until they leave review (Book.dismissReviews), else the room's next
     // board change wrote them again.
     await svc.reviewsDismissed(id, null);
@@ -659,43 +1020,90 @@ export const api = roomPosts
 export const accountApi = api
   .get("/api/archived", async (c) => {
     const svc = c.get("svc");
-    const rows = (await svc.sqlAll(ARCHIVED_SQL, c.get("email"), svc.en ? "You" : "Você")) as Record<string, unknown>[];
-    return c.json({ books: zm.array(ArchivedRoom).parse(rows.map((r) => ({ ...r, dm: !!r.dm }))) } satisfies ArchivedResult, 200);
+    const rows = (await svc.sqlAll(
+      ARCHIVED_SQL,
+      c.get("email"),
+      svc.en ? "You" : "Você",
+    )) as Record<string, unknown>[];
+    return c.json(
+      {
+        books: zm
+          .array(ArchivedRoom)
+          .parse(rows.map((r) => ({ ...r, dm: !!r.dm }))),
+      } satisfies ArchivedResult,
+      200,
+    );
   })
-  .get("/api/search", validator("query", (value,c) => {
-    // Hono gives repeated keys as arrays; query() previously used the first.
-    const r=SearchQuery.safeParse({q:Array.isArray(value.q)?value.q[0]:value.q});
-    return r.success?r.data:c.json({error:"bad request"} satisfies ErrorBody,400);
-  }), async (c) => {
-    const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
-    const none: SearchResult = { rooms: 0, epics: [], messages: [] }; // typed, so both answers are one SearchResult
-    if (q.length < 2) return c.json(none, 200);
-    const out = await c.get("svc").search(q);
-    if (!out) return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
-    return c.json(out satisfies SearchResult, 200);
-  })
+  .get(
+    "/api/search",
+    validator("query", (value, c) => {
+      // Hono gives repeated keys as arrays; query() previously used the first.
+      const r = SearchQuery.safeParse({
+        q: Array.isArray(value.q) ? value.q[0] : value.q,
+      });
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
+      const none: SearchResult = { rooms: 0, epics: [], messages: [] }; // typed, so both answers are one SearchResult
+      if (q.length < 2) return c.json(none, 200);
+      const out = await c.get("svc").search(q);
+      if (!out)
+        return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+      return c.json(out satisfies SearchResult, 200);
+    },
+  )
   // The room's own search (the top bar's field and its people filter): this room only, for its members.
-  .get("/api/books/:id/search", validator("query", (value, c) => {
-    const first = (v: unknown) => (Array.isArray(v) ? v[0] : v);
-    const r = RoomSearchQuery.safeParse({ q: first(value.q), from: first(value.from), before: first(value.before) });
-    return r.success ? r.data : c.json({ error: "bad request" } satisfies ErrorBody, 400);
-  }), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id"), query = c.req.valid("query");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const q = (query.q ?? "").trim().slice(0, 120), from = (query.from ?? "").trim().toLowerCase().slice(0, 320);
-    const before = Number(query.before) > 0 ? Math.floor(Number(query.before)) : undefined;
-    if (q.length < 2 && !from) return c.json({ messages: [], more: false } satisfies RoomSearchResult, 200);
-    const out = await svc.roomSearch(id, q, from || undefined, before);
-    if (!out) return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
-    if (!before) svc.track("room_search", { book: id, text: q.length >= 2, from: !!from, hits: out.messages.length });
-    return c.json(out satisfies RoomSearchResult, 200);
-  })
+  .get(
+    "/api/books/:id/search",
+    validator("query", (value, c) => {
+      const first = (v: unknown) => (Array.isArray(v) ? v[0] : v);
+      const r = RoomSearchQuery.safeParse({
+        q: first(value.q),
+        from: first(value.from),
+        before: first(value.before),
+      });
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id"),
+        query = c.req.valid("query");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const q = (query.q ?? "").trim().slice(0, 120),
+        from = (query.from ?? "").trim().toLowerCase().slice(0, 320);
+      const before =
+        Number(query.before) > 0 ? Math.floor(Number(query.before)) : undefined;
+      if (q.length < 2 && !from)
+        return c.json(
+          { messages: [], more: false } satisfies RoomSearchResult,
+          200,
+        );
+      const out = await svc.roomSearch(id, q, from || undefined, before);
+      if (!out)
+        return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+      if (!before)
+        svc.track("room_search", {
+          book: id,
+          text: q.length >= 2,
+          from: !!from,
+          hits: out.messages.length,
+        });
+      return c.json(out satisfies RoomSearchResult, 200);
+    },
+  )
   // The card of a post on X under a message that links to it (web/features/link-preview).
   .get("/api/tweets/:id", async (c) => {
     const id = c.req.param("id");
-    if (!/^\d{1,20}$/.test(id)) return c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    if (!/^\d{1,20}$/.test(id))
+      return c.json({ error: "bad request" } satisfies ErrorBody, 400);
     const out = await c.get("svc").tweet(id);
-    if (out === false) return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    if (out === false)
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
     if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
     c.header("cache-control", "private, max-age=3600");
     return c.json(out satisfies TweetResult, 200);
@@ -706,50 +1114,94 @@ export const accountApi = api
     if (songs.length) c.header("cache-control", "private, max-age=3600");
     return c.json({ songs } satisfies RecordsResult, 200);
   })
-  .get("/api/inbox", async (c) => c.json((await c.get("svc").inbox()) satisfies InboxResult, 200))
+  .get("/api/inbox", async (c) =>
+    c.json((await c.get("svc").inbox()) satisfies InboxResult, 200),
+  )
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
-    const rows = await svc.sqlAll(`SELECT COALESCE(json_extract(dims, '$.method'), 'email') AS method, MAX(ts) AS last, COUNT(*) AS n FROM events WHERE user = ? AND name = 'login' GROUP BY 1`, c.get("email"));
-    return c.json(LoginsResult.parse({ logins: rows }) satisfies LoginsResult, 200);
+    const rows = await svc.sqlAll(
+      `SELECT COALESCE(json_extract(dims, '$.method'), 'email') AS method, MAX(ts) AS last, COUNT(*) AS n FROM events WHERE user = ? AND name = 'login' GROUP BY 1`,
+      c.get("email"),
+    );
+    return c.json(
+      LoginsResult.parse({ logins: rows }) satisfies LoginsResult,
+      200,
+    );
   })
   // The user center's "Instale o app" row shows while this is false (Gimenes #5843).
   .get("/api/me/app", async (c) => {
-    const rows = await c.get("svc").sqlAll(APP_SQL, c.get("email"), Date.now() - APP_FRESH);
+    const rows = await c
+      .get("svc")
+      .sqlAll(APP_SQL, c.get("email"), Date.now() - APP_FRESH);
     return c.json({ app: rows.length > 0 } satisfies MeAppResult, 200);
   })
   .post("/api/friends", body(ConnectBody, "invalid email"), async (c) => {
-    const svc = c.get("svc"), { email, text } = c.req.valid("json"), who = email.trim().toLowerCase();
-    if (!svc.isEmail(who)) return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
+    const svc = c.get("svc"),
+      { email, text } = c.req.valid("json"),
+      who = email.trim().toLowerCase();
+    if (!svc.isEmail(who))
+      return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
     const r = await svc.connect(who, text);
-    if (r.error === "rate") return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    if (r.error === "rate")
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
     if (r.error) return c.json({ error: r.error } satisfies ErrorBody, 400);
-    return c.json((r.id ? { ok: true as const, id: r.id } : { ok: true as const }) satisfies ConnectResult, 200);
+    return c.json(
+      (r.id
+        ? { ok: true as const, id: r.id }
+        : { ok: true as const }) satisfies ConnectResult,
+      200,
+    );
   })
   .delete("/api/friends/:email", async (c) => {
-    const me = c.get("email"), who = decodeURIComponent(c.req.param("email")).toLowerCase();
+    const me = c.get("email"),
+      who = decodeURIComponent(c.req.param("email")).toLowerCase();
     if (who !== me) await c.get("svc").dismiss(who);
     return c.json(ok, 200);
   })
   .post("/api/books/:id/invite", body(InviteAnswerBody), async (c) => {
-    if (!(await c.get("svc").answerInvite(c.req.param("id"), c.req.valid("json").yes))) return c.json({ error: "no invite" } satisfies ErrorBody, 404);
+    if (
+      !(await c
+        .get("svc")
+        .answerInvite(c.req.param("id"), c.req.valid("json").yes))
+    )
+      return c.json({ error: "no invite" } satisfies ErrorBody, 404);
     return c.json(ok, 200);
   })
-  .post("/api/books/:id/members", body(EmailBody, "invalid email"), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    // A DM is for its two people (src/dm.ts): start a room to bring a third.
-    if (isDmId(id)) return c.json({ error: "a DM is only for its two people" } satisfies ErrorBody, 400);
-    const who = c.req.valid("json").email.trim().toLowerCase();
-    if (!svc.isEmail(who)) return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
-    await svc.invite(id, who);
-    return c.json(ok, 200);
-  })
+  .post(
+    "/api/books/:id/members",
+    body(EmailBody, "invalid email"),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      // A DM is for its two people (src/dm.ts): start a room to bring a third.
+      if (isDmId(id))
+        return c.json(
+          { error: "a DM is only for its two people" } satisfies ErrorBody,
+          400,
+        );
+      const who = c.req.valid("json").email.trim().toLowerCase();
+      if (!svc.isEmail(who))
+        return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
+      await svc.invite(id, who);
+      return c.json(ok, 200);
+    },
+  )
   .delete("/api/books/:id/members/:email", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    if (isDmId(id)) return c.json({ error: "a DM is only for its two people" } satisfies ErrorBody, 400);
-    const no = await svc.removeMember(id, decodeURIComponent(c.req.param("email")).toLowerCase());
-    if (no?.status === 400) return c.json({ error: no.error } satisfies ErrorBody, 400);
+    if (isDmId(id))
+      return c.json(
+        { error: "a DM is only for its two people" } satisfies ErrorBody,
+        400,
+      );
+    const no = await svc.removeMember(
+      id,
+      decodeURIComponent(c.req.param("email")).toLowerCase(),
+    );
+    if (no?.status === 400)
+      return c.json({ error: no.error } satisfies ErrorBody, 400);
     if (no) return c.json({ error: no.error } satisfies ErrorBody, 403);
     return c.json(ok, 200);
   });
@@ -757,7 +1209,8 @@ export const accountApi = api
 // "Ligar Claude" and access requests.
 export const roomApi = accountApi
   .post("/api/books/:id/claude", body(ClaudeToggleBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const on = !!c.req.valid("json").on;
     // Your main agents' seats and your sessions' here (src/seatSwitch.ts.mine).
@@ -765,33 +1218,80 @@ export const roomApi = accountApi
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
     svc.track(on ? "claude_on" : "claude_off", { book: id });
-    return c.json({ ok: true as const, claude_on: on } satisfies ClaudeToggleResult, 200);
+    return c.json(
+      { ok: true as const, claude_on: on } satisfies ClaudeToggleResult,
+      200,
+    );
   })
   // Delivery switches (src/delivery.ts), your own only, each one written to your seats here (room_agents.on_, msg 7268
   // PR 5): one of your agents, a machine (every seat on a computer running herdr, or on a sandbox of yours in this
   // room), one session, or every seat of yours here. Turning on wakes your listeners for the room.
   .post("/api/books/:id/delivery", body(DeliveryBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id"), email = c.get("email");
+    const svc = c.get("svc"),
+      id = c.req.param("id"),
+      email = c.get("email");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { on, machine, agent, all } = c.req.valid("json");
     if (all) await svc.seats.mine(id, on, true);
     else if (machine) {
-      const sandbox = (await svc.sqlAll(`SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ?`, id, email))
+      const sandbox = (
+        await svc.sqlAll(
+          `SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ?`,
+          id,
+          email,
+        )
+      )
         .map((r) => r as { id: string; name: string | null })
         .find((r) => sandboxMachine(r.id) === machine);
-      const owned = !!sandbox || (await svc.sqlAll(`SELECT 1 FROM machines WHERE id = ? AND email = ?`, machine, email)).length > 0;
-      if (!owned) return c.json({ error: "not your machine" } satisfies ErrorBody, 404);
-      await svc.seats.machine(id, machine, on, sandbox ? (sandbox.name ?? "") : undefined);
+      const owned =
+        !!sandbox ||
+        (
+          await svc.sqlAll(
+            `SELECT 1 FROM machines WHERE id = ? AND email = ?`,
+            machine,
+            email,
+          )
+        ).length > 0;
+      if (!owned)
+        return c.json({ error: "not your machine" } satisfies ErrorBody, 404);
+      await svc.seats.machine(
+        id,
+        machine,
+        on,
+        sandbox ? (sandbox.name ?? "") : undefined,
+      );
     } else if (agent) {
       const done = await svc.seats.agent(id, agent, on);
-      if (done === "sandbox") return c.json({ error: "this agent follows its sandbox's switch" } satisfies ErrorBody, 400);
+      if (done === "sandbox")
+        return c.json(
+          {
+            error: "this agent follows its sandbox's switch",
+          } satisfies ErrorBody,
+          400,
+        );
       // Opened by hand and down: only its terminal brings it back (owner, msg 7481); the app offers remove instead.
-      if (done === "down") return c.json({ error: svc.en ? "this agent was opened by hand and is not running: reopen it in its terminal, or remove it" : "este agent foi aberto à mão e não está rodando: reabra no terminal, ou remova" } satisfies ErrorBody, 409);
-      if (!done) return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
-    } else return c.json({ error: "say which: machine, agent or all" } satisfies ErrorBody, 400);
+      if (done === "down")
+        return c.json(
+          {
+            error: svc.en
+              ? "this agent was opened by hand and is not running: reopen it in its terminal, or remove it"
+              : "este agent foi aberto à mão e não está rodando: reabra no terminal, ou remova",
+          } satisfies ErrorBody,
+          409,
+        );
+      if (!done)
+        return c.json({ error: "not your agent" } satisfies ErrorBody, 404);
+    } else
+      return c.json(
+        { error: "say which: machine, agent or all" } satisfies ErrorBody,
+        400,
+      );
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
-    svc.track(on ? "delivery_on" : "delivery_off", { book: id, which: all ? "all" : machine ? "machine" : "agent" });
+    svc.track(on ? "delivery_on" : "delivery_off", {
+      book: id,
+      which: all ? "all" : machine ? "machine" : "agent",
+    });
     return c.json({ ok: true as const } satisfies DeliveryResult, 200);
   })
   // Your agents in this room (src/agentAdmin.ts): add one for a machine (on: its runner opens it), rename it, remove it.
@@ -799,29 +1299,50 @@ export const roomApi = accountApi
   // Its switch is the delivery switch above ({ agent: its id }). Each change reaches the machine's runner through its
   // desired list (the {t:"agents"} poke makes the Person DO push it, src/person.ts).
   .post("/api/books/:id/room-agents", body(RoomAgentCreateBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id"), input = c.req.valid("json");
+    const svc = c.get("svc"),
+      id = c.req.param("id"),
+      input = c.req.valid("json");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.roomAgents.add(id, input);
-    if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
     svc.pokeAgents(id);
     svc.pokeListeners(id);
     svc.track("agent_add", { kind: input.kind, book: id });
-    return c.json({ ok: true as const, id: r.id, name: r.name } satisfies RoomAgentResult, 200);
+    return c.json(
+      { ok: true as const, id: r.id, name: r.name } satisfies RoomAgentResult,
+      200,
+    );
   })
-  .patch("/api/books/:id/room-agents/:aid", body(RoomAgentRenameBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.roomAgents.rename(id, c.req.param("aid"), c.req.valid("json").name);
-    if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.status);
-    svc.pokeAgents(id);
-    svc.track("agent_rename", { book: id });
-    return c.json({ ok: true as const, name: r.name } satisfies RoomAgentResult, 200);
-  })
+  .patch(
+    "/api/books/:id/room-agents/:aid",
+    body(RoomAgentRenameBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const r = await svc.roomAgents.rename(
+        id,
+        c.req.param("aid"),
+        c.req.valid("json").name,
+      );
+      if ("error" in r)
+        return c.json({ error: r.error } satisfies ErrorBody, r.status);
+      svc.pokeAgents(id);
+      svc.track("agent_rename", { book: id });
+      return c.json(
+        { ok: true as const, name: r.name } satisfies RoomAgentResult,
+        200,
+      );
+    },
+  )
   .delete("/api/books/:id/room-agents/:aid", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.roomAgents.remove(id, c.req.param("aid"));
-    if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
     svc.pokeAgents(id);
     // Its listen wakes now and is told it was removed (src/agentEntity.ts removedIn): it ends.
     svc.pokeListeners(id);
@@ -829,108 +1350,189 @@ export const roomApi = accountApi
     return c.json({ ok: true as const } satisfies RoomAgentResult, 200);
   })
   // The room's call (src/calls.ts): the browser negotiates WebRTC with the SFU through these routes.
-  .post("/api/books/:id/call/join", validator("query", (value) => ({ thread: (Array.isArray(value.thread) ? value.thread[0] : value.thread) ?? "main", norec: value.norec === "1" })), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    if (!svc.callsOn) return c.json({ error: "calls are off" } satisfies ErrorBody, 404);
-    if (!(await svc.allowCall())) return c.json({ error: "rate limited: wait a minute" } satisfies ErrorBody, 429);
-    try {
-      const out = await svc.callJoin(id, c.req.valid("query").thread.slice(0, 80), c.req.valid("query").norec);
-      svc.track("call_join", { book: id });
-      return c.json(out satisfies CallJoinResult, 200);
-    } catch (error) {
-      return c.json(sfuDown(error), 502);
-    }
-  })
+  .post(
+    "/api/books/:id/call/join",
+    validator("query", (value) => ({
+      thread:
+        (Array.isArray(value.thread) ? value.thread[0] : value.thread) ??
+        "main",
+      norec: value.norec === "1",
+    })),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      if (!svc.callsOn)
+        return c.json({ error: "calls are off" } satisfies ErrorBody, 404);
+      if (!(await svc.allowCall()))
+        return c.json(
+          { error: "rate limited: wait a minute" } satisfies ErrorBody,
+          429,
+        );
+      try {
+        const out = await svc.callJoin(
+          id,
+          c.req.valid("query").thread.slice(0, 80),
+          c.req.valid("query").norec,
+        );
+        svc.track("call_join", { book: id });
+        return c.json(out satisfies CallJoinResult, 200);
+      } catch (error) {
+        return c.json(sfuDown(error), 502);
+      }
+    },
+  )
   .post("/api/books/:id/call/tracks", body(CallTracksBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!svc.callsOn || !(await svc.isMember(id))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.callsOn || !(await svc.isMember(id)))
+      return c.json(forbidden, 403);
     try {
-      const body = c.req.valid("json"), out = await svc.callTracks(id, body);
+      const body = c.req.valid("json"),
+        out = await svc.callTracks(id, body);
       if (out === "forbidden") return c.json(forbidden, 403);
       if (out === "limit") {
         svc.track("call_screen_limit", { book: id });
         return c.json({ error: CALL_LIMIT } satisfies ErrorBody, 409);
       }
-      if (body.push?.some((p) => p.name === "screen")) svc.track("call_screen", { book: id });
+      if (body.push?.some((p) => p.name === "screen"))
+        svc.track("call_screen", { book: id });
       return c.json(out satisfies CallSfuResult, 200);
     } catch (error) {
       return c.json(sfuDown(error), 502);
     }
   })
   .post("/api/books/:id/call/answer", body(CallAnswerBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!svc.callsOn || !(await svc.isMember(id))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.callsOn || !(await svc.isMember(id)))
+      return c.json(forbidden, 403);
     try {
       const { session, answer } = c.req.valid("json");
-      return (await svc.callAnswer(id, session, answer)) ? c.json(ok, 200) : c.json(forbidden, 403);
+      return (await svc.callAnswer(id, session, answer))
+        ? c.json(ok, 200)
+        : c.json(forbidden, 403);
     } catch (error) {
       return c.json(sfuDown(error), 502);
     }
   })
   .post("/api/books/:id/call/close", body(CallCloseBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!svc.callsOn || !(await svc.isMember(id))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.callsOn || !(await svc.isMember(id)))
+      return c.json(forbidden, 403);
     try {
       const { session, mids, names } = c.req.valid("json");
-      return (await svc.callClose(id, session, mids, names ?? [])) ? c.json(ok, 200) : c.json(forbidden, 403);
+      return (await svc.callClose(id, session, mids, names ?? []))
+        ? c.json(ok, 200)
+        : c.json(forbidden, 403);
     } catch (error) {
       return c.json(sfuDown(error), 502);
     }
   })
   .post("/api/books/:id/call/leave", body(CallLeaveBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!svc.callsOn || !(await svc.isMember(id))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.callsOn || !(await svc.isMember(id)))
+      return c.json(forbidden, 403);
     await svc.callLeave(id, c.req.valid("json").session);
     return c.json(ok, 200);
   })
   .post("/api/books/:id/call/decline", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!svc.callsOn || !(await svc.isMember(id))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.callsOn || !(await svc.isMember(id)))
+      return c.json(forbidden, 403);
     await svc.callDecline(id);
     return c.json(ok, 200);
   })
-  .post("/api/books/:id/stt", validator("query",(value,c)=>{
-    const r=SttQuery.safeParse({lang:Array.isArray(value.lang)?value.lang[0]:value.lang,prompt:Array.isArray(value.prompt)?value.prompt[0]:value.prompt});
-    return r.success?r.data:c.json({ok:false as const,error:"bad request"},400);
-  }),async(c)=>{
-    const svc=c.get("svc"),id=c.req.param("id");
-    if(!(await svc.isMember(id)))return c.json({ok:false as const,error:"forbidden"},403);
-    if(!(await svc.allowStt()))return c.json({ok:false as const,error:"rate limited: wait a few seconds"},429);
-    let audio:Uint8Array;
-    try{audio=await speechAudio(c.req.raw);}catch{return c.json({ok:false as const,error:"audio empty or over 4 MB"},400);}
-    if(!(await svc.isMember(id)))return c.json({ok:false as const,error:"forbidden"},403);
-    const started=Date.now();
-    try{
-      const out=SttResult.parse(await svc.transcribe(audio,c.req.valid("query")));
-      if(!(await svc.isMember(id)))return c.json({ok:false as const,error:"forbidden"},403);
-      svc.track("stt",{book:id,ms:Date.now()-started,bytes:audio.byteLength});
-      return c.json(out,200);
-    }catch(error){
-      if(!(await svc.isMember(id)))return c.json({ok:false as const,error:"forbidden"},403);
-      return c.json({ok:false as const,error:(error instanceof Error?error.message:String(error)).slice(0,200)},502);
-    }
-  })
+  .post(
+    "/api/books/:id/stt",
+    validator("query", (value, c) => {
+      const r = SttQuery.safeParse({
+        lang: Array.isArray(value.lang) ? value.lang[0] : value.lang,
+        prompt: Array.isArray(value.prompt) ? value.prompt[0] : value.prompt,
+      });
+      return r.success
+        ? r.data
+        : c.json({ ok: false as const, error: "bad request" }, 400);
+    }),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id)))
+        return c.json({ ok: false as const, error: "forbidden" }, 403);
+      if (!(await svc.allowStt()))
+        return c.json(
+          { ok: false as const, error: "rate limited: wait a few seconds" },
+          429,
+        );
+      let audio: Uint8Array;
+      try {
+        audio = await speechAudio(c.req.raw);
+      } catch {
+        return c.json(
+          { ok: false as const, error: "audio empty or over 4 MB" },
+          400,
+        );
+      }
+      if (!(await svc.isMember(id)))
+        return c.json({ ok: false as const, error: "forbidden" }, 403);
+      const started = Date.now();
+      try {
+        const out = SttResult.parse(
+          await svc.transcribe(audio, c.req.valid("query")),
+        );
+        if (!(await svc.isMember(id)))
+          return c.json({ ok: false as const, error: "forbidden" }, 403);
+        svc.track("stt", {
+          book: id,
+          ms: Date.now() - started,
+          bytes: audio.byteLength,
+        });
+        return c.json(out, 200);
+      } catch (error) {
+        if (!(await svc.isMember(id)))
+          return c.json({ ok: false as const, error: "forbidden" }, 403);
+        return c.json(
+          {
+            ok: false as const,
+            error: (error instanceof Error
+              ? error.message
+              : String(error)
+            ).slice(0, 200),
+          },
+          502,
+        );
+      }
+    },
+  )
   // ↗ through the person's channel to their CLI hub, which asks the local herdr runner: the page never talks to
   // 127.0.0.1 itself, so the browser's Local Network Access permission isn't needed (Gui, 14/11).
   .post("/api/books/:id/focus", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     svc.pokeFocus(id);
     return c.json(ok, 200);
   })
   .post("/api/books/:id/request", async (c) => {
     const r = await c.get("svc").requestAccess(c.req.param("id"));
-    if (r === "not_found") return c.json({ error: "not found" } satisfies ErrorBody, 404);
-    if (r === "limited") return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
-    const out: AccessRequestResult = r === "member" ? { ok: true, member: true } : { ok: true };
+    if (r === "not_found")
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    if (r === "limited")
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    const out: AccessRequestResult =
+      r === "member" ? { ok: true, member: true } : { ok: true };
     return c.json(out, 200);
   })
   .post("/api/books/:id/requests", body(DecideRequestBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { email, ok: approve } = c.req.valid("json");
-    if (!(await svc.decideRequest(id, email.toLowerCase(), approve))) return c.json({ error: "no such request" } satisfies ErrorBody, 404);
+    if (!(await svc.decideRequest(id, email.toLowerCase(), approve)))
+      return c.json({ error: "no such request" } satisfies ErrorBody, 404);
     svc.track(approve ? "access_approved" : "access_denied", { book: id });
     return c.json(ok, 200);
   })
@@ -938,7 +1540,8 @@ export const roomApi = accountApi
   .post("/api/rpc", async (c) => {
     const svc = c.get("svc");
     // Only for the people with the data flow on until it rolls out (src/flags.ts).
-    if (!svc.content.enabled) return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    if (!svc.content.enabled)
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
     let raw: string;
     try {
       // 64 KB, counted in bytes as they stream in (the content-length header is only an early no).
@@ -946,11 +1549,37 @@ export const roomApi = accountApi
     } catch (e) {
       // An empty body is not JSON (-32700); a body over the limit is refused before it is read (413).
       const limit = e instanceof RequestBytesError && e.reason === "limit";
-      return c.json({ jsonrpc: "2.0", id: null, error: limit ? { code: -32600, message: "request too large" } : { code: -32700, message: "parse error" } }, limit ? 413 : 400);
+      return c.json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: limit
+            ? { code: -32600, message: "request too large" }
+            : { code: -32700, message: "parse error" },
+        },
+        limit ? 413 : 400,
+      );
     }
     // Per person: the app and every CLI hub of theirs share it. A runaway client slows down instead of costing reads.
-    if (await svc.content.limited()) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "too many calls this minute: wait a few seconds" } }, 429, { "retry-after": "10" });
-    const out = await handleContentRpc(raw, svc.content, (e) => console.error("content rpc", String(e)), svc.content.only);
+    if (await svc.content.limited())
+      return c.json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32000,
+            message: "too many calls this minute: wait a few seconds",
+          },
+        },
+        429,
+        { "retry-after": "10" },
+      );
+    const out = await handleContentRpc(
+      raw,
+      svc.content,
+      (e) => console.error("content rpc", String(e)),
+      svc.content.only,
+    );
     c.header("Cache-Control", "private, no-store");
     if (out === null) return c.body(null, 204);
     return c.body(out, 200, { "content-type": "application/json" });
@@ -959,13 +1588,22 @@ export const roomApi = accountApi
     "/api/books/:id/messages",
     validator("query", (value, c) => {
       const r = MessagesQuery.safeParse(value);
-      return r.success ? r.data : c.json({ error: "invalid query" } satisfies ErrorBody, 400);
+      return r.success
+        ? r.data
+        : c.json({ error: "invalid query" } satisfies ErrorBody, 400);
     }),
     async (c) => {
-      const svc = c.get("svc"), id = c.req.param("id");
+      const svc = c.get("svc"),
+        id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       c.header("Cache-Control", "private, no-store");
-      return c.json((await svc.roomMessages(id, c.req.valid("query"))) satisfies MessagesPage, 200);
+      return c.json(
+        (await svc.roomMessages(
+          id,
+          c.req.valid("query"),
+        )) satisfies MessagesPage,
+        200,
+      );
     },
   )
   // The room's snapshot over HTTP, compressed (a WebSocket frame is not): a light socket (lite=1) sends only hello and
@@ -974,14 +1612,31 @@ export const roomApi = accountApi
     "/api/books/:id/room",
     validator("query", (value, c) => {
       const r = RoomStateQuery.safeParse(value);
-      return r.success ? r.data : c.json({ error: "invalid query" } satisfies ErrorBody, 400);
+      return r.success
+        ? r.data
+        : c.json({ error: "invalid query" } satisfies ErrorBody, 400);
     }),
     async (c) => {
-      const svc = c.get("svc"), id = c.req.param("id");
+      const svc = c.get("svc"),
+        id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       const started = Date.now();
       const state = await svc.roomState(id, c.req.valid("query"));
-      svc.track("room_state", { book: id, bytes: JSON.stringify(state).length, ms: Date.now() - started, resume: state.resume ? (state.epicsSame ? "same" : state.epicsOrder ? "delta" : "epics") : c.req.valid("query").since ? "full" : undefined, epics: state.epicsOrder ? state.epics.length : undefined }); // a resume without a valid rev gets the whole room: resume=full
+      svc.track("room_state", {
+        book: id,
+        bytes: JSON.stringify(state).length,
+        ms: Date.now() - started,
+        resume: state.resume
+          ? state.epicsSame
+            ? "same"
+            : state.epicsOrder
+              ? "delta"
+              : "epics"
+          : c.req.valid("query").since
+            ? "full"
+            : undefined,
+        epics: state.epicsOrder ? state.epics.length : undefined,
+      }); // a resume without a valid rev gets the whole room: resume=full
       c.header("Cache-Control", "private, no-store");
       return c.json(state satisfies RoomStateEvent, 200);
     },
@@ -990,71 +1645,161 @@ export const roomApi = accountApi
     "/api/books/:id/link",
     validator("query", (value, c) => {
       const r = LinkQuery.safeParse(value);
-      return r.success ? r.data : c.json({ error: "invalid query" } satisfies ErrorBody, 400);
+      return r.success
+        ? r.data
+        : c.json({ error: "invalid query" } satisfies ErrorBody, 400);
     }),
     async (c) => {
       // No 403 for a non-member: the answer is the same `private` as for a room that doesn't exist.
       c.header("Cache-Control", "private, no-store");
-      return c.json((await c.get("svc").linkTarget(c.req.param("id"), c.req.valid("query"))) satisfies LinkResolution, 200);
+      return c.json(
+        (await c
+          .get("svc")
+          .linkTarget(
+            c.req.param("id"),
+            c.req.valid("query"),
+          )) satisfies LinkResolution,
+        200,
+      );
     },
   )
-  .get("/api/books/:id/access", async (c) => c.json({ member: await c.get("svc").isMember(c.req.param("id")) } satisfies AccessResult, 200));
+  .get("/api/books/:id/access", async (c) =>
+    c.json(
+      {
+        member: await c.get("svc").isMember(c.req.param("id")),
+      } satisfies AccessResult,
+      200,
+    ),
+  );
 
-const tooManyAsks = (en: boolean) => ({ error: en ? "Too many requests in a row. Wait a minute." : "Muitos pedidos seguidos. Espera um minuto." }) satisfies ErrorBody;
+const tooManyAsks = (en: boolean) =>
+  ({
+    error: en
+      ? "Too many requests in a row. Wait a minute."
+      : "Muitos pedidos seguidos. Espera um minuto.",
+  }) satisfies ErrorBody;
 // Your name, new rooms and the home's router. Model answers are parsed with their schema before they leave.
 export const homeApi = roomApi
   .post("/api/me", body(SetNameBody), async (c) => {
-    const clean = (c.req.valid("json").name ?? "").replace(/[<>"@\p{Cc}]/gu, "").replace(/\s+/g, " ").trim().slice(0, 60);
-    if (!clean) return c.json({ error: c.get("svc").en ? "Empty name." : "Nome vazio." } satisfies ErrorBody, 400);
-    await c.get("svc").sql(`UPDATE users SET name = ? WHERE email = ?`, clean, c.get("email"));
-    return c.json({ ok: true as const, name: clean } satisfies SetNameResult, 200);
+    const clean = (c.req.valid("json").name ?? "")
+      .replace(/[<>"@\p{Cc}]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60);
+    if (!clean)
+      return c.json(
+        {
+          error: c.get("svc").en ? "Empty name." : "Nome vazio.",
+        } satisfies ErrorBody,
+        400,
+      );
+    await c
+      .get("svc")
+      .sql(`UPDATE users SET name = ? WHERE email = ?`, clean, c.get("email"));
+    return c.json(
+      { ok: true as const, name: clean } satisfies SetNameResult,
+      200,
+    );
   })
   .post("/api/books", body(CreateRoomBody), async (c) => {
-    const svc = c.get("svc"), id = await svc.createRoom(c.req.valid("json").title);
+    const svc = c.get("svc"),
+      id = await svc.createRoom(c.req.valid("json").title);
     svc.track("book_created", { book: id });
     return c.json({ id } satisfies CreateRoomResult, 200);
   })
   .post("/api/books/start", body(TextBody), async (c) => {
-    const svc = c.get("svc"), text = (c.req.valid("json").text ?? "").trim();
-    if (!text) return c.json({ error: svc.en ? "Write what it is and who it's with." : "Escreva o que é e com quem." } satisfies ErrorBody, 400);
+    const svc = c.get("svc"),
+      text = (c.req.valid("json").text ?? "").trim();
+    if (!text)
+      return c.json(
+        {
+          error: svc.en
+            ? "Write what it is and who it's with."
+            : "Escreva o que é e com quem.",
+        } satisfies ErrorBody,
+        400,
+      );
     const out = await svc.startRoom(text);
     if (out === false) return c.json(tooManyAsks(svc.en), 429);
     return c.json(StartRoomResult.parse(out) satisfies StartRoomResult, 200);
   })
   .post("/api/route", body(TextBody), async (c) => {
     const svc = c.get("svc");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     const text = (c.req.valid("json").text ?? "").trim();
-    if (!text) return c.json({ error: svc.en ? "Write something." : "Escreva alguma coisa." } satisfies ErrorBody, 400);
+    if (!text)
+      return c.json(
+        {
+          error: svc.en ? "Write something." : "Escreva alguma coisa.",
+        } satisfies ErrorBody,
+        400,
+      );
     try {
       const out = await svc.routeHome(text);
       if (out === false) return c.json(tooManyAsks(svc.en), 429);
       return c.json(RouteResult.parse(out) satisfies RouteResult, 200);
     } catch {
-      return c.json({ error: svc.en ? "Couldn't suggest one right now. Pick the room from the list below." : "Não consegui sugerir agora. Escolha a sala na lista abaixo." } satisfies ErrorBody, 502);
+      return c.json(
+        {
+          error: svc.en
+            ? "Couldn't suggest one right now. Pick the room from the list below."
+            : "Não consegui sugerir agora. Escolha a sala na lista abaixo.",
+        } satisfies ErrorBody,
+        502,
+      );
     }
   });
 
 // Your freestyle.sh key and Claude subscription token (cloud agents). Only "connected" ever comes back.
-const tooMany = (en: boolean) => ({ error: en ? "Too many tries. Wait a minute." : "Muitas tentativas. Espera um minuto." }) satisfies ErrorBody;
+const tooMany = (en: boolean) =>
+  ({
+    error: en
+      ? "Too many tries. Wait a minute."
+      : "Muitas tentativas. Espera um minuto.",
+  }) satisfies ErrorBody;
 export const keysApi = homeApi
   .get("/api/freestyle", async (c) => {
-    const rows = await c.get("svc").sqlAll(`SELECT 1 FROM freestyle_keys WHERE email = ?`, c.get("email"));
-    return c.json({ connected: rows.length > 0 } satisfies ConnectedResult, 200);
+    const rows = await c
+      .get("svc")
+      .sqlAll(`SELECT 1 FROM freestyle_keys WHERE email = ?`, c.get("email"));
+    return c.json(
+      { connected: rows.length > 0 } satisfies ConnectedResult,
+      200,
+    );
   })
   .post("/api/freestyle", body(FreestyleKeyBody), async (c) => {
     const svc = c.get("svc");
-    if (!(await svc.allowSecretTry(`fs:${c.get("email")}`))) return c.json(tooMany(svc.en), 429);
+    if (!(await svc.allowSecretTry(`fs:${c.get("email")}`)))
+      return c.json(tooMany(svc.en), 429);
     const key = (c.req.valid("json").key ?? "").trim();
-    if (key.length < 16 || key.length > 400) return c.json({ error: svc.en ? "That doesn't look like a freestyle API key." : "Essa não parece uma API key do freestyle." } satisfies ErrorBody, 400);
+    if (key.length < 16 || key.length > 400)
+      return c.json(
+        {
+          error: svc.en
+            ? "That doesn't look like a freestyle API key."
+            : "Essa não parece uma API key do freestyle.",
+        } satisfies ErrorBody,
+        400,
+      );
     const refused = await svc.checkFreestyleKey(key);
-    if (refused !== null) return c.json({ error: svc.en ? `freestyle refused the key: ${refused}` : `O freestyle recusou a key: ${refused}` } satisfies ErrorBody, 400);
+    if (refused !== null)
+      return c.json(
+        {
+          error: svc.en
+            ? `freestyle refused the key: ${refused}`
+            : `O freestyle recusou a key: ${refused}`,
+        } satisfies ErrorBody,
+        400,
+      );
     await svc.saveSecret("freestyle_keys", key);
     svc.track("freestyle_connected");
     return c.json(ok, 200);
   })
   .delete("/api/freestyle", async (c) => {
-    await c.get("svc").sql(`DELETE FROM freestyle_keys WHERE email = ?`, c.get("email"));
+    await c
+      .get("svc")
+      .sql(`DELETE FROM freestyle_keys WHERE email = ?`, c.get("email"));
     return c.json(ok, 200);
   })
   // The person's deco Studio connection (Studio agents). Connecting is a browser sign-in: GET /api/studio/signin.
@@ -1064,30 +1809,65 @@ export const keysApi = homeApi
   })
   // The projects of one Studio organization: the picker lists them, so nobody types a project id.
   .get("/api/studio/orgs/:org/projects", async (c) => {
-    const svc = c.get("svc"), org = c.req.param("org");
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(org)) return c.json({ error: svc.en ? "Pick a Studio organization." : "Escolha uma organização do Studio." } satisfies ErrorBody, 400);
+    const svc = c.get("svc"),
+      org = c.req.param("org");
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(org))
+      return c.json(
+        {
+          error: svc.en
+            ? "Pick a Studio organization."
+            : "Escolha uma organização do Studio.",
+        } satisfies ErrorBody,
+        400,
+      );
     try {
       const projects = await svc.studio.projects(org);
-      if (projects === null) return c.json({ error: svc.en ? "Connect your deco Studio account first." : "Conecte sua conta do deco Studio primeiro." } satisfies ErrorBody, 409);
+      if (projects === null)
+        return c.json(
+          {
+            error: svc.en
+              ? "Connect your deco Studio account first."
+              : "Conecte sua conta do deco Studio primeiro.",
+          } satisfies ErrorBody,
+          409,
+        );
       svc.track("studio_projects_listed");
       return c.json({ projects } satisfies StudioProjectsResult, 200);
     } catch {
-      return c.json({ error: svc.en ? "Studio did not answer with the projects. Try again." : "O Studio não respondeu com os projetos. Tente de novo." } satisfies ErrorBody, 502);
+      return c.json(
+        {
+          error: svc.en
+            ? "Studio did not answer with the projects. Try again."
+            : "O Studio não respondeu com os projetos. Tente de novo.",
+        } satisfies ErrorBody,
+        502,
+      );
     }
   })
   // The person's Claude subscription token (from `claude setup-token` in their own terminal): sandboxes start logged in.
   .post("/api/claude-token", body(ClaudeTokenBody), async (c) => {
     const svc = c.get("svc");
-    if (!(await svc.allowSecretTry(`ct:${c.get("email")}`))) return c.json(tooMany(svc.en), 429);
+    if (!(await svc.allowSecretTry(`ct:${c.get("email")}`)))
+      return c.json(tooMany(svc.en), 429);
     // The terminal wraps the long token over lines: copied, it comes with spaces/newlines in the middle.
     const tok = (c.req.valid("json").token ?? "").replace(/\s+/g, "");
-    if (!/^sk-ant-[A-Za-z0-9_.-]{20,2000}$/.test(tok)) return c.json({ error: svc.en ? "That doesn't look like a token from claude setup-token (it starts with sk-ant-)." : "Isso não parece um token do claude setup-token (começa com sk-ant-)." } satisfies ErrorBody, 400);
+    if (!/^sk-ant-[A-Za-z0-9_.-]{20,2000}$/.test(tok))
+      return c.json(
+        {
+          error: svc.en
+            ? "That doesn't look like a token from claude setup-token (it starts with sk-ant-)."
+            : "Isso não parece um token do claude setup-token (começa com sk-ant-).",
+        } satisfies ErrorBody,
+        400,
+      );
     await svc.saveSecret("claude_tokens", tok);
     svc.track("claude_token_saved");
     return c.json(ok, 200);
   })
   .delete("/api/claude-token", async (c) => {
-    await c.get("svc").sql(`DELETE FROM claude_tokens WHERE email = ?`, c.get("email"));
+    await c
+      .get("svc")
+      .sql(`DELETE FROM claude_tokens WHERE email = ?`, c.get("email"));
     return c.json(ok, 200);
   });
 
@@ -1101,13 +1881,19 @@ const limitsOf = (s: string | null) => {
   }
 };
 export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
-  const svc = c.get("svc"), id = c.req.param("id"), now = Date.now();
+  const svc = c.get("svc"),
+    id = c.req.param("id"),
+    now = Date.now();
   // In parallel; your own members row is also the membership check.
   const me0 = c.get("email");
   // Your CLI hubs (a machine whose pings stopped is down), then the switches of yours here whose agent does not listen
   // and is past its time limit go off with their reason (src/switchSettle.ts): the list never shows on and not listening.
-  const hubs: HubSocket[] = await (svc.hubSockets?.() ?? Promise.resolve([])).catch(() => []);
-  await svc.seats?.settle?.(id, (m) => machineDownSince(hubs, m, now)).catch((e) => console.error("settle", String(e)));
+  const hubs: HubSocket[] = await (
+    svc.hubSockets?.() ?? Promise.resolve([])
+  ).catch(() => []);
+  await svc.seats
+    ?.settle?.(id, (m) => machineDownSince(hubs, m, now))
+    .catch((e) => console.error("settle", String(e)));
   // listen_room = NULL is global only while the legacy global heartbeat is fresh. The hub clears both legacy fields
   // when one room stops; another room can still have a fresh agent_listeners row, which must keep its own room label.
   const listenRoom = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
@@ -1145,10 +1931,17 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       now - 14 * 86400_000,
     ),
     // Your membership (the check) and whether a seat of yours here (not a sandbox's) is on ("Ligar Claude" reads it).
-    svc.sqlAll(`SELECT claude_on FROM (SELECT coalesce((SELECT max(on_) FROM room_agents WHERE book_id = ?1 AND email = ?2 AND coalesce(kind, '') != 'sandbox' AND ${LIVE_SEAT()}), 0) AS claude_on FROM members WHERE book_id = ?1 AND email = ?2)`, id, c.get("email")),
+    svc.sqlAll(
+      `SELECT claude_on FROM (SELECT coalesce((SELECT max(on_) FROM room_agents WHERE book_id = ?1 AND email = ?2 AND coalesce(kind, '') != 'sandbox' AND ${LIVE_SEAT()}), 0) AS claude_on FROM members WHERE book_id = ?1 AND email = ?2)`,
+      id,
+      c.get("email"),
+    ),
     // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
     // Its switch: its seat (none = on, src/delivery.ts).
-    svc.sqlAll(`SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`, id),
+    svc.sqlAll(
+      `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`,
+      id,
+    ),
     // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
     // by hand, its name and switch here, its opening stages, whether a live session runs it (bound), and whether that
     // agent's own live session listens to this room (agentListens). No other process of the person counts.
@@ -1179,60 +1972,160 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     ),
     // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
     // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
-    svc.sqlAll(`SELECT ra.email, ra.name FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`, id),
+    svc.sqlAll(
+      `SELECT ra.email, ra.name FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
+      id,
+    ),
   ]);
-  const me=zm.object({claude_on:zm.optional(zm.unknown())}).safeParse(mine[0]);
-  if(!me.success)return c.json(forbidden,403);
-  const scalar=me.data.claude_on;
-  const flag=zm.pick(ClaudeToggleResult,{claude_on:true}).safeParse({claude_on:scalar==null||scalar===0?false:scalar===1?true:scalar});
-  if(!flag.success)console.error("membership Claude flag invalid");
+  const me = zm
+    .object({ claude_on: zm.optional(zm.unknown()) })
+    .safeParse(mine[0]);
+  if (!me.success) return c.json(forbidden, 403);
+  const scalar = me.data.claude_on;
+  const flag = zm
+    .pick(ClaudeToggleResult, { claude_on: true })
+    .safeParse({
+      claude_on:
+        scalar == null || scalar === 0 ? false : scalar === 1 ? true : scalar,
+    });
+  if (!flag.success) console.error("membership Claude flag invalid");
   const out: AgentsResult = {
     claude_on: flag.success && flag.data.claude_on,
-    sandboxes: sbx.flatMap((row) => { try { return [roomSandbox(row)]; } catch { console.error("room sandbox has invalid identity"); return []; } }),
-    agents: rows.filter((row, i) => {
-      // Yours: only the ones listening to this room now. A Claude that only read or posted here in the last hour is
-      // usually closed, and listing it (with its switch and context) read as "4 other agents" (Nov 2026). When none of
-      // yours listens, the newest one stays as "seen …", so the room doesn't show the setup.
-      const a = row as { email: string; listening_at: number | null; listen_room: string | null };
-      const live = (x: typeof a) => !!x.listening_at && now - x.listening_at < svc.listenFresh && (x.listen_room === id || !x.listen_room);
-      const own = (x: unknown) => (x as typeof a).email === me0;
-      if (!own(a) || live(a)) return true;
-      return !rows.some((b, j) => own(b) && (live(b as typeof a) || j < i));
-    }).map((row) => {
-      const a = AgentDbRow.parse(row);
-      return {
-        email: a.email,
-        who: a.who || "agent",
-        repo: a.repo,
-        seen_at: a.seen_at,
-        listening: !!a.listening_at && now - a.listening_at < svc.listenFresh && (a.listen_room === id || !a.listen_room),
-        all_rooms: !a.listen_room,
-        role: a.role ?? null,
-        name: a.name ?? null,
-        // How full its context was at its last call (only from the CLI inside Claude Code); older than 1h = unknown.
-        context: a.ctx_tokens != null && a.ctx_window && now - (a.ctx_at ?? 0) < 3600_000 ? { tokens: a.ctx_tokens, window: a.ctx_window, at: a.ctx_at, limits: limitsOf(a.ctx_limits) } : null,
-        // Yours also say which room each one listens to: the herdr tab is named after it (Gui #3120), clearer than
-        // the folder when one folder serves several rooms. Only yours: another person's room titles aren't yours to see.
-        ...(a.email === me0 ? { id: a.id, client: a.client, machine: a.machine_id, agent: a.agent_id ?? null, delivery: a.delivers !== 0, room: a.listen_title ?? null } : {}),
-      };
+    sandboxes: sbx.flatMap((row) => {
+      try {
+        return [roomSandbox(row)];
+      } catch {
+        console.error("room sandbox has invalid identity");
+        return [];
+      }
     }),
+    agents: rows
+      .filter((row, i) => {
+        // Yours: only the ones listening to this room now. A Claude that only read or posted here in the last hour is
+        // usually closed, and listing it (with its switch and context) read as "4 other agents" (Nov 2026). When none of
+        // yours listens, the newest one stays as "seen …", so the room doesn't show the setup.
+        const a = row as {
+          email: string;
+          listening_at: number | null;
+          listen_room: string | null;
+        };
+        const live = (x: typeof a) =>
+          !!x.listening_at &&
+          now - x.listening_at < svc.listenFresh &&
+          (x.listen_room === id || !x.listen_room);
+        const own = (x: unknown) => (x as typeof a).email === me0;
+        if (!own(a) || live(a)) return true;
+        return !rows.some((b, j) => own(b) && (live(b as typeof a) || j < i));
+      })
+      .map((row) => {
+        const a = AgentDbRow.parse(row);
+        return {
+          email: a.email,
+          who: a.who || "agent",
+          repo: a.repo,
+          seen_at: a.seen_at,
+          listening:
+            !!a.listening_at &&
+            now - a.listening_at < svc.listenFresh &&
+            (a.listen_room === id || !a.listen_room),
+          all_rooms: !a.listen_room,
+          role: a.role ?? null,
+          name: a.name ?? null,
+          // How full its context was at its last call (only from the CLI inside Claude Code); older than 1h = unknown.
+          context:
+            a.ctx_tokens != null &&
+            a.ctx_window &&
+            now - (a.ctx_at ?? 0) < 3600_000
+              ? {
+                  tokens: a.ctx_tokens,
+                  window: a.ctx_window,
+                  at: a.ctx_at,
+                  limits: limitsOf(a.ctx_limits),
+                }
+              : null,
+          // Yours also say which room each one listens to: the herdr tab is named after it (Gui #3120), clearer than
+          // the folder when one folder serves several rooms. Only yours: another person's room titles aren't yours to see.
+          ...(a.email === me0
+            ? {
+                id: a.id,
+                client: a.client,
+                machine: a.machine_id,
+                agent: a.agent_id ?? null,
+                delivery: a.delivers !== 0,
+                room: a.listen_title ?? null,
+              }
+            : {}),
+        };
+      }),
     machines: [
       ...machines.map((row) => {
         const x = MachineDbRow.parse(row);
-        return { id: x.id, name: x.name || "computer", kind: x.kind === "herdr-app" ? ("herdr-app" as const) : ("herdr" as const), online: !!x.seen_at && now - x.seen_at < MACHINE_FRESH, seen_at: x.seen_at, on: x.on_ === 1, ...kindsOf((row as { kinds?: unknown }).kinds) };
+        return {
+          id: x.id,
+          name: x.name || "computer",
+          kind:
+            x.kind === "herdr-app"
+              ? ("herdr-app" as const)
+              : ("herdr" as const),
+          online: !!x.seen_at && now - x.seen_at < MACHINE_FRESH,
+          seen_at: x.seen_at,
+          on: x.on_ === 1,
+          ...kindsOf((row as { kinds?: unknown }).kinds),
+        };
       }),
       ...sbx.flatMap((row) => {
-        const s = row as { id: string; email: string; name: string | null; state: string | null; checked_at: number | null; on_: number };
-        return s.email === me0 ? [{ id: sandboxMachine(s.id), name: s.name || "sandbox", kind: "sandbox" as const, online: s.state === "running", seen_at: s.checked_at, on: s.on_ !== 0 }] : [];
+        const s = row as {
+          id: string;
+          email: string;
+          name: string | null;
+          state: string | null;
+          checked_at: number | null;
+          on_: number;
+        };
+        return s.email === me0
+          ? [
+              {
+                id: sandboxMachine(s.id),
+                name: s.name || "sandbox",
+                kind: "sandbox" as const,
+                online: s.state === "running",
+                seen_at: s.checked_at,
+                on: s.on_ !== 0,
+              },
+            ]
+          : [];
       }),
     ],
     mine: own.flatMap((row) => {
-      const p = row as { id: string; name: string; kind: string; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; managed: number; on_: number; listening: number; working: number; bound: number; conn_id: string | null; switched_at: number | null; runner_at: number | null; started_at: number | null; state: string | null; bound_at: number | null; ended_at: number | null; off_reason: string | null };
+      const p = row as {
+        id: string;
+        name: string;
+        kind: string;
+        machine_id: string | null;
+        machine_name: string | null;
+        seen_at: number | null;
+        runner_v: string | null;
+        managed: number;
+        on_: number;
+        listening: number;
+        working: number;
+        bound: number;
+        conn_id: string | null;
+        switched_at: number | null;
+        runner_at: number | null;
+        started_at: number | null;
+        state: string | null;
+        bound_at: number | null;
+        ended_at: number | null;
+        off_reason: string | null;
+      };
       if (!isKind(p.kind)) return [];
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
       // already made its agent down in D1 (listening is then 0).
       const down = !!p.machine_id && machineDown(hubs, p.machine_id, now);
-      const downSince = p.machine_id ? machineDownSince(hubs, p.machine_id, now) : null;
+      const downSince = p.machine_id
+        ? machineDownSince(hubs, p.machine_id, now)
+        : null;
       const managed = p.managed === 1;
       const reason = AGENT_STAGE_REASONS.find((r) => r === p.off_reason);
       return [
@@ -1257,18 +2150,51 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           switched_at: p.switched_at ?? null,
           server_now: now,
           ...(reason && p.on_ !== 1 ? { off_reason: reason } : {}),
-          ...(managed ? { cli_old: !reconciles(p.runner_v), acks: true, runner_at: p.runner_at ?? null, started_at: p.started_at ?? null } : {}),
+          ...(managed
+            ? {
+                cli_old: !reconciles(p.runner_v),
+                acks: true,
+                runner_at: p.runner_at ?? null,
+                started_at: p.started_at ?? null,
+              }
+            : {}),
         },
       ];
     }),
   };
   // Only a runner that kills and reports it (KILL_CLI): with an older one the row leaves at once, as before.
   out.removing = removing.flatMap((row) => {
-    const p = row as { id: string; name: string | null; kind: string | null; machine_id: string | null; machine_name: string | null; seen_at: number | null; runner_v: string | null; ended_at: number; end_reason: string; end_error: string | null };
+    const p = row as {
+      id: string;
+      name: string | null;
+      kind: string | null;
+      machine_id: string | null;
+      machine_name: string | null;
+      seen_at: number | null;
+      runner_v: string | null;
+      ended_at: number;
+      end_reason: string;
+      end_error: string | null;
+    };
     if (!isKind(p.kind) || !kills(p.runner_v)) return [];
     const down = !!p.machine_id && machineDown(hubs, p.machine_id, now);
-    const error = p.end_reason === "kill_failed" ? p.end_error || "a process still runs after SIGKILL" : null;
-    return [{ id: p.id, name: p.name ?? "", kind: p.kind, machine: p.machine_id, machine_name: p.machine_name, online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH, removed_at: p.ended_at, server_now: now, error }];
+    const error =
+      p.end_reason === "kill_failed"
+        ? p.end_error || "a process still runs after SIGKILL"
+        : null;
+    return [
+      {
+        id: p.id,
+        name: p.name ?? "",
+        kind: p.kind,
+        machine: p.machine_id,
+        machine_name: p.machine_name,
+        online: !down && !!p.seen_at && now - p.seen_at < MACHINE_FRESH,
+        removed_at: p.ended_at,
+        server_now: now,
+        error,
+      },
+    ];
   });
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
   out.callable = callableRows(out, me0);
@@ -1278,26 +2204,42 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
 
 // Your cloud sandboxes (freestyle.sh). Errors keep the old shape: { error } with 400/404/502.
 const notFound = { error: "not found" } satisfies ErrorBody;
-const failed = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) satisfies ErrorBody;
-const power = (act: "pause" | "start") => async (c: import("hono").Context<ApiCtx, "/api/sandboxes/:sid/pause" | "/api/sandboxes/:sid/start">) => {
-  const r = await c.get("svc").sandboxes.power(c.req.param("sid"), act);
-  if (r === "not_found") return c.json(notFound, 404);
-  if (r !== null) return c.json({ error: r } satisfies ErrorBody, 502);
-  return c.json(ok, 200);
-};
+const failed = (e: unknown) =>
+  ({ error: e instanceof Error ? e.message : String(e) }) satisfies ErrorBody;
+const power =
+  (act: "pause" | "start") =>
+  async (
+    c: import("hono").Context<
+      ApiCtx,
+      "/api/sandboxes/:sid/pause" | "/api/sandboxes/:sid/start"
+    >,
+  ) => {
+    const r = await c.get("svc").sandboxes.power(c.req.param("sid"), act);
+    if (r === "not_found") return c.json(notFound, 404);
+    if (r !== null) return c.json({ error: r } satisfies ErrorBody, 502);
+    return c.json(ok, 200);
+  };
 export const sandboxApi = agentsApi
   .get("/api/books/:id/sandboxes", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    return c.json((await svc.sandboxes.list(id)) satisfies SandboxesResult, 200);
+    return c.json(
+      (await svc.sandboxes.list(id)) satisfies SandboxesResult,
+      200,
+    );
   })
   .post("/api/books/:id/sandboxes", body(CreateSandboxBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     try {
       const input = c.req.valid("json");
       const r = await svc.sandboxes.create(id, input.name ?? "", input.studio);
-      return c.json({ ok: true as const, ...r } satisfies CreateSandboxResult, 200);
+      return c.json(
+        { ok: true as const, ...r } satisfies CreateSandboxResult,
+        200,
+      );
     } catch (e) {
       return c.json(failed(e), 400);
     }
@@ -1306,83 +2248,138 @@ export const sandboxApi = agentsApi
   .post("/api/sandboxes/:sid/start", (c) => power("start")(c))
   .post("/api/sandboxes/:sid/setup", async (c) => {
     try {
-      return c.json((await c.get("svc").sandboxes.setup(c.req.param("sid"))) satisfies SandboxSetupResult, 200);
+      return c.json(
+        (await c
+          .get("svc")
+          .sandboxes.setup(c.req.param("sid"))) satisfies SandboxSetupResult,
+        200,
+      );
     } catch (e) {
       return c.json(failed(e), 502);
     }
   })
   .delete("/api/sandboxes/:sid", async (c) => {
-    if (!(await c.get("svc").sandboxes.remove(c.req.param("sid")))) return c.json(notFound, 404);
+    if (!(await c.get("svc").sandboxes.remove(c.req.param("sid"))))
+      return c.json(notFound, 404);
     return c.json(ok, 200);
   })
   .post("/api/sandboxes/:sid/terminal", async (c) => {
     try {
       const t = await c.get("svc").sandboxes.terminal(c.req.param("sid"));
-      return t ? c.json(t satisfies SandboxTerminalResult, 200) : c.json(notFound, 404);
+      return t
+        ? c.json(t satisfies SandboxTerminalResult, 200)
+        : c.json(notFound, 404);
     } catch (e) {
       return c.json(failed(e), 502);
     }
   });
 
 // The room's MCP connections. Sign-in and its OAuth callback stay browser redirects (src/mcpconn.ts).
-const connFail = (r: ConnFail) => ({ error: r.error, ...(r.sign_in ? { sign_in: true as const } : {}) }) satisfies ConnectionError;
+const connFail = (r: ConnFail) =>
+  ({
+    error: r.error,
+    ...(r.sign_in ? { sign_in: true as const } : {}),
+  }) satisfies ConnectionError;
 const uiQuery = validator("query", (value, c) => {
   const r = ConnectionUiQuery.safeParse(value);
-  return r.success ? r.data : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+  return r.success
+    ? r.data
+    : c.json({ error: "bad request" } satisfies ErrorBody, 400);
 });
 export const connectionsApi = sandboxApi
   .get("/api/books/:id/connections", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     return c.json(ConnectionsResult.parse(await svc.connections.list(id)), 200);
   })
   .post("/api/books/:id/connections", body(CreateConnectionBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.connections.create(id, c.req.valid("json"));
-    return "error" in r ? c.json(connFail(r), r.status) : c.json(r satisfies CreateConnectionResult, 200);
+    return "error" in r
+      ? c.json(connFail(r), r.status)
+      : c.json(r satisfies CreateConnectionResult, 200);
   })
   .delete("/api/books/:id/connections/:cid", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.connections.remove(id, c.req.param("cid"));
     return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
   })
   .post("/api/books/:id/connections/:cid/refresh", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.connections.refresh(id, c.req.param("cid"));
-    return "error" in r ? c.json(connFail(r), r.status) : c.json(r satisfies RefreshConnectionResult, 200);
+    return "error" in r
+      ? c.json(connFail(r), r.status)
+      : c.json(r satisfies RefreshConnectionResult, 200);
   })
   .get("/api/books/:id/connections/:cid/ui", uiQuery, async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const r = await svc.connections.ui(id, c.req.param("cid"), c.req.valid("query").tool ?? "");
-    return "error" in r ? c.json(connFail(r), r.status) : c.json(r satisfies ConnectionUiResult, 200);
+    const r = await svc.connections.ui(
+      id,
+      c.req.param("cid"),
+      c.req.valid("query").tool ?? "",
+    );
+    return "error" in r
+      ? c.json(connFail(r), r.status)
+      : c.json(r satisfies ConnectionUiResult, 200);
   })
   .post("/api/books/:id/connections/:cid/identity", async (c) => {
     c.header("Cache-Control", "no-store");
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.connections.identity(id, c.req.param("cid"));
-    return "error" in r ? c.json(connFail(r), r.status) : c.json(ConnectionIdentityResult.parse(r), 200);
+    return "error" in r
+      ? c.json(connFail(r), r.status)
+      : c.json(ConnectionIdentityResult.parse(r), 200);
   })
-  .post("/api/books/:id/connections/:cid/call", body(ConnectionCallBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const b = c.req.valid("json");
-    const r = await svc.connections.call(id, c.req.param("cid"), b.name ?? "", b.arguments);
-    return "error" in r ? c.json(connFail(r), r.status) : c.json(r satisfies ConnectionCallResult, 200);
-  })
-  .post("/api/books/:id/connections/:cid/context", body(ConnectionContextBody), async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const b = c.req.valid("json");
-    const r = await svc.connections.context(id, c.req.param("cid"), (b.tool ?? "").slice(0, 100), (b.text ?? "").slice(0, 4000));
-    return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
-  })
+  .post(
+    "/api/books/:id/connections/:cid/call",
+    body(ConnectionCallBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const b = c.req.valid("json");
+      const r = await svc.connections.call(
+        id,
+        c.req.param("cid"),
+        b.name ?? "",
+        b.arguments,
+      );
+      return "error" in r
+        ? c.json(connFail(r), r.status)
+        : c.json(r satisfies ConnectionCallResult, 200);
+    },
+  )
+  .post(
+    "/api/books/:id/connections/:cid/context",
+    body(ConnectionContextBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const b = c.req.valid("json");
+      const r = await svc.connections.context(
+        id,
+        c.req.param("cid"),
+        (b.tool ?? "").slice(0, 100),
+        (b.text ?? "").slice(0, 4000),
+      );
+      return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
+    },
+  )
   .post("/api/books/:id/connections/:cid/signout", async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
+    const svc = c.get("svc"),
+      id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.connections.signout(id, c.req.param("cid"));
     return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
@@ -1390,47 +2387,91 @@ export const connectionsApi = sandboxApi
 
 // GET /api/me (POST /api/me sets your name).
 export const meApi = connectionsApi
-  .get("/api/me", async (c) => c.json((await c.get("svc").me()) satisfies MeResult, 200))
+  .get("/api/me", async (c) =>
+    c.json((await c.get("svc").me()) satisfies MeResult, 200),
+  )
   .post("/api/me/profile", body(ProfileSettingsBody), async (c) => {
-    const svc = c.get("svc"), on = c.req.valid("json").public;
+    const svc = c.get("svc"),
+      on = c.req.valid("json").public;
     svc.track("profile_public", { on });
-    return c.json((await svc.setProfilePublic(on)) satisfies ProfileSettingsResult, 200);
+    return c.json(
+      (await svc.setProfilePublic(on)) satisfies ProfileSettingsResult,
+      200,
+    );
   })
   // "Aprovar tudo" (Gimenes, Dec 2026): from the user center's permission row (on) or Settings → Account (on or off).
   // The server then approves every permission question of your agents (src/agent.ts permission_wait).
   .post("/api/me/auto-approve", body(AutoApproveBody), async (c) => {
-    const svc = c.get("svc"), on = c.req.valid("json").on;
+    const svc = c.get("svc"),
+      on = c.req.valid("json").on;
     svc.track(on ? "auto_approve_on" : "auto_approve_off", {});
-    return c.json((await svc.setAutoApprove(on)) satisfies AutoApproveResult, 200);
+    return c.json(
+      (await svc.setAutoApprove(on)) satisfies AutoApproveResult,
+      200,
+    );
   })
   .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
-    const svc = c.get("svc"), on = c.req.valid("json").on;
+    const svc = c.get("svc"),
+      on = c.req.valid("json").on;
     svc.track(on ? "read_receipts_on" : "read_receipts_off", {});
-    return c.json((await svc.setReadReceipts(on)) satisfies ReadReceiptsResult, 200);
+    return c.json(
+      (await svc.setReadReceipts(on)) satisfies ReadReceiptsResult,
+      200,
+    );
   })
   .post("/api/me/handle", body(SetHandleBody), async (c) => {
     const r = await c.get("svc").setHandle(c.req.valid("json").handle);
-    if ("error" in r) return c.json({ error: r.error } satisfies ErrorBody, r.error === "taken" ? 409 : 400);
+    if ("error" in r)
+      return c.json(
+        { error: r.error } satisfies ErrorBody,
+        r.error === "taken" ? 409 : 400,
+      );
     return c.json(r satisfies SetHandleResult, 200);
   });
 
 // The profile picture and the room icon, raw image bytes (the app resizes them first). Same-origin only.
 const imageHeaders = validator("header", (value, c) => {
   const r = ImageHeaders.safeParse(value);
-  return r.success ? r.data : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+  return r.success
+    ? r.data
+    : c.json({ error: "bad request" } satisfies ErrorBody, 400);
 });
-const mediaType = (h: { "content-type"?: string }) => (h["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-const slowDown = (en: boolean) => ({ error: en ? "Too many uploads. Wait a minute." : "Muitos uploads. Espera um minuto." }) satisfies ErrorBody;
+const mediaType = (h: { "content-type"?: string }) =>
+  (h["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+const slowDown = (en: boolean) =>
+  ({
+    error: en
+      ? "Too many uploads. Wait a minute."
+      : "Muitos uploads. Espera um minuto.",
+  }) satisfies ErrorBody;
 export const uploadsApi = meApi
   .post("/api/me/avatar", imageHeaders, async (c) => {
     const svc = c.get("svc");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     const type = mediaType(c.req.valid("header"));
-    if (!AVATAR_TYPES.includes(type)) return c.json({ error: svc.en ? "Use a PNG, JPEG or WebP image." : "Use uma imagem PNG, JPEG ou WebP." } satisfies ErrorBody, 415);
-    let bytes:ArrayBuffer;
-    try { bytes=await requestBytes(c.req.raw,1_000_000); }
-    catch(error){
-      if(error instanceof RequestBytesError)return c.json({ error: svc.en ? "Image empty or over 1MB." : "Imagem vazia ou maior que 1MB." } satisfies ErrorBody, 413);
+    if (!AVATAR_TYPES.includes(type))
+      return c.json(
+        {
+          error: svc.en
+            ? "Use a PNG, JPEG or WebP image."
+            : "Use uma imagem PNG, JPEG ou WebP.",
+        } satisfies ErrorBody,
+        415,
+      );
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await requestBytes(c.req.raw, 1_000_000);
+    } catch (error) {
+      if (error instanceof RequestBytesError)
+        return c.json(
+          {
+            error: svc.en
+              ? "Image empty or over 1MB."
+              : "Imagem vazia ou maior que 1MB.",
+          } satisfies ErrorBody,
+          413,
+        );
       throw error;
     }
     if (!(await svc.allowUpload())) return c.json(slowDown(svc.en), 429);
@@ -1439,23 +2480,35 @@ export const uploadsApi = meApi
     return c.json({ ok: true as const, avatar } satisfies AvatarResult, 200);
   })
   .post("/api/books/:id/icon", imageHeaders, async (c) => {
-    const svc = c.get("svc"), id = c.req.param("id");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     if (!(await svc.allowUpload())) return c.json(slowDown(svc.en), 429);
     const type = mediaType(c.req.valid("header"));
     try {
       // A JSON body removes the icon; anything else is the image (setRoomIcon checks type and size).
-      let image:{type:string;body:ArrayBuffer}|null=null;
-      if(type==="application/json")await c.req.raw.body?.cancel().catch(()=>{});
+      let image: { type: string; body: ArrayBuffer } | null = null;
+      if (type === "application/json")
+        await c.req.raw.body?.cancel().catch(() => {});
       else {
-        try { image={type,body:await requestBytes(c.req.raw,256_000)}; }
-        catch(error){
-          if(error instanceof RequestBytesError)return c.json({error:svc.en?"Icon empty or over 256KB.":"Ícone vazio ou maior que 256KB."} satisfies ErrorBody,400);
+        try {
+          image = { type, body: await requestBytes(c.req.raw, 256_000) };
+        } catch (error) {
+          if (error instanceof RequestBytesError)
+            return c.json(
+              {
+                error: svc.en
+                  ? "Icon empty or over 256KB."
+                  : "Ícone vazio ou maior que 256KB.",
+              } satisfies ErrorBody,
+              400,
+            );
           throw error;
         }
       }
-      const icon = await svc.setRoomIcon(id,image);
+      const icon = await svc.setRoomIcon(id, image);
       svc.track("room_icon", { book: id, set: icon !== null });
       return c.json({ ok: true as const, icon } satisfies RoomIconResult, 200);
     } catch (e) {
@@ -1463,60 +2516,106 @@ export const uploadsApi = meApi
     }
   })
   // Your connected Claudes (OAuth grants), moved from src/connect.ts.
-  .get("/api/agents", async (c) => c.json((await c.get("svc").grants.list()) satisfies AgentGrantsResult, 200))
-  .post("/api/agents/revoke", body(RevokeAgentsBody, "ids must be a list"), async (c) => {
-    const svc = c.get("svc");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
-    const removed = await svc.grants.revoke(c.req.valid("json").ids);
-    return c.json({ ok: true as const, removed } satisfies RevokeAgentsResult, 200);
-  })
+  .get("/api/agents", async (c) =>
+    c.json((await c.get("svc").grants.list()) satisfies AgentGrantsResult, 200),
+  )
+  .post(
+    "/api/agents/revoke",
+    body(RevokeAgentsBody, "ids must be a list"),
+    async (c) => {
+      const svc = c.get("svc");
+      if (!svc.sameOrigin)
+        return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+      const removed = await svc.grants.revoke(c.req.valid("json").ids);
+      return c.json(
+        { ok: true as const, removed } satisfies RevokeAgentsResult,
+        200,
+      );
+    },
+  )
   .delete("/api/agents/:id", async (c) => {
     const svc = c.get("svc");
-    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     await svc.grants.revoke([c.req.param("id")]);
     return c.json(ok, 200);
   })
   // The agent-connect consent page's context (the approval itself stays the form POST /authorize).
   .get("/api/authorize/context", async (c) => {
     const r = await c.get("svc").consentContext();
-    if ("error" in r) return c.json({ error: r.error, ...(r.redirect_to ? { redirect_to: r.redirect_to } : {}) } satisfies ConsentError, 400);
-    for (const [k, v] of r.headers) c.header(k, v, { append: k.toLowerCase() === "set-cookie" });
+    if ("error" in r)
+      return c.json(
+        {
+          error: r.error,
+          ...(r.redirect_to ? { redirect_to: r.redirect_to } : {}),
+        } satisfies ConsentError,
+        400,
+      );
+    for (const [k, v] of r.headers)
+      c.header(k, v, { append: k.toLowerCase() === "set-cookie" });
     return c.json(r.context satisfies ConsentContext, 200);
   })
   // The hub router's A/B (src/router.ts), for the room app apps/roteador-ab.html (deco_chat_router_stats).
   .get("/api/router/stats", async (c) => {
-    const svc = c.get("svc"), room = c.req.query("room") || undefined;
+    const svc = c.get("svc"),
+      room = c.req.query("room") || undefined;
     if (room && !(await svc.isMember(room))) return c.json(forbidden, 403);
     return c.json((await svc.routerStats(room)) satisfies RouterStats, 200);
   })
   // deco.chat's model spend, for the report rooms' app apps/gastos-ia.html (deco_chat_ai_spend).
   .get("/api/metrics/ai-spend", async (c) => {
-    const svc = c.get("svc"), room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+      return c.json(forbidden, 403);
     return c.json((await svc.aiSpend()) satisfies AiSpend, 200);
   })
   // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (deco_chat_infra).
   .get("/api/metrics/infra", async (c) => {
-    const svc = c.get("svc"), room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+      return c.json(forbidden, 403);
     const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 7));
-    if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
-    return c.json((await svc.infraMonitor(days.data)) satisfies InfraMonitor, 200);
+    if (!days.success)
+      return c.json(
+        { error: "days must be 7, 14 or 30" } satisfies ErrorBody,
+        400,
+      );
+    return c.json(
+      (await svc.infraMonitor(days.data)) satisfies InfraMonitor,
+      200,
+    );
   })
   // deco.chat's growth (counts only), for the report rooms' app apps/growth.html (deco_chat_growth).
   .get("/api/metrics/growth", async (c) => {
-    const svc = c.get("svc"), room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+      return c.json(forbidden, 403);
     const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
-    if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
-    return c.json((await svc.growthMetrics(days.data)) satisfies GrowthMetrics, 200);
+    if (!days.success)
+      return c.json(
+        { error: "days must be 7, 14 or 30" } satisfies ErrorBody,
+        400,
+      );
+    return c.json(
+      (await svc.growthMetrics(days.data)) satisfies GrowthMetrics,
+      200,
+    );
   })
   // What deco.chat costs, for the report rooms' app apps/gastos.html (deco_chat_costs).
   .get("/api/metrics/costs", async (c) => {
-    const svc = c.get("svc"), room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room))) return c.json(forbidden, 403);
+    const svc = c.get("svc"),
+      room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+      return c.json(forbidden, 403);
     const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
-    if (!days.success) return c.json({ error: "days must be 7, 14 or 30" } satisfies ErrorBody, 400);
+    if (!days.success)
+      return c.json(
+        { error: "days must be 7, 14 or 30" } satisfies ErrorBody,
+        400,
+      );
     return c.json((await svc.costs(days.data)) satisfies CostsReport, 200);
   });
 
@@ -1530,27 +2629,50 @@ export const authApi = new Hono<AuthCtx>()
     "/auth/context",
     validator("query", (value, c) => {
       const r = LoginContextQuery.safeParse(value);
-      return r.success ? r.data : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
     }),
     (c) => {
-      const auth = c.get("auth"), q = c.req.valid("query");
+      const auth = c.get("auth"),
+        q = c.req.valid("query");
       const error = q.error === "studio" ? q.error : null;
-      return c.json({ next: auth.safeNext(q.next), error } satisfies LoginContext, 200);
+      return c.json(
+        { next: auth.safeNext(q.next), error } satisfies LoginContext,
+        200,
+      );
     },
   )
-  .get("/auth/room/:id", async (c) => c.json((await c.get("auth").roomAccess(c.req.param("id"))) satisfies AccessContext, 200))
+  .get("/auth/room/:id", async (c) =>
+    c.json(
+      (await c
+        .get("auth")
+        .roomAccess(c.req.param("id"))) satisfies AccessContext,
+      200,
+    ),
+  )
   // A profile card or page (src/profile.ts): public by handle when its owner turned it on, else only for people who
   // share a room with them. 404 either way, so a private handle can't be told from a missing one.
   .get("/auth/profile/:who", async (c) => {
     const p = await c.get("auth").profile(c.req.param("who"));
-    return p ? c.json(p satisfies ProfileResult, 200) : c.json({ error: "not found" } satisfies ErrorBody, 404);
+    return p
+      ? c.json(p satisfies ProfileResult, 200)
+      : c.json({ error: "not found" } satisfies ErrorBody, 404);
   })
   // The download page (/download): the newest app release. Public, like /api/tray/latest, which setup.sh reads.
   .get("/auth/app", async (c) => {
     const r = await c.get("auth").appLatest();
     return r
-      ? c.json(r satisfies AppRelease, 200, { "cache-control": "public, max-age=300" })
-      : c.json({ error: "could not read the newest release of the app" } satisfies ErrorBody, 503, { "cache-control": "no-store" });
+      ? c.json(r satisfies AppRelease, 200, {
+          "cache-control": "public, max-age=300",
+        })
+      : c.json(
+          {
+            error: "could not read the newest release of the app",
+          } satisfies ErrorBody,
+          503,
+          { "cache-control": "no-store" },
+        );
   })
   .post("/auth/logout", async (c) => {
     const auth = c.get("auth");
@@ -1559,12 +2681,17 @@ export const authApi = new Hono<AuthCtx>()
     // out=1 keeps the login page on screen: without it, /login goes to Studio, which can sign the same person in again.
     if (!c.req.header("content-type")?.includes("form")) return c.json(ok, 200);
     const next = auth.safeNext(String((await c.req.parseBody()).next ?? ""));
-    return c.redirect(auth.loginUrl(next, `?next=${encodeURIComponent(next)}&out=1`), 303);
+    return c.redirect(
+      auth.loginUrl(next, `?next=${encodeURIComponent(next)}&out=1`),
+      303,
+    );
   })
   .post("/auth/logout-all", async (c) => {
     const auth = c.get("auth");
     if (!auth.sameOrigin) return c.json(badOrigin, 403);
     const r = await auth.logoutAll();
-    return "error" in r ? c.json(authFail(r), r.status) : c.json(r satisfies OkResult, 200);
+    return "error" in r
+      ? c.json(authFail(r), r.status)
+      : c.json(r satisfies OkResult, 200);
   });
 export type AuthAppType = typeof authApi;

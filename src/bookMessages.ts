@@ -4,10 +4,12 @@ import * as z from "zod/mini";
 import {
   AttachmentSchema,
   MessageSchema,
+  MessageRefsSchema,
   type Attachment,
   type Message,
 } from "../shared/room";
 import { cardOf, type Card } from "../shared/card";
+import type { MessageRefs } from "../shared/refs";
 import { record } from "../shared/validation";
 import type { StoredIssue } from "./bookStored";
 const ignore: StoredIssue = () => {};
@@ -130,7 +132,32 @@ const BaseMessage = z.omit(MessageSchema, {
   choices: true,
   card: true,
   reactions: true,
+  refs: true,
 });
+/** messages.refs (refs plan, item 5): JSON MessageRefs, or nothing. On a private message (private_to: someone's own
+ *  ask) the people it names are left out, so who an ask mentions reaches no one else's reader (refs plan, revision
+ *  10). */
+export function storedRefs(
+  raw: unknown,
+  privateTo?: unknown,
+): MessageRefs | undefined {
+  if (typeof raw !== "string" || !raw) return undefined;
+  try {
+    const parsed = MessageRefsSchema.safeParse(JSON.parse(raw));
+    // None found: nothing on the wire (most messages).
+    if (
+      !parsed.success ||
+      (!parsed.data.people.length &&
+        !parsed.data.agents.length &&
+        !parsed.data.unresolved.length &&
+        !parsed.data.room)
+    )
+      return undefined;
+    return privateTo ? { ...parsed.data, people: [] } : parsed.data;
+  } catch {
+    return undefined;
+  }
+}
 /** messages.reactions: JSON {emoji: [who]}; anything malformed or empty reads as none. */
 export function storedReactions(
   raw: unknown,
@@ -186,6 +213,10 @@ export function storedMessageRows(
           ? row.agent_kind
           : undefined,
       shipped: row.shipped === 1 || row.shipped === true ? true : undefined,
+      agent_id:
+        typeof row.agent_id === "string" && row.agent_id
+          ? row.agent_id
+          : undefined,
     });
     if (
       !base.success ||
@@ -214,6 +245,9 @@ export function storedMessageRows(
         files: storedAttachments(row.files, resolve, issue),
         choices: wire(row.choices, storedChoices(row.choices, issue)),
         card: cardWire,
+        ...((refs) => (refs ? { refs } : {}))(
+          storedRefs(row.refs, row.private_to),
+        ),
         ...(storedReactions(row.reactions)
           ? { reactions: storedReactions(row.reactions) }
           : {}),

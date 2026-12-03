@@ -150,7 +150,7 @@ test("the router's stored address wins over a new computation (once per message 
   f.seat("claude-2");
   const id = f.post("main", ME, "sobe a #12");
   f.db.run(`INSERT INTO router_log (book_id, msg_id, email, decision, to_ids, to_names, to_by) VALUES (?, ?, ?, 'wake', ?, ?, 'owner')`, [ROOM, id, ME, JSON.stringify(["id-claude-2"]), JSON.stringify(["claude-2"])]);
-  expect(await f.to(id)).toEqual({ ids: ["id-claude-2"], names: ["claude-2"], by: "owner", decided: "wake" });
+  expect(await f.to(id)).toEqual({ ids: ["id-claude-2"], names: ["claude-2"], by: "owner", decided: "wake", agent_ids: [expect.any(String)] });
 });
 
 test("listen (roleWake) wakes only the agents in the address, and not for a message the router ignored", async () => {

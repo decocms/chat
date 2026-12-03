@@ -166,11 +166,14 @@ import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
 import {
   addressTags,
+  agentFullName,
   agentLabel,
+  ownerHandle,
   parseRefs,
-  resolveRefs,
+  acceptClientRefs,
   viaLabel,
   type MessageRefs,
+  type SentRefs,
 } from "../shared/refs";
 import {
   MAIL_DAY_MAX,
@@ -257,7 +260,7 @@ import {
   type Address,
 } from "./router-rule";
 import { decideMessage, type Routed } from "./router";
-import { roomSeats, seatsOf } from "./roomAgents";
+import { roomSeats, seatIdsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -3214,7 +3217,11 @@ export class Book extends DurableObject<Env> {
 
   /** Who `text` by `author` mentions, as ids (shared/refs/resolve.ts), from the room's members and live seats. Reads D1
    *  only when the text has an @tag. */
-  async refsOf(text: string, author: string): Promise<MessageRefs> {
+  async refsOf(
+    text: string,
+    author: string,
+    sent?: SentRefs,
+  ): Promise<MessageRefs> {
     if (!parseRefs(text).length)
       return { people: [], agents: [], unresolved: [] };
     const book = this.get("book_id") ?? "";
@@ -3224,8 +3231,9 @@ export class Book extends DurableObject<Env> {
       this.handles(),
       book ? roomSeats(this.env.DB, book) : Promise.resolve([]),
     ]);
-    return resolveRefs(
+    return acceptClientRefs(
       text,
+      sent,
       {
         members,
         names,
@@ -3242,9 +3250,9 @@ export class Book extends DurableObject<Env> {
   /** A new message's refs (refs plan, item 5): written after the insert, as an UPDATE of refs only, which does not bump
    *  rev (src/bookChanges.ts UNLOGGED_COLUMNS). Only while it has none: an edit that came first wins. Written, not read
    *  yet. */
-  storeRefs(id: number, text: string, author: string) {
+  storeRefs(id: number, text: string, author: string, sent?: SentRefs) {
     this.ctx.waitUntil(
-      this.refsOf(text, author)
+      this.refsOf(text, author, sent)
         .then((refs) => {
           this.sql.exec(
             `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
@@ -3278,6 +3286,8 @@ export class Book extends DurableObject<Env> {
       shipped?: boolean;
       /** The agent (`a_` id) that wrote it (refs plan, item 5). */
       agentId?: string;
+      /** Who the client picked for its @tags (refs plan, item 6). */
+      mentions?: SentRefs;
     } = {},
   ): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
@@ -3327,7 +3337,7 @@ export class Book extends DurableObject<Env> {
         extra.agentId ?? null,
       )
       .one().id as number;
-    this.storeRefs(id, text, author);
+    this.storeRefs(id, text, author, extra.mentions);
     const m: Msg = {
       id,
       thread,
@@ -3452,9 +3462,7 @@ export class Book extends DurableObject<Env> {
     if (!bookId) return;
     const agents = await studioAgentsIn(this.env, bookId, m.author);
     if (!agents.length) return;
-    const named = new Set(
-      addressTags(m.text).map((x) => foldHandle(x)),
-    );
+    const named = new Set(addressTags(m.text).map((x) => foldHandle(x)));
     const origin = publicOrigin(this.env);
     const book = await this.env.DB.prepare(
       `SELECT title FROM books WHERE id = ?`,
@@ -4986,6 +4994,7 @@ export class Book extends DurableObject<Env> {
     id: number,
     by: { email: string; agent: boolean },
     text: string | null,
+    mentions?: SentRefs,
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     const row = this.sql
       .exec<{
@@ -4995,8 +5004,9 @@ export class Book extends DurableObject<Env> {
         files: string | null;
         card: string | null;
         deleted: number | null;
+        private_to: string | null;
       }>(
-        `SELECT author, kind, text, files, card, deleted FROM messages WHERE id = ?`,
+        `SELECT author, kind, text, files, card, deleted, private_to FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -5062,7 +5072,9 @@ export class Book extends DurableObject<Env> {
       };
     if (text === row.text) return { ok: true };
     // The edited text is resolved again (refs plan, item 5); its mentions are not re-woken (the plan's risk note).
-    const refs = await this.refsOf(text, row.author).catch(() => null);
+    const refs = await this.refsOf(text, row.author, mentions).catch(
+      () => null,
+    );
     this.sql.exec(
       `INSERT INTO message_edits (msg_id, kind, text, by, ts) VALUES (?, 'edit', ?, ?, ?)`,
       id,
@@ -5082,7 +5094,10 @@ export class Book extends DurableObject<Env> {
       id,
       text,
       edited: now,
-      ...(refs ? { refs } : {}),
+      // A private one's people stay out of what is sent (refs plan, revision 10); the stored refs keep them.
+      ...(refs
+        ? { refs: row.private_to ? { ...refs, people: [] } : refs }
+        : {}),
     });
     return { ok: true };
   }
@@ -6068,10 +6083,11 @@ export class Book extends DurableObject<Env> {
     bookId: string,
     email: string,
     rows: Parameters<Book["addrInput"]>[1][],
+    room?: Awaited<ReturnType<typeof roomSeats>>,
   ) {
     const out = new Map<
       number,
-      Address & { decided?: string; offline?: string[] }
+      Address & { decided?: string; offline?: string[]; agent_ids?: string[] }
     >();
     if (!rows.length) return out;
     const ids = rows.map((m) => m.id);
@@ -6088,7 +6104,9 @@ export class Book extends DurableObject<Env> {
           to_by: string | null;
         }>()
     ).results;
-    const seats = await seatsOf(this.env.DB, email, bookId);
+    const seats = room
+      ? room.filter((x) => x.email === email)
+      : await seatIdsOf(this.env.DB, email, bookId);
     const handles = await this.ownHandles(bookId, email);
     const list = (j: string | null) => {
       try {
@@ -6110,8 +6128,13 @@ export class Book extends DurableObject<Env> {
           ? { ids, names, by: (r.to_by ?? "any") as Address["by"] }
           : address(this.addrInput(email, m, handles), seats);
       const off = offline(a.ids);
+      // The seats' agent ids (refs plan, item 6): a seat removed since has none.
+      const agentIds = a.ids.flatMap((id) =>
+        seats.filter((x) => x.id === id).map((x) => x.agent_id),
+      );
       out.set(m.id, {
         ...a,
+        agent_ids: agentIds,
         ...(off.length ? { offline: off } : {}),
         ...(r ? { decided: r.decision } : {}),
       });
@@ -6331,6 +6354,8 @@ export class Book extends DurableObject<Env> {
       handles: await this.handles(),
     };
     const mine = { has: (tag: string) => mentionWho(tag, tagPeople) === email };
+    // The room's live seats, read once: the address of each message and participants (refs plan, item 6).
+    const seatsNow = await roomSeats(this.env.DB, bookId);
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) =>
       tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
@@ -6426,6 +6451,7 @@ export class Book extends DurableObject<Env> {
               agent_name: m.agent_name ?? null,
               ts: m.ts,
             })),
+            seatsNow,
           )
         : undefined;
     const forMeByAddr = (id: number) =>
@@ -6435,8 +6461,17 @@ export class Book extends DurableObject<Env> {
       ? this.claimsOf(own.map((m) => m.id))
       : new Map<
           number,
-          { agent: string; email: string; name: string | null }
+          {
+            agent: string;
+            email: string;
+            name: string | null;
+            agent_id: string | null;
+          }
         >();
+    const claimedById = (id: number) => {
+      const c = claims.get(id);
+      return c && c.email === email ? (c.agent_id ?? undefined) : undefined;
+    };
     const claimedBy = (id: number) => {
       const c = claims.get(id);
       return c && c.email === email ? (c.name ?? "agent") : undefined;
@@ -6487,6 +6522,21 @@ export class Book extends DurableObject<Env> {
           m.author === email && !m.kind && claimedBy(m.id)
             ? agentLabel(claimedBy(m.id)!)
             : undefined,
+        // The same as ids (refs plan, item 6): to_agent and claimed_by stay as they were.
+        to_agent_ids:
+          m.author === email && !m.kind
+            ? ((ids) => (ids?.length ? ids : undefined))(
+                addr?.has(m.id)
+                  ? addr.get(m.id)!.agent_ids
+                  : m.refs?.agents
+                      .filter((a) => a.addresses)
+                      .map((a) => a.agent_id),
+              )
+            : undefined,
+        claimed_by_id:
+          m.author === email && !m.kind ? claimedById(m.id) : undefined,
+        agent_id: m.agent_id || undefined,
+        refs: m.refs,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
         queued:
           m.author === email && !m.kind && addr?.get(m.id)?.offline?.length
@@ -6602,6 +6652,34 @@ export class Book extends DurableObject<Env> {
       members: tagPeople.members.map((e) =>
         tagPeople.handles[e] ? `${who(e)} @${tagPeople.handles[e]}` : who(e),
       ),
+      // Who the ids in refs, to_agent_ids and claimed_by_id are (refs plan, item 6): the members and their agents'
+      // live seats. Someone who left is not here.
+      participants: {
+        people: Object.fromEntries(
+          tagPeople.members.map((e) => [
+            e,
+            {
+              ...(tagPeople.handles[e] ? { handle: tagPeople.handles[e] } : {}),
+              ...(names[e] ? { name: who(e).replace(/ <[^>]*>$/, "") } : {}),
+            },
+          ]),
+        ),
+        agents: Object.fromEntries(
+          seatsNow
+            .filter((x) => tagPeople.members.includes(x.email))
+            .map((x) => [
+              x.agent_id,
+              {
+                name: x.name,
+                owner: x.email,
+                full: agentFullName(
+                  x.name,
+                  ownerHandle(x.email, tagPeople.handles[x.email]),
+                ),
+              },
+            ]),
+        ),
+      },
       how_to_mention:
         "To mention a person, write their @handle from members (e.g. @valls), not their first name: first names can repeat and then reach no one.",
       doc: cutDoc(
@@ -7071,7 +7149,12 @@ export class Book extends DurableObject<Env> {
     if (!ids.length)
       return new Map<
         number,
-        { agent: string; email: string; name: string | null }
+        {
+          agent: string;
+          email: string;
+          name: string | null;
+          agent_id: string | null;
+        }
       >();
     const rows = this.sql
       .exec<{
@@ -7079,8 +7162,9 @@ export class Book extends DurableObject<Env> {
         agent: string;
         email: string;
         name: string | null;
+        agent_id: string | null;
       }>(
-        `SELECT msg_id, agent, email, name FROM claims WHERE msg_id IN (SELECT value FROM json_each(?))`,
+        `SELECT msg_id, agent, email, name, agent_id FROM claims WHERE msg_id IN (SELECT value FROM json_each(?))`,
         JSON.stringify(ids),
       )
       .toArray();
@@ -8109,6 +8193,7 @@ export class Book extends DurableObject<Env> {
       routed?: boolean;
       files?: string[];
       poll?: { question: string; options: string[]; multi?: boolean };
+      mentions?: SentRefs;
     },
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
@@ -8163,7 +8248,11 @@ export class Book extends DurableObject<Env> {
     // nor files, the poll's message carries the send's client_id, so a retry finds it.
     const said =
       text || files.length
-        ? this.addMessage(thread, email, text, { files, clientId })
+        ? this.addMessage(thread, email, text, {
+            files,
+            clientId,
+            mentions: send?.mentions,
+          })
         : null;
     const polled = poll
       ? this.createPoll(
@@ -8543,12 +8632,10 @@ export class Book extends DurableObject<Env> {
     // human for a thread from its own line; a backlog thread has none. createEpic sets it, in the same insert.
     const id = this.createEpic(
       t,
-      (tasks.length ? tasks : [t])
-        .slice(0, 12)
-        .map((title) => ({
-          title,
-          owner: backlog || answer ? undefined : email,
-        })),
+      (tasks.length ? tasks : [t]).slice(0, 12).map((title) => ({
+        title,
+        owner: backlog || answer ? undefined : email,
+      })),
       [email.toLowerCase()],
       why,
       undefined,
@@ -9472,6 +9559,7 @@ export class Book extends DurableObject<Env> {
           files,
           replyTo,
           clientId: m.client_id,
+          mentions: m.mentions,
         });
         // The file open beside the chat when they wrote (Gui #2408): "isso aqui" means that page, so their Claude
         // gets it with the message (read_room viewing).
@@ -9702,6 +9790,7 @@ export class Book extends DurableObject<Env> {
           Number(m.id),
           { email, agent: false },
           m.t === "msg.edit" ? m.text : null,
+          m.t === "msg.edit" ? m.mentions : undefined,
         );
         if (!r.ok) return new Refused(r.error);
         this.ctx.waitUntil(
