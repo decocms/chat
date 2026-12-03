@@ -220,11 +220,17 @@ test("arguments are checked like the server's tools: unknown names, types, enums
   // null is a wrong type, not an absent argument (a null action used to run nothing and answer ok).
   expect(checkArgs(act, { action: null })).toBe("preview_act needs action");
   expect(checkArgs(act, { action: "click", ref: null })).toBe("ref must be a string");
+  // clickCount is 1-3, a whole number: 1000 would repeat a page action 1000 times (review #881).
+  expect(checkArgs(act, { action: "click", ref: "e1", clickCount: 2 })).toBeNull();
+  expect(checkArgs(act, { action: "click", ref: "e1", clickCount: 1000 })).toBe("clickCount must be from 1 to 3");
+  expect(checkArgs(act, { action: "click", ref: "e1", clickCount: 0 })).toBe("clickCount must be from 1 to 3");
+  expect(checkArgs(act, { action: "click", ref: "e1", clickCount: 1.5 })).toBe("clickCount must be an integer");
   const nul = setup({ enabled: true, rooms: { [ROOM]: { at: 1 } } });
   expect(json(await nul.calls.call("preview_act", { room_id: ROOM, action: null }, "s_1", fakeRoom(null).upstream)).ok).toBe(false);
   expect(nul.ran).toEqual([]);
   const s = setup({ enabled: true, rooms: { [ROOM]: { at: 1 } } });
   expect(json(await s.calls.call("preview_act", { room_id: ROOM, action: "tap" }, "s_1", fakeRoom(null).upstream)).ok).toBe(false);
+  expect(json(await s.calls.call("preview_act", { room_id: ROOM, action: "click", ref: "e1", clickCount: 1000 }, "s_1", fakeRoom(null).upstream)).ok).toBe(false);
   expect(s.ran).toEqual([]);
 });
 

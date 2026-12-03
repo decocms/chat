@@ -1903,7 +1903,8 @@ async function ensureHub(): Promise<number | null> {
   const h = readJson<{ pid: number; v?: string } | null>(HUB, null);
   if (h && olderHub(h.v, VERSION) && hubPort()) {
     try { process.kill(h.pid, "SIGTERM"); } catch {}
-    for (let i = 0; i < 20 && hubPort(); i++) await new Promise((r) => setTimeout(r, 100));
+    // Up to 4 s: the old hub closes its browser (at most 3 s) before it removes hub.json.
+    for (let i = 0; i < 40 && hubPort(); i++) await new Promise((r) => setTimeout(r, 100));
   }
   let port = hubPort();
   if (port) return port;
@@ -2151,7 +2152,13 @@ async function hub() {
   const socket = typeof WebSocket !== "undefined" && !process.env.DECO_CHAT_NO_HUB;
   writePrivate(HUB, { pid: process.pid, port, v: VERSION, token, socket, ...(replicaMode ? { replica: "shadow" } : {}) });
   note({ kind: "start", v: VERSION, pid: process.pid });
-  const quit = () => { try { if (readJson<{ pid: number } | null>(HUB, null)?.pid === process.pid) unlinkSync(HUB); } catch {} void browser.shutdown().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); };
+  // hub.json goes only after the browser closed: a new hub (ensureHub waits for it to go) would otherwise launch Chrome
+  // on the browser-profile that the old Chrome still holds.
+  const quit = () => {
+    const exit = () => { try { if (readJson<{ pid: number } | null>(HUB, null)?.pid === process.pid) unlinkSync(HUB); } catch {} process.exit(0); };
+    void browser.shutdown().finally(exit);
+    setTimeout(exit, 3000).unref();
+  };
   process.on("SIGTERM", quit).on("SIGINT", quit);
   // Nobody listening for 15 min: go away (the next listener starts a fresh one). An open agent browser keeps the hub up;
   // a browser whose windows the person closed (Chrome stays up on macOS) is closed here.

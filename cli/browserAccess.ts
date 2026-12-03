@@ -89,7 +89,8 @@ export function gate(access: BrowserAccess, room: string | undefined): Gate {
 }
 
 /** The ask posted in the room. It opens like the plugin's permission asks (src/privateAsk.ts), so the room keeps it
- *  private to the human, shows Aprovar / Negar, and "Aprovar tudo" applies to it as to any permission ask. */
+ *  private to the human, shows Aprovar / Negar, and "Aprovar tudo" applies to it as to any permission ask. The opener
+ *  "⏸ Seu Claude pede permissão" is that marker, matched as is by the server and the web: keep it, even for Codex. */
 export const askText = (room: string, cli = "deco-chat") =>
   [
     "⏸ Seu Claude pede permissão: **browser deste computador** · abrir uma janela do Chrome, navegar em qualquer site e digitar, também em páginas logadas, até você revogar.",
@@ -97,4 +98,5 @@ export const askText = (room: string, cli = "deco-chat") =>
     `\`${cli} browser revoke ${room}\``,
     "",
     "Só vale a resposta da sua conta logada aqui.",
+    "Only the answer from your signed-in account counts.",
   ].join("\n");

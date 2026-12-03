@@ -9,7 +9,7 @@ import type { BrowserDriver } from "./browserDriver";
 import { isToolError } from "./browserDriver";
 import type { ProxyAnswer } from "./hubProxy";
 
-type Prop = { type: "string" | "number" | "boolean" | "array"; description?: string; enum?: string[]; items?: { type: "string" } };
+type Prop = { type: "string" | "number" | "integer" | "boolean" | "array"; description?: string; enum?: string[]; items?: { type: "string" }; minimum?: number; maximum?: number };
 export type BrowserTool = { name: string; description: string; inputSchema: { type: "object"; properties: Record<string, Prop>; required?: string[] } };
 
 const room: Prop = { type: "string", description: "the room this work is for; the CLI fills it from the folder" };
@@ -56,7 +56,7 @@ export const BROWSER_TOOLS: BrowserTool[] = [
         modifiers: { type: "array", items: { type: "string" }, description: "Shift, Control, Alt, Meta, ControlOrMeta" },
         values: { type: "array", items: { type: "string" } },
         button: { type: "string", enum: ["left", "right", "middle"] },
-        clickCount: { type: "number" },
+        clickCount: { type: "integer", minimum: 1, maximum: 3 },
         deltaX: { type: "number" },
         deltaY: { type: "number" },
         timeoutMs: { type: "number" },
@@ -118,8 +118,17 @@ export function checkArgs(tool: BrowserTool, args: Record<string, unknown>): str
     if (v === undefined) continue;
     const p = props[k];
     const ok =
-      p.type === "array" ? Array.isArray(v) && v.every((x) => typeof x === "string") : p.type === "number" ? typeof v === "number" && Number.isFinite(v) : typeof v === p.type;
-    if (!ok) return `${k} must be ${p.type === "array" ? "an array of strings" : `a ${p.type}`}`;
+      p.type === "array"
+        ? Array.isArray(v) && v.every((x) => typeof x === "string")
+        : p.type === "number"
+          ? typeof v === "number" && Number.isFinite(v)
+          : p.type === "integer"
+            ? Number.isInteger(v)
+            : typeof v === p.type;
+    if (!ok) return `${k} must be ${p.type === "array" ? "an array of strings" : p.type === "integer" ? "an integer" : `a ${p.type}`}`;
+    // A range in the schema is a rule, not a hint: clickCount 1000 would repeat a page action 1000 times.
+    if ((p.minimum !== undefined && (v as number) < p.minimum) || (p.maximum !== undefined && (v as number) > p.maximum))
+      return `${k} must be from ${p.minimum} to ${p.maximum}`;
     if (p.enum && !p.enum.includes(v as string)) return `${k} must be one of ${p.enum.join(", ")}`;
   }
   return null;
