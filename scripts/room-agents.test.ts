@@ -90,7 +90,7 @@ function world() {
     while (Date.now() <= at + 1);
   };
   const seats = (book = ROOM) =>
-    sqlite.query(`SELECT name, agent_id, session_id, on_, epoch FROM room_agents WHERE book_id = ? ORDER BY name`).all(book) as {
+    sqlite.query(`SELECT name, agent_id, session_id, on_, epoch FROM room_agents WHERE book_id = ? AND removed_at IS NULL ORDER BY name`).all(book) as {
       name: string;
       agent_id: string | null;
       session_id: string | null;
@@ -100,7 +100,7 @@ function world() {
   const agents = (book = ROOM) =>
     sqlite
       .query(
-        `SELECT ra.name, e.id, e.conn_id, e.claude_session_id, e.epoch, e.state, e.folder, e.machine_id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? ORDER BY ra.name`,
+        `SELECT ra.name, e.id, e.conn_id, e.claude_session_id, e.epoch, e.state, e.folder, e.machine_id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND ra.removed_at IS NULL ORDER BY ra.name`,
       )
       .all(book) as { name: string; id: string; conn_id: string | null; claude_session_id: string | null; epoch: number; state: string; folder: string | null; machine_id: string | null }[];
   return { sqlite, db: d1(sqlite), agent, seats, agents };
@@ -224,6 +224,8 @@ test("deleting an agent ends the Claude that runs it: it is told it was removed,
   expect((await selfIn(w.db, call("s_rv", { seat: token.token, folder: FOLDER }), ROOM))?.name).toBe("reviewer");
   expect(await removeAgent(w.db as never, ME, ROOM, token.id)).toEqual({ ok: true });
   expect(w.agents()).toEqual([]);
+  // Soft delete (refs plan PR 4b): the room row stays, removed and off, with its name.
+  expect(w.sqlite.query(`SELECT name, on_, removed_at IS NOT NULL AS removed FROM room_agents WHERE agent_id = ?`).get(token.id)).toEqual({ name: "reviewer", on_: 0, removed: 1 });
   // Its listen ends with the reason, and a call (or a /clear with the runner's token) is refused: no new @claude.
   expect(await removedIn(w.db, { agent: "s_rv", email: ME }, ROOM)).toBe("reviewer");
   await expect(selfIn(w.db, call("s_rv", { folder: FOLDER }), ROOM)).rejects.toThrow(/removed by your human/);
@@ -232,6 +234,11 @@ test("deleting an agent ends the Claude that runs it: it is told it was removed,
   expect(w.agents()).toEqual([]);
   // In another room it never ran, nothing is refused.
   expect(await removedIn(w.db, { agent: "s_rv", email: ME }, ROOM_B)).toBeNull();
+  // Its name is free again (the partial unique index): a new agent may take it, and the old session stays refused.
+  const again = await runnerAgent(w, "reviewer");
+  expect(again.id).not.toBe(token.id);
+  expect(w.agents().map((a) => a.name)).toEqual(["reviewer"]);
+  expect(await removedIn(w.db, { agent: "s_rv", email: ME }, ROOM)).toBe("reviewer");
 });
 
 test("supersede by epoch: of two sessions that claim one agent at once, exactly one gets it", async () => {

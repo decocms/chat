@@ -85,9 +85,10 @@ export async function renameAgent(db: AdminDb, email: string, book: string, id: 
   return { ok: true, name };
 }
 
-/** Remove one of your agents from the room. Its agent row stays as `removed` with its room and last name, so the Claude
- *  that runs it is told so and stops (src/agentEntity.ts removedIn); its room row goes, so it leaves its machine's
- *  desired list at once. One that a runner opens (managed) enters its kill list (src/desiredState.ts killFor: the runner
+/** Remove one of your agents from the room. Its agent row stays as `removed` with its room, so the Claude that runs it is
+ *  told so and stops (src/agentEntity.ts removedIn). Its room row stays too, removed (soft delete, refs plan PR 4b:
+ *  removed_at, off): it keeps the agent's name and owner for old messages and the stop text, and every reader of the
+ *  live seats leaves it out (src/liveSeat.ts), so it leaves its machine's desired list at once and its name is free. One that a runner opens (managed) enters its kill list (src/desiredState.ts killFor: the runner
  *  kills its process tree; a session opened by hand stops at its next call instead). The app shows the managed one as stopping until the runner reports it killed, or why the kill failed (src/api.ts `stopping`). Also
  *  while it runs or its machine is offline. */
 export async function removeAgent(db: AdminDb, email: string, book: string, id: string, now = Date.now()): Promise<{ ok: true } | AdminError> {
@@ -95,9 +96,9 @@ export async function removeAgent(db: AdminDb, email: string, book: string, id: 
   if (!a) return notYours;
   await db.batch([
     db
-      .prepare(`UPDATE agents SET state = 'removed', ended_at = ?1, end_reason = 'removed', end_error = NULL, book_id = ?2, name = ?3 WHERE id = ?4 AND email = ?5`)
-      .bind(now, book, a.name, id, email),
-    db.prepare(`DELETE FROM room_agents WHERE id = ?`).bind(a.row_id),
+      .prepare(`UPDATE agents SET state = 'removed', ended_at = ?1, end_reason = 'removed', end_error = NULL, book_id = ?2 WHERE id = ?3 AND email = ?4`)
+      .bind(now, book, id, email),
+    db.prepare(`UPDATE room_agents SET removed_at = ?1, on_ = 0 WHERE id = ?2 AND ${LIVE_SEAT()}`).bind(now, a.row_id),
   ]);
   return { ok: true };
 }
