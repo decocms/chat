@@ -829,7 +829,7 @@ describe("the thread body", () => {
     expect(h.target.textContent).not.toContain("só você");
   });
 
-  test("approved permissions of one agent in a row are one line that opens into theirs", async () => {
+  test("approved permissions of one agent in a row are one static line", async () => {
     const tool = (name: string) =>
       `⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__${name}** · clica\n\nSó vale a resposta da sua conta logada aqui.`;
     const run = (id: number, name: string): Message[] => [
@@ -857,22 +857,15 @@ describe("the thread body", () => {
       "Aprovado 4·computer×2·javascript_tool·+1+2claude-in-chrome·15:36",
       "Negado: não·mcp__claude-in-chrome__computer·15:36",
     ]);
-    const toggle = h.target.querySelector<HTMLButtonElement>(
-      "[data-ask-run] button",
-    )!;
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    toggle.click();
-    await settle();
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    // Static (owner, Dec 2026): no control opens it, and the approvals' own lines are not drawn.
+    const line = h.target.querySelector("[data-ask-run]")!;
     expect(
-      h.target.querySelectorAll("[data-ask-run-lines] [data-ask-line]"),
-    ).toHaveLength(4);
-    expect(h.target.querySelector("#m10")?.hasAttribute("data-ask-run")).toBe(
-      false,
-    );
-    toggle.click();
-    await settle();
-    expect(h.target.querySelector("[data-ask-run-lines]")).toBeNull();
+      line.querySelector("button, [aria-expanded], [role=button]"),
+    ).toBeNull();
+    expect(line.querySelector("[data-ask-run-lines]")).toBeNull();
+    expect(line.id).toBe("m10");
+    for (const id of [12, 14, 16])
+      expect(h.target.querySelector(`#m${id}`)).toBeNull();
   });
 });
 

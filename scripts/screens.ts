@@ -4599,7 +4599,7 @@ async function composerAskScreens(
 /**
  * A run of approvals (--approval-run, owner's pick "B", Dec 2026): a test agent asks eight permissions of MCP tools in
  * a row and the test email approves each one in the composer. At 1440 px (Portuguese) and 390 px (English) it saves
- * the run as one line, then open. The run fails if the run is not one line, or if it does not open into eight lines.
+ * the run as one line. The run fails if the run is not one static line (no button, no approval's own line).
  */
 async function approvalRunScreens(
   browser: import("playwright").Browser,
@@ -4670,13 +4670,12 @@ async function approvalRunScreens(
         `approval-run: the approvals are not one line of 8 (${await run.count()} runs, ${await page.locator("[data-ask-line]").count()} lines)`,
       );
     }
-    await shot(page, `approval-run-${width}`);
-    await run.locator("button").click();
     if (
-      (await page.locator("[data-ask-run-lines] [data-ask-line]").count()) !== 8
+      (await run.locator("button").count()) !== 0 ||
+      (await page.locator("[data-ask-line]").count()) !== 1
     )
-      throw new Error("approval-run: the run did not open into 8 lines");
-    await shot(page, `approval-run-open-${width}`);
+      throw new Error("approval-run: the run is not one static line");
+    await shot(page, `approval-run-${width}`);
   };
   for (const [width, height, locale] of [
     [1440, 900, "pt-BR"],
