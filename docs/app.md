@@ -23,11 +23,12 @@ The app's menu bar part only draws the menu. The logic is in the deco-chat CLI (
 2. `deco-chat watch` uses an installed `hc` first (the one that the Herdr app uses), else the `hc` that the app ships. It gives that path to the runner in `DECO_CHAT_HC`. If no `hc` starts, it stops with an error.
 3. `deco-chat watch` runs the machine's runner as an internal child process. The server sends the runner the list of agents that must run on this computer (`src/desiredState.ts`). The runner opens each agent on the list in a herdr-core terminal `dc-<agent>-<launch>`, in the room's folder, and closes the terminals of agents that are not on the list. It never touches a Claude that you opened by hand. When the Herdr app is open, each terminal also shows in the app, in the space of its room: the space with the room's name, else the space that holds the room's folder, else a new space with the room's name (`cli/appSpace.ts`). Without the app, run `hc ls` and `hc attach <terminal>` to look at an agent. If the runner stops, `watch` starts it again after 15 seconds, or at once after an update of the CLI. Only one runner runs on a computer: a second one stops at once.
 4. With `--menu`, the CLI is also the core of the menu. It writes one JSON line for each menu and reads one JSON line for each click (see the comment at the top of chat-desktop's `src/tray.rs`).
+   With `--app` (an app that builds its own menu, chat-desktop's `src/tray_menu.rs`, deco.chat 1.11.x), the CLI has no menu: it writes nothing to stdout, does no update check, and ends when its stdin ends (the app quit, crashed or was killed) or it reads `{"click":"quit"}`. On macOS it links `~/.local/bin/deco-chat` to the app's binary, as with `--menu`. The app runs `--app` only when `deco-chat help watch` names it, else `--menu` (`cli/appCore.ts`).
 5. When the core stops ("Sair", or a crash), the app stops. herdr-core continues, with the Claudes in it.
 
 The words of the menu are in Portuguese or English. The CLI selects the language from `DECO_CHAT_LANG`, `LANG` or, on macOS, the system locale.
 
-To test the core without the app, run `deco-chat watch --menu`. It writes the menu lines to stdout and its own log lines to stderr. To use another core, set `DECO_CHAT_TRAY_CORE` to the full command (for example `bun cli/deco-chat.ts watch --menu`). There is no `deco-chat tray` command.
+To test the core without the app, run `deco-chat watch --menu` (or `--app`, which prints nothing and ends when you close its stdin with Ctrl-D). It writes the menu lines to stdout and its own log lines to stderr. To use another core, set `DECO_CHAT_TRAY_CORE` to the full command (for example `bun cli/deco-chat.ts watch --menu`). There is no `deco-chat tray` command.
 
 ## Updates
 

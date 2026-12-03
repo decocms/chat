@@ -69,6 +69,7 @@ import {
 import { createFileReplicaStore, replicaDir } from "./replicaStore";
 import { createContentRpcClient } from "../shared/contentRpc";
 import { commandHelp, helpTopic, parseArgs } from "./args";
+import { appCore } from "./appCore";
 import { placement, type AppSpace } from "./appSpace";
 import {
   ownTerminal,
@@ -219,7 +220,7 @@ const LEVEL_COLOR: Record<Level, number> = {
   warn: 33,
   error: 31,
 };
-/** Where log() writes: stdout, or stderr under `watch --menu` (its stdout is the menu's JSON lines). */
+/** Where log() writes: stdout, or stderr under `watch --menu`/`--app` (stdout is the app's: the menu's JSON lines). */
 let logTo: NodeJS.WriteStream = process.stdout;
 const paint = (code: number, s: string) =>
   logTo.isTTY && !process.env.NO_COLOR && !flags.json
@@ -3229,7 +3230,7 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  link an MCP server to this folder's room (its apps show in the Apps tab); no token:
                                  a server that needs a login has each person sign in from the Apps tab
   deco-chat upload <file> [--message ".."] [--thread <epic>] [--room <id>] ['{"thread":"<epic>"}']
-  deco-chat watch [--verbose] [--json] [--menu]
+  deco-chat watch [--verbose] [--json] [--menu | --app]
                                  everything this computer needs in one process: the hub and the runner (needs
                                  herdr-core, hc). The runner runs, in herdr-core terminals, exactly the agents the
                                  server lists for this machine (switched on in the app), and closes the others; never
@@ -3237,7 +3238,9 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  in a space named after its room. Prints who, where and what runs,
                                  and logs the runner to ~/.deco-chat/runner.log. --verbose also shows the runner's
                                  log here (each pass, what the hub hears); --json prints NDJSON. With --menu it is
-                                 also the core of the deco.chat app's menu bar (JSON lines on stdin and stdout)
+                                 also the core of the deco.chat app's menu bar (JSON lines on stdin and stdout);
+                                 with --app (the app that builds its own menu) it prints nothing on stdout and
+                                 ends when its stdin ends (the app quit) or reads {"click":"quit"}
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input
 
@@ -4049,6 +4052,18 @@ async function hub() {
   };
   await connect().catch(retry);
   void sock;
+}
+
+/** `deco-chat watch --app` (cli/appCore.ts): the deco.chat app that builds its own menu (chat-desktop 1.11.x,
+ *  src/tray_menu.rs) runs this: no menu and no update checks here, the CLI linked to the app's binary on macOS as
+ *  under --menu, and it ends with the app (stdin ends, or {"click":"quit"}). The exit handler stops the runner. */
+function watchApp(): Promise<void> {
+  if (OWNER_APP) {
+    const changed = linkCli(join(OWNER_APP, "Contents", "MacOS", "deco-chat"), homedir());
+    if (changed.length) process.stderr.write(`deco.chat: linked ${changed.join(", ")} to this app's deco-chat\n`);
+  }
+  appCore(process.stdin, () => process.exit(0));
+  return new Promise<void>(() => {});
 }
 
 /** `deco-chat watch --menu`: the core of the deco.chat app's menu bar. There is no `deco-chat tray` command any more. */
@@ -4988,8 +5003,10 @@ async function main() {
         return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
       }
       process.env.DECO_CHAT_RUNNER = "1"; // the runner child: not a person running `deco-chat herdr` by hand
-      // Its log lines (log()) go to stderr under --menu: stdout is the menu's JSON lines there.
-      if (flags.menu) logTo = process.stderr;
+      // Its log lines (log()) go to stderr under --menu (stdout is the menu's JSON lines there) and --app (stdout is
+      // the app's pipe: it reads nothing there, and its end quits the app).
+      const appMode = flags.app !== undefined;
+      if (flags.menu || appMode) logTo = process.stderr;
       process.on("exit", flushRepeats);
       const s = readJson<Session | null>(SESSION, null);
       const appVersion =
@@ -5166,6 +5183,7 @@ async function main() {
             { room: a.room_id },
           );
       })().catch(() => {});
+      if (appMode) return watchApp();
       if (!flags.menu) return new Promise<void>(() => {});
       return menuCore();
     }
