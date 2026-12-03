@@ -124,3 +124,25 @@ export function acceptClientRefs(
   out.agents.sort((x, y) => x.start - y.start);
   return out;
 }
+
+/** The agents a message's refs address (unquoted, by their human or one of its agents): the router's @ step by id
+ *  (src/router-rule.ts address). null = no refs (not written yet, or unreadable): the step reads @names. */
+export function addressedIds(
+  refs: MessageRefs | string | null | undefined,
+): string[] | null {
+  if (!refs) return null;
+  let r: unknown = refs;
+  if (typeof refs === "string")
+    try {
+      r = JSON.parse(refs);
+    } catch {
+      return null;
+    }
+  const agents = (r as { agents?: unknown }).agents;
+  if (!Array.isArray(agents)) return null;
+  return agents.flatMap((a: { agent_id?: unknown; addresses?: unknown }) =>
+    a && a.addresses === true && typeof a.agent_id === "string"
+      ? [a.agent_id]
+      : [],
+  );
+}
