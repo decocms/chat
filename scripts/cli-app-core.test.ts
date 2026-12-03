@@ -68,13 +68,14 @@ test("the watch help names --app", async () => {
   child.stdout.on("data", (d) => (out += d));
   const code = await new Promise<number | null>((r) => child.on("exit", r));
   expect(code).toBe(0);
-  expect(out).toContain("deco-chat watch [--verbose] [--json] [--menu | --app]");
+  expect(out).toContain("deco-chat watch [--verbose] [--json] [--app]");
   expect(out).toContain("--app");
 });
 
-// `deco-chat watch --app` itself, with a stand-in hc, a temp HOME and no claude on PATH (never the person's setup):
-// nothing on stdout, up while its stdin is open, exit 0 and its runner stopped when the stdin closes.
-test("watch --app: no stdout, ends with its stdin and stops the runner", async () => {
+// `deco-chat watch --app` itself (and --menu, its old name: an app before 1.11.x runs it), with a stand-in hc, a temp
+// HOME and no claude on PATH (never the person's setup): nothing on stdout (no menu), up while its stdin is open, exit 0
+// and its runner stopped when the stdin closes.
+test.each(["--app", "--menu"])("watch %s: no stdout, ends with its stdin and stops the runner", async (mode) => {
   const { mkdtempSync, writeFileSync, chmodSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { dirname } = await import("node:path");
@@ -83,7 +84,7 @@ test("watch --app: no stdout, ends with its stdin and stops the runner", async (
   writeFileSync(hc, "#!/bin/sh\nexit 0\n");
   chmodSync(hc, 0o755);
   const env = { HOME: dir, DECO_CHAT_HOME: join(dir, ".deco-chat"), DECO_CHAT_HC: hc, DECO_CHAT_ORIGIN: "http://127.0.0.1:9", PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, LANG: "C" };
-  const child = spawn(process.execPath, [join(ROOT, "cli", "deco-chat.ts"), "watch", "--app"], { stdio: ["pipe", "pipe", "pipe"], env });
+  const child = spawn(process.execPath, [join(ROOT, "cli", "deco-chat.ts"), "watch", mode], { stdio: ["pipe", "pipe", "pipe"], env });
   let out = "", err = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (err += d));

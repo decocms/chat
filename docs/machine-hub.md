@@ -35,7 +35,7 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 | runner's `claude_rooms` check-in                      | `/mcp` direct, at least every 4 min                 | through the hub                                                             |
 | runner's desired list, report                         | hub `/desired`, `/report` (socket)                  | same                                                                        |
 | `deco-chat upload`                                    | `PUT` to the one-time URL direct                    | hub `PUT /put?url=` (deco.chat's origin only)                               |
-| update checks (`/cli.mjs`, `/api/tray/latest`)        | direct                                              | hub `GET /origin?path=` (only these paths)                                  |
+| update checks (`/cli.mjs`; `/api/tray/latest` for older apps' CLI menus) | direct                                              | hub `GET /origin?path=` (only these paths)                                  |
 | session refresh (`/oauth/token`)                      | every process that called                           | only the hub                                                                |
 | `deco-chat login` (`/oauth/register`, `/oauth/token`) | direct                                              | direct: it makes the session the hub runs on                                |
 
