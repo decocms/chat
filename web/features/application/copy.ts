@@ -368,6 +368,8 @@ const EN: Readonly<Record<string, string>> = {
   Pergunta: "Question",
   "Outra coisa…": "Something else…",
   Aprovado: "Approved",
+  // A run of approved permissions as one line (chat/AskRun.svelte).
+  "Aprovado {n}": "Approved {n}",
   Negado: "Denied",
   Negar: "Deny",
   Confirmar: "Confirm",

@@ -11,7 +11,15 @@
   import Message from "./Message.svelte";
   import CallLine from "./CallLine.svelte";
   import AskLine from "./AskLine.svelte";
-  import { askDone, composerAsks, threadBody } from "../composer/asks";
+  import AskRun from "./AskRun.svelte";
+  import {
+    approvedPermission,
+    askAnswer,
+    askDone,
+    composerAsks,
+    heldByComposer,
+  } from "../composer/asks";
+  import { replyIndex } from "../chat-interactive/eligibility";
   import { rowKey, withOutbox, type OutboxItem } from "../composer/outbox";
   import { readable } from "svelte/store";
   import { optimisticReactions } from "./optimisticReactions";
@@ -71,10 +79,26 @@
   // Your unsent messages (optimistic send, composer/outbox.ts) come last, dimmed, until the room's copy takes their
   // place: the same row (keyed by client_id), so it neither flickers nor pops in again.
   // Your reactions that wait on the room (optimisticReactions.ts) are drawn over its copy, so their chips move at once.
+  // The replies of the room by the message they answer: read once per change, not once per row (each row's askDone).
+  const replies = $derived(replyIndex(room.messages));
+  // Approved permissions of one agent in a row are one line (AskRun) that opens into theirs: which runs are open, by
+  // their first approval, for this session only.
+  const openRuns = new SvelteSet<string>();
+  const runKey = (message: { id: number }) => `${room.id}:${message.id}`;
   const rows = $derived(
     optimisticReactions.apply(
       room.id,
-      withOutbox(foldMessages(threadBody(room, list)), $unsent, room.me),
+      withOutbox(
+        foldMessages(
+          list.filter((message) => !askAnswer(room, message, replies)),
+          {
+            approved: (message) => approvedPermission(room, message, replies),
+            held: (message) => heldByComposer(room, message, replies),
+          },
+        ),
+        $unsent,
+        room.me,
+      ),
       room.me,
       $optimisticReactions.pending,
     ),
@@ -116,7 +140,8 @@
   // A compact line of your Claude's question (AskLine) is not a message to forward.
   const pickable = $derived(
     rows.filter(
-      (row) => !row.outgoing && forwardable(row) && !askDone(room, row),
+      (row) =>
+        !row.outgoing && forwardable(row) && !askDone(room, row, replies),
     ),
   );
   const picked = $derived(
@@ -312,6 +337,7 @@
           arrived.rows.has(key) && !settled.has(key)}{@const done = askDone(
           room,
           message,
+          replies,
         )}<!-- Each row in a grid of one track: a row that arrives opens its height from 0
              (grid-template-rows), fades in and grows from 96%, as a new row in the user center (arrivals.ts). It is
              clipped only while it opens: the faces under a message hang below it. -->
@@ -335,7 +361,18 @@
                 {dayLabel(message.ts, Date.now(), vb.locale, (text) =>
                   vb.t(text),
                 )}
-              </div>{/if}{#if done}<AskLine
+              </div>{/if}{#if message.approvals}<AskRun
+                rows={message.approvals}
+                {room}
+                {replies}
+                {vb}
+                open={openRuns.has(runKey(message))}
+                ontoggle={() => {
+                  const run = runKey(message);
+                  if (openRuns.has(run)) openRuns.delete(run);
+                  else openRuns.add(run);
+                }}
+              />{:else if done}<AskLine
                 {message}
                 {done}
                 {vb}
@@ -346,7 +383,7 @@
               />{:else}<Message
                 {message}
                 previous={newDay(before, message) ||
-                (before && askDone(room, before))
+                (before && askDone(room, before, replies))
                   ? undefined
                   : before}
                 typing={room.typing[message.id]}

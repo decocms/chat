@@ -4,7 +4,9 @@ import {
   answerOf,
   canAnswer,
   choicesOf,
+  replyIndex,
   type Choices,
+  type ReplyIndex,
 } from "../chat-interactive/eligibility";
 
 // "The composer becomes the request" (PO, Dec 2026, variant E): a question of your own Claude (the plugin's hooks:
@@ -29,32 +31,39 @@ export const ownAsk = (room: Room, message: Message | undefined) =>
 /** The questions of your Claude that wait on you in this thread, the oldest first. */
 export function composerAsks(room: Room, thread: string): Message[] {
   if (!room.members.includes(room.me)) return [];
+  const replies = replyIndex(room.messages);
   return room.messages
     .filter(
       (message) =>
         message.thread === thread &&
         !message.deleted &&
         ownAsk(room, message) &&
-        canAnswer(room, message) &&
+        canAnswer(room, message, replies) &&
         !choicesOf(message.choices)?.closed,
     )
     .sort((a, b) => a.id - b.id);
 }
 
 /** The thread body does not draw this message: it is a question the composer holds now. */
-export const heldByComposer = (room: Room, message: Message) =>
+export const heldByComposer = (
+  room: Room,
+  message: Message,
+  replies?: ReplyIndex,
+) =>
   ownAsk(room, message) &&
-  canAnswer(room, message) &&
+  canAnswer(room, message, replies) &&
   !choicesOf(message.choices)?.closed;
 
 /** Your answer to your Claude's question: the compact line of the question says it, so the body leaves it out. Only
  *  the answer that the line says (the first one, `answerOf`): a second reply to the same question stays in the body. */
-export function askAnswer(room: Room, message: Message) {
+export function askAnswer(room: Room, message: Message, replies?: ReplyIndex) {
   if (message.kind || message.author !== room.me || !message.reply_to)
     return false;
   const parent = messageById(room, message.reply_to);
   if (!parent) return !!message.answers_ask;
-  return ownAsk(room, parent) && answerOf(room, parent)?.id === message.id;
+  return (
+    ownAsk(room, parent) && answerOf(room, parent, replies)?.id === message.id
+  );
 }
 
 /** What the request shows: its kind (the component names it), an optional short header (a tool, a question's header) and the body (Markdown). */
@@ -139,9 +148,13 @@ export type AskDone = {
 };
 
 /** The compact line of an answered (or closed) question of yours; none while it waits or when it is not one. */
-export function askDone(room: Room, message: Message): AskDone | null {
+export function askDone(
+  room: Room,
+  message: Message,
+  replies?: ReplyIndex,
+): AskDone | null {
   if (!ownAsk(room, message)) return null;
-  const answer = answerOf(room, message);
+  const answer = answerOf(room, message, replies);
   if (answer) {
     const permission = askView(message).kind !== "question",
       text = answer.text.replace(/\s+/g, " ").trim();
@@ -165,11 +178,26 @@ export function askDone(room: Room, message: Message): AskDone | null {
 }
 
 /** The thread body as the person sees it: the questions the composer holds and the answers that a compact line says
- *  are left out. */
-export const threadBody = <M extends Message>(room: Room, list: readonly M[]) =>
+ *  are left out. The replies are read once for the whole list. */
+export const threadBody = <M extends Message>(
+  room: Room,
+  list: readonly M[],
+  replies: ReplyIndex = replyIndex(room.messages),
+) =>
   list.filter(
-    (message) => !heldByComposer(room, message) && !askAnswer(room, message),
+    (message) =>
+      !heldByComposer(room, message, replies) &&
+      !askAnswer(room, message, replies),
   );
+
+/** An approved permission of your Claude (not a plan, not a question): consecutive ones of one agent fold into one row. */
+export const approvedPermission = (
+  room: Room,
+  message: Message,
+  replies?: ReplyIndex,
+) =>
+  askDone(room, message, replies)?.state === "approved" &&
+  askView(message).kind === "permission";
 
 /** A thread whose tasks are all done waits on a person to mark it done (Gimenes #4249). When no question of your
  *  Claude waits here, the composer asks it (the 6th case of variant E, "marcar feito"). Only a member can mark it. */
@@ -186,16 +214,18 @@ export function offersMarkDone(room: Room, thread: string): boolean {
 
 /** An agent's question with options in this thread that nobody answered and nobody closed (Gimenes, thread 44d5661f):
  *  while it waits, the thread is not finished, so the composer stays the normal one and does not ask to mark it done. */
-export const pendingAgentQuestion = (room: Room, thread: string) =>
-  room.messages.some(
+export function pendingAgentQuestion(room: Room, thread: string) {
+  const replies = replyIndex(room.messages);
+  return room.messages.some(
     (message) =>
       message.thread === thread &&
       !message.deleted &&
       message.kind === "agent" &&
       !!choicesOf(message.choices) &&
       !choicesOf(message.choices)?.closed &&
-      !answerOf(room, message),
+      !answerOf(room, message, replies),
   );
+}
 
 /** High confidence that the thread is finished (Gimenes, threads 3fc92ba9, 8a75ea69 and 3e2eade2): an agent posted that
  *  the work was launched (`shipped: true`, pt "lançado": merged and deployed, or the thread's goal fully delivered),
@@ -245,4 +275,33 @@ export function dismissMarkDone(key: string) {
   } catch {
     // No storage (a private window): the tab's memory keeps it.
   }
+}
+
+/** A permission's tool without the `mcp__<server>__` of an MCP tool: the server is a small label of its own. */
+export function permissionTool(header: string): {
+  tool: string;
+  server: string;
+} {
+  const mcp = header.match(/^mcp__(.+?)__(.+)$/);
+  return mcp ? { tool: mcp[2], server: mcp[1] } : { tool: header, server: "" };
+}
+
+/** The line of a run of approved permissions: its tools by count (the most used first, ties in the order they came),
+ *  the first `top` of them, how many other tools, and the MCP servers. "" is a permission with no tool. */
+export function approvalSummary(list: readonly Message[], top = 2) {
+  const tools = new Map<string, number>(),
+    servers = new Set<string>();
+  for (const message of list) {
+    const { tool, server } = permissionTool(askView(message).header);
+    tools.set(tool, (tools.get(tool) ?? 0) + 1);
+    if (server) servers.add(server);
+  }
+  const counted = [...tools].map(([tool, count]) => ({ tool, count }));
+  counted.sort((a, b) => b.count - a.count);
+  return {
+    total: list.length,
+    tools: counted.slice(0, top),
+    rest: Math.max(0, counted.length - top),
+    servers: [...servers],
+  };
 }

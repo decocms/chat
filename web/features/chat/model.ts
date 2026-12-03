@@ -83,10 +83,42 @@ const foldKey = (m?: ChatMessage) =>
       : m && !m.deleted && deployParts(m)
         ? "🚀deploy"
         : null;
-export function foldMessages(list: readonly ChatMessage[]) {
+/** The agent that posted an ask: its person and its @name (or its model, on older rows). A run of approvals is one
+ *  agent's. */
+export const askAgent = (m: ChatMessage) =>
+  `${m.author}\n${m.agent_name || m.via || ""}`;
+/** How the thread body sees your Claude's asks (composer/asks.ts): `approved` is an approved permission, `held` a
+ *  question that waits in the composer (the body does not draw it). */
+export type FoldAsks = {
+  approved(m: ChatMessage): boolean;
+  held(m: ChatMessage): boolean;
+};
+/** The rows that the chat draws: reminders and deploys of one kind in a row fold into one (`group`, `runs`), and so do
+ *  the approved permissions of one agent in a row (`approvals`, owner's pick "B", Dec 2026). The folded row is the
+ *  first message of the run, so its key does not change while the run grows. Any other row breaks a run of
+ *  approvals: a denied one, a question, a message, and a question that still waits in the composer (it is not drawn
+ *  here, but it is not approved). */
+export function foldMessages(list: readonly ChatMessage[], asks?: FoldAsks) {
   const out: ChatMessage[] = [];
+  let run: ChatMessage[] | null = null;
   for (const m of list) {
     if (isNotice(m)) continue; // @vibe's routine lines are gone (Gui #3317); old ones stay in the DB, hidden here
+    if (asks?.held(m)) {
+      run = null;
+      continue;
+    }
+    if (asks?.approved(m)) {
+      if (run && askAgent(run[0]) === askAgent(m)) {
+        run.push(m);
+        if (run.length === 2)
+          out[out.length - 1] = { ...run[0], approvals: run };
+      } else {
+        run = [m];
+        out.push(m);
+      }
+      continue;
+    }
+    run = null;
     const key = foldKey(m),
       previous = out.at(-1);
     if (key && previous && foldKey(previous) === key)

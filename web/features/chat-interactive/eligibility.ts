@@ -32,17 +32,34 @@ export function choicesOf(raw: Message["choices"]): Choices | null {
     return null;
   }
 }
-export const answerOf = (room: Room, message: Message): Message | undefined =>
-  room.messages
-    .filter(
-      (answer) =>
-        answer.reply_to === message.id &&
-        answer.author === message.author &&
-        answer.kind !== "agent",
-    )
-    .sort((a, b) => a.id - b.id)[0];
-export const canAnswer = (room: Room, message: Message): boolean =>
+/** The non-agent replies of the room by the message they answer, each list in id order: one pass over the messages,
+ *  so a view that asks `answerOf` for every row builds it once (a `$derived` of `room.messages`) and passes it on. */
+export type ReplyIndex = ReadonlyMap<number, readonly Message[]>;
+export function replyIndex(messages: readonly Message[]): ReplyIndex {
+  const index = new Map<number, Message[]>();
+  for (const message of messages) {
+    if (message.reply_to == null || message.kind === "agent") continue;
+    const list = index.get(message.reply_to);
+    if (list) list.push(message);
+    else index.set(message.reply_to, [message]);
+  }
+  for (const list of index.values())
+    if (list.length > 1) list.sort((a, b) => a.id - b.id);
+  return index;
+}
+/** The first reply of the message's own author (not an agent's) to it. Without `replies` it reads the room once. */
+export const answerOf = (
+  room: Room,
+  message: Message,
+  replies: ReplyIndex = replyIndex(room.messages),
+): Message | undefined =>
+  replies.get(message.id)?.find((answer) => answer.author === message.author);
+export const canAnswer = (
+  room: Room,
+  message: Message,
+  replies?: ReplyIndex,
+): boolean =>
   room.members.includes(room.me) &&
   message.kind === "agent" &&
   message.author === room.me &&
-  !answerOf(room, message);
+  !answerOf(room, message, replies);

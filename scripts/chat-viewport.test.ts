@@ -812,3 +812,44 @@ test("a resume keeps a thread in full while the room holds all of its messages",
   expect(commands).toEqual([]);
   view.dispose();
 });
+test("a run of approvals is one row of the window, not one per approval (no empty chat)", () => {
+  const h = harness(120, () => CHAT_WINDOW_PHONE);
+  const approvals: Message[] = [];
+  for (let n = 0; n < 30; n++) {
+    const id = 1_000 + n * 2;
+    approvals.push(
+      {
+        id,
+        thread: "main",
+        author: "a@test",
+        ts: id,
+        text: "⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__computer** · clica",
+        kind: "agent",
+        agent_name: "claude",
+        choices: JSON.stringify({ options: ["Aprovar", "Negar"] }),
+      },
+      {
+        id: id + 1,
+        thread: "main",
+        author: "a@test",
+        ts: id + 1,
+        text: "Aprovar",
+        kind: null,
+        reply_to: id,
+      },
+    );
+  }
+  const base = room(120);
+  h.sync({
+    ...base,
+    messages: [...base.messages, ...approvals, message(2_000)],
+  });
+  const list = h.view.selection().list.map((item) => item.id);
+  // Eight rows: six messages, the run (all its 30 approvals) and the last message.
+  expect(list.filter((id) => id < 1_000)).toEqual([
+    115, 116, 117, 118, 119, 120,
+  ]);
+  expect(list.filter((id) => id >= 1_000 && id < 2_000)).toHaveLength(30);
+  expect(list.at(-1)).toBe(2_000);
+  h.view.dispose();
+});
