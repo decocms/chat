@@ -828,6 +828,52 @@ describe("the thread body", () => {
     // No "só você vê" badge: the line is only yours anyway.
     expect(h.target.textContent).not.toContain("só você");
   });
+
+  test("approved permissions of one agent in a row are one line that opens into theirs", async () => {
+    const tool = (name: string) =>
+      `⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__${name}** · clica\n\nSó vale a resposta da sua conta logada aqui.`;
+    const run = (id: number, name: string): Message[] => [
+      ask(id, tool(name), ["Aprovar", "Negar"]),
+      reply(id + 1, id, "Aprovar"),
+    ];
+    const h = renderChat(
+      roomWith([
+        ...run(10, "computer"),
+        ...run(12, "computer"),
+        ...run(14, "javascript_tool"),
+        ...run(16, "navigate"),
+        ask(18, tool("computer"), ["Aprovar", "Negar"]),
+        reply(19, 18, "Negar: não"),
+      ]),
+    );
+    await settle();
+    const lines = () =>
+      [...h.target.querySelectorAll("[data-ask-line]")].map((el) =>
+        el.textContent?.replace(/\s+/g, " ").trim(),
+      );
+    expect(h.target.querySelectorAll("[data-ask-run]")).toHaveLength(1);
+    expect(lines()).toEqual([
+      // "+1" on a computer, "+2" on a phone (it shows only the first tool): CSS shows one of them.
+      "Aprovado 4·computer×2·javascript_tool·+1+2claude-in-chrome·15:36",
+      "Negado: não·mcp__claude-in-chrome__computer·15:36",
+    ]);
+    const toggle = h.target.querySelector<HTMLButtonElement>(
+      "[data-ask-run] button",
+    )!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    toggle.click();
+    await settle();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      h.target.querySelectorAll("[data-ask-run-lines] [data-ask-line]"),
+    ).toHaveLength(4);
+    expect(h.target.querySelector("#m10")?.hasAttribute("data-ask-run")).toBe(
+      false,
+    );
+    toggle.click();
+    await settle();
+    expect(h.target.querySelector("[data-ask-run-lines]")).toBeNull();
+  });
 });
 
 describe("the composer asks to mark a delivered thread done", () => {

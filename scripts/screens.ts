@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--dmunread] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2345,6 +2345,7 @@ try {
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
   if (flag("composer-ask")) await composerAskScreens(browser, shots);
+  if (flag("approval-run")) await approvalRunScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
@@ -4593,6 +4594,106 @@ async function composerAskScreens(
   ]);
   await flow(await phone.newPage(), 390, true, true);
   await phone.close();
+}
+
+/**
+ * A run of approvals (--approval-run, owner's pick "B", Dec 2026): a test agent asks eight permissions of MCP tools in
+ * a row and the test email approves each one in the composer. At 1440 px (Portuguese) and 390 px (English) it saves
+ * the run as one line, then open. The run fails if the run is not one line, or if it does not open into eight lines.
+ */
+async function approvalRunScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const tools = [
+    "tabs_context_mcp",
+    "navigate",
+    "computer",
+    "javascript_tool",
+    "computer",
+    "computer",
+    "javascript_tool",
+    "get_page_text",
+  ];
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, `${file}.png`) });
+    shots.push(`${file}.png`);
+  };
+  const flow = async (page: Page, width: number) => {
+    const { room_id } = (await tool("create_room", {
+      title: "Medição PSI",
+    })) as { room_id: string };
+    await tool.switchOn(room_id);
+    await tool("post", {
+      room_id,
+      text: "Vou medir a home, a PLP e a PDP em prod com o PageSpeed no Chrome.",
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    for (const name of tools) {
+      const { id } = (await tool("post", {
+        room_id,
+        text: `⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__${name}** · mede a página\n\nSó vale a resposta da sua conta logada aqui.`,
+        choices: ["Aprovar", "Negar"],
+      })) as { id: number };
+      await page.locator(`[data-composer-ask] [data-ask="${id}"]`).waitFor();
+      await page.locator('[data-ask-option="0"]:visible').click();
+      const answer = await tool("permission_wait", {
+        room_id,
+        message_id: id,
+        timeout_seconds: 8,
+      });
+      if (answer.text !== "Aprovar")
+        throw new Error(`approval-run: ${id} got ${JSON.stringify(answer)}`);
+    }
+    await tool("post", {
+      room_id,
+      text: "Medi as 3 páginas: Home 37 → 58, PLP 41 → 63, PDP 35 → 52.",
+    });
+    const run = page.locator("[data-ask-run]");
+    await page
+      .locator('[data-ask-run="8"]')
+      .waitFor({ timeout: 8_000 })
+      .catch(() => {});
+    if (
+      (await run.count()) !== 1 ||
+      (await run.getAttribute("data-ask-run")) !== "8"
+    ) {
+      await page.screenshot({
+        path: join(out, `approval-run-fail-${width}.png`),
+      });
+      throw new Error(
+        `approval-run: the approvals are not one line of 8 (${await run.count()} runs, ${await page.locator("[data-ask-line]").count()} lines)`,
+      );
+    }
+    await shot(page, `approval-run-${width}`);
+    await run.locator("button").click();
+    if (
+      (await page.locator("[data-ask-run-lines] [data-ask-line]").count()) !== 8
+    )
+      throw new Error("approval-run: the run did not open into 8 lines");
+    await shot(page, `approval-run-open-${width}`);
+  };
+  for (const [width, height, locale] of [
+    [1440, 900, "pt-BR"],
+    [390, 844, "en-US"],
+  ] as const) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      locale,
+      ...(width < 600 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await context.addCookies([
+      { name: "dev_as", value: email, url: base },
+      { name: "vb_lang", value: locale === "en-US" ? "en" : "pt", url: base },
+    ]);
+    await flow(await context.newPage(), width);
+    await context.close();
+  }
 }
 
 /**

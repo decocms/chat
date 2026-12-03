@@ -4569,3 +4569,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. An admin MCP host that cached the old URI from before Nov 2026 gets "Unknown resource" and lists again.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-02 · feat/collapse-approvals · Fold approved permissions into one row
+
+- Agent: Claude Opus 5.5
+- Context: The owner picked design "B": the approved permissions of one agent in a row are one line ("Aprovado 22 · computer ×7 · javascript_tool ×5 · +4"), with a chevron that opens the lines of today. The owner did not give the details below.
+- Decision:
+  - A new component `web/features/chat/AskRun.svelte` draws the run's line. `AskLine` draws one ask and has no "open" state, so it gets only a `nested` prop for the open lines.
+  - Only permissions fold. An approved plan, a question, a denied permission, a permission that went to the terminal, a permission that waits in the composer and any message break the run.
+  - The line shows the two most used tools (ties in the order they came), then `+N`. On a phone it shows only the first tool and no server label.
+  - When a run opens at the foot of the chat, its line scrolls back into view (`scrollIntoView({ block: "nearest" })`) after the chat follows the bottom.
+  - The open runs are a `SvelteSet` in `Chat.svelte`: they close when the chat is drawn again for another room.
+- Other options: Fold plans too. Show all the tools. Keep the open runs in `sessionStorage`.
+- Risk: low. A run hides only lines that say "Aprovado", and one click shows them.
+- Undo: Revert the commit.
+- Status: open

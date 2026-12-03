@@ -2,7 +2,14 @@ import type { Room, RoomEvent, Message } from "../../../shared/room";
 import { roomHasThread } from "../../../shared/call";
 import type { RoomCommand } from "../../../shared/commands";
 import { visibleChatMessages } from "../chat/privacy";
-import { askAnswer, heldByComposer, threadBody } from "../composer/asks";
+import {
+  approvedPermission,
+  askAnswer,
+  heldByComposer,
+  threadBody,
+} from "../composer/asks";
+import { replyIndex } from "../chat-interactive/eligibility";
+import { askAgent } from "../chat/model";
 
 export const CHAT_WINDOW = 60,
   /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
@@ -14,6 +21,25 @@ export const CHAT_WINDOW = 60,
   /** How long a jump to a message owns the scroll: long enough for a smooth scroll to land. */
   JUMP_SETTLE_MS = 900;
 export type KeepChat = "stay" | boolean | undefined;
+/** Where a window that ends at `end` starts, so it holds `count` rows as the chat draws them: messages that `joins`
+ *  folds into the row before them (a run of approvals, chat/model.ts foldMessages) count as that one row, and the
+ *  window never starts inside such a run. A run of 22 approvals is one row, not 22: else it filled the window and the
+ *  chat drew one line. */
+export function windowStart<M>(
+  all: readonly M[],
+  end: number,
+  count: number,
+  joins: (previous: M, current: M) => boolean,
+) {
+  let start = end,
+    rows = 0;
+  while (start > 0 && rows < count) {
+    start--;
+    while (start > 0 && joins(all[start - 1], all[start])) start--;
+    rows++;
+  }
+  return start;
+}
 export type ScrollMetrics = { top: number; height: number; client: number };
 export type ScrollCapture = ScrollMetrics & { scope: number };
 export type ChatSurface = {
@@ -83,6 +109,27 @@ export function createChatViewport(options: {
     if (windowEnd === null) return all.length;
     const index = all.findIndex((message) => message.id === windowEnd);
     return index < 0 ? all.length : index + 1;
+  };
+  /** The window over what the thread body draws: its end, and a start `count` drawn rows before it. */
+  const range = (all: Message[]) => {
+    const end = endOf(all);
+    if (!room || end <= count) return { start: Math.max(0, end - count), end };
+    const shown = room,
+      replies = replyIndex(shown.messages);
+    const approved = (message: Message) =>
+      approvedPermission(shown, message, replies);
+    return {
+      start: windowStart(
+        all,
+        end,
+        count,
+        (previous, current) =>
+          askAgent(previous) === askAgent(current) &&
+          approved(current) &&
+          approved(previous),
+      ),
+      end,
+    };
   };
   const freezeWindow = () => {
     windowEnd ??= visibleMessages().at(-1)?.id ?? null;
@@ -327,8 +374,7 @@ export function createChatViewport(options: {
       if (!current() || !room || thread.startsWith("pre:"))
         return { list: [], previous: undefined, more: false };
       const all = visibleMessages(),
-        end = endOf(all),
-        start = Math.max(0, end - count),
+        { start, end } = range(all),
         list = all.slice(start, end);
       return {
         list,
@@ -354,7 +400,7 @@ export function createChatViewport(options: {
     },
     loadOlder() {
       if (!current() || thread.startsWith("pre:") || reads.has(thread)) return;
-      if (room && endOf(visibleMessages()) > count) {
+      if (room && range(visibleMessages()).start > 0) {
         count += size();
         options.render(true);
         return;
