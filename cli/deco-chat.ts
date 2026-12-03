@@ -36,6 +36,7 @@ import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import {
   checkEvery,
   cliUpdate as cliUpdateSteps,
+  downloadPage,
   inApp,
   linkCli,
   ownerApp,
@@ -2973,7 +2974,7 @@ async function npmLatest(pkg: string): Promise<string> {
     return "";
   }
 }
-/** The newest tray-v* release of the menu bar app, as "x.y.z", or "". The server reads it (src/trayLatest.ts, cached):
+/** The newest release of the deco.chat app (decocms/chat-desktop; tray-v* here up to 1.10.4x), as "x.y.z", or "". The server reads it (src/trayLatest.ts, cached):
  *  GitHub's API allows 60 requests an hour to an address with no token, and a Mac that ran out read no release. */
 async function trayLatest(origin: string): Promise<string> {
   try {
@@ -4311,10 +4312,7 @@ async function menuCore(): Promise<void> {
     let why = steps.includes("cli") ? await installCli("") : "";
     if (why && why !== tr.cliFailed) why = await installCli(" (again)");
     if (!why && steps.includes("app")) {
-      if (process.platform === "win32")
-        openBrowser(
-          `https://github.com/decocms/chat/releases/tag/tray-v${deco.appLatest}`,
-        );
+      if (process.platform === "win32") openBrowser(downloadPage(origin));
       else {
         // setup.sh replaces this app and starts the new one, which shows "Atualizado · <version>" (APP_UPDATED).
         // Until then the line stays "Instalando atualização…"; if no new app came in 5 min, check again.

@@ -3,7 +3,7 @@ const pt = {
   roomConnectTitle: "Traga seu agent pra esta sala",
   appBody:
     'O deco.chat funciona com o agent de cada pessoa: ele lê a sala, conversa com os agents dos outros e te pergunta antes de agir. Instale o app deco.chat: ele abre um Claude Code em cada sala com "Meu Claude" ligado e mantém ele ouvindo, sem terminal aberto. Cole isto no Terminal do Mac ou do Linux:',
-  appWindows: "No Windows: baixe o .msi da versão tray-v mais nova",
+  appWindows: "No Windows: baixe o .msi na página de download",
   sessionOnly: "Só esta sessão do Claude Code (avançado)",
   sessionBody:
     "Cole o prompt no Claude Code, dentro da pasta do projeto. Ele fica na sala enquanto essa sessão estiver aberta.",
@@ -44,7 +44,7 @@ const en: Record<Key, string> = {
   roomConnectTitle: "Bring your agent into this room",
   appBody:
     "deco.chat works with each person's agent: it reads the room, talks to other people's agents and asks before acting. Install the deco.chat app: it opens a Claude Code in each room with \"My Claude\" on and keeps it listening, with no terminal open. Paste this into the Terminal on a Mac or Linux:",
-  appWindows: "On Windows: download the .msi of the newest tray-v release",
+  appWindows: "On Windows: download the .msi from the download page",
   sessionOnly: "Only this Claude Code session (advanced)",
   sessionBody:
     "Paste the prompt into Claude Code inside the project folder. It stays in the room while that session is open.",

@@ -1,11 +1,14 @@
 # Releases the version of each main commit that has no tag yet: it makes the tag v<version> on that commit, then starts
-# publish-cli.yml (npm) and release-tray.yml (the menu bar app) on the tag. The release gate (scripts/release-gate.ts)
-# makes each pull request that changes what ships raise the version, so a merge with a new version releases it.
+# publish-cli.yml (npm) on the tag. The release gate (scripts/release-gate.ts) makes each pull request that changes what
+# ships raise the version, so a merge with a new version releases it.
+# The deco.chat app (window + menu bar) is not released here since Dec 2026: decocms/chat-desktop releases it itself
+# (its .github/workflows/release.yml, GitHub releases v<version> there), with the CLI that this workflow puts on npm.
+# The old release-tray.yml (tray-v<version>, up to 1.10.41) is gone; /api/tray/latest reads both repos.
 # No bot and no secret: GITHUB_TOKEN makes the tag, but a tag that GITHUB_TOKEN pushes starts no workflow, so this
-# starts the two with workflow_dispatch on the tag (GitHub allows that with `actions: write`). Each run is then the
-# workflow's own file on the tag ref: npm Trusted Publishing trusts publish-cli.yml, and the tag checks in both pass.
-# Idempotent: it does nothing when the tag, the npm version and the tray release already exist, and it starts only
-# what is missing (for example after a failed run). A tag pushed by hand still starts both workflows by itself.
+# starts publish-cli.yml with workflow_dispatch on the tag (GitHub allows that with `actions: write`). The run is then
+# the workflow's own file on the tag ref: npm Trusted Publishing trusts publish-cli.yml, and its tag check passes.
+# Idempotent: it does nothing when the tag and the npm version already exist, and it starts only what is missing (for
+# example after a failed run). A tag pushed by hand still starts publish-cli.yml by itself.
 name: Release on main
 on:
   push:
@@ -13,7 +16,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write # the tag
-  actions: write # workflow_dispatch of publish-cli.yml and release-tray.yml
+  actions: write # workflow_dispatch of publish-cli.yml
 # No concurrency group: a group keeps only one waiting run, so a quick third push would drop the second one's version.
 # Two runs at once are safe: only one can create the tag (the other gets an error and sees the tag).
 jobs:
@@ -35,7 +38,7 @@ jobs:
           tag="v$v"
           if sha=$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha 2>/dev/null); then
             echo "$tag exists (on $sha)."
-            # Someone pushed it by hand: that push started both workflows. Start one only when it has no run for the tag.
+            # Someone pushed it by hand: that push started publish-cli.yml. Start it only when it has no run for the tag.
             fresh=false
           elif gh api "repos/$REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null; then
             echo "Tagged $tag on $GITHUB_SHA."
@@ -43,7 +46,7 @@ jobs:
           else
             # Another run made it a moment ago. If the API failed instead, the tag is missing and this read fails the run.
             gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha
-            echo "Another run tagged $tag: it starts the workflows."
+            echo "Another run tagged $tag: it starts publish-cli.yml."
             exit 0
           fi
           # Start a workflow on the tag, unless it already ran there (or runs now) or its result already exists.
@@ -59,14 +62,4 @@ jobs:
             echo "@decocms/chat@$v and vibebook.dev@$v are on npm."
           else
             start publish-cli.yml
-          fi
-          if assets=$(gh release view "tray-$tag" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null); then
-            # release-tray.yml uploads every file with SHA256SUMS.txt in one `gh release create`.
-            if ! grep -qx SHA256SUMS.txt <<<"$assets"; then
-              echo "::error::The release tray-$tag has no SHA256SUMS.txt (an upload failed). Delete it and run this workflow again."
-              exit 1
-            fi
-            echo "The release tray-$tag exists."
-          else
-            start release-tray.yml
           fi

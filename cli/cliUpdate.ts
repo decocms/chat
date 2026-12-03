@@ -132,6 +132,13 @@ export function setupCommand(origin: string): string {
   return `f=$(mktemp) && curl -fsSL '${url.replace(/'/g, "")}' -o "$f" && sh "$f"; c=$?; rm -f "$f"; exit $c`;
 }
 
+/** Where "Instalar atualização" sends Windows (no setup.sh there): the download page of the session's deco.chat, which
+ *  links the newest .msi from /api/tray/latest. Before Dec 2026 it was decocms/chat's tray-v release page; the app is
+ *  released by decocms/chat-desktop now, so a link into one repo would break on the next move. */
+export function downloadPage(origin: string): string {
+  return `${origin.replace(/\/+$/, "")}/download`;
+}
+
 /** The shell command that updates install.sh's own copy of the CLI: install.sh again, from the server, saved to a file
  *  first like setupCommand. */
 export function installCommand(origin: string): string {

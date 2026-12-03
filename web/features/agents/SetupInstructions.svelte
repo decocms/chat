@@ -68,7 +68,7 @@
   >
   <p class="m-0 text-xs text-muted-foreground">
     <a
-      href="https://github.com/decocms/chat/releases"
+      href="/download"
       target="_blank"
       rel="noopener noreferrer"
       class="text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"

@@ -15,7 +15,6 @@ import {
 /**
  * The paths that ship to clients: a change in one of them reaches a person's computer only with a new version.
  * - `cli/`: the CLI source and its npm package.json (and README, the npm page).
- * - `scripts/tray-bins.ts`: the CLI and herdr-core builds that the deco.chat app ships (the app is decocms/chat-desktop).
  * - `claude-plugin/`, the old stub plugin (`LEGACY_PLUGIN_DIR`), `herdr-plugin/`: the plugins. Claude Code and herdr read them from
  *   main, and update an installed copy only when the version goes up. The texts that `shared/agentRules.ts`
  *   generates are in `claude-plugin/` (`check:agent-prompts`), so they count here.
@@ -25,7 +24,6 @@ import {
  */
 export const CLIENT_PATHS = [
   "cli/",
-  "scripts/tray-bins.ts",
   "claude-plugin/",
   `${LEGACY_PLUGIN_DIR}/`,
   "herdr-plugin/",

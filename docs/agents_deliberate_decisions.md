@@ -4610,6 +4610,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Refuse a join. Leave a person with no handle out of the checks.
 - Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
 - Undo: Revert the commit.
+
+### 2026-12-03 · chore/desktop-releases-itself · decocms/chat-desktop releases the deco.chat app
+
+- Agent: claude-opus-5-5
+- Context: Dex asked that each repo deploys itself: this repo the web, decocms/chat-desktop the app (window and menu bar), with the tray's pipeline moved there. He did not say how the installed apps (1.10.41) find the new releases, where the app's CLI comes from, or how the versions relate.
+- Decision:
+  - `release-tray.yml` and `scripts/tray-bins.ts` are removed. `release-on-main.yml` starts only `publish-cli.yml`. chat-desktop's `.github/workflows/release.yml` builds the same seven files and publishes the GitHub release `v<version>` there (its `Cargo.toml` version).
+  - `/api/tray/latest` reads the "Latest" release of both repos (chat-desktop `v*`, this repo's old `tray-v*`) with its `SHA256SUMS.txt`, and answers the higher version with the links of that repo's files. The route, its JSON shape and its cache stay, so installed apps and the download page need no change. The old check of this deploy's own version (`shared/release.ts`) is removed: this repo makes no app release now.
+  - `setup.sh` downloads from the link in `assets`. Without one, it uses this repo's `tray-v` release, as before.
+  - The CLI opens `<origin>/download` on Windows, not this repo's `tray-v` release page. This changes `cli/`, so the version goes to 1.10.42.
+  - The web's links to the app's releases (the download page, the Windows line of the setup steps) point to chat-desktop or to `/download`.
+  - The app takes its CLI from npm (`@decocms/chat`), not from a checkout of this repo.
+- Other options: Keep `tray-v` tag names in chat-desktop (the old `setup.sh` regex). Make chat-desktop check out this repo to compile the CLI from source (two repos in one release again). Repeat chat-desktop's releases here (a cross-repo token).
+- Risk: medium. A 1.10.41 app on Windows opens this repo's release page for the next version, which does not exist (404): those people download the `.msi` once from `/download`. Until chat-desktop's first release, nothing changes for anyone.
+- Undo: Revert the commit. chat-desktop's releases then stop reaching the installed apps.
 - Status: open
 
 ### 2026-12-03 · refs-fullform-order · The full form is `<handle>-<agent>`; the old order still resolves

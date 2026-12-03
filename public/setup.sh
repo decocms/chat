@@ -11,7 +11,9 @@
 # or npm install of the CLI is removed, and the CLI updates only with the app (the menu, or setup.sh again).
 set -e
 ORIGIN="${DECO_CHAT_ORIGIN:-${VIBEBOOK_ORIGIN:-https://chat.decocms.com}}"
-TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-decocms/chat}}"
+# The repo of the app's releases when the server gives no link for a file (it always does since Dec 2026: the app is
+# released by decocms/chat-desktop, v<version>; up to 1.10.41 by this repo, tray-v<version>). Set it to force one.
+TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-}}"
 LOCAL="$HOME/.local/bin"
 PATH_BEFORE="$PATH"
 export PATH="$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$LOCAL:$PATH"
@@ -45,12 +47,19 @@ case "$ASSET" in macos-*) MAC_APP=1;; esac
 # The newest release of the app, from the server ($ORIGIN/api/tray/latest, src/trayLatest.ts). GitHub's API allows 60
 # requests an hour with no token: when it ran out, this script said "no release of the app yet" and updated nothing.
 # No version: stop here, with an error. Never a silent skip.
+# The file's link is the server's (`assets`): the server knows which repo released that version (decocms/chat-desktop's
+# v<version>, or this repo's old tray-v<version>). Without a link (an older server): this repo's tray-v release, as before.
 TAG=""
 tray_latest() {
   J=$(curl -fsSL "$ORIGIN/api/tray/latest" 2>/dev/null) || J=""
-  TAG=$(printf '%s' "$J" | sed -n 's/.*"tag": *"\(tray-v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1)
+  TAG=$(printf '%s' "$J" | sed -n 's/.*"tag": *"\(\(tray-\)\{0,1\}v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1)
   [ -n "$TAG" ] || fail "Couldn't read the newest version of the deco.chat app from $ORIGIN/api/tray/latest. The app was not installed or updated. Run this line again in a few minutes."
-  URL="https://github.com/$TRAY_REPO/releases/download/$TAG/deco.chat-$ASSET"
+  VERSION=${TAG#tray-}; VERSION=${VERSION#v}
+  KEY=$(printf '%s' "$ASSET" | sed 's/\./\\./g')
+  URL=$(printf '%s' "$J" | sed -n "s|.*\"$KEY\": *\"\(https://github\.com/[^\"]*/deco\.chat-$KEY\)\".*|\1|p" | head -1)
+  if [ -n "$TRAY_REPO" ] || [ -z "$URL" ]; then
+    URL="https://github.com/${TRAY_REPO:-decocms/chat}/releases/download/$TAG/deco.chat-$ASSET"
+  fi
 }
 
 # macOS: the PATH of a login shell, as the room Claudes get it ($SHELL -ilc, docs/app.md).
@@ -145,7 +154,7 @@ if [ -n "$MAC_APP" ]; then
   step "1/6 deco.chat app and its deco-chat CLI"
   tray_latest
   tray_mac_fetch "$URL"
-  echo "ok: deco.chat ${TAG#tray-v} (its deco-chat is the CLI on this Mac)"
+  echo "ok: deco.chat $VERSION (its deco-chat is the CLI on this Mac)"
 elif [ -n "$(vb)" ]; then
   step "1/6 deco-chat CLI"
   V=$(cli_version)
@@ -207,7 +216,7 @@ else
   "$(vb)" login </dev/null || fail "Login didn't finish. Run: deco-chat login"
 fi
 
-# The app from the newest tray-v* release of the repo (.github/workflows/release-tray.yml names the files).
+# The app from the newest release (decocms/chat-desktop's .github/workflows/release.yml names the files).
 TRAY=""
 tray_mac() {
   PLIST="$HOME/Library/LaunchAgents/com.decochat.tray.plist"

@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkEvery, cliUpdate, inApp, installCommand, linkCli, ownerApp, PKG, setupCommand, UPDATE_CHECK_EVERY, updateSteps, userCli } from "../cli/cliUpdate";
+import { checkEvery, cliUpdate, downloadPage, inApp, installCommand, linkCli, ownerApp, PKG, setupCommand, UPDATE_CHECK_EVERY, updateSteps, userCli } from "../cli/cliUpdate";
 import { OLD_CLI, OLD_NPM_PACKAGE } from "../shared/legacy";
 
 const O = "https://chat.decocms.com";
@@ -249,4 +249,10 @@ test("checkEvery: a tick while a check still runs is skipped", async () => {
   await settle();
   t.fn!();
   expect(runs).toBe(2);
+});
+
+test("Windows' update opens the session's download page, not one repo's release page (the app moved to chat-desktop)", () => {
+  expect(downloadPage("https://chat.decocms.com/")).toBe("https://chat.decocms.com/download");
+  expect(downloadPage("http://127.0.0.1:8797")).toBe("http://127.0.0.1:8797/download");
+  expect(downloadPage(O)).not.toContain("github.com");
 });
