@@ -4598,3 +4598,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a phone, a long press on a thread row opens the menu and does not open the thread, as before #863.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · refs-pr3-collisions · Name collisions: full form of a person with no handle, and join only counts
+
+- Agent: Claude Opus 5.5
+- Context: The refs plan (approved by Gimenes) adds collision checks for an agent's full form `<agent>-<handle>` on create, rename and handle change, and a check on room join. The plan did not say what the handle is for a person with no `users.handle`, or what a join does with a clash.
+- Decision:
+  - A person with no `users.handle` is written as their email's local part, folded (`shared/refs/format.ts` ownerHandle). The checks and the full form use the same rule.
+  - A join is never refused. `joinRoom` counts the room's clashes and sends `refs_collision` (`at: "join"`). The person wins a clash; the agent's full form is ambiguous (the resolver, a later PR).
+  - A name that the room picks (`freeName`) skips a name whose full form clashes. A name that a person typed is refused with 409.
+  - Handle change (check 3) is refused as `taken`, the same answer as a handle someone has.
+- Other options: Refuse a join. Leave a person with no handle out of the checks.
+- Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
+- Undo: Revert the commit.
+- Status: open

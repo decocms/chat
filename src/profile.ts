@@ -3,6 +3,8 @@
 // Who can see one: yourself, anyone who shares a room with you (the hover card), and anyone at all once you turn the
 // public page on (/u/<handle>).
 import { AGENT_HANDLE } from "../shared/agentNames";
+import { handleClashes } from "../shared/refs";
+import { namesRoomsOf } from "./refsNames";
 import { HANDLE_RE, type ProfileResult, type ProfileSettingsResult } from "../shared/schemas";
 
 type Db = D1Database;
@@ -172,6 +174,9 @@ export async function setHandle(db: Db, email: string, wanted: string): Promise<
   if (!HANDLE_RE.test(handle)) return { error: "invalid" };
   // @claude, @codex-2, @agent are agents' names in a room (src/agentNames.ts), never a person's.
   if (AGENT_HANDLE.test(handle)) return { error: "taken" };
+  // Refs plan PR 3, check 3: not an agent's full form (`@claude-bruna`) in a room you are in, and your agents' full
+  // forms with the new handle do not clash there.
+  for (const room of (await namesRoomsOf(db, email)).values()) if (handleClashes(room, email, handle).length) return { error: "taken" };
   const r = await db
     .prepare(`UPDATE users SET handle = ?1 WHERE email = ?2 AND NOT EXISTS (SELECT 1 FROM users WHERE handle = ?1 AND email != ?2)`)
     .bind(handle, email)

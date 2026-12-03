@@ -12,6 +12,7 @@ import { sendInviteEmail } from "./invite-mail";
 import type { Env } from "./index";
 import { findSecret, secretName } from "./secrets";
 import { track } from "./track";
+import { roomClashCount } from "./refsNames";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 
@@ -34,6 +35,9 @@ export async function joinRoom(env: Env, bookId: string, who: string) {
     env.DB.prepare(`DELETE FROM invites WHERE book_id = ? AND email = ?`).bind(bookId, who),
   ]);
   await bookStub(env, bookId).fetch("https://book/members-changed", { method: "POST" });
+  // Refs plan PR 3: their @handle may be an agent's full form here. The person wins; the clash is counted.
+  const clashes = await roomClashCount(env.DB, bookId).catch(() => 0);
+  if (clashes) await track(env, "refs_collision", { user: who, dims: { at: "join", book: bookId, clashes } });
 }
 
 /** The invitee's answer: yes joins the room, no is kept (People shows "recusou") so the room can't ask again for a week. */

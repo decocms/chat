@@ -19,10 +19,16 @@ export const byName = (a: string, b: string) => {
   return x < y ? -1 : x > y ? 1 : i - j;
 };
 
-/** The first of base, base-2, … that isn't taken. */
-export const freeName = (base: string, taken: Iterable<string>) => {
+/** The first of base, base-2, … that isn't taken, nor `blocked` (its full form would clash in the room,
+ *  shared/refs/collide.ts). */
+export const freeName = (
+  base: string,
+  taken: Iterable<string>,
+  blocked: (name: string) => boolean = () => false,
+) => {
   const t = new Set(taken);
-  for (let i = 1; ; i++)
-    if (!t.has(i === 1 ? base : `${base}-${i}`))
-      return i === 1 ? base : `${base}-${i}`;
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? base : `${base}-${i}`;
+    if (!t.has(name) && !blocked(name)) return name;
+  }
 };

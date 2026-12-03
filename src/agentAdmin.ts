@@ -7,7 +7,9 @@
 
 import { isKind, machineKinds } from "../shared/agentKinds";
 import { freeName } from "../shared/agentNames";
+import { agentClashes } from "../shared/refs";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
+import { namesRoom, type NamesDb } from "./refsNames";
 
 type Stmt = {
   bind(...values: unknown[]): Stmt;
@@ -24,6 +26,8 @@ export type AdminError = { error: string; status: 400 | 404 | 409 };
 const nameError = { error: "a name is lowercase letters, digits and -", status: 400 } as const;
 const takenError = { error: "you already have an agent with this name in this room", status: 409 } as const;
 const notYours = { error: "not your agent", status: 404 } as const;
+/** Refs plan PR 3, checks 1 and 2: `@<name>-<your handle>` would read as a member's @handle or another agent here. */
+const clashError = { error: "this name would read like another person or agent in this room", status: 409 } as const;
 
 /** Add an agent in a room for one of your machines: a kind that machine has (machines.kinds; an older CLI sent none,
  *  then only claude) and a name free for you in the room (none = the kind, then kind-2…). It is on: the machine's runner
@@ -43,9 +47,12 @@ export async function addAgent(
   if (!(kinds ? input.kind in kinds : input.kind === "claude")) return { error: "that machine does not have this agent", status: 400 };
   const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ?`).bind(email, input.book).all<{ name: string }>()).results.map((r) => r.name);
   const asked = (input.name ?? "").trim().toLowerCase();
-  const name = asked || freeName(input.kind, taken);
+  const names = await namesRoom(db as unknown as NamesDb, input.book);
+  const clashes = (n: string) => agentClashes(names, { email, name: n }).length > 0;
+  const name = asked || freeName(input.kind, taken, clashes);
   if (!AGENT_NAME.test(name)) return nameError;
   if (taken.includes(name)) return takenError;
+  if (clashes(name)) return clashError;
   const made = await createRoomAgent(db as unknown as AgentDb, { email, book: input.book, name, kind: input.kind, machine: input.machine, on: true, managed: true, exact: true });
   if (!made) return takenError;
   return { id: made.id, name: made.name };
@@ -68,6 +75,7 @@ export async function renameAgent(db: AdminDb, email: string, book: string, id: 
   if (a.name === name) return { ok: true, name };
   const clash = await db.prepare(`SELECT 1 AS x FROM room_agents WHERE email = ? AND book_id = ? AND name = ? AND id != ?`).bind(email, book, name, a.row_id).first();
   if (clash) return takenError;
+  if (agentClashes(await namesRoom(db as unknown as NamesDb, book), { id: a.row_id, email, name }).length) return clashError;
   try {
     await db.prepare(`UPDATE room_agents SET name = ? WHERE id = ?`).bind(name, a.row_id).run();
   } catch {
