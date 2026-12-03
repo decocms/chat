@@ -60,6 +60,7 @@
   import ForwardBar from "../forward/ForwardBar.svelte";
   import { dmFoot } from "../application/dmFoot";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
+  import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import {
     copyForward,
     forwardPicking,
@@ -521,7 +522,9 @@
         ago={$view.sidebar.vb.ago}
         locale={$view.sidebar.locale}
       />
-    </div>{/if}{/snippet}
+    </div>{:else}<AgentFootSkeleton
+      title={services.language === "en" ? "Your agents" : "Seus agents"}
+    />{/if}{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
