@@ -966,7 +966,12 @@ try {
       await openRoom();
       await summary.waitFor();
       await summary.click();
-      await foot.locator('[data-agent-row-wrap="a_hook_review"][data-agent-stage="starting"]').waitFor();
+      const resumed = foot.locator(
+        '[data-agent-row-wrap="a_hook_review"][data-agent-stage="starting"]',
+      );
+      await resumed.waitFor();
+      await page.waitForTimeout(450);
+      await resumed.scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(out, `agent-stages-after-review-${tag}.png`) });
       shots.push(`agent-stages-after-review-${tag}.png`);
       await context.close();
