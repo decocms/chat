@@ -64,8 +64,10 @@ import {
 } from "./threadOwner";
 import {
   CHANGED_SINCE_REV_SQL,
-  CHANGES_SQL,
+  CHANGES_V2_DROP,
   CURRENT_REV_SQL,
+  changesSql,
+  loggedColumns,
   MESSAGES_SINCE_REV_SQL,
   changedSince,
   validRev,
@@ -162,7 +164,14 @@ import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
-import { addressTags, agentLabel, viaLabel } from "../shared/refs";
+import {
+  addressTags,
+  agentLabel,
+  parseRefs,
+  resolveRefs,
+  viaLabel,
+  type MessageRefs,
+} from "../shared/refs";
 import {
   MAIL_DAY_MAX,
   MAIL_DELAY_MS,
@@ -547,6 +556,14 @@ export class Book extends DurableObject<Env> {
       ["decisions", "agent_kind TEXT"],
       ["epics", "owner_set INTEGER"],
       ["messages", "shipped INTEGER"],
+      // Ids for agent and person references (refs plan, item 5): the agent (`a_` id) that wrote, acked, claimed or read,
+      // and who a message mentions (shared/refs/resolve.ts MessageRefs, JSON). Written, not read yet. Their UPDATE does
+      // not bump rev (src/bookChanges.ts UNLOGGED_COLUMNS).
+      ["messages", "agent_id TEXT"],
+      ["messages", "refs TEXT"],
+      ["acks", "agent_id TEXT"],
+      ["claims", "agent_id TEXT"],
+      ["receipts", "agent_id TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -555,8 +572,27 @@ export class Book extends DurableObject<Env> {
     this.migrateEpicStatus();
     this.requireThreadOrigin();
     this.requireThreadOwner();
-    // The change log (src/bookChanges.ts): after the ALTERs, as its triggers name those columns' tables.
-    this.sql.exec(CHANGES_SQL);
+    this.sql.exec(
+      `CREATE INDEX IF NOT EXISTS acks_agent_id ON acks (msg_id, agent_id)`,
+    );
+    // The change log (src/bookChanges.ts): after the ALTERs, as its triggers name those columns' tables. The update
+    // triggers of messages and acks log every column but the id columns (UPDATE OF, by exclusion, from the tables as
+    // they are). When that list changes (meta changes_v2), the old triggers are dropped first: IF NOT EXISTS keeps them.
+    const columns = (table: string) =>
+      this.sql
+        .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+        .toArray()
+        .map((c) => c.name);
+    const logged = {
+      messages: loggedColumns(columns("messages")),
+      acks: loggedColumns(columns("acks")),
+    };
+    const loggedKey = JSON.stringify(logged);
+    if (this.get("changes_v2") !== loggedKey) {
+      this.sql.exec(CHANGES_V2_DROP);
+      this.sql.exec(changesSql(logged));
+      this.set("changes_v2", loggedKey);
+    } else this.sql.exec(changesSql(logged));
     // Hook questions and their answers from before private_to: their human's alone too (src/privateAsk.ts).
     if (this.get("private_asks_v1") !== "1") {
       for (const q of BACKFILL_SQL) this.sql.exec(q);
@@ -3176,6 +3212,50 @@ export class Book extends DurableObject<Env> {
     );
   }
 
+  /** Who `text` by `author` mentions, as ids (shared/refs/resolve.ts), from the room's members and live seats. Reads D1
+   *  only when the text has an @tag. */
+  async refsOf(text: string, author: string): Promise<MessageRefs> {
+    if (!parseRefs(text).length)
+      return { people: [], agents: [], unresolved: [] };
+    const book = this.get("book_id") ?? "";
+    const [members, names, handles, seats] = await Promise.all([
+      this.members(),
+      this.names(),
+      this.handles(),
+      book ? roomSeats(this.env.DB, book) : Promise.resolve([]),
+    ]);
+    return resolveRefs(
+      text,
+      {
+        members,
+        names,
+        handles,
+        agents: seats.map((s) => ({
+          agent_id: s.agent_id,
+          owner: s.email,
+          name: s.name,
+        })),
+      },
+      author,
+    );
+  }
+  /** A new message's refs (refs plan, item 5): written after the insert, as an UPDATE of refs only, which does not bump
+   *  rev (src/bookChanges.ts UNLOGGED_COLUMNS). Only while it has none: an edit that came first wins. Written, not read
+   *  yet. */
+  storeRefs(id: number, text: string, author: string) {
+    this.ctx.waitUntil(
+      this.refsOf(text, author)
+        .then((refs) => {
+          this.sql.exec(
+            `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
+            JSON.stringify(refs),
+            id,
+          );
+        })
+        .catch((e) => console.error("refs", String(e))),
+    );
+  }
+
   // ---- mutations (shared by humans over WS and by AI tools) ----
   addMessage(
     thread: string,
@@ -3196,6 +3276,8 @@ export class Book extends DurableObject<Env> {
       agentName?: string;
       agentKind?: string;
       shipped?: boolean;
+      /** The agent (`a_` id) that wrote it (refs plan, item 5). */
+      agentId?: string;
     } = {},
   ): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
@@ -3223,7 +3305,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3242,8 +3324,10 @@ export class Book extends DurableObject<Env> {
         extra.agentName ?? null,
         extra.agentKind ?? null,
         extra.shipped ? 1 : null,
+        extra.agentId ?? null,
       )
       .one().id as number;
+    this.storeRefs(id, text, author);
     const m: Msg = {
       id,
       thread,
@@ -4977,6 +5061,8 @@ export class Book extends DurableObject<Env> {
         error: `blocked: looks like a secret (${secret}). Never post secrets in a room; send them through a secure channel.`,
       };
     if (text === row.text) return { ok: true };
+    // The edited text is resolved again (refs plan, item 5); its mentions are not re-woken (the plan's risk note).
+    const refs = await this.refsOf(text, row.author).catch(() => null);
     this.sql.exec(
       `INSERT INTO message_edits (msg_id, kind, text, by, ts) VALUES (?, 'edit', ?, ?, ?)`,
       id,
@@ -4985,12 +5071,19 @@ export class Book extends DurableObject<Env> {
       now,
     );
     this.sql.exec(
-      `UPDATE messages SET text = ?, edited = ? WHERE id = ?`,
+      `UPDATE messages SET text = ?, edited = ?, refs = ? WHERE id = ?`,
       text,
       now,
+      refs ? JSON.stringify(refs) : null,
       id,
     );
-    this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
+    this.broadcastAbout(id, {
+      t: "msgEdit",
+      id,
+      text,
+      edited: now,
+      ...(refs ? { refs } : {}),
+    });
     return { ok: true };
   }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
@@ -6668,6 +6761,7 @@ export class Book extends DurableObject<Env> {
     agentKind?: string,
     autoApproved = false,
     shipped = false,
+    agentId?: string,
   ) {
     this.bind(bookId);
     const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
@@ -6778,6 +6872,7 @@ export class Book extends DurableObject<Env> {
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
       agentKind: agentKind?.slice(0, 20) || undefined,
       shipped: (shipped && done) || undefined,
+      agentId: agentId || undefined,
     });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
@@ -7002,7 +7097,7 @@ export class Book extends DurableObject<Env> {
     msgId?: number,
     status = "doing",
     rawNote = "",
-    self?: { name: string; kind: string },
+    self?: { name: string; kind: string; id?: string },
   ) {
     this.bind(bookId);
     let shared = false;
@@ -7063,7 +7158,7 @@ export class Book extends DurableObject<Env> {
     msgId?: number,
     status = "doing",
     rawNote = "",
-    self?: { name: string; kind: string },
+    self?: { name: string; kind: string; id?: string },
     shared = false,
   ) {
     this.bind(bookId);
@@ -7143,12 +7238,13 @@ export class Book extends DurableObject<Env> {
     // write no ack, so the room shows only the owner under the message, and the thread's owner (addrInput) is it.
     if (shared && status === "doing")
       this.sql.exec(
-        `INSERT INTO claims (msg_id, agent, email, name, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
         id,
         agent,
         email,
         name,
         Date.now(),
+        self?.id ?? null,
       );
     const claim = this.claimOf(id as number);
     const own = claim?.email === email;
@@ -7174,10 +7270,10 @@ export class Book extends DurableObject<Env> {
         agent,
       );
     this.sql.exec(
-      `INSERT INTO acks (msg_id, agent, email, who, status, note, ts, name, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+      `INSERT INTO acks (msg_id, agent, email, who, status, note, ts, name, kind, agent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
          coalesce(?8, (SELECT name FROM acks WHERE agent = ?2 AND name IS NOT NULL ORDER BY ts DESC LIMIT 1)),
-         coalesce(?9, (SELECT kind FROM acks WHERE agent = ?2 AND kind IS NOT NULL ORDER BY ts DESC LIMIT 1)))
-       ON CONFLICT DO UPDATE SET status = excluded.status, note = excluded.note, who = excluded.who, ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind)`,
+         coalesce(?9, (SELECT kind FROM acks WHERE agent = ?2 AND kind IS NOT NULL ORDER BY ts DESC LIMIT 1)), ?10)
+       ON CONFLICT DO UPDATE SET status = excluded.status, note = excluded.note, who = excluded.who, ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind), agent_id = coalesce(excluded.agent_id, agent_id)`,
       id,
       agent,
       email,
@@ -7187,6 +7283,7 @@ export class Book extends DurableObject<Env> {
       Date.now(),
       name,
       self?.kind.slice(0, 20) || null,
+      self?.id ?? null,
     );
     this.pushAcks(`msg_id = ? AND agent = ?`, id, agent);
     if (status === "doing" || status === "done")
@@ -7610,6 +7707,8 @@ export class Book extends DurableObject<Env> {
     delivered: number;
     name?: string;
     kind?: string;
+    /** The agent (`a_` id), refs plan item 5. */
+    agent_id?: string;
   }) {
     const old = this.sql
       .exec<{
@@ -7633,8 +7732,8 @@ export class Book extends DurableObject<Env> {
       (!name || old.name === name) &&
       (!kind || old.kind === kind);
     this.sql.exec(
-      `INSERT INTO receipts (agent, email, who, read, delivered, ts, name, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(agent) DO UPDATE SET who = excluded.who, read = max(read, excluded.read), delivered = max(delivered, excluded.delivered), ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind)`,
+      `INSERT INTO receipts (agent, email, who, read, delivered, ts, name, kind, agent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(agent) DO UPDATE SET who = excluded.who, read = max(read, excluded.read), delivered = max(delivered, excluded.delivered), ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind), agent_id = coalesce(excluded.agent_id, agent_id)`,
       r.agent,
       r.email,
       r.who.slice(0, 40),
@@ -7643,6 +7742,7 @@ export class Book extends DurableObject<Env> {
       Date.now(),
       name,
       kind,
+      r.agent_id ?? null,
     );
     // Every listener's wait/read lands here: push only when a ✓ moves (a busy room sent the same list 1000×/day), and
     // at most one push per ~2s per room (10 agents reading one message were 10 full lists to every tab: 118 MB in a day).

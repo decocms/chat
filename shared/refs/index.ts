@@ -3,3 +3,4 @@ export * from "./parse";
 export * from "./format";
 export { AGENT_HANDLE } from "../agentNames";
 export * from "./collide";
+export * from "./resolve";
