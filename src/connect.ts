@@ -49,6 +49,13 @@ export function providerFor(
       tokenEndpoint: "/oauth/token",
       clientRegistrationEndpoint: "/oauth/register",
       clientIdMetadataDocumentEnabled: true,
+      // Native apps may come back on their own scheme (RFC 8252 §7.1, e.g. the Android app's
+      // `cx.deco.android:/oauth/callback`): the OS hands the redirect to the app as an intent, which
+      // wakes it. Until now a native client had to listen on 127.0.0.1, and Android freezes an app
+      // that sits behind the browser for more than ~1 min, so its loopback never answered and the
+      // page after "Permitir" loaded forever. PKCE is still mandatory for public clients, so another
+      // app claiming the scheme gets a code it can't redeem. https and loopback redirects are unchanged.
+      allowPrivateUseRedirectUris: true,
       scopesSupported: [SCOPE, PERSON_SCOPE, "offline_access"],
       requiredScopes: [SCOPE],
       resourceMetadata: {
