@@ -6,7 +6,23 @@
 // has a space (placed before, or moved by the person) is left where it is. Without the app nothing changes.
 
 /** One space of the app's window (`herdr-app ls`), on this machine. */
-export type AppSpace = { id: string; name: string; folder: string };
+export type AppSpace = {
+  id: string;
+  name: string;
+  folder: string;
+  panes?: { id: string; address: string; name: string }[];
+};
+
+const HOOK_REVIEW = { pt: "Revisar hooks do Codex", en: "Review Codex hooks" };
+const SEPARATOR = " · ";
+
+/** Keep the pane's name after the notice so it can be restored when review ends. */
+export function hookReviewPaneName(name: string, language: keyof typeof HOOK_REVIEW, reviewing: boolean): string {
+  const previous = Object.values(HOOK_REVIEW).find((label) => name === label || name.startsWith(label + SEPARATOR));
+  const original = previous ? name.slice(previous.length + SEPARATOR.length) : name;
+  if (!reviewing) return original;
+  return original ? HOOK_REVIEW[language] + SEPARATOR + original : HOOK_REVIEW[language];
+}
 
 export type Placement =
   /** Nothing to do: it already has a space. */

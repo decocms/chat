@@ -302,6 +302,25 @@ test("the runner's report: asking (a menu waits in the room) moves the start, ru
   expect(parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state: "dancing" }] })!.agents).toEqual([]);
 });
 
+test("hook review holds a fresh launch before it binds and clears when it resumes", async () => {
+  const w = world();
+  const a = await add(w, { name: "codex-review", kind: "codex" });
+  const [desired] = await desiredFor(w.db as never, ME, MAC);
+  expect(desired.session).toBeNull();
+  const now = Date.now();
+  const report = (epoch: number, state: "asking" | "running", hook_review: boolean) =>
+    parseReport({ v: "1.10.50", agents: [{ agent_id: a.id, epoch, state, hook_review }] })!;
+  const status = () => w.sqlite.query(
+    "SELECT started_at, hook_review_at FROM room_agents WHERE agent_id = ?",
+  ).get(a.id);
+  await applyRunnerReport(w.db as never, ME, MAC, report(desired.epoch, "asking", true), now);
+  expect(status()).toEqual({ started_at: now, hook_review_at: now });
+  await applyRunnerReport(w.db as never, ME, MAC, report(desired.epoch - 1, "running", false), now + 1_000);
+  expect(status()).toEqual({ started_at: now, hook_review_at: now });
+  await applyRunnerReport(w.db as never, ME, MAC, report(desired.epoch, "running", false), now + 2_000);
+  expect(status()).toEqual({ started_at: now + 2_000, hook_review_at: null });
+});
+
 test("delete (the trash): the removed agent is in its machine's kill list until its runner reports it killed", async () => {
   const w = world();
   const a = await add(w, { name: "reviewer" });

@@ -762,6 +762,7 @@ try {
         server_now: now,
         ...stage,
       });
+      let reviewOpen = true;
       const mine = [
         row("a_sending", "enviando", { switched_at: now - 2_000 }),
         row("a_opening", "abrindo", {
@@ -772,6 +773,13 @@ try {
           switched_at: now - 20_000,
           runner_at: now - 18_000,
           started_at: now - 15_000,
+        }),
+        row("a_hook_review", "codex-review", {
+          kind: "codex",
+          switched_at: now - 90_000,
+          runner_at: now - 85_000,
+          started_at: now - 5_000,
+          hook_review_at: now - 5_000,
         }),
         row("a_listening", "ouvindo", {
           switched_at: now - 60_000,
@@ -884,25 +892,33 @@ try {
                 kinds: { claude: "2.1.4" },
               },
             ],
-            mine,
+            mine: reviewOpen ? mine : mine.map((item) => item.id === "a_hook_review"
+              ? { ...item, hook_review_at: undefined }
+              : item),
           },
         });
       });
-      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      if (phone) {
-        await page.locator("[data-room-bar] [data-phone-more]").click();
-        await page.locator('[data-phone-more-item="agents"]').click();
-      }
+      const openRoom = async () => {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        if (phone) {
+          await page.locator("[data-room-bar] [data-phone-more]").click();
+          await page.locator('[data-phone-more-item="agents"]').click();
+        }
+      };
+      await openRoom();
       const foot = page.locator(
         phone ? "[data-agent-footer-phone]" : "[data-agent-footer]",
       );
       await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
-      await foot.locator("[data-agent-summary]").click();
+      const summary = foot.locator("[data-agent-summary]");
+      await summary.getByText(/Revise hooks no terminal|Review hooks in terminal/).waitFor();
+      await summary.click();
       await foot.locator('[data-agent="a_offline"]').first().waitFor();
       const want = {
         a_sending: "sending",
         a_opening: "opening",
         a_starting: "starting",
+        a_hook_review: "hook_review",
         a_listening: "listening",
         a_runner: "failed",
         a_bind: "failed",
@@ -946,6 +962,13 @@ try {
         .scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
       shots.push(`agent-stages-end-${tag}.png`);
+      reviewOpen = false;
+      await openRoom();
+      await summary.waitFor();
+      await summary.click();
+      await foot.locator('[data-agent-row-wrap="a_hook_review"][data-agent-stage="starting"]').waitFor();
+      await page.screenshot({ path: join(out, `agent-stages-after-review-${tag}.png`) });
+      shots.push(`agent-stages-after-review-${tag}.png`);
       await context.close();
     }
   }

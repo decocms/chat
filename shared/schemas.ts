@@ -551,6 +551,7 @@ export const RoomAgentRow = z.object({
   switched_at: z.optional(z.nullable(z.number())),
   runner_at: z.optional(z.nullable(z.number())),
   started_at: z.optional(z.nullable(z.number())),
+  hook_review_at: z.optional(z.number()),
   server_now: z.optional(z.number()),
 });
 export type RoomAgentRow = z.infer<typeof RoomAgentRow>;

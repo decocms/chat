@@ -11,7 +11,7 @@ import { homedir, hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
-import { menuOf } from "./menu";
+import { isCodexHookReview, menuOf } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
 import { codexShellArgs, readCodexIncludeOnly } from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
@@ -26,7 +26,7 @@ import { localRead, sameRead, shadowDiff, type ServerRead } from "./replicaRead"
 import { createFileReplicaStore, replicaDir } from "./replicaStore";
 import { createContentRpcClient } from "../shared/contentRpc";
 import { commandHelp, helpTopic, parseArgs } from "./args";
-import { placement, type AppSpace } from "./appSpace";
+import { hookReviewPaneName, placement, type AppSpace } from "./appSpace";
 import { ownTerminal, reconcile, terminalName, type DesiredAgent, type KillAgent, type LiveTerminal } from "./reconcile";
 import { killTree, markerOf, orphanRoots, parseProcessTable, type KillDeps, type KillResult, type ProcessRow } from "./killTree";
 import {
@@ -37,8 +37,8 @@ import {
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.50" */
-const VERSION = "1.10.50";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.51" */
+const VERSION = "1.10.51";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1005,7 +1005,7 @@ const FOLDERS = join(HOME, "room-folders.json");
 type CoreTerminal = { address: string; name?: string | null; agent?: string | null; cwd?: string; state?: string; status?: string | null };
 type Kind = DesiredAgent["kind"];
 /** What the runner keeps about one of its terminals while it runs (memory only). */
-type Tended = { opened_at?: number; prompted_at?: number; compacted_at?: number; closing_at?: number; blocked_since?: number; session?: string; ask?: { id: number; sig: string; options: string[] } };
+type Tended = { opened_at?: number; prompted_at?: number; compacted_at?: number; closing_at?: number; blocked_since?: number; hookReview?: boolean; session?: string; ask?: { id: number; sig: string; options: string[] } };
 const tended = new Map<string, Tended>();
 /** hc as this runner's own client: without the HC_* variables of a terminal that it may run in, so a send is not
  *  marked as from that terminal (Claude refused an `/exit` marked `<hc from=…>`) and a new terminal has no parent. */
@@ -1329,10 +1329,22 @@ function appSpaces(): AppSpace[] | null {
   try {
     const env = { ...process.env };
     for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"]) delete env[k];
-    const r = JSON.parse(execFileSync(bin, ["ls"], { stdio: ["ignore", "pipe", "pipe"], env, timeout: 10_000, windowsHide: true }).toString()) as { spaces?: { id?: unknown; name?: unknown; folder?: unknown; machine?: unknown }[] };
+    const r = JSON.parse(execFileSync(bin, ["ls"], { stdio: ["ignore", "pipe", "pipe"], env, timeout: 10_000, windowsHide: true }).toString()) as {
+      spaces?: {
+        id?: unknown; name?: unknown; folder?: unknown; machine?: unknown;
+        tabs?: { terminals?: { pane?: unknown; terminal?: unknown; name?: unknown }[] }[];
+      }[];
+    };
     if (!Array.isArray(r?.spaces)) return null;
     // Only this machine's spaces: a remote one's terminals run in that machine's core.
-    return r.spaces.flatMap((x) => (typeof x.id === "string" && !x.machine ? [{ id: x.id, name: String(x.name ?? ""), folder: realFolder(String(x.folder ?? "")) }] : []));
+    return r.spaces.flatMap((x) => (typeof x.id === "string" && !x.machine ? [{
+      id: x.id, name: String(x.name ?? ""), folder: realFolder(String(x.folder ?? "")),
+      panes: (x.tabs ?? []).flatMap((tab) => (tab.terminals ?? []).flatMap((terminal) =>
+        typeof terminal.pane === "string" && typeof terminal.terminal === "string"
+          ? [{ id: terminal.pane, address: terminal.terminal, name: typeof terminal.name === "string" ? terminal.name : "" }]
+          : [],
+      )),
+    }] : []));
   } catch {
     return null;
   }
@@ -1344,6 +1356,22 @@ function happDo(command: string, args: Record<string, string>) {
   const r = JSON.parse(out || "{}");
   if (r?.error) throw new Error(typeof r.error === "string" ? r.error : JSON.stringify(r.error));
   return r;
+}
+let checkReviewPanes = true;
+function showHookReviewInHerdr(spaces: AppSpace[] | null, terminals: Set<string>, reviewing: Set<string>) {
+  if (!spaces) return;
+  checkReviewPanes = reviewing.size > 0;
+  const language = trayLanguage();
+  for (const { id, address, name } of spaces.flatMap((space) => space.panes ?? [])) {
+    if (!terminals.has(address)) continue;
+    const next = hookReviewPaneName(name, language, reviewing.has(address));
+    if (next === name) continue;
+    try {
+      happDo("pane.rename", { pane: id, name: next });
+    } catch {
+      checkReviewPanes = true;
+    }
+  }
 }
 const realFolder = (f: string) => {
   try {
@@ -1396,19 +1424,23 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
   try {
     // A resumed Codex whose conversation another Codex process holds waits for "press R" forever: a new conversation.
     const resumed = e.session ?? d.session ?? undefined;
-    if (d.kind === "codex" && resumed && !heldElsewhere.has(resumed) && t.status !== "working" && OPEN_ELSEWHERE.test(String(hc("read", t.address, "--lines", "30").text ?? ""))) {
+    const recognized = t.agent === hcApp(d.kind);
+    const codexScreen = d.kind === "codex" && (
+      !recognized || t.status === "blocked" || e.hookReview || (t.status !== "working" && (!!resumed || !d.listening))
+    ) ? String(hc("read", t.address, "--lines", "30").text ?? "") : null;
+    if (resumed && !heldElsewhere.has(resumed) && codexScreen && OPEN_ELSEWHERE.test(codexScreen)) {
       heldElsewhere.add(resumed);
       hc("kill", t.address);
       tended.delete(t.address);
       log("warn", "reconcile", `${label}: its conversation ${short(resumed, 8)} is open in another Codex process (its app-server daemon or the Codex app); ended terminal ${t.address} to open a new conversation`, { room: d.room_id });
       return;
     }
-    if (t.agent !== hcApp(d.kind)) {
-      // A Codex at a menu before its hooks run ("Hooks need review", for one) is not known to herdr as Codex yet: the
-      // terminal shows the program that started it (`env`) and no status. Its menu goes to the room like a blocked
-      // agent's, and the terminal is not ended while the menu is on the screen.
-      if (d.kind === "codex") {
-        const screen = String(hc("read", t.address, "--lines", "30").text ?? "");
+    e.hookReview = codexScreen !== null && isCodexHookReview(codexScreen, e.hookReview);
+    if (e.hookReview) return;
+    if (!recognized) {
+      // Herdr can show the launcher before Codex runs its hooks. Handle its other menus while it starts.
+      if (codexScreen !== null) {
+        const screen = codexScreen;
         if (TRUST_QUESTION.test(screen)) {
           if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) return;
           hc("kill", t.address);
@@ -1432,7 +1464,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     }
     if (t.status === "blocked") {
       e.blocked_since ??= Date.now();
-      const screen = String(hc("read", t.address, "--lines", "25").text ?? "");
+      const screen = codexScreen ?? String(hc("read", t.address, "--lines", "25").text ?? "");
       if (TRUST_QUESTION.test(screen)) {
         if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) return;
         hc("kill", t.address);
@@ -1499,7 +1531,7 @@ async function checkIn(agent: string, tools: Tool[], report: RunnerReport, manag
     return null;
   }
 }
-type RunnerReport = { v: string; agents: { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "asking" | "closing" | "failed" | "killed" | "kill_failed"; error?: string }[] };
+type RunnerReport = { v: string; agents: { agent_id: string; epoch: number; terminal?: string; state: "opening" | "running" | "asking" | "closing" | "failed" | "killed" | "kill_failed"; hook_review?: true; error?: string }[] };
 /** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
 const roomTerminal = new Map<string, string>();
 /** One pass: get the desired list, reconcile, report. */
@@ -1569,13 +1601,22 @@ async function runnerPass(agent: string, tools: Tool[]) {
       if (spaces && t && !t.space) placeKept(a.agent, t, spaces);
       map[a.agent.agent_id] = a.terminal.address;
       roomTerminal.set(a.agent.room_id, a.terminal.address);
-      pending.agents.push({ agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address, state: asking(tended.get(a.terminal.address)) ? "asking" : "running" });
+      const terminal = tended.get(a.terminal.address);
+      pending.agents.push({
+        agent_id: a.agent.agent_id, epoch: a.agent.epoch, terminal: a.terminal.address,
+        state: terminal?.hookReview || asking(terminal) ? "asking" : "running",
+        ...(terminal?.hookReview ? { hook_review: true } : {}),
+      });
     }
   }
+  const reviewing = new Set(pending.agents.flatMap((a) => a.hook_review && a.terminal ? [a.terminal] : []));
   // New spaces of the Herdr app: named after their room once the app shows them (about half a second); else next pass.
   if (spaceNames.size) {
     await new Promise((r) => setTimeout(r, 1_500));
     nameSpaces();
+  }
+  if (reviewing.size || checkReviewPanes) {
+    showHookReviewInHerdr(appSpaces(), new Set(mine.map((t) => t.address)), reviewing);
   }
   // The failsafe sweep: every minute, and at once when an agent was removed (its processes must all be gone before the
   // runner says so). A removed agent is reported killed only after a sweep that could tell (herdr-core answered).
@@ -1605,7 +1646,7 @@ let lastReport: RunnerReport = { v: VERSION, agents: [] };
  *  `asking` always: each one moves the agent's start). */
 /** True when the server got it (or already had it). A report that did not arrive is sent again on the next pass. */
 async function sendReport(port: number | null, agent: string, tools: Tool[], report: RunnerReport): Promise<boolean> {
-  lastReport = { v: report.v, agents: report.agents.map((a) => (a.state === "opening" || a.state === "asking" ? { ...a, state: "running" as const } : a)) };
+  lastReport = { v: report.v, agents: report.agents.map((a) => (a.state === "opening" || (a.state === "asking" && !a.hook_review) ? { ...a, state: "running" as const } : a)) };
   const key = JSON.stringify(report.agents);
   if (key === reportKey && !report.agents.some((a) => a.state === "opening" || a.state === "asking")) return true;
   if (port)
@@ -1633,13 +1674,17 @@ async function waitDesired(ms: number) {
   await new Promise((r) => setTimeout(r, ms));
 }
 
-function trayWords() {
+function trayLanguage(): "pt" | "en" {
   let lang = process.env.DECO_CHAT_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
   if (!lang && process.platform === "darwin") {
     try { lang = execFileSync("defaults", ["read", "-g", "AppleLocale"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch {}
   }
   if (!lang) lang = Intl.DateTimeFormat().resolvedOptions().locale;
-  return /^pt/i.test(lang.trim())
+  return /^pt/i.test(lang.trim()) ? "pt" : "en";
+}
+
+function trayWords() {
+  return trayLanguage() === "pt"
     ? { login: "Entrar no deco.chat…", quit: "Sair", open: "Abrir o deco.chat", offline: "Sem conexão", check: "Procurar atualizações", checking: "Procurando atualizações…", upToDate: "Atualizado", install: "Instalar atualização", updating: "Instalando atualização…", failed: "O deco.chat não atualizou. Tentar de novo", retry: "Tentar de novo", cliFailed: "A instalação do CLI falhou", cliStill: (v: string) => `CLI ainda em ${v} depois de instalar`, appFailed: "A instalação do app parou", relaunch: "Reabrir para concluir a atualização", unknown: "Não deu para ler a versão nova" }
     : { login: "Sign in to deco.chat…", quit: "Quit", open: "Open deco.chat", offline: "Offline", check: "Check for updates", checking: "Checking for updates…", upToDate: "Up to date", install: "Install update", updating: "Installing update…", failed: "deco.chat did not update. Try again", retry: "Try again", cliFailed: "The CLI install failed", cliStill: (v: string) => `CLI still at ${v} after the install`, appFailed: "The app install stopped", relaunch: "Reopen to finish the update", unknown: "Could not read the newest version" };
 }

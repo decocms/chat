@@ -4612,3 +4612,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · fix/codex-hook-review-status · Show the Codex hook review status
+
+- Agent: gpt-6.2-sol
+- Context: The Codex startup dialog can appear before the room has its session. The runner cannot post as that session.
+- Decision: The runner reports the dialog with `asking` and an optional `hook_review` flag. The room shows the terminal instruction. Herdr adds the notice to the pane name and restores the name when the dialog closes.
+- Other options: A room question needs a bound session. Terminal review lets the person inspect the hook definitions.
+- Risk: low
+- Undo: Revert the runner and view changes. The optional D1 column can remain.
+- Status: open

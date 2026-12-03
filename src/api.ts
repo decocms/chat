@@ -1947,7 +1947,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // agent's own live session listens to this room (agentListens). No other process of the person counts.
     svc.sqlAll(
       `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
-         x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
+         x.seen_at, x.runner_v, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, ra.hook_review_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
          e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
@@ -2112,6 +2112,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         switched_at: number | null;
         runner_at: number | null;
         started_at: number | null;
+        hook_review_at: number | null;
         state: string | null;
         bound_at: number | null;
         ended_at: number | null;
@@ -2154,6 +2155,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
                 acks: true,
                 runner_at: p.runner_at ?? null,
                 started_at: p.started_at ?? null,
+                ...(p.hook_review_at !== null ? { hook_review_at: p.hook_review_at } : {}),
               }
             : {}),
         },

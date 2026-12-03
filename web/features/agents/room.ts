@@ -184,9 +184,10 @@ export function createRoomAgentSession(
     (data?.mine ?? []).some((p) => {
       const s = agentStage(p, now).stage;
       return (
-        STAGE_PENDING.includes(s) &&
-        !!p.switched_at &&
-        now - p.switched_at < STAGE_READS
+        s === "hook_review" ||
+        (STAGE_PENDING.includes(s) &&
+          !!p.switched_at &&
+          now - p.switched_at < STAGE_READS)
       );
     });
   function tick() {
@@ -483,6 +484,7 @@ export function createRoomAgentSession(
                           switched_at: Date.now(),
                           runner_at: null,
                           started_at: null,
+                          hook_review_at: undefined,
                           server_now: undefined,
                           off_reason: undefined,
                         }

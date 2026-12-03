@@ -25,6 +25,7 @@ export type AgentStage =
   | "sending"
   | "opening"
   | "starting"
+  | "hook_review"
   | "waiting"
   | "reconnecting"
   | "working"
@@ -84,6 +85,7 @@ export type StageInput = {
   switched_at?: number | null;
   runner_at?: number | null;
   started_at?: number | null;
+  hook_review_at?: number | null;
   /** The server's clock when it answered: an age is never less than it says (a client clock behind the server's). */
   server_now?: number;
 };
@@ -113,6 +115,12 @@ export function agentStage(
   // A stage counts only for the switch's latest turn on (the server clears them then, this also covers a stale read).
   const started = p.started_at && p.started_at >= sw ? p.started_at : null;
   const got = p.runner_at && p.runner_at >= sw ? p.runner_at : null;
+  if (
+    p.hook_review_at &&
+    p.hook_review_at >= sw &&
+    age(p.hook_review_at) <= STAGE_WAIT.starting
+  )
+    return { stage: "hook_review" };
   if (started)
     return age(started) > STAGE_WAIT.starting
       ? {
@@ -134,6 +142,7 @@ export const STAGE_PENDING: readonly AgentStage[] = [
   "sending",
   "opening",
   "starting",
+  "hook_review",
   "waiting",
   "reconnecting",
 ];

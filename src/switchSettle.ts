@@ -34,6 +34,7 @@ type Row = {
   switched_at: number | null;
   runner_at: number | null;
   started_at: number | null;
+  hook_review_at: number | null;
   managed: number;
   state: string | null;
   bound_at: number | null;
@@ -46,7 +47,7 @@ type Row = {
 };
 
 /** The SQL of the switches that are on in the scope (binds: email, book or machine, since). */
-const settleSql = (scope: SettleScope) => `SELECT ra.id AS ra_id, ra.agent_id, coalesce(e.machine_id, ra.machine_id) AS machine, ra.switched_at, ra.runner_at, ra.started_at,
+const settleSql = (scope: SettleScope) => `SELECT ra.id AS ra_id, ra.agent_id, coalesce(e.machine_id, ra.machine_id) AS machine, ra.switched_at, ra.runner_at, ra.started_at, ra.hook_review_at,
     coalesce(e.managed, 0) AS managed, e.state, e.started_at AS bound_at, e.ended_at, (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound,
     x.seen_at AS machine_seen, x.runner_v, ${agentListens("e", "ra.book_id", "?3")} AS listening, ${agentWorking("e", "?3")} AS working
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
@@ -74,6 +75,7 @@ export function settleReason(r: Row, now: number, downSince?: number | null): Ag
       switched_at: r.switched_at,
       runner_at: r.runner_at,
       started_at: r.started_at,
+      hook_review_at: r.hook_review_at,
     },
     now,
   );
@@ -91,7 +93,7 @@ export async function settleSwitches(db: SettleDb, scope: SettleScope, now = Dat
     if (!reason) continue;
     // Only this turn on: a switch turned on again meanwhile (switched_at moved) is not touched.
     const done = await db
-      .prepare(`UPDATE room_agents SET on_ = 0, off_reason = ?1, off_at = ?2 WHERE id = ?3 AND on_ = 1 AND coalesce(switched_at, 0) = ?4`)
+      .prepare(`UPDATE room_agents SET on_ = 0, hook_review_at = NULL, off_reason = ?1, off_at = ?2 WHERE id = ?3 AND on_ = 1 AND coalesce(switched_at, 0) = ?4`)
       .bind(reason, now, r.ra_id, r.switched_at ?? 0)
       .run();
     if (!done.meta.changes) continue;

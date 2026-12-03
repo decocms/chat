@@ -330,7 +330,7 @@ export const TOOLS = [
         report: {
           type: "object",
           description:
-            "what runs: {v: the CLI version, agents: [{agent_id, epoch, terminal, state: opening | running | closing | failed, error}]}",
+            "what runs: {v: the CLI version, agents: [{agent_id, epoch, terminal, state: opening | running | asking | closing | failed | killed | kill_failed, hook_review?, error}]}",
         },
         acks: {
           type: "object",

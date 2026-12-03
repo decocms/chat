@@ -219,7 +219,13 @@
       ),
     ).length,
   );
+  const hookReview = $derived(
+    (data?.mine ?? []).some(
+      (p) => agentStage(p, $view.now).stage === "hook_review",
+    ),
+  );
   const rowSub = $derived.by(() => {
+    if (hookReview) return text("stageHookReview");
     if (foot === "listening" && (live.length > 1 || openingCount)) {
       const parts = [text("footListeningCount", { n: live.length })];
       if (openingCount)
@@ -259,7 +265,7 @@
     >{#if !empty}<span
         class={cn(
           "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-          DOT[foot],
+          hookReview ? DOT.opening : DOT[foot],
         )}
       ></span>{/if}</span
   ><span class={FOOT_TEXT}
