@@ -3066,6 +3066,9 @@ async function call(
     }
     case "hub_tool_used": {
       // Tracked as the agent_call of any tool (below, in tools/call), with local: true; this call itself is not.
+      // Only a CLI's hub sends it: it is not in tools/list, and a caller without a machine and a CLI version (a remote
+      // MCP client, a sandbox) is refused. It can only count calls for the caller's own account.
+      if (!me.machine || !me.cli || me.sandbox) throw new Error("hub_tool_used is for the deco-chat hub of a computer");
       const tool = str(a.tool);
       if (!/^preview_[a-z_]{2,24}$/.test(tool)) throw new Error("tool must be a preview_* tool of the hub");
       const ms = Number(a.ms);
@@ -3416,6 +3419,8 @@ const agentRole = new Map<string, string | null>();
 /** agent|machine → when this isolate last recorded that agent's machine (x-deco-chat-machine). */
 const machineSeen = new Map<string, number>();
 const lastWrite = new Map<string, number>();
+/** Tools that only the deco-chat hub calls: they are not in tools/list, so no agent sees them. */
+export const HUB_ONLY_TOOLS = new Set(["hub_tool_used"]);
 // hub_tool_used records its own agent_call (the hub's tool), so the call itself is not recorded again.
 const POLL_TOOLS = new Set(["wait_for_messages", "claude_rooms", "hub_tool_used"]);
 const due = (key: string, ms = 60_000) => {
@@ -3745,7 +3750,7 @@ export async function handleAgentMcp(
       result = {};
       break;
     case "tools/list":
-      result = { tools: TOOLS };
+      result = { tools: TOOLS.filter((t) => !HUB_ONLY_TOOLS.has(t.name)) };
       break;
     case "tools/call": {
       const started = Date.now();

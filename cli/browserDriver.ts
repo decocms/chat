@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Locator, Page } from "playwright-core";
-import { ensureChrome, loadPlaywright, type Progress } from "./browserInstall";
+import { chromeInstalled, ensureChrome, loadPlaywright, type Progress } from "./browserInstall";
 import type { ActInput, WaitInput } from "./browserTools";
 
 /** Text of a snapshot beyond this is cut (T3 Code cuts near 20 KB). */
@@ -31,9 +31,9 @@ export function normalizeUrl(raw: string): string | Error {
   const s = raw.trim();
   if (!s) return new Error("url is empty");
   if (s === "about:blank") return s;
-  const local = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(s);
-  // "localhost:3000" and "example.com:8080/x" are a host and a port, not a scheme.
-  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^:/\s]+:\d+(\/|$)/.test(s);
+  const local = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(?=[/?#]|$)/i.test(s);
+  // "localhost:3000", "localhost:3000?x=1" and "example.com:8080/x" are a host and a port, not a scheme.
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^:/\s]+:\d+(?=[/?#]|$)/.test(s);
   const withScheme = hasScheme ? s : `${local ? "http" : "https"}://${s}`;
   let u: URL;
   try {
@@ -43,6 +43,26 @@ export function normalizeUrl(raw: string): string | Error {
   }
   if (!SCHEMES.has(u.protocol)) return new Error(`only http, https and file URLs (got ${u.protocol})`);
   return u.href;
+}
+
+/** A snapshot with the values of password fields masked: only a textbox line's value (`- textbox "Senha" [ref=e7]: x`)
+ *  that is one of the secrets, never the same text elsewhere in the page or in a ref. */
+export function maskPasswords(tree: string, secrets: string[]): string {
+  if (!secrets.length) return tree;
+  const set = new Set(secrets);
+  return tree
+    .split("\n")
+    .map((line) => {
+      const m = /^(\s*- textbox(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*): (.+)$/.exec(line);
+      if (!m) return line;
+      let value = m[2];
+      if (value.startsWith('"'))
+        try {
+          value = JSON.parse(value) as string;
+        } catch {}
+      return set.has(value) ? `${m[1]}: ••••••` : line;
+    })
+    .join("\n");
 }
 
 /** `aria-ref=e12`, `e12` or `f1e3` → the bare ref. */
@@ -201,12 +221,17 @@ export function browserDriver(deps: { home: string; log?: (msg: string) => void;
     isOpen: () => !!context,
     /** Tabs open now (0 when the person closed every window). */
     tabCount: () => pages.size,
-    state: async (caller: string): Promise<BrowserState> => ({
-      installed: installed || !!context,
-      installing,
-      open: !!context,
-      tabs: context ? await Promise.all([...pages].map(([id, p]) => info(caller, id, p))) : [],
-    }),
+    /** opts.tabs false: no tab is read (a room without the permission gets no URL or title). */
+    state: async (caller: string, opts: { tabs: boolean } = { tabs: true }): Promise<BrowserState> => {
+      // On disk, not only this process's flag: a hub that restarted finds the browser that an earlier one installed.
+      if (!installed && !install && chromeInstalled(deps.home)) installed = true;
+      return {
+        installed: installed || !!context,
+        installing,
+        open: !!context,
+        tabs: context && opts.tabs ? await Promise.all([...pages].map(([id, p]) => info(caller, id, p))) : [],
+      };
+    },
     /** Launch if needed and open a tab (the browser's first empty tab, else a new one). `pending` when the first
      *  download takes longer than INSTALL_WAIT_MS: it goes on, and a later call finds it done. */
     async open(caller: string, room: string, url?: string): Promise<{ pending: Progress } | TabInfo> {
@@ -234,7 +259,7 @@ export function browserDriver(deps: { home: string; log?: (msg: string) => void;
       const { id, page } = tab(caller, opts.tabId);
       let tree = await page.ariaSnapshot({ mode: "ai", timeout: 15_000 });
       refs.set(page, new Set([...tree.matchAll(/\[ref=([a-z0-9]+)\]/g)].map((m) => m[1])));
-      for (const s of await secrets(page)) tree = tree.split(s).join("••••••");
+      tree = maskPasswords(tree, await secrets(page));
       const truncated = tree.length > SNAPSHOT_MAX;
       const want = opts.image || opts.save;
       const png = want ? await page.screenshot({ type: "png", timeout: 15_000 }) : null;

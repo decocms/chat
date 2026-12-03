@@ -2,11 +2,12 @@
 // answers itself, the room's permission (asked once in the room, kept until revoked), the switch, and the arguments.
 // The browser is a fake here; scripts/browser-smoke.ts drives a real Chrome.
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askText, gate, grantRoom, readAccess, revokeRoom, setEnabled, type BrowserAccess } from "../cli/browserAccess";
-import { bareRef, normalizeUrl } from "../cli/browserDriver";
+import { accessFile, askText, editAccess, gate, grantRoom, readAccess, revokeRoom, setEnabled, type BrowserAccess } from "../cli/browserAccess";
+import { bareRef, maskPasswords, normalizeUrl } from "../cli/browserDriver";
 import { integrityOf, PLAYWRIGHT_INTEGRITY, PLAYWRIGHT_VERSION } from "../cli/browserInstall";
 import { BROWSER_TOOLS, browserCalls, browserMcp, checkArgs, type BrowserDeps, type CallResult } from "../cli/browserTools";
 import type { ProxyAnswer } from "../cli/hubProxy";
@@ -17,7 +18,8 @@ const ROOM = "abc123room";
 function fakeDriver() {
   const ran: string[] = [];
   const driver: BrowserDeps["driver"] = {
-    state: async () => ({ installed: true, installing: null, open: false, tabs: [] }),
+    // Another room's tab is open: its URL and title must reach only a room with the permission.
+    state: async (_c, opts = { tabs: true }) => (ran.push(`state tabs=${opts.tabs}`), { installed: true, installing: null, open: true, tabs: opts.tabs ? [{ tabId: "t1", url: "https://mail.example/inbox", title: "Inbox (3) - private", current: false, room: "otherroom1" }] : [] }),
     open: async (_c, room, url) => (ran.push(`open ${room} ${url}`), { tabId: "t1", url: url ?? "about:blank", title: "", current: true, room }),
     navigate: async (_c, url) => (ran.push(`navigate ${url}`), { tabId: "t1", url, title: "", current: true }),
     snapshot: async () => (ran.push("snapshot"), { tab: { tabId: "t1", url: "x", title: "", current: true }, tree: "- button \"Go\" [ref=e2]", truncated: false, image: "UE5H" }),
@@ -150,6 +152,63 @@ test("preview_status reads without the permission and says the room's access", a
   expect(room.calls).toEqual([]);
 });
 
+test("preview_status in a room without the permission shows no tab: no other room's URL or title (review #881, P1)", async () => {
+  for (const access of [{ enabled: true, rooms: {} }, { enabled: false, rooms: { [ROOM]: { at: 1 } } }] as BrowserAccess[]) {
+    const s = setup(access);
+    const out = json(await s.calls.call("preview_status", { room_id: ROOM }, "s_1", fakeRoom(null).upstream));
+    expect(out).toMatchObject({ ok: true, installed: true, open: true });
+    expect(out.tabs).toBeUndefined();
+    expect(JSON.stringify(out)).not.toContain("mail.example");
+    expect(JSON.stringify(out)).not.toContain("Inbox");
+    // The driver was told not to read the tabs at all.
+    expect(s.ran).toEqual(["state tabs=false"]);
+  }
+  const none = setup();
+  expect(json(await none.calls.call("preview_status", {}, "s_1", fakeRoom(null).upstream)).tabs).toBeUndefined();
+  // A room with the permission sees the window's tabs.
+  const ok = setup({ enabled: true, rooms: { [ROOM]: { at: 1 } } });
+  const out = json(await ok.calls.call("preview_status", { room_id: ROOM }, "s_1", fakeRoom(null).upstream));
+  expect(out).toMatchObject({ access: "allowed", tabs: [{ tabId: "t1", url: "https://mail.example/inbox" }] });
+});
+
+test("a room id named like an Object.prototype key is not a grant (review #881, P1)", async () => {
+  expect(gate({ enabled: true, rooms: {} }, "constructor")).toEqual({ ok: false, why: "ask" });
+  expect(gate({ enabled: true, rooms: { [ROOM]: { at: 1 } } }, "constructor")).toEqual({ ok: false, why: "ask" });
+  // Through the tools: it asks in the room, it does not run.
+  const s = setup();
+  const room = fakeRoom(null);
+  const r = await s.calls.call("preview_open", { room_id: "constructor", url: "example.com" }, "s_1", room.upstream);
+  expect(json(r).pending).toBe(true);
+  expect(s.ran).toEqual([]);
+  expect(json(await s.calls.call("preview_status", { room_id: "constructor" }, "s_1", room.upstream)).access).toBe("not_asked");
+  // From the file too, and revoke does not "find" it.
+  const home = mkdtempSync(join(tmpdir(), "browser-access-"));
+  try {
+    grantRoom(home, ROOM);
+    writeFileSync(accessFile(home), JSON.stringify({ enabled: true, rooms: { [ROOM]: { at: 1 }, ["__proto__"]: { at: 1 } } }));
+    const a = readAccess(home);
+    expect(Object.getPrototypeOf(a.rooms)).toBeNull();
+    for (const k of ["constructor", "hasownproperty", "tostring", "valueof", "__proto__"]) expect(gate(a, k).ok).toBe(false);
+    expect(gate(a, ROOM)).toEqual({ ok: true });
+    expect(revokeRoom(home, "constructor")).toEqual([]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("browser off while the human's answer is awaited: the approved call does not run (review #881)", async () => {
+  const s = setup();
+  const upstream = async (name: string) => {
+    if (name === "post") return { ok: true, id: 42 };
+    // The person turns the browser off while the hub waits for their answer, then approves.
+    s.access.enabled = false;
+    return { decision: "allow" };
+  };
+  const r = await s.calls.call("preview_open", { room_id: ROOM, url: "example.com" }, "s_1", upstream);
+  expect(json(r)).toMatchObject({ ok: false, off: true });
+  expect(s.ran).toEqual([]);
+});
+
 test("arguments are checked like the server's tools: unknown names, types, enums, required", async () => {
   const act = BROWSER_TOOLS.find((t) => t.name === "preview_act")!;
   expect(checkArgs(act, { action: "click", ref: "e1" })).toBeNull();
@@ -158,6 +217,12 @@ test("arguments are checked like the server's tools: unknown names, types, enums
   expect(checkArgs(act, { action: "click", x: "10" })).toBe("x must be a number");
   expect(checkArgs(act, { ref: "e1" })).toBe("preview_act needs action");
   expect(checkArgs(act, { action: "select", values: ["M", 2] })).toBe("values must be an array of strings");
+  // null is a wrong type, not an absent argument (a null action used to run nothing and answer ok).
+  expect(checkArgs(act, { action: null })).toBe("preview_act needs action");
+  expect(checkArgs(act, { action: "click", ref: null })).toBe("ref must be a string");
+  const nul = setup({ enabled: true, rooms: { [ROOM]: { at: 1 } } });
+  expect(json(await nul.calls.call("preview_act", { room_id: ROOM, action: null }, "s_1", fakeRoom(null).upstream)).ok).toBe(false);
+  expect(nul.ran).toEqual([]);
   const s = setup({ enabled: true, rooms: { [ROOM]: { at: 1 } } });
   expect(json(await s.calls.call("preview_act", { room_id: ROOM, action: "tap" }, "s_1", fakeRoom(null).upstream)).ok).toBe(false);
   expect(s.ran).toEqual([]);
@@ -257,6 +322,9 @@ test("URLs: any site, a bare host gets https, a local one http; no javascript:, 
   expect(normalizeUrl("http://intranet.local/")).toBe("http://intranet.local/");
   expect(normalizeUrl("file:///tmp/a.html")).toBe("file:///tmp/a.html");
   expect(normalizeUrl("about:blank")).toBe("about:blank");
+  expect(normalizeUrl("localhost:3000?x=1")).toBe("http://localhost:3000/?x=1");
+  expect(normalizeUrl("localhost:3000#top")).toBe("http://localhost:3000/#top");
+  expect(normalizeUrl("example.com:8080?q=a")).toBe("https://example.com:8080/?q=a");
   for (const bad of ["javascript:alert(1)", "data:text/html,hi", "chrome://settings", ""]) expect(normalizeUrl(bad)).toBeInstanceOf(Error);
   expect(bareRef("aria-ref=e12")).toBe("e12");
   expect(bareRef(" f1e3 ")).toBe("f1e3");
@@ -269,3 +337,59 @@ test("the playwright-core the hub downloads is the one in bun.lock, with the sam
   expect(line).toContain(PLAYWRIGHT_INTEGRITY);
   expect(integrityOf(new TextEncoder().encode("x"))).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
 });
+
+test("the snapshot masks a password only on its field's line, not the same text elsewhere", () => {
+  const tree = ['- heading "a" [level=1] [ref=e1]', '- textbox "Senha" [ref=e7]: a', '- textbox "Note: x" [active] [ref=e8]: "a: b"', '- paragraph [ref=e9]: a banana'].join("\n");
+  expect(maskPasswords(tree, ["a", "a: b"])).toBe(['- heading "a" [level=1] [ref=e1]', '- textbox "Senha" [ref=e7]: ••••••', '- textbox "Note: x" [active] [ref=e8]: ••••••', '- paragraph [ref=e9]: a banana'].join("\n"));
+  expect(maskPasswords(tree, [])).toBe(tree);
+});
+
+// ---- browser.json across processes (review #881, P1) ----
+
+test("browser.json: a change waits for the lock, and a stale lock is taken over", () => {
+  const home = mkdtempSync(join(tmpdir(), "browser-lock-"));
+  const lock = `${accessFile(home)}.lock`;
+  try {
+    // A live process holds it: the change waits, then gives up without writing.
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() }));
+    expect(() => editAccess(home, (a) => void (a.enabled = false), { waitMs: 100 })).toThrow("held by another deco-chat process");
+    expect(existsSync(accessFile(home))).toBe(false);
+    // Its process is gone: taken over.
+    writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 12345, at: Date.now() }));
+    setEnabled(home, false);
+    expect(readAccess(home).enabled).toBe(false);
+    expect(existsSync(lock)).toBe(false);
+    // Too old: taken over.
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() - 60_000 }));
+    setEnabled(home, true);
+    expect(readAccess(home).enabled).toBe(true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("browser.json: processes that grant and turn off at the same time lose no change", async () => {
+  const home = mkdtempSync(join(tmpdir(), "browser-race-"));
+  const mod = join(import.meta.dir, "..", "cli", "browserAccess.ts");
+  const run = (code: string) =>
+    new Promise<void>((resolve, reject) => {
+      const p = spawn(process.execPath, ["-e", `const m = await import(${JSON.stringify(mod)}); const home = ${JSON.stringify(home)}; ${code}`], { stdio: ["ignore", "ignore", "pipe"] });
+      let err = "";
+      p.stderr.on("data", (d) => (err += d));
+      p.on("exit", (c) => (c === 0 ? resolve() : reject(new Error(err))));
+    });
+  try {
+    const rooms = Array.from({ length: 8 }, (_, i) => `racer${i}room`);
+    // Each process grants and revokes its room many times and ends granted; one more turns the switch off and on, and ends off.
+    await Promise.all([
+      ...rooms.map((r) => run(`for (let i = 0; i < 25; i++) { m.grantRoom(home, "${r}"); m.revokeRoom(home, "${r}"); } m.grantRoom(home, "${r}");`)),
+      run(`for (let i = 0; i < 25; i++) { m.setEnabled(home, true); m.setEnabled(home, false); }`),
+    ]);
+    const a = readAccess(home);
+    expect(a.enabled).toBe(false);
+    expect(Object.keys(a.rooms).sort()).toEqual(rooms);
+    expect(statSync(accessFile(home)).mode & 0o777).toBe(0o600);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);
