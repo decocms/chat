@@ -10,6 +10,7 @@ import { freeName } from "../shared/agentNames";
 import { agentClashes } from "../shared/refs";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { namesRoom, type NamesDb } from "./refsNames";
+import { LIVE_SEAT } from "./liveSeat";
 
 type Stmt = {
   bind(...values: unknown[]): Stmt;
@@ -45,7 +46,7 @@ export async function addAgent(
     kinds = m.kinds ? machineKinds(JSON.parse(m.kinds)) : null;
   } catch {}
   if (!(kinds ? input.kind in kinds : input.kind === "claude")) return { error: "that machine does not have this agent", status: 400 };
-  const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ?`).bind(email, input.book).all<{ name: string }>()).results.map((r) => r.name);
+  const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND ${LIVE_SEAT()}`).bind(email, input.book).all<{ name: string }>()).results.map((r) => r.name);
   const asked = (input.name ?? "").trim().toLowerCase();
   const names = await namesRoom(db as unknown as NamesDb, input.book);
   const clashes = (n: string) => agentClashes(names, { email, name: n }).length > 0;
@@ -61,7 +62,7 @@ export async function addAgent(
 /** One of your agents in the room, by its id (`a_…`). Not a sandbox's (its sandbox names and removes it). */
 const agentIn = (db: AdminDb, email: string, book: string, id: string) =>
   db
-    .prepare(`SELECT ra.id AS row_id, ra.name, ra.kind FROM room_agents ra WHERE ra.agent_id = ? AND ra.email = ? AND ra.book_id = ? AND coalesce(ra.kind, '') != 'sandbox'`)
+    .prepare(`SELECT ra.id AS row_id, ra.name, ra.kind FROM room_agents ra WHERE ra.agent_id = ? AND ra.email = ? AND ra.book_id = ? AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")}`)
     .bind(id, email, book)
     .first<{ row_id: string; name: string; kind: string | null }>();
 
@@ -73,7 +74,7 @@ export async function renameAgent(db: AdminDb, email: string, book: string, id: 
   const a = await agentIn(db, email, book, id);
   if (!a) return notYours;
   if (a.name === name) return { ok: true, name };
-  const clash = await db.prepare(`SELECT 1 AS x FROM room_agents WHERE email = ? AND book_id = ? AND name = ? AND id != ?`).bind(email, book, name, a.row_id).first();
+  const clash = await db.prepare(`SELECT 1 AS x FROM room_agents WHERE email = ? AND book_id = ? AND name = ? AND id != ? AND ${LIVE_SEAT()}`).bind(email, book, name, a.row_id).first();
   if (clash) return takenError;
   if (agentClashes(await namesRoom(db as unknown as NamesDb, book), { id: a.row_id, email, name }).length) return clashError;
   try {

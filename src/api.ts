@@ -159,6 +159,7 @@ import {
   InfraWindow,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
+import { LIVE_SEAT } from "./liveSeat";
 
 export type Bind = string | number | null;
 /** What the typed routes may do, bound to the signed-in person. Authorization stays in each route (isMember). */
@@ -1136,7 +1137,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // that computer is on (src/delivery.ts: a machine's switch is its seats).
     svc.sqlAll(
       `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds,
-         coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.email = ?2 AND ra.machine_id = x.id), 0) AS on_
+         coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.email = ?2 AND ra.machine_id = x.id AND ${LIVE_SEAT("ra")}), 0) AS on_
        FROM machines x JOIN members m ON m.email = x.email AND m.book_id = ?1
        WHERE x.email = ?2 AND x.seen_at > ?3 ORDER BY x.created_at`,
       id,
@@ -1144,10 +1145,10 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       now - 14 * 86400_000,
     ),
     // Your membership (the check) and whether a seat of yours here (not a sandbox's) is on ("Ligar Claude" reads it).
-    svc.sqlAll(`SELECT claude_on FROM (SELECT coalesce((SELECT max(on_) FROM room_agents WHERE book_id = ?1 AND email = ?2 AND coalesce(kind, '') != 'sandbox'), 0) AS claude_on FROM members WHERE book_id = ?1 AND email = ?2)`, id, c.get("email")),
+    svc.sqlAll(`SELECT claude_on FROM (SELECT coalesce((SELECT max(on_) FROM room_agents WHERE book_id = ?1 AND email = ?2 AND coalesce(kind, '') != 'sandbox' AND ${LIVE_SEAT()}), 0) AS claude_on FROM members WHERE book_id = ?1 AND email = ?2)`, id, c.get("email")),
     // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
     // Its switch: its seat (none = on, src/delivery.ts).
-    svc.sqlAll(`SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`, id),
+    svc.sqlAll(`SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`, id),
     // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
     // by hand, its name and switch here, its opening stages, whether a live session runs it (bound), and whether that
     // agent's own live session listens to this room (agentListens). No other process of the person counts.
@@ -1158,7 +1159,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
          e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
-       WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
+       WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
       id,
       me0,
       now - svc.listenFresh,
@@ -1178,7 +1179,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     ),
     // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
     // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
-    svc.sqlAll(`SELECT ra.email, ra.name FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1`, id),
+    svc.sqlAll(`SELECT ra.email, ra.name FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`, id),
   ]);
   const me=zm.object({claude_on:zm.optional(zm.unknown())}).safeParse(mine[0]);
   if(!me.success)return c.json(forbidden,403);

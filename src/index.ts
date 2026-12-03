@@ -37,7 +37,7 @@ import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
-import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_ALTERS, ROOM_AGENTS_REBUILD, ROOM_AGENTS_REBUILD_KEY, ROOM_AGENTS_SCHEMA } from "./roomAgents";
+import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_ALTERS, ROOM_AGENTS_REBUILD, ROOM_AGENTS_REBUILD_KEY, ROOM_AGENTS_NAME_LIVE, ROOM_AGENTS_NAME_LIVE_KEY, ROOM_AGENTS_SCHEMA_EARLY } from "./roomAgents";
 import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
@@ -218,7 +218,7 @@ const SCHEMA = [
   // The tables before room_agents (machine_rooms, agent_rooms, persona_rooms) were dropped (ROOM_AGENTS_REBUILD).
   // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. The
   // only source of truth for a person's agents in a room.
-  ...ROOM_AGENTS_SCHEMA,
+  ...ROOM_AGENTS_SCHEMA_EARLY,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
   // The Android app's FCM registration token per device (src/fcm.ts), like push_subs for web push. The device of the
   // last person who registered it.
@@ -248,6 +248,8 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
   // The agent row is the only entity (owner, Dec 2026): an agent of a runner group (room_agents.persona_id) becomes an
   // agent that its machine's runner opens (agents.managed), with its machine and kind on the agent row. After the ALTERs.
   { k: AGENTS_MANAGED_KEY, run: (db) => AGENTS_MANAGED.map((q) => db.prepare(q)) },
+  // Soft delete (refs plan PR 4a): the name is unique among live seats only. After the ALTER that adds removed_at.
+  { k: ROOM_AGENTS_NAME_LIVE_KEY, run: (db) => ROOM_AGENTS_NAME_LIVE.map((q) => db.prepare(q)) },
 ];
 const runOnce = async (db: D1Database) => {
   for (const o of ONCE) {

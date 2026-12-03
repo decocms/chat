@@ -15,6 +15,7 @@ import { baseName } from "../shared/agentNames";
 import { AgentRefused, bindAgent } from "./agentEntity";
 import { seatJoin, seatOn } from "./delivery";
 import type { Seat } from "./roomAgents";
+import { LIVE_SEAT } from "./liveSeat";
 
 export { AgentRefused };
 
@@ -82,7 +83,7 @@ export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Dat
   const a = bound.row;
   const others = (
     await db
-      .prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND id != ? AND coalesce(kind, '') != 'sandbox'`)
+      .prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND id != ? AND coalesce(kind, '') != 'sandbox' AND ${LIVE_SEAT()}`)
       .bind(me.email, book, a.room_agent_id)
       .all<{ name: string }>()
   ).results.map((r) => r.name);

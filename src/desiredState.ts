@@ -25,6 +25,7 @@
 
 import { agentListens } from "./agentEntity";
 import { cliTooOld } from "./minCli";
+import { LIVE_SEAT } from "./liveSeat";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -90,7 +91,7 @@ const LISTEN_FRESH = 12 * 60_000;
 export const DESIRED_SQL = `SELECT e.id AS agent_id, ra.book_id AS room_id, b.title, ra.name, coalesce(e.kind, ra.kind) AS kind,
     coalesce(e.machine_id, ra.machine_id) AS machine, e.nonce, coalesce(e.launch_epoch, 0) AS epoch, e.claude_session_id AS session,
     ${agentListens("e", "ra.book_id", "?3")} AS listening
-  FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN books b ON b.id = ra.book_id
+  FROM room_agents ra JOIN agents e ON e.id = ra.agent_id AND ${LIVE_SEAT("ra")} JOIN books b ON b.id = ra.book_id
     JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email
   WHERE ra.email = ?1 AND coalesce(e.machine_id, ra.machine_id) = ?2 AND ra.on_ = 1 AND e.managed = 1
     AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
