@@ -13,6 +13,7 @@
 // Before PR 5, four tables decided this (persona_rooms, machine_rooms, agent_rooms.delivery and members.claude_on).
 // Nothing reads or writes them now, and the cleanup PR drops the three tables.
 import { agentLabel } from "../shared/refs";
+import { LIVE_SEAT } from "./liveSeat";
 
 /** The kind of agent `ag` from its client, as the seats store it (shared/agentNames.ts baseName). */
 const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END`;
@@ -20,13 +21,13 @@ const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' E
 /** The LEFT JOIN that seatOn reads: the seat (`ra_d`) in the room with id expression `book` (e.g. `b.id`, `?1`) of the
  *  agent that connection `ag` runs there now (src/agentEntity.ts: the agent's conn_id). */
 export const seatJoin = (book: string) =>
-  `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)`;
+  `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ${LIVE_SEAT("ra_d")} AND ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)`;
 
 /** 1 = deliver, 0 = muted, for agent `ag` in room `book` (with seatJoin): see the top of this file. With no seat of
  *  its own, the newest seat that it follows decides (a seat with no agent first, on a machine: the sessions opened by
  *  hand there). */
 export const seatOn = (book: string) => `coalesce(ra_d.on_,
-  (SELECT x.on_ FROM room_agents x WHERE x.book_id = ${book} AND x.email = ag.email
+  (SELECT x.on_ FROM room_agents x WHERE x.book_id = ${book} AND x.email = ag.email AND ${LIVE_SEAT("x")}
     AND (x.machine_id = ag.machine_id OR (ag.machine_id IS NULL AND x.machine_id IS NULL AND x.kind = ${AG_KIND}))
     ORDER BY coalesce((SELECT e.managed FROM agents e WHERE e.id = x.agent_id), 0) ASC, coalesce((SELECT e.started_at FROM agents e WHERE e.id = x.agent_id), 0) DESC LIMIT 1),
   CASE WHEN ag.machine_id LIKE 'sb!_%' ESCAPE '!' THEN 1 ELSE 0 END)`;

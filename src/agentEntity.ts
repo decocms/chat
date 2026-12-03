@@ -22,6 +22,7 @@
 import { freeName } from "../shared/agentNames";
 import { agentClashes, agentLabel } from "../shared/refs";
 import { namesRoom, type NamesDb } from "./refsNames";
+import { LIVE_SEAT } from "./liveSeat";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -94,7 +95,7 @@ export type AgentRow = {
 };
 const ROW = `SELECT e.id, ra.email, coalesce(e.kind, ra.kind) AS kind, e.machine_id, e.folder, coalesce(e.managed, 0) AS managed, ra.role, e.conn_id, e.prev_conn_id,
   e.claude_session_id, coalesce(e.epoch, 0) AS epoch, e.state, e.started_at, e.nonce, ra.id AS room_agent_id, ra.book_id, ra.name, ra.on_
-  FROM room_agents ra JOIN agents e ON e.id = ra.agent_id`;
+  FROM room_agents ra JOIN agents e ON e.id = ra.agent_id AND ${LIVE_SEAT("ra")}`;
 const rowWhere = (db: AgentDb, where: string, ...binds: unknown[]) =>
   db
     .prepare(`${ROW} WHERE ${where}`)
@@ -130,7 +131,7 @@ export async function createRoomAgent(
   for (let i = 0; i < 8; i++) {
     const had = await s.existing?.();
     if (had) return had;
-    const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ?`).bind(s.email, s.book).all<{ name: string }>()).results.map((r) => r.name);
+    const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND ${LIVE_SEAT()}`).bind(s.email, s.book).all<{ name: string }>()).results.map((r) => r.name);
     // A name the room picks skips one whose full form clashes (refs plan PR 3); an exact name was checked by its caller.
     const names = s.exact ? null : await namesRoom(db as unknown as NamesDb, s.book);
     const clashes = (n: string) => !!names && agentClashes(names, { email: s.email, name: n }).length > 0;
@@ -166,7 +167,7 @@ const releaseOthers = (db: AgentDb, conn: string, keep: string, book: string, no
   db
     .prepare(
       `UPDATE agents SET conn_id = NULL, state = 'idle', ended_at = ?1, end_reason = 'moved'
-       WHERE conn_id = ?2 AND id != ?3 AND id IN (SELECT agent_id FROM room_agents WHERE book_id = ?4)`,
+       WHERE conn_id = ?2 AND id != ?3 AND id IN (SELECT agent_id FROM room_agents WHERE book_id = ?4 AND ${LIVE_SEAT()})`,
     )
     .bind(now, conn, keep, book)
     .run();
@@ -346,8 +347,8 @@ export const removedWords = (name: string) => `${agentLabel(name)} was removed b
 export async function removedIn(db: AgentDb, me: { agent: string; email: string; nonce?: string | null }, book: string): Promise<string | null> {
   const r = await db
     .prepare(
-      `SELECT e.name FROM agents e WHERE e.email = ?1 AND e.book_id = ?2 AND e.state = 'removed' AND (e.conn_id = ?3 OR e.nonce = ?4)
-         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3) LIMIT 1`,
+      `SELECT coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name FROM agents e WHERE e.email = ?1 AND e.book_id = ?2 AND e.state = 'removed' AND (e.conn_id = ?3 OR e.nonce = ?4)
+         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3 AND ${LIVE_SEAT("x")}) LIMIT 1`,
     )
     .bind(me.email, book, me.agent, me.nonce ?? null)
     .first<{ name: string | null }>();
@@ -358,9 +359,9 @@ export async function removedIn(db: AgentDb, me: { agent: string; email: string;
 export async function evictedIn(db: AgentDb, me: { agent: string; email: string }, book: string): Promise<string | null> {
   const r = await db
     .prepare(
-      `SELECT ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.email = ?1 AND ra.book_id = ?2 AND e.prev_conn_id = ?3
+      `SELECT ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.email = ?1 AND ra.book_id = ?2 AND e.prev_conn_id = ?3 AND ${LIVE_SEAT("ra")}
          AND e.state = 'live' AND e.conn_id IS NOT ?3
-         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3) LIMIT 1`,
+         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3 AND ${LIVE_SEAT("x")}) LIMIT 1`,
     )
     .bind(me.email, book, me.agent)
     .first<{ name: string }>();

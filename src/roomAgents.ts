@@ -20,24 +20,40 @@
 import { AGENTS_CONN_INDEX, AGENT_LISTEN_SCHEMA, roomListenAt } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import type { AddrSeat } from "./router-rule";
+import { LIVE_SEAT } from "./liveSeat";
 
 /** The table in its shape after the agent entity (owner, Dec 2026). agent_id is the agent (`agents`, a real foreign key,
  *  one row per agent). On a database made before, ROOM_AGENTS_REBUILD (the cleanup PR) gives the old table this shape. */
-export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER)`;
+export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER)`;
 /** The columns that ROOM_AGENTS_REBUILD copies (the old table has no off_reason, off_at). */
 export const ROOM_AGENTS_COLUMNS = "id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at, runner_at, started_at";
 /** Why the server turned the switch off, and when (src/seatSwitch.ts settleSwitches); NULL: its person turned it off,
  *  or it is on. In ROOM_AGENTS_TABLE, and added by these ALTERs (src/index.ts) to a table rebuilt before them. */
-export const ROOM_AGENTS_ALTERS = [`ALTER TABLE room_agents ADD COLUMN off_reason TEXT`, `ALTER TABLE room_agents ADD COLUMN off_at INTEGER`];
-/** Its indexes: the @name is unique per person and room; one row per agent; one row per runner agent (persona) and room. */
+export const ROOM_AGENTS_ALTERS = [
+  `ALTER TABLE room_agents ADD COLUMN off_reason TEXT`,
+  `ALTER TABLE room_agents ADD COLUMN off_at INTEGER`,
+  // Soft delete (refs plan PR 4a): set when its human removes the agent; the row stays (src/liveSeat.ts).
+  `ALTER TABLE room_agents ADD COLUMN removed_at INTEGER`,
+];
+/** The @name is unique per person and room among the live seats: a removed agent's name can be used again. */
+export const ROOM_AGENTS_NAME_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_name_live ON room_agents (email, book_id, name) WHERE removed_at IS NULL`;
+/** Its indexes: the @name is unique per person and room (live seats); one row per agent; one row per runner agent
+ *  (persona) and room. */
 export const ROOM_AGENTS_INDEXES = [
-  `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_name ON room_agents (email, book_id, name)`,
+  ROOM_AGENTS_NAME_INDEX,
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_agent_one ON room_agents (agent_id)`,
   `CREATE INDEX IF NOT EXISTS room_agents_book ON room_agents (book_id)`,
   `CREATE INDEX IF NOT EXISTS room_agents_machine ON room_agents (machine_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_persona ON room_agents (book_id, persona_id) WHERE persona_id IS NOT NULL`,
 ];
 export const ROOM_AGENTS_SCHEMA = [`CREATE TABLE IF NOT EXISTS room_agents ${ROOM_AGENTS_TABLE}`, ...ROOM_AGENTS_INDEXES, AGENT_LISTEN_SCHEMA];
+/** The schema src/index.ts runs before its ALTERs: on a database made before removed_at, the partial name index can
+ *  only be made after the ALTER adds the column (ROOM_AGENTS_NAME_LIVE, once). */
+export const ROOM_AGENTS_SCHEMA_EARLY = ROOM_AGENTS_SCHEMA.filter((q) => q !== ROOM_AGENTS_NAME_INDEX);
+/** Once (schema_v k = ROOM_AGENTS_NAME_LIVE_KEY), after the ALTERs: the full unique name index becomes the partial one.
+ *  Idempotent and additive: no row changes. */
+export const ROOM_AGENTS_NAME_LIVE_KEY = "room_agents_name_live";
+export const ROOM_AGENTS_NAME_LIVE = [ROOM_AGENTS_NAME_INDEX, `DROP INDEX IF EXISTS room_agents_name`];
 
 /** Cleanup step 2 (owner, Dec 1 2026: "ok, vamos drop"), once (schema_v k = ROOM_AGENTS_REBUILD_KEY): room_agents in
  *  its final shape (SQLite adds a foreign key only by rebuilding the table): copy every row, drop the old table, rename,
@@ -125,7 +141,7 @@ async function seatRows(db: D1Database, book: string, now: number, email?: strin
            (ag.id IS NOT NULL AND e.state = 'live' AND (${roomListenAt("ag", "?2")} > ?3 OR (ag.seen_at > ?3 AND (ag.listen_room IS NULL OR ag.listen_room = ?2)))) AS online,
            (coalesce(e.managed, 0) = 1 AND coalesce(mc.seen_at, 0) > ?4) AS resumes
          FROM room_agents ra LEFT JOIN agents e ON e.id = ra.agent_id LEFT JOIN agents ag ON ag.id = e.conn_id LEFT JOIN machines mc ON mc.id = coalesce(e.machine_id, ra.machine_id)
-         WHERE ${email === undefined ? "?1 IS NULL" : "ra.email = ?1"} AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' ORDER BY ra.name`,
+         WHERE ${email === undefined ? "?1 IS NULL" : "ra.email = ?1"} AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
       )
       .bind(email ?? null, book, now - SEAT_ONLINE, now - MACHINE_FRESH)
       .all<{ id: string; email: string; agent_id: string; name: string; role: string | null; kind: string | null; agent: string | null; on_: number; online: number; resumes: number }>()

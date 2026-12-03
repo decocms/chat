@@ -2,6 +2,7 @@
 // their @handle, and its agents (room_agents) with their name and human. Read from D1 when an agent is made or
 // renamed, a handle changes or a person joins: never on a message's path.
 import { roomClashes, type NamesRoom } from "../shared/refs";
+import { LIVE_SEAT } from "./liveSeat";
 
 type Stmt = { bind(...values: unknown[]): Stmt; all<T = unknown>(): Promise<{ results: T[] }> };
 export type NamesDb = { prepare(sql: string): Stmt };
@@ -21,7 +22,7 @@ const group = (people: PersonRow[], agents: AgentRow[]) => {
 export async function namesRoom(db: NamesDb, book: string): Promise<NamesRoom> {
   const [people, agents] = await Promise.all([
     db.prepare(`SELECT m.book_id, m.email, u.handle FROM members m LEFT JOIN users u ON u.email = m.email WHERE m.book_id = ?`).bind(book).all<PersonRow>(),
-    db.prepare(`SELECT book_id, id, email, name FROM room_agents WHERE book_id = ?`).bind(book).all<AgentRow>(),
+    db.prepare(`SELECT book_id, id, email, name FROM room_agents WHERE book_id = ? AND ${LIVE_SEAT()}`).bind(book).all<AgentRow>(),
   ]);
   return group(people.results, agents.results).get(book) ?? { people: [], agents: [] };
 }
@@ -31,7 +32,7 @@ export async function namesRoomsOf(db: NamesDb, email: string): Promise<Map<stri
   const mine = `SELECT book_id FROM members WHERE email = ?`;
   const [people, agents] = await Promise.all([
     db.prepare(`SELECT m.book_id, m.email, u.handle FROM members m LEFT JOIN users u ON u.email = m.email WHERE m.book_id IN (${mine})`).bind(email).all<PersonRow>(),
-    db.prepare(`SELECT book_id, id, email, name FROM room_agents WHERE book_id IN (${mine})`).bind(email).all<AgentRow>(),
+    db.prepare(`SELECT book_id, id, email, name FROM room_agents WHERE book_id IN (${mine}) AND ${LIVE_SEAT()}`).bind(email).all<AgentRow>(),
   ]);
   return group(people.results, agents.results);
 }

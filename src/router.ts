@@ -12,6 +12,7 @@ import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
 import { handlesOf } from "../shared/roles";
 import { jev, own, whichOf } from "./router-jev";
+import { LIVE_SEAT } from "./liveSeat";
 
 /**
  * The hub's router (Nov 2026; an A/B of three arms in room f94aedb83899 #1959-#1961, then on for everyone with hybrid on
@@ -117,7 +118,7 @@ export async function decideMessage(env: Env, room: RoomPorts, me: { email: stri
     ? new Set(
         (
           await db
-            .prepare(`SELECT name FROM room_agents WHERE email = ?1 AND book_id = ?2 UNION SELECT name FROM sandboxes WHERE email = ?1 AND book_id = ?2`)
+            .prepare(`SELECT name FROM room_agents WHERE email = ?1 AND book_id = ?2 AND ${LIVE_SEAT()} UNION SELECT name FROM sandboxes WHERE email = ?1 AND book_id = ?2`)
             .bind(me.email, bookId)
             .all<{ name: string }>()
         ).results.map((r) => r.name),
