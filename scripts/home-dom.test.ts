@@ -246,7 +246,15 @@ test("Inbox → a DM → another DM → Inbox keeps the one DM list: the same no
   expect(
     target.querySelector("[data-home-dms] [data-test-dm-foot]")?.textContent,
   ).toBe("Your agents");
+  // DM → DM: the section's node stays; between the two rooms' agents it shows the skeleton, never nothing.
+  const section = target.querySelector("[data-dm-agents]")!;
   dmFoot.set(null);
+  await flush();
+  expect(target.querySelector("[data-dm-agents]")).toBe(section);
+  expect(section.querySelector('[data-agent-foot="loading"]')).not.toBeNull();
+  h.services.actions.navigate({ roomId: `dm${"b".repeat(20)}` });
+  await flush();
+  expect(target.querySelector("[data-dm-agents]")).toBe(section);
   console.log(
     `DM list across Inbox → DM → DM → Inbox: ${before.length} nodes, ${remounted} remounted`,
   );

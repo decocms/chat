@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { isDmId } from "../../../shared/dm";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -420,7 +421,19 @@
                 services.personal.invalidate();
                 void services.personal.refresh();
               }}
-            />{/if}{#if dmRoute && $dmFoot}{@render $dmFoot()}{/if}<AccountRow
+            />{/if}{#if dmRoute}<!-- One node for the whole DM visit, DM → DM too: the open DM's agents (dmFoot.ts), or their
+              skeleton while the next DM's land, never nothing (Gimenes: the section blinked). -->
+            <div data-dm-agents>
+              {#if $dmFoot}{@render $dmFoot()}{:else}<div
+                  data-document-pane="agents"
+                >
+                  <AgentFootSkeleton
+                    title={services.language === "en"
+                      ? "Your agents"
+                      : "Seus agents"}
+                  />
+                </div>{/if}
+            </div>{/if}<AccountRow
             me={$personal.me}
             current={settings}
           /></UserCenter

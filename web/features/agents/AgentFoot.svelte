@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgentFootSkeleton from "./AgentFootSkeleton.svelte";
   import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -270,12 +271,14 @@
     ></span
   >{/snippet}
 
-{#if data && empty}
+{#if !data}<AgentFootSkeleton
+    title={L("Seus agents", "Your agents")}
+  />{:else if empty}
   <!-- No agent yet: no accordion, one way in ("Conectar", the wizard). -->
   <div
     data-agent-foot="setup"
     data-agent-status={foot}
-    class="flex min-w-0 items-center gap-1"
+    class="flex min-w-0 animate-in items-center gap-1 duration-150 fade-in motion-reduce:animate-none"
   >
     <div
       class="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 font-sans text-foreground"
@@ -286,13 +289,13 @@
       >{text("connectShort")}</Button
     >
   </div>
-{:else if data}
+{:else}
   <Collapsible bind:open>
     <div
       data-agent-foot="here"
       data-agent-status={foot}
       data-agent-open={open}
-      class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5"
+      class="grid min-w-0 animate-in grid-cols-[minmax(0,1fr)] gap-0.5 duration-150 fade-in motion-reduce:animate-none"
     >
       <div class="flex min-w-0 items-center gap-1">
         <CollapsibleTrigger>
