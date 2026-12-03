@@ -2335,6 +2335,34 @@ describe("chat", () => {
     expect(external.target).toBe("_blank");
     expect(external.rel).toContain("noopener");
   }, 30_000);
+  test("a member's name over a message opens your DM with them; an agent's, yours and an ex-member's do not (Gimenes #5298)", () => {
+    const room = {
+      ...fixture(),
+      members: ["me@test", "bia@test"],
+      messages: [
+        { ...message(1, "oi"), author: "bia@test", kind: "human" },
+        { ...message(2, "feito"), author: "bia@test" },
+        { ...message(3, "eu"), author: "me@test", kind: "human" },
+        { ...message(4, "tchau"), author: "ana@test", kind: "human" },
+      ],
+    };
+    const opened: string[] = [];
+    const { target } = renderChat(room, {
+      actions: {
+        request: async (): Promise<CommandOutcome> => ({ ok: true }),
+        draftReply: () => {},
+        reply: () => {},
+        navigate: () => {},
+        openFile: () => {},
+        openPerson: (email) => opened.push(email),
+      },
+    });
+    const links = [...target.querySelectorAll<HTMLElement>("[data-author-dm]")];
+    expect(links.map((l) => l.dataset.authorDm)).toEqual(["bia@test"]);
+    expect(links[0].closest("[data-chat-message]")?.id).toBe("m1");
+    links[0].click();
+    expect(opened).toEqual(["bia@test"]);
+  });
   test("live cards expose four-series legend/axis/tooltips, Field delta and primary links", async () => {
     const card = {
       root: "c",

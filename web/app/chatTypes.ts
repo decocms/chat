@@ -77,6 +77,8 @@ export type ChatActions = {
   /** A link to this app (a room, thread or message) in a message: go there in this tab. */
   openAppLink?: (link: AppLink) => void;
   ensureFileIndex?: () => void;
+  /** A click on a person's @mention or on their name over a message: the DM with that person (Gimenes #5298). */
+  openPerson?: (email: string) => void;
   reply: (id: number) => void;
   /** Opens a thread of this room (a new one made from a message, Gimenes #4123). */
   openThread?: (id: string) => void;

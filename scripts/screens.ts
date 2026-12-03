@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--authordm] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2356,6 +2356,7 @@ try {
   if (flag("tilde")) await tildeScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
+  if (flag("authordm")) await authorDmScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -5340,13 +5341,8 @@ async function dmUnreadScreens(
     email: string;
     dm: string;
   };
-  const bia = `bia@${email.split("@")[1]}`;
-  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${bia}', 'Bia de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${bia}')`}`.quiet();
-  const secret = (await Bun.file(".dev.vars").text()).match(
-    /^SESSION_SECRET=["']?([^"'\n]+)/m,
-  )?.[1];
-  if (!secret) throw new Error("dmunread: SESSION_SECRET is not in .dev.vars");
-  const dm = await dmId({ SESSION_SECRET: secret } as never, email, bia);
+  const bia = await colleagueIn(room, email);
+  const dm = await dmWith(email, bia, "dmunread");
   const other = await browser.newContext({
     viewport: { width: 1440, height: 900 },
   });
@@ -5379,4 +5375,66 @@ async function dmUnreadScreens(
   if (!count) throw new Error("dmunread: the rail's DM has no red number");
   if (dot && !flag("before"))
     throw new Error("dmunread: the DM row still has the left dot");
+}
+
+/** The id of two people's DM, as the local Worker makes it (the SESSION_SECRET of .dev.vars). */
+async function dmWith(a: string, b: string, state: string) {
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error(`${state}: SESSION_SECRET is not in .dev.vars`);
+  return dmId({ SESSION_SECRET: secret } as never, a, b);
+}
+
+/** Bia de Teste, a colleague on the test email's domain, as a member of the room (local D1): her email. */
+async function colleagueIn(room: string, email: string) {
+  const bia = `bia@${email.split("@")[1]}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${bia}', 'Bia de Teste'); INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${bia}')`}`.quiet();
+  return bia;
+}
+
+/**
+ * A person's name over a message opens your DM with them (--authordm, Hugo): Bia writes in the test room, the test
+ * email hovers her name at 1440 px, clicks it and lands in the DM. The run fails if her name is not a link, if your
+ * own name is one, or if the click does not open the DM with her.
+ */
+async function authorDmScreens(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  shots: string[],
+  room: string,
+) {
+  const { email } = (await me.clone().json()) as { email: string };
+  const bia = await colleagueIn(room, email);
+  const dm = await dmWith(email, bia, "authordm");
+  const other = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await other.addCookies([{ name: "dev_as", value: bia, url: base }]);
+  const writer = await other.newPage();
+  await writer.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await send(writer, "Oi! Me chama na DM.");
+  await other.close();
+  const desk = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
+  const page = await desk.newPage();
+  await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const name = page.locator(`[data-author-dm="${bia}"]`).last();
+  await name.waitFor({ timeout: 8000 });
+  if (await page.locator(`[data-author-dm="${email}"]`).count())
+    throw new Error("authordm: your own name is a link");
+  await name.hover();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "author-dm-hover-1440.png") });
+  await name.click();
+  await page.waitForURL(`${base}/b/${dm}**`, { timeout: 8000 }).catch(() => {
+    throw new Error(
+      `authordm: the click did not open the DM with Bia (${page.url()})`,
+    );
+  });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: join(out, "author-dm-open-1440.png") });
+  shots.push("author-dm-hover-1440.png", "author-dm-open-1440.png");
+  await desk.close();
 }
