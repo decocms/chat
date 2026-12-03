@@ -680,14 +680,14 @@
           />{/each}{/if}
       <!-- One bar under the message (Gui #2761): reactions on the left, acks and seen on the right. Only when there
            is something in it (chips or acks): the quick reactions are in the hover toolbar, with reply (Valls), so a
-           hover adds nothing under a message and covers nothing below it. It pulls up over the body's 4px gap, inside
-           the message. Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
+           hover adds nothing under a message and covers nothing below it. It keeps the body's 4px gap above it, so the
+           chips do not stick to the text or a question's choices (Gimenes). Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
       {#if !origin && !outgoing && !editing && (footer || reacted)}<div
           data-reaction-row={m.id}
           data-faces-only={facesOnly || undefined}
           class={[
-            "-mt-1 flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
+            "flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
             // Faces only: under the message, in the gap (top-full, 24px high, the faces centered in it), right-aligned.
