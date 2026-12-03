@@ -171,6 +171,7 @@ import {
   ownerHandle,
   parseRefs,
   acceptClientRefs,
+  addressedIds,
   viaLabel,
   type MessageRefs,
   type SentRefs,
@@ -2156,6 +2157,9 @@ export class Book extends DurableObject<Env> {
               ),
             )
           : new Map<string, WakePlan>();
+        // No wake plan read the room (roles, no seats, an error): the refs are written on their own.
+        if (m.refs == null)
+          this.storeRefs(m.id, m.text ?? "", m.author, m.mentions);
         const groups = new Map<string, { to?: string[]; emails: string[] }>();
         const held: [string, Extract<WakePlan, { hold: true }>][] = [];
         for (const e of members) {
@@ -2234,17 +2238,59 @@ export class Book extends DurableObject<Env> {
     if (this.roles().length) return out;
     const seats = await roomSeats(this.env.DB, bookId);
     if (!seats.length) return out;
-    const [sbx, off] = await Promise.all([
+    // The members' users rows also give the names and handles its refs resolve with (refs plan, item 7): a message
+    // with a mention costs no D1 read more than one without.
+    const [sbx, users] = await Promise.all([
       this.env.DB.prepare(`SELECT email, name FROM sandboxes WHERE book_id = ?`)
         .bind(bookId)
         .all<{ email: string; name: string }>(),
       this.env.DB.prepare(
-        `SELECT email FROM users WHERE router = 0 AND email IN (SELECT value FROM json_each(?))`,
+        `SELECT email, name, handle, router FROM users WHERE email IN (SELECT value FROM json_each(?))`,
       )
         .bind(JSON.stringify(members))
-        .all<{ email: string }>(),
+        .all<{
+          email: string;
+          name: string | null;
+          handle: string | null;
+          router: number | null;
+        }>(),
     ]);
-    const routerOff = new Set(off.results.map((r) => r.email));
+    const routerOff = new Set(
+      users.results.filter((r) => r.router === 0).map((r) => r.email),
+    );
+    if (m.refs == null) {
+      const refs = parseRefs(m.text ?? "").length
+        ? acceptClientRefs(
+            m.text ?? "",
+            m.mentions,
+            {
+              members,
+              names: Object.fromEntries(
+                users.results.flatMap((u) =>
+                  u.name ? [[u.email, u.name]] : [],
+                ),
+              ),
+              handles: Object.fromEntries(
+                users.results.flatMap((u) =>
+                  u.handle ? [[u.email, u.handle]] : [],
+                ),
+              ),
+              agents: seats.map((x) => ({
+                agent_id: x.agent_id,
+                owner: x.email,
+                name: x.name,
+              })),
+            },
+            m.author,
+          )
+        : { people: [], agents: [], unresolved: [] };
+      this.sql.exec(
+        `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
+        JSON.stringify(refs),
+        m.id,
+      );
+      m.refs = refs;
+    }
     for (const email of members) {
       const mine = seats.filter((s) => s.email === email);
       if (!mine.length || mine.some((s) => s.role)) continue;
@@ -3337,7 +3383,10 @@ export class Book extends DurableObject<Env> {
         extra.agentId ?? null,
       )
       .one().id as number;
-    this.storeRefs(id, text, author, extra.mentions);
+    // A message that pokes the room gets its refs from the wake plan's reads (pokeMessage, refs plan item 7: no D1
+    // read of its own); a quiet or private one here.
+    if (extra.quiet || privateTo)
+      this.storeRefs(id, text, author, extra.mentions);
     const m: Msg = {
       id,
       thread,
@@ -3402,8 +3451,15 @@ export class Book extends DurableObject<Env> {
             reply_to: replyTo,
             agent_name: extra.agentName ?? null,
             ts,
+            ...(extra.mentions ? { mentions: extra.mentions } : {}),
           },
-        }).then(() => this.readOnPost(author, byPerson, id)),
+        })
+          .catch((e) => {
+            // No poke, no wake plan: the refs are written on their own.
+            this.storeRefs(id, text, author, extra.mentions);
+            throw e;
+          })
+          .then(() => this.readOnPost(author, byPerson, id)),
       );
     if (!extra.quiet && !privateTo)
       this.readInThread(thread, id, byPerson ? author : null);
@@ -5978,6 +6034,10 @@ export class Book extends DurableObject<Env> {
       reply_to: number | null;
       agent_name: string | null;
       ts: number;
+      /** messages.refs (JSON or parsed): the @ step by id (refs plan, item 7). */
+      refs?: MessageRefs | string | null;
+      /** A new message's client picks (refs plan, item 6), for wakePlan's refs. */
+      mentions?: SentRefs;
     },
     handles: string[],
   ): AddrMsg {
@@ -6027,6 +6087,7 @@ export class Book extends DurableObject<Env> {
       thread_owner: owner ?? null,
       agent_name: from === "own_agent" ? m.agent_name : null,
       handles,
+      at_ids: addressedIds(m.refs),
     };
   }
   /** The person's agents that are not seats but have @names here: their sandboxes and the room's roles. */
@@ -6173,7 +6234,7 @@ export class Book extends DurableObject<Env> {
         agent_name: string | null;
         ts: number;
       }>(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
         since,
       )
       .toArray();
@@ -6300,7 +6361,7 @@ export class Book extends DurableObject<Env> {
         // What its address needs (src/router-rule.ts address): the router stores the address with its decision.
         addr: this.addrInput(
           email,
-          m as Parameters<Book["addrInput"]>[1],
+          m as unknown as Parameters<Book["addrInput"]>[1],
           handles,
         ),
       };
@@ -6450,6 +6511,7 @@ export class Book extends DurableObject<Env> {
               reply_to: m.reply_to ?? null,
               agent_name: m.agent_name ?? null,
               ts: m.ts,
+              refs: m.refs ?? null,
             })),
             seatsNow,
           )

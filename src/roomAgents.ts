@@ -154,10 +154,9 @@ export async function seatsOf(
   email: string,
   book: string,
   now = Date.now(),
-): Promise<(AddrSeat & { agent: string | null })[]> {
-  return (await seatRows(db, book, now, email)).map(
-    ({ email: _e, agent_id: _a, ...s }) => s,
-  );
+): Promise<(AddrSeat & { agent: string | null; agent_id: string })[]> {
+  // With the agent id: the @ step matches by id (src/router-rule.ts address, refs plan item 7).
+  return (await seatRows(db, book, now, email)).map(({ email: _e, ...s }) => s);
 }
 /** seatsOf with each seat's agent id (`a_`): read_room's to_agent_ids (refs plan, item 6). The same one query. */
 export async function seatIdsOf(
