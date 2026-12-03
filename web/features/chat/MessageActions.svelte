@@ -13,6 +13,7 @@
   import TooltipProvider from "../../lib/studio/TooltipProvider.svelte";
   import { cn } from "../../lib/studio/utils";
   import { copyChatText } from "./clipboard";
+  import { copiedText } from "./model";
   import EmojiPicker from "../composer/EmojiPicker.svelte";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
@@ -236,7 +237,9 @@
     clearTimeout(reset);
     const text = link
       ? `${location.origin}/b/${roomId}${message.thread && message.thread !== "main" ? `?t=${encodeURIComponent(message.thread)}` : ""}#m${message.id}`
-      : message.text || message.files?.map((f) => f.name).join("\n") || "";
+      : (message.text && copiedText(message, vb)) ||
+        message.files?.map((f) => f.name).join("\n") ||
+        "";
     if (!text) {
       issue = "empty";
       return;

@@ -1,0 +1,203 @@
+// Agent chips from ids (refs plan, item 10), in real Chromium against a real loopback Worker (DEV_EMAIL). CI runs it
+// with the composer-paste suite (`bun scripts/application-ci.ts --suite composer-paste`, job browser-composer-paste),
+// on pull requests and on main.
+//
+// Cases:
+//  a  a person's @claude to their own agent is a chip of that agent (from the message's refs)
+//  b  after the agent is renamed, the same message's chip shows its new name (the refs name it by id)
+//  c  a message without refs (as an old cached one has none) still draws its chip from the text
+// The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
+// without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
+// screenshot per case.
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { chromium, expect as baseExpect, type Page } from "@playwright/test";
+
+const expect = baseExpect.configure({ timeout: 30_000 });
+const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
+assert(
+  /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
+  "Use a loopback test Worker with DEV_EMAIL enabled",
+);
+const state = process.env.TEST_WORKER_STATE;
+assert(state, "TEST_WORKER_STATE: the Worker's --persist-to directory");
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-refs-chips";
+await mkdir(output, { recursive: true });
+
+/** One statement on the Worker's local D1 (the same files `wrangler dev --persist-to` uses). */
+function d1(sql: string) {
+  const run = Bun.spawnSync(
+    [
+      process.execPath,
+      "x",
+      "--no-install",
+      "wrangler",
+      "d1",
+      "execute",
+      "chat",
+      "--local",
+      "--persist-to",
+      state!,
+      "--command",
+      sql,
+    ],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  assert.equal(run.exitCode, 0, `d1: ${run.stderr.toString().slice(0, 400)}`);
+}
+
+const browser = await chromium.launch({
+  headless: true,
+  args: ["--no-sandbox", "--disable-gpu"],
+});
+const results: Record<
+  string,
+  { ok: boolean; error?: string; detail?: unknown }
+> = {};
+
+async function person(email: string) {
+  const context = await browser.newContext({
+    locale: "en-US",
+    viewport: { width: 1440, height: 900 },
+  });
+  context.setDefaultTimeout(30_000);
+  await context.addCookies([{ name: "vb_lang", value: "en", url: base }]);
+  const page = await context.newPage();
+  await page.goto(`${base}/api/dev/as?email=${encodeURIComponent(email)}`);
+  return page;
+}
+const post = (page: Page, path: string, body: unknown) =>
+  page.evaluate(
+    async ([to, json]) =>
+      (
+        await fetch(to as string, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(json),
+        })
+      ).text(),
+    [path, body] as const,
+  );
+
+async function open(page: Page, id: string) {
+  await page.goto(`${base}/b/${id}`);
+  await expect(page.locator("[data-composer] textarea").first()).toBeVisible();
+  await page.waitForTimeout(500);
+  if (await page.getByRole("dialog").count()) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+}
+
+/** Takes every message's refs out, as an old cached message has none: in HTTP JSON and in socket frames. */
+function stripRefs(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripRefs);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== "refs")
+      .map(([key, inner]) => [key, stripRefs(inner)]),
+  );
+}
+
+async function run(name: string, fn: () => Promise<unknown>) {
+  try {
+    const detail = await fn();
+    results[name] = { ok: true, ...(detail ? { detail } : {}) };
+    console.log(`PASS ${name}`);
+  } catch (error) {
+    results[name] = {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+    console.log(`FAIL ${name}: ${results[name].error}`);
+  }
+}
+
+try {
+  const email = "ana-chips@example.com";
+  const ana = await person(email);
+  const room = JSON.parse(
+    await post(ana, "/api/books", { title: "Agent chips" }),
+  ).id as string;
+  assert(room, "no room");
+  const agent = `a_chips${Date.now().toString(36)}`;
+  d1(
+    `INSERT INTO agents (id, email, client, kind, state, created_at, seen_at) VALUES ('${agent}', '${email}', 'claude-code', 'claude', 'live', ${Date.now()}, ${Date.now()})`,
+  );
+  d1(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('ra_${agent}', '${email}', '${room}', '${agent}', 'claude', 'claude', 0)`,
+  );
+  const sent = JSON.parse(
+    await post(ana, `/api/books/${room}/post`, {
+      text: "@claude olha o deploy",
+      client_id: `chips-${Date.now()}`,
+    }),
+  );
+  assert(sent.ok, `post: ${JSON.stringify(sent)}`);
+  const chip = (page: Page, name: string) =>
+    page.locator(`[data-rich-agent-mention="${name}"]`).first();
+
+  await run("a-chip-from-refs", async () => {
+    await open(ana, room);
+    await expect(chip(ana, "claude")).toBeVisible();
+    await expect(chip(ana, "claude")).toHaveAttribute(
+      "data-agent-owner",
+      email,
+    );
+    await ana.screenshot({ path: `${output}/a.png` });
+  });
+
+  await run("b-chip-after-rename", async () => {
+    d1(`UPDATE room_agents SET name = 'revisor' WHERE id = 'ra_${agent}'`);
+    await open(ana, room);
+    await expect(chip(ana, "revisor")).toBeVisible();
+    await expect(chip(ana, "revisor")).toHaveText("@revisor");
+    // The stored text is unchanged.
+    await expect(ana.getByText("olha o deploy").first()).toBeVisible();
+    await ana.screenshot({ path: `${output}/b.png` });
+  });
+
+  await run("c-old-message-without-refs", async () => {
+    // A fresh browser (no replica) whose every read comes without refs.
+    const page = await person(email);
+    await page.route(`${base}/api/**`, async (route) => {
+      const response = await route.fetch();
+      const type = response.headers()["content-type"] ?? "";
+      if (!type.includes("application/json"))
+        return route.fulfill({ response });
+      const body = stripRefs(await response.json());
+      await route.fulfill({ response, json: body });
+    });
+    await page.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => {
+        if (typeof message !== "string") return ws.send(message);
+        try {
+          ws.send(JSON.stringify(stripRefs(JSON.parse(message))));
+        } catch {
+          ws.send(message);
+        }
+      });
+      ws.onMessage((message) => server.send(message));
+    });
+    await open(page, room);
+    // Its text decides: `@claude` is the author's agent by the name it was typed with.
+    await expect(chip(page, "claude")).toBeVisible();
+    await expect(page.getByText("olha o deploy").first()).toBeVisible();
+    await page.screenshot({ path: `${output}/c.png` });
+  });
+} finally {
+  await writeFile(
+    `${output}/results.json`,
+    JSON.stringify(results, null, 2) + "\n",
+  );
+  await browser.close();
+}
+console.log(JSON.stringify(results, null, 2));
+const failed = Object.entries(results).filter(([, r]) => !r.ok);
+assert.equal(
+  failed.length,
+  0,
+  `Failed: ${failed.map(([name]) => name).join(", ")}`,
+);

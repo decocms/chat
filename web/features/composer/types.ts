@@ -19,6 +19,8 @@ export type ComposerAgent = Pick<
   sandbox?: boolean;
   /** Its kind (claude, codex…): the mark the @ list shows. */
   kind?: string;
+  /** Its `a_` id (refs plan, item 10); a sandbox has none. */
+  agent_id?: string;
 };
 /** Someone of your company email domain (/api/me people): `@` offers them with "Convidar" when not in the room. */
 export type ComposerColleague = Readonly<{

@@ -21,6 +21,14 @@ export type RichAuthor = {
   /** How the app names them ("Gimenes"), for "Gimenes's claude". */
   name: string;
   agents?: readonly string[];
+  /** What its @tags named when it was posted, by folded tag (refs plan, item 10): an agent under its current name
+   *  and person, or a person. The chips read this first and fall back to the text. */
+  refs?: Readonly<
+    Record<
+      string,
+      { agent: string; email: string; ownerName: string } | { email: string }
+    >
+  >;
 };
 export type RichFileReference = {
   roomId: string;
