@@ -13,11 +13,9 @@
   import { studioType } from "../../lib/components/type";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
   import { cn } from "../../lib/studio/utils";
-  import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import LiveFrame from "./LiveFrame.svelte";
   import { readable, type Readable } from "svelte/store";
   import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
@@ -418,23 +416,33 @@
 <!-- In the sidebar it takes its full height: the whole sidebar scrolls, never a list inside it. -->
 <section
   class="shrink-0 space-y-0.5 bg-sidebar font-sans text-sm leading-5 text-sidebar-foreground outline-none"
-  aria-labelledby={`pins-title-${room.id}`}
+  aria-label={t("Fixados")}
   bind:this={sectionElement}
   tabindex="-1"
   data-pins
 >
-  <SectionHeader id={`pins-title-${room.id}`} title={t("Fixados")} inset>
-    {#snippet action()}<IconButton
-        data-pin-add
-        label={t("Fixar um link")}
-        size="icon-xs"
-        class="size-[26px] rounded-lg"
-        tooltipSide="bottom"
-        bind:ref={addButton}
-        disabled={!live}
-        onclick={open}><Icon icon="plus" /></IconButton
-      >{/snippet}
-  </SectionHeader>
+  <!-- Variant B with C's copy (Gimenes): no "Fixados" label, a compact add row on top at every count, its dashed
+       tile in the pin icon's column (24px tall) so its text lines up with the pin titles below. -->
+  <button
+    type="button"
+    data-pin-add
+    aria-label={t("Fixar um link")}
+    class="group/add relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 py-1.5 text-left font-sans text-muted-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:transition-colors before:duration-150 before:content-[''] hover:text-sidebar-foreground hover:before:bg-sidebar-accent/70 focus-visible:before:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:before:transition-none"
+    bind:this={addButton}
+    disabled={!live}
+    onclick={open}
+  >
+    <span
+      class="relative z-[1] inline-grid h-6 w-8 shrink-0 place-items-center rounded-lg border border-dashed border-border transition-colors duration-150 group-hover/add:border-solid group-hover/add:border-muted-foreground max-md:w-10 motion-reduce:transition-none"
+      ><Icon icon="plus" size={14} /></span
+    ><span class="relative z-[1] flex min-w-0 flex-1 flex-col"
+      ><span class="min-w-0 truncate text-[12.5px] leading-4 font-medium"
+        >{t("Fixar um link")}</span
+      ><span class="min-w-0 truncate text-xs leading-4 text-muted-foreground"
+        >{t("Fica aqui no topo da sala")}</span
+      ></span
+    >
+  </button>
 
   <!-- A link to pin: the app's Dialog (Gimenes #8699), modal, so a paste in it stays in it (the composer's paste
        guard skips while a dialog is open). -->
@@ -753,19 +761,6 @@
         </li>
       {/each}
     </ul>
-  {:else if !$pinState.adding}
-    <button
-      type="button"
-      data-pin-empty
-      class="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-2 text-left font-sans text-sm leading-5 text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
-      disabled={!live}
-      onclick={open}
-    >
-      <span class="flex size-5 shrink-0 items-center justify-center"
-        ><Icon icon="pin-02" size={16} /></span
-      >
-      <span class="min-w-0 truncate">{t("Fixar site, repo ou app")}</span>
-    </button>
   {/if}
 </section>
 {#if liveTarget}<LiveFrame
