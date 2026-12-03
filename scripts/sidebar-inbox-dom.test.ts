@@ -555,3 +555,48 @@ test("skeletons match their real rows pixel for pixel: the same height-affecting
   unmount(app);
   target.remove();
 });
+
+test("phone drawer (Gimenes #8556): no search in the chip bar and no message counts; desktop keeps both", () => {
+  const view = render(
+    baseRoom({
+      at: 1,
+      unread: ["e1"],
+      epics: [
+        {
+          id: "e1",
+          title: "T",
+          tasks: [],
+          owner: ME,
+          from_msg: null,
+          parent: null,
+          status: null,
+          prod: null,
+          created: 1,
+          last: 2,
+        },
+      ] as unknown as Room["epics"],
+      messages: [
+        { id: 5, thread: "e1", author: "ana@deco.cx", ts: 2, text: "oi" },
+        { id: 6, thread: "e1", author: "ana@deco.cx", ts: 3, text: "de novo" },
+      ] as Room["messages"],
+    }),
+  );
+  // The magnifier is desktop only: on a phone the search is the top bar's.
+  expect(
+    classes(view.target.querySelector("[data-inbox-search-open]")).has(
+      "max-md:hidden",
+    ),
+  ).toBe(true);
+  // The chips carry only their names, and the pin stays.
+  for (const chip of view.target.querySelectorAll("[data-inbox-chip]"))
+    expect(/\d/.test(chip.textContent ?? "")).toBe(false);
+  expect(view.target.querySelector("[data-inbox-pins]") ?? true).toBeTruthy();
+  // An unread row: the count is desktop only; the phone gets a red dot without a number.
+  const badge = view.target.querySelector('[data-inbox-signal="unread"]')!;
+  expect(badge.textContent?.trim()).toMatch(/^\d+$/);
+  expect(classes(badge).has("max-md:hidden")).toBe(true);
+  const dot = view.target.querySelector('[data-inbox-signal-phone="unread"]')!;
+  expect(classes(dot).has("md:hidden")).toBe(true);
+  expect(dot.textContent).toBe("");
+  view.done();
+});

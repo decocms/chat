@@ -355,7 +355,7 @@
         data-inbox-search-open
         title={vb.t("Buscar (/)")}
         aria-label={vb.t("Buscar")}
-        class="grid size-[26px] cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+        class="grid size-[26px] cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground max-md:hidden"
         onclick={openSearch}><Icon icon="search-md" size={15} /></button
       >{#if pinned}<button
           type="button"
@@ -515,6 +515,7 @@
             >
               <div class="min-h-0 overflow-hidden">
                 <InboxRow
+                  phoneDot
                   data-inbox-row={row.epic.id}
                   selected={thread === row.epic.id}
                   title={row.epic.title}
