@@ -2354,6 +2354,7 @@ try {
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("tilde")) await tildeScreens(browser, shots);
+  if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   for (const [path, file] of [
@@ -4034,6 +4035,58 @@ async function tildeScreens(
   if (struck.join("|") !== "A|o cluster novo")
     throw new Error(`tilde: struck ${JSON.stringify(struck)}`);
   await page.close();
+}
+
+/** --agentgroups: two agents of one person post in a row, each twice (like @lek and @averdrian). They share the
+ *  author, so the chat drew one group under the first agent's name. Each agent must start its own group with its own
+ *  name. 1440 px and 390 px. The run fails if the rows do not group as A, A, B, B, or if the two heads have one name. */
+async function agentGroupsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const first = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await first("create_room", {
+    title: "Dois agents",
+  })) as { room_id: string };
+  await first.switchOn(room_id);
+  const second = await connectTestAgent(email, "Claude Code (test 2)");
+  await second.switchOn(room_id);
+  await first("post", { room_id, text: "Li o PR. O teste novo passa." });
+  await first("post", { room_id, text: "Falta só a screen." });
+  await second("post", { room_id, text: "Eu tiro a screen agora." });
+  await second("post", { room_id, text: "Pronto: está no PR." });
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale: "pt-BR",
+      ...(width < 768 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    const rows = page.locator("[data-chat-row]");
+    await rows.nth(3).waitFor({ timeout: 10000 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, `agentgroups-${width}.png`) });
+    shots.push(`agentgroups-${width}.png`);
+    const continuous = await page
+      .locator(
+        "[data-chat-row] [data-continuous], [data-chat-row][data-continuous]",
+      )
+      .count();
+    const heads = await page
+      .locator("[data-chat-row] [data-message-head] > span:first-child")
+      .allTextContents();
+    if (continuous !== 2 || heads.length !== 2 || heads[0] === heads[1])
+      throw new Error(
+        `agentgroups ${width}: ${continuous} continued rows, heads ${JSON.stringify(heads)}`,
+      );
+    await page.close();
+  }
 }
 
 async function codeCopyScreens(
