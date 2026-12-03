@@ -52,6 +52,7 @@
   import { tweetIds } from "../link-preview/tweets";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
   import { startedThread } from "./threadUndo";
+  import { classify } from "../optimistic";
   import { swipeMessage } from "./swipe";
   import PersonCard from "../profile/PersonCard.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
@@ -146,20 +147,25 @@
       threadTitle(m.text ?? "") ||
       threadTitle(messageSnippet(m, vb.t("votação"))) ||
       vb.t("Thread");
-    const outcome = await actions.request({
+    // Optimistic (root-room/session.ts): the room draws the thread as soon as the request goes, so it opens now, not
+    // after the server's answer. A refused create takes it away again and brings you back to this message
+    // (room-scope/controller.ts request).
+    const outcome = actions.request({
       t: "epic",
       title,
       from: m.id,
       id,
     });
+    actions.openThread?.(id);
+    const answer = await outcome;
     threadBusy = false;
-    if (!outcome.ok) {
+    if (classify(answer) === "refused") {
       threadError = vb.t("Não deu pra criar a thread.");
       return;
     }
     // From inside a thread the server also writes a line in main, and an undo would leave it there: no undo.
-    startedThread.set(m.thread === "main" ? { id, at: Date.now() } : null);
-    actions.openThread?.(id);
+    if (answer.ok)
+      startedThread.set(m.thread === "main" ? { id, at: Date.now() } : null);
   }
   function showToolbar() {
     toolbar = true;
