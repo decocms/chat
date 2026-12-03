@@ -534,6 +534,8 @@ export function services(
       ctx.waitUntil(done);
       return done;
     },
+    readThread: (roomId, thread, upTo) =>
+      bookStub(env, roomId).readThreadUpTo(roomId, email, thread, upTo),
     reviewsDismissed: (bookId, taskIds) =>
       bookStub(env, bookId)
         .dismissReviews(email, taskIds)

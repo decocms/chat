@@ -64,14 +64,41 @@ async function encrypt(payload: Bytes, sub: Sub): Promise<Bytes> {
 type Sub = { endpoint: string; p256dh: string; auth: string };
 /** `book`, `thread` and `msg`: the message the push is about (room id, thread id, message id). The Android app
  *  (src/fcm.ts) opens it; the web push payload carries them too and the service worker ignores them. */
-export type Push = { title: string; body: string; url: string; tag: string; book?: string; thread?: string; msg?: number };
+/** What a push is about (the FCM `kind`): the Android app draws a conversation only for message, mention and ask. */
+export type PushKind = "message" | "mention" | "ask" | "agent_wait" | "call" | "test";
+/** One push. Web push sends only the first seven fields (the service worker reads title, body, url and tag; the
+ *  payload has a 4 KB limit); the rest is for the Android app's conversation view and car (src/fcm.ts fcmMessage). */
+export type Push = {
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+  book?: string;
+  thread?: string;
+  msg?: number;
+  kind?: PushKind;
+  /** When the message was written (epoch ms). */
+  ts?: number;
+  /** Short plain text to read aloud (src/speech.ts). */
+  speech?: string;
+  /** The room's name (a DM: the other person's name) and the thread's ("" for the main thread). */
+  room_title?: string;
+  thread_title?: string;
+  /** Who wrote: a person's email, "ai" for @vibe, "<email>#<agent name>" for a person's agent. */
+  author?: string;
+  author_name?: string;
+  author_kind?: "human" | "agent";
+  dm?: boolean;
+  /** A later reply of the same turn (Book.replyPush): add it to the conversation, do not alert. Only to caps "silent". */
+  silent?: boolean;
+};
 
 /** Send to every device these people subscribed (with `endpoint`, to that one only). Dead endpoints (404/410) are dropped. No keys = no-op. */
 export async function pushTo(env: Env, emails: string[], p: Push, endpoint?: string) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !emails.length) return 0;
   const only = endpoint ? ` AND endpoint = ?` : "";
   const subs = (await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM push_subs WHERE email IN (${emails.map(() => "?").join(",")})${only}`).bind(...emails, ...(endpoint ? [endpoint] : [])).all<Sub>()).results;
-  const body = enc(JSON.stringify({ ...p, title: p.title.slice(0, 120), body: p.body.slice(0, 240) }));
+  const body = enc(JSON.stringify({ title: p.title.slice(0, 120), body: p.body.slice(0, 240), url: p.url, tag: p.tag, book: p.book, thread: p.thread, msg: p.msg }));
   let sent = 0;
   await Promise.all(subs.map(async (s) => {
     try {

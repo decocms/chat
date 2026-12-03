@@ -23,10 +23,11 @@ import { requestBytes, RequestBytesError } from "./requestBytes";
 import type { LegacyClientKind } from "../shared/legacy";
 import { SttQuery, SttResult, CallJoinResult, CallTracksBody, CallAnswerBody, CallCloseBody, CallLeaveBody, CALL_LIMIT, type CallSfuResult, type CallDescription, type CallTracksBody as CallTracksBodyType, type SttQuery as SttQueryType } from "../shared/schemas";
 import { speechAudio } from "./speechToText";
+import { toSpeech } from "./speech";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { ARCHIVED_SQL } from "./archived";
-import { resolveStatements } from "./resolveWaits";
+import { resolveStatements, threadReadStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
 // index.ts mounts this app after its auth middleware.
@@ -119,10 +120,14 @@ import {
   type ErrorBody,
   type OkResult,
   PostMessageBody,
+  MarkReadBody,
+  postOrigin,
+  type PostOrigin,
   type PostMessageResult,
   PushSubscribeBody,
   PushTestBody,
   FcmSubscribeBody,
+  storedCaps,
   FcmUnsubscribeBody,
   type PushKeyResult,
   type PushTestResult,
@@ -183,7 +188,7 @@ export interface ApiServices {
   callLeave(roomId: string, session: string): Promise<void>;
   /** A DM's call rings me: I say no (the ring stops; the caller stays in the call). */
   callDecline(roomId: string): Promise<void>;
-  humanPost(roomId: string, text: string, thread: string, clientId?: string, extra?: { routed?: boolean; files?: string[]; poll?: PostMessageBody["poll"] }): Promise<PostMessageResult>;
+  humanPost(roomId: string, text: string, thread: string, clientId?: string, extra?: { routed?: boolean; files?: string[]; poll?: PostMessageBody["poll"]; origin?: PostOrigin }): Promise<PostMessageResult>;
   /** One page of a thread (GET /api/books/:id/messages). The route checks membership first. */
   roomMessages(roomId: string, query: MessagesQuery): Promise<MessagesPage>;
   /** The content API's reads for the signed-in person (POST /api/rpc, src/contentRpc.ts). */
@@ -216,6 +221,10 @@ export interface ApiServices {
   /** Tell the person's tabs and devices to refetch /api/me, and mark its cached copy stale. Await it before answering a
    *  change the app reads back at once (it also runs after the response if not awaited). */
   pokeMe(): Promise<void>;
+  /** Read one thread of a room up to a message (default: its newest; never past it), and drop its queued @mention
+   *  e-mails. `read`: the id read up to (0: an empty thread); `room`: no thread was left unread, so the whole room was
+   *  marked read too. Null when the room has no such thread. The route checks membership first. */
+  readThread(roomId: string, thread: string, upTo?: number): Promise<{ read: number; room: boolean } | null>;
   /** Your ✓ on tasks in review (task ids; null = all of yours in the room): they stay cleared while still in review. */
   reviewsDismissed(roomId: string, taskIds: string[] | null): Promise<void>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
@@ -223,8 +232,10 @@ export interface ApiServices {
   vapidKey: string | null;
   /** FCM_SERVICE_ACCOUNT is set: the Android app can get pushes (src/fcm.ts). */
   fcmOn: boolean;
-  /** Push to your devices (web push and the Android app). With `endpoint` and/or `fcmToken`, only to those devices. */
-  pushToMe(p: { title: string; body: string; url: string; tag: string }, to?: { endpoint?: string; fcmToken?: string }): Promise<number>;
+  /** Push to your devices (web push and the Android app). With `endpoint` and/or `fcmToken`, only to those devices.
+   *  The welcome push is kind "test" (src/webpush.ts Push; not imported here, it would bring the Worker's Env to the
+   *  browser's types). */
+  pushToMe(p: { title: string; body: string; url: string; tag: string; kind?: "test"; ts?: number; speech?: string }, to?: { endpoint?: string; fcmToken?: string }): Promise<number>;
   /** Rows of one query, as the database returns them (routes parse them with a schema before answering). */
   sqlAll(query: string, ...binds: Bind[]): Promise<unknown[]>;
   /** Search the person's rooms (rate-limited per person: false = over the limit). */
@@ -433,10 +444,11 @@ const roomPosts = new Hono<ApiCtx>()
     async (c) => {
       const svc = c.get("svc"), id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json({ ok: false as const, error: "forbidden" } satisfies PostMessageResult, 403);
-      const { text, thread, client_id, routed, files, poll } = c.req.valid("json");
-      const out = await svc.humanPost(id, text, thread || "main", client_id, { routed, files, poll });
+      const { text, thread, client_id, routed, files, poll, via } = c.req.valid("json");
+      const origin = postOrigin(via);
+      const out = await svc.humanPost(id, text, thread || "main", client_id, { routed, files, poll, origin });
       if (!out.ok) return c.json({ ok: false as const, error: out.error } satisfies PostMessageResult, 400);
-      svc.track("home_route_sent", { book: id, epic: out.thread !== "main" });
+      svc.track("home_route_sent", { book: id, epic: out.thread !== "main", ...(origin ? { via: origin } : {}) });
       return c.json({ ok: true as const, id: out.id, thread: out.thread } satisfies PostMessageResult, 200);
     },
   )
@@ -486,10 +498,12 @@ export const api = roomPosts
   // The Android app's device (src/fcm.ts): one row per FCM token. It registers before FCM_SERVICE_ACCOUNT exists too.
   .post("/api/push/fcm/subscribe", body(FcmSubscribeBody, "bad token"), async (c) => {
     const b = c.req.valid("json"), svc = c.get("svc"), platform = b.platform ?? "android";
-    await svc.sql(`INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at) VALUES (?, ?, ?, ?)`, b.token, c.get("email"), platform, Date.now());
+    // caps: what this build can draw (FCM_CAPS, shared/schemas.ts). A subscribe without them (an older build) clears them.
+    const caps = storedCaps(b.caps);
+    await svc.sql(`INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at, caps) VALUES (?, ?, ?, ?, ?)`, b.token, c.get("email"), platform, Date.now(), caps);
     // At most FCM_MAX_DEVICES per person (each push sends one request per row): the oldest go.
     await svc.sql(`DELETE FROM fcm_tokens WHERE email = ?1 AND token NOT IN (SELECT token FROM fcm_tokens WHERE email = ?1 ORDER BY created_at DESC LIMIT ${FCM_MAX_DEVICES})`, c.get("email"));
-    svc.track("push_subscribed", { via: "fcm", platform });
+    svc.track("push_subscribed", { via: "fcm", platform, ...(caps ? { caps } : {}) });
     return c.json(ok, 200);
   })
   .post("/api/push/fcm/unsubscribe", body(FcmUnsubscribeBody, "bad token"), async (c) => {
@@ -502,7 +516,8 @@ export const api = roomPosts
     const [row] = await svc.sqlAll(`SELECT name FROM users WHERE email = ?`, c.get("email"));
     const name = zm.object({ name: zm.nullable(zm.string()) }).safeParse(row);
     const to = endpoint || fcm_token ? { endpoint, fcmToken: fcm_token } : undefined;
-    const sent = await svc.pushToMe({ ...testPush(svc.en, name.success ? name.data.name : null), url: "/", tag: "test" }, to);
+    const welcome = testPush(svc.en, name.success ? name.data.name : null);
+    const sent = await svc.pushToMe({ ...welcome, url: "/", tag: "test", kind: "test", ts: Date.now(), speech: toSpeech(welcome.body, svc.en) }, to);
     svc.track("push_test", { sent, device: to ? 1 : 0, ...(fcm_token ? { via: "fcm" } : {}) });
     return c.json({ ok: true as const, sent } satisfies PushTestResult, 200);
   })
@@ -635,10 +650,30 @@ export const api = roomPosts
     svc.track("book_left", { book: id });
     return c.json(ok, 200);
   })
-  // "Mark as read" in a room's menu: everything in the room up to now, for you only.
+  // "Mark as read" in a room's menu: everything in the room up to now, for you only. With a body { thread, upTo }
+  // (a thread's notification, the car): only that thread up to that message, and only its waits. No body, {} or no
+  // `thread`: the whole room, as before. The body is read by hand: a JSON content type with an empty body is the room.
   .post("/api/books/:id/read", async (c) => {
     const svc = c.get("svc"), id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const raw = (await c.req.text()).trim();
+    let input: unknown = {};
+    try {
+      if (raw) input = JSON.parse(raw);
+    } catch {
+      return c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }
+    const parsed = MarkReadBody.safeParse(input);
+    if (!parsed.success) return c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    const { thread, upTo } = parsed.data;
+    if (thread) {
+      const out = await svc.readThread(id, thread, upTo);
+      if (out === null) return c.json({ error: "unknown thread" } satisfies ErrorBody, 400);
+      if (out.read) await svc.sqlEach(threadReadStatements(c.get("email"), id, thread, out.read));
+      await svc.pokeMe(); // this tab's next read, and your other tabs and devices
+      svc.track("thread_marked_read", { book: id, upto: out.read ? 1 : 0, room: out.room });
+      return c.json(ok, 200);
+    }
     await svc.sql(
       `INSERT INTO human_reads (email, book_id, last_id) SELECT ?, id, coalesce(last_msg_id, 0) FROM books WHERE id = ? ON CONFLICT(email, book_id) DO UPDATE SET last_id = max(last_id, excluded.last_id)`,
       c.get("email"),

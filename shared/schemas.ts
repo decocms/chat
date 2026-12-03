@@ -32,8 +32,16 @@ export const PostMessageBody = z.object({
       multi: z.optional(z.boolean()),
     }),
   ),
+  /** Where it was written. "car": dictated in the car (Android Auto), maybe reworded by the voice assistant; the agents
+   *  that read it see `via: "car"` and answer short. Another value is ignored (a newer app, an older server). */
+  via: z.optional(z.string().check(z.maxLength(20))),
 });
 export type PostMessageBody = z.infer<typeof PostMessageBody>;
+/** The origins of a message that the room keeps (PostMessageBody.via). */
+export const POST_ORIGINS = ["car"] as const;
+export type PostOrigin = (typeof POST_ORIGINS)[number];
+export const postOrigin = (via: string | undefined): PostOrigin | undefined =>
+  POST_ORIGINS.find((o) => o === via);
 
 // Responses the browser reads back: validated at the boundary with the same schemas the types come from.
 export const PostMessageResult = z.union([
@@ -93,9 +101,25 @@ export const PushTestBody = z.object({
   /** The Android app: this device's FCM token. With `endpoint` or `fcm_token`, the push goes only to those devices. */
   fcm_token: z.optional(FcmToken),
 });
+/** What an app build says it can do (POST /api/push/fcm/subscribe `caps`, kept in fcm_tokens.caps):
+ *  - `conversation`: it draws your own agent's replies (kind message) as a conversation. Only these devices get them.
+ *  - `silent`: it honors `silent: "1"` (add to the conversation, no new sound). Only these devices get a silent push.
+ *  An older build sends none, so it gets exactly the pushes it got before. */
+export const FCM_CAPS = ["conversation", "silent"] as const;
+export type FcmCap = (typeof FCM_CAPS)[number];
+/** The known caps of a subscribe, as stored ("conversation,silent"); null when none. */
+export const storedCaps = (caps: readonly string[] | undefined) => {
+  const known = FCM_CAPS.filter((c) => caps?.includes(c));
+  return known.length ? known.join(",") : null;
+};
 export const FcmSubscribeBody = z.object({
   token: FcmToken,
   platform: z.optional(z.literal("android")),
+  /** What this app build can do with a push (FCM_CAPS): "conversation" (your agent's replies, kind message)
+   *  and "silent" (silent: "1"). Unknown values are ignored; no caps = the pushes of an older build. */
+  caps: z.optional(
+    z.array(z.string().check(z.maxLength(32))).check(z.maxLength(16)),
+  ),
 });
 export const FcmUnsubscribeBody = z.object({ token: FcmToken });
 export const PushUnsubscribeBody = z.object({
@@ -109,6 +133,13 @@ export const ResolveWaitBody = z.object({
    *  thread goes too, also what the app never loaded (the waits list is capped), so it cannot surface next. */
   thread: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
 });
+/** POST /api/books/:id/read. No body (or no `thread`): the whole room, as before. With `thread`: only that thread, up
+ *  to the message `upTo` (default: its newest message), and only that thread's waits (the car's "mark as read"). */
+export const MarkReadBody = z.object({
+  thread: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+  upTo: z.optional(z.int().check(z.minimum(1))),
+});
+export type MarkReadBody = z.infer<typeof MarkReadBody>;
 /** Many at once (the Inbox's "Resolve all"), each as ResolveWaitBody: at most 200. */
 export const ResolveWaitsBody = z.object({
   items: z.array(ResolveWaitBody).check(z.minLength(1), z.maxLength(200)),

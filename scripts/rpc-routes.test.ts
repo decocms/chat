@@ -54,7 +54,12 @@ const conn = {
 
 function fixture(overrides: Partial<ApiServices> = {}) {
   const writes: { query: string; values: (string | number | null)[] }[] = [];
-  const posted: { room: string; text: string; thread: string }[] = [];
+  const posted: {
+    room: string;
+    text: string;
+    thread: string;
+    origin?: string;
+  }[] = [];
   const pages: Record<string, unknown>[] = [];
   const uploaded: { room: string; type: string; size: number; name: string }[] =
     [];
@@ -150,8 +155,13 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       pages.push({ link: room, ...query });
       return { kind: "private" };
     },
-    humanPost: async (room, text, thread) => {
-      posted.push({ room, text, thread });
+    humanPost: async (room, text, thread, _clientId, extra) => {
+      posted.push({
+        room,
+        text,
+        thread,
+        ...(extra?.origin ? { origin: extra.origin } : {}),
+      });
       return text.trim()
         ? { ok: true, id: 42, thread }
         : { ok: false, error: "empty" };
@@ -186,6 +196,11 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     track: () => {},
     legacy: () => {},
     pokeMe: async () => {},
+    // The room has main and e1; e1's newest message is 50.
+    readThread: async (_room, thread, upTo) =>
+      thread === "main" || thread === "e1"
+        ? { read: Math.min(upTo ?? 50, 50), room: false }
+        : null,
     reviewsDismissed: async () => {},
     waitCleared: () => {},
     vapidKey: "public-key",
@@ -864,6 +879,23 @@ test("the Android app registers its FCM token for the signed-in person, also bef
   expect(tracked).toEqual([
     { name: "push_subscribed", dims: { via: "fcm", platform: "android" } },
   ]);
+  // A build that draws conversations says so: only the known caps are kept, in a fixed order. Without caps (an older
+  // build) the row has none, so it gets the pushes it always got.
+  expect(off.writes[0]!.values[4]).toBeNull();
+  const capable = fixture();
+  expect(
+    (
+      await capable.json("/api/push/fcm/subscribe", {
+        token,
+        caps: ["silent", "voice", "conversation"],
+      })
+    ).status,
+  ).toBe(200);
+  expect(capable.writes[0]!.values[4]).toBe("conversation,silent");
+  for (const caps of ["conversation", [1], Array(17).fill("silent")])
+    expect(
+      (await capable.json("/api/push/fcm/subscribe", { token, caps })).status,
+    ).toBe(400);
 });
 
 test("the test push goes only to the FCM device that asks", async () => {
@@ -941,6 +973,122 @@ test("room and wait mutations validate inputs and scope writes to the signed-in 
       ["room", 42, "test@example.com"],
     ],
   ]);
+});
+
+test("post keeps where it was written: via car is kept, another via is ignored", async () => {
+  const f = fixture();
+  for (const via of ["car", "watch", undefined])
+    expect(
+      (await f.json("/api/books/room/post", { text: "oi", via })).status,
+    ).toBe(200);
+  expect(
+    (await f.json("/api/books/room/post", { text: "oi", via: 1 })).status,
+  ).toBe(400);
+  expect(f.posted).toEqual([
+    { room: "room", text: "oi", thread: "main", origin: "car" },
+    { room: "room", text: "oi", thread: "main" },
+    { room: "room", text: "oi", thread: "main" },
+  ]);
+});
+
+test("read with a thread reads only that thread, up to a message, and clears only its waits", async () => {
+  const pokes: string[] = [];
+  const dismissed: unknown[] = [];
+  const tracked: { name: string; dims?: Record<string, unknown> }[] = [];
+  const f = fixture({
+    pokeMe: async () => void pokes.push("me"),
+    reviewsDismissed: async (room, ids) => void dismissed.push([room, ids]),
+    track: (name, dims) => void tracked.push({ name, dims }),
+  });
+  expect(
+    (await f.json("/api/books/room/read", { thread: "e1", upTo: 42 })).status,
+  ).toBe(200);
+  // No upTo: up to the thread's newest message. An upTo past it stops there.
+  expect((await f.json("/api/books/room/read", { thread: "e1" })).status).toBe(
+    200,
+  );
+  expect(
+    (await f.json("/api/books/room/read", { thread: "e1", upTo: 999 })).status,
+  ).toBe(200);
+  const deletes = (thread: string, upTo: number) => [
+    [
+      "DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?",
+      ["room", "test@example.com", thread, upTo],
+    ],
+    [
+      "DELETE FROM digest_items WHERE book_id = ? AND email = ? AND thread = ? AND msg_id <= ?",
+      ["room", "test@example.com", thread, upTo],
+    ],
+  ];
+  expect(f.writes.map((w) => [w.query, w.values])).toEqual([
+    ...deletes("e1", 42),
+    ...deletes("e1", 50),
+    ...deletes("e1", 50),
+  ]);
+  // Not the room: its read point (human_reads) and its tasks in review stay.
+  expect(f.writes.some((w) => w.query.includes("human_reads"))).toBe(false);
+  expect(dismissed).toEqual([]);
+  expect(pokes).toEqual(["me", "me", "me"]);
+  expect(tracked.map((t) => t.name)).toEqual([
+    "thread_marked_read",
+    "thread_marked_read",
+    "thread_marked_read",
+  ]);
+  // A thread the room does not have, or a bad body, is a 400 and writes nothing.
+  const before = f.writes.length;
+  expect(
+    (await f.json("/api/books/room/read", { thread: "nope" })).status,
+  ).toBe(400);
+  for (const bad of [
+    { thread: "" },
+    { thread: "e1", upTo: 0 },
+    { thread: "e1", upTo: 1.5 },
+    { thread: 7 },
+    [],
+    "x",
+  ])
+    expect((await f.json("/api/books/room/read", bad)).status).toBe(400);
+  const malformed = await f.app.request("/api/books/room/read", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{",
+  });
+  expect(malformed.status).toBe(400);
+  expect(f.writes.length).toBe(before);
+  const outsider = fixture({ isMember: async () => false });
+  expect(
+    (await outsider.json("/api/books/room/read", { thread: "e1" })).status,
+  ).toBe(403);
+});
+
+test("read with no body, an empty JSON body, {} or no thread is the whole room, as before", async () => {
+  for (const init of [
+    { method: "POST" },
+    { method: "POST", headers: { "content-type": "application/json" } },
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    },
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ upTo: 9 }),
+    },
+  ]) {
+    const dismissed: unknown[] = [];
+    const f = fixture({
+      reviewsDismissed: async (room, ids) => void dismissed.push([room, ids]),
+    });
+    expect((await f.app.request("/api/books/room/read", init)).status).toBe(
+      200,
+    );
+    expect(
+      f.writes.map((w) => w.query.split(" ").slice(0, 3).join(" ")),
+    ).toEqual(["INSERT INTO human_reads", "DELETE FROM waits"]);
+    expect(f.writes[1]!.values).toEqual(["room", "test@example.com"]);
+    expect(dismissed).toEqual([["room", null]]);
+  }
 });
 
 test("a ✓ answers once /api/me's cache is stale, takes the thread's older messages and keeps a cleared review out", async () => {

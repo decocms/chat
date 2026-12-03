@@ -120,6 +120,109 @@ test("the message is data only, with string values, short title and body, and th
   ).toEqual(["title", "body", "url", "tag"]);
 });
 
+test("the message carries the conversation fields as strings, and an old app's seven keys stay as they were", () => {
+  const p = {
+    title: "Agente · Produto",
+    body: "Pronto: **feito**.",
+    url: "/b/abc?t=e1#m7",
+    tag: "vb-abc",
+    book: "abc",
+    thread: "e1",
+    msg: 7,
+    kind: "message" as const,
+    ts: 1764800000123.4,
+    speech: "Pronto: feito.",
+    room_title: "Produto",
+    thread_title: "Android Auto",
+    author: "dex@deco.cx#claude-2",
+    author_name: "claude-2",
+    author_kind: "agent" as const,
+    dm: false,
+  };
+  const data = fcmMessage("tok", p).message.data;
+  expect(data).toEqual({
+    title: "Agente · Produto",
+    body: "Pronto: **feito**.",
+    url: "/b/abc?t=e1#m7",
+    tag: "vb-abc",
+    book: "abc",
+    thread: "e1",
+    msg: "7",
+    kind: "message",
+    ts: "1764800000123",
+    speech: "Pronto: feito.",
+    room_title: "Produto",
+    thread_title: "Android Auto",
+    author: "dex@deco.cx#claude-2",
+    author_name: "claude-2",
+    author_kind: "agent",
+    dm: "0",
+  });
+  expect(Object.values(data).every((v) => typeof v === "string")).toBe(true);
+  // A DM, an update inside the person's window (silent), and the main thread (an empty thread_title).
+  const dm = fcmMessage("tok", {
+    ...p,
+    dm: true,
+    silent: true,
+    thread: "main",
+    thread_title: "",
+  }).message.data;
+  expect([dm.dm, dm.silent, dm.thread_title]).toEqual(["1", "1", ""]);
+  expect("silent" in data).toBe(false);
+  // The test push: no room, no author.
+  expect(
+    fcmMessage("tok", {
+      title: "a",
+      body: "b",
+      url: "/",
+      tag: "test",
+      kind: "test",
+      ts: 5,
+      speech: "b.",
+    }).message.data,
+  ).toEqual({
+    title: "a",
+    body: "b",
+    url: "/",
+    tag: "test",
+    kind: "test",
+    ts: "5",
+    speech: "b.",
+  });
+});
+
+test("the longest message in 3-byte characters still fits FCM's 4096 bytes of data", () => {
+  // 3 UTF-8 bytes for each UTF-16 unit is the worst case (an emoji is 4 bytes for 2 units).
+  const wide = "中".repeat(2000);
+  const data = fcmMessage("tok", {
+    title: wide,
+    body: wide,
+    url: `/b/${"a".repeat(12)}?t=${"e".repeat(36)}#m${Number.MAX_SAFE_INTEGER}`,
+    tag: `vb-${"a".repeat(12)}`,
+    book: "a".repeat(12),
+    thread: "e".repeat(36),
+    msg: Number.MAX_SAFE_INTEGER,
+    kind: "agent_wait",
+    ts: Date.now(),
+    speech: wide,
+    room_title: wide,
+    thread_title: wide,
+    author: wide,
+    author_name: wide,
+    author_kind: "human",
+    dm: false,
+    silent: true,
+  }).message.data;
+  const size = Object.entries(data).reduce(
+    (n, [k, v]) => n + Buffer.byteLength(k) + Buffer.byteLength(v),
+    0,
+  );
+  expect(size).toBeLessThanOrEqual(4096);
+  expect([data.title, data.body, data.speech].map((v) => v!.length)).toEqual([
+    120, 240, 300,
+  ]);
+});
+
 test("only an answer about the token drops it", () => {
   const err = (
     status: string,
@@ -169,7 +272,14 @@ test("only an answer about the token drops it", () => {
   expect(deadToken(400, "not json")).toBe(false);
 });
 
-function fakeDb(rows: { token: string; email: string; created_at?: number }[]) {
+function fakeDb(
+  rows: {
+    token: string;
+    email: string;
+    created_at?: number;
+    caps?: string | null;
+  }[],
+) {
   const deleted: string[] = [];
   const selects: unknown[][] = [];
   const DB = {
@@ -184,7 +294,7 @@ function fakeDb(rows: { token: string; email: string; created_at?: number }[]) {
               .filter((r) => emails.includes(r.email))
               .filter((r) => only === undefined || r.token === only)
               .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))
-              .map(({ token, email }) => ({ token, email })),
+              .map(({ token, email, caps }) => ({ token, email, caps })),
           };
         },
         run: async () => {
@@ -352,8 +462,55 @@ test("fcmTo sends to the newest devices of each person, a few at a time", async 
     expect(most).toBeLessThanOrEqual(FCM_CONCURRENCY);
     for (const email of people)
       expect(sent.filter((t) => t.startsWith(`${email}#`)).sort()).toEqual(
-        Array.from({ length: FCM_DEVICES_PER_PUSH }, (_, i) => `${email}#${19 - i}`).sort(),
+        Array.from(
+          { length: FCM_DEVICES_PER_PUSH },
+          (_, i) => `${email}#${19 - i}`,
+        ).sort(),
       );
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
+test("a push that needs caps goes only to the devices that said they have them", async () => {
+  const sent: string[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => {
+    if (String(input) === GOOGLE_TOKEN_URL)
+      return Response.json({ access_token: "ya29.test", expires_in: 3600 });
+    sent.push(JSON.parse(String(init?.body)).message.token);
+    return Response.json({ name: "projects/deco-chat-test/messages/4" });
+  }) as typeof fetch);
+  try {
+    const db = fakeDb([
+      { token: "old", email: "p@example.com", caps: null, created_at: 3 },
+      {
+        token: "conv",
+        email: "p@example.com",
+        caps: "conversation",
+        created_at: 2,
+      },
+      {
+        token: "both",
+        email: "p@example.com",
+        caps: "conversation,silent",
+        created_at: 1,
+      },
+    ]);
+    const env = { DB: db.DB, FCM_SERVICE_ACCOUNT: json } as unknown as Env;
+    expect(await fcmTo(env, ["p@example.com"], push)).toBe(3); // no need: every device, as before
+    expect(
+      await fcmTo(env, ["p@example.com"], push, undefined, ["conversation"]),
+    ).toBe(2);
+    expect(
+      await fcmTo(env, ["p@example.com"], push, undefined, [
+        "conversation",
+        "silent",
+      ]),
+    ).toBe(1);
+    expect(sent).toEqual(["old", "conv", "both", "conv", "both", "both"]);
   } finally {
     fetchSpy.mockRestore();
   }
