@@ -4582,3 +4582,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A run hides only lines that say "Aprovado"; the summary keeps the count, the tools and the time range.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · fix/sidebar-thread-context-menu · The inbox rows get the thread menu back
+
+- Agent: Claude (Fable 5.2)
+- Context: The entry "2026-12-02 · feat/inbox-ga" accepted the loss of the tree's thread menu as a risk. A user reported the missing right-click on a thread as a regression, and the owner asked for the menu back. This entry replaces that part of the risk line. The loss of drag ordering stays.
+- Decision:
+  - `ThreadMenu` is back, unchanged, in `web/features/room-sidebar/`. It has "Copiar link da thread", then "Marcar como feita" or "Reabrir thread" (`epic.status` with `via: "menu"`).
+  - The thread row's button in `InboxRow` has the `roomMenuTrigger` action: a right-click, a 500 ms long press or Shift+F10 opens the menu. `Sidebar` draws the one menu, because it owns the room's mutations. `threadLink` and `threadMenuStatus` are now in `web/features/room-sidebar/model.ts`.
+  - The rows of the inline search results do not open the menu.
+  - No version bump: the change is only in `web/`, which the release gate does not list (`CLIENT_PATHS`). The deploy ships it.
+  - The inbox draws the threads with the changes still in flight over them (`owner.drawn`), as the old tree did. Thus, a thread that the menu marks done reads as done at once.
+  - The room's notice says the thread changed also when the answer was lost (a timeout), as before #863. The mutation session returns one result for `ok` and `lost`, and this change does not split it.
+- Other options: Draw the menu in `InboxList` (it would need the mutations as a new prop). Add the menu to the search results too. Raise the version.
+- Risk: low. On a phone, a long press on a thread row opens the menu and does not open the thread, as before #863.
+- Undo: Revert the commit.
+- Status: open

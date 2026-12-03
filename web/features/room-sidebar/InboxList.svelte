@@ -8,6 +8,7 @@
   import type { SidebarBridge } from "../../app/sidebar";
   import { epicStatusLook } from "./model";
   import InboxRow from "./InboxRow.svelte";
+  import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
   import { tick, untrack, type Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -41,6 +42,8 @@
     search,
     onjump,
     pinned,
+    onmenu,
+    menuThread,
   }: {
     room: Room;
     thread: string;
@@ -55,6 +58,10 @@
     onjump?: (id: number, thread: string) => void;
     /** The room's pinned items (PinnedItems), drawn at the top while the pin button is on. */
     pinned?: Snippet;
+    /** A thread row's menu (ThreadMenu, drawn by the sidebar): the opener of one thread's row. */
+    onmenu?: (id: string) => OpenRoomMenu;
+    /** The thread whose menu is open. */
+    menuThread?: string;
   } = $props();
   let filter = $state<InboxFilter>("you");
   // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
@@ -557,6 +564,8 @@
                     mention: vb.t("você foi mencionado"),
                   }}
                   onopen={() => onopen(row.epic.id)}
+                  menu={out ? undefined : onmenu?.(row.epic.id)}
+                  menuOpen={menuThread === row.epic.id}
                 >
                   {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
                       <span class="relative block size-8 max-md:size-10"
