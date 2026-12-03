@@ -223,26 +223,24 @@ try {
     await expect(field).toHaveValue(new RegExp(`^${handle} `));
     await field.pressSequentially("olha isso");
     await field.press("Enter");
-    await expect
-      .poll(() =>
-        frames.some((f) => f.includes('"t":"msg"') && f.includes(agent)),
-      )
-      .toBe(true);
-    // The msg command, wherever the frame nests it.
-    const msgOf = (v: unknown): { mentions?: { agents?: unknown } } | null => {
-      if (!v || typeof v !== "object") return null;
-      if ((v as { t?: unknown }).t === "msg") return v as never;
-      for (const inner of Object.values(v)) {
-        const hit = msgOf(inner);
-        if (hit) return hit;
-      }
-      return null;
-    };
-    const frame = msgOf(
-      JSON.parse(
-        frames.find((f) => f.includes('"t":"msg"') && f.includes(agent))!,
-      ),
-    );
+    // The room socket speaks JSON-RPC (shared/jsonRpc.ts encodeCall): the msg command is `method: "msg"`.
+    const sentMsg = () =>
+      frames
+        .map((f) => {
+          try {
+            return JSON.parse(f) as {
+              method?: string;
+              params?: { text?: string; mentions?: { agents?: unknown } };
+            };
+          } catch {
+            return null;
+          }
+        })
+        .find(
+          (f) => f?.method === "msg" && f.params?.text?.includes("olha isso"),
+        );
+    await expect.poll(() => !!sentMsg()).toBe(true);
+    const frame = sentMsg()?.params;
     assert.deepEqual(frame?.mentions?.agents, [
       { agent_id: agent, start: 0, end: handle.length },
     ]);
