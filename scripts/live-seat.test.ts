@@ -29,6 +29,11 @@ const ALLOWED: { file: string; has: string }[] = [
     file: "roomAgents.ts",
     has: "SELECT agent_id, name, removed_at FROM room_agents WHERE book_id = ? AND agent_id IN",
   },
+  // refsEvidence: an old row's connection may be a removed agent's (refs backfill).
+  {
+    file: "roomAgents.ts",
+    has: "removed seats included: evidence for old rows",
+  },
   // flip's `where` is built with LIVE_SEAT a line above.
   {
     file: "seatSwitch.ts",
