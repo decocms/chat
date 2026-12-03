@@ -1,5 +1,5 @@
 import { get, writable } from "svelte/store";
-import type { Room, RoomEvent } from "../../../shared/room";
+import type { Epic, Room, RoomEvent } from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
 import type { MessagesPage } from "../../../shared/schemas";
 import type { RoomStateEvent } from "../../../shared/events";
@@ -11,6 +11,7 @@ import { readThread, reduceRoom } from "../../app/roomStore";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
+import { classify, createOverlay } from "../optimistic";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
@@ -85,12 +86,47 @@ export function createRootRoomSession(options: {
     generation = 0,
     account: string | null = null;
   const read = () => get(state);
+  // A thread you create (`epic` with its id) shows in the room at once and can be opened (optimistic/index.ts): its
+  // pending epic is drawn over the server's copy until that copy has it, and goes if the create is refused. It is view
+  // state only: never reduced, cached or saved. The create's answer (HTTP) and its epic (/realtime) come on different
+  // channels, so the answer often came first and the app did not open the thread it just made.
+  const drawn = new WeakSet<Epic>();
+  const serverHas = (id: string) =>
+    !!read().room?.epics.some((epic) => epic.id === id && !drawn.has(epic));
+  const pendingEpics = createOverlay<Epic>({
+    confirmed: (epic) => serverHas(epic.id),
+  });
+  /** The creates not answered yet, by epic id: a command about that thread waits for its create. */
+  const creating = new Map<string, Promise<unknown>>();
+  const canonical = (room: Room | null) =>
+    room?.epics.some((epic) => drawn.has(epic))
+      ? { ...room, epics: room.epics.filter((epic) => !drawn.has(epic)) }
+      : room;
+  function draw(room: Room | null) {
+    const base = canonical(room);
+    const extra = base
+      ? pendingEpics
+          .values()
+          .filter((epic) => !base.epics.some((have) => have.id === epic.id))
+      : [];
+    return base && extra.length
+      ? { ...base, epics: [...base.epics, ...extra] }
+      : base;
+  }
+  pendingEpics.subscribe(() => {
+    const room = read().room,
+      next = draw(room);
+    if (next !== room) state.update((current) => ({ ...current, room: next }));
+  });
   const owns = (ticket: number, connection: RootConnection) =>
     active && ticket === generation && read().connection === connection;
   function leave() {
     const connection = read().connection;
+    creating.clear();
     generation++;
     state.set(blank(generation));
+    // After the blank state: nothing is drawn over a room that is gone.
+    if (pendingEpics.values().length) pendingEpics.clear();
     connection?.dispose();
   }
   function terminal(
@@ -119,7 +155,7 @@ export function createRootRoomSession(options: {
   ) {
     if (!owns(ticket, connection)) return;
     const before = read(),
-      previous = before.room;
+      previous = canonical(before.room);
     if (event.t === "epicsPatch" && previous) {
       const known = new Set([
         ...previous.epics.map((epic) => epic.id),
@@ -165,7 +201,7 @@ export function createRootRoomSession(options: {
     }
     const next: RootRoomSnapshot = {
       ...before,
-      room,
+      room: draw(room),
       thread: shown,
       phase: event.t === "state" ? "live" : before.phase,
       snapshotGeneration:
@@ -192,8 +228,70 @@ export function createRootRoomSession(options: {
       cache.delete(oldest.value);
     }
     state.set(next);
+    pendingEpics.sync();
     if (owns(ticket, connection))
-      options.onTransition({ event, previous, snapshot: next });
+      options.onTransition({ event, previous, snapshot: read() });
+  }
+  function request(
+    command: RoomCommand,
+    timeout?: number,
+  ): Promise<CommandOutcome> {
+    const connection = read().connection,
+      ticket = generation;
+    if (!active || !connection)
+      return Promise.resolve({ ok: false, error: "offline" });
+    // A message (or a doc read) in a thread still being created goes after its create: the room refuses an unknown
+    // thread. A refused create then refuses it too, and the outbox keeps the message as "Não enviada".
+    const about =
+      "thread" in command
+        ? command.thread
+        : "epic" in command && typeof command.epic === "string"
+          ? command.epic
+          : undefined;
+    const before = about ? creating.get(about) : undefined;
+    if (before)
+      return before.then(() =>
+        ticket === generation
+          ? request(command, timeout)
+          : { ok: false, error: "disconnected" },
+      );
+    const answer = connection
+      .request(command, timeout)
+      .then((outcome) =>
+        owns(ticket, connection)
+          ? outcome
+          : { ok: false, error: "disconnected" },
+      );
+    const room = read().room;
+    if (command.t !== "epic" || !command.id || !room || serverHas(command.id))
+      return answer;
+    const id = command.id,
+      origin =
+        command.from === undefined
+          ? undefined
+          : room.messages.find((m) => m.id === command.from),
+      now = Date.now(),
+      epic: Epic = {
+        id,
+        title: command.title,
+        tasks: [],
+        from_msg: command.from ?? null,
+        owner: origin?.author.includes("@") ? origin.author : room.me,
+        created: now,
+        last: now,
+      };
+    drawn.add(epic);
+    const child = pendingEpics.add(epic);
+    const done = answer.then((outcome) => {
+      if (creating.get(id) === done) creating.delete(id);
+      child.settle(classify(outcome));
+      // The thread was opened before the room knew it, so the room did not read it for this tab: tell it now.
+      if (outcome.ok && owns(ticket, connection) && read().thread === id)
+        connection.send({ t: "thread.open", thread: id });
+      return outcome;
+    });
+    creating.set(id, done);
+    return done;
   }
   return {
     state,
@@ -382,19 +480,7 @@ export function createRootRoomSession(options: {
         });
       return true;
     },
-    request(command: RoomCommand, timeout?: number): Promise<CommandOutcome> {
-      const connection = read().connection,
-        ticket = generation;
-      if (!active || !connection)
-        return Promise.resolve({ ok: false, error: "offline" });
-      return connection
-        .request(command, timeout)
-        .then((outcome) =>
-          owns(ticket, connection)
-            ? outcome
-            : { ok: false, error: "disconnected" },
-        );
-    },
+    request,
     /** A definite HTTP membership refusal revokes only the captured live room. */
     denyMembership(
       roomId: string,

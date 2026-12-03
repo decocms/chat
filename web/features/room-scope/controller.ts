@@ -1,5 +1,6 @@
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
+import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type { Attachment, Room, RoomEvent } from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
@@ -175,8 +176,22 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   });
   const failed = (): Promise<CommandOutcome> =>
     Promise.resolve({ ok: false, error: "disconnected" });
-  const request = (command: RoomCommand) =>
-    current() ? services.rootRoom.request(command) : failed();
+  function request(command: RoomCommand) {
+    if (!current()) return failed();
+    const answer = services.rootRoom.request(command);
+    // A new thread opens before its create is answered (root-room/session.ts): a refused create takes it away, so the
+    // tab that still shows it goes back to the message it came from.
+    const id = command.t === "epic" ? command.id : undefined;
+    if (id)
+      void answer.then((outcome) => {
+        if (classify(outcome) !== "refused" || !forThread(id)) return;
+        showNotice(t("Não deu pra criar a thread."));
+        if (command.t === "epic" && command.from !== undefined)
+          navigateMessage(command.from);
+        else pickThread("main");
+      });
+    return answer;
+  }
   const send = (command: RoomCommand) =>
     current() && services.rootRoom.send(command);
   const t = services.t,

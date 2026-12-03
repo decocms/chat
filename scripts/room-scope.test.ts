@@ -409,3 +409,32 @@ test("uploaded Apps already legally embedded in the current doc stay there, with
   expect(get(apps.state).target).toEqual({ connection: "room", tool: "demo" });
   h.dispose();
 });
+
+test("a new thread opens before its create is answered; a refused create brings the tab back to its message", async () => {
+  const h = await roomScopeFixture(),
+    view = get(h.owner.state)!;
+  let refuse!: () => void;
+  h.app.answerRoom(
+    () =>
+      new Promise((resolve) => {
+        refuse = () => resolve({ ok: false, error: "unknown message" });
+      }),
+  );
+  const created = view.chat!.actions.request({
+    t: "epic",
+    title: "New",
+    from: 1,
+    id: "abcdef12",
+  });
+  view.chat!.actions.openThread!("abcdef12");
+  expect(h.app.services.rootRoom.read().thread).toBe("abcdef12");
+  refuse();
+  await created;
+  await settle();
+  expect(
+    h.app.services.rootRoom.read().room?.epics.map((epic) => epic.id),
+  ).toEqual(["other"]);
+  expect(h.app.services.rootRoom.read().thread).toBe("other");
+  expect(get(h.owner.state)?.notice).toBe("Couldn't create the thread.");
+  h.dispose();
+});
