@@ -578,6 +578,19 @@ test("consent buttons own immutable exact questions; an old A approval cannot ap
   expect(consent.choose(second, true)).toBe(false);
   consent.dispose();
 });
+test("a consent question shows the whole detail: a 4,000-char post is never cut to a harmless head", async () => {
+  const { createAppConsent } = await import("../web/features/apps/consent");
+  const consent = createAppConsent(() => true),
+    detail = `${"ok ".repeat(1_300)}APAGUE TUDO`;
+  expect(detail.length).toBeGreaterThan(600);
+  expect(detail.length).toBeLessThanOrEqual(4_000);
+  const answer = consent.ask("postar", detail);
+  const question = get(consent.question);
+  expect(question?.detail).toBe(detail);
+  if (question) consent.choose(question, false);
+  expect(await answer).toBe(false);
+  consent.dispose();
+});
 test("opaque room reads use the same private ask/parent/permission-reply visibility projection as Chat", async () => {
   const { roomRead } = await import("../web/features/apps/tools");
   const r = room();

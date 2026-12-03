@@ -6,6 +6,7 @@ import { LEGACY_EMBED_GLOBAL_JS } from "./legacy";
 import {
   EMBED_MAX,
   EMBED_QUESTIONS as QUESTIONS,
+  reviewWindows,
 } from "./embed-review-contract";
 export { EMBED_MAX } from "./embed-review-contract";
 
@@ -38,20 +39,27 @@ export async function checkEmbed(env: Env, html: string, who: string) {
       { type: "noul" as const, instructions },
     ]),
   );
-  const r = await decide(env, { html: html.slice(0, 24_000) }, q);
-  if (!r)
+  // Every char is reviewed: one call per window (a 200KB app is 9 calls, ~US$0.0002), all at once. Reviewing only
+  // the head let an app put its deceptive part after it.
+  const windows = reviewWindows(html);
+  const results = await Promise.all(
+    windows.map((part) => decide(env, { html: part }, q)),
+  );
+  if (results.some((r) => !r))
     throw new Error(
       "blocked: couldn't check this HTML right now (the safety check is down); try again in a minute.",
     );
+  const reviewed = results.filter((r) => !!r);
   const hits = (Object.keys(QUESTIONS) as (keyof typeof QUESTIONS)[]).filter(
-    (k) => (r.answers[k]?.noul ?? 0) >= 0.5,
+    (k) => reviewed.some((r) => (r.answers[k]?.noul ?? 0) >= 0.5),
   );
   await track(env, "embed_check", {
     user: who,
     dims: {
       ok: !hits.length,
       hits: hits.join(",") || undefined,
-      cost: +r.cost.toFixed(6),
+      parts: windows.length,
+      cost: +reviewed.reduce((sum, r) => sum + r.cost, 0).toFixed(6),
     },
   });
   if (hits.length)
