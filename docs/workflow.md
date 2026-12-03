@@ -98,7 +98,7 @@ Each merge into `main` is a release. Workers Builds deploys the `chat` Worker (b
 
 1. Open a pull request. Fill in each section of `.github/pull_request_template.md`. A change that a person can see needs its screens in the pull request first (see "Screens").
 2. Rebase the branch on the newest `main` (`git fetch origin && git rebase origin/main`). Push it.
-3. Enable automerge: `gh pr merge <number> --auto --squash`. Do not enable it on a visible change without screens in the pull request.
+3. Get the approving review of a senior engineer (AGENTS.md, "How changes land"). Then enable automerge: `gh pr merge <number> --auto --squash`. Do not enable it before that review, or on a visible change without screens in the pull request. Branch protection does not require the review, so automerge does not wait for it.
 4. Wait for the merge. If `verify` fails, fix the branch and push again.
 5. After the merge, watch the checks of the merged commit on `main` (`gh run list --branch main --commit <sha>`, `gh run watch <id>`). This includes the browser jobs.
    - A newer push to `main` cancels the older run. If your run is cancelled, watch the run of the newest commit on `main`. It contains your change.

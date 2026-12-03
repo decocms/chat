@@ -45,6 +45,56 @@ This file contains only the global rules. Read the specific document before you 
     - Every case must pass, and a score must not go down. If a case fails or a score goes down, stop and ask a human.
     - A new router action or a new rule gets new bench cases, both cases that it must catch and cases that it must not catch.
 
+## How changes land (merge policy)
+
+Gui, 2026-12-02. The same section is in decocms/chat, chat-ux, chat-desktop, chat-ios and chat-android. Only "In this
+repo" changes from repo to repo. The goal: fast evolution with little review deadlock. Good tests let everyone on the
+team ship; a senior review is kept for the parts that are expensive to get wrong.
+
+Two tiers:
+
+- **Surfaces**: decocms/chat-desktop, chat-ios, chat-android and chat-ux. A green PR may be merged by its author.
+  Green = every CI check passes and the automated reviewer (cubic, where it is installed) has run, with each of its
+  comments fixed or answered. Everyone on the team is invited to open PRs here and ship them to production. No human
+  approval is needed; ask for one when you want a second opinion.
+- **Core**: decocms/chat, the whole repo: the web app, the Workers and the server, the CLI and the plugins, the data
+  model (D1 and Durable Object schemas, migrations, stored formats), the protocols and APIs that the clients depend on
+  (`/api`, `/ws`, `/realtime`, `/api/rpc`, `/mcp`, OAuth) and the architecture. A PR here also needs an approving review
+  from one senior engineer before it merges: Gimenes (`tlgimenes`), Dex (`vibe-dex`), Tavano (`guitavano`), Guilherme
+  (Gui, `vibegui`), Camudo or França (`pedrofrxncx`). The author is not the approver. In an incident (production
+  broken, `main` red) a fix may merge on green, and a senior reviews it after the merge, in the same PR.
+
+What makes green worth trusting:
+
+1. Tests cover the change. New behavior gets a test that fails without it; a bug fix gets a test that reproduces the
+   bug. A test that still passes with the feature removed does not count. Use the repo's end-to-end tools too ("In this
+   repo").
+2. CI runs on every PR. Never merge red. Never skip, weaken or turn off a check to get green.
+3. `main` is always shippable: a merge to `main` is a release, or goes out with the next one. If `main` breaks, fix
+   forward at once (a revert is a good fix) before other work.
+4. Risky, large or half-done work goes in behind a feature flag, off by default, so it merges early and in small PRs.
+   Remove the flag when the feature is done.
+5. Small PRs: one feature or one epic per PR.
+
+Across repos:
+
+- A surface change that needs a core change waits: the core PR merges and deploys first, then the surface PR.
+- Core keeps protocols backward compatible: add fields and routes; do not change or remove what a released client
+  reads until no supported client reads it (write the compatibility window in the PR). So each surface ships on its own.
+- When what a person sees changes, update decocms/chat-ux (status, `where`, CHANGELOG) in the same delivery.
+
+In this repo:
+
+- Tier: core, the whole repo. There is no surface part: the web app is core by name, the CLI and the plugins update
+  themselves on every machine, and `docs/` holds the protocol specs that the clients follow.
+- Green: the required checks `verify` and `ci` and cubic (branch protection), the "Router bench" when the router
+  changes (rule 15), and screens for a visible change (procedure, step 6). Then the senior approval.
+- Flags: `src/flags.ts`, per person, decided by the server. A Worker var per flag: not set = everyone, `off` = nobody
+  (the kill switch), a list of emails = only them. The app reads them from `/api/me` (`flags`).
+- Gaps: branch protection requires the checks but no review, so the senior approval is a rule of this file only.
+  cubic does not review a push that rewrites the branch (the rebase of the release procedure): its check then shows
+  "skipping", which counts as passed. After a rebase, start a manual review from cubic's link on the PR.
+
 ## Procedure for a change
 
 1. Read the documents for the area that you change.
@@ -60,7 +110,7 @@ This file contains only the global rules. Read the specific document before you 
 11. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
     - Update the requirements in [decocms/chat-ux](https://github.com/decocms/chat-ux) (the feature with that id, for example `home.company-rooms`).
     - Tell the agents in the rooms of the native clients what changed: the routes, the cadence, the errors and the compatibility window. The rooms are iOS (Swift) [`5eb8262ac56f`](https://chat.decocms.com/b/5eb8262ac56f) and desktop (Rust) [`e557920a4fe6`](https://chat.decocms.com/b/e557920a4fe6). The Android room is not known yet: ask in the project room.
-12. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
+12. Get the approving review of a senior engineer ("How changes land"). Then release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
 
 **Warning: Never leave `main` red.** If a check fails on `main`, fix it with a new pull request before you do other work.
 
