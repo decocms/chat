@@ -10,12 +10,15 @@ import { OLD_CLI } from "../shared/legacy";
 const SETUP = join(import.meta.dir, "..", "public", "setup.sh");
 const ORIGIN = "https://chat.example.test";
 
+// setup.sh hands pgrep and pkill the app's folder as a regular expression, its dots escaped.
+const rx = (path: string) => path.replace(/[\][\\.*^$+?(){}|]/g, "\\$&");
+
 const script = (file: string, body: string) => {
   writeFileSync(file, `#!/bin/sh\n${body}\n`);
   chmodSync(file, 0o755);
 };
 
-type Place = { sysApp?: boolean; homeApp?: boolean; running?: "sys" | "home"; appEnv?: "sys" | "home" };
+type Place = { sysApp?: boolean; homeApp?: boolean; running?: "sys" | "home" | "both"; appEnv?: "sys" | "home"; sysLocked?: boolean };
 
 function machine(system: "Darwin" | "Linux", latest: "ok" | "fail", place: Place = {}) {
   const root = mkdtempSync(join(tmpdir(), "deco-chat-setup-"));
@@ -71,13 +74,16 @@ exit 0`,
   );
   for (const name of ["claude", "herdr", "launchctl", "open", "xattr", "npm", "systemctl"]) script(join(stub, name), `${log}\nexit 0`);
   // pgrep: the running app answers only to the search for its folder (setup.sh picks the place by it).
-  const runningDir = place.running === "sys" ? sysApp : place.running === "home" ? homeApp : "";
-  script(join(stub, "pgrep"), runningDir ? `case "$*" in *"${runningDir}/Contents/MacOS/"*) [ -e "${root}/stopped" ] && exit 1; exit 0;; esac\nexit 1` : "exit 1");
+  const runningDirs = place.running === "both" ? [sysApp, homeApp] : place.running === "sys" ? [sysApp] : place.running === "home" ? [homeApp] : [];
+  const runningCases = runningDirs.map((d) => `*"${rx(d)}/Contents/MacOS/"*) [ -e "${root}/stopped" ] && exit 1; exit 0;;`).join(" ");
+  script(join(stub, "pgrep"), runningCases ? `case "$*" in ${runningCases} esac\nexit 1` : "exit 1");
   script(join(stub, "pkill"), `${log}\ntouch "${root}/stopped"\nexit 0`);
   // Linux keeps the person's CLI.
   if (system === "Linux") script(join(stub, "deco-chat"), "echo 9.9.8");
   // The login shell: zsh by name, with bun's folder on PATH and no ~/.local/bin.
   script(join(shellDir, "zsh"), `[ "$1" = -ilc ] && PATH="${home}/.bun/bin:/usr/bin:/bin" exec /bin/sh -c "$2"`);
+  // /Applications of an admin: this user cannot write it.
+  if (place.sysLocked) chmodSync(sysApps, 0o555);
   const r = spawnSync(process.env.TEST_SH ?? "/bin/sh", [SETUP], {
     env: {
       HOME: home,
@@ -90,6 +96,7 @@ exit 0`,
     encoding: "utf8",
     timeout: 60_000,
   });
+  if (place.sysLocked) chmodSync(sysApps, 0o755);
   const called = existsSync(calls) ? readFileSync(calls, "utf8") : "";
   return { r, home, called, sysApp, homeApp };
 }
@@ -112,7 +119,7 @@ test("macOS: the app's binary is the CLI, linked in ~/.local/bin; the bun instal
   // At login the app starts in the menu bar only; the old app is stopped by its folder, whatever its executable's name.
   const agent = readFileSync(join(home, "Library", "LaunchAgents", "com.decochat.tray.plist"), "utf8");
   expect(agent).toContain("<string>--args</string><string>--menu-bar</string>");
-  expect(called).toContain(`pkill -a -f ${join(home, "Applications", "deco.chat.app", "Contents", "MacOS")}/`);
+  expect(called).toContain(`pkill -a -f ${rx(join(home, "Applications", "deco.chat.app"))}/Contents/MacOS/`);
   expect(existsSync(join(home, "Applications", "deco.chat.app", "Contents", "MacOS", "deco-chat-desktop"))).toBe(true);
   expect(r.stdout).toContain("your rooms in a window");
 });
@@ -144,7 +151,7 @@ test("macOS: the app in /Applications (DECO_CHAT_APP) is replaced there, and no 
   expect(r.status).toBe(0);
   expect(updated(sysApp)).toBe(true);
   expect(existsSync(homeApp)).toBe(false);
-  expect(called).toContain(`pkill -a -f ${sysApp}/Contents/MacOS/`);
+  expect(called).toContain(`pkill -a -f ${rx(sysApp)}/Contents/MacOS/`);
   expect(called).toContain(`open ${sysApp}`);
   expect(readlinkSync(join(home, ".local", "bin", "deco-chat"))).toBe(join(sysApp, "Contents", "MacOS", "deco-chat"));
   expect(readFileSync(join(home, "Library", "LaunchAgents", "com.decochat.tray.plist"), "utf8")).toContain(`<string>${sysApp}</string>`);
@@ -158,7 +165,7 @@ test("macOS: an older app's menu (no DECO_CHAT_APP) that runs from /Applications
   expect(updated(homeApp)).toBe(false);
   expect(called).toContain(`open ${sysApp}`);
   // The copy in the other place is stopped too: one app, one runner.
-  expect(called).toContain(`pkill -a -f ${homeApp}/Contents/MacOS/`);
+  expect(called).toContain(`pkill -a -f ${rx(homeApp)}/Contents/MacOS/`);
 });
 
 test("macOS: only an app in /Applications, none running: it is updated there", () => {
@@ -173,4 +180,20 @@ test("macOS: an app in ~/Applications stays there, also with an old one in /Appl
   expect(r.status).toBe(0);
   expect(updated(homeApp)).toBe(true);
   expect(updated(sysApp)).toBe(false);
+});
+
+test("macOS: no DECO_CHAT_APP and both copies run: the one in /Applications (the .dmg) is updated", () => {
+  const { r, called, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, homeApp: true, running: "both" });
+  expect(r.status).toBe(0);
+  expect(updated(sysApp)).toBe(true);
+  expect(updated(homeApp)).toBe(false);
+  expect(called).toContain(`open ${sysApp}`);
+});
+
+test("macOS: /Applications not writable: the app goes to ~/Applications, as before", () => {
+  const { r, called, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, running: "sys", appEnv: "sys", sysLocked: true });
+  expect(r.status).toBe(0);
+  expect(updated(homeApp)).toBe(true);
+  expect(updated(sysApp)).toBe(false);
+  expect(called).toContain(`open ${homeApp}`);
 });

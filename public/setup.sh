@@ -113,15 +113,18 @@ one_cli() {
 # app already is: ~/Applications (this script), or /Applications (the .dmg from the download page). "Instalar
 # atualização" names the app that runs in DECO_CHAT_APP. Before, an app in /Applications got a second copy in
 # ~/Applications: two icons in the Dock, the old app kept running and offered the same update again (Thales, 2026-12-03).
-# Without DECO_CHAT_APP (an older app's menu runs this script too): the one in /Applications when it runs and the
-# other does not, or when it is the only one. DECO_CHAT_SYS_APPS stands for /Applications in tests.
+# Without DECO_CHAT_APP (an older app's menu runs this script too): the one in /Applications when it runs (also when the
+# other runs too: the .dmg copy is the one people open), or when it is the only one. DECO_CHAT_SYS_APPS stands for
+# /Applications in tests.
+# pgrep and pkill -f read a regular expression: the dots in deco.chat.app would match deco-chat.app too.
+re() { printf '%s' "$1" | sed 's/[][\\.*^$+?(){}|]/\\&/g'; }
 HOME_APP="$HOME/Applications/deco.chat.app"
 SYS_APP="${DECO_CHAT_SYS_APPS:-/Applications}/deco.chat.app"
 APP="$HOME_APP"
 case "${DECO_CHAT_APP:-}" in
   "$HOME_APP"|"$SYS_APP") APP="$DECO_CHAT_APP";;
   *)
-    if pgrep -a -f "$SYS_APP/Contents/MacOS/" >/dev/null 2>&1 && ! pgrep -a -f "$HOME_APP/Contents/MacOS/" >/dev/null 2>&1; then APP="$SYS_APP"
+    if pgrep -a -f "$(re "$SYS_APP")/Contents/MacOS/" >/dev/null 2>&1; then APP="$SYS_APP"
     elif [ ! -d "$HOME_APP" ] && [ -d "$SYS_APP" ]; then APP="$SYS_APP"; fi;;
 esac
 # A folder this user cannot write (an admin's /Applications): ~/Applications, as before.
@@ -217,12 +220,12 @@ tray_mac() {
   # Any program in the app, matched by its folder, not its name: the app (deco-chat-desktop; deco-chat-tray, the Tauri
   # shell, before Dec 2026) and its core (deco-chat), or the old names of both. Both places: a copy in the other one
   # would keep running beside the new app (one runner per machine).
-  for a in "$APP" "$HOME_APP" "$SYS_APP"; do pkill -a -f "$a/Contents/MacOS/" 2>/dev/null || true; done
-  running() { for a in "$APP" "$HOME_APP" "$SYS_APP"; do pgrep -a -f "$a/Contents/MacOS/" >/dev/null 2>&1 && return 0; done; return 1; }
+  for a in "$APP" "$HOME_APP" "$SYS_APP"; do pkill -a -f "$(re "$a")/Contents/MacOS/" 2>/dev/null || true; done
+  running() { for a in "$APP" "$HOME_APP" "$SYS_APP"; do pgrep -a -f "$(re "$a")/Contents/MacOS/" >/dev/null 2>&1 && return 0; done; return 1; }
   i=0; while running && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   # Still running after 10 s: force it. Else `open` below only brings back the old app (Gimenes #6029).
   if running; then
-    for a in "$APP" "$HOME_APP" "$SYS_APP"; do pkill -9 -a -f "$a/Contents/MacOS/" 2>/dev/null || true; done
+    for a in "$APP" "$HOME_APP" "$SYS_APP"; do pkill -9 -a -f "$(re "$a")/Contents/MacOS/" 2>/dev/null || true; done
     sleep 1
   fi
   mkdir -p "$(dirname "$APP")" "$HOME/Library/LaunchAgents"

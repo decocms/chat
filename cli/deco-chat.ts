@@ -2376,8 +2376,9 @@ async function menuCore(): Promise<void> {
           stdio: ["ignore", log, log],
           detached: true,
           // DECO_CHAT_APP: the app that runs, so setup.sh replaces it where it is (/Applications from the .dmg, or
-          // ~/Applications), not a second copy beside it (Thales, 2026-12-03).
-          env: { ...process.env, PATH: [...new Set(agentDirs())].join(":"), ...(OWNER_APP ? { DECO_CHAT_APP: OWNER_APP } : {}) },
+          // ~/Applications), not a second copy beside it (Thales, 2026-12-03). Empty when no app owns the CLI, so an inherited
+          // value never names a stale app; setup.sh reads empty as unset.
+          env: { ...process.env, PATH: [...new Set(agentDirs())].join(":"), DECO_CHAT_APP: OWNER_APP },
         });
         closeSync(log);
         setup.on("exit", (code) => {
