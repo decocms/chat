@@ -5754,6 +5754,24 @@ describe("stable sidebar integration", () => {
     const row = (id: string) =>
       rendered.target.querySelector<HTMLLIElement>(`[data-pin-id=${id}]`)!;
 
+    // Pins are inbox rows (Gimenes #8691): the icon in the thread avatar's column and size, the text after the
+    // same gap, and no side inset on the pinned block, so both lists share one left edge.
+    const cls = (el: Element | null | undefined) =>
+      new Set((el?.getAttribute("class") ?? "").split(/\s+/));
+    const pinIcon = row("repo").querySelector("[data-pin-icon]")!;
+    const pinRow = pinIcon.parentElement!;
+    for (const c of ["size-8", "max-md:size-10"])
+      expect(cls(pinIcon).has(c)).toBe(true);
+    for (const c of ["px-3", "py-2.5", "gap-2.5", "max-md:py-3"])
+      expect(cls(pinRow).has(c)).toBe(true);
+    const box = rendered.target.querySelector("[data-inbox-pinned]")!;
+    expect([...cls(box)].some((c) => /^(mx|px|pl|ml)-/.test(c))).toBe(false);
+    // The header is the pinned block's first thing and sticks at 0 there: no row renders above it.
+    const section = box.querySelector("[data-pins]")!;
+    expect(section.firstElementChild?.hasAttribute("data-section-header")).toBe(
+      true,
+    );
+    expect(cls(box).has("[--sidebar-sticky-top:0px]")).toBe(true);
     const site = row("site");
     expect(site.dataset.pinKind).toBe("link");
     expect(site.dataset.pinOpens).toBe("tab");
@@ -5814,14 +5832,16 @@ describe("stable sidebar integration", () => {
     open.set({ connection: "123456abcdef", tool: "router" });
     flushSync();
     expect(app.dataset.selected).toBe("true");
-    expect(app.className.split(/\s+/)).toContain("bg-sidebar-accent");
+    expect(app.className.split(/\s+/)).toContain("before:bg-sidebar-accent");
     expect(appButton.getAttribute("aria-current")).toBe("true");
     open.set({ connection: "room", tool: "router" });
     flushSync();
     expect(app.dataset.selected).toBeUndefined();
     open.set(null);
     flushSync();
-    expect(app.className.split(/\s+/)).not.toContain("bg-sidebar-accent");
+    expect(app.className.split(/\s+/)).not.toContain(
+      "before:bg-sidebar-accent",
+    );
   }, 30_000);
 
   test("pin rows open a context menu per kind; Desafixar unpins, Copiar link copies, keyboard opens it", async () => {

@@ -626,3 +626,31 @@ test("Fixados sticks at 0 in its own scroller: no row can show above its header 
   target.remove();
   localStorage.removeItem("vb:inboxPins:r");
 });
+
+test("a thread row's avatar column is the pins' icon column: px-3, then a size-8 (phone size-10) slot, gap-2.5", () => {
+  const real = render(
+    baseRoom({
+      at: 1,
+      epics: [
+        {
+          id: "e1",
+          title: "T",
+          tasks: [],
+          owner: ME,
+          from_msg: null,
+          parent: null,
+          status: null,
+          prod: null,
+          created: 1,
+          last: 2,
+        },
+      ] as unknown as Room["epics"],
+    }),
+  );
+  const row = real.target.querySelector("[data-inbox-row]")!;
+  for (const c of ["px-3", "gap-2.5"]) expect(classes(row).has(c)).toBe(true);
+  expect(
+    sizeOf(row.querySelector(":scope > span > span, :scope > span > *")),
+  ).toEqual(["max-md:size-10", "size-8"]);
+  real.done();
+});

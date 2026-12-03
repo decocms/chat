@@ -419,7 +419,7 @@
        that gap above it (Gimenes #8683). -->
   {#if pinsOpen && pinned && !searching}<div
       data-inbox-pinned
-      class="mx-2 mb-1.5 max-h-[40vh] shrink-0 overflow-y-auto overscroll-contain border-b border-sidebar-border px-1 pb-1.5 [--sidebar-sticky-top:0px]"
+      class="mb-1.5 max-h-[40vh] shrink-0 overflow-y-auto overscroll-contain border-b border-sidebar-border pb-1.5 [--sidebar-sticky-top:0px]"
     >
       {@render pinned()}
     </div>{/if}
