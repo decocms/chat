@@ -19,6 +19,7 @@
     preview = null,
     pending = false,
     signal = null,
+    phoneDot = false,
     progress,
     tip,
     labels,
@@ -41,6 +42,8 @@
     /** The preview is still loading. */
     pending?: boolean;
     signal?: InboxSignal;
+    /** The room's phone drawer (Gimenes #8556): no message counts there; an unread row shows a red dot instead. */
+    phoneDot?: boolean;
     /** A thread's progress, 0..1, and its status text color (epicStatusLooks). */
     progress?: { value: number; color: string };
     /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
@@ -107,8 +110,12 @@
           class={BADGE}>@</span
         >{:else if signal?.kind === "unread"}<span
           data-inbox-signal="unread"
-          class={BADGE}>{signal.n > 99 ? "99+" : signal.n}</span
-        >{:else if signal?.kind === "dot"}<span
+          class={cn(BADGE, phoneDot && "max-md:hidden")}
+          >{signal.n > 99 ? "99+" : signal.n}</span
+        >{#if phoneDot}<span
+            data-inbox-signal-phone="unread"
+            class="size-2 shrink-0 rounded-full bg-destructive md:hidden"
+          ></span>{/if}{:else if signal?.kind === "dot"}<span
           data-inbox-signal="dot"
           class="size-2 shrink-0 rounded-full bg-destructive"
         ></span>{/if}{#if done}<span class="text-xs text-muted-foreground"
