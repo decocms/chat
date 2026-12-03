@@ -27,11 +27,10 @@ function github(repos: Record<string, Repo>, calls: string[] = []): typeof fetch
 
 const chat = (latest: string | null, done: string[] = latest ? [latest] : []): Repo => ({ latest, done });
 
-test("before chat-desktop's first app release: this repo's tray-v1.10.41 (its retired v0.x app does not count)", async () => {
+test("before chat-desktop's first app release: this repo's tray-v1.10.41 (its retired v0.x app is lower)", async () => {
   const calls: string[] = [];
-  const r = await trayLatest(
-    github({ "decocms/chat": chat("tray-v1.10.41"), "decocms/chat-desktop": { latest: "v0.4.1", done: [] } }, calls),
-  );
+  // v0.4.1 is complete here (as if it had SHA256SUMS.txt): it loses on the version, not on the check.
+  const r = await trayLatest(github({ "decocms/chat": chat("tray-v1.10.41"), "decocms/chat-desktop": chat("v0.4.1") }, calls));
   expect(r?.version).toBe("1.10.41");
   expect(r?.tag).toBe("tray-v1.10.41");
   expect(r?.assets["macos-aarch64.app.tar.gz"]).toBe(

@@ -12,7 +12,8 @@
 set -e
 ORIGIN="${DECO_CHAT_ORIGIN:-${VIBEBOOK_ORIGIN:-https://chat.decocms.com}}"
 # The repo of the app's releases when the server gives no link for a file (it always does since Dec 2026: the app is
-# released by decocms/chat-desktop, v<version>; up to 1.10.41 by this repo, tray-v<version>). Set it to force one.
+# released by decocms/chat-desktop, v<version>; up to 1.10.41 by this repo, tray-v<version>). The server's link wins:
+# only it knows which repo has that tag.
 TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-}}"
 LOCAL="$HOME/.local/bin"
 PATH_BEFORE="$PATH"
@@ -57,9 +58,7 @@ tray_latest() {
   VERSION=${TAG#tray-}; VERSION=${VERSION#v}
   KEY=$(printf '%s' "$ASSET" | sed 's/\./\\./g')
   URL=$(printf '%s' "$J" | sed -n "s|.*\"$KEY\": *\"\(https://github\.com/[^\"]*/deco\.chat-$KEY\)\".*|\1|p" | head -1)
-  if [ -n "$TRAY_REPO" ] || [ -z "$URL" ]; then
-    URL="https://github.com/${TRAY_REPO:-decocms/chat}/releases/download/$TAG/deco.chat-$ASSET"
-  fi
+  [ -n "$URL" ] || URL="https://github.com/${TRAY_REPO:-decocms/chat}/releases/download/$TAG/deco.chat-$ASSET"
 }
 
 # macOS: the PATH of a login shell, as the room Claudes get it ($SHELL -ilc, docs/app.md).
