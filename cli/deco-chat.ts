@@ -36,8 +36,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.39" */
-const VERSION = "1.10.39";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.40" */
+const VERSION = "1.10.40";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -2375,7 +2375,10 @@ async function menuCore(): Promise<void> {
         const setup = spawn("sh", ["-c", command], {
           stdio: ["ignore", log, log],
           detached: true,
-          env: { ...process.env, PATH: [...new Set(agentDirs())].join(":") },
+          // DECO_CHAT_APP: the app that runs, so setup.sh replaces it where it is (/Applications from the .dmg, or
+          // ~/Applications), not a second copy beside it (Thales, 2026-12-03). Empty when no app owns the CLI, so an inherited
+          // value never names a stale app; setup.sh reads empty as unset.
+          env: { ...process.env, PATH: [...new Set(agentDirs())].join(":"), DECO_CHAT_APP: OWNER_APP },
         });
         closeSync(log);
         setup.on("exit", (code) => {
