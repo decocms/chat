@@ -3,7 +3,7 @@
 // that its person turned on in a room and that a runner opens (`agents.managed = 1`: an agent added in the app for that
 // machine, never a session opened by hand). It is computed from `agents` and `room_agents` only.
 //
-// The machine's runner (one per machine, `deco-chat watch` → `deco-chat herdr --core`, cli/reconcile.ts) gets the list:
+// The machine's runner (one per machine, `deco-chat watch`, cli/reconcile.ts) gets the list:
 // - pushed over its hub's WebSocket by the Person DO (src/person.ts): a full snapshot when the socket opens, and again
 //   after each change of the person's agents ({t:"agents"} poke),
 // - and in the answer of its check-in (claude_rooms `desired`), the HTTP fallback with the same list.
