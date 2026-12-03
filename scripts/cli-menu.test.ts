@@ -1,6 +1,6 @@
 // The runner's room-question fallback (cli/menu.ts): the question and options of a Claude Code menu on the screen.
 import { expect, test } from "bun:test";
-import { menuOf } from "../cli/menu";
+import { isCodexHookReview, menuOf } from "../cli/menu";
 
 test("the Claude in Chrome site question: the text between the rules, then its options (Gimenes #6490)", () => {
   const screen = [
@@ -41,6 +41,9 @@ test("the Codex hooks review: its › cursor, the question above, the footer bel
     "",
     "  enter confirm · esc skip",
   ].join("\n");
+  expect(isCodexHookReview(screen)).toBe(true);
+  expect(isCodexHookReview(screen + "\n[hc] only its screen: it is blocked")).toBe(true);
+  expect(isCodexHookReview(screen + "\n\n› Ask Codex to do anything", true)).toBe(false);
   expect(menuOf(screen)).toEqual({
     question:
       "Hooks need review 12 hooks are new or changed. Hooks can run outside the sandbox after you trust them.",
@@ -51,6 +54,25 @@ test("the Codex hooks review: its › cursor, the question above, the footer bel
     ],
     selected: 0,
   });
+});
+
+test("hook review stays active while the startup hook browser is open", () => {
+  const events = [
+    "Hooks",
+    "Lifecycle hooks from config and enabled plugins.",
+    "› SessionStart        0/1 !",
+    "t trust all · enter review · esc close",
+  ].join("\n");
+  const handlers = [
+    "SessionStart hooks",
+    "1 hook needs review before it can run.",
+    "› test hook",
+    "t trust · esc back",
+  ].join("\n");
+  expect(isCodexHookReview(events)).toBe(false);
+  expect(isCodexHookReview(events, true)).toBe(true);
+  expect(isCodexHookReview(handlers, true)).toBe(true);
+  expect(isCodexHookReview(handlers + "\n› Ask Codex to do anything", true)).toBe(false);
 });
 
 test("the selected option is the row with the cursor", () => {

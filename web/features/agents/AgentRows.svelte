@@ -181,6 +181,13 @@
           : { label: text("rowOff"), tone: "off", stage: s.stage, on };
       case "listening":
         return { label: text("rowListening"), tone: "on", stage: s.stage, on };
+      case "hook_review":
+        return {
+          label: text("stageHookReview"),
+          tone: "warn",
+          stage: s.stage,
+          on,
+        };
       case "working":
         return { label: text("stageWorking"), tone: "on", stage: s.stage, on };
       case "failed":

@@ -58,6 +58,15 @@ test("stages from an earlier turn on do not count; off and listening win", () =>
   expect(agentStage({ ...base, listening: true, online: false }, T)).toEqual({ stage: "listening" });
 });
 
+test("hook review shows while its report is fresh and stops once the agent listens", () => {
+  const review = { ...base, started_at: T + 1_000, hook_review_at: T + 1_000 };
+  const now = T + 2_000;
+  expect(agentStage(review, now)).toEqual({ stage: "hook_review" });
+  expect(agentStage({ ...review, listening: true }, now)).toEqual({ stage: "listening" });
+  expect(agentStage({ ...review, hook_review_at: null }, now)).toEqual({ stage: "starting" });
+  expect(agentStage(review, now + STAGE_WAIT.starting)).toEqual({ stage: "failed", reason: "bind" });
+});
+
 test("a client clock behind the server's still times out", () => {
   expect(agentStage({ ...base, server_now: T + STAGE_WAIT.sending + 1 }, T)).toEqual({ stage: "failed", reason: "runner" });
 });

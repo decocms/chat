@@ -28,7 +28,7 @@ import { LIVE_SEAT } from "./liveSeat";
 
 /** The table in its shape after the agent entity (owner, Dec 2026). agent_id is the agent (`agents`, a real foreign key,
  *  one row per agent). On a database made before, ROOM_AGENTS_REBUILD (the cleanup PR) gives the old table this shape. */
-export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER)`;
+export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER, hook_review_at INTEGER)`;
 /** The columns that ROOM_AGENTS_REBUILD copies (the old table has no off_reason, off_at). */
 export const ROOM_AGENTS_COLUMNS =
   "id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at, runner_at, started_at";
@@ -39,6 +39,7 @@ export const ROOM_AGENTS_ALTERS = [
   `ALTER TABLE room_agents ADD COLUMN off_at INTEGER`,
   // Soft delete (refs plan PR 4a): set when its human removes the agent; the row stays (src/liveSeat.ts).
   `ALTER TABLE room_agents ADD COLUMN removed_at INTEGER`,
+  `ALTER TABLE room_agents ADD COLUMN hook_review_at INTEGER`,
 ];
 /** The @name is unique per person and room among the live seats: a removed agent's name can be used again. */
 export const ROOM_AGENTS_NAME_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_name_live ON room_agents (email, book_id, name) WHERE removed_at IS NULL`;

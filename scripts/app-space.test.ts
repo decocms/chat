@@ -1,7 +1,7 @@
 // The runner's agents in the Herdr desktop app (cli/appSpace.ts): each terminal of the runner with no space goes in
 // its room's space: the space with the room's name, else the one that holds the room's folder, else a new one.
 import { expect, test } from "bun:test";
-import { placement, spaceName, type AppSpace } from "../cli/appSpace";
+import { hookReviewPaneName, placement, spaceName, type AppSpace } from "../cli/appSpace";
 
 const spaces: AppSpace[] = [
   { id: "spa1", name: "deco-chat-product", folder: "/Users/x/Projects/chat-product" },
@@ -33,4 +33,12 @@ test("a long title matches its cut space name", () => {
 
 test("no spaces (the app shows none yet): a new one", () => {
   expect(placement("Gimenes", "/Users/x/Projects/gimenes", null, [], id)).toMatchObject({ do: "place", create: true });
+});
+
+test("the hook review notice restores the pane's name after the prompt closes", () => {
+  const named = hookReviewPaneName("Codex de teste", "pt", true);
+  expect(named).toBe("Revisar hooks do Codex · Codex de teste");
+  expect(hookReviewPaneName(named, "pt", true)).toBe(named);
+  expect(hookReviewPaneName(named, "en", false)).toBe("Codex de teste");
+  expect(hookReviewPaneName("Review Codex hooks", "pt", false)).toBe("");
 });

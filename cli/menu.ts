@@ -1,6 +1,22 @@
 /** An option row of a menu: `1. …`, with the cursor of Claude Code (`❯`) or of Codex (`›`) on the selected one. */
 const OPTION = /^\s*([❯›]\s*)?\d\.\s+\S/;
 const OPTION_PREFIX = /^\s*([❯›]\s*)?\d\.\s+/;
+
+/** The startup dialog requires the person to review hooks in Codex. */
+export function isCodexHookReview(screen: string, wasReviewing = false): boolean {
+  const lines = screen.trimEnd().split("\n");
+  if (lines.at(-1)?.startsWith("[hc]")) lines.pop();
+  const footer = lines.at(-1)?.trim() ?? "";
+  if (wasReviewing && (
+    (footer.endsWith("esc close") && /^\s*Lifecycle hooks from config and enabled plugins\.\s*$/m.test(screen)) ||
+    (footer.endsWith("esc back") && /^\s*(?:\d+ hooks? needs? review before (?:it|they) can run\.|Turn hooks on or off\. Your changes are saved automatically\.)\s*$/m.test(screen))
+  )) return true;
+  if (!/^enter confirm\s*·\s*esc skip$/.test(footer)) return false;
+  const menu = menuOf(screen);
+  return !!menu && /^Hooks need review\b/.test(menu.question) &&
+    menu.options.includes("Review hooks") &&
+    menu.options.some((option) => option.startsWith("Continue without trusting"));
+}
 /** A menu at the foot of an agent's screen (Claude Code or Codex): the question above the options, the options, and the
  *  index of the option that the cursor is on (0 when no row shows the cursor). */
 export function menuOf(screen: string): { question: string; options: string[]; selected: number } | null {
