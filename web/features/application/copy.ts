@@ -835,7 +835,6 @@ const EN: Readonly<Record<string, string>> = {
     "A thread marked done moves here.",
   "Ver menos": "Show less",
   "Ver mais ({n})": "Show more ({n})",
-  "Fixar no topo": "Pin to top",
   Fixado: "Pinned",
   "Buscar salas, conversas e arquivos…":
     "Search rooms, conversations and files…",

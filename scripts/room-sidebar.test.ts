@@ -175,12 +175,12 @@ test("a dropped order is drawn at once and kept until the room shows it", async 
 });
 test("room/account revocation and disposal drop what is drawn and cancel every timer", async () => {
   const h = harness(),
-    result = h.owner.edit({ t: "epic.pin", id: "e", pinned: true });
+    result = h.owner.edit({ t: "epic.rename", id: "e", title: "New" });
   h.pending.resolve({ ok: false, error: "timeout" });
   expect(await result).toBe(true);
   expect(h.timers.size).toBe(1);
   h.sync({ ...h.r, me: "other@test" });
-  expect(h.owner.drawn(h.r.epics[0]!).pinned).toBeUndefined();
+  expect(h.owner.drawn(h.r.epics[0]!)).toEqual(h.r.epics[0]!);
   expect(get(h.owner.state)).toEqual({ phase: "idle", error: "" });
   expect(h.timers.size).toBe(0);
   h.owner.dispose();
@@ -423,18 +423,16 @@ test("epicStatus: one stored status, and done is the Done tab (Gimenes #4247)", 
   ).toBe(false);
 });
 const shown = (h: ReturnType<typeof harness>) => h.owner.drawn(h.r.epics[0]!);
-test("thread state, pin and title are optimistic: drawn at once, refused rolls back with the error", async () => {
+test("thread state and title are optimistic: drawn at once, refused rolls back with the error", async () => {
   for (const command of [
     { t: "epic.status", id: "e", status: "doing" },
     { t: "epic.status", id: "e", status: "done", via: "menu" },
-    { t: "epic.pin", id: "e", pinned: true },
     { t: "epic.rename", id: "e", title: " New " },
   ] as const) {
     const h = harness();
     const result = h.owner.edit(command);
     const before = shown(h);
-    if (command.t === "epic.pin") expect(before.pinned).toBe(true);
-    else if (command.t === "epic.rename") expect(before.title).toBe("New");
+    if (command.t === "epic.rename") expect(before.title).toBe("New");
     else {
       expect(before.status).toBe(command.status);
       expect(!!before.done).toBe(command.status === "done");
@@ -451,14 +449,14 @@ test("thread state, pin and title are optimistic: drawn at once, refused rolls b
 });
 test("an answered or lost edit stays drawn until the room's copy confirms it", async () => {
   const g = harness();
-  const ok = g.owner.edit({ t: "epic.pin", id: "e", pinned: true });
+  const ok = g.owner.edit({ t: "epic.rename", id: "e", title: "New" });
   g.pending.resolve({ ok: true });
   expect(await ok).toBe(true);
-  expect(shown(g).pinned).toBe(true);
+  expect(shown(g).title).toBe("New");
   g.sync({ ...g.r, epics: [{ ...g.r.epics[0]!, title: "other" }] });
-  expect(g.owner.drawn({ ...g.r.epics[0]!, title: "other" }).pinned).toBe(true);
-  g.sync({ ...g.r, epics: [{ ...g.r.epics[0]!, pinned: true }] });
-  expect(shown(g).pinned).toBeUndefined();
+  expect(g.owner.drawn({ ...g.r.epics[0]!, title: "other" }).title).toBe("New");
+  g.sync({ ...g.r, epics: [{ ...g.r.epics[0]!, title: "New" }] });
+  expect(shown(g)).toEqual(g.r.epics[0]!);
   const l = harness();
   const lost = l.owner.edit({ t: "epic.status", id: "e", status: "review" });
   l.pending.resolve({ ok: false, error: "timeout" });

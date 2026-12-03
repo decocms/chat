@@ -8409,7 +8409,7 @@ describe("room sidebar header and suggestion ownership", () => {
     active.push(view);
     return { target, view, props, owner };
   }
-  test("bar status menu: sets the status and pins the epic, with no owner picker; a detached pill cannot write", async () => {
+  test("bar status menu: sets the status, with no pin item or owner picker; a detached pill cannot write", async () => {
     const room = fixture(),
       commands: RoomCommand[] = [],
       request = async (command: RoomCommand): Promise<CommandOutcome> => {
@@ -8438,22 +8438,8 @@ describe("room sidebar header and suggestion ownership", () => {
     expect(
       target.querySelector("[data-epic-status]")?.textContent?.trim(),
     ).toBe("Fazendo");
-    // The epic list has no ⋯: the status menu pins the epic (Gimenes #3924), with no owner picker (#3975).
-    menuItem(
-      target.querySelector("[data-epic-status]")!,
-      "Fixar no topo",
-    ).click();
-    await tick();
-    expect(commands.at(-1)).toEqual({ t: "epic.pin", id: "e", pinned: true });
-    const pinned: Room = {
-      ...next,
-      epics: next.epics.map((epic) => ({ ...epic, pinned: true })),
-    };
-    owner.sync(pinned, request);
-    view.update({ ...props, room: pinned });
-    await tick();
-    flushSync();
-    menuItem(target.querySelector("[data-epic-status]")!, "Desafixar");
+    // The status menu has no pin item (removed, Gimenes #8654) and no owner picker (#3975).
+    expect(window.document.querySelector("[data-epic-pin]")).toBeNull();
     expect(window.document.querySelector("[data-epic-owner-choice]")).toBe(
       null,
     );
@@ -8462,7 +8448,7 @@ describe("room sidebar header and suggestion ownership", () => {
     view.destroy();
     stale.click();
     await tick();
-    expect(commands).toHaveLength(2);
+    expect(commands).toHaveLength(1);
   }, 30_000);
   test("desktop bar title names the view, never the room again; a DM names the person; only an epic has actions", () => {
     const room = fixture();
@@ -8536,12 +8522,8 @@ describe("room sidebar header and suggestion ownership", () => {
         ...document.querySelectorAll<HTMLElement>("[data-epic-status-choice]"),
       ].map((item) => item.textContent?.trim()),
     ).toEqual(["A fazer", "Fazendo", "Em revisão", "Feito"]);
-    // The epic list has no actions menu: this menu pins the epic (Gimenes #3933); it picks no owner (#3975).
-    expect(
-      [...document.querySelectorAll("[role=menuitem]")].some(
-        (item) => item.textContent?.trim() === "Fixar no topo",
-      ),
-    ).toBe(true);
+    // The status menu only picks the status: no pin item (Gimenes #8654), no owner (#3975).
+    expect(document.querySelector("[data-epic-pin]")).toBeNull();
     expect(document.querySelector("[data-epic-owner-choice]")).toBeNull();
     done.click();
     await tick();
