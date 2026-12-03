@@ -20,6 +20,7 @@
 //   its folder or an explicit --take, it is not linked (não vinculada): no @name, no "ouvindo", no delivery.
 
 import { freeName } from "../shared/agentNames";
+import { agentLabel } from "../shared/refs";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -331,10 +332,10 @@ export const unlinkedWords = (cli = "deco-chat") =>
 
 /** The words for a Claude opened with the token of an older launch of its agent. */
 export const staleTokenWords = (name: string) =>
-  `@${name} was launched again by deco.chat; this session has the token of an older launch and stops here. Do not act in this room.`;
+  `${agentLabel(name)} was launched again by deco.chat; this session has the token of an older launch and stops here. Do not act in this room.`;
 
 /** The words for a session whose agent its human removed in the app. */
-export const removedWords = (name: string) => `@${name} was removed by your human in the app; this session stops here. Do not act in this room.`;
+export const removedWords = (name: string) => `${agentLabel(name)} was removed by your human in the app; this session stops here. Do not act in this room.`;
 
 /** The name of this connection's agent in the room when its human removed it (src/agentAdmin.ts removeAgent), and the
  *  connection runs no other agent there. `nonce`: of the token its runner gave it (either form of it). */

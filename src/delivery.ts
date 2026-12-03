@@ -12,6 +12,7 @@
 //
 // Before PR 5, four tables decided this (persona_rooms, machine_rooms, agent_rooms.delivery and members.claude_on).
 // Nothing reads or writes them now, and the cleanup PR drops the three tables.
+import { agentLabel } from "../shared/refs";
 
 /** The kind of agent `ag` from its client, as the seats store it (shared/agentNames.ts baseName). */
 const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END`;
@@ -49,7 +50,7 @@ export async function offIn(db: FirstDb, agent: string, book: string): Promise<{
 
 /** The words an agent that is off in a room gets (offAnswer, and the CLI's listen prints them once). */
 export const offWords = (name: string | null) =>
-  `${name ? `@${name}` : "this agent"} is off in this room — your human can switch it on in the room's agents list`;
+  `${name ? agentLabel(name) : "this agent"} is off in this room — your human can switch it on in the room's agents list`;
 
 /** What a room tool answers an agent that is off in the room: no content, no cursor move. */
 export const offAnswer = (room: string, name: string | null) => ({

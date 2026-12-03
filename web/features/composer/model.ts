@@ -1,4 +1,5 @@
 import { mentionHandle, mentionWho } from "../../../shared/mention";
+import { mentionTags, openMention, parseRefs } from "../../../shared/refs";
 import {
   FILE_TYPES as UPLOAD_FILE_TYPES,
   maxBytes,
@@ -74,7 +75,7 @@ export function mentionPicks(
   colleagues: readonly ComposerColleague[] = [],
 ) {
   const before = text.slice(0, caret),
-    match = /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(before);
+    match = openMention(before);
   if (!match) return null;
   const query = fold(match[2]);
   const tagPeople = {
@@ -164,9 +165,7 @@ export function mentionInvitesIn(
   picked: ReadonlyMap<string, string>,
   room: Room,
 ) {
-  const tags = new Set(
-    [...text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)].map((m) => fold(m[2])),
-  );
+  const tags = new Set(mentionTags(text).map((tag) => fold(tag)));
   return [
     ...new Set(
       [...picked]
@@ -204,10 +203,9 @@ export function mentionSpans(
 ): [number, number][] {
   const out: [number, number][] = [];
   if (!text.includes("@")) return out;
-  for (const match of text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)) {
-    if (!known(match[2])) continue;
-    const start = match.index + match[1].length;
-    out.push([start, start + match[2].length + 1]);
+  for (const token of parseRefs(text)) {
+    if (!known(token.raw)) continue;
+    out.push([token.start, token.end]);
   }
   return out;
 }

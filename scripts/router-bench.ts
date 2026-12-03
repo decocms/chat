@@ -26,6 +26,18 @@ import { handlesOf } from "../shared/roles";
 import { jev, own } from "../src/router-jev";
 import { decide } from "../src/jev";
 import { existsSync as has, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+// The prompt hash (refs plan, PR 1 and PR 6): every Jev request body the bench sends, hashed one by one; the sorted
+// set of those hashes is hashed again. A retry of a noisy case sends the same body, so it does not change the hash.
+// Main and a branch with the same hash sent Jev the same prompts, byte for byte.
+const promptHashes = new Set<string>();
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const realFetch = globalThis.fetch;
+globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
+  if (typeof init?.body === "string") promptHashes.add(sha(init.body));
+  return realFetch(input, init);
+}, realFetch);
 
 // agents: the @names of the author's own agents in the room (src/agentNames.ts, roles, sandboxes), as src/router.ts
 // reads them for to_own_agent. A D1 case has none: its row does not keep them.
@@ -114,7 +126,7 @@ for (const c of cases) {
 }
 let failed = false;
 // The scores, for --json: right/n per part; false yes per action.
-const scores: { wake?: { right: number; n: number }; wake_d1?: { right: number; n: number }; to?: { right: number; n: number }; actions: Record<string, { right: number; n: number; falseYes: number }> } = { actions: {} };
+const scores: { wake?: { right: number; n: number }; wake_d1?: { right: number; n: number }; to?: { right: number; n: number }; actions: Record<string, { right: number; n: number; falseYes: number }>; prompts?: { sha256: string; n: number } } = { actions: {} };
 for (const [part, t] of Object.entries({ ...wakeTally, to: toTally })) {
   if (!t.n) continue;
   scores[part as "wake" | "wake_d1" | "to"] = t;
@@ -213,5 +225,7 @@ if (only !== "wake" && has("src/routerActions.ts")) {
     if (score < min) { console.log(`${name} below --min ${min}`); failed = true; }
   }
 }
+scores.prompts = { sha256: sha([...promptHashes].sort().join("\n")), n: promptHashes.size };
+console.log(`\nprompts: ${promptHashes.size} distinct · sha256 ${scores.prompts.sha256}`);
 if (args.includes("--json")) writeFileSync(args[args.indexOf("--json") + 1], JSON.stringify(scores));
 if (failed) process.exit(1);
