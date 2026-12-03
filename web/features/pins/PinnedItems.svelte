@@ -280,11 +280,15 @@
   const openApp = $derived(activeApp ?? noApp);
   // Row: [kind icon] label / detail [marker]. The marker says what a click does:
   // "external" leaves deco.chat in a new tab, the chevron opens inside it.
+  // The inbox row's anatomy (room-sidebar/InboxRow.svelte, Gimenes #8691): the same box (px-3 py-2.5, gap-2.5), the
+  // icon in the thread avatar's column and size (size-8, a phone's size-10), a title line and a detail line, so the
+  // pins and the threads under them read as one list.
   const rowClass =
-    "flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border-0 bg-transparent px-2 font-sans text-sm text-inherit no-underline outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+    "group/pin relative z-[1] flex h-auto min-w-0 flex-1 items-center gap-2.5 rounded-none border-0 bg-transparent px-3 py-2.5 font-sans text-sm text-inherit no-underline outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-md:py-3";
   const kindClass =
-    "inline-grid size-5 shrink-0 place-items-center overflow-hidden rounded-md";
-  const markerClass = "size-3.5 shrink-0 text-muted-foreground";
+    "inline-grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted max-md:size-10";
+  const markerClass =
+    "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/pin:opacity-100 group-focus-visible/pin:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none";
   const rows = $derived(
     (room.pins ?? []).map((pin) => ({ pin, target: resolvePin(pin, room) })),
   );
@@ -397,10 +401,12 @@
 </script>
 
 {#snippet text(label: string, detail: string)}<span
-    class="flex min-w-0 flex-1 items-baseline gap-1.5 text-left"
+    class="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
     data-pin-text
-    ><span class="min-w-0 shrink truncate">{label}</span><span
-      class="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground"
+    ><span class="h-5 min-w-0 truncate text-[13px] leading-5 font-medium"
+      >{label}</span
+    ><span
+      class="h-[18px] min-w-0 truncate text-xs leading-[18px] font-normal text-muted-foreground"
       >{detail}</span
     ></span
   >{/snippet}
@@ -526,16 +532,17 @@
   {/if}
   {#if rows.length}
     <span id={hintId} class="sr-only">{t("Shift+F10 abre mais ações")}</span>
-    <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+    <ul class="m-0 flex list-none flex-col p-0">
       {#each rows as { pin, target } (pin.id)}
         {@const selected =
           target.kind === "app" && samePinApp(target.app, $openApp)}
         <li
           class={cn(
-            "relative flex min-w-0 items-center rounded-lg bg-sidebar transition-colors duration-150 pointer-coarse:select-none [-webkit-touch-callout:none] hover:bg-sidebar-accent focus-within:bg-sidebar-accent",
+            // InboxRow's highlight: a rounded inset behind the row, never a full-width band.
+            "relative flex min-w-0 items-center pointer-coarse:select-none [-webkit-touch-callout:none] before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:transition-colors before:duration-150 before:content-[''] hover:before:bg-sidebar-accent/70 focus-within:before:bg-sidebar-accent",
             selected &&
-              "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
-            menuPin === pin.id && "bg-sidebar-accent",
+              "text-sidebar-accent-foreground before:bg-sidebar-accent",
+            menuPin === pin.id && "before:bg-sidebar-accent",
           )}
           data-pin-id={pin.id}
           data-pin-kind={target.kind === "file-unloaded" ? "file" : target.kind}
@@ -579,7 +586,7 @@
                       data-pin-icon={target.github ? "github" : "globe"}
                       ><Icon
                         icon={target.github ? "git-branch-01" : "globe-02"}
-                        size={16}
+                        size={18}
                         class="text-muted-foreground"
                       /></span
                     >{@render text(target.label, target.detail)}<Icon
@@ -635,7 +642,7 @@
                         ><OrgAvatar
                           name={target.label}
                           size="2xs"
-                          class="size-5 rounded-md"
+                          class="size-full rounded-lg"
                         /></span
                       >{:else}<span class={kindClass} data-pin-icon="file"
                         ><Icon
