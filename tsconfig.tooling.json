@@ -117,6 +117,7 @@
     "scripts/browser-static-gallery.ts",
     "scripts/room-sidebar.test.ts",
     "scripts/attachment-crop-browser.ts",
+    "scripts/composer-paste-browser.ts",
     "scripts/documents-browser.ts",
     "scripts/documents-ownership-browser.ts",
     "scripts/account.test.ts",
