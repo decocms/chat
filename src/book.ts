@@ -2741,9 +2741,16 @@ export class Book extends DurableObject<Env> {
         ? en
           ? "The recorder did not start: this call is not being recorded."
           : "O gravador não iniciou: esta call não está sendo gravada."
-        : en
-          ? "The recording of the call failed. Nothing of it went to Grain."
-          : "A gravação da call falhou. Nada dela foi para o Grain.",
+        : (en
+            ? "The recording of the call failed. Nothing of it went to Grain."
+            : "A gravação da call falhou. Nada dela foi para o Grain.") +
+            // The recorder's own words (main.ts caps them at 280): the room sees why without reading logs.
+            (reason.trim()
+              ? `\n\n${en ? "Reason" : "Motivo"}: ${reason
+                  .replace(/[`\p{Cc}]/gu, " ")
+                  .trim()
+                  .slice(0, 160)}`
+              : ""),
     );
     this.ctx.waitUntil(
       track(this.env, "call_record_failed", {
