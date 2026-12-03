@@ -1,5 +1,5 @@
 // Name collisions (refs plan, PR 3). A mention token is resolved by exact lookup, never split on `-`, so an agent's
-// full form (`<agent>-<handle>`, format.ts agentFullName) must read as exactly one thing in its room:
+// full form (`<handle>-<agent>`, format.ts agentFullName) must read as exactly one thing in its room:
 // - check 1: an agent's full form is not a member's @handle;
 // - check 2: an agent's full form is not another agent's full form in the room;
 // - check 3: a person's new @handle is not an agent's full form in a room they are in (and their own agents' new full

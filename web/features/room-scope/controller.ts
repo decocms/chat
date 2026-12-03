@@ -1438,7 +1438,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 },
                 // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
                 // Only the ones switched on: the same rows and the same switch as the agents list.
-                agents: data ? callableAgents(data, scope.account) : [],
+                // Then every other person's live agent in the room's roster, picked by its full form (refs plan).
+                agents: data
+                  ? [
+                      ...callableAgents(data, scope.account),
+                      ...(data.roster ?? []).filter(
+                        (r) => r.email !== scope.account && !!r.agent_id,
+                      ),
+                    ]
+                  : [],
                 rooms: mentionRooms(me()?.books ?? []),
                 colleagues: mentionColleagues(me()),
                 navigate: (id) => {

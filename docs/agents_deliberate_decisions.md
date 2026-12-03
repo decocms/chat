@@ -4612,3 +4612,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · refs-fullform-order · The full form is `<handle>-<agent>`; the old order still resolves
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked for `<user_handle>-<agent_name>` (`@gimenes-bugmachine`) so typing a person's handle finds their agents. The `<agent>-<handle>` order shipped hours before, so messages already use it.
+- Decision:
+  - `agentFullName` builds `<handle>-<agent>`; every output (`full`, `full_name`, `canonicalText`, the @ list) uses it. The collision checks run on the new form.
+  - The resolver also reads the old order (`agentOldFullName`) when exactly one agent has it, it is no agent's new full form and no person's tag. Stored text, `to_agent`, `claimed_by` and `you_are.name` are unchanged.
+  - The web @ list shows every other person's live agent (the room's roster) by its full form, found by the person's handle and name and by the agent's name; a pick sends its id in `mentions`.
+- Other options: Keep the old order. Accept both orders without the ambiguity rule.
+- Risk: low. The D1 audit gives the same counts in both orders (347 rooms, 1273 seats: 4 rooms with clashes, 0 person clashes, 9 agent clashes).
+- Undo: Revert the commit.
+- Status: open

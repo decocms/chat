@@ -6,6 +6,8 @@
 //  a  a person's @claude to their own agent is a chip of that agent (from the message's refs)
 //  b  after the agent is renamed, the same message's chip shows its new name (the refs name it by id)
 //  c  a message without refs (as an old cached one has none) still draws its chip from the text
+//  d  another person sees Ana's agent in the @ list under its full form `<handle>-<agent>`, found by her handle and by
+//     the agent's name; picking it sends `mentions` with the agent's id
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -186,6 +188,66 @@ try {
     await expect(chip(page, "claude")).toBeVisible();
     await expect(page.getByText("olha o deploy").first()).toBeVisible();
     await page.screenshot({ path: `${output}/c.png` });
+  });
+
+  await run("d-other-persons-agent-in-autocomplete", async () => {
+    const other = "bia-chips@example.com";
+    await post(ana, `/api/books/${room}/members`, { email: other });
+    const bia = await person(other);
+    await post(bia, `/api/books/${room}/invite`, { yes: true });
+    const frames: string[] = [];
+    await bia.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => ws.send(message));
+      ws.onMessage((message) => {
+        if (typeof message === "string") frames.push(message);
+        server.send(message);
+      });
+    });
+    await open(bia, room);
+    const field = bia.locator("[data-composer] textarea").first();
+    const option = bia.locator(
+      `[role="option"][data-mention-agent="${agent}"]`,
+    );
+    // By the agent's name, then by its human's handle (ownerHandle: no users.handle = the email's local part).
+    await field.click();
+    await field.pressSequentially("@revis");
+    await expect(option).toBeVisible();
+    const handle = (await option.locator("b").first().textContent())!.trim();
+    assert.match(handle, /^@[a-z0-9._-]+-revisor$/, `option: ${handle}`);
+    assert(!handle.startsWith("@revisor-"), `old order: ${handle}`);
+    await field.fill("");
+    await field.pressSequentially(`@${handle.slice(1, 5)}`);
+    await expect(option).toBeVisible();
+    await option.click();
+    await expect(field).toHaveValue(new RegExp(`^${handle} `));
+    await field.pressSequentially("olha isso");
+    await field.press("Enter");
+    await expect
+      .poll(() =>
+        frames.some((f) => f.includes('"t":"msg"') && f.includes(agent)),
+      )
+      .toBe(true);
+    // The msg command, wherever the frame nests it.
+    const msgOf = (v: unknown): { mentions?: { agents?: unknown } } | null => {
+      if (!v || typeof v !== "object") return null;
+      if ((v as { t?: unknown }).t === "msg") return v as never;
+      for (const inner of Object.values(v)) {
+        const hit = msgOf(inner);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const frame = msgOf(
+      JSON.parse(
+        frames.find((f) => f.includes('"t":"msg"') && f.includes(agent))!,
+      ),
+    );
+    assert.deepEqual(frame?.mentions?.agents, [
+      { agent_id: agent, start: 0, end: handle.length },
+    ]);
+    await bia.screenshot({ path: `${output}/d.png` });
+    return { handle };
   });
 } finally {
   await writeFile(

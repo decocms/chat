@@ -149,7 +149,7 @@ test("a post stores its agent and who it mentions; the refs write does not bump 
   const posted = (await f.book.agentPost(
     ROOM,
     ME,
-    "@claude-bruna e @bruna, olhem",
+    "@bruna-claude e @bruna, olhem",
     "main",
     [],
     "",
@@ -282,7 +282,7 @@ test("a post's mentions: the composer's pick stands where the text allows it", a
   const out = (await f.book.humanPost(
     ROOM,
     ME,
-    "  @claude-bruna olha",
+    "  @bruna-claude olha",
     "main",
     false,
     {
@@ -330,7 +330,7 @@ test("read_room: ids beside the names, and participants of the members only", as
   expect(out.participants.agents[f.agentId(OTHER)]).toEqual({
     name: "claude",
     owner: OTHER,
-    full: "claude-bruna",
+    full: "bruna-claude",
   });
   // An agent of someone who is not a member is not named.
   expect(out.participants.agents.s_x).toBeUndefined();

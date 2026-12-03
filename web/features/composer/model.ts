@@ -1,5 +1,11 @@
 import { mentionHandle, mentionWho } from "../../../shared/mention";
-import { mentionTags, openMention, parseRefs } from "../../../shared/refs";
+import {
+  agentFullName,
+  mentionTags,
+  openMention,
+  ownerHandle,
+  parseRefs,
+} from "../../../shared/refs";
 import {
   FILE_TYPES as UPLOAD_FILE_TYPES,
   maxBytes,
@@ -114,6 +120,33 @@ export function mentionPicks(
         invite: false,
         agent_id: agent.agent_id,
       });
+  // Another person's agent by its full form, `@<handle>-<agent>` (refs plan): it notifies them and never wakes it. Found
+  // by the person's handle and name and by the agent's name.
+  for (const agent of agents)
+    if (
+      agent.email !== room.me &&
+      agent.agent_id &&
+      typeof agent.name === "string" &&
+      agent.name.trim() &&
+      !people.some((p) => p.agent_id === agent.agent_id)
+    ) {
+      const owner =
+        room.names?.[agent.email] ||
+        names[agent.email] ||
+        agent.email.split("@")[0];
+      people.push({
+        email: agent.email,
+        handle: agentFullName(
+          agent.name,
+          ownerHandle(agent.email, room.handles?.[agent.email]),
+        ),
+        label: `${owner} · ${agent.name}`,
+        agent: true,
+        kind: agent.kind,
+        invite: false,
+        agent_id: agent.agent_id,
+      });
+    }
   // @room calls everyone in the room (the server reads @sala/@todos the same way).
   people.push({
     email: "",

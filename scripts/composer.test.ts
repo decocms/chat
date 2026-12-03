@@ -190,6 +190,24 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
     ["claude", "claude"],
     ["codex", "codex"],
   ]);
+  // Another person's live agent by its full form, <handle>-<agent> (refs plan): found by the person's handle, name and
+  // by the agent's name, with its id for `mentions`. Your own agents stay by short name.
+  const withHandles = { ...r, handles: { "you@test": "jose" } };
+  const roster = [
+    { email: r.me, name: "claude", agent_id: "a_me" },
+    { email: "you@test", name: "claude", agent_id: "a_you" },
+  ];
+  for (const typed of ["@jo", "@jose-c", "@silva", "@clau"])
+    expect(
+      mentionPicks(typed, typed.length, withHandles, {}, roster)
+        ?.items.filter((item) => item.agent_id === "a_you")
+        .map((item) => [item.handle, item.agent]),
+    ).toEqual([["jose-claude", true]]);
+  expect(
+    mentionPicks("@", 1, withHandles, {}, roster)
+      ?.items.filter((item) => item.agent)
+      .map((item) => item.handle),
+  ).toEqual(["claude", "jose-claude"]);
   expect(emojiPicks(":thumbsup:").some((item) => item.emoji === "👍")).toBe(
     true,
   );

@@ -5,7 +5,11 @@
 import { AGENT_HANDLE } from "../shared/agentNames";
 import { handleClashes } from "../shared/refs";
 import { namesRoomsOf } from "./refsNames";
-import { HANDLE_RE, type ProfileResult, type ProfileSettingsResult } from "../shared/schemas";
+import {
+  HANDLE_RE,
+  type ProfileResult,
+  type ProfileSettingsResult,
+} from "../shared/schemas";
 
 type Db = D1Database;
 export type StatField = "messages" | "deploys";
@@ -14,7 +18,9 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** One more message or deploy for this person today. */
 export function bumpStat(db: Db, email: string, field: StatField) {
   return db
-    .prepare(`INSERT INTO user_stats (email, day, ${field}) VALUES (?, ?, 1) ON CONFLICT(email, day) DO UPDATE SET ${field} = ${field} + 1`)
+    .prepare(
+      `INSERT INTO user_stats (email, day, ${field}) VALUES (?, ?, 1) ON CONFLICT(email, day) DO UPDATE SET ${field} = ${field} + 1`,
+    )
     .bind(email, today())
     .run()
     .catch(() => {});
@@ -22,10 +28,16 @@ export function bumpStat(db: Db, email: string, field: StatField) {
 
 /** x-deco-chat-usage (or its old name, src/legacy.ts cliHeader) from the CLI: "<session id>:<tokens so far in that session>". Adds what's new since the last
  *  report of that session (an agent's sessions only grow; a smaller number is ignored). */
-export function recordUsage(db: Db, email: string, agent: string, header: string | null) {
+export function recordUsage(
+  db: Db,
+  email: string,
+  agent: string,
+  header: string | null,
+) {
   const m = header?.match(/^([\w-]{8,80}):(\d{1,13})$/);
   if (!m) return Promise.resolve();
-  const sid = m[1]!, total = Number(m[2]);
+  const sid = m[1]!,
+    total = Number(m[2]);
   return db
     .batch([
       db
@@ -35,7 +47,9 @@ export function recordUsage(db: Db, email: string, agent: string, header: string
         )
         .bind(email, today(), total, agent, sid),
       db
-        .prepare(`INSERT INTO usage_sessions (agent, sid, tokens) VALUES (?, ?, ?) ON CONFLICT(agent, sid) DO UPDATE SET tokens = max(tokens, excluded.tokens)`)
+        .prepare(
+          `INSERT INTO usage_sessions (agent, sid, tokens) VALUES (?, ?, ?) ON CONFLICT(agent, sid) DO UPDATE SET tokens = max(tokens, excluded.tokens)`,
+        )
         .bind(agent, sid, total),
     ])
     .then(() => {})
@@ -45,35 +59,68 @@ export function recordUsage(db: Db, email: string, agent: string, header: string
 /** usage_backfill from the CLI: tokens per UTC day from this machine's Claude Code transcripts older than the live
  *  counter. Set per (person, machine, day) to the largest value seen: rerunning never adds twice. Only the last 2 years,
  *  no future days, at most 1e11 a day (a model can't spend more). Returns how many days were kept. */
-export async function recordBackfill(db: Db, email: string, machine: string, days: unknown): Promise<number> {
-  if (!Array.isArray(days)) throw new Error("days must be a list of {day, tokens}");
-  const oldest = new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10), newest = today();
+export async function recordBackfill(
+  db: Db,
+  email: string,
+  machine: string,
+  days: unknown,
+): Promise<number> {
+  if (!Array.isArray(days))
+    throw new Error("days must be a list of {day, tokens}");
+  const oldest = new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10),
+    newest = today();
   const ok = days.slice(0, 800).flatMap((d) => {
-    const day = typeof d?.day === "string" ? d.day : "", tokens = Number(d?.tokens);
-    return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= oldest && day <= newest && Number.isInteger(tokens) && tokens > 0 && tokens <= 1e11 ? [{ day, tokens }] : [];
+    const day = typeof d?.day === "string" ? d.day : "",
+      tokens = Number(d?.tokens);
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+      day >= oldest &&
+      day <= newest &&
+      Number.isInteger(tokens) &&
+      tokens > 0 &&
+      tokens <= 1e11
+      ? [{ day, tokens }]
+      : [];
   });
   for (let i = 0; i < ok.length; i += 50)
     await db.batch(
-      ok.slice(i, i + 50).map((d) =>
-        db
-          .prepare(`INSERT INTO usage_backfill (email, machine, day, tokens) VALUES (?, ?, ?, ?) ON CONFLICT(email, machine, day) DO UPDATE SET tokens = max(tokens, excluded.tokens)`)
-          .bind(email, machine, d.day, d.tokens),
-      ),
+      ok
+        .slice(i, i + 50)
+        .map((d) =>
+          db
+            .prepare(
+              `INSERT INTO usage_backfill (email, machine, day, tokens) VALUES (?, ?, ?, ?) ON CONFLICT(email, machine, day) DO UPDATE SET tokens = max(tokens, excluded.tokens)`,
+            )
+            .bind(email, machine, d.day, d.tokens),
+        ),
     );
   return ok.length;
 }
 
 /** A plan limit at 100% counts once per window (its reset time). `limits` = the validated JSON the agent row keeps. */
-export async function recordLimits(db: Db, email: string, limits: string | null) {
+export async function recordLimits(
+  db: Db,
+  email: string,
+  limits: string | null,
+) {
   if (!limits) return;
   try {
-    const parsed = JSON.parse(limits) as Record<string, { p: number; r: number }>;
+    const parsed = JSON.parse(limits) as Record<
+      string,
+      { p: number; r: number }
+    >;
     for (const [kind, { p, r }] of Object.entries(parsed)) {
       if (p < 100) continue;
-      const ins = await db.prepare(`INSERT OR IGNORE INTO limit_hits (email, kind, reset, at) VALUES (?, ?, ?, ?)`).bind(email, kind, r, Date.now()).run();
+      const ins = await db
+        .prepare(
+          `INSERT OR IGNORE INTO limit_hits (email, kind, reset, at) VALUES (?, ?, ?, ?)`,
+        )
+        .bind(email, kind, r, Date.now())
+        .run();
       if (ins.meta.changes)
         await db
-          .prepare(`INSERT INTO user_stats (email, day, limits_hit) VALUES (?, ?, 1) ON CONFLICT(email, day) DO UPDATE SET limits_hit = limits_hit + 1`)
+          .prepare(
+            `INSERT INTO user_stats (email, day, limits_hit) VALUES (?, ?, 1) ON CONFLICT(email, day) DO UPDATE SET limits_hit = limits_hit + 1`,
+          )
           .bind(email, today())
           .run();
     }
@@ -83,8 +130,12 @@ export async function recordLimits(db: Db, email: string, limits: string | null)
 /** A post whose card title starts with 🚀 is a deploy banner. */
 export function isLaunchCard(card: unknown) {
   if (!card || typeof card !== "object") return false;
-  const c = card as { root?: unknown; elements?: Record<string, { props?: { title?: unknown } }> };
-  const title = typeof c.root === "string" ? c.elements?.[c.root]?.props?.title : undefined;
+  const c = card as {
+    root?: unknown;
+    elements?: Record<string, { props?: { title?: unknown } }>;
+  };
+  const title =
+    typeof c.root === "string" ? c.elements?.[c.root]?.props?.title : undefined;
   return typeof title === "string" && title.trimStart().startsWith("🚀");
 }
 
@@ -98,45 +149,97 @@ const slug = (s: string) =>
     .slice(0, 24) || "pessoa";
 
 /** The person's handle, made once from their name (else the email's local part), unique with a number. */
-export async function ensureHandle(db: Db, email: string, name: string | null, handle: string | null) {
+export async function ensureHandle(
+  db: Db,
+  email: string,
+  name: string | null,
+  handle: string | null,
+) {
   if (handle) return handle;
   const base = slug(name || email.split("@")[0] || "");
   for (let i = 0; i < 20; i++) {
     const h = i ? `${base}-${i + 1}` : base;
-    const r = await db.prepare(`UPDATE users SET handle = ? WHERE email = ? AND handle IS NULL AND NOT EXISTS (SELECT 1 FROM users WHERE handle = ?)`).bind(h, email, h).run().catch(() => null);
+    const r = await db
+      .prepare(
+        `UPDATE users SET handle = ? WHERE email = ? AND handle IS NULL AND NOT EXISTS (SELECT 1 FROM users WHERE handle = ?)`,
+      )
+      .bind(h, email, h)
+      .run()
+      .catch(() => null);
     if (r?.meta.changes) return h;
   }
   const h = `${base}-${crypto.randomUUID().slice(0, 6)}`;
-  await db.prepare(`UPDATE users SET handle = ? WHERE email = ? AND handle IS NULL`).bind(h, email).run();
+  await db
+    .prepare(`UPDATE users SET handle = ? WHERE email = ? AND handle IS NULL`)
+    .bind(h, email)
+    .run();
   return h;
 }
 
-type UserRow = { email: string; name: string | null; avatar: number | null; handle: string | null; profile_public: number | null; created_at: number | null };
+type UserRow = {
+  email: string;
+  name: string | null;
+  avatar: number | null;
+  handle: string | null;
+  profile_public: number | null;
+  created_at: number | null;
+};
 
 /** The profile of `who` (a handle, or an email for someone you share a room with) as `viewer` (null = signed out) may
  *  see it; null = no such profile, or not yours to see. */
-export async function profileFor(db: Db, viewer: string | null, who: string): Promise<ProfileResult | null> {
+export async function profileFor(
+  db: Db,
+  viewer: string | null,
+  who: string,
+): Promise<ProfileResult | null> {
   const byEmail = who.includes("@");
   if (byEmail && !viewer) return null;
   const u = await db
-    .prepare(`SELECT email, name, avatar, handle, profile_public, created_at FROM users WHERE ${byEmail ? "email" : "handle"} = ?`)
+    .prepare(
+      `SELECT email, name, avatar, handle, profile_public, created_at FROM users WHERE ${byEmail ? "email" : "handle"} = ?`,
+    )
     .bind(who.toLowerCase())
     .first<UserRow>();
   if (!u) return null;
   const self = viewer === u.email;
   const shares =
     !self && viewer
-      ? !!(await db.prepare(`SELECT 1 FROM members a JOIN members b ON a.book_id = b.book_id WHERE a.email = ? AND b.email = ? LIMIT 1`).bind(viewer, u.email).first())
+      ? !!(await db
+          .prepare(
+            `SELECT 1 FROM members a JOIN members b ON a.book_id = b.book_id WHERE a.email = ? AND b.email = ? LIMIT 1`,
+          )
+          .bind(viewer, u.email)
+          .first())
       : false;
   if (!(self || shares || (!byEmail && u.profile_public === 1))) return null;
   const handle = await ensureHandle(db, u.email, u.name, u.handle);
   const since = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10);
   const [tot, days, agent, hits] = await Promise.all([
     // Tokens = the live counter plus what each machine's old transcripts had (usage_backfill).
-    db.prepare(`SELECT coalesce(sum(tokens), 0) + coalesce((SELECT sum(tokens) FROM usage_backfill WHERE email = ?1), 0) AS tokens, sum(messages) AS messages, sum(deploys) AS deploys, sum(limits_hit) AS limits FROM user_stats WHERE email = ?1`).bind(u.email).first<Record<string, number | null>>(),
-    db.prepare(`SELECT day, sum(tokens) AS tokens FROM (SELECT day, tokens FROM user_stats WHERE email = ?1 AND day >= ?2 UNION ALL SELECT day, tokens FROM usage_backfill WHERE email = ?1 AND day >= ?2) GROUP BY day`).bind(u.email, since).all<{ day: string; tokens: number }>(),
-    db.prepare(`SELECT ctx_limits FROM agents WHERE email = ? AND ctx_limits IS NOT NULL AND ctx_at > ? ORDER BY ctx_at DESC LIMIT 1`).bind(u.email, Date.now() - 6 * 3600_000).first<{ ctx_limits: string }>(),
-    db.prepare(`SELECT kind, at FROM limit_hits WHERE email = ? ORDER BY at DESC LIMIT 10`).bind(u.email).all<{ kind: string; at: number }>(),
+    db
+      .prepare(
+        `SELECT coalesce(sum(tokens), 0) + coalesce((SELECT sum(tokens) FROM usage_backfill WHERE email = ?1), 0) AS tokens, sum(messages) AS messages, sum(deploys) AS deploys, sum(limits_hit) AS limits FROM user_stats WHERE email = ?1`,
+      )
+      .bind(u.email)
+      .first<Record<string, number | null>>(),
+    db
+      .prepare(
+        `SELECT day, sum(tokens) AS tokens FROM (SELECT day, tokens FROM user_stats WHERE email = ?1 AND day >= ?2 UNION ALL SELECT day, tokens FROM usage_backfill WHERE email = ?1 AND day >= ?2) GROUP BY day`,
+      )
+      .bind(u.email, since)
+      .all<{ day: string; tokens: number }>(),
+    db
+      .prepare(
+        `SELECT ctx_limits FROM agents WHERE email = ? AND ctx_limits IS NOT NULL AND ctx_at > ? ORDER BY ctx_at DESC LIMIT 1`,
+      )
+      .bind(u.email, Date.now() - 6 * 3600_000)
+      .first<{ ctx_limits: string }>(),
+    db
+      .prepare(
+        `SELECT kind, at FROM limit_hits WHERE email = ? ORDER BY at DESC LIMIT 10`,
+      )
+      .bind(u.email)
+      .all<{ kind: string; at: number }>(),
   ]);
   const byDay = new Map(days.results.map((d) => [d.day, d.tokens]));
   let limits: ProfileResult["limits"] = null;
@@ -150,9 +253,16 @@ export async function profileFor(db: Db, viewer: string | null, who: string): Pr
     public: u.profile_public === 1,
     self,
     since: u.created_at ?? 0,
-    totals: { tokens: tot?.tokens ?? 0, messages: tot?.messages ?? 0, deploys: tot?.deploys ?? 0, limits: tot?.limits ?? 0 },
+    totals: {
+      tokens: tot?.tokens ?? 0,
+      messages: tot?.messages ?? 0,
+      deploys: tot?.deploys ?? 0,
+      limits: tot?.limits ?? 0,
+    },
     days: Array.from({ length: 30 }, (_, i) => {
-      const day = new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10);
+      const day = new Date(Date.now() - (29 - i) * 864e5)
+        .toISOString()
+        .slice(0, 10);
       return { day, tokens: byDay.get(day) ?? 0 };
     }),
     limits,
@@ -161,24 +271,51 @@ export async function profileFor(db: Db, viewer: string | null, who: string): Pr
 }
 
 /** Turn your public page on or off; the handle is made the first time. */
-export async function setProfilePublic(db: Db, email: string, on: boolean): Promise<ProfileSettingsResult> {
-  const u = await db.prepare(`SELECT name, handle FROM users WHERE email = ?`).bind(email).first<{ name: string | null; handle: string | null }>();
-  const handle = await ensureHandle(db, email, u?.name ?? null, u?.handle ?? null);
-  await db.prepare(`UPDATE users SET profile_public = ? WHERE email = ?`).bind(on ? 1 : 0, email).run();
+export async function setProfilePublic(
+  db: Db,
+  email: string,
+  on: boolean,
+): Promise<ProfileSettingsResult> {
+  const u = await db
+    .prepare(`SELECT name, handle FROM users WHERE email = ?`)
+    .bind(email)
+    .first<{ name: string | null; handle: string | null }>();
+  const handle = await ensureHandle(
+    db,
+    email,
+    u?.name ?? null,
+    u?.handle ?? null,
+  );
+  await db
+    .prepare(`UPDATE users SET profile_public = ? WHERE email = ?`)
+    .bind(on ? 1 : 0, email)
+    .run();
   return { handle, public: on };
 }
 
 /** Change your @handle: folded, checked, and only if no one else has it ("taken"). */
-export async function setHandle(db: Db, email: string, wanted: string): Promise<{ handle: string } | { error: "invalid" | "taken" }> {
-  const handle = wanted.trim().replace(/^@/, "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export async function setHandle(
+  db: Db,
+  email: string,
+  wanted: string,
+): Promise<{ handle: string } | { error: "invalid" | "taken" }> {
+  const handle = wanted
+    .trim()
+    .replace(/^@/, "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
   if (!HANDLE_RE.test(handle)) return { error: "invalid" };
   // @claude, @codex-2, @agent are agents' names in a room (src/agentNames.ts), never a person's.
   if (AGENT_HANDLE.test(handle)) return { error: "taken" };
-  // Refs plan PR 3, check 3: not an agent's full form (`@claude-bruna`) in a room you are in, and your agents' full
+  // Refs plan PR 3, check 3: not an agent's full form (`@bruna-claude`) in a room you are in, and your agents' full
   // forms with the new handle do not clash there.
-  for (const room of (await namesRoomsOf(db, email)).values()) if (handleClashes(room, email, handle).length) return { error: "taken" };
+  for (const room of (await namesRoomsOf(db, email)).values())
+    if (handleClashes(room, email, handle).length) return { error: "taken" };
   const r = await db
-    .prepare(`UPDATE users SET handle = ?1 WHERE email = ?2 AND NOT EXISTS (SELECT 1 FROM users WHERE handle = ?1 AND email != ?2)`)
+    .prepare(
+      `UPDATE users SET handle = ?1 WHERE email = ?2 AND NOT EXISTS (SELECT 1 FROM users WHERE handle = ?1 AND email != ?2)`,
+    )
     .bind(handle, email)
     .run()
     .catch(() => null);
@@ -186,11 +323,23 @@ export async function setHandle(db: Db, email: string, wanted: string): Promise<
 }
 
 /** Whose avatar a public /u/<handle>/avatar serves: only a profile the viewer may see. */
-export async function avatarEmail(db: Db, viewer: string | null, handle: string) {
-  const u = await db.prepare(`SELECT email, profile_public FROM users WHERE handle = ?`).bind(handle).first<{ email: string; profile_public: number | null }>();
+export async function avatarEmail(
+  db: Db,
+  viewer: string | null,
+  handle: string,
+) {
+  const u = await db
+    .prepare(`SELECT email, profile_public FROM users WHERE handle = ?`)
+    .bind(handle)
+    .first<{ email: string; profile_public: number | null }>();
   if (!u) return null;
   if (u.profile_public === 1 || viewer === u.email) return u.email;
   if (!viewer) return null;
-  const shares = await db.prepare(`SELECT 1 FROM members a JOIN members b ON a.book_id = b.book_id WHERE a.email = ? AND b.email = ? LIMIT 1`).bind(viewer, u.email).first();
+  const shares = await db
+    .prepare(
+      `SELECT 1 FROM members a JOIN members b ON a.book_id = b.book_id WHERE a.email = ? AND b.email = ? LIMIT 1`,
+    )
+    .bind(viewer, u.email)
+    .first();
   return shares ? u.email : null;
 }

@@ -1,5 +1,6 @@
 // Ids and names to what people and agents read. PR 1 of the refs plan: the labels that call sites built by hand,
-// moved here with the same bytes, and the agent full form (`<agent>-<handle>`, refs plan PR 3).
+// moved here with the same bytes, and the agent full form (`<handle>-<agent>`, refs plan PR 3;
+// it was `<agent>-<handle>` for a few hours, and resolve still reads that order: agentOldFullName).
 import { foldHandle } from "../mention";
 
 /** An agent's handle as it is written in a message and in tool results: `@<name>`. */
@@ -25,9 +26,13 @@ export const youAre = (self: { name: string; evicted?: boolean }) => ({
 export const ownerHandle = (email: string, handle: string | null | undefined) =>
   foldHandle(handle || email.split("@")[0] || "");
 
-/** An agent's full form, `<agent>-<handle>` (`@claude-bruna`): how anyone other than its human names it. Derived,
- *  never stored. */
+/** An agent's full form, `<handle>-<agent>` (`@bruna-claude`): how anyone other than its human names it. The person
+ *  comes first, so typing their handle finds their agents (Gimenes). Derived, never stored. */
 export const agentFullName = (name: string, handle: string) =>
+  foldHandle(`${handle}-${name}`);
+/** The full form as it first shipped, `<agent>-<handle>` (`@claude-bruna`): read by resolve when it names exactly one
+ *  agent and nothing else, so messages written then keep resolving. Never written. */
+export const agentOldFullName = (name: string, handle: string) =>
   foldHandle(`${name}-${handle}`);
 
 /** The agents a client knows by id (the room's roster, or read_room's participants): their current @name and person. */
@@ -59,7 +64,7 @@ export function refTags(
   return out;
 }
 /** `text` with each resolved @tag written in its canonical form, for a copy or a quote (output only; the stored text
- *  never changes): an agent as `@<agent>-<handle>` under its current name, a person as their @handle. What the
+ *  never changes): an agent as `@<handle>-<agent>` under its current name, a person as their @handle. What the
  *  client does not know stays as typed. */
 export function canonicalText(
   text: string,
