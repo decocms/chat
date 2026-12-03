@@ -3202,6 +3202,8 @@ describe("chat", () => {
     expect(row?.className).toContain("min-h-6");
     expect(row?.className.split(/\s+/)).not.toContain("absolute");
     expect(row?.className.split(/\s+/)).not.toContain("hidden");
+    // It keeps the body's 4px gap: it does not pull up into the text or a question's choices.
+    expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
     // A click reacts; on yours it takes it back (the same toggle).
     bar(10).querySelector<HTMLElement>('[data-quick-react="😂"]')!.click();
     bar(12).querySelector<HTMLElement>('[data-quick-react="🚀"]')!.click();
