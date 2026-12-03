@@ -17,6 +17,9 @@ export const prettyModel = (value: string) =>
     (_, family: string, a: string, b: string) =>
       `Claude ${family[0].toUpperCase()}${family.slice(1)} ${a}.${b}`,
   );
+/** An agent message's name in its row (messageAuthor): its @name, else the model of an older message. */
+const agentLabel = (m: ChatMessage) =>
+  m.kind === "agent" ? m.agent_name || m.via || null : null;
 /** The message is drawn as a follow-up of the previous one (no avatar, no name). A reply always starts its own group:
  *  the "seen" merge (messageFooters) uses this same rule, or a run of agent replies, each with its own name, lost the
  *  row under each one and the groups sat glued together. */
@@ -30,7 +33,7 @@ export const continues = (
   (previous.kind || null) === (current.kind || null) &&
   (previous.tag || null) === (current.tag || null) &&
   // Two agents of one person (@lek, @averdrian) share the author: each keeps its own name.
-  (previous.agent_name || null) === (current.agent_name || null) &&
+  agentLabel(previous) === agentLabel(current) &&
   current.ts - previous.ts < 5 * 60_000 &&
   !previous.poll &&
   !current.poll;
