@@ -4598,3 +4598,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a phone, a long press on a thread row opens the menu and does not open the thread, as before #863.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · perf/epics-changed-poke-and-room-doc · Board changes poke less and go out once
+
+- Agent: Claude Opus 5.5
+- Context: The owner asked for these changes in big rooms: skip the `{t:"me"}` poke of `epicsChanged` when the waits did not change, and send a burst of calls once (about 50 ms). The owner also asked to treat the room doc like an epic doc (`stale`, latest wins), only if the clients need no change. The owner did not give the details below.
+- Decision:
+  - The poke follows D1's own change counts (`meta.changes`), not a hash in the Book. `UPDATE books SET epics` has `AND epics IS NOT ?`, so the same summary counts as no change. A hash would miss a wait that another path deleted and that the batch writes again.
+  - The poke goes only to the people that D1 changed for. A changed `books.epics` or a deleted wait pokes all members. A new or changed wait pokes only its person (a member). A result without counts pokes all members, as before.
+  - `autoReview` and `tasksToDocs` still run at once, on each call. A test showed that a deferred `autoReview` puts a thread back in review after a person set it to doing in the same burst. The docs' task lists stay at once too: `docToTasks` reads them when an edit comes in.
+  - Only the output waits: the push, the D1 batch, the poke and `wakeAt` run once, 50 ms after the first call (`EPICS_COALESCE_MS`). A timer starts on the first call. It does not restart, so a stream of calls goes out at least every 50 ms. `flushDataflow` sends a pending board change first.
+  - `autoReview` and `tasksToDocs` take one `epics()` list in `epicsChanged`. `autoReview` changes only the threads' status, and `tasksToDocs` reads only titles and tasks.
+  - The room doc does not get `stale`. The clients' schema (`shared/events.ts`) accepts `stale: true` only with an epic id, and the reducer has no room-doc path. That needs a client change first (web and native). Only the outbox change went in: `doc` is latest-wins per doc (epic, or null for the room doc).
+- Other options: A hash of the batch in meta (misses rows that other paths delete). Defer the whole `epicsChanged` (breaks the order of status changes). A leading call at once plus a trailing call (two runs for a burst of two, which is the common case: `createEpic` and then `epicsChanged`). A microtask (does not join the calls of two requests).
+- Risk: low. The tabs and D1 get a board change up to 50 ms later. A CLI hub listener wakes less often for board changes that changed nothing it reads.
+- Undo: Revert the commit.
+- Status: open

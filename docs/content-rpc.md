@@ -221,7 +221,7 @@ The `Book` does not call a `Person` for each event. It has an outbox: for each p
 
 - Message events of one kind for one room become one event with all the ids (one log entry).
 - The same lasting change (`state`, same `what`) is sent once, after the live events queued before it.
-- A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, and `typing` and `delta` for one message) replaces the older one. Ten streaming chunks of one message are one event.
+- A live event that carries the whole value (`online`, `receipts`, `call`, `members`, `files`, `pins`, `reminders`, `decisions`, `suggestions`, `requests`, `conns`, `docNotes`, `typing` and `delta` for one message, and `doc` for one doc) replaces the older one. Ten streaming chunks of one message are one event.
 - Live events are never logged.
 
 The open room skips its read again for a `state` event when a live event of the same kind is still pending, not yet matched with its state event (the Book queues the live event first): it has the change already. A resync forgets them.
@@ -235,6 +235,12 @@ One burst in a room of 20 members where 5 have it open (a message, two acks, ten
 | `Person` calls            | 125               | 20              |
 | Events written to logs    | 60                | 40              |
 | Live events to the 5 tabs | 65                | 20              |
+
+A board change (`Book.epicsChanged`: a task, a thread, a doc's task list):
+
+- The thread statuses and the docs' task lists change at once, for each call, in order.
+- The push to the tabs (`epics` or `epicsPatch`), the D1 rows (`books.epics`, the waits) and the `{t:"me"}` poke go 50 ms later (`EPICS_COALESCE_MS`), once for all the calls in that time. They carry the newest board.
+- The `{t:"me"}` poke goes only to the people whose D1 rows changed. A changed `books.epics` or a deleted wait pokes all members. A new or changed wait pokes only its person. If D1 changed no row, nobody gets a poke.
 
 ## The old routes (deprecated)
 

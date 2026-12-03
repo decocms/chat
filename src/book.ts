@@ -33,7 +33,7 @@ const STATE_EVENTS = new Set<string>([
   "doc",
 ]);
 /** Live events that carry the whole value (the newest one replaces an older one still waiting in the outbox). typing
- *  and delta are per message id. */
+ *  and delta are per message id, doc is per doc (its epic, null for the room's doc). */
 const LATEST_WINS = new Set<string>([
   "online",
   "receipts",
@@ -49,6 +49,7 @@ const LATEST_WINS = new Set<string>([
   "docNotes",
   "typing",
   "delta",
+  "doc",
 ]);
 /** The data flow's outbox waits this long, then sends each person one Person call with everything for them. */
 export const DATAFLOW_FLUSH_MS = 150;
@@ -319,6 +320,8 @@ const FILES_PATCH_MAX = 200;
 const EPICS_KEPT = 20;
 
 const CLASSIFY_DELAY_MS = 30_000;
+/** epicsChanged waits this long, then runs once for every call in that time (a burst of board changes). */
+export const EPICS_COALESCE_MS = 50;
 /** A poll's options as stored: trimmed, cut to their limit, the empty ones dropped, at most POLL_MAX_OPTIONS. */
 const pollOptions = (options: string[]) =>
   options
@@ -444,12 +447,13 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
   } else if (event.t === "live") {
     const e = event.event as { t?: string; id?: unknown; epic?: unknown };
     if (e.t && LATEST_WINS.has(e.t)) {
+      const key = (x: typeof e) => (x.t === "doc" ? (x.epic ?? null) : x.id);
       const at = box.findIndex(
         (o) =>
           o.t === "live" &&
           o.book === event.book &&
           (o.event as typeof e).t === e.t &&
-          (o.event as typeof e).id === e.id,
+          key(o.event as typeof e) === key(e),
       );
       if (at >= 0) box.splice(at, 1);
     }
@@ -873,10 +877,10 @@ export class Book extends DurableObject<Env> {
   // A thread's status follows its tasks forward, never to done (Gimenes #4247): todo until a task starts, then doing;
   // review when its tasks become all done. It then goes between doing and review (a person or an agent with
   // update_thread status) until a person marks it done. done is the only status that leaves the Open tab.
-  autoReview() {
+  autoReview(epics = this.epics()) {
     const closed: number[] = [];
     let changed = false;
-    for (const e of this.epics()) {
+    for (const e of epics) {
       if (e.done || !e.tasks.length) continue;
       const mark = `alldone:${e.id}`;
       const all = e.tasks.every((t) => t.status === "done");
@@ -927,9 +931,44 @@ export class Book extends DurableObject<Env> {
       ).rowsWritten > 0
     );
   }
+  /** Something changed on the board. The statuses and the docs follow at once, in order (each change can move a
+   *  thread). What goes out (the push to the tabs, the D1 rows, the poke) goes once, EPICS_COALESCE_MS later, for
+   *  every call in that time: it shows only the newest board. */
   epicsChanged() {
-    this.autoReview();
-    this.tasksToDocs();
+    // One list for both: autoReview changes only the threads' status, and tasksToDocs reads only titles and tasks.
+    const before = this.epics();
+    this.autoReview(before);
+    this.tasksToDocs(before);
+    this.epicsDirty = true;
+    if (this.epicsTimer) return;
+    this.ctx.waitUntil(new Promise<void>((r) => (this.epicsDone = r)));
+    this.epicsTimer = setTimeout(() => {
+      try {
+        this.flushEpics();
+      } catch (e) {
+        console.error("epics flush", String(e));
+      }
+    }, EPICS_COALESCE_MS);
+  }
+  private epicsDirty = false;
+  private epicsTimer: ReturnType<typeof setTimeout> | null = null;
+  private epicsDone = () => {};
+  /** Send a pending board change now (flushDataflow and tests call it instead of waiting). */
+  flushEpics() {
+    if (this.epicsTimer) clearTimeout(this.epicsTimer);
+    this.epicsTimer = null;
+    const done = this.epicsDone;
+    this.epicsDone = () => {};
+    try {
+      if (this.epicsDirty) {
+        this.epicsDirty = false;
+        this.epicsOut();
+      }
+    } finally {
+      done();
+    }
+  }
+  private epicsOut() {
     const epics = this.epics();
     const roomTasks = this.roomTasks();
     this.pushEpics(epics, roomTasks);
@@ -946,34 +985,63 @@ export class Book extends DurableObject<Env> {
     this.set("review_dismissed", JSON.stringify(dismissed));
     const gone = epics.filter((e) => e.done).map((e) => e.id);
     const DB = this.env.DB;
+    const summary = JSON.stringify(
+      epics
+        .filter((e) => !e.done)
+        .map((e) => ({
+          id: e.id,
+          title: e.title,
+          open: e.tasks.filter((t) => t.status !== "done").length,
+        })),
+    );
+    // For each write: the one person whose /api/me it changes, or null for everyone (the room's row, the deletes).
+    const who: (string | null)[] = [
+      null,
+      null,
+      null,
+      ...review.map(({ t }) => t.owner),
+    ];
+    const writes = [
+      // IS NOT: the same summary changes no row, so it does not count as a change below.
+      DB.prepare(
+        `UPDATE books SET epics = ? WHERE id = ? AND epics IS NOT ?`,
+      ).bind(summary, id, summary),
+      DB.prepare(
+        `DELETE FROM waits WHERE book_id = ? AND ref LIKE 't%' AND ref NOT IN (SELECT value FROM json_each(?))`,
+      ).bind(id, JSON.stringify(keep)),
+      DB.prepare(
+        `DELETE FROM waits WHERE book_id = ? AND thread IN (SELECT value FROM json_each(?))`,
+      ).bind(id, JSON.stringify(gone)),
+      ...review.map(({ t, e }) =>
+        DB.prepare(
+          `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
+        ).bind(id, `t${t.id}`, t.owner, e.id, e.title, t.title, Date.now()),
+      ),
+      ...this.threadWaitStatements(id, epics, who),
+    ];
     this.ctx.waitUntil(
-      DB.batch([
-        DB.prepare(`UPDATE books SET epics = ? WHERE id = ?`).bind(
-          JSON.stringify(
-            epics
-              .filter((e) => !e.done)
-              .map((e) => ({
-                id: e.id,
-                title: e.title,
-                open: e.tasks.filter((t) => t.status !== "done").length,
-              })),
-          ),
-          id,
-        ),
-        DB.prepare(
-          `DELETE FROM waits WHERE book_id = ? AND ref LIKE 't%' AND ref NOT IN (SELECT value FROM json_each(?))`,
-        ).bind(id, JSON.stringify(keep)),
-        DB.prepare(
-          `DELETE FROM waits WHERE book_id = ? AND thread IN (SELECT value FROM json_each(?))`,
-        ).bind(id, JSON.stringify(gone)),
-        ...review.map(({ t, e }) =>
-          DB.prepare(
-            `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
-          ).bind(id, `t${t.id}`, t.owner, e.id, e.title, t.title, Date.now()),
-        ),
-        ...this.threadWaitStatements(id, epics),
-      ])
-        .then(() => this.pokeMembers())
+      DB.batch(writes)
+        // The apps read /api/me again only when D1 changed, and only the apps that it changed for: a task that moved
+        // made the apps of every member read it again, also with nothing new for them. A result without a count is a
+        // change for everyone.
+        .then(async (results) => {
+          const changed =
+            results.length === writes.length
+              ? who.filter((_, i) => results[i]?.meta?.changes !== 0)
+              : [null];
+          if (changed.includes(null)) return this.pokeMembers();
+          if (!changed.length) return;
+          const members = new Set(
+            (await this.members().catch(() => [])).map((m) => m.toLowerCase()),
+          );
+          await poke(
+            this.env,
+            changed.filter(
+              (e): e is string => !!e && members.has(e.toLowerCase()),
+            ),
+            { t: "me", book: id },
+          );
+        })
         .catch((e) => {
           this.forgetThreadWaits();
           console.error("waits sync", String(e));
@@ -1046,8 +1114,13 @@ export class Book extends DurableObject<Env> {
   }
   /** Every open thread you own is a wait in your Inbox (ref e<epicId>, shared/threadWait.ts): status|done/total, from
    *  "ai" once @vibe called you about it (nudgeStale). A done, deleted or answer thread, or one whose owner changed,
-   *  loses its row. Only rows that changed since the last sync are written (meta thread_waits). */
-  threadWaitStatements(bookId: string, epics: ReturnType<Book["epics"]>) {
+   *  loses its row. Only rows that changed since the last sync are written (meta thread_waits). `who` gets the person
+   *  of each statement. */
+  threadWaitStatements(
+    bookId: string,
+    epics: ReturnType<Book["epics"]>,
+    who: (string | null)[] = [],
+  ) {
     const DB = this.env.DB;
     const act = this.threadActivity();
     const rows = this.ownedThreads(epics).map((e) => {
@@ -1082,6 +1155,8 @@ export class Book extends DurableObject<Env> {
       return before[key] !== sig;
     });
     this.set("thread_waits", JSON.stringify(now));
+    // who: the person of each statement, in order (null: the delete, anyone's row).
+    who.push(null, ...changed.map((r) => r.email));
     return [
       DB.prepare(
         `DELETE FROM waits WHERE book_id = ? AND ref LIKE 'e%' AND (ref || '|' || email) NOT IN (SELECT value FROM json_each(?))`,
@@ -4222,8 +4297,8 @@ export class Book extends DurableObject<Env> {
     this.broadcast({ t: "poll", poll: this.polls([pollId])[pollId] });
   }
   /** tasks → doc: each epic's "## Tarefas" checklist matches its tasks (only docs that differ are written). */
-  tasksToDocs() {
-    for (const e of this.epics()) {
+  tasksToDocs(epics = this.epics()) {
+    for (const e of epics) {
       const cur = this.get(`doc:${e.id}`) ?? epicDocSeed(e.title);
       // An answer's doc is only the answer (Gui #2798): its task stays on the board, never in the doc.
       const next =
@@ -5187,8 +5262,14 @@ export class Book extends DurableObject<Env> {
       void this.flushDataflow().finally(done);
     }, DATAFLOW_FLUSH_MS);
   }
-  /** Send the outbox now: one Person call per person (tests call it instead of waiting). */
+  /** Send the outbox now: one Person call per person (tests call it instead of waiting). A pending board change goes
+   *  in it first. */
   async flushDataflow() {
+    try {
+      this.flushEpics();
+    } catch (e) {
+      console.error("epics flush", String(e));
+    }
     await this.outboxReady;
     if (this.outboxTimer) clearTimeout(this.outboxTimer);
     this.outboxTimer = null;
