@@ -1578,8 +1578,6 @@ const alive = (pid: number) => {
  *  VERSION is newer; a running listen sees the file change and exits ("a CLI foi atualizada"), so its Claude starts the
  *  new one. From npm it only notes the newer version; listen prints one line a day suggesting the update. Never throws. */
 const UPDATE = join(HOME, "update.json");
-/** The menu bar app's update in progress ({to: version, at}): the new app reads it once to say "Atualizado". */
-const APP_UPDATED = join(HOME, "app-updated.json");
 const newer = (a: string, b: string) => {
   const x = a.split(".").map(Number),
     y = b.split(".").map(Number);
@@ -4450,8 +4448,8 @@ async function main() {
     }
     case "watch": {
       // One process for this machine (Gimenes #5054, #5117; owner, Dec 2026: only herdr-core): the runner
-      // (`deco-chat herdr --core`, which reconciles the server's desired list) as a child, and with --menu the menu bar
-      // app's core (below). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr
+      // (`deco-chat herdr --core`, which reconciles the server's desired list) as a child; with --app (or
+      // --menu, its old name) it ends with the deco.chat app that runs it (watchApp). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr
       // app talks to), else the one the app ships (DECO_CHAT_HERDR_DIR). The runner child gets it in DECO_CHAT_HC.
       const hcBin = findHc();
       if (!hcBin) return hcMissing();
@@ -4501,8 +4499,8 @@ async function main() {
         id: short(machineId(), 10),
         node: process.versions.node,
       });
-      // The runner as a child: it ends with us (Sair in the menu, or a signal). It gets our --verbose and --json.
-      // Its lines go to ~/.deco-chat/runner.log; with --verbose also here (stderr under --menu).
+      // The runner as a child: it ends with us (the app's Sair or its end under --app, or a signal). It gets our --verbose and --json.
+      // Its lines go to ~/.deco-chat/runner.log; with --verbose also here (stderr under --app).
       const args = [
         ...SELF,
         "herdr",
@@ -4572,7 +4570,7 @@ async function main() {
               : `the runner exited (${code ?? signal}): starting it again in 15 s`,
             { code: code ?? undefined, signal: signal ?? undefined },
           );
-          // Not unref'd: without --menu nothing else keeps this process up, and it must start the runner again.
+          // Not unref'd: without --app nothing else keeps this process up, and it must start the runner again.
           setTimeout(
             () => {
               runner = start();
@@ -4582,7 +4580,7 @@ async function main() {
           );
         });
       again();
-      // The rest of the header, in the background (the menu does not wait for it): versions, the hub, and the
+      // The rest of the header, in the background (nothing waits for it): versions, the hub, and the
       // agents the server switched on for this machine (one read of the hub's desired list).
       void (async () => {
         const claude = findAgent("claude"),
