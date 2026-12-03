@@ -162,7 +162,7 @@ import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
-import { agentLabel, mentionTags, viaLabel } from "../shared/refs";
+import { addressTags, agentLabel, viaLabel } from "../shared/refs";
 import {
   MAIL_DAY_MAX,
   MAIL_DELAY_MS,
@@ -3369,7 +3369,7 @@ export class Book extends DurableObject<Env> {
     const agents = await studioAgentsIn(this.env, bookId, m.author);
     if (!agents.length) return;
     const named = new Set(
-      mentionTags(m.text).map((x) => foldHandle(x)),
+      addressTags(m.text).map((x) => foldHandle(x)),
     );
     const origin = publicOrigin(this.env);
     const book = await this.env.DB.prepare(
@@ -6244,7 +6244,7 @@ export class Book extends DurableObject<Env> {
     // @<sandbox name> in your human's message addresses that one agent; the others leave it alone.
     const toAgents = (t: string) => [
       ...new Set(
-        mentionTags(t)
+        addressTags(t)
           .map((m) => foldHandle(m))
           .filter((h) => to.agents.includes(h)),
       ),
