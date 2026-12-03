@@ -6187,7 +6187,7 @@ describe("stable sidebar integration", () => {
     via: "pointer" | "keyboard" = "pointer",
   ) {
     const row = rendered.target.querySelector<HTMLElement>(
-      `[data-epic-thread="${id}"]`,
+      `[data-inbox-row="${id}"]`,
     )!;
     expect(row).not.toBeNull();
     if (via === "keyboard") {
@@ -6226,6 +6226,114 @@ describe("stable sidebar integration", () => {
         items.find((item) => item.textContent!.trim() === label)!,
     };
   }
+  test("an inbox thread row's menu copies the thread's link and marks it done (via the status command), or reopens it", async () => {
+    const room = { ...fixture(), at: 1 };
+    room.epics.push({ id: "x", title: "Other", tasks: [] });
+    const notices: string[] = [];
+    const rendered = sidebar(room, {
+      vb: {
+        ...vb,
+        epicBusy: () => null,
+        waitsIn: () => [],
+        notice: (text) => notices.push(text),
+      },
+    });
+    const copied: string[] = [];
+    window.navigator.clipboard.writeText = async (text) => {
+      copied.push(text);
+    };
+    const execCommand = window.document.execCommand;
+    window.document.execCommand = () => false;
+    try {
+      let menu = await threadMenu(rendered, "e");
+      expect(menu.labels).toEqual([
+        "Copiar link da thread",
+        "Marcar como feita",
+      ]);
+      expect(menu.row.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
+      menu.item("Copiar link da thread").click();
+      await settleMenu();
+      expect(copied).toEqual([`${window.location.origin}/b/r?t=e`]);
+      expect(notices).toEqual(["Copiado"]);
+      expect(window.document.querySelector("[data-thread-menu]")).toBeNull();
+      // The menu did not open the thread.
+      expect(rendered.opened).toEqual([]);
+      // Shift+F10 on the focused row opens the same menu.
+      menu = await threadMenu(rendered, "e", "keyboard");
+      menu.item("Marcar como feita").click();
+      await settleMenu();
+      // Opened from the keyboard, the focus goes back to the row.
+      expect(window.document.activeElement).toBe(menu.row);
+      expect(rendered.events).toEqual([
+        { t: "epic.status", id: "e", status: "done", via: "menu" },
+      ]);
+      await rendered.settle(0, { ok: true });
+      await settleMenu();
+      expect(notices).toEqual(["Copiado", "Thread marcada como feita"]);
+      const done = {
+        ...room,
+        epics: [
+          { ...room.epics[0], done: true, status: "done" as const },
+          room.epics[1],
+        ],
+      };
+      rendered.view.update({ ...rendered.props, room: done });
+      await settleMenu();
+      // A done thread's menu reopens it.
+      menu = await threadMenu(rendered, "e");
+      expect(menu.labels).toEqual(["Copiar link da thread", "Reabrir thread"]);
+      menu.item("Reabrir thread").click();
+      await settleMenu();
+      expect(rendered.events.at(-1)).toEqual({
+        t: "epic.status",
+        id: "e",
+        status: "doing",
+        via: "menu",
+      });
+      // A refusal says so at the foot of the screen.
+      await rendered.settle(1, { ok: false, error: "unknown epic" });
+      await settleMenu();
+      expect(notices.at(-1)).toBe(
+        "Não deu pra reabrir a thread. Tente de novo.",
+      );
+      // A blocked clipboard says so too.
+      window.navigator.clipboard.writeText = async () => {
+        throw new Error("blocked");
+      };
+      menu = await threadMenu(rendered, "x");
+      menu.item("Copiar link da thread").click();
+      await settleMenu();
+      expect(notices.at(-1)).toBe("Não consegui copiar o link.");
+      // A 500 ms touch long press opens the menu too, and the finger's lift is not a tap on the row.
+      const row = rendered.target.querySelector<HTMLElement>(
+        '[data-inbox-row="x"]',
+      )!;
+      row.dispatchEvent(
+        new window.PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerType: "touch",
+          clientX: 20,
+          clientY: 20,
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 550));
+      await settleMenu();
+      expect(
+        window.document.querySelector('[data-thread-menu="x"]'),
+      ).not.toBeNull();
+      row.dispatchEvent(
+        new window.MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          detail: 1,
+        }),
+      );
+      expect(rendered.opened).toEqual([]);
+    } finally {
+      window.document.execCommand = execCommand;
+    }
+    rendered.destroy();
+  }, 30_000);
 });
 
 describe("People interactions", () => {

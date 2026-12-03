@@ -19,6 +19,11 @@
   import AgentPresenceRows from "./AgentPresenceRows.svelte";
   import MutationStatus from "./MutationStatus.svelte";
   import { createRoomMutations } from "./session";
+  import ThreadMenu from "./ThreadMenu.svelte";
+  import { threadLink, threadMenuStatus } from "./model";
+  import { copyChatText } from "../chat/clipboard";
+  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
+  import type { Epic } from "../../../shared/room";
   import { dmPeer } from "../room-scope/model";
   import type { SidebarProps } from "../../app/sidebar";
   let {
@@ -75,6 +80,66 @@
   const mainUnread = $derived(
     thread !== "main" && !!room.unread?.includes("main"),
   );
+  // A thread row's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the row (roomMenuTrigger).
+  let menu = $state<{
+    id: string;
+    trigger: HTMLElement;
+    point: MenuPoint;
+    keyboard: boolean;
+  } | null>(null);
+  let announcement = $state("");
+  const menuEpic = $derived(
+    menu ? room.epics.find((epic) => epic.id === menu!.id) : undefined,
+  );
+  const openMenu =
+    (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
+      if (!active) return;
+      // From the keyboard: under the row, at its start.
+      const box = trigger.getBoundingClientRect();
+      menu = {
+        id,
+        trigger,
+        point: point ?? { x: box.left + 12, y: box.bottom },
+        keyboard: !point,
+      };
+    };
+  // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
+  // tooltip opens on focus and stays open over the list.
+  function closeMenu() {
+    const trigger = menu?.keyboard ? menu.trigger : null;
+    menu = null;
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+  }
+  function say(text: string) {
+    if (!active) return;
+    if (vb.notice) vb.notice(text);
+    else announcement = text;
+  }
+  async function copyThreadLink(id: string) {
+    try {
+      await copyChatText(threadLink(location.href, room.id, id));
+      navigator.vibrate?.(15);
+      say(vb.t("Copiado"));
+    } catch {
+      say(vb.t("Não consegui copiar o link."));
+    }
+  }
+  /** Done (its open tasks close, like "Mark as done"), or open again. */
+  async function toggleDone(epic: Epic) {
+    const reopen = !!epic.done;
+    const ok = await owner.edit(threadMenuStatus(epic));
+    say(
+      vb.t(
+        reopen
+          ? ok
+            ? "Thread reaberta"
+            : "Não deu pra reabrir a thread. Tente de novo."
+          : ok
+            ? "Thread marcada como feita"
+            : "Não deu pra marcar como feita. Tente de novo.",
+      ),
+    );
+  }
   function sheetHandle(node: HTMLElement) {
     return { destroy: mountSheetHandle?.(node) };
   }
@@ -244,6 +309,8 @@
           {search}
           {onjump}
           {pinned}
+          onmenu={openMenu}
+          menuThread={menu?.id}
         />
       </div>{/snippet}
     <!-- Phones and DMs: the room's (or the conversation's) own row. On a desktop room the name in the header is the main thread. -->
@@ -299,6 +366,15 @@
         t={vb.t}
       />{/snippet}
     <MutationStatus {owner} t={vb.t} />
+    {#key menu}{#if menu && menuEpic}{@const target = menuEpic}<ThreadMenu
+          epic={target}
+          point={menu.point}
+          t={vb.t}
+          onclose={closeMenu}
+          oncopy={() => void copyThreadLink(target.id)}
+          onstatus={() => void toggleDone(target)}
+        />{/if}{/key}
+    <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
     <!-- Desktop: your Claude, then you (the account menu), at the foot of the sidebar; you're not in People. -->
     {#snippet selfRows()}<!-- Your own agents (context, ✻), right under your agent. -->
       <div class="px-1.5 empty:hidden">

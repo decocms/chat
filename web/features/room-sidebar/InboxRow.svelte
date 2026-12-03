@@ -7,6 +7,10 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
+  import {
+    roomMenuTrigger,
+    type OpenRoomMenu,
+  } from "../app-navigation/roomMenuTrigger";
   import type { InboxPreviewWho, InboxSignal } from "./inbox";
   let {
     href,
@@ -25,6 +29,8 @@
     labels,
     avatar,
     onopen,
+    menu,
+    menuOpen = false,
     ...rest
   }: {
     /** A link (a DM) or, without it, a button (a thread). */
@@ -51,6 +57,10 @@
     labels: { you: string; need: string; mention: string };
     avatar: Snippet;
     onopen: (event: MouseEvent) => void;
+    /** A thread: a right-click, a long press or Shift+F10 on the row opens its menu (roomMenuTrigger). */
+    menu?: OpenRoomMenu;
+    /** The row's menu is open: the row reads as hovered and its tooltip stays away. */
+    menuOpen?: boolean;
     [key: `data-${string}`]: string | undefined;
   } = $props();
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -160,17 +170,22 @@
       {...rest}
       {...props}
       type="button"
+      use:roomMenuTrigger={menu}
+      aria-keyshortcuts={menu ? "Shift+F10" : undefined}
       aria-current={selected ? "page" : undefined}
       class={cn(
         ROW,
-        selected && "before:bg-sidebar-accent hover:before:bg-sidebar-accent",
+        // A long press opens the row's menu, so on a touch screen it does not also select the title.
+        menu && "pointer-coarse:select-none [-webkit-touch-callout:none]",
+        (selected || menuOpen) &&
+          "before:bg-sidebar-accent hover:before:bg-sidebar-accent",
       )}
       onclick={(event) => {
         if (event.currentTarget.isConnected) onopen(event);
       }}>{@render body()}</button
     >{/if}{/snippet}
 
-{#if tip?.length}<Tooltip delayDuration={400}>
+{#if tip?.length}<Tooltip delayDuration={400} disabled={menuOpen}>
     <TooltipTrigger>
       {#snippet child({ props })}{@render row(props)}{/snippet}
     </TooltipTrigger>
