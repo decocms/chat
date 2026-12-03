@@ -4627,7 +4627,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - Transport: `GET /browser/live` as `multipart/x-mixed-replace` (MJPEG) and `GET /browser/live/state` as JSON, on the hub's HTTP server with its token. No WebSocket: the hub has no WebSocket server, and the app reads a byte stream with its HTTP client.
   - Frames: CDP `Page.startScreencast`, JPEG quality 60, at most 1280 × 1600, at most 8 frames a second by holding the ack. Only while a viewer is connected, at most 4 viewers.
-  - Which tab: the tab of the newest `preview_*` call of any agent (else the newest tab), not one tab per room. "Active": a call runs or ended less than 30 s ago.
+  - Which tab: the tab of the newest permitted `preview_*` call of any agent that used a tab (else the newest tab), not one tab per room; `preview_status` and a call that waits for permission do not count. "Active": the browser is open, and such a call runs or ended less than 30 s ago.
   - The state gives the URL and title of the tab whatever the room, to the person's own app (same token as every local caller), not only to a room with the permission.
   - The routes do not count as use of the hub, so an app that polls the state does not keep an idle hub up. `hub.json` gets `browser_live: 1`, so the app does not call an older hub.
   - Analytics (AGENTS.md rule 9): no event. The human decided that nothing of the live view goes through deco.chat, and the hub already reports each `preview_*` call (`hub_tool_used`).

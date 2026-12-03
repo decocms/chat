@@ -31,13 +31,15 @@ export function browserActivity(now: () => number = Date.now) {
     /** A call starts (after its permission): returns its end. */
     begin(tool: string, room?: string, agent?: string): () => void {
       busy++;
-      last = { tool, at: now(), ...(room ? { room } : {}), ...(agent ? { agent } : {}) };
+      const mine: Activity = { tool, at: now(), ...(room ? { room } : {}), ...(agent ? { agent } : {}) };
+      last = mine;
       let ended = false;
       return () => {
         if (ended) return;
         ended = true;
         busy--;
-        if (last) last.at = now();
+        // Only this call's own record: an older call that ends after a newer one began leaves the newer one's time.
+        mine.at = now();
       };
     },
     get: () => ({ last, busy }),
@@ -54,7 +56,7 @@ export type LiveTab = { id: string; page: Pick<Page, "url" | "title" | "context"
 export type LiveState = {
   ok: true;
   open: boolean;
-  /** An agent is driving it: a call runs now or ended less than ACTIVE_MS ago. */
+  /** An agent is driving it: the browser is open, and a call runs now or ended less than ACTIVE_MS ago. */
   active: boolean;
   busy: boolean;
   tab: { tabId: string; url: string; title: string } | null;

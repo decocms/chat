@@ -199,11 +199,26 @@ test("routes: at most MAX_VIEWERS streams at a time", async () => {
   }
 });
 
+test("an older call that ends after a newer one began does not change the newer call's time (review #883)", () => {
+  let t = 1_000;
+  const activity = browserActivity(() => t);
+  const endOld = activity.begin("preview_wait_for", "room123abc", "a_old");
+  t = 2_000;
+  const endNew = activity.begin("preview_act", "room123abc", "a_new");
+  t = 3_000;
+  endOld();
+  expect(activity.get()).toEqual({ last: { tool: "preview_act", room: "room123abc", agent: "a_new", at: 2_000 }, busy: 1 });
+  t = 4_000;
+  endNew();
+  expect(activity.get()).toEqual({ last: { tool: "preview_act", room: "room123abc", agent: "a_new", at: 4_000 }, busy: 0 });
+});
+
 test("the hub's /mcp: a preview_* call marks the browser driven, with its room and the agent id (no nonce)", async () => {
   let t = 5_000;
   const activity = browserActivity(() => t);
   const driver = {
     open: async (_c: string, room: string, url?: string) => ({ tabId: "t1", url: url ?? "", title: "", current: true, room }),
+    state: async () => ({ installed: true, installing: null, open: true, tabs: [] }),
   } as unknown as BrowserDeps["driver"];
   const calls = browserCalls({ driver, activity, access: () => ({ enabled: true, rooms: { room123abc: { at: 1 } } }), grant: () => {}, now: () => t });
   const upstream = async (): Promise<ProxyAnswer> => ({ status: 200, body: JSON.stringify({ result: { content: [{ type: "text", text: "{}" }] } }), contentType: "application/json", upstream: true });
@@ -214,8 +229,11 @@ test("the hub's /mcp: a preview_* call marks the browser driven, with its room a
   expect(activity.get()).toEqual({ last: { tool: "preview_open", room: "room123abc", agent, at: 5_000 }, busy: 0 });
   // preview_status reads only: it does not count as driving.
   t = 9_000;
-  await mcp(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "preview_status", arguments: { room_id: "room123abc" } } }), {});
-  expect(activity.get().last?.tool).toBe("preview_open");
+  const status = JSON.parse((await mcp(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "preview_status", arguments: { room_id: "room123abc" } } }), {})).body) as { result: { isError?: boolean; content: { text: string }[] } };
+  // The status call succeeded (review #883: a driver without state() failed before the read-only path).
+  expect(status.result.isError).toBeUndefined();
+  expect(JSON.parse(status.result.content[0].text)).toMatchObject({ ok: true, access: "allowed" });
+  expect(activity.get()).toEqual({ last: { tool: "preview_open", room: "room123abc", agent, at: 5_000 }, busy: 0 });
 });
 
 test("a call in a room without the permission does not mark the browser driven", async () => {
