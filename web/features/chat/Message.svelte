@@ -228,6 +228,16 @@
   // A reply always opens with its own header (and the quote line above it), like Discord.
   const continuous = $derived(continues(previous, m));
   const kind = $derived(messageKind(m));
+  // The name is as big as the message under it; only the weight differs.
+  const NAME =
+    "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6";
+  // A person's name (not an agent's, @vibe's or yours) is a link to your DM with them, where the room can open one.
+  const dmAuthor = $derived(
+    !!actions.openPerson &&
+      m.kind !== "agent" &&
+      m.author.includes("@") &&
+      m.author !== room.me,
+  );
   // Reactions go on people's and agents' messages, not on @vibe notices, issues or reminders.
   const reactable = $derived(
     !origin && kind !== "issue" && kind !== "notice" && kind !== "reminder",
@@ -513,15 +523,23 @@
           data-message-head
           class="-mb-0.5 flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted-foreground max-md:text-sm"
         >
-          <span
-            class={[
-              // The name is as big as the message under it; only the weight differs.
-              "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6",
-              m.kind === "agent"
-                ? AGENT_NAMES[agentProvider(agentVia(m))]
-                : "text-foreground",
-            ]}>{author(m)}</span
-          ><!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
+          {#if dmAuthor}<!-- A person's name opens your DM with them, as their @mention does (Gimenes #5298). --><button
+              type="button"
+              data-author-dm={m.author}
+              title={vb.t("Abrir conversa com {name}", { name: author(m) })}
+              onclick={() => actions.openPerson?.(m.author)}
+              class={[
+                NAME,
+                "cursor-pointer border-0 bg-transparent p-0 text-left text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring",
+              ]}>{author(m)}</button
+            >{:else}<span
+              class={[
+                NAME,
+                m.kind === "agent"
+                  ? AGENT_NAMES[agentProvider(agentVia(m))]
+                  : "text-foreground",
+              ]}>{author(m)}</span
+            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge

@@ -4582,3 +4582,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A run hides only lines that say "Aprovado"; the summary keeps the count, the tools and the time range.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · feat/web-author-opens-dm · A person's name over a message opens their DM
+
+- Agent: Claude Opus 5.5
+- Context: Hugo asked that a click on a person in a message opens your DM with them, "just like Discord or Slack", and that the web gets it too (the desktop app got it on the photo and the name, decocms/chat-desktop#27). On the web, a click on the photo already opens the person's profile card (`PersonCard`).
+- Decision:
+  - The name over a person's message is a button that opens the DM with `openPerson`, the action of a person's @mention (Gimenes #5298). Not an agent's name, not @vibe, not your own name.
+  - The photo keeps its profile card.
+  - No new `track()` event: the server already sends `dm_opened` for each DM that `POST /api/friends` opens, and the @mention link added none.
+- Other options: The photo opens the DM too (the desktop does that: it has no profile card), but then the web loses the card. A "Mensagem" button in the profile card, as Discord has: a second change, not asked.
+- Risk: low. It only adds a link; the name text and its place do not change.
+- Undo: Revert the commit.
+- Status: open
