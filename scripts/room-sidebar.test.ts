@@ -13,7 +13,17 @@ import {
   roomListenerCount,
   contextPercent,
   suggestionAt,
+  threadMenuStatus,
 } from "../web/features/room-sidebar/model";
+test("the thread menu's status item reopens a thread that is done by its flag or by its stored status", () => {
+  const status = (epic: Pick<Epic, "done" | "status">) =>
+    threadMenuStatus({ id: "e", ...epic }).status;
+  expect(status({})).toBe("done");
+  expect(status({ status: "review" })).toBe("done");
+  expect(status({ done: true })).toBe("doing");
+  expect(status({ status: "done" })).toBe("doing");
+  expect(status({ status: "dismissed" })).toBe("doing");
+});
 const room = (): Room => ({
   id: "abc123",
   me: "me@test",

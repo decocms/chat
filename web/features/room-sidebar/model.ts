@@ -294,12 +294,13 @@ export const threadLink = (origin: string, roomId: string, thread: string) =>
 /**
  * The thread menu's status item, as the status pill sets it (Book.setEpicStatus): an open thread
  * becomes done and its open tasks close (like "Mark as done"); a done thread opens again (doing).
+ * Done is the shown state (epicStatus): the `done` flag or a stored `done` or `dismissed` status.
  */
 export const threadMenuStatus = (
-  epic: Pick<Epic, "id" | "done">,
+  epic: Pick<Epic, "id" | "done" | "status">,
 ): Extract<RoomCommand, { t: "epic.status" }> => ({
   t: "epic.status",
   id: epic.id,
-  status: epic.done ? "doing" : "done",
+  status: epicStatus(epic) === "done" ? "doing" : "done",
   via: "menu",
 });

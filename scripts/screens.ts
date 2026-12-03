@@ -3154,11 +3154,11 @@ async function searchScreens(
 }
 
 /**
- * A thread row's menu in the sidebar (--threadmenu): a right-click at 1440 px, "Copiar link da thread" and the
- * room's "Copiado", "Marcar como feita" (the thread and its open tasks are done; it leaves Open), then the Done tab
- * with "Reabrir thread". At 390 px a long press in the drawer opens the same menu (the thread does not open, the
- * drawer stays), then "Mark as done".
- * The run fails if the clipboard does not hold the thread's link or the thread does not move to Done.
+ * A thread row's menu in the room's inbox (--threadmenu): a right-click at 1440 px, "Copiar link da thread" and the
+ * room's "Copiado", "Marcar como feita" (the row reads as done at once and moves to the Done chip), then the Done
+ * chip with "Reabrir thread". At 390 px a long press in the drawer opens the same menu (the thread does not open,
+ * the drawer stays), then the status item.
+ * The run fails if the clipboard does not hold the thread's link or the thread is not under the Done chip.
  */
 async function threadMenuScreens(
   browser: import("playwright").Browser,
@@ -3204,10 +3204,10 @@ async function threadMenuScreens(
     shots.push(file);
   };
   const row = (page: Page, epic: string) =>
-    page.locator(`[data-room-sidebar] [data-epic-thread="${epic}"]`);
+    page.locator(`[data-room-sidebar] [data-inbox-row="${epic}"]`);
   const menu = (page: Page) => page.locator(`[data-thread-menu="${thread}"]`);
   await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await desk.locator("[data-threads-tab=open]").click();
+  await desk.locator("[data-inbox-chip=all]").click();
   await row(desk, thread).waitFor();
   await row(desk, thread).click({ button: "right" });
   await menu(desk).waitFor();
@@ -3220,17 +3220,16 @@ async function threadMenuScreens(
   await shot(desk, "threadmenu-copied-1440.png");
   await row(desk, thread).click({ button: "right" });
   await menu(desk).locator("[data-thread-menu-status=done]").click();
-  await row(desk, thread).waitFor({ state: "detached" });
   await desk
     .locator("aside[role=status]", { hasText: "Thread marcada como feita" })
     .waitFor();
   await desk.mouse.move(0, 0);
-  await shot(desk, "threadmenu-done-open-tab-1440.png");
-  await desk.locator("[data-threads-tab=done]").click();
-  await row(desk, thread).waitFor();
+  await shot(desk, "threadmenu-done-all-chip-1440.png");
+  await desk.locator("[data-inbox-chip=done]").click();
+  await row(desk, thread).waitFor({ state: "visible" });
   await row(desk, thread).click({ button: "right" });
   await menu(desk).locator("[data-thread-menu-status=reopen]").waitFor();
-  await shot(desk, "threadmenu-done-tab-reopen-1440.png");
+  await shot(desk, "threadmenu-done-chip-reopen-1440.png");
   await desk.keyboard.press("Escape");
   await context.close();
 
@@ -3243,7 +3242,7 @@ async function threadMenuScreens(
   const other = "c0000004";
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
   await phone.locator("[data-phone-title]").tap();
-  await phone.locator("[data-threads-tab=open]").tap();
+  await phone.locator("[data-inbox-chip=all]").tap();
   await row(phone, other).waitFor();
   const box = (await row(phone, other).boundingBox())!;
   const cdp = await phone.context().newCDPSession(phone);
@@ -3264,7 +3263,8 @@ async function threadMenuScreens(
   await phone
     .locator(`[data-thread-menu="${other}"] [data-thread-menu-status=done]`)
     .tap();
-  await row(phone, other).waitFor({ state: "detached" });
+  await phone.locator("[data-inbox-chip=done]").tap();
+  await row(phone, other).waitFor({ state: "visible" });
   await shot(phone, "threadmenu-done-390.png");
   await phone.close();
 }

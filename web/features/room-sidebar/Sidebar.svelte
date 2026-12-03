@@ -20,7 +20,7 @@
   import MutationStatus from "./MutationStatus.svelte";
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
-  import { threadLink, threadMenuStatus } from "./model";
+  import { epicStatus, threadLink, threadMenuStatus } from "./model";
   import { copyChatText } from "../chat/clipboard";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { Epic } from "../../../shared/room";
@@ -88,9 +88,20 @@
     keyboard: boolean;
   } | null>(null);
   let announcement = $state("");
-  const menuEpic = $derived(
-    menu ? room.epics.find((epic) => epic.id === menu!.id) : undefined,
-  );
+  // The threads as drawn: a state the menu just set shows in the inbox at once (optimistic), before the room's copy.
+  const edits = untrack(() => owner.edits);
+  const drawnRoom = $derived.by(() => {
+    void $edits;
+    const epics = room.epics.map((epic) => owner.drawn(epic));
+    return epics.some((epic, index) => epic !== room.epics[index])
+      ? { ...room, epics }
+      : room;
+  });
+  // Done as the row shows it (epicStatus), so the menu's item and its command agree with the row.
+  const menuEpic = $derived.by(() => {
+    const epic = menu && drawnRoom.epics.find((item) => item.id === menu!.id);
+    return epic ? { ...epic, done: epicStatus(epic) === "done" } : undefined;
+  });
   const openMenu =
     (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
       if (!active) return;
@@ -302,7 +313,7 @@
       >
         {#if dm}{@render roomRow()}{/if}
         <InboxList
-          {room}
+          room={drawnRoom}
           {thread}
           {vb}
           onopen={open}

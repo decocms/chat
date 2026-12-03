@@ -6267,13 +6267,18 @@ describe("stable sidebar integration", () => {
       expect(rendered.events).toEqual([
         { t: "epic.status", id: "e", status: "done", via: "menu" },
       ]);
+      // Drawn done at once (optimistic), before the room's copy: the Done chip is there.
+      expect(
+        rendered.target.querySelector("[data-inbox-chip=done]"),
+      ).not.toBeNull();
       await rendered.settle(0, { ok: true });
       await settleMenu();
       expect(notices).toEqual(["Copiado", "Thread marcada como feita"]);
       const done = {
         ...room,
         epics: [
-          { ...room.epics[0], done: true, status: "done" as const },
+          // Done by its stored status alone (no `done` flag): the menu still reopens it.
+          { ...room.epics[0], status: "done" as const },
           room.epics[1],
         ],
       };

@@ -4592,7 +4592,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The thread row's button in `InboxRow` has the `roomMenuTrigger` action: a right-click, a 500 ms long press or Shift+F10 opens the menu. `Sidebar` draws the one menu, because it owns the room's mutations. `threadLink` and `threadMenuStatus` are now in `web/features/room-sidebar/model.ts`.
   - The rows of the inline search results do not open the menu.
   - No version bump: the change is only in `web/`, which the release gate does not list (`CLIENT_PATHS`). The deploy ships it.
-  - `bun run screens --threadmenu` is not updated. It still looks for the old tree's rows and tabs, so it fails until someone changes it.
+  - The inbox draws the threads with the changes still in flight over them (`owner.drawn`), as the old tree did. Thus, a thread that the menu marks done reads as done at once.
+  - The room's notice says the thread changed also when the answer was lost (a timeout), as before #863. The mutation session returns one result for `ok` and `lost`, and this change does not split it.
 - Other options: Draw the menu in `InboxList` (it would need the mutations as a new prop). Add the menu to the search results too. Raise the version.
 - Risk: low. On a phone, a long press on a thread row opens the menu and does not open the thread, as before #863.
 - Undo: Revert the commit.
