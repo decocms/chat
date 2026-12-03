@@ -15,14 +15,26 @@ const script = (file: string, body: string) => {
   chmodSync(file, 0o755);
 };
 
-function machine(system: "Darwin" | "Linux", latest: "ok" | "fail") {
+type Place = { sysApp?: boolean; homeApp?: boolean; running?: "sys" | "home"; appEnv?: "sys" | "home" };
+
+function machine(system: "Darwin" | "Linux", latest: "ok" | "fail", place: Place = {}) {
   const root = mkdtempSync(join(tmpdir(), "deco-chat-setup-"));
+  // /Applications of this machine (DECO_CHAT_SYS_APPS), with an old app from the .dmg when sysApp.
+  const sysApps = join(root, "Applications");
+  mkdirSync(sysApps, { recursive: true });
   const home = join(root, "home");
   const stub = join(root, "stub");
   const shellDir = join(root, "shell");
   const calls = join(root, "calls.log");
   for (const d of [home, stub, shellDir, join(home, ".deco-chat")]) mkdirSync(d, { recursive: true });
   writeFileSync(join(home, ".deco-chat", "session.json"), JSON.stringify({ origin: ORIGIN }));
+  const sysApp = join(sysApps, "deco.chat.app");
+  const homeApp = join(home, "Applications", "deco.chat.app");
+  for (const [want, dir] of [[place.sysApp, sysApp], [place.homeApp, homeApp]] as const) {
+    if (!want) continue;
+    mkdirSync(join(dir, "Contents", "MacOS"), { recursive: true });
+    writeFileSync(join(dir, "Contents", "old"), "");
+  }
   // The app in its release archive: a deco-chat that answers --version.
   const app = join(root, "build", "deco.chat.app", "Contents", "MacOS");
   mkdirSync(app, { recursive: true });
@@ -57,19 +69,29 @@ esac`,
 [ "$1 $2 $3" = "remove -g @decocms/chat" ] && rm -f "${home}/.bun/bin/deco-chat" "${home}/.bun/bin/${OLD_CLI}"
 exit 0`,
   );
-  for (const name of ["claude", "herdr", "launchctl", "open", "pkill", "xattr", "npm", "systemctl"]) script(join(stub, name), `${log}\nexit 0`);
-  script(join(stub, "pgrep"), "exit 1");
+  for (const name of ["claude", "herdr", "launchctl", "open", "xattr", "npm", "systemctl"]) script(join(stub, name), `${log}\nexit 0`);
+  // pgrep: the running app answers only to the search for its folder (setup.sh picks the place by it).
+  const runningDir = place.running === "sys" ? sysApp : place.running === "home" ? homeApp : "";
+  script(join(stub, "pgrep"), runningDir ? `case "$*" in *"${runningDir}/Contents/MacOS/"*) [ -e "${root}/stopped" ] && exit 1; exit 0;; esac\nexit 1` : "exit 1");
+  script(join(stub, "pkill"), `${log}\ntouch "${root}/stopped"\nexit 0`);
   // Linux keeps the person's CLI.
   if (system === "Linux") script(join(stub, "deco-chat"), "echo 9.9.8");
   // The login shell: zsh by name, with bun's folder on PATH and no ~/.local/bin.
   script(join(shellDir, "zsh"), `[ "$1" = -ilc ] && PATH="${home}/.bun/bin:/usr/bin:/bin" exec /bin/sh -c "$2"`);
   const r = spawnSync(process.env.TEST_SH ?? "/bin/sh", [SETUP], {
-    env: { HOME: home, PATH: `${stub}:/usr/bin:/bin`, SHELL: join(shellDir, "zsh"), DECO_CHAT_ORIGIN: ORIGIN },
+    env: {
+      HOME: home,
+      PATH: `${stub}:/usr/bin:/bin`,
+      SHELL: join(shellDir, "zsh"),
+      DECO_CHAT_ORIGIN: ORIGIN,
+      DECO_CHAT_SYS_APPS: sysApps,
+      ...(place.appEnv ? { DECO_CHAT_APP: place.appEnv === "sys" ? sysApp : homeApp } : {}),
+    },
     encoding: "utf8",
     timeout: 60_000,
   });
   const called = existsSync(calls) ? readFileSync(calls, "utf8") : "";
-  return { r, home, called };
+  return { r, home, called, sysApp, homeApp };
 }
 
 test("macOS: the app's binary is the CLI, linked in ~/.local/bin; the bun install is removed; PATH has ~/.local/bin", () => {
@@ -110,4 +132,45 @@ test("Linux: no newest version: it stops with an error, and the person's CLI sta
   expect(r.stderr).toContain("Couldn't read the newest version of the deco.chat app");
   expect(called).not.toContain("bun remove");
   expect(existsSync(join(home, ".bun", "bin", "deco-chat"))).toBe(true);
+});
+
+// Thales, 2026-12-03: the app from the .dmg is in /Applications. "Instalar atualização" put the new app in ~/Applications
+// and opened it beside the old one (two icons in the Dock); the old one kept running and offered the same update again.
+const updated = (app: string) => existsSync(join(app, "Contents", "MacOS", "deco-chat-desktop")) && !existsSync(join(app, "Contents", "old"));
+
+test("macOS: the app in /Applications (DECO_CHAT_APP) is replaced there, and no second copy goes to ~/Applications", () => {
+  const { r, home, called, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, running: "sys", appEnv: "sys" });
+  expect(r.stderr).toBe("");
+  expect(r.status).toBe(0);
+  expect(updated(sysApp)).toBe(true);
+  expect(existsSync(homeApp)).toBe(false);
+  expect(called).toContain(`pkill -a -f ${sysApp}/Contents/MacOS/`);
+  expect(called).toContain(`open ${sysApp}`);
+  expect(readlinkSync(join(home, ".local", "bin", "deco-chat"))).toBe(join(sysApp, "Contents", "MacOS", "deco-chat"));
+  expect(readFileSync(join(home, "Library", "LaunchAgents", "com.decochat.tray.plist"), "utf8")).toContain(`<string>${sysApp}</string>`);
+  expect(r.stdout).not.toContain("is another deco-chat");
+});
+
+test("macOS: an older app's menu (no DECO_CHAT_APP) that runs from /Applications updates it there, even with a copy in ~/Applications", () => {
+  const { r, called, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, homeApp: true, running: "sys" });
+  expect(r.status).toBe(0);
+  expect(updated(sysApp)).toBe(true);
+  expect(updated(homeApp)).toBe(false);
+  expect(called).toContain(`open ${sysApp}`);
+  // The copy in the other place is stopped too: one app, one runner.
+  expect(called).toContain(`pkill -a -f ${homeApp}/Contents/MacOS/`);
+});
+
+test("macOS: only an app in /Applications, none running: it is updated there", () => {
+  const { r, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true });
+  expect(r.status).toBe(0);
+  expect(updated(sysApp)).toBe(true);
+  expect(existsSync(homeApp)).toBe(false);
+});
+
+test("macOS: an app in ~/Applications stays there, also with an old one in /Applications", () => {
+  const { r, sysApp, homeApp } = machine("Darwin", "ok", { sysApp: true, homeApp: true, running: "home", appEnv: "home" });
+  expect(r.status).toBe(0);
+  expect(updated(homeApp)).toBe(true);
+  expect(updated(sysApp)).toBe(false);
 });

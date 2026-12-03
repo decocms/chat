@@ -109,8 +109,23 @@ one_cli() {
   hash -r 2>/dev/null || true
 }
 
-# macOS: the new app, unpacked here; step 6 stops the old one and puts this one in its place.
-APP="$HOME/Applications/deco.chat.app"
+# macOS: the new app, unpacked here; step 6 stops the old one and puts this one in its place. That place is where the
+# app already is: ~/Applications (this script), or /Applications (the .dmg from the download page). "Instalar
+# atualização" names the app that runs in DECO_CHAT_APP. Before, an app in /Applications got a second copy in
+# ~/Applications: two icons in the Dock, the old app kept running and offered the same update again (Thales, 2026-12-03).
+# Without DECO_CHAT_APP (an older app's menu runs this script too): the one in /Applications when it runs and the
+# other does not, or when it is the only one. DECO_CHAT_SYS_APPS stands for /Applications in tests.
+HOME_APP="$HOME/Applications/deco.chat.app"
+SYS_APP="${DECO_CHAT_SYS_APPS:-/Applications}/deco.chat.app"
+APP="$HOME_APP"
+case "${DECO_CHAT_APP:-}" in
+  "$HOME_APP"|"$SYS_APP") APP="$DECO_CHAT_APP";;
+  *)
+    if pgrep -a -f "$SYS_APP/Contents/MacOS/" >/dev/null 2>&1 && ! pgrep -a -f "$HOME_APP/Contents/MacOS/" >/dev/null 2>&1; then APP="$SYS_APP"
+    elif [ ! -d "$HOME_APP" ] && [ -d "$SYS_APP" ]; then APP="$SYS_APP"; fi;;
+esac
+# A folder this user cannot write (an admin's /Applications): ~/Applications, as before.
+[ "$APP" = "$HOME_APP" ] || [ -w "$(dirname "$APP")" ] || APP="$HOME_APP"
 APP_BIN="$APP/Contents/MacOS/deco-chat"
 APP_TMP=""
 tray_mac_fetch() {
@@ -200,15 +215,17 @@ tray_mac() {
   # app was never stopped, `open` brought it back, and its menu offered the same update forever.
   launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
   # Any program in the app, matched by its folder, not its name: the app (deco-chat-desktop; deco-chat-tray, the Tauri
-  # shell, before Dec 2026) and its core (deco-chat), or the old names of both.
-  pkill -a -f "$APP/Contents/MacOS/" 2>/dev/null || true
-  i=0; while pgrep -a -f "$APP/Contents/MacOS/" >/dev/null 2>&1 && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+  # shell, before Dec 2026) and its core (deco-chat), or the old names of both. Both places: a copy in the other one
+  # would keep running beside the new app (one runner per machine).
+  for a in "$APP" "$HOME_APP" "$SYS_APP"; do pkill -a -f "$a/Contents/MacOS/" 2>/dev/null || true; done
+  running() { for a in "$APP" "$HOME_APP" "$SYS_APP"; do pgrep -a -f "$a/Contents/MacOS/" >/dev/null 2>&1 && return 0; done; return 1; }
+  i=0; while running && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   # Still running after 10 s: force it. Else `open` below only brings back the old app (Gimenes #6029).
-  if pgrep -a -f "$APP/Contents/MacOS/" >/dev/null 2>&1; then
-    pkill -9 -a -f "$APP/Contents/MacOS/" 2>/dev/null || true
+  if running; then
+    for a in "$APP" "$HOME_APP" "$SYS_APP"; do pkill -9 -a -f "$a/Contents/MacOS/" 2>/dev/null || true; done
     sleep 1
   fi
-  mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents"
+  mkdir -p "$(dirname "$APP")" "$HOME/Library/LaunchAgents"
   rm -rf "$APP"
   mv "$APP_TMP/deco.chat.app" "$APP"
   rm -rf "$APP_TMP"
@@ -235,7 +252,7 @@ tray_mac() {
 </plist>
 PL
   launchctl bootstrap "gui/$(id -u)" "$PLIST" || fail "Couldn't add the deco.chat app to login. Run: launchctl bootstrap gui/$(id -u) $PLIST"
-  open "$APP" || fail "Couldn't open the deco.chat app. Open it from ~/Applications."
+  open "$APP" || fail "Couldn't open the deco.chat app. Open it from $(dirname "$APP")."
   echo "ok: $APP (opens at login)"
   TRAY=app
 }
