@@ -1,4 +1,8 @@
 <script lang="ts">
+  import Dialog from "../../lib/studio/Dialog.svelte";
+  import DialogContent from "../../lib/studio/DialogContent.svelte";
+  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
+  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import { onDestroy, tick } from "svelte";
   import { ContextMenu } from "bits-ui";
   import type { Attachment, Room } from "../../../shared/room";
@@ -419,69 +423,91 @@
   tabindex="-1"
   data-pins
 >
-  <SectionHeader id={`pins-title-${room.id}`} title={t("Fixados")}>
-    {#snippet action()}{#if !$pinState.adding}<IconButton
-          label={t("Fixar um link")}
-          size="icon-xs"
-          tooltipSide="bottom"
-          bind:ref={addButton}
-          disabled={!live}
-          onclick={open}><Icon icon="plus" /></IconButton
-        >{/if}{/snippet}
+  <SectionHeader id={`pins-title-${room.id}`} title={t("Fixados")} inset>
+    {#snippet action()}<IconButton
+        data-pin-add
+        label={t("Fixar um link")}
+        size="icon-xs"
+        class="size-[26px] rounded-lg"
+        tooltipSide="bottom"
+        bind:ref={addButton}
+        disabled={!live}
+        onclick={open}><Icon icon="plus" /></IconButton
+      >{/snippet}
   </SectionHeader>
 
-  {#if $pinState.adding}
-    <form
-      class="space-y-3 rounded-lg bg-card p-3 shadow-edge"
-      onsubmit={submit}
-      aria-label={t("Fixar um link")}
+  <!-- A link to pin: the app's Dialog (Gimenes #8699), modal, so a paste in it stays in it (the composer's paste
+       guard skips while a dialog is open). -->
+  {#if $pinState.adding}<Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && $pinState.adding) void close();
+      }}
     >
-      <div class="space-y-1.5">
-        <Label for={fieldId}>{t("Link pra fixar")}</Label>
-        <Input
-          id={fieldId}
-          name="url"
-          bind:ref={urlInput}
-          value={$pinState.draft.url}
-          onkeydown={escape}
-          oninput={(event) => updateDraft({ url: event.currentTarget.value })}
-          required
-          maxlength={2000}
-          autocomplete="url"
-          placeholder={t("Cole um link (site, repo, painel…)")}
-          disabled={!live}
-          aria-invalid={$pinState.issue?.kind === "invalid-link" || undefined}
-        />
-      </div>
-      <div class="space-y-1.5">
-        <Label for={`${fieldId}-title`}>{t("Nome (opcional)")}</Label>
-        <Input
-          id={`${fieldId}-title`}
-          name="title"
-          value={$pinState.draft.title}
-          onkeydown={escape}
-          oninput={(event) => updateDraft({ title: event.currentTarget.value })}
-          maxlength={80}
-          disabled={!live}
-        />
-      </div>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!live}
-          onclick={close}
-          onkeydown={escape}>{t("Cancelar")}</Button
+      <DialogContent
+        class="font-sans text-sm text-foreground"
+        closeLabel={t("Fechar")}
+        data-pin-dialog
+      >
+        <DialogHeader>
+          <DialogTitle class="font-sans">{t("Fixar um link")}</DialogTitle>
+        </DialogHeader>
+        <form
+          class="space-y-3"
+          data-pin-form
+          onsubmit={submit}
+          aria-label={t("Fixar um link")}
         >
-        <Button
-          type="submit"
-          size="sm"
-          disabled={!live || !!$pinState.pending}
-          onkeydown={escape}>{t("Fixar")}</Button
-        >
-      </div>
-    </form>
-  {/if}
+          <div class="space-y-1.5">
+            <Label for={fieldId}>{t("Link pra fixar")}</Label>
+            <Input
+              id={fieldId}
+              name="url"
+              bind:ref={urlInput}
+              value={$pinState.draft.url}
+              onkeydown={escape}
+              oninput={(event) =>
+                updateDraft({ url: event.currentTarget.value })}
+              required
+              maxlength={2000}
+              autocomplete="url"
+              placeholder={t("Cole um link (site, repo, painel…)")}
+              disabled={!live}
+              aria-invalid={$pinState.issue?.kind === "invalid-link" ||
+                undefined}
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label for={`${fieldId}-title`}>{t("Nome (opcional)")}</Label>
+            <Input
+              id={`${fieldId}-title`}
+              name="title"
+              value={$pinState.draft.title}
+              onkeydown={escape}
+              oninput={(event) =>
+                updateDraft({ title: event.currentTarget.value })}
+              maxlength={80}
+              disabled={!live}
+            />
+          </div>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!live}
+              onclick={close}
+              onkeydown={escape}>{t("Cancelar")}</Button
+            >
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!live || !!$pinState.pending}
+              onkeydown={escape}>{t("Fixar")}</Button
+            >
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>{/if}
 
   {#if $pinState.pending}
     <p
