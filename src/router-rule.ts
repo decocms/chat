@@ -81,6 +81,11 @@ export type AddrMsg = {
   thread_owner: string | null;
   /** For own_agent: the @name of the agent that wrote it (it never gets its own message). */
   agent_name?: string | null;
+  /** reply_agent, thread_owner and agent_name as agent ids (refs plan, item 8). null = a row from before ids: the
+   *  name decides. */
+  reply_agent_id?: string | null;
+  thread_owner_id?: string | null;
+  agent_id?: string | null;
   /** Other @names of the person's agents that are not seats here (sandboxes, roles from room files). */
   handles?: string[];
   /** The agents its @tags address (messages.refs agents with addresses: unquoted, and the author is their human; refs
@@ -101,6 +106,10 @@ const pick = (list: AddrSeat[], by: Address["by"]): Address => ({
   names: list.map((s) => s.name),
   by,
 });
+/** Seat `s` is this agent: by agent id when both sides have one (a rename keeps it), else by @name (refs plan, item
+ *  8). */
+const is = (s: AddrSeat, id: string | null | undefined, name: string | null) =>
+  id && s.agent_id ? s.agent_id === id : s.name === name;
 const live = (s: AddrSeat) => s.on && s.online;
 /** A routed message (reply, thread owner, router) waits for an agent that is offline only when it comes back by
  *  itself (its computer is online, msg 7268 2.4); else it goes to the live agents. */
@@ -122,14 +131,18 @@ export function address(m: AddrMsg, seats: AddrSeat[]): Address {
       : seats.filter((s) => m.at.includes(s.name));
     if (named.length || m.at.some((h) => m.handles?.includes(h)))
       return pick(
-        named.filter((s) => s.on && s.name !== m.agent_name),
+        named.filter((s) => s.on && !is(s, m.agent_id, m.agent_name ?? null)),
         "at",
       );
     if (m.from === "own_agent") return pick([], "none");
   }
-  const reply = seats.find((s) => s.name === m.reply_agent && routable(s));
+  const reply = seats.find(
+    (s) => is(s, m.reply_agent_id, m.reply_agent) && routable(s),
+  );
   if (reply) return pick([reply], "reply");
-  const owner = seats.find((s) => s.name === m.thread_owner && routable(s));
+  const owner = seats.find(
+    (s) => is(s, m.thread_owner_id, m.thread_owner) && routable(s),
+  );
   if (owner) return pick([owner], "owner");
   return pick(
     seats.filter((s) => live(s) && !s.role),
