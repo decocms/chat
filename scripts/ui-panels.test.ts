@@ -8535,7 +8535,7 @@ describe("room sidebar header and suggestion ownership", () => {
       [
         ...document.querySelectorAll<HTMLElement>("[data-epic-status-choice]"),
       ].map((item) => item.textContent?.trim()),
-    ).toEqual(["A fazer", "Fazendo", "Requer ação", "Feito"]);
+    ).toEqual(["A fazer", "Fazendo", "Em revisão", "Feito"]);
     // The epic list has no actions menu: this menu pins the epic (Gimenes #3933); it picks no owner (#3975).
     expect(
       [...document.querySelectorAll("[role=menuitem]")].some(

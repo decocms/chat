@@ -975,7 +975,7 @@ const EN: Readonly<Record<string, string>> = {
     'Couldn\'t copy. Use "copy" next to {email} in People.',
   "A fazer": "To do",
   Fazendo: "Doing",
-  "Requer ação": "Requires action",
+  "Em revisão": "In review",
   Feito: "Done",
   "Marcar feito": "Mark done",
   "Arraste, ou use ← →. Clique pra abrir a thread.":
