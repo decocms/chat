@@ -5,6 +5,7 @@
 import * as z from "zod/mini";
 import type { Env } from "./index";
 import type { Push } from "./webpush";
+import { SPEECH_MAX } from "./speech";
 
 export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -86,12 +87,25 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
 }
 
 /** The FCM v1 message for one device. Data only, all values strings; the Android app reads exactly these keys.
- *  `book`, `thread` and `msg` are absent when the push is not about a message (the test push). */
+ *  `book`, `thread` and `msg` are absent when the push is not about a message (the test push), and so are
+ *  room_title, thread_title, author, author_name, author_kind and dm. kind, ts and speech come with every push that
+ *  sets them; silent is "1" or absent. An older app reads only the first seven keys. FCM refuses data over 4096 bytes:
+ *  the caps keep the worst case (3 UTF-8 bytes for each UTF-16 unit) under it (scripts/fcm.test.ts). */
 export function fcmMessage(token: string, p: Push) {
   const data: Record<string, string> = { title: p.title.slice(0, 120), body: p.body.slice(0, 240), url: p.url, tag: p.tag };
   if (p.book) data.book = p.book;
   if (p.thread) data.thread = p.thread;
   if (p.msg !== undefined) data.msg = String(p.msg);
+  if (p.kind) data.kind = p.kind;
+  if (p.ts !== undefined) data.ts = String(Math.round(p.ts));
+  if (p.speech !== undefined) data.speech = p.speech.slice(0, SPEECH_MAX);
+  if (p.room_title !== undefined) data.room_title = p.room_title.slice(0, 80);
+  if (p.thread_title !== undefined) data.thread_title = p.thread_title.slice(0, 80);
+  if (p.author) data.author = p.author.slice(0, 160);
+  if (p.author_name !== undefined) data.author_name = p.author_name.slice(0, 60);
+  if (p.author_kind) data.author_kind = p.author_kind;
+  if (p.dm !== undefined) data.dm = p.dm ? "1" : "0";
+  if (p.silent) data.silent = "1";
   return { message: { token, data, android: { priority: "HIGH" as const, ttl: `${TTL_S}s`, collapse_key: p.tag } } };
 }
 

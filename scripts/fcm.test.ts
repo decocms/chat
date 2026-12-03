@@ -120,6 +120,85 @@ test("the message is data only, with string values, short title and body, and th
   ).toEqual(["title", "body", "url", "tag"]);
 });
 
+test("the message carries the conversation fields as strings, and an old app's seven keys stay as they were", () => {
+  const p = {
+    title: "Agente · Produto",
+    body: "Pronto: **feito**.",
+    url: "/b/abc?t=e1#m7",
+    tag: "vb-abc",
+    book: "abc",
+    thread: "e1",
+    msg: 7,
+    kind: "message" as const,
+    ts: 1764800000123.4,
+    speech: "Pronto: feito.",
+    room_title: "Produto",
+    thread_title: "Android Auto",
+    author: "dex@deco.cx#claude-2",
+    author_name: "claude-2",
+    author_kind: "agent" as const,
+    dm: false,
+  };
+  const data = fcmMessage("tok", p).message.data;
+  expect(data).toEqual({
+    title: "Agente · Produto",
+    body: "Pronto: **feito**.",
+    url: "/b/abc?t=e1#m7",
+    tag: "vb-abc",
+    book: "abc",
+    thread: "e1",
+    msg: "7",
+    kind: "message",
+    ts: "1764800000123",
+    speech: "Pronto: feito.",
+    room_title: "Produto",
+    thread_title: "Android Auto",
+    author: "dex@deco.cx#claude-2",
+    author_name: "claude-2",
+    author_kind: "agent",
+    dm: "0",
+  });
+  expect(Object.values(data).every((v) => typeof v === "string")).toBe(true);
+  // A DM, an update inside the person's window (silent), and the main thread (an empty thread_title).
+  const dm = fcmMessage("tok", { ...p, dm: true, silent: true, thread: "main", thread_title: "" }).message.data;
+  expect([dm.dm, dm.silent, dm.thread_title]).toEqual(["1", "1", ""]);
+  expect("silent" in data).toBe(false);
+  // The test push: no room, no author.
+  expect(
+    fcmMessage("tok", { title: "a", body: "b", url: "/", tag: "test", kind: "test", ts: 5, speech: "b." }).message.data,
+  ).toEqual({ title: "a", body: "b", url: "/", tag: "test", kind: "test", ts: "5", speech: "b." });
+});
+
+test("the longest message in 3-byte characters still fits FCM's 4096 bytes of data", () => {
+  // 3 UTF-8 bytes for each UTF-16 unit is the worst case (an emoji is 4 bytes for 2 units).
+  const wide = "中".repeat(2000);
+  const data = fcmMessage("tok", {
+    title: wide,
+    body: wide,
+    url: `/b/${"a".repeat(12)}?t=${"e".repeat(36)}#m${Number.MAX_SAFE_INTEGER}`,
+    tag: `vb-${"a".repeat(12)}`,
+    book: "a".repeat(12),
+    thread: "e".repeat(36),
+    msg: Number.MAX_SAFE_INTEGER,
+    kind: "agent_wait",
+    ts: Date.now(),
+    speech: wide,
+    room_title: wide,
+    thread_title: wide,
+    author: wide,
+    author_name: wide,
+    author_kind: "human",
+    dm: false,
+    silent: true,
+  }).message.data;
+  const size = Object.entries(data).reduce(
+    (n, [k, v]) => n + Buffer.byteLength(k) + Buffer.byteLength(v),
+    0,
+  );
+  expect(size).toBeLessThanOrEqual(4096);
+  expect([data.title, data.body, data.speech].map((v) => v!.length)).toEqual([120, 240, 300]);
+});
+
 test("only an answer about the token drops it", () => {
   const err = (
     status: string,

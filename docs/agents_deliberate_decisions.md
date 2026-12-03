@@ -4611,4 +4611,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Refuse a join. Leave a person with no handle out of the checks.
 - Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
 - Undo: Revert the commit.
+
+### 2026-12-03 · feat/push-car-payload · Push your agent's replies for Android Auto
+
+- Agent: Claude Opus 5.5
+- Context: For Android Auto (stage 0, server), a person asked for a push for each reply of their own agent, more FCM fields for the conversation view, a read for one thread, and `via: "car"` on a post. These details were not given.
+- Decision:
+  - The push goes from `Book.ownAgentWait`, only when it writes the new `m<id>` wait. Thus the rules of that wait apply: not while the room is open, not for a message that the person already read, not for a question with buttons (that is `askWait`), not for an approved permission. It goes through `Book.notify`, so the open apps also play the chime and web push also shows it.
+  - Coalescing: a reply inside the 20 s window of `notify` is not dropped. It goes to the Android app only, with `silent: "1"` (a field that the request did not list). The chime, the web push and the 20 s window do not change. Other kinds (mention, ask, call) keep the old drop. An offline device gets the newest push of the room (`collapse_key` is the room's tag, as before).
+  - `author` of an agent is `<email>#<agent name>` (`#agent` without a name), never the person's email, so the app can tell the agent from its human. `room_title` of a DM is the other person's name, for each recipient. `thread_title` is empty for the main thread.
+  - `speech` is a new pure function (`src/speech.ts`), not `plainLine` of `src/roomSummary.ts`: that one only removes inline marks. The code block word follows the recipient's language ("(código)" or "(code)"). A bare URL becomes its host. An indented block is not code (agents indent lists).
+  - Web push sends only its old seven fields, so its payload does not grow.
+  - The read of one thread moves the Book's `thread_reads` (the bold thread names) and deletes the waits `m`, `r`, `a` and `b` of that thread up to `upTo`, and the held @mentions there. It does not move the room's `human_reads`, and it does not clear tasks in review (`t`) or open threads (`e`). `upTo` stops at the thread's newest message. The body is read by hand, so an empty body with a JSON content type is still the whole room.
+  - `via: "car"` goes into a new column `messages.origin`, not into `messages.via`: `via` is the agent's model, and the desktop client takes a message's `via` as an agent mark. Only `read_room` shows it (`via: "car"` and `via_note`). Another value of `via` is ignored, not refused.
+- Other options: Push from `agentPost` directly. Keep the 20 s drop for replies, or remove the window for them. A trailing push at the end of the window (an alarm). Use the person's email as the agent's `author`. Move `human_reads` when no other thread is unread. Put `origin` in the room's message events.
+- Risk: medium. People who use web push or have the app open get a chime and a notification for their agent's replies (one for each room in 20 s). An Android build that does not read `silent` can alert for each reply in the window.
+- Undo: Revert the commit. The column `messages.origin` stays empty.
 - Status: open

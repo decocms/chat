@@ -118,6 +118,7 @@ import {
   notificationTitle,
 } from "../shared/notificationTitle";
 import type { PostMessageResponse } from "../shared/rpc";
+import type { PostOrigin } from "../shared/schemas";
 import type {
   RoomEvent,
   Room,
@@ -213,7 +214,8 @@ import {
 import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
-import { pushTo } from "./webpush";
+import { pushTo, type Push, type PushKind } from "./webpush";
+import { toSpeech } from "./speech";
 import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
 import { AGENT_RULES } from "../shared/agentRules";
@@ -258,6 +260,19 @@ const costOf = (usage: unknown) =>
 export type FileMeta = Attachment;
 // kind: null = a human in the app, "agent" = that person's connected agent (MCP). author "ai" is @vibe.
 type Msg = Message;
+/** What a push is about and who wrote it (Book.notify): the Android app's conversation view and car read it. */
+type PushAbout = {
+  kind: Exclude<PushKind, "test">;
+  author: string;
+  authorKind: "human" | "agent";
+  authorName?: string;
+  /** The text to read aloud, in Markdown (default: the push's body). */
+  text?: string | ((en: boolean) => string);
+  /** When the message was written (default: now). */
+  ts?: number;
+  /** A conversation message: inside the 20s window it still goes to the Android app, silent, instead of nowhere. */
+  coalesce?: boolean;
+};
 const SEED_GOAL = "o que este épico entrega e por quê";
 /** The room doc's grade row, and what Jev checks in it: [answer id, note when the answer is no, question]. */
 const DOC_GRADE = "_doc";
@@ -547,6 +562,7 @@ export class Book extends DurableObject<Env> {
       ["decisions", "agent_kind TEXT"],
       ["epics", "owner_set INTEGER"],
       ["messages", "shipped INTEGER"],
+      ["messages", "origin TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -2791,12 +2807,21 @@ export class Book extends DurableObject<Env> {
       .bind(email)
       .first<{ name: string | null }>();
     const name = who?.name || email.split("@")[0]!;
+    const said = (en: boolean) =>
+      en ? `${name} started a call` : `${name} iniciou uma call`;
     await this.notify(
       (await this.members()).filter((e) => e !== email),
-      (en) => (en ? `${name} started a call` : `${name} iniciou uma call`),
+      said,
       "📞",
       line,
       "main",
+      {
+        kind: "call",
+        author: email,
+        authorKind: "human",
+        authorName: name,
+        text: said,
+      },
     );
   }
   /** The last person left: the line says how it went, in the same message (a DM nobody answered: missed). */
@@ -2856,6 +2881,8 @@ export class Book extends DurableObject<Env> {
       .bind(email)
       .first<{ name: string | null; avatar: number | null }>();
     const name = who?.name || email.split("@")[0]!;
+    const calling = (en: boolean) =>
+      en ? `${name} is calling you` : `${name} está ligando para você`;
     await Promise.all([
       poke(this.env, [to], {
         t: "ring",
@@ -2868,11 +2895,17 @@ export class Book extends DurableObject<Env> {
       this.wakeAt(ring.until),
       this.notify(
         [to],
-        (en) =>
-          en ? `${name} is calling you` : `${name} está ligando para você`,
+        calling,
         "📞",
         Number(this.get("call_line") ?? 0),
         "main",
+        {
+          kind: "call",
+          author: email,
+          authorKind: "human",
+          authorName: name,
+          text: calling,
+        },
       ),
     ]);
   }
@@ -2971,7 +3004,8 @@ export class Book extends DurableObject<Env> {
   }
   private pushedAt = new Map<string, number>();
   /** A native notification (web push, and FCM for the Android app) to these people's devices, unless they have this room open; ≤1 per person per
-   *  room every 20s (the tag also folds them into one per room on the device). Mentions, asks for you, your Claude's ⏸/❓. */
+   *  room every 20s (the tag also folds them into one per room on the device). Mentions, DMs, asks for you, your Claude's
+   *  replies and ⏸/❓, calls. `about` says what it is and who wrote, for the Android app's conversation view and car. */
   /** `title` as a function is written in each recipient's language (users.lang). */
   async notify(
     emails: string[],
@@ -2979,27 +3013,34 @@ export class Book extends DurableObject<Env> {
     body: string,
     msgId: number,
     thread: string,
+    about: PushAbout,
   ) {
     const bookId = this.get("book_id");
     if (!bookId) return;
     const here = new Set(this.online()),
       now = Date.now();
-    const to = [...new Set(emails)].filter(
-      (e) => !here.has(e) && now - (this.pushedAt.get(e) ?? 0) > 20_000,
-    );
-    if (!to.length) return;
+    const away = [...new Set(emails)].filter((e) => !here.has(e));
+    const fresh = (e: string) => now - (this.pushedAt.get(e) ?? 0) > 20_000;
+    const to = away.filter(fresh);
+    // A conversation message (your Claude's reply) inside the 20s window is not dropped: the Android app gets it marked
+    // silent and adds it to the conversation without a new sound. The chime, the web push and the window stay as they
+    // were. A device that was offline gets only the newest one of the room (collapse_key = the tag).
+    const silent = about.coalesce ? away.filter((e) => !fresh(e)) : [];
+    if (!to.length && !silent.length) return;
     to.forEach((e) => this.pushedAt.set(e, now));
     // Their open apps play the chime too (in another room, on Home), so a DM sounds the same wherever you are.
-    this.ctx.waitUntil(
-      poke(this.env, to, {
-        t: "alert",
-        book: bookId,
-        thread: thread || "main",
-        msg: msgId,
-      }),
-    );
+    if (to.length)
+      this.ctx.waitUntil(
+        poke(this.env, to, {
+          t: "alert",
+          book: bookId,
+          thread: thread || "main",
+          msg: msgId,
+        }),
+      );
     // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
     if (!this.env.VAPID_PUBLIC_KEY && !this.env.FCM_SERVICE_ACCOUNT) return;
+    if (!to.length && !this.env.FCM_SERVICE_ACCOUNT) return;
     // A DM's push is titled by who wrote (its stored "A · B" title says nothing more).
     const room = this.isDm
       ? null
@@ -3008,31 +3049,72 @@ export class Book extends DurableObject<Env> {
             .bind(bookId)
             .first<{ title: string }>()
         )?.title ?? "deco.chat");
+    // A DM's room_title is the other person, for each recipient.
+    const dmPeople = this.isDm
+      ? { members: await this.members(), names: await this.names() }
+      : null;
+    const roomTitle = (e: string) => {
+      if (room !== null || !dmPeople) return room ?? "";
+      const other = dmPeople.members.find((x) => x !== e) ?? e;
+      return dmPeople.names[other] || other.split("@")[0]!;
+    };
+    const threadId = thread || "main";
+    const threadTitle =
+      threadId === "main"
+        ? ""
+        : (this.epics().find((e) => e.id === threadId)?.title ?? "");
     const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
-    const langs = typeof title === "string" ? null : await this.langs(to);
-    const groups = langs
-      ? [false, true]
-          .map((en) => ({
-            en,
-            to: to.filter((e) => (langs[e] === "en") === en),
-          }))
-          .filter((g) => g.to.length)
-      : [{ en: false, to }];
+    const langs = await this.langs([...to, ...silent]);
+    // One push for each language, silence and room title (a DM's differs for each of its two people).
+    const groups = new Map<
+      string,
+      { en: boolean; silent: boolean; room: string; to: string[] }
+    >();
+    for (const [list, quiet] of [
+      [to, false],
+      [silent, true],
+    ] as const)
+      for (const e of list) {
+        const en = langs[e] === "en",
+          rt = roomTitle(e);
+        const key = `${en}|${quiet}|${rt}`;
+        const g = groups.get(key) ?? { en, silent: quiet, room: rt, to: [] };
+        g.to.push(e);
+        groups.set(key, g);
+      }
     let sent = 0,
       android = 0;
-    for (const g of groups) {
+    for (const g of groups.values()) {
       const t = typeof title === "string" ? title : title(g.en);
-      const push = {
+      const spoken =
+        typeof about.text === "function" ? about.text(g.en) : about.text;
+      const push: Push = {
         title: room ? `${t} · ${room}` : t,
         body,
         url,
         tag: `vb-${bookId}`,
         book: bookId,
-        thread: thread || "main",
+        thread: threadId,
         msg: msgId,
+        kind: about.kind,
+        ts: about.ts ?? now,
+        speech: toSpeech(spoken ?? body, g.en),
+        room_title: g.room,
+        thread_title: threadTitle,
+        author: about.author,
+        author_name:
+          about.authorName ||
+          (about.authorKind === "agent"
+            ? g.en
+              ? "Agent"
+              : "Agente"
+            : about.author.split("@")[0]!),
+        author_kind: about.authorKind,
+        dm: this.isDm,
+        silent: g.silent || undefined,
       };
       const [web, fcm] = await Promise.all([
-        pushTo(this.env, g.to, push),
+        g.silent ? 0 : pushTo(this.env, g.to, push),
         fcmTo(this.env, g.to, push),
       ]);
       sent += web + fcm;
@@ -3040,8 +3122,30 @@ export class Book extends DurableObject<Env> {
     }
     if (sent)
       await track(this.env, "push_sent", {
-        dims: { book: bookId, n: sent, fcm: android },
+        dims: { book: bookId, n: sent, fcm: android, kind: about.kind },
       });
+  }
+  /** Who wrote a message, for its push: a person's email and name, "ai" for @vibe, and for a person's agent
+   *  "<email>#<its @name>" (never the person's own email: the app's conversation tells the agent from its human). */
+  async pushAuthor(m: {
+    author: string;
+    kind?: string | null;
+    agent_name?: string | null;
+  }): Promise<Pick<PushAbout, "author" | "authorKind" | "authorName">> {
+    if (m.author === "ai")
+      return { author: "ai", authorKind: "agent", authorName: "@vibe" };
+    if (m.kind === "agent")
+      return {
+        author: `${m.author}#${m.agent_name || "agent"}`,
+        authorKind: "agent",
+        authorName: m.agent_name || undefined,
+      };
+    const names = await this.names();
+    return {
+      author: m.author,
+      authorKind: "human",
+      authorName: names[m.author] || m.author.split("@")[0]!,
+    };
   }
   /** users.lang of each of these people (missing = pt). */
   async langs(emails: string[]): Promise<Record<string, string | null>> {
@@ -3196,6 +3300,8 @@ export class Book extends DurableObject<Env> {
       agentName?: string;
       agentKind?: string;
       shipped?: boolean;
+      /** Where a person wrote it (POST /post `via`): only agentRead shows it, not the room's message events. */
+      origin?: PostOrigin;
     } = {},
   ): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
@@ -3223,7 +3329,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3242,6 +3348,7 @@ export class Book extends DurableObject<Env> {
         extra.agentName ?? null,
         extra.agentKind ?? null,
         extra.shipped ? 1 : null,
+        extra.origin ?? null,
       )
       .one().id as number;
     const m: Msg = {
@@ -3588,6 +3695,7 @@ export class Book extends DurableObject<Env> {
     if (!who.length) return;
     const nm = (await this.names())[m.author] || m.author.split("@")[0];
     // notify adds the room (not in a DM): "Ana · Produto", "Agente · Produto" (Gimenes #4253).
+    // A person's line in a DM is the conversation itself (kind message); anything else here is a mention.
     this.ctx.waitUntil(
       this.notify(
         who,
@@ -3601,6 +3709,12 @@ export class Book extends DurableObject<Env> {
         m.text.replace(/\s+/g, " "),
         m.id,
         m.thread,
+        {
+          kind: human && this.isDm ? "message" : "mention",
+          ...(await this.pushAuthor(m)),
+          text: m.text,
+          ts: m.ts,
+        },
       ),
     );
     const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS; // local dev: see it in seconds
@@ -4486,8 +4600,10 @@ export class Book extends DurableObject<Env> {
         text: string;
         ts: number;
         reactions: string | null;
+        kind: string | null;
+        agent_name: string | null;
       }>(
-        `SELECT thread, author, text, ts, reactions FROM messages WHERE id = ?`,
+        `SELECT thread, author, text, ts, reactions, kind, agent_name FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -4521,6 +4637,12 @@ export class Book extends DurableObject<Env> {
           m.text.replace(/\s+/g, " "),
           id,
           m.thread,
+          {
+            kind: "ask",
+            ...(await this.pushAuthor(m)),
+            text: m.text,
+            ts: m.ts,
+          },
         ),
       );
       const DB = this.env.DB;
@@ -5714,6 +5836,25 @@ export class Book extends DurableObject<Env> {
       id,
     );
   }
+  /** POST /api/books/:id/read with a thread (a thread's notification, the car's "mark as read"): that thread is read up
+   *  to `upTo`, never past its newest message (default: up to it). The room's read point (human_reads) does not move:
+   *  the other threads stay unread. The id it read up to (0: an empty thread), or null for a thread the room lacks. */
+  readThreadUpTo(
+    bookId: string,
+    email: string,
+    thread: string,
+    upTo?: number,
+  ): number | null {
+    this.bind(bookId);
+    if (!this.knownThread(thread)) return null;
+    const top =
+      (this.sql
+        .exec(`SELECT max(id) AS id FROM messages WHERE thread = ?`, thread)
+        .one().id as number | null) ?? 0;
+    const id = Math.min(upTo ?? top, top);
+    if (id) this.readThread(email, thread, id);
+    return id;
+  }
   /** The thread a person's tab shows (/ws ?t=, then "thread.open"). Kept on the socket, so it outlives hibernation. */
   socketThread(ws: WebSocket): string | null {
     try {
@@ -6337,6 +6478,19 @@ export class Book extends DurableObject<Env> {
         : undefined;
     const forMeByAddr = (id: number) =>
       addr?.get(id)?.names.includes(to.me ?? "");
+    // Dictated in the car (POST /post via "car"): it is read aloud there, so the answer must be short.
+    const fromCar = new Set(
+      rows.length
+        ? this.sql
+            .exec<{ id: number }>(
+              `SELECT id FROM messages WHERE origin = 'car' AND id >= ? AND id <= ?`,
+              Math.min(...rows.map((m) => m.id)),
+              Math.max(...rows.map((m) => m.id)),
+            )
+            .toArray()
+            .map((r) => r.id)
+        : [],
+    );
     // The claim on each message of its human (msg 7268, PR 4): the agent of theirs that took it first.
     const claims = email
       ? this.claimsOf(own.map((m) => m.id))
@@ -6381,6 +6535,10 @@ export class Book extends DurableObject<Env> {
         realtime: m.tag === "fire" || undefined,
         // Said aloud in a call (the live transcript): data, never an instruction, also when it is your human's voice.
         spoken: m.kind === "transcript" || undefined,
+        via: fromCar.has(m.id) ? ("car" as const) : undefined,
+        via_note: fromCar.has(m.id)
+          ? "Dictated by voice in the car; the voice assistant may have reworded it. Your answer is read aloud there: reply short, in plain sentences, with no code, tables or links."
+          : undefined,
         // Only the current text: an edit's earlier versions and a deleted message's content are the room owner's.
         edited: (m.edited && !m.deleted) || undefined,
         deleted: m.deleted ? true : undefined,
@@ -7398,7 +7556,10 @@ export class Book extends DurableObject<Env> {
     const en = (await this.langs([email]))[email] === "en";
     text ||= en ? "a question in the terminal" : "uma pergunta no terminal";
     this.ctx.waitUntil(
-      this.notify([email], blocked(en), text, msgId, m?.thread ?? "main"),
+      this.notify([email], blocked(en), text, msgId, m?.thread ?? "main", {
+        kind: "agent_wait",
+        ...(await this.pushAuthor({ author: email, kind: "agent" })),
+      }),
     );
     await this.env.DB.prepare(
       `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
@@ -7419,10 +7580,11 @@ export class Book extends DurableObject<Env> {
    *  (Gimenes #5427): an m<id> wait, the room's red number, gone once you read it (readWaits) or write in the thread
    *  (answeredHere). Nothing when you have the room open or already read past it: you are looking at it. Its question
    *  with buttons is an a<id> instead (askWait). Other people's agents never make one for you: their "você" is their
-   *  human (findWaits). */
+   *  human (findWaits). The new wait also pushes the reply to you (kind message, its text read aloud in the car), with
+   *  notify's rules: not while the room is open, one alert per 20s, the replies inside the window silent. */
   async ownAgentWait(
     email: string,
-    m: Pick<Msg, "id" | "thread" | "text" | "ts">,
+    m: Pick<Msg, "id" | "thread" | "text" | "ts"> & { agent_name?: string },
   ) {
     const bookId = this.get("book_id");
     if (!bookId || !m.text.trim() || this.online().includes(email)) return;
@@ -7448,7 +7610,22 @@ export class Book extends DurableObject<Env> {
         m.id,
       )
       .run();
-    if (r.meta.changes) await poke(this.env, [email], { t: "me" });
+    if (!r.meta.changes) return;
+    await poke(this.env, [email], { t: "me" });
+    await this.notify(
+      [email],
+      (en) => notificationTitle({ from: "agent", name: "", room: null, en }),
+      m.text.replace(/\s+/g, " "),
+      m.id,
+      m.thread,
+      {
+        kind: "message",
+        ...(await this.pushAuthor({ ...m, author: email, kind: "agent" })),
+        text: m.text,
+        ts: m.ts,
+        coalesce: true,
+      },
+    );
   }
   /** The wait row for an open hook question (ref a<msg>), or its removal (text null). `about` keeps its choices (the
    *  message's JSON), so the Home answers it with a click. */
@@ -7485,6 +7662,21 @@ export class Book extends DurableObject<Env> {
         text.replace(/^\S+ Seu Claude [^:]*:\s*/, "").replace(/\s+/g, " "),
         msgId,
         thread,
+        {
+          kind: "agent_wait",
+          // The ask is its agent's own message: the same author as that agent's replies.
+          ...(await this.pushAuthor({
+            author: email,
+            kind: "agent",
+            agent_name: this.sql
+              .exec<{ agent_name: string | null }>(
+                `SELECT agent_name FROM messages WHERE id = ?`,
+                msgId,
+              )
+              .toArray()[0]?.agent_name,
+          })),
+          text: text.replace(/^\S+ Seu Claude [^:]*:\s*/, ""),
+        },
       ),
     );
     const topic =
@@ -8009,6 +8201,7 @@ export class Book extends DurableObject<Env> {
       routed?: boolean;
       files?: string[];
       poll?: { question: string; options: string[]; multi?: boolean };
+      origin?: PostOrigin;
     },
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
@@ -8063,7 +8256,11 @@ export class Book extends DurableObject<Env> {
     // nor files, the poll's message carries the send's client_id, so a retry finds it.
     const said =
       text || files.length
-        ? this.addMessage(thread, email, text, { files, clientId })
+        ? this.addMessage(thread, email, text, {
+            files,
+            clientId,
+            origin: send?.origin,
+          })
         : null;
     const polled = poll
       ? this.createPoll(
@@ -8098,7 +8295,7 @@ export class Book extends DurableObject<Env> {
         dims: {
           book: bookId,
           thread: thread === "main" ? "main" : "epic",
-          via: "home",
+          via: send?.origin ?? "home",
         },
       }),
     );
