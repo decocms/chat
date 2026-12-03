@@ -5281,7 +5281,7 @@ describe("stable sidebar integration", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
-  test("titled sidebar sections share one header with a heading and a ghost + that opens an inline row", async () => {
+  test("the pinned area has no label: a compact add row on top opens the pin dialog (Gimenes: B with C's copy)", async () => {
     const room = fixture();
     room.pins = [
       { id: "p", kind: "link", ref: "https://example.com/", title: "Example" },
@@ -5290,20 +5290,22 @@ describe("stable sidebar integration", () => {
     const pins = rendered.target.querySelector("[data-pins]")!;
     // People & agents moved to the pane beside the chat (like Discord's member list).
     expect(rendered.target.querySelector("[data-people-panel]")).toBe(null);
-    const header = pins.querySelector<HTMLElement>("[data-section-header]")!;
-    const heading = header.querySelector("h3")!;
-    expect(heading.className.split(/\s+/)).toContain("text-xs");
-    expect(heading.className.split(/\s+/)).not.toContain("uppercase");
-    expect(heading.textContent).toBe("Fixados");
-    const label = document.getElementById(
-      pins.getAttribute("aria-labelledby")!,
-    );
-    expect(heading.contains(label)).toBe(true);
-    expect(label?.textContent).toBe("Fixados");
-    const add = header.querySelector<HTMLButtonElement>(
+    expect(pins.querySelector("[data-section-header]")).toBe(null);
+    expect(pins.getAttribute("aria-label")).toBe("Fixados");
+    const add = pins.querySelector<HTMLButtonElement>(
       'button[aria-label="Fixar um link"]',
     )!;
-    expect(add.hasAttribute("title")).toBe(false);
+    // The add row is the area's first thing, above the pins, with C's title and detail.
+    expect(pins.firstElementChild).toBe(add);
+    expect(add.textContent).toContain("Fixar um link");
+    expect(add.textContent).toContain("Fica aqui no topo da sala");
+    const cls = (el: Element | null) =>
+      new Set((el?.getAttribute("class") ?? "").split(/\s+/));
+    // A row (px-3, gap-2.5), its 24px dashed tile in the pin icon's column (w-8), so the titles line up.
+    for (const c of ["px-3", "gap-2.5"]) expect(cls(add).has(c)).toBe(true);
+    const tile = add.firstElementChild;
+    for (const c of ["h-6", "w-8", "border-dashed"])
+      expect(cls(tile).has(c)).toBe(true);
     add.click();
     await tick();
     flushSync();
@@ -5313,14 +5315,6 @@ describe("stable sidebar integration", () => {
       dialog.querySelector("[data-pin-form] input[name=url]"),
     ).not.toBeNull();
     expect(pins.querySelector("form")).toBe(null);
-    // The + sits under the inbox's pin toggle: the same 26px button in the same px-3 right column; the label at 12px.
-    const cls = (el: Element | null) =>
-      new Set((el?.getAttribute("class") ?? "").split(/\s+/));
-    expect(cls(header).has("px-3")).toBe(true);
-    expect(cls(add).has("size-[26px]")).toBe(true);
-    const toggle = rendered.target.querySelector("[data-inbox-pins]")!;
-    expect(cls(toggle).has("size-[26px]")).toBe(true);
-    expect(cls(toggle.closest(".px-3")).has("px-3")).toBe(true);
     rendered.destroy();
   });
   test("on a desktop the room's name is the main thread: no separate row, no message count, what waits on you (Gimenes #3989)", async () => {
@@ -5777,11 +5771,9 @@ describe("stable sidebar integration", () => {
       expect(cls(pinRow).has(c)).toBe(true);
     const box = rendered.target.querySelector("[data-inbox-pinned]")!;
     expect([...cls(box)].some((c) => /^(mx|px|pl|ml)-/.test(c))).toBe(false);
-    // The header is the pinned block's first thing and sticks at 0 there: no row renders above it.
+    // The add row is the pinned block's first thing: no pin renders above it.
     const section = box.querySelector("[data-pins]")!;
-    expect(section.firstElementChild?.hasAttribute("data-section-header")).toBe(
-      true,
-    );
+    expect(section.firstElementChild?.hasAttribute("data-pin-add")).toBe(true);
     expect(cls(box).has("[--sidebar-sticky-top:0px]")).toBe(true);
     const site = row("site");
     expect(site.dataset.pinKind).toBe("link");

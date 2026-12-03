@@ -317,7 +317,7 @@ const EN: Readonly<Record<string, string>> = {
   "Nome (opcional)": "Name (optional)",
   Nome: "Name",
   Fixar: "Pin",
-  "Fixar site, repo ou app": "Pin a site, repo or app",
+  "Fica aqui no topo da sala": "It stays here at the top of the room",
   "Ao vivo · {host}": "Live · {host}",
   "Site externo · {host}": "Outside site · {host}",
   "Site externo": "Outside site",
