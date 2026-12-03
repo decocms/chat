@@ -29,6 +29,8 @@ export const continues = (
   previous.author === current.author &&
   (previous.kind || null) === (current.kind || null) &&
   (previous.tag || null) === (current.tag || null) &&
+  // Two agents of one person (@lek, @averdrian) share the author: each keeps its own name.
+  (previous.agent_name || null) === (current.agent_name || null) &&
   current.ts - previous.ts < 5 * 60_000 &&
   !previous.poll &&
   !current.poll;
