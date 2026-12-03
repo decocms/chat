@@ -82,6 +82,15 @@ export const addressTags = (text: string) =>
     .filter((t) => !t.quoted)
     .map((t) => t.raw);
 
+/** addressTags lowercased, accents folded: the @handles in a text that can address an agent (router, roles). */
+export const addressHandles = (text: string) =>
+  addressTags(text).map((t) =>
+    t
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, ""),
+  );
+
 /** The `@tag` being typed at the end of `before` (the composer's picker): `(^|\s)@partial$`, the partial may be empty. */
 export const openMention = (before: string) =>
   /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(before);

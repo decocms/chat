@@ -600,7 +600,7 @@ export function services(
     roomSearch: async (roomId, q, from, before) => {
       if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success)
         return false;
-      const { messages, more } = await bookStub(env, roomId).search(
+      const { messages, more } = await bookStub(env, roomId).searchNamed(
         roomId,
         q,
         30,

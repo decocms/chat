@@ -127,7 +127,6 @@ export function linkTarget(
   }
   return { kind: "url", href, external: true };
 }
-export { foldHandle };
 export function mentionTarget(
   handle: string,
   context: RichContext,

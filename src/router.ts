@@ -10,7 +10,7 @@ import { bookStub } from "./rooms";
 import { RouterStats } from "../shared/schemas";
 import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
-import { handlesOf } from "../shared/roles";
+import { addressHandles } from "../shared/refs";
 import { jev, own, whichOf } from "./router-jev";
 import { LIVE_SEAT } from "./liveSeat";
 
@@ -197,7 +197,7 @@ export async function decideMessage(
   const input = await room.routerInput(bookId, msgId - 1, me.email);
   const m = input.messages.find((x) => x.id === msgId);
   if (!m) return "skip";
-  const at = m.author === me.email && !m.agent ? handlesOf(m.text) : [];
+  const at = m.author === me.email && !m.agent ? addressHandles(m.text) : [];
   const names = at.length
     ? new Set(
         (

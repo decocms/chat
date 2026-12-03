@@ -73,7 +73,7 @@ export type AddrSeat = {
 export type AddrMsg = {
   /** Who wrote it, for the person: they did (or a reminder of theirs), one of their agents did, or someone else did. */
   from: "human" | "own_agent" | "other";
-  /** The @handles in its text, lowercased (shared/roles.ts handlesOf). */
+  /** The @handles in its text, lowercased (shared/refs/parse.ts addressHandles). */
   at: string[];
   /** The @name of the person's agent that wrote the message this one replies to. */
   reply_agent: string | null;

@@ -22,7 +22,16 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { rule } from "../src/router-rule";
-import { handlesOf } from "../shared/roles";
+import { addressTags } from "../shared/refs";
+
+/** shared/refs addressHandles, spelled out: the bench also runs against main's code, which may predate it. */
+const addressHandles = (text: string) =>
+  addressTags(text).map((t) =>
+    t
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, ""),
+  );
 import { jev, own } from "../src/router-jev";
 import { decide } from "../src/jev";
 import { existsSync as has, writeFileSync } from "node:fs";
@@ -182,9 +191,10 @@ for (const c of cases) {
     author = c.own ? "me@x" : "other@x";
   // As src/router.ts gate(): your own message that @names one of your agents wakes by the rule.
   const ownNames = new Set(
-    handlesOf((c.agents ?? []).map((a) => `@${a}`).join(" ")),
+    addressHandles((c.agents ?? []).map((a) => `@${a}`).join(" ")),
   );
-  const to_own_agent = c.own && handlesOf(c.text).some((h) => ownNames.has(h));
+  const to_own_agent =
+    c.own && addressHandles(c.text).some((h) => ownNames.has(h));
   const fixed = rule(
     {
       author,
@@ -270,7 +280,7 @@ for (const c of cases) {
   const base = address(
     {
       from: c.own ? "human" : "other",
-      at: handlesOf(c.text),
+      at: addressHandles(c.text),
       reply_agent: c.reply_agent ?? null,
       thread_owner: c.thread_owner ?? null,
       ...(atIds ? { at_ids: atIds } : {}),
