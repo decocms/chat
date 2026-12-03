@@ -2335,13 +2335,15 @@ describe("chat", () => {
     expect(external.target).toBe("_blank");
     expect(external.rel).toContain("noopener");
   }, 30_000);
-  test("a person's name over a message opens your DM with them; an agent's and yours do not (Gimenes #5298)", () => {
+  test("a member's name over a message opens your DM with them; an agent's, yours and an ex-member's do not (Gimenes #5298)", () => {
     const room = {
       ...fixture(),
+      members: ["me@test", "bia@test"],
       messages: [
         { ...message(1, "oi"), author: "bia@test", kind: "human" },
         { ...message(2, "feito"), author: "bia@test" },
         { ...message(3, "eu"), author: "me@test", kind: "human" },
+        { ...message(4, "tchau"), author: "ana@test", kind: "human" },
       ],
     };
     const opened: string[] = [];

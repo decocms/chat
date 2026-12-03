@@ -232,11 +232,12 @@
   const NAME =
     "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6";
   // A person's name (not an agent's, @vibe's or yours) is a link to your DM with them, where the room can open one.
+  // Only a member's: the DM with a member opens at once; with someone who left it would be a request, sent unseen.
   const dmAuthor = $derived(
     !!actions.openPerson &&
       m.kind !== "agent" &&
-      m.author.includes("@") &&
-      m.author !== room.me,
+      m.author !== room.me &&
+      room.members.includes(m.author),
   );
   // Reactions go on people's and agents' messages, not on @vibe notices, issues or reminders.
   const reactable = $derived(
