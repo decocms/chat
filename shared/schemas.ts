@@ -101,9 +101,25 @@ export const PushTestBody = z.object({
   /** The Android app: this device's FCM token. With `endpoint` or `fcm_token`, the push goes only to those devices. */
   fcm_token: z.optional(FcmToken),
 });
+/** What an app build says it can do (POST /api/push/fcm/subscribe `caps`, kept in fcm_tokens.caps):
+ *  - `conversation`: it draws your own agent's replies (kind message) as a conversation. Only these devices get them.
+ *  - `silent`: it honors `silent: "1"` (add to the conversation, no new sound). Only these devices get a silent push.
+ *  An older build sends none, so it gets exactly the pushes it got before. */
+export const FCM_CAPS = ["conversation", "silent"] as const;
+export type FcmCap = (typeof FCM_CAPS)[number];
+/** The known caps of a subscribe, as stored ("conversation,silent"); null when none. */
+export const storedCaps = (caps: readonly string[] | undefined) => {
+  const known = FCM_CAPS.filter((c) => caps?.includes(c));
+  return known.length ? known.join(",") : null;
+};
 export const FcmSubscribeBody = z.object({
   token: FcmToken,
   platform: z.optional(z.literal("android")),
+  /** What this app build can do with a push (FCM_CAPS): "conversation" (your agent's replies, kind message)
+   *  and "silent" (silent: "1"). Unknown values are ignored; no caps = the pushes of an older build. */
+  caps: z.optional(
+    z.array(z.string().check(z.maxLength(32))).check(z.maxLength(16)),
+  ),
 });
 export const FcmUnsubscribeBody = z.object({ token: FcmToken });
 export const PushUnsubscribeBody = z.object({

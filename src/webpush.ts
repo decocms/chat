@@ -89,7 +89,7 @@ export type Push = {
   author_name?: string;
   author_kind?: "human" | "agent";
   dm?: boolean;
-  /** Inside the person's 20 s window for this room (Book.notify): update the conversation, do not alert again. */
+  /** A later reply of the same turn (Book.replyPush): add it to the conversation, do not alert. Only to caps "silent". */
   silent?: boolean;
 };
 

@@ -1,8 +1,10 @@
 // Android Auto, stage 0 (server). Your own Claude's reply is pushed to you (kind message), with the fields the Android
 // app's conversation view and the car read: room and thread titles, author, author kind, time, the text to read aloud,
-// DM or not. A burst of replies is not dropped: inside the 20 s window they go to the app silent, without a new chime.
-// A thread is read on its own (POST /read with a thread), and a message dictated in the car (via "car") tells the
-// agents so. The actual Book over in-memory SQLite; D1 is a second bun:sqlite database; FCM is a fake fetch.
+// DM or not. Only devices that said they draw a conversation get it (fcm_tokens.caps); no web push and no chime, so the
+// other clients behave as before. One alert for each turn (the first reply since you wrote in the thread, and each done
+// post); the rest goes silent, only to devices with caps "silent". Replies never use notify's 20 s window. A thread is
+// read on its own (POST /read with a thread), and a message dictated in the car (via "car") tells the agents so. The
+// actual Book over in-memory SQLite; D1 is a second bun:sqlite database; FCM is a fake fetch.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 mock.module("cloudflare:workers", () => ({
@@ -41,8 +43,9 @@ const FCM_SERVICE_ACCOUNT = JSON.stringify({
   private_key: `-----BEGIN PRIVATE KEY-----\n${der.toString("base64")}\n-----END PRIVATE KEY-----\n`,
 });
 
-function d1(db: Database) {
+function d1(db: Database, queries: string[] = []) {
   const prepare = (query: string) => {
+    queries.push(query);
     const bound = (...params: (string | number | null)[]) => ({
       run: async () => ({
         meta: { changes: db.query(query).run(...params).changes },
@@ -62,8 +65,8 @@ function d1(db: Database) {
   };
 }
 
-// What FCM received: the data of each message, in order.
-let sent: Record<string, string>[] = [];
+// What FCM received: the data of each message, in order, with the device it went to.
+let sent: (Record<string, string> & { to: string })[] = [];
 let fetchSpy: ReturnType<typeof spyOn>;
 beforeEach(() => {
   sent = [];
@@ -74,11 +77,17 @@ beforeEach(() => {
   ) => {
     if (String(input) === GOOGLE_TOKEN_URL)
       return Response.json({ access_token: "ya29.test", expires_in: 3600 });
-    sent.push(JSON.parse(String(init?.body)).message.data);
+    const message = JSON.parse(String(init?.body)).message;
+    sent.push({ ...message.data, to: message.token });
     return Response.json({ name: "projects/deco-chat-test/messages/1" });
   }) as typeof fetch);
 });
-afterEach(() => fetchSpy.mockRestore());
+// The last fixture's background work (waitUntil) ends before FCM's fake goes, or it would reach the next test.
+let drain: () => Promise<void> = async () => {};
+afterEach(async () => {
+  await drain();
+  fetchSpy.mockRestore();
+});
 
 function fixture(bookId = "room01") {
   const room = new Database(":memory:"),
@@ -90,7 +99,8 @@ function fixture(bookId = "room01") {
     CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT);
     CREATE TABLE members (email TEXT, book_id TEXT);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT);
-    CREATE TABLE fcm_tokens (token TEXT PRIMARY KEY, email TEXT, platform TEXT, created_at INTEGER);`);
+    CREATE TABLE fcm_tokens (token TEXT PRIMARY KEY, email TEXT, platform TEXT, created_at INTEGER, caps TEXT);
+    CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, email TEXT, p256dh TEXT, auth TEXT, ua TEXT, created_at INTEGER);`);
   db.query(`INSERT INTO books (id, title) VALUES (?, 'Produto')`).run(bookId);
   for (const [email, name, lang] of [
     [voce, "Você Silva", "pt"],
@@ -105,8 +115,13 @@ function fixture(bookId = "room01") {
     ).run(email, name, email.split("@")[0]!, lang);
     db.query(
       `INSERT INTO fcm_tokens (token, email, platform, created_at) VALUES (?, ?, 'android', 1)`,
-    ).run(`tok-${email}`, email);
+    ).run(`old-${email}`, email);
   }
+  // Your two newer devices: one draws conversations, one also honors silent. The "old-" ones are today's app.
+  db.query(
+    `INSERT INTO fcm_tokens (token, email, platform, created_at, caps) VALUES ('conv', ?, 'android', 2, 'conversation'), ('both', ?, 'android', 3, 'conversation,silent')`,
+  ).run(voce, voce);
+  const queries: string[] = [];
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
       const text = query.trim();
@@ -145,8 +160,11 @@ function fixture(bookId = "room01") {
   const book = new Book(
     ctx as unknown as ConstructorParameters<typeof Book>[0],
     {
-      DB: d1(db),
+      DB: d1(db, queries),
       FCM_SERVICE_ACCOUNT,
+      // Web push is on: a push to it reads push_subs (empty here), which `webPushes` counts.
+      VAPID_PUBLIC_KEY: "public",
+      VAPID_PRIVATE_KEY: "private",
       PEOPLE: {
         idFromName: (email: string) => email,
         get: (email: string) => ({
@@ -172,15 +190,18 @@ function fixture(bookId = "room01") {
       await new Promise((r) => setTimeout(r, 5));
     }
   };
+  drain = settle;
   const chimes = (email = voce) =>
     poked.filter((p) => p.email === email && p.t === "alert").length;
-  return { book, db, settle, poked, chimes };
+  const webPushes = () => queries.filter((q) => q.includes("push_subs")).length;
+  return { book, db, settle, poked, chimes, webPushes };
 }
 
 const reply = async (
   f: ReturnType<typeof fixture>,
   text: string,
   thread = "main",
+  done = false,
 ) => {
   const r = await f.book.agentPost(
     "room01",
@@ -189,7 +210,7 @@ const reply = async (
     thread,
     [],
     "claude-opus",
-    false,
+    done,
     false,
     undefined,
     undefined,
@@ -202,8 +223,10 @@ const reply = async (
   await f.settle();
   return r.id;
 };
+/** One line per push: [device, msg, silent]. */
+const lines = () => sent.map((d) => [d.to, d.msg, d.silent ?? "0"]);
 
-test("your Claude's reply is pushed to you, with what the car reads", async () => {
+test("your Claude's reply goes only to your devices that draw a conversation, with what the car reads", async () => {
   const f = fixture();
   const id = await reply(
     f,
@@ -212,43 +235,73 @@ test("your Claude's reply is pushed to you, with what the car reads", async () =
   const ts = (
     f.book.messages("main").find((m) => m.id === id)?.ts ?? 0
   ).toString();
-  expect(sent).toEqual([
-    {
-      title: "Agente · Produto",
-      body: "## Pronto O **PR** está no [GitHub](https://github.com/decocms/chat/pull/1). ```sh bun run check ```",
-      url: `/b/room01#m${id}`,
-      tag: "vb-room01",
-      book: "room01",
-      thread: "main",
-      msg: String(id),
-      kind: "message",
-      ts,
-      speech: "Pronto. O PR está no GitHub. (código).",
-      room_title: "Produto",
-      thread_title: "",
-      author: `${voce}#claude-2`,
-      author_name: "claude-2",
-      author_kind: "agent",
-      dm: "0",
-    },
+  expect(lines()).toEqual([
+    ["both", String(id), "0"],
+    ["conv", String(id), "0"],
   ]);
-  expect(f.chimes()).toBe(1);
-  expect(f.chimes(other)).toBe(0); // only its own human
+  const { to: _to, ...data } = sent[0]!;
+  expect(data).toEqual({
+    title: "Agente · Produto",
+    body: "## Pronto O **PR** está no [GitHub](https://github.com/decocms/chat/pull/1). ```sh bun run check ```",
+    url: `/b/room01#m${id}`,
+    tag: "vb-room01",
+    book: "room01",
+    thread: "main",
+    msg: String(id),
+    kind: "message",
+    ts,
+    speech: "Pronto. O PR está no GitHub. (código).",
+    room_title: "Produto",
+    thread_title: "",
+    author: `${voce}#claude-2`,
+    author_name: "claude-2",
+    author_kind: "agent",
+    dm: "0",
+  });
+  // Today's app, web push and the open apps' chime: exactly as before (nothing).
+  expect(f.chimes()).toBe(0);
+  expect(f.webPushes()).toBe(0);
 });
 
-test("a burst of replies is not dropped: inside 20 s they go to the app silent, with one chime", async () => {
+test("one alert for each turn: the first reply and each done post alert, the rest goes silent", async () => {
   const f = fixture();
-  const ids = [
-    await reply(f, "Vou olhar."),
-    await reply(f, "Achei o erro."),
-    await reply(f, "Pronto: corrigido."),
-  ];
-  expect(sent.map((d) => [d.msg, d.silent ?? "0", d.speech])).toEqual([
-    [String(ids[0]), "0", "Vou olhar."],
-    [String(ids[1]), "1", "Achei o erro."],
-    [String(ids[2]), "1", "Pronto: corrigido."],
+  const a = await reply(f, "Vou olhar.");
+  const b = await reply(f, "Achei o erro.");
+  const c = await reply(f, "Pronto: corrigido.", "main", true);
+  const d = await reply(f, "Mais uma coisa.");
+  // You write in the thread: a new turn.
+  f.book.addMessage("main", voce, "Valeu, e o deploy?");
+  const e = await reply(f, "Deploy feito.");
+  expect(lines()).toEqual([
+    ["both", String(a), "0"],
+    ["conv", String(a), "0"],
+    ["both", String(b), "1"], // silent: only the device that honors it
+    ["both", String(c), "0"], // done
+    ["conv", String(c), "0"],
+    ["both", String(d), "1"],
+    ["both", String(e), "0"],
+    ["conv", String(e), "0"],
   ]);
-  expect(f.chimes()).toBe(1);
+  expect(f.chimes()).toBe(0);
+});
+
+test("the turn is per thread", async () => {
+  const f = fixture();
+  f.book.epics = () =>
+    [{ id: "e1", title: "Android Auto" }] as ReturnType<typeof f.book.epics>;
+  f.book.knownThread = (t: string) => t === "main" || t === "e1";
+  const a = await reply(f, "Na main.");
+  const b = await reply(f, "No thread.", "e1");
+  expect(lines()).toEqual([
+    ["both", String(a), "0"],
+    ["conv", String(a), "0"],
+    ["both", String(b), "0"],
+    ["conv", String(b), "0"],
+  ]);
+  expect([sent[2]?.thread_title, sent[2]?.url]).toEqual([
+    "Android Auto",
+    expect.stringContaining("?t=e1#m"),
+  ]);
 });
 
 test("no push while you have the room open, or for a reply you already read", async () => {
@@ -256,63 +309,57 @@ test("no push while you have the room open, or for a reply you already read", as
   f.book.online = () => [voce];
   await reply(f, "Feito.");
   expect(sent).toEqual([]);
-  expect(f.chimes()).toBe(0);
   const g = fixture();
   await g.book.markRead([voce], 999);
   await reply(g, "Feito.");
   expect(sent).toEqual([]);
 });
 
-test("a reply in a thread carries the thread's title, and your Claude's question is an agent_wait", async () => {
+test("a reply never uses up the 20 s window: your Claude's question and a mention right after still alert", async () => {
   const f = fixture();
-  f.book.epics = () =>
-    [{ id: "e1", title: "Android Auto" }] as ReturnType<typeof f.book.epics>;
-  f.book.knownThread = (t: string) => t === "main" || t === "e1";
-  await reply(f, "Feito no thread.", "e1");
-  expect([sent[0]?.thread, sent[0]?.thread_title, sent[0]?.url]).toEqual([
-    "e1",
-    "Android Auto",
-    expect.stringContaining("?t=e1#m"),
-  ]);
-  await f.book.askWait(voce, 77, "e1", "❓ Seu Claude pergunta: **qual** cor?");
-  await f.settle();
-  // The question is inside the 20 s window of the reply: not a conversation message, so not sent again.
-  expect(sent).toHaveLength(1);
-  const g = fixture();
-  await g.book.askWait(
+  await reply(f, "Vou olhar.");
+  sent = [];
+  await f.book.askWait(
     voce,
     77,
     "main",
     "❓ Seu Claude pergunta: **qual** cor?",
   );
-  await g.settle();
-  expect(sent.at(-1)).toMatchObject({
+  await f.settle();
+  // agent_wait goes to every device of yours, as before, with the chime and web push.
+  expect(sent.map((d) => d.to).sort()).toEqual(["both", "conv", `old-${voce}`]);
+  expect(sent[0]).toMatchObject({
     kind: "agent_wait",
     author: `${voce}#agent`,
     author_kind: "agent",
     author_name: "Agente",
     speech: "qual cor?",
   });
+  expect("silent" in sent[0]!).toBe(false);
+  expect(f.chimes()).toBe(1);
+  expect(f.webPushes()).toBe(1);
+  // That one did use the window: a mention 1 s later is dropped, as before.
+  sent = [];
+  await f.book.notify([voce], "Ana", "@voce oi", 5, "main", {
+    kind: "mention",
+    author: other,
+    authorKind: "human",
+  });
+  expect(sent).toEqual([]);
 });
 
 test("a person's line in a DM is a message: dm 1, the room is the other person, in their language", async () => {
   const dm = "dm0123456789abcdef0123";
   const f = fixture(dm);
-  await f.book.notify(
-    [other],
-    (en) => (en ? "Você Silva" : "Você Silva"),
-    "oi **Ana**",
-    5,
-    "main",
-    {
-      kind: "message",
-      ...(await f.book.pushAuthor({ author: voce })),
-      text: "oi **Ana**\n```\nx\n```",
-      ts: 1234,
-    },
-  );
+  await f.book.notify([other], "Você Silva", "oi **Ana**", 5, "main", {
+    kind: "message",
+    ...(await f.book.pushAuthor({ author: voce })),
+    text: "oi **Ana**\n```\nx\n```",
+    ts: 1234,
+  });
   expect(sent).toEqual([
     {
+      to: `old-${other}`,
       title: "Você Silva",
       body: "oi **Ana**",
       url: `/b/${dm}#m5`,
@@ -333,25 +380,69 @@ test("a person's line in a DM is a message: dm 1, the room is the other person, 
   ]);
 });
 
-test("reading one thread moves only that thread's read point, never past its newest message", () => {
+test("reading one thread moves only that thread's read point, never past its newest message, and drops its mention mails", async () => {
   const f = fixture();
   f.book.epics = () =>
     [{ id: "e1", title: "Android Auto" }] as ReturnType<typeof f.book.epics>;
-  const a = f.book.addMessage("e1", other, "um").id;
-  const b = f.book.addMessage("e1", other, "dois").id;
-  const c = f.book.addMessage("main", other, "três").id;
-  expect(f.book.unreadThreads(voce, "")).toEqual([]); // first seen now: nothing is new yet
+  f.book.addMessage("e1", other, "um");
+  expect(f.book.unreadThreads(voce, "")).toEqual([]); // first seen now: tracked, nothing new yet
+  const b = f.book.addMessage("e1", other, "@voce dois").id;
   const d = f.book.addMessage("e1", other, "quatro").id;
-  const e = f.book.addMessage("main", other, "cinco").id;
+  const e = f.book.addMessage("main", other, "@voce cinco").id;
+  const room = (
+    f.book as unknown as {
+      ctx: {
+        storage: {
+          sql: {
+            exec: (q: string, ...p: unknown[]) => { toArray: () => unknown[] };
+          };
+        };
+      };
+    }
+  ).ctx.storage.sql;
+  for (const id of [b, e])
+    room.exec(
+      `INSERT OR IGNORE INTO mail_q (email, msg_id, due) VALUES (?, ?, 1)`,
+      voce,
+      id,
+    );
+  const mails = () =>
+    (
+      room
+        .exec(`SELECT msg_id FROM mail_q WHERE email = ? ORDER BY msg_id`, voce)
+        .toArray() as { msg_id: number }[]
+    ).map((r) => r.msg_id);
+  const roomRead = () =>
+    f.db.query(`SELECT last_id FROM human_reads WHERE email = ?`).get(voce) as {
+      last_id: number;
+    } | null;
   expect(f.book.unreadThreads(voce, "").sort()).toEqual(["e1", "main"]);
-  expect(f.book.readThreadUpTo("room01", voce, "e1", b)).toBe(b);
+  expect(await f.book.readThreadUpTo("room01", voce, "e1", b)).toEqual({
+    read: b,
+    room: false,
+  });
+  expect(mails()).toEqual([e]); // e1's mention mail up to b is not sent; main's still is
   expect(f.book.unreadThreads(voce, "").sort()).toEqual(["e1", "main"]); // d is after b
-  expect(f.book.readThreadUpTo("room01", voce, "e1")).toBe(d);
-  expect(f.book.unreadThreads(voce, "")).toEqual(["main"]); // main is still unread
-  expect(f.book.readThreadUpTo("room01", voce, "main", e + 100)).toBe(e); // never past the newest
+  expect(await f.book.readThreadUpTo("room01", voce, "e1")).toEqual({
+    read: d,
+    room: false,
+  });
+  expect(f.book.unreadThreads(voce, "")).toEqual(["main"]);
+  expect(roomRead()).toBeNull(); // main is still unread: the room's read point stays
+  // The last unread thread: the whole room is read for every client.
+  expect(await f.book.readThreadUpTo("room01", voce, "main", e + 100)).toEqual({
+    read: e,
+    room: true,
+  });
   expect(f.book.unreadThreads(voce, "")).toEqual([]);
-  expect(f.book.readThreadUpTo("room01", voce, "nope")).toBeNull();
-  expect([a, c].every(Number.isInteger)).toBe(true);
+  expect(roomRead()).toEqual({ last_id: e });
+  expect(mails()).toEqual([]);
+  expect(await f.book.readThreadUpTo("room01", voce, "nope")).toBeNull();
+  // Someone whose threads were never tracked: the room is not marked read for them.
+  expect(await f.book.readThreadUpTo("room01", other, "main")).toEqual({
+    read: e,
+    room: false,
+  });
 });
 
 test("a message dictated in the car tells your agent so; others do not", async () => {

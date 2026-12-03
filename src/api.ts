@@ -127,6 +127,7 @@ import {
   PushSubscribeBody,
   PushTestBody,
   FcmSubscribeBody,
+  storedCaps,
   FcmUnsubscribeBody,
   type PushKeyResult,
   type PushTestResult,
@@ -220,9 +221,10 @@ export interface ApiServices {
   /** Tell the person's tabs and devices to refetch /api/me, and mark its cached copy stale. Await it before answering a
    *  change the app reads back at once (it also runs after the response if not awaited). */
   pokeMe(): Promise<void>;
-  /** Read one thread of a room up to a message (default: its newest; never past it). The id read up to (0: an empty
-   *  thread), or null when the room has no such thread. The route checks membership first. */
-  readThread(roomId: string, thread: string, upTo?: number): Promise<number | null>;
+  /** Read one thread of a room up to a message (default: its newest; never past it), and drop its queued @mention
+   *  e-mails. `read`: the id read up to (0: an empty thread); `room`: no thread was left unread, so the whole room was
+   *  marked read too. Null when the room has no such thread. The route checks membership first. */
+  readThread(roomId: string, thread: string, upTo?: number): Promise<{ read: number; room: boolean } | null>;
   /** Your ✓ on tasks in review (task ids; null = all of yours in the room): they stay cleared while still in review. */
   reviewsDismissed(roomId: string, taskIds: string[] | null): Promise<void>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
@@ -496,10 +498,12 @@ export const api = roomPosts
   // The Android app's device (src/fcm.ts): one row per FCM token. It registers before FCM_SERVICE_ACCOUNT exists too.
   .post("/api/push/fcm/subscribe", body(FcmSubscribeBody, "bad token"), async (c) => {
     const b = c.req.valid("json"), svc = c.get("svc"), platform = b.platform ?? "android";
-    await svc.sql(`INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at) VALUES (?, ?, ?, ?)`, b.token, c.get("email"), platform, Date.now());
+    // caps: what this build can draw (FCM_CAPS, shared/schemas.ts). A subscribe without them (an older build) clears them.
+    const caps = storedCaps(b.caps);
+    await svc.sql(`INSERT OR REPLACE INTO fcm_tokens (token, email, platform, created_at, caps) VALUES (?, ?, ?, ?, ?)`, b.token, c.get("email"), platform, Date.now(), caps);
     // At most FCM_MAX_DEVICES per person (each push sends one request per row): the oldest go.
     await svc.sql(`DELETE FROM fcm_tokens WHERE email = ?1 AND token NOT IN (SELECT token FROM fcm_tokens WHERE email = ?1 ORDER BY created_at DESC LIMIT ${FCM_MAX_DEVICES})`, c.get("email"));
-    svc.track("push_subscribed", { via: "fcm", platform });
+    svc.track("push_subscribed", { via: "fcm", platform, ...(caps ? { caps } : {}) });
     return c.json(ok, 200);
   })
   .post("/api/push/fcm/unsubscribe", body(FcmUnsubscribeBody, "bad token"), async (c) => {
@@ -663,11 +667,11 @@ export const api = roomPosts
     if (!parsed.success) return c.json({ error: "bad request" } satisfies ErrorBody, 400);
     const { thread, upTo } = parsed.data;
     if (thread) {
-      const read = await svc.readThread(id, thread, upTo);
-      if (read === null) return c.json({ error: "unknown thread" } satisfies ErrorBody, 400);
-      if (read) await svc.sqlEach(threadReadStatements(c.get("email"), id, thread, read));
+      const out = await svc.readThread(id, thread, upTo);
+      if (out === null) return c.json({ error: "unknown thread" } satisfies ErrorBody, 400);
+      if (out.read) await svc.sqlEach(threadReadStatements(c.get("email"), id, thread, out.read));
       await svc.pokeMe(); // this tab's next read, and your other tabs and devices
-      svc.track("thread_marked_read", { book: id, upto: read ? 1 : 0 });
+      svc.track("thread_marked_read", { book: id, upto: out.read ? 1 : 0, room: out.room });
       return c.json(ok, 200);
     }
     await svc.sql(

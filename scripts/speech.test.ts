@@ -43,7 +43,8 @@ test("a link keeps only its text; a bare URL is its host", () => {
   );
 });
 
-test("a table is read row by row", () => {
+test("a table is read row by row; a pipe outside a table stays", () => {
+  expect(toSpeech("rode `a | b` ou a|b")).toBe("rode a | b ou a|b.");
   expect(toSpeech("| a | b |\n|---|:-:|\n| 1 | 2 |\n\n---")).toBe(
     "a, b. 1, 2.",
   );

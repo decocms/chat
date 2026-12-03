@@ -160,13 +160,35 @@ test("the message carries the conversation fields as strings, and an old app's s
   });
   expect(Object.values(data).every((v) => typeof v === "string")).toBe(true);
   // A DM, an update inside the person's window (silent), and the main thread (an empty thread_title).
-  const dm = fcmMessage("tok", { ...p, dm: true, silent: true, thread: "main", thread_title: "" }).message.data;
+  const dm = fcmMessage("tok", {
+    ...p,
+    dm: true,
+    silent: true,
+    thread: "main",
+    thread_title: "",
+  }).message.data;
   expect([dm.dm, dm.silent, dm.thread_title]).toEqual(["1", "1", ""]);
   expect("silent" in data).toBe(false);
   // The test push: no room, no author.
   expect(
-    fcmMessage("tok", { title: "a", body: "b", url: "/", tag: "test", kind: "test", ts: 5, speech: "b." }).message.data,
-  ).toEqual({ title: "a", body: "b", url: "/", tag: "test", kind: "test", ts: "5", speech: "b." });
+    fcmMessage("tok", {
+      title: "a",
+      body: "b",
+      url: "/",
+      tag: "test",
+      kind: "test",
+      ts: 5,
+      speech: "b.",
+    }).message.data,
+  ).toEqual({
+    title: "a",
+    body: "b",
+    url: "/",
+    tag: "test",
+    kind: "test",
+    ts: "5",
+    speech: "b.",
+  });
 });
 
 test("the longest message in 3-byte characters still fits FCM's 4096 bytes of data", () => {
@@ -196,7 +218,9 @@ test("the longest message in 3-byte characters still fits FCM's 4096 bytes of da
     0,
   );
   expect(size).toBeLessThanOrEqual(4096);
-  expect([data.title, data.body, data.speech].map((v) => v!.length)).toEqual([120, 240, 300]);
+  expect([data.title, data.body, data.speech].map((v) => v!.length)).toEqual([
+    120, 240, 300,
+  ]);
 });
 
 test("only an answer about the token drops it", () => {
@@ -248,7 +272,14 @@ test("only an answer about the token drops it", () => {
   expect(deadToken(400, "not json")).toBe(false);
 });
 
-function fakeDb(rows: { token: string; email: string; created_at?: number }[]) {
+function fakeDb(
+  rows: {
+    token: string;
+    email: string;
+    created_at?: number;
+    caps?: string | null;
+  }[],
+) {
   const deleted: string[] = [];
   const selects: unknown[][] = [];
   const DB = {
@@ -263,7 +294,7 @@ function fakeDb(rows: { token: string; email: string; created_at?: number }[]) {
               .filter((r) => emails.includes(r.email))
               .filter((r) => only === undefined || r.token === only)
               .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))
-              .map(({ token, email }) => ({ token, email })),
+              .map(({ token, email, caps }) => ({ token, email, caps })),
           };
         },
         run: async () => {
@@ -431,8 +462,55 @@ test("fcmTo sends to the newest devices of each person, a few at a time", async 
     expect(most).toBeLessThanOrEqual(FCM_CONCURRENCY);
     for (const email of people)
       expect(sent.filter((t) => t.startsWith(`${email}#`)).sort()).toEqual(
-        Array.from({ length: FCM_DEVICES_PER_PUSH }, (_, i) => `${email}#${19 - i}`).sort(),
+        Array.from(
+          { length: FCM_DEVICES_PER_PUSH },
+          (_, i) => `${email}#${19 - i}`,
+        ).sort(),
       );
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
+test("a push that needs caps goes only to the devices that said they have them", async () => {
+  const sent: string[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => {
+    if (String(input) === GOOGLE_TOKEN_URL)
+      return Response.json({ access_token: "ya29.test", expires_in: 3600 });
+    sent.push(JSON.parse(String(init?.body)).message.token);
+    return Response.json({ name: "projects/deco-chat-test/messages/4" });
+  }) as typeof fetch);
+  try {
+    const db = fakeDb([
+      { token: "old", email: "p@example.com", caps: null, created_at: 3 },
+      {
+        token: "conv",
+        email: "p@example.com",
+        caps: "conversation",
+        created_at: 2,
+      },
+      {
+        token: "both",
+        email: "p@example.com",
+        caps: "conversation,silent",
+        created_at: 1,
+      },
+    ]);
+    const env = { DB: db.DB, FCM_SERVICE_ACCOUNT: json } as unknown as Env;
+    expect(await fcmTo(env, ["p@example.com"], push)).toBe(3); // no need: every device, as before
+    expect(
+      await fcmTo(env, ["p@example.com"], push, undefined, ["conversation"]),
+    ).toBe(2);
+    expect(
+      await fcmTo(env, ["p@example.com"], push, undefined, [
+        "conversation",
+        "silent",
+      ]),
+    ).toBe(1);
+    expect(sent).toEqual(["old", "conv", "both", "conv", "both", "both"]);
   } finally {
     fetchSpy.mockRestore();
   }

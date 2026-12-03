@@ -50,8 +50,10 @@ function phrase(line: string): string {
     .replace(/^#{1,6}\s+/, "")
     .replace(/^(>\s?)+/, "")
     .replace(/^([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "")
-    .replace(/^\|(.*)\|$/, "$1")
-    .replace(/\s*\|\s*/g, ", ");
+    // A table row (| a | b |): its cells, as a list. A "|" anywhere else stays.
+    .replace(/^\|(.*)\|$/, (_, cells: string) =>
+      cells.split(/\s*\|\s*/).map((c) => c.trim()).join(", "),
+    );
   return plainInline(body);
 }
 

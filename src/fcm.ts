@@ -6,6 +6,7 @@ import * as z from "zod/mini";
 import type { Env } from "./index";
 import type { Push } from "./webpush";
 import { SPEECH_MAX } from "./speech";
+import type { FcmCap } from "../shared/schemas";
 
 export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -139,12 +140,14 @@ async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promis
 }
 
 /** Send to the newest FCM_DEVICES_PER_PUSH Android devices of each of these people (with `token`, to that one only).
- *  Answers how many FCM accepted. No FCM_SERVICE_ACCOUNT = no-op (0). */
-export async function fcmTo(env: Env, emails: string[], p: Push, token?: string): Promise<number> {
+ *  With `need`, only to the devices that have each of those caps (the newest of those). Answers how many FCM accepted.
+ *  No FCM_SERVICE_ACCOUNT = no-op (0). */
+export async function fcmTo(env: Env, emails: string[], p: Push, token?: string, need: readonly FcmCap[] = []): Promise<number> {
   const sa = serviceAccount(env);
   if (!sa || !emails.length) return 0;
   const only = token ? ` AND token = ?` : "";
-  const all = (await env.DB.prepare(`SELECT token, email FROM fcm_tokens WHERE email IN (SELECT value FROM json_each(?))${only} ORDER BY created_at DESC`).bind(JSON.stringify(emails), ...(token ? [token] : [])).all<{ token: string; email: string }>()).results;
+  const found = (await env.DB.prepare(`SELECT token, email, caps FROM fcm_tokens WHERE email IN (SELECT value FROM json_each(?))${only} ORDER BY created_at DESC`).bind(JSON.stringify(emails), ...(token ? [token] : [])).all<{ token: string; email: string; caps?: string | null }>()).results;
+  const all = need.length ? found.filter((r) => need.every((c) => (r.caps ?? "").split(",").includes(c))) : found;
   const per = new Map<string, number>();
   const rows = all.filter((r) => {
     const n = per.get(r.email) ?? 0;

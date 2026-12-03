@@ -34,13 +34,14 @@ export function resolveStatements(email: string, item: ResolveItem): ResolveStat
     : [wait];
 }
 
-/** What reading one thread up to a message deletes (POST /api/books/:id/read with a thread): what waited on you in
- *  that thread for a message up to `upTo` (an ask or mention m, an answer r, your Claude's question a or ⏸ b) and the
- *  held @mentions there. Your open threads (e) and tasks in review (t) stay: they are work, not messages. */
+/** What reading one thread up to a message deletes (POST /api/books/:id/read with a thread): the asks and mentions
+ *  (m) and answers (r) that waited on you in that thread for a message up to `upTo`, and the held @mentions there. Your
+ *  Claude's open questions (a) and ⏸ blocks (b) stay: reading is not answering them. Open threads (e) and tasks in
+ *  review (t) stay too: they are work, not messages. */
 export function threadReadStatements(email: string, bookId: string, thread: string, upTo: number): ResolveStatement[] {
   return [
     {
-      query: `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref LIKE 'm%' OR ref LIKE 'r%' OR ref LIKE 'a%' OR ref LIKE 'b%') AND CAST(substr(ref, 2) AS INTEGER) <= ?`,
+      query: `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?`,
       binds: [bookId, email, thread, upTo],
     },
     {

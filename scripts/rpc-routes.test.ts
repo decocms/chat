@@ -198,7 +198,9 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     pokeMe: async () => {},
     // The room has main and e1; e1's newest message is 50.
     readThread: async (_room, thread, upTo) =>
-      thread === "main" || thread === "e1" ? Math.min(upTo ?? 50, 50) : null,
+      thread === "main" || thread === "e1"
+        ? { read: Math.min(upTo ?? 50, 50), room: false }
+        : null,
     reviewsDismissed: async () => {},
     waitCleared: () => {},
     vapidKey: "public-key",
@@ -877,6 +879,23 @@ test("the Android app registers its FCM token for the signed-in person, also bef
   expect(tracked).toEqual([
     { name: "push_subscribed", dims: { via: "fcm", platform: "android" } },
   ]);
+  // A build that draws conversations says so: only the known caps are kept, in a fixed order. Without caps (an older
+  // build) the row has none, so it gets the pushes it always got.
+  expect(off.writes[0]!.values[4]).toBeNull();
+  const capable = fixture();
+  expect(
+    (
+      await capable.json("/api/push/fcm/subscribe", {
+        token,
+        caps: ["silent", "voice", "conversation"],
+      })
+    ).status,
+  ).toBe(200);
+  expect(capable.writes[0]!.values[4]).toBe("conversation,silent");
+  for (const caps of ["conversation", [1], Array(17).fill("silent")])
+    expect(
+      (await capable.json("/api/push/fcm/subscribe", { token, caps })).status,
+    ).toBe(400);
 });
 
 test("the test push goes only to the FCM device that asks", async () => {
@@ -993,7 +1012,7 @@ test("read with a thread reads only that thread, up to a message, and clears onl
   ).toBe(200);
   const deletes = (thread: string, upTo: number) => [
     [
-      "DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref LIKE 'm%' OR ref LIKE 'r%' OR ref LIKE 'a%' OR ref LIKE 'b%') AND CAST(substr(ref, 2) AS INTEGER) <= ?",
+      "DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?",
       ["room", "test@example.com", thread, upTo],
     ],
     [

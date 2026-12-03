@@ -270,8 +270,6 @@ type PushAbout = {
   text?: string | ((en: boolean) => string);
   /** When the message was written (default: now). */
   ts?: number;
-  /** A conversation message: inside the 20s window it still goes to the Android app, silent, instead of nowhere. */
-  coalesce?: boolean;
 };
 const SEED_GOAL = "o que este épico entrega e por quê";
 /** The room doc's grade row, and what Jev checks in it: [answer id, note when the answer is no, question]. */
@@ -3005,7 +3003,8 @@ export class Book extends DurableObject<Env> {
   private pushedAt = new Map<string, number>();
   /** A native notification (web push, and FCM for the Android app) to these people's devices, unless they have this room open; ≤1 per person per
    *  room every 20s (the tag also folds them into one per room on the device). Mentions, DMs, asks for you, your Claude's
-   *  replies and ⏸/❓, calls. `about` says what it is and who wrote, for the Android app's conversation view and car. */
+   *  ⏸/❓, calls. `about` says what it is and who wrote, for the Android app's conversation view and car. Your Claude's
+   *  replies do not come here: replyPush, with its own rule, so they never use up this window. */
   /** `title` as a function is written in each recipient's language (users.lang). */
   async notify(
     emails: string[],
@@ -3019,28 +3018,44 @@ export class Book extends DurableObject<Env> {
     if (!bookId) return;
     const here = new Set(this.online()),
       now = Date.now();
-    const away = [...new Set(emails)].filter((e) => !here.has(e));
-    const fresh = (e: string) => now - (this.pushedAt.get(e) ?? 0) > 20_000;
-    const to = away.filter(fresh);
-    // A conversation message (your Claude's reply) inside the 20s window is not dropped: the Android app gets it marked
-    // silent and adds it to the conversation without a new sound. The chime, the web push and the window stay as they
-    // were. A device that was offline gets only the newest one of the room (collapse_key = the tag).
-    const silent = about.coalesce ? away.filter((e) => !fresh(e)) : [];
-    if (!to.length && !silent.length) return;
+    const to = [...new Set(emails)].filter(
+      (e) => !here.has(e) && now - (this.pushedAt.get(e) ?? 0) > 20_000,
+    );
+    if (!to.length) return;
     to.forEach((e) => this.pushedAt.set(e, now));
     // Their open apps play the chime too (in another room, on Home), so a DM sounds the same wherever you are.
-    if (to.length)
-      this.ctx.waitUntil(
-        poke(this.env, to, {
-          t: "alert",
-          book: bookId,
-          thread: thread || "main",
-          msg: msgId,
-        }),
-      );
+    this.ctx.waitUntil(
+      poke(this.env, to, {
+        t: "alert",
+        book: bookId,
+        thread: thread || "main",
+        msg: msgId,
+      }),
+    );
     // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
     if (!this.env.VAPID_PUBLIC_KEY && !this.env.FCM_SERVICE_ACCOUNT) return;
-    if (!to.length && !this.env.FCM_SERVICE_ACCOUNT) return;
+    const pc = await this.pushContext(to, thread);
+    let sent = 0,
+      android = 0;
+    for (const g of pc.groups) {
+      const t = typeof title === "string" ? title : title(g.en);
+      const push = pc.push(g, t, body, msgId, about);
+      const [web, fcm] = await Promise.all([
+        pushTo(this.env, g.to, push),
+        fcmTo(this.env, g.to, push),
+      ]);
+      sent += web + fcm;
+      android += fcm;
+    }
+    if (sent)
+      await track(this.env, "push_sent", {
+        dims: { book: bookId, n: sent, fcm: android, kind: about.kind },
+      });
+  }
+  /** What every push of this room to these people shares: the room's title (a DM's is the other person, for each
+   *  recipient), the thread's title ("" for main), and one group for each language and room title. `push` builds one. */
+  private async pushContext(emails: string[], thread: string) {
+    const bookId = this.get("book_id") ?? "";
     // A DM's push is titled by who wrote (its stored "A · B" title says nothing more).
     const room = this.isDm
       ? null
@@ -3049,7 +3064,6 @@ export class Book extends DurableObject<Env> {
             .bind(bookId)
             .first<{ title: string }>()
         )?.title ?? "deco.chat");
-    // A DM's room_title is the other person, for each recipient.
     const dmPeople = this.isDm
       ? { members: await this.members(), names: await this.names() }
       : null;
@@ -3063,41 +3077,34 @@ export class Book extends DurableObject<Env> {
       threadId === "main"
         ? ""
         : (this.epics().find((e) => e.id === threadId)?.title ?? "");
-    const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
-    const langs = await this.langs([...to, ...silent]);
-    // One push for each language, silence and room title (a DM's differs for each of its two people).
-    const groups = new Map<
-      string,
-      { en: boolean; silent: boolean; room: string; to: string[] }
-    >();
-    for (const [list, quiet] of [
-      [to, false],
-      [silent, true],
-    ] as const)
-      for (const e of list) {
-        const en = langs[e] === "en",
-          rt = roomTitle(e);
-        const key = `${en}|${quiet}|${rt}`;
-        const g = groups.get(key) ?? { en, silent: quiet, room: rt, to: [] };
-        g.to.push(e);
-        groups.set(key, g);
-      }
-    let sent = 0,
-      android = 0;
-    for (const g of groups.values()) {
-      const t = typeof title === "string" ? title : title(g.en);
+    const langs = await this.langs(emails);
+    const byKey = new Map<string, { en: boolean; room: string; to: string[] }>();
+    for (const e of emails) {
+      const en = langs[e] === "en",
+        rt = roomTitle(e);
+      const g = byKey.get(`${en}|${rt}`) ?? { en, room: rt, to: [] };
+      g.to.push(e);
+      byKey.set(`${en}|${rt}`, g);
+    }
+    const push = (
+      g: { en: boolean; room: string },
+      t: string,
+      body: string,
+      msgId: number,
+      about: PushAbout,
+    ): Push => {
       const spoken =
         typeof about.text === "function" ? about.text(g.en) : about.text;
-      const push: Push = {
+      return {
         title: room ? `${t} · ${room}` : t,
         body,
-        url,
+        url: `/b/${bookId}${threadId !== "main" ? `?t=${encodeURIComponent(threadId)}` : ""}#m${msgId}`,
         tag: `vb-${bookId}`,
         book: bookId,
         thread: threadId,
         msg: msgId,
         kind: about.kind,
-        ts: about.ts ?? now,
+        ts: about.ts ?? Date.now(),
         speech: toSpeech(spoken ?? body, g.en),
         room_title: g.room,
         thread_title: threadTitle,
@@ -3111,19 +3118,68 @@ export class Book extends DurableObject<Env> {
             : about.author.split("@")[0]!),
         author_kind: about.authorKind,
         dm: this.isDm,
-        silent: g.silent || undefined,
       };
-      const [web, fcm] = await Promise.all([
-        g.silent ? 0 : pushTo(this.env, g.to, push),
-        fcmTo(this.env, g.to, push),
-      ]);
-      sent += web + fcm;
-      android += fcm;
-    }
+    };
+    return { groups: [...byKey.values()], push };
+  }
+  /** Your own Claude's reply, pushed to you (kind message): only to your Android devices that said they draw a
+   *  conversation (fcm_tokens.caps "conversation"). No web push and no chime, so the other clients behave as before,
+   *  and it never uses notify's 20s window (an ask, a ⏸ or a mention right after it still alerts).
+   *  One alert for each turn: the first reply of your Claude in this thread since you last wrote there, and each done
+   *  post. Every other reply of the turn goes silent ("1"), only to devices with caps "silent": the conversation updates
+   *  without a new sound. */
+  async replyPush(
+    email: string,
+    m: Pick<Msg, "id" | "thread" | "text" | "ts"> & {
+      agent_name?: string;
+      tag?: string | null;
+    },
+  ) {
+    const bookId = this.get("book_id");
+    if (!bookId || !this.env.FCM_SERVICE_ACCOUNT) return;
+    const alert = m.tag === "done" || this.firstReplyOfTurn(email, m.thread, m.id);
+    const pc = await this.pushContext([email], m.thread);
+    const g = pc.groups[0];
+    if (!g) return;
+    const push: Push = {
+      ...pc.push(
+        g,
+        notificationTitle({ from: "agent", name: "", room: null, en: g.en }),
+        m.text.replace(/\s+/g, " "),
+        m.id,
+        {
+          kind: "message",
+          ...(await this.pushAuthor({ ...m, author: email, kind: "agent" })),
+          text: m.text,
+          ts: m.ts,
+        },
+      ),
+      silent: !alert || undefined,
+    };
+    const sent = await fcmTo(
+      this.env,
+      [email],
+      push,
+      undefined,
+      alert ? ["conversation"] : ["conversation", "silent"],
+    );
     if (sent)
       await track(this.env, "push_sent", {
-        dims: { book: bookId, n: sent, fcm: android, kind: about.kind },
+        dims: { book: bookId, n: sent, fcm: sent, kind: "message", silent: !alert },
       });
+  }
+  /** Is this your Claude's first reply in the thread since you last wrote there (a "turn")? Its questions with buttons
+   *  (choices) do not count: they alert on their own (askWait). */
+  firstReplyOfTurn(email: string, thread: string, id: number): boolean {
+    return !this.sql
+      .exec(
+        `SELECT 1 FROM messages WHERE thread = ?1 AND author = ?2 AND kind = 'agent' AND choices IS NULL AND id < ?3
+           AND id > coalesce((SELECT max(id) FROM messages WHERE thread = ?1 AND author = ?2 AND kind IS NULL AND id < ?3), 0) LIMIT 1`,
+        thread,
+        email,
+        id,
+      )
+      .toArray().length;
   }
   /** Who wrote a message, for its push: a person's email and name, "ai" for @vibe, and for a person's agent
    *  "<email>#<its @name>" (never the person's own email: the app's conversation tells the agent from its human). */
@@ -5837,14 +5893,16 @@ export class Book extends DurableObject<Env> {
     );
   }
   /** POST /api/books/:id/read with a thread (a thread's notification, the car's "mark as read"): that thread is read up
-   *  to `upTo`, never past its newest message (default: up to it). The room's read point (human_reads) does not move:
-   *  the other threads stay unread. The id it read up to (0: an empty thread), or null for a thread the room lacks. */
-  readThreadUpTo(
+   *  to `upTo`, never past its newest message (default: up to it), and its @mention e-mails up to there are not sent
+   *  (mail_q). When no thread of the room is unread for the person after this, the whole room is read too (markRead:
+   *  human_reads, the "seen" receipt, the m waits), so every client shows it read. Else the room's read point stays.
+   *  `read`: the id it read up to (0: an empty thread); null for a thread the room lacks. */
+  async readThreadUpTo(
     bookId: string,
     email: string,
     thread: string,
     upTo?: number,
-  ): number | null {
+  ): Promise<{ read: number; room: boolean } | null> {
     this.bind(bookId);
     if (!this.knownThread(thread)) return null;
     const top =
@@ -5852,8 +5910,31 @@ export class Book extends DurableObject<Env> {
         .exec(`SELECT max(id) AS id FROM messages WHERE thread = ?`, thread)
         .one().id as number | null) ?? 0;
     const id = Math.min(upTo ?? top, top);
-    if (id) this.readThread(email, thread, id);
-    return id;
+    if (!id) return { read: 0, room: false };
+    this.readThread(email, thread, id);
+    this.sql.exec(
+      `DELETE FROM mail_q WHERE email = ? AND msg_id IN (SELECT id FROM messages WHERE thread = ? AND id <= ?)`,
+      email,
+      thread,
+      id,
+    );
+    // Only a person whose threads are tracked (a "*" row, from their first room open): for anyone else every thread
+    // would look read, and this would mark a room they never opened.
+    const tracked =
+      this.sql
+        .exec(
+          `SELECT 1 FROM thread_reads WHERE email = ? AND thread = '*'`,
+          email,
+        )
+        .toArray().length > 0;
+    if (!tracked || this.unreadThreads(email, "").length)
+      return { read: id, room: false };
+    const last =
+      (this.sql.exec(`SELECT max(id) AS id FROM messages`).one().id as
+        | number
+        | null) ?? 0;
+    await this.markRead([email], last);
+    return { read: id, room: true };
   }
   /** The thread a person's tab shows (/ws ?t=, then "thread.open"). Kept on the socket, so it outlives hibernation. */
   socketThread(ws: WebSocket): string | null {
@@ -7580,11 +7661,13 @@ export class Book extends DurableObject<Env> {
    *  (Gimenes #5427): an m<id> wait, the room's red number, gone once you read it (readWaits) or write in the thread
    *  (answeredHere). Nothing when you have the room open or already read past it: you are looking at it. Its question
    *  with buttons is an a<id> instead (askWait). Other people's agents never make one for you: their "você" is their
-   *  human (findWaits). The new wait also pushes the reply to you (kind message, its text read aloud in the car), with
-   *  notify's rules: not while the room is open, one alert per 20s, the replies inside the window silent. */
+   *  human (findWaits). The new wait also pushes the reply to your Android devices that can draw it (replyPush). */
   async ownAgentWait(
     email: string,
-    m: Pick<Msg, "id" | "thread" | "text" | "ts"> & { agent_name?: string },
+    m: Pick<Msg, "id" | "thread" | "text" | "ts"> & {
+      agent_name?: string;
+      tag?: string | null;
+    },
   ) {
     const bookId = this.get("book_id");
     if (!bookId || !m.text.trim() || this.online().includes(email)) return;
@@ -7612,20 +7695,7 @@ export class Book extends DurableObject<Env> {
       .run();
     if (!r.meta.changes) return;
     await poke(this.env, [email], { t: "me" });
-    await this.notify(
-      [email],
-      (en) => notificationTitle({ from: "agent", name: "", room: null, en }),
-      m.text.replace(/\s+/g, " "),
-      m.id,
-      m.thread,
-      {
-        kind: "message",
-        ...(await this.pushAuthor({ ...m, author: email, kind: "agent" })),
-        text: m.text,
-        ts: m.ts,
-        coalesce: true,
-      },
-    );
+    await this.replyPush(email, m);
   }
   /** The wait row for an open hook question (ref a<msg>), or its removal (text null). `about` keeps its choices (the
    *  message's JSON), so the Home answers it with a click. */
