@@ -10,6 +10,7 @@
     "scripts/file-cache.test.ts",
     "scripts/service-boundaries.test.ts",
     "scripts/auth-ui.test.ts",
+    "scripts/oauth-native-redirect.test.ts",
     "scripts/auth.test.ts",
     "scripts/invite-mail.test.ts",
     "scripts/auth-post.test.ts",
