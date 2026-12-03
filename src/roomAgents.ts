@@ -17,7 +17,11 @@
 // the same agent (same name, epoch + 1). The machine's desired list (src/desiredState.ts) carries the token and the
 // agent's last session, which the runner resumes with --resume.
 
-import { AGENTS_CONN_INDEX, AGENT_LISTEN_SCHEMA, roomListenAt } from "./agentEntity";
+import {
+  AGENTS_CONN_INDEX,
+  AGENT_LISTEN_SCHEMA,
+  roomListenAt,
+} from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 import { LIVE_SEAT } from "./liveSeat";
@@ -26,7 +30,8 @@ import { LIVE_SEAT } from "./liveSeat";
  *  one row per agent). On a database made before, ROOM_AGENTS_REBUILD (the cleanup PR) gives the old table this shape. */
 export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER)`;
 /** The columns that ROOM_AGENTS_REBUILD copies (the old table has no off_reason, off_at). */
-export const ROOM_AGENTS_COLUMNS = "id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at, runner_at, started_at";
+export const ROOM_AGENTS_COLUMNS =
+  "id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at, runner_at, started_at";
 /** Why the server turned the switch off, and when (src/seatSwitch.ts settleSwitches); NULL: its person turned it off,
  *  or it is on. In ROOM_AGENTS_TABLE, and added by these ALTERs (src/index.ts) to a table rebuilt before them. */
 export const ROOM_AGENTS_ALTERS = [
@@ -46,14 +51,23 @@ export const ROOM_AGENTS_INDEXES = [
   `CREATE INDEX IF NOT EXISTS room_agents_machine ON room_agents (machine_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS room_agents_persona ON room_agents (book_id, persona_id) WHERE persona_id IS NOT NULL`,
 ];
-export const ROOM_AGENTS_SCHEMA = [`CREATE TABLE IF NOT EXISTS room_agents ${ROOM_AGENTS_TABLE}`, ...ROOM_AGENTS_INDEXES, AGENT_LISTEN_SCHEMA];
+export const ROOM_AGENTS_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS room_agents ${ROOM_AGENTS_TABLE}`,
+  ...ROOM_AGENTS_INDEXES,
+  AGENT_LISTEN_SCHEMA,
+];
 /** The schema src/index.ts runs before its ALTERs: on a database made before removed_at, the partial name index can
  *  only be made after the ALTER adds the column (ROOM_AGENTS_NAME_LIVE, once). */
-export const ROOM_AGENTS_SCHEMA_EARLY = ROOM_AGENTS_SCHEMA.filter((q) => q !== ROOM_AGENTS_NAME_INDEX);
+export const ROOM_AGENTS_SCHEMA_EARLY = ROOM_AGENTS_SCHEMA.filter(
+  (q) => q !== ROOM_AGENTS_NAME_INDEX,
+);
 /** Once (schema_v k = ROOM_AGENTS_NAME_LIVE_KEY), after the ALTERs: the full unique name index becomes the partial one.
  *  Idempotent and additive: no row changes. */
 export const ROOM_AGENTS_NAME_LIVE_KEY = "room_agents_name_live";
-export const ROOM_AGENTS_NAME_LIVE = [ROOM_AGENTS_NAME_INDEX, `DROP INDEX IF EXISTS room_agents_name`];
+export const ROOM_AGENTS_NAME_LIVE = [
+  ROOM_AGENTS_NAME_INDEX,
+  `DROP INDEX IF EXISTS room_agents_name`,
+];
 
 /** Cleanup step 2 (owner, Dec 1 2026: "ok, vamos drop"), once (schema_v k = ROOM_AGENTS_REBUILD_KEY): room_agents in
  *  its final shape (SQLite adds a foreign key only by rebuilding the table): copy every row, drop the old table, rename,
@@ -84,11 +98,20 @@ export { AGENTS_CONN_INDEX };
 export const SESSION_HEADER = "x-deco-chat-session";
 const SESSION_ID = /^[\w-]{8,80}$/;
 const verified = new Map<string, string>();
-export async function sessionOf(raw: string | null, agent: string): Promise<string | null> {
-  if (!raw || !SESSION_ID.test(raw) || !/^s_[a-f0-9]{32}$/.test(agent)) return null;
+export async function sessionOf(
+  raw: string | null,
+  agent: string,
+): Promise<string | null> {
+  if (!raw || !SESSION_ID.test(raw) || !/^s_[a-f0-9]{32}$/.test(agent))
+    return null;
   if (verified.get(agent) === raw) return raw;
   for (const client of ["claude-code", "codex"]) {
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${client}:${raw}`)));
+    const hash = new Uint8Array(
+      await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(`${client}:${raw}`),
+      ),
+    );
     const hex = [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
     if (`s_${hex.slice(0, 32)}` === agent) {
       if (verified.size > 20_000) verified.clear();
@@ -107,10 +130,13 @@ export const SEAT_HEADER = "x-deco-chat-seat";
 export const FOLDER_HEADER = "x-deco-chat-folder";
 export type Seat = { id: string; nonce: string };
 export function seatOf(raw: string | null | undefined): Seat | null {
-  const m = raw?.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|a_[a-f0-9]{32}):([a-f0-9]{32})$/);
+  const m = raw?.match(
+    /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|a_[a-f0-9]{32}):([a-f0-9]{32})$/,
+  );
   return m ? { id: m[1], nonce: m[2] } : null;
 }
-export const folderOf = (raw: string | null | undefined) => (raw && /^[a-f0-9]{32}$/.test(raw) ? raw : null);
+export const folderOf = (raw: string | null | undefined) =>
+  raw && /^[a-f0-9]{32}$/.test(raw) ? raw : null;
 
 // ---- PR 3: delivery by address ----
 
@@ -123,15 +149,42 @@ export const SEAT_ONLINE = 12 * 60_000;
  *  whether it comes back by itself when it is offline (resumes: an agent whose computer's runner checked in within
  *  MACHINE_FRESH reopens it, src/desiredState.ts). A sandbox's row is not a seat here: it is a handle
  *  (src/book.ts ownHandles). */
-export async function seatsOf(db: D1Database, email: string, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null })[]> {
-  return (await seatRows(db, book, now, email)).map(({ email: _e, agent_id: _a, ...s }) => s);
+export async function seatsOf(
+  db: D1Database,
+  email: string,
+  book: string,
+  now = Date.now(),
+): Promise<(AddrSeat & { agent: string | null })[]> {
+  return (await seatRows(db, book, now, email)).map(
+    ({ email: _e, agent_id: _a, ...s }) => s,
+  );
+}
+/** seatsOf with each seat's agent id (`a_`): read_room's to_agent_ids (refs plan, item 6). The same one query. */
+export async function seatIdsOf(
+  db: D1Database,
+  email: string,
+  book: string,
+  now = Date.now(),
+): Promise<(AddrSeat & { agent: string | null; agent_id: string })[]> {
+  return (await seatRows(db, book, now, email)).map(({ email: _e, ...s }) => s);
 }
 /** Every person's seats in the room (seatsOf for all of them, one query), with each seat's agent id (the `a_` id a
  *  listener's wait_for_messages names): src/book.ts wakePlan reads them to address a new message's listener wake. */
-export async function roomSeats(db: D1Database, book: string, now = Date.now()): Promise<(AddrSeat & { agent: string | null; email: string; agent_id: string })[]> {
+export async function roomSeats(
+  db: D1Database,
+  book: string,
+  now = Date.now(),
+): Promise<
+  (AddrSeat & { agent: string | null; email: string; agent_id: string })[]
+> {
   return seatRows(db, book, now);
 }
-async function seatRows(db: D1Database, book: string, now: number, email?: string) {
+async function seatRows(
+  db: D1Database,
+  book: string,
+  now: number,
+  email?: string,
+) {
   // agent: the connection that runs the seat's agent now (the router compares it with the caller). online: that
   // session is live and called within SEAT_ONLINE, not only to another room.
   const rows = (
@@ -144,7 +197,29 @@ async function seatRows(db: D1Database, book: string, now: number, email?: strin
          WHERE ${email === undefined ? "?1 IS NULL" : "ra.email = ?1"} AND ra.book_id = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
       )
       .bind(email ?? null, book, now - SEAT_ONLINE, now - MACHINE_FRESH)
-      .all<{ id: string; email: string; agent_id: string; name: string; role: string | null; kind: string | null; agent: string | null; on_: number; online: number; resumes: number }>()
+      .all<{
+        id: string;
+        email: string;
+        agent_id: string;
+        name: string;
+        role: string | null;
+        kind: string | null;
+        agent: string | null;
+        on_: number;
+        online: number;
+        resumes: number;
+      }>()
   ).results;
-  return rows.map((r) => ({ id: r.id, email: r.email, agent_id: r.agent_id, name: r.name, role: r.role, kind: r.kind, agent: r.agent, on: !!r.on_, online: !!r.online, resumes: !!r.resumes }));
+  return rows.map((r) => ({
+    id: r.id,
+    email: r.email,
+    agent_id: r.agent_id,
+    name: r.name,
+    role: r.role,
+    kind: r.kind,
+    agent: r.agent,
+    on: !!r.on_,
+    online: !!r.online,
+    resumes: !!r.resumes,
+  }));
 }

@@ -10,6 +10,7 @@ import {
   DecisionSchema,
   EpicSchema,
   MessageSchema,
+  MessageRefsSchema,
   MessageVersionSchema,
   PinSchema,
   PollSchema,
@@ -27,16 +28,7 @@ import {
 const str = z.string();
 const num = z.number();
 const strings = z.array(str);
-/** Who a message mentions (shared/refs/resolve.ts MessageRefs): ids and spans in its text. */
-const span = { start: z.number(), end: z.number() };
-export const MessageRefsSchema = z.object({
-  people: z.array(z.object({ email: z.string(), ...span })),
-  agents: z.array(
-    z.object({ agent_id: z.string(), ...span, addresses: z.boolean() }),
-  ),
-  room: z.optional(z.literal(true)),
-  unresolved: z.array(z.object({ raw: z.string(), ...span })),
-});
+export { MessageRefsSchema };
 const event = <T extends string, S extends z.core.$ZodLooseShape>(
   t: T,
   shape: S,

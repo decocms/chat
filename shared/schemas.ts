@@ -4,7 +4,7 @@ import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { LEGACY_CLIENT_KINDS } from "./legacy";
-import { ClientIdSchema } from "./commands";
+import { ClientIdSchema, SentRefsSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
 import {
   MESSAGE_FILE_LIMIT,
@@ -18,6 +18,8 @@ export const PostMessageBody = z.object({
   thread: z.optional(z.string()),
   // The send's random id, the same on each retry: the server answers a retry with the first message (Book.byClientId).
   client_id: z.optional(ClientIdSchema),
+  /** Who the composer picked for the @tags (refs plan, item 6): checked against the text (acceptClientRefs). */
+  mentions: z.optional(SentRefsSchema),
   /** Sent from the Home's ask box (the router): a later answer by someone else comes back to the Home (r<msg> waits). */
   routed: z.optional(z.boolean()),
   /** Files already uploaded to this room (POST /api/books/:id/files) that go with the message. */

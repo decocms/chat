@@ -68,3 +68,59 @@ export function resolveRefs(
   }
   return out;
 }
+
+/** What a client sends with a message (`mentions`): the person or agent it picked for a span of the text. */
+export type SentRefs = {
+  people?: readonly { email: string; start: number; end: number }[];
+  agents?: readonly { agent_id: string; start: number; end: number }[];
+};
+
+/** The refs of `text`, with what the client picked where the text allows it (refs plan, item 6). A sent ref is kept
+ *  only when its span is a token the grammar finds in the text, the person is a member whose tag that token can be
+ *  (it settles a tie between people) and the agent has a live seat here, named by that token (its full form, or its
+ *  short name by its own human). Anything else is dropped and the text decides; `addresses` is always the server's. */
+export function acceptClientRefs(
+  text: string,
+  sent: SentRefs | undefined,
+  ctx: RefCtx,
+  author: string,
+): MessageRefs {
+  const out = resolveRefs(text, ctx, author);
+  if (!sent) return out;
+  const tokens = new Map(
+    parseRefs(text).map((t) => [`${t.start}:${t.end}`, t]),
+  );
+  const names = { names: ctx.names, handles: ctx.handles };
+  for (const p of sent.people ?? []) {
+    const t = tokens.get(`${p.start}:${p.end}`);
+    if (!t || !ctx.members.includes(p.email)) continue;
+    if (mentionWho(t.key, { members: [p.email], ...names }) !== p.email)
+      continue;
+    const span = { start: t.start, end: t.end };
+    out.people = out.people.filter((x) => x.start !== t.start);
+    out.people.push({ email: p.email, ...span });
+    out.unresolved = out.unresolved.filter((x) => x.start !== t.start);
+  }
+  for (const a of sent.agents ?? []) {
+    const t = tokens.get(`${a.start}:${a.end}`);
+    const seat = t && ctx.agents.find((s) => s.agent_id === a.agent_id);
+    if (!t || !seat) continue;
+    const full = agentFullName(
+      seat.name,
+      ownerHandle(seat.owner, ctx.handles[seat.owner]),
+    );
+    if (t.key !== full && !(seat.owner === author && t.key === seat.name))
+      continue;
+    out.agents = out.agents.filter((x) => x.start !== t.start);
+    out.agents.push({
+      agent_id: seat.agent_id,
+      start: t.start,
+      end: t.end,
+      addresses: !t.quoted && seat.owner === author,
+    });
+    out.unresolved = out.unresolved.filter((x) => x.start !== t.start);
+  }
+  out.people.sort((x, y) => x.start - y.start);
+  out.agents.sort((x, y) => x.start - y.start);
+  return out;
+}
