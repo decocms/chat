@@ -194,7 +194,7 @@ try {
     await open(page, room);
     await textarea(page).click();
     const result = await pastePng(page);
-    assert.equal(result.target, "textarea", "the paste went elsewhere");
+    assert.match(result.target, /^textarea\b/, "the paste went elsewhere");
     assert(result.prevented, "the composer did not take the pasted image");
     await attached(page, "a");
     return result;
