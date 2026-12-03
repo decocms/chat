@@ -175,6 +175,7 @@ import {
   viaLabel,
   type MessageRefs,
   type SentRefs,
+  addressHandles,
 } from "../shared/refs";
 import {
   MAIL_DAY_MAX,
@@ -246,13 +247,7 @@ import {
   privateOwner,
   recipients,
 } from "./privateAsk";
-import {
-  forRole,
-  handlesOf,
-  parseRole,
-  wakes,
-  type Role,
-} from "../shared/roles";
+import { forRole, parseRole, wakes, type Role } from "../shared/roles";
 import {
   address,
   wakeSet,
@@ -6317,7 +6312,7 @@ export class Book extends DurableObject<Env> {
         : null;
     return {
       from,
-      at: handlesOf(m.text ?? ""),
+      at: addressHandles(m.text ?? ""),
       reply_agent: replyAgent?.agent_name ?? null,
       thread_owner: owner?.name ?? null,
       agent_name: from === "own_agent" ? m.agent_name : null,
@@ -9274,6 +9269,37 @@ export class Book extends DurableObject<Env> {
   // `before`: messages older than that id (the next page). `more`: an older match exists.
   // ponytail: LIKE scan over the room's messages; FTS5 if a room's history makes it slow.
   // The call chat is only seen beside the call's stage: its messages are not search results.
+  /** search, with each agent message's name read by its agent id (refs plan, item 11): a renamed agent shows its
+   *  current name; a message without an id keeps the name it was posted with. */
+  async searchNamed(
+    bookId: string,
+    q: string,
+    limit = 8,
+    viewer = "",
+    filter: { from?: string; before?: number } = {},
+  ) {
+    const out = this.search(bookId, q, limit, viewer, filter);
+    const agents = out.messages.filter((m) => m.by_agent).map((m) => m.id);
+    if (!agents.length) return out;
+    const ids = new Map(
+      this.sql
+        .exec<{ id: number; agent_id: string | null }>(
+          `SELECT id, agent_id FROM messages WHERE id IN (SELECT value FROM json_each(?))`,
+          JSON.stringify(agents),
+        )
+        .toArray()
+        .filter((r) => r.agent_id)
+        .map((r) => [r.id, r.agent_id as string]),
+    );
+    const names = await agentNamesById(this.env.DB, bookId, [...ids.values()]);
+    return {
+      ...out,
+      messages: out.messages.map((m) => {
+        const name = names.get(ids.get(m.id) ?? "");
+        return name ? { ...m, agent_name: name } : m;
+      }),
+    };
+  }
   search(
     bookId: string,
     q: string,

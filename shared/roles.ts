@@ -2,7 +2,7 @@
 // (persona-style, like Buzz's .persona.md) and whose body is that role's context. A Claude started with
 // `deco-chat listen --role <name>` is that role in the room; one without a role gets what its address gives it
 // (src/router-rule.ts address).
-import { addressTags } from "./refs";
+import { addressHandles } from "./refs";
 
 export type Role = {
   name: string;
@@ -72,12 +72,9 @@ export function parseRole(md: string): Role | null {
   };
 }
 
-/** The @handles in a text that can address an agent (not on a quote line), lowercased (shared/refs/parse.ts). */
-export const handlesOf = (text: string) => addressTags(text).map(fold);
-
 /** Is this text for the role: `@<name>` (when mentions are on) or one of its keywords as a whole word. */
 export function forRole(text: string, role: Role): boolean {
-  if (role.mentions && handlesOf(text).includes(role.name)) return true;
+  if (role.mentions && addressHandles(text).includes(role.name)) return true;
   const t = fold(text);
   return role.keywords.some((k) =>
     new RegExp(
@@ -104,6 +101,6 @@ export function wakes(
   if (myRole) return (own && forRole(msg.text, myRole)) || toMe;
   if (self) return toMe;
   if (!own) return true;
-  const at = handlesOf(msg.text);
+  const at = addressHandles(msg.text);
   return !roles.some((r) => at.includes(r.name));
 }

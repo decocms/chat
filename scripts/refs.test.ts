@@ -4,8 +4,21 @@
 // the grammar tests below pin the new edges. The goldens at the end are the bytes agents read today.
 import { expect, test } from "bun:test";
 import { foldHandle } from "../shared/mention";
-import { addressTags, agentLabel, atNameIn, codeRanges, copiedTags, mentionTags, openMention, parseRefs, routerTags, stripLeadingMention, viaLabel, youAre } from "../shared/refs";
-import { handlesOf } from "../shared/roles";
+import {
+  addressTags,
+  agentLabel,
+  atNameIn,
+  codeRanges,
+  copiedTags,
+  mentionTags,
+  openMention,
+  parseRefs,
+  routerTags,
+  stripLeadingMention,
+  viaLabel,
+  youAre,
+} from "../shared/refs";
+import { addressHandles as handlesOf } from "../shared/refs";
 import { tagsOf } from "../src/mentionmail";
 import { copiedIn, taggedOthers } from "../src/router-jev";
 
@@ -45,21 +58,44 @@ const CORPUS = [
 // origin/main's regexes, verbatim.
 const OLD_TAG = /(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu;
 const OLD_SPAN = /(^|[\s(])@([\p{L}\p{N}._-]+)/gu;
-const oldRouterTags = (text: string) => [...text.matchAll(/(?<![\w.])@([\p{L}\p{N}_.-]+)/gu)].map((t) => t[1]!.replace(/[.,:;!?-]+$/, "").toLowerCase());
+const oldRouterTags = (text: string) =>
+  [...text.matchAll(/(?<![\w.])@([\p{L}\p{N}_.-]+)/gu)].map((t) =>
+    t[1]!.replace(/[.,:;!?-]+$/, "").toLowerCase(),
+  );
 function oldCopiedIn(text: string) {
-  const runs = [...text.matchAll(/(?<![\p{L}\p{N}])cc:?\s+((?:@[\p{L}\p{N}_.-]+[\s,]*)+)/giu)].map((r) => r[1]!);
-  return new Set(runs.flatMap((r) => [...r.matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map((t) => t[1]!.replace(/[.,:;!?-]+$/, "").toLowerCase())));
+  const runs = [
+    ...text.matchAll(
+      /(?<![\p{L}\p{N}])cc:?\s+((?:@[\p{L}\p{N}_.-]+[\s,]*)+)/giu,
+    ),
+  ].map((r) => r[1]!);
+  return new Set(
+    runs.flatMap((r) =>
+      [...r.matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map((t) =>
+        t[1]!.replace(/[.,:;!?-]+$/, "").toLowerCase(),
+      ),
+    ),
+  );
 }
-const oldFold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const oldFold = (s: string) =>
+  s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 test("parseRefs and mentionTags read what the old regexes read, on plain text", () => {
   for (const text of PLAIN) {
-    expect(mentionTags(text)).toEqual([...text.matchAll(OLD_TAG)].map((m) => m[1]!));
-    expect(parseRefs(text).map((t) => [t.start, t.end])).toEqual(
-      [...text.matchAll(OLD_SPAN)].map((m) => [m.index + m[1]!.length, m.index + m[1]!.length + m[2]!.length + 1]),
+    expect(mentionTags(text)).toEqual(
+      [...text.matchAll(OLD_TAG)].map((m) => m[1]!),
     );
-    expect(handlesOf(text)).toEqual([...text.matchAll(OLD_TAG)].map((m) => oldFold(m[1]!)));
-    expect(tagsOf(text)).toEqual([...text.matchAll(OLD_TAG)].map((m) => foldHandle(m[1]!)));
+    expect(parseRefs(text).map((t) => [t.start, t.end])).toEqual(
+      [...text.matchAll(OLD_SPAN)].map((m) => [
+        m.index + m[1]!.length,
+        m.index + m[1]!.length + m[2]!.length + 1,
+      ]),
+    );
+    expect(handlesOf(text)).toEqual(
+      [...text.matchAll(OLD_TAG)].map((m) => oldFold(m[1]!)),
+    );
+    expect(tagsOf(text)).toEqual(
+      [...text.matchAll(OLD_TAG)].map((m) => foldHandle(m[1]!)),
+    );
   }
   for (const text of CORPUS)
     for (const t of parseRefs(text)) {
@@ -68,12 +104,17 @@ test("parseRefs and mentionTags read what the old regexes read, on plain text", 
     }
 });
 
-const tags = (text: string) => parseRefs(text).map((t) => (t.quoted ? `>${t.raw}` : t.raw));
+const tags = (text: string) =>
+  parseRefs(text).map((t) => (t.quoted ? `>${t.raw}` : t.raw));
 
 test("grammar: a tag's trailing . and - stay text", () => {
   expect(tags("valeu @ana.")).toEqual(["ana"]);
   expect(tags("@ana... e @bruno-")).toEqual(["ana", "bruno"]);
-  expect(tags("trailing @ana- e @ana. e @ana_")).toEqual(["ana", "ana", "ana_"]);
+  expect(tags("trailing @ana- e @ana. e @ana_")).toEqual([
+    "ana",
+    "ana",
+    "ana_",
+  ]);
   expect(tags("@claude-2. sobe")).toEqual(["claude-2"]);
   // Only dots or dashes: no tag.
   expect(tags("@... e @--")).toEqual([]);
@@ -88,7 +129,10 @@ test("grammar: the start, whitespace or ( before the @", () => {
 });
 
 test("grammar: full forms are one token, never split on -", () => {
-  expect(tags("@codex-2-bruna e @claude-ana.b")).toEqual(["codex-2-bruna", "claude-ana.b"]);
+  expect(tags("@codex-2-bruna e @claude-ana.b")).toEqual([
+    "codex-2-bruna",
+    "claude-ana.b",
+  ]);
   expect(tags("@claude-ana.b.")).toEqual(["claude-ana.b"]);
 });
 
@@ -119,16 +163,36 @@ test("the router's Jev signals did not change", () => {
     expect(routerTags(text)).toEqual(oldRouterTags(text));
     expect([...copiedTags(text)]).toEqual([...oldCopiedIn(text)]);
     expect([...copiedIn(text)]).toEqual([...oldCopiedIn(text)]);
-    expect(stripLeadingMention(text)).toBe(text.replace(/^@[\p{L}\p{N}._-]+[,:]?\s+/u, ""));
+    expect(stripLeadingMention(text)).toBe(
+      text.replace(/^@[\p{L}\p{N}._-]+[,:]?\s+/u, ""),
+    );
     for (const name of ["gimenes", "ana", "c.d", "x+y"])
-      expect(atNameIn(text, name)).toBe(new RegExp(`@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
+      expect(atNameIn(text, name)).toBe(
+        new RegExp(
+          `@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
+          "i",
+        ).test(text),
+      );
   }
-  expect(taggedOthers("Ana Souza", "@ana @bruno, @claude e @Bruno.")).toEqual(["bruno"]);
+  expect(taggedOthers("Ana Souza", "@ana @bruno, @claude e @Bruno.")).toEqual([
+    "bruno",
+  ]);
 });
 
 test("openMention: the picker's partial tag at the caret", () => {
-  for (const before of ["", "@", "oi @", "oi @an", "oi(@an", "email a@b", "@ana ", "\t@Ção"])
-    expect(openMention(before)?.slice()).toEqual(/(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(before)?.slice());
+  for (const before of [
+    "",
+    "@",
+    "oi @",
+    "oi @an",
+    "oi(@an",
+    "email a@b",
+    "@ana ",
+    "\t@Ção",
+  ])
+    expect(openMention(before)?.slice()).toEqual(
+      /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(before)?.slice(),
+    );
 });
 
 // Goldens: the bytes origin/main sends, copied from its source (src/agent.ts, src/book.ts, src/delivery.ts).
