@@ -22,7 +22,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { rule } from "../src/router-rule";
-import { addressHandles } from "../shared/refs";
+import { addressTags } from "../shared/refs";
+
+/** shared/refs addressHandles, spelled out: the bench also runs against main's code, which may predate it. */
+const addressHandles = (text: string) =>
+  addressTags(text).map((t) =>
+    t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
+  );
 import { jev, own } from "../src/router-jev";
 import { decide } from "../src/jev";
 import { existsSync as has, writeFileSync } from "node:fs";
