@@ -1168,10 +1168,10 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // (src/desiredState.ts killFor): the app keeps their row as "encerrando…" until it does. One whose kill failed (even
     // SIGKILL left a pid) stays for KILL_RETRY with its runner's reason.
     svc.sqlAll(
-      `SELECT e.id, e.name, e.kind, e.machine_id, x.name AS machine_name, x.seen_at, x.runner_v, e.ended_at, e.end_reason, e.end_error
+      `SELECT e.id, coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name, e.kind, e.machine_id, x.name AS machine_name, x.seen_at, x.runner_v, e.ended_at, e.end_reason, e.end_error
        FROM agents e LEFT JOIN machines x ON x.id = e.machine_id
        WHERE e.email = ?2 AND e.book_id = ?1 AND ${killing("e.", 3)}
-       ORDER BY e.name LIMIT 20`,
+       ORDER BY name LIMIT 20`,
       id,
       me0,
       now - 60_000,

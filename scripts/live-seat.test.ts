@@ -16,8 +16,8 @@ const ALLOWED: { file: string; has: string }[] = [
   { file: "desiredState.ts", has: "UPDATE agents SET managed = 1" },
   // removedIn reads the removed agent's own row for its name (its stop text).
   { file: "agentEntity.ts", has: "SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id" },
-  // removeAgent deletes the row (until PR 4b turns it into an UPDATE).
-  { file: "agentAdmin.ts", has: "DELETE FROM room_agents WHERE id = ?" },
+  // The removing agents' list (api.ts `stopping`) reads a removed agent's name from its own (removed) row.
+  { file: "api.ts", has: "coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name" },
   // flip's `where` is built with LIVE_SEAT a line above.
   { file: "seatSwitch.ts", has: "const live = `(${where0}) AND ${LIVE_SEAT()}`" },
 ];
