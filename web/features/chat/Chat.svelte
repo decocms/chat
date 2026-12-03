@@ -81,10 +81,6 @@
   // Your reactions that wait on the room (optimisticReactions.ts) are drawn over its copy, so their chips move at once.
   // The replies of the room by the message they answer: read once per change, not once per row (each row's askDone).
   const replies = $derived(replyIndex(room.messages));
-  // Approved permissions of one agent in a row are one line (AskRun) that opens into theirs: which runs are open, by
-  // their first approval, for this session only.
-  const openRuns = new SvelteSet<string>();
-  const runKey = (message: { id: number }) => `${room.id}:${message.id}`;
   const rows = $derived(
     optimisticReactions.apply(
       room.id,
@@ -366,12 +362,6 @@
                 {room}
                 {replies}
                 {vb}
-                open={openRuns.has(runKey(message))}
-                ontoggle={() => {
-                  const run = runKey(message);
-                  if (openRuns.has(run)) openRuns.delete(run);
-                  else openRuns.add(run);
-                }}
               />{:else if done}<AskLine
                 {message}
                 {done}

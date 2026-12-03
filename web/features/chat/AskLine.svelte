@@ -12,14 +12,7 @@
     message,
     done,
     vb,
-    nested = false,
-  }: {
-    message: Message;
-    done: AskDone;
-    vb: ChatBridge;
-    /** One line of an open run of approvals (AskRun): under the run's line, not at the messages' indent. */
-    nested?: boolean;
-  } = $props();
+  }: { message: Message; done: AskDone; vb: ChatBridge } = $props();
   const view = $derived(askView(message));
   const subject = $derived(
     view.header ||
@@ -35,10 +28,7 @@
   id="m{message.id}"
   data-chat-message={message.id}
   data-ask-line={done.state}
-  class={[
-    "flex min-w-0 items-center gap-1.5 pr-3 font-sans text-xs text-muted-foreground",
-    nested ? "mt-1 pl-2.5" : "mt-2 pl-17 max-md:pl-14",
-  ]}
+  class="mt-2 flex min-w-0 items-center gap-1.5 pr-3 pl-17 font-sans text-xs text-muted-foreground max-md:pl-14"
 >
   <Icon
     icon={done.state === "denied"
@@ -47,11 +37,7 @@
         ? "clock"
         : "check"}
     size={14}
-  /><span
-    class={[
-      "min-w-0 truncate font-medium text-foreground",
-      nested && done.state === "approved" && "shrink-0",
-    ]}
+  /><span class="min-w-0 truncate font-medium text-foreground"
     >{done.state === "approved"
       ? vb.t("Aprovado")
       : done.state === "denied"
