@@ -27,6 +27,16 @@ import {
 const str = z.string();
 const num = z.number();
 const strings = z.array(str);
+/** Who a message mentions (shared/refs/resolve.ts MessageRefs): ids and spans in its text. */
+const span = { start: z.number(), end: z.number() };
+export const MessageRefsSchema = z.object({
+  people: z.array(z.object({ email: z.string(), ...span })),
+  agents: z.array(
+    z.object({ agent_id: z.string(), ...span, addresses: z.boolean() }),
+  ),
+  room: z.optional(z.literal(true)),
+  unresolved: z.array(z.object({ raw: z.string(), ...span })),
+});
 const event = <T extends string, S extends z.core.$ZodLooseShape>(
   t: T,
   shape: S,
@@ -149,6 +159,8 @@ export const RoomEventSchemas = {
     text: str,
     edited: z.optional(num),
     deleted: z.optional(num),
+    // Who the edited text mentions, resolved again (refs plan, item 5). Absent from an older server.
+    refs: z.optional(MessageRefsSchema),
   }),
   // A message's earlier versions, sent only to the room owner's tab that asked (msg.history).
   history: event("history", {

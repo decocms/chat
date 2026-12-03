@@ -1449,14 +1449,15 @@ export async function markDelivered(
 /** This agent's @name in the room and its kind (src/agentNames.ts): what its messages, acks and receipts carry, so the
  *  room shows them as its list does (shared/callable.ts). A sandbox is named by its sandbox. No name for a session that
  *  is not linked in the room (no agent there runs it): it is never given one. */
-async function selfOf(db: D1Database, me: Me, bookId: string): Promise<{ name?: string; kind: string }> {
+async function selfOf(db: D1Database, me: Me, bookId: string): Promise<{ name?: string; kind: string; id?: string }> {
   if (me.sandbox) return { name: me.sandbox, kind: baseName(me.client) };
   const self = await selfIn(db, me, bookId);
-  return self ? { name: self.name, kind: self.kind } : { kind: baseName(me.client) };
+  // id: the agent (`a_` id) its messages, acks, claims and receipts carry too (refs plan, item 5).
+  return self ? { name: self.name, kind: self.kind, id: self.agent } : { kind: baseName(me.client) };
 }
 
 /** Push this agent's read/delivered ids for a room to the room's sockets. self: its name and kind, when known. */
-export async function receipt(env: Env, me: Me, bookId: string, self?: { name: string; kind: string }) {
+export async function receipt(env: Env, me: Me, bookId: string, self?: { name: string; kind: string; agent_id?: string }) {
   const row = await env.DB.prepare(
     `SELECT r.last_id, r.delivered_id, a.client, a.model FROM agent_reads r LEFT JOIN agents a ON a.id = r.agent WHERE r.agent = ? AND r.book_id = ?`,
   )
@@ -2518,7 +2519,7 @@ async function call(
             me,
             id,
             self
-              ? { name: self.name, kind: self.kind }
+              ? { name: self.name, kind: self.kind, agent_id: self.agent }
               : { name: me.sandbox!, kind: baseName(me.client) },
           ),
         );
@@ -2623,6 +2624,7 @@ async function call(
         self.kind,
         auto,
         a.shipped === true,
+        self.id,
       );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()),
@@ -2947,7 +2949,7 @@ async function call(
         Number(a.message_id) || undefined,
         str(a.status) || "doing",
         str(a.note),
-        { name: self.name, kind: self.kind },
+        { name: self.name, kind: self.kind, id: self.id },
       );
     }
     case "sandbox_create": {
