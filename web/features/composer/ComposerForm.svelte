@@ -332,16 +332,17 @@
           element.getAttribute("aria-hidden") !== "true",
       );
       if (modal && target !== textarea) return;
-      if (
-        target instanceof Node &&
-        target !== document.body &&
-        !main?.contains(target)
-      )
+      // A DM on a computer: its list is the app shell's (<aside data-home-dms>, #866), beside the room layout, so
+      // a paste with the focus on a DM row is the open DM's too.
+      const inZone = (node: Node) =>
+        !!main?.contains(node) ||
+        (node instanceof Element && !!node.closest("[data-home-dms]"));
+      if (target instanceof Node && target !== document.body && !inZone(target))
         return;
       if (
         focused instanceof HTMLElement &&
         focused !== document.body &&
-        !main?.contains(focused) &&
+        !inZone(focused) &&
         target !== textarea
       )
         return;

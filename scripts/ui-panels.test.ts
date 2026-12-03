@@ -7547,6 +7547,54 @@ describe("composer ownership and interactions", () => {
     expect(uploads).toBe(2);
     workspace.remove();
   }, 30_000);
+  test("a DM on a computer: a file pasted while the app shell's DM list has the focus attaches (#866)", async () => {
+    // Since #866 a DM's list is AppShell's (<aside data-home-dms>), beside the room layout and outside it. A click on
+    // a DM row leaves the focus there; Cmd+V must still attach to the open DM's composer.
+    let uploads = 0;
+    const drafts = createComposerDrafts();
+    peopleCleanups.push(() => drafts.dispose());
+    const shell = document.createElement("div"),
+      dms = document.createElement("aside"),
+      row = document.createElement("button"),
+      layout = document.createElement("div"),
+      slot = document.createElement("div");
+    dms.dataset.homeDms = "";
+    row.type = "button";
+    dms.append(row);
+    layout.dataset.roomLayout = "";
+    layout.append(slot);
+    shell.append(dms, layout);
+    document.body.append(shell);
+    active.push(
+      mountView("composer", slot, {
+        room: fixture(),
+        thread: "main",
+        vb: chatBridge,
+        drafts,
+        request: async () => ({ ok: false, error: "offline" }),
+        upload: async () => {
+          uploads++;
+          return attachment();
+        },
+        navigate: () => {},
+      }),
+    );
+    flushSync();
+    row.focus();
+    const transfer = new window.DataTransfer();
+    transfer.items.add(
+      new window.File([new Uint8Array([1])], "image.png", {
+        type: "image/png",
+      }),
+    );
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: transfer });
+    row.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    await tick();
+    expect(uploads).toBe(1);
+    shell.remove();
+  }, 30_000);
   test("poll creation keeps form until ACK plus same-thread authoritative poll message", async () => {
     const room = fixture(),
       sent: RoomCommand[] = [];
