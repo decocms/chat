@@ -11,7 +11,7 @@ import { epicStatus as storedStatus } from "../../../shared/epicStatus";
 import { callableOf } from "../agents/model";
 import { targetHref } from "../home/model";
 import type { RoomCommand } from "../../../shared/commands";
-/** A thread has 4 states (Gimenes #3989): to do, doing, requires action
+/** A thread has 4 states (Gimenes #3989): to do, doing, in review
  * (stored as `review`) and done. An old client's `dismissed` shows as done. */
 export const epicStatus = (
   epic: Parameters<typeof storedStatus>[0],
@@ -34,7 +34,7 @@ const epicStatusLooks = {
     text: "text-warning",
   },
   review: {
-    label: "Requer ação",
+    label: "Em revisão",
     icon: "eye",
     // The tint stays light in dark mode: tint from the text color like the others.
     pill: "bg-brand-purple-text/15 text-brand-purple-text",
