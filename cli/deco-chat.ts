@@ -24,6 +24,7 @@ import { HUB_ERROR_HEADER, MCP_BODY_MAX, PUBLIC_PATHS, hubProxy } from "./hubPro
 import { grantRoom, readAccess, revokeRoom, setEnabled } from "./browserAccess";
 import { browserDriver } from "./browserDriver";
 import { ensureChrome } from "./browserInstall";
+import { browserActivity, browserLive } from "./browserLive";
 import { browserCalls, browserMcp } from "./browserTools";
 import { hubReplica, type HubReplica } from "./hubReplica";
 import { localRead, sameRead, shadowDiff, type ServerRead } from "./replicaRead";
@@ -40,8 +41,8 @@ import {
 } from "./legacy";
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.41" */
-const VERSION = "1.10.41";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.42" */
+const VERSION = "1.10.42";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1934,7 +1935,10 @@ async function hub() {
   const proxy = hubProxy({ session: () => session(), machine: machineHeaders });
   // The agent browser (cli/browserTools.ts, docs/agent-browser.md): the preview_* tools, answered here, never sent on.
   const browser = browserDriver({ home: HOME, log: (m) => note({ kind: m }) });
-  const mcp = browserMcp(proxy.mcp, browserCalls({ driver: browser, access: () => readAccess(HOME), grant: (room, id) => void grantRoom(HOME, room, id), cli: CLI_NAME() }));
+  const activity = browserActivity();
+  const mcp = browserMcp(proxy.mcp, browserCalls({ driver: browser, activity, access: () => readAccess(HOME), grant: (room, id) => void grantRoom(HOME, room, id), cli: CLI_NAME() }));
+  // The live view of the agent's tab for the deco.chat app (cli/browserLive.ts): /browser/live/state and /browser/live.
+  const liveView = browserLive({ driver: browser, activity });
   let lastUse = Date.now(), backoff = 1000;
   // Which listeners a poke wakes (cli/hubWake.ts): self = the listener's agent in its one room (`a_…`, from
   // wait_for_messages' agent_id), for a targeted wake.
@@ -2013,8 +2017,10 @@ async function hub() {
       res.end("deco-chat hub: unauthorized");
       return;
     }
-    lastUse = Date.now();
     const u = new URL(req.url ?? "/", "http://hub");
+    // The app's live view polls the state while it runs: that use does not keep an idle hub up.
+    if (liveView.route(u.pathname, req, res)) return;
+    lastUse = Date.now();
     const reply = (a: { status: number; body: string; contentType: string; error?: string }) => {
       res.writeHead(a.status, { "content-type": a.contentType, ...(a.error ? { [HUB_ERROR_HEADER]: a.error } : {}) });
       res.end(a.body);
@@ -2150,13 +2156,13 @@ async function hub() {
   // socket: false = a Node without WebSocket (<22) or DECO_CHAT_NO_HUB: the hub still carries every call, but hears no
   // pokes, so listeners long-poll the server through it (wait_for_messages with a timeout).
   const socket = typeof WebSocket !== "undefined" && !process.env.DECO_CHAT_NO_HUB;
-  writePrivate(HUB, { pid: process.pid, port, v: VERSION, token, socket, ...(replicaMode ? { replica: "shadow" } : {}) });
+  writePrivate(HUB, { pid: process.pid, port, v: VERSION, token, socket, browser_live: 1, ...(replicaMode ? { replica: "shadow" } : {}) });
   note({ kind: "start", v: VERSION, pid: process.pid });
   // hub.json goes only after the browser closed: a new hub (ensureHub waits for it to go) would otherwise launch Chrome
   // on the browser-profile that the old Chrome still holds.
   const quit = () => {
     const exit = () => { try { if (readJson<{ pid: number } | null>(HUB, null)?.pid === process.pid) unlinkSync(HUB); } catch {} process.exit(0); };
-    void browser.shutdown().finally(exit);
+    void liveView.shutdown().then(() => browser.shutdown()).finally(exit);
     setTimeout(exit, 3000).unref();
   };
   process.on("SIGTERM", quit).on("SIGINT", quit);

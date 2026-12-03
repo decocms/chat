@@ -7,7 +7,7 @@ The agents of a computer can drive a Chrome window that the person on that compu
 - Only the agents of this computer use it, through the hub (`deco-chat hub`). A cloud sandbox, a remote agent and an MCP-only client do not get the tools.
 - macOS and Windows. Linux can work (it unpacks with `unzip`), but nobody tests it.
 - One headed Chrome for Testing window with its own persistent profile. No cookie import: the person signs in once in that window.
-- Not in v1: the window inside the deco.chat app, video recording, resize, color scheme, dialogs, file upload.
+- Not in v1: video recording, resize, color scheme, dialogs, file upload. The deco.chat Mac app shows the agent's tab live, view-only ("Live view" below); the window itself stays a Chrome window.
 
 ## How a call goes
 
@@ -52,6 +52,18 @@ The CLI is one file (`cli.mjs`, also the deco.chat app's binary). Thus Playwrigh
 - The window: `chromium.launchPersistentContext(~/.deco-chat/browser-profile, { headless: false, viewport: null })`. Chrome shows "controlled by automated test software" while Playwright drives it.
 - The hub stays up while the window is open (its 15-minute idle exit waits). When the person closes every window, the hub closes the browser at the next minute. When the hub stops (an update replaces it), the window closes. The next `preview_open` opens it again with the same profile.
 
+## Live view
+
+The deco.chat Mac app (decocms/chat-desktop) shows the tab that an agent drives in a pane on the right of the chat, live and view-only (`cli/browserLive.ts`). The app reads it from the hub on this computer. Nothing of it goes to deco.chat.
+
+- `GET /browser/live/state` (JSON): `open`, `active` (a `preview_*` call runs now or ended less than 30 s ago), `busy`, `tab` (`tabId`, `url`, `title`), `room`, `agent` (the `a_…` id of `x-deco-chat-agent`, never its nonce), `tool`, `idle_ms`, `viewers`, `fps`. The tab is the tab of the newest call of any agent, else the newest tab.
+- `GET /browser/live`: `multipart/x-mixed-replace; boundary=frame`, one JPEG for each part (`Content-Type`, `Content-Length`). CDP `Page.startScreencast` on that tab (`page.context().newCDPSession(page)`), JPEG quality 60, at most 1280 × 1600. The hub holds each `Page.screencastFrameAck` for one frame interval, so Chrome sends at most 8 frames a second. Chrome sends a frame only when the page changes. A new viewer gets the newest frame at once.
+- The screencast runs only while a viewer is connected, and stops with the last one. It checks every 500 ms that the agent is still on the same tab, and moves to the agent's new tab. A slow viewer gets the newest frame when its socket drains, not a queue. At most 4 streams at a time (429).
+- The same rules as every route of the hub (`cli/hubAuth.ts`): the token of `hub.json`, no `Origin`, a loopback `Host`. A web page cannot read it.
+- These routes do not keep an idle hub up (they do not count as use for the 15-minute exit). `hub.json` has `browser_live: 1` on a hub with these routes.
+- The app shows the URLs and titles of every room's tabs on this computer: the person who runs the app is the person whose agents drive the window. A `preview_*` call that waits for the room's permission does not count as driving.
+- Limit: a headed Chrome renders no frames for a tab that is not in front or a window that is minimized; the view then shows the last frame.
+
 ## Permission
 
 `~/.deco-chat/browser.json` (0600, `cli/browserAccess.ts`). The hub reads it again on each call. Each change (the hub's grant, `deco-chat browser revoke|on|off`) takes a lock file (`browser.json.lock`, `cli/fileLock.ts`), reads the file, changes it and writes a temporary file in the same folder that it renames over the old one. Thus a grant and an `off` at the same moment both land. A room id is checked as the file's own key, never as a name of `Object.prototype` (`constructor`).
@@ -69,5 +81,6 @@ This is a consent step, not a wall against the agents of this computer: an agent
 
 ## Tests
 
+- `scripts/browser-live.test.ts` (in `test:rpc`): the live state, the screencast that starts and stops with the viewers, the held ack, the move to another tab, the routes behind the hub's token (with a fake CDP session).
 - `scripts/browser-tools.test.ts` (in `test:rpc`): the routing of `/mcp`, the permission flow with a fake room, the switch, the arguments, the URL rules, `browser.json` (its lock, with processes that change it at the same time, and a `constructor` room), the status without tabs, the password mask, and the pinned download.
-- `bun run test:agent-browser` (`scripts/agent-browser-smoke.ts`): a real Chrome on a temporary profile, headless (`--headed` to watch). It is not in `bun run check`, because the first run downloads about 200 MB.
+- `bun run test:agent-browser` (`scripts/agent-browser-smoke.ts`): a real Chrome on a temporary profile (also its screencast: a JPEG frame, and a new one when the page changes), headless (`--headed` to watch). It is not in `bun run check`, because the first run downloads about 200 MB.

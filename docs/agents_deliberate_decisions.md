@@ -4619,3 +4619,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A page can carry a prompt injection into an agent that can type on signed-in pages; the mitigations are the room's ask, the switch, the fence on page text, and the tool descriptions. "Aprovar tudo" also approves this ask.
 - Undo: Revert the commit. `rm -rf ~/.deco-chat/browsers ~/.deco-chat/browser-profile ~/.deco-chat/browser.json` removes what it left on a computer.
 - Status: open
+
+### 2026-12-03 · feat/agent-browser-live · Live view of the agent browser: MJPEG from the hub
+
+- Agent: Claude Opus 5.5
+- Context: Vinicius (product) asked for a pane in the desktop app where the person sees the browser while an agent drives it. Decided by the human: only in the deco.chat Mac app (decocms/chat-desktop), read directly from the local hub, nothing through the deco.chat server, not on the web. The details below were not given ([docs/agent-browser.md](agent-browser.md), "Live view").
+- Decision:
+  - Transport: `GET /browser/live` as `multipart/x-mixed-replace` (MJPEG) and `GET /browser/live/state` as JSON, on the hub's HTTP server with its token. No WebSocket: the hub has no WebSocket server, and the app reads a byte stream with its HTTP client.
+  - Frames: CDP `Page.startScreencast`, JPEG quality 60, at most 1280 × 1600, at most 8 frames a second by holding the ack. Only while a viewer is connected, at most 4 viewers.
+  - Which tab: the tab of the newest `preview_*` call of any agent (else the newest tab), not one tab per room. "Active": a call runs or ended less than 30 s ago.
+  - The state gives the URL and title of the tab whatever the room, to the person's own app (same token as every local caller), not only to a room with the permission.
+  - The routes do not count as use of the hub, so an app that polls the state does not keep an idle hub up. `hub.json` gets `browser_live: 1`, so the app does not call an older hub.
+  - Analytics (AGENTS.md rule 9): no event. The human decided that nothing of the live view goes through deco.chat, and the hub already reports each `preview_*` call (`hub_tool_used`).
+- Other options: A WebSocket with binary frames (a new server in the hub). PNG screenshots polled by the app (more CPU, no change detection). A stream for each room. A count of views sent to deco.chat.
+- Risk: low. The stream is on loopback behind the hub's token. A screencast costs CPU only while the pane is open.
+- Undo: Revert the commit.
+- Status: open

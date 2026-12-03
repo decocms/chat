@@ -89,6 +89,8 @@ export function browserDriver(deps: { home: string; log?: (msg: string) => void;
   const current = new Map<string, string>();
   /** The refs of each page's last snapshot; a navigation of its main frame clears them. */
   const refs = new WeakMap<Page, Set<string>>();
+  /** The tab of the newest call of any agent: the one the live view shows (cli/browserLive.ts). */
+  let touched: string | null = null;
 
   const track = (page: Page): string => {
     let id = ids.get(page);
@@ -163,13 +165,15 @@ export function browserDriver(deps: { home: string; log?: (msg: string) => void;
       const page = pages.get(tabId);
       if (!page) throw new ToolError(`no tab ${tabId}: see preview_status`);
       current.set(caller, tabId);
+      touched = tabId;
       return { id: tabId, page };
     }
     const mine = current.get(caller);
-    if (mine && pages.has(mine)) return { id: mine, page: pages.get(mine)! };
+    if (mine && pages.has(mine)) return ((touched = mine), { id: mine, page: pages.get(mine)! });
     const last = [...pages.keys()].pop();
     if (!last) throw new ToolError("no tab is open: call preview_open");
     current.set(caller, last);
+    touched = last;
     return { id: last, page: pages.get(last)! };
   }
 
@@ -221,6 +225,12 @@ export function browserDriver(deps: { home: string; log?: (msg: string) => void;
     isOpen: () => !!context,
     /** Tabs open now (0 when the person closed every window). */
     tabCount: () => pages.size,
+    /** The tab the live view shows: the one of the newest call, else the newest open tab; null when none is open. */
+    liveTab: (): { id: string; page: Page; room?: string } | null => {
+      if (!context) return null;
+      const id = touched && pages.has(touched) ? touched : [...pages.keys()].pop();
+      return id ? { id, page: pages.get(id)!, ...(rooms.get(id) ? { room: rooms.get(id) } : {}) } : null;
+    },
     /** opts.tabs false: no tab is read (a room without the permission gets no URL or title). */
     state: async (caller: string, opts: { tabs: boolean } = { tabs: true }): Promise<BrowserState> => {
       // On disk, not only this process's flag: a hub that restarted finds the browser that an earlier one installed.
@@ -246,6 +256,7 @@ export function browserDriver(deps: { home: string; log?: (msg: string) => void;
       const id = track(page);
       rooms.set(id, room);
       current.set(caller, id);
+      touched = id;
       if (url) await goto(page, url);
       await page.bringToFront().catch(() => {});
       return info(caller, id, page);

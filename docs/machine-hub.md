@@ -39,9 +39,11 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 | session refresh (`/oauth/token`)                      | every process that called                           | only the hub                                                                |
 | `deco-chat login` (`/oauth/register`, `/oauth/token`) | direct                                              | direct: it makes the session the hub runs on                                |
 | `deco-chat call preview_*` (the agent browser)        | none                                                | the hub answers it on this computer, never sent on ([agent-browser.md](agent-browser.md)) |
+| the deco.chat app's live view of the agent browser   | none                                                | hub `GET /browser/live/state`, `GET /browser/live` (MJPEG), never sent on ([agent-browser.md](agent-browser.md), "Live view") |
 
 - Any command that needs deco.chat starts the hub if it is not running (`ensureHub`). If it cannot start, the command fails with a clear message. There is no direct path.
 - The hub forwards the caller's `mcp-session-id` and `x-deco-chat-*` headers (agent, seat, session, folder, role, context, CLI version) and sets the machine headers and the session itself. A hub's own error says so in `x-deco-chat-hub-error` (`fatal`: the CLI dies with its message, such as "Not logged in"; `transient`: loops retry).
+- `hub.json` `browser_live: 1`: this hub has the live view's routes. A client reads it before it calls them; an older hub has none.
 - A Node without WebSocket (< 22) or `DECO_CHAT_NO_HUB`: the hub still carries every call, but opens no socket (`hub.json` `socket: false`), so listeners long-poll `wait_for_messages` through it.
 - Not in scope: clients that are not the CLI (an MCP-only client, a cloud sandbox) call deco.chat directly.
 
