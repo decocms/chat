@@ -20,7 +20,8 @@
 //   its folder or an explicit --take, it is not linked (não vinculada): no @name, no "ouvindo", no delivery.
 
 import { freeName } from "../shared/agentNames";
-import { agentLabel } from "../shared/refs";
+import { agentClashes, agentLabel } from "../shared/refs";
+import { namesRoom, type NamesDb } from "./refsNames";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -130,6 +131,9 @@ export async function createRoomAgent(
     const had = await s.existing?.();
     if (had) return had;
     const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ?`).bind(s.email, s.book).all<{ name: string }>()).results.map((r) => r.name);
+    // A name the room picks skips one whose full form clashes (refs plan PR 3); an exact name was checked by its caller.
+    const names = s.exact ? null : await namesRoom(db as unknown as NamesDb, s.book);
+    const clashes = (n: string) => !!names && agentClashes(names, { email: s.email, name: n }).length > 0;
     const id = newAgentId(),
       raId = crypto.randomUUID();
     const conn = s.conn ?? null;
@@ -145,7 +149,7 @@ export async function createRoomAgent(
         `INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, role, on_, switched_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       )
-      .bind(raId, s.email, s.book, s.machine, id, s.exact ? s.name : freeName(s.name, taken), s.kind, s.role ?? null, s.on ? 1 : 0, s.on ? now : null)
+      .bind(raId, s.email, s.book, s.machine, id, s.exact ? s.name : freeName(s.name, taken, clashes), s.kind, s.role ?? null, s.on ? 1 : 0, s.on ? now : null)
       .run();
     if (r.meta.changes) {
       if (conn) await releaseOthers(db, conn, id, s.book, now);
