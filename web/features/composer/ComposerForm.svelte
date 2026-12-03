@@ -333,10 +333,14 @@
       );
       if (modal && target !== textarea) return;
       // A DM on a computer: its list is the app shell's (<aside data-home-dms>, #866), beside the room layout, so
-      // a paste with the focus on a DM row is the open DM's too.
+      // a paste with the focus on a DM row is the open DM's too. So is a paste while a menu is open (the top bar's
+      // ⋮): the menu holds the focus in its content, portalled to <body> (Gimenes).
       const inZone = (node: Node) =>
         !!main?.contains(node) ||
-        (node instanceof Element && !!node.closest("[data-home-dms]"));
+        (node instanceof Element &&
+          !!node.closest(
+            '[data-home-dms],[data-slot="dropdown-menu-content"]',
+          ));
       if (target instanceof Node && target !== document.body && !inZone(target))
         return;
       if (

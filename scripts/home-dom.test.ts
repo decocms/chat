@@ -881,6 +881,46 @@ test("real RoomShell revokes connected outgoing Composer controls before a remov
   await flush();
   expect(h.target.querySelector("[data-composer]")).toBe(null);
 });
+test("an image pasted while the top bar's ⋮ menu is open attaches to the composer (Gimenes)", async () => {
+  // The open ⋮ menu (bits-ui DropdownMenu) holds the focus in its content, portalled to <body> outside the room
+  // layout, so the composer's paste handler took the paste as someone else's and dropped it.
+  const h = await actualRoomShell();
+  h.publish(h.canonical);
+  await flush();
+  h.target
+    .querySelector<HTMLTextAreaElement>("[data-composer] textarea")!
+    .focus();
+  const trigger = h.target.querySelector<HTMLElement>(
+    '[data-room-bar] [aria-haspopup="menu"]',
+  )!;
+  trigger.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerType: "mouse",
+    }),
+  );
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await flush();
+  const menu = document.activeElement!;
+  expect(menu.closest('[data-slot="dropdown-menu-content"]') !== null).toBe(
+    true,
+  );
+  const transfer = new window.DataTransfer();
+  transfer.items.add(
+    new window.File([new Uint8Array([1])], "image.png", { type: "image/png" }),
+  );
+  const paste = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: transfer });
+  menu.dispatchEvent(paste);
+  expect(paste.defaultPrevented).toBe(true);
+  await flush();
+  expect(h.target.querySelector("[data-composer]")!.textContent).toContain(
+    ".png",
+  );
+});
 test("actual RoomStatus preserves removal/invitation guidance and safely returns Home after terminal access loss", async () => {
   for (const terminal of ["removed", "unavailable"] as const) {
     const h = await actualRoomShell();
