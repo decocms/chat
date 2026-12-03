@@ -54,7 +54,8 @@
         <Skeleton class={cn("h-3", TITLE[index % TITLE.length])} />
         <Skeleton class="ml-auto h-2.5 w-7 shrink-0" />
       </div>
-      <div class="flex h-4 items-center">
+      <!-- The real preview line's box: 18px (its badge's height, InboxRow), not the text's 16px. -->
+      <div class="flex h-[18px] items-center">
         <Skeleton class={cn("h-2.5", PREVIEW[index % PREVIEW.length])} />
       </div>
       <Skeleton class="mt-1 h-[2px] w-full rounded-full opacity-40" />
