@@ -99,12 +99,21 @@ export async function trayLatest(fetcher: typeof fetch, sources: readonly AppSou
 
 /** trayLatest through the edge cache (5 minutes), for /api/tray/latest and the download page. A miss (GitHub did not
  *  answer) is cached for 30 seconds, so a GitHub outage does not get two requests per visit. */
-export async function cachedTrayLatest(origin: string): Promise<TrayLatest | null> {
-  const key = new Request(`${origin}/api/tray/latest?from=${APP_SOURCES.map((s) => s.repo).join(",")}&cli=1`);
-  const miss = new Request(`${key.url}&miss=1`);
-  const hit = await caches.default.match(key);
+const cacheKey = (origin: string) => new Request(`${origin}/api/tray/latest?from=${APP_SOURCES.map((s) => s.repo).join(",")}&cli=1`);
+
+/** The cached answer only, never GitHub: undefined when this edge has none (src/agent.ts's update hint, which must not
+ *  hold an MCP call on GitHub; it refreshes in the background with cachedTrayLatest). */
+export async function peekTrayLatest(origin: string): Promise<TrayLatest | undefined> {
+  const hit = await caches.default.match(cacheKey(origin));
   const cached = hit ? AppRelease.safeParse(await hit.json().catch(() => null)) : null;
-  if (cached?.success) return cached.data;
+  return cached?.success ? cached.data : undefined;
+}
+
+export async function cachedTrayLatest(origin: string): Promise<TrayLatest | null> {
+  const key = cacheKey(origin);
+  const miss = new Request(`${key.url}&miss=1`);
+  const cached = await peekTrayLatest(origin);
+  if (cached) return cached;
   if (await caches.default.match(miss)) return null;
   const latest = await trayLatest(fetch);
   if (latest) await caches.default.put(key, Response.json(latest, { headers: { "cache-control": "public, max-age=300" } }));

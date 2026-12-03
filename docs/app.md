@@ -90,7 +90,7 @@ decocms/chat-desktop releases the app (Dec 2026 on). A merge to its `main` that 
 
 Up to 1.10.44 this repo made the release (`release-tray.yml`, GitHub Releases `tray-v<version>` here). Those releases stay: `/api/tray/latest` still reads them, for the installed apps that are older.
 
-A new CLI (this repo's release, npm) reaches the app with the next app release, because there the app's binary is the CLI. chat-desktop checks npm on a schedule and releases an app patch with each new CLI (Dex, Dec 2026). Until that patch is out, the update hint does not ask the app's users to update: the CLI inside the app sends `x-deco-chat-app` (from 1.10.45), and `src/updateHint.ts` compares it with the newest app release's `cli` (`/api/tray/latest`), not with this release. A CLI from npm, bun or install.sh is compared with this release, as before.
+A new CLI (this repo's release, npm) reaches the app with the next app release, because there the app's binary is the CLI. chat-desktop checks npm on a schedule and releases an app patch with each new CLI (Dex, Dec 2026). Until that patch is out, the update hint does not ask the app's users to update: the CLI inside the app sends `x-deco-chat-app` (from 1.10.45), and `src/updateHint.ts` compares it with the newest app release's `cli` (`/api/tray/latest`, read from the edge cache only: on a miss there is no CLI hint for that call and the cache fills in the background, so GitHub never holds an MCP call), not with this release. A CLI from npm, bun or install.sh is compared with this release, as before.
 
 | File | System |
 |---|---|
