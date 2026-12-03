@@ -146,3 +146,33 @@ export function addressedIds(
       : [],
   );
 }
+
+/** What the composer recorded when a person or agent was picked from the @ list (refs plan, item 10): its id (an
+ *  email, or an agent's `a_` id) and the span the pick inserted. */
+export type RefPick = {
+  kind: "person" | "agent";
+  id: string;
+  start: number;
+  end: number;
+};
+/** The picks that still match `text` as `mentions` to send: a pick whose span is no longer an @tag of the text at the
+ *  same place (edited, moved) is dropped, and the text decides there. */
+export function sentRefsOf(
+  text: string,
+  picks: readonly RefPick[] | undefined,
+): SentRefs | undefined {
+  if (!picks?.length) return undefined;
+  const spans = new Set(parseRefs(text).map((t) => `${t.start}:${t.end}`));
+  const live = picks.filter((p) => spans.has(`${p.start}:${p.end}`));
+  if (!live.length) return undefined;
+  const people = live
+    .filter((p) => p.kind === "person")
+    .map(({ id, start, end }) => ({ email: id, start, end }));
+  const agents = live
+    .filter((p) => p.kind === "agent")
+    .map(({ id, start, end }) => ({ agent_id: id, start, end }));
+  return {
+    ...(people.length ? { people } : {}),
+    ...(agents.length ? { agents } : {}),
+  };
+}

@@ -1,3 +1,4 @@
+import type { RefAgents } from "../../shared/refs";
 import type { RequestRoomCommand } from "./roomConnection";
 import type { Message, Attachment, Room } from "../../shared/room";
 import type {
@@ -37,6 +38,8 @@ export type ChatBridge = {
   knownNames?: Readonly<Record<string, string>>;
   /** email → the @names of that person's agents that the room knows (roomAgentNames): their `@reviewer` is a chip. */
   agentNames?: Readonly<Record<string, readonly string[]>>;
+  /** The room's agents by id (its roster, refs plan item 10): a message's refs name them by this. */
+  agentsById?: RefAgents;
   pageUrl?: string;
   locale?: string;
   avatarVersion: (email: string) => number | null | undefined;

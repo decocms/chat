@@ -24,6 +24,7 @@
     messageKind,
     messageAuthor,
     mentionAuthor,
+    copiedText,
     messageSnippet,
     newThreadId,
     reminderParts,
@@ -448,7 +449,10 @@
               : "text-foreground/80",
           ]}>@{author(quote)}</span
         ><span class="min-w-0 truncate group-hover/quote:text-foreground"
-          >{messageSnippet(quote, vb.t("votação"))}</span
+          >{messageSnippet(
+            { ...quote, text: copiedText(quote, vb) },
+            vb.t("votação"),
+          )}</span
         >{:else}<span class="truncate italic">{vb.t("mensagem anterior")}</span
         >{/if}
     </button>{/if}

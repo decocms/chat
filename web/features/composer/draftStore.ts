@@ -1,3 +1,4 @@
+import type { RefPick } from "../../../shared/refs";
 import { MAX_COMPOSER_QUOTES } from "./model";
 import type { ComposerQuote } from "./types";
 /**
@@ -9,6 +10,8 @@ export type StoredDraft = {
   text: string;
   quotes: ComposerQuote[];
   replyId?: number;
+  /** The @ list's picks (refs plan, item 10). */
+  picks?: RefPick[];
   at: number;
 };
 export type DraftStore = {
@@ -19,6 +22,7 @@ export type DraftStore = {
       text: string;
       quotes?: readonly ComposerQuote[];
       replyId?: number;
+      picks?: readonly RefPick[];
     },
   ): void;
   remove(key: string): void;
@@ -65,6 +69,16 @@ export function storageDrafts(
           typeof value.replyId === "number" && Number.isInteger(value.replyId)
             ? value.replyId
             : undefined,
+        picks: Array.isArray(value.picks)
+          ? value.picks.filter(
+              (p): p is RefPick =>
+                !!p &&
+                (p.kind === "person" || p.kind === "agent") &&
+                typeof p.id === "string" &&
+                Number.isInteger(p.start) &&
+                Number.isInteger(p.end),
+            )
+          : undefined,
         at: typeof value.at === "number" ? value.at : 0,
       };
     } catch {
@@ -88,6 +102,7 @@ export function storageDrafts(
             text: draft.text,
             quotes: draft.quotes?.length ? draft.quotes : undefined,
             replyId: draft.replyId,
+            picks: draft.picks?.length ? draft.picks : undefined,
             at: now(),
           }),
         );

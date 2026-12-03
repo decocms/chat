@@ -7142,6 +7142,8 @@ export class Book extends DurableObject<Env> {
     autoApproved = false,
     shipped = false,
     agentId?: string,
+    /** Who its @tags are (refs plan, item 10): checked against the text (acceptClientRefs). */
+    mentions?: SentRefs,
   ) {
     this.bind(bookId);
     const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
@@ -7253,6 +7255,7 @@ export class Book extends DurableObject<Env> {
       agentKind: agentKind?.slice(0, 20) || undefined,
       shipped: (shipped && done) || undefined,
       agentId: agentId || undefined,
+      mentions,
     });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.

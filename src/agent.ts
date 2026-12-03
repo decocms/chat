@@ -125,6 +125,7 @@ import {
   verifyOrgDomain,
 } from "./orgDomains";
 import { agentLabel, youAre } from "../shared/refs";
+import { SentRefsSchema } from "../shared/commands";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -575,6 +576,11 @@ export const TOOLS = [
           type: "string",
           description:
             '"main" or an epic id from read_room; default: the thread of the message in reply_to, else "main"',
+        },
+        mentions: {
+          type: "object",
+          description:
+            "optional: who your @tags are, from read_room participants: { agents: [{ agent_id, start, end }], people: [{ email, start, end }] }, spans of `text` (after trimming) that cover the @tag. The text alone works too; a span that does not match is ignored.",
         },
         reply_to: {
           type: "number",
@@ -2838,6 +2844,10 @@ async function call(
           auto,
           a.shipped === true,
           self.id,
+          // Optional ids of its @tags (refs plan, item 10): only what the text allows is kept.
+          ((r) => (r.success ? r.data : undefined))(
+            SentRefsSchema.safeParse(a.mentions),
+          ),
         );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()),

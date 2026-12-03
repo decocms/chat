@@ -1973,7 +1973,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
     // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
     svc.sqlAll(
-      `SELECT ra.email, ra.name FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
+      `SELECT ra.email, ra.name, ra.agent_id FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
       id,
     ),
   ]);
@@ -1982,12 +1982,10 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     .safeParse(mine[0]);
   if (!me.success) return c.json(forbidden, 403);
   const scalar = me.data.claude_on;
-  const flag = zm
-    .pick(ClaudeToggleResult, { claude_on: true })
-    .safeParse({
-      claude_on:
-        scalar == null || scalar === 0 ? false : scalar === 1 ? true : scalar,
-    });
+  const flag = zm.pick(ClaudeToggleResult, { claude_on: true }).safeParse({
+    claude_on:
+      scalar == null || scalar === 0 ? false : scalar === 1 ? true : scalar,
+  });
   if (!flag.success) console.error("membership Claude flag invalid");
   const out: AgentsResult = {
     claude_on: flag.success && flag.data.claude_on,

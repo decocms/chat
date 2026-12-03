@@ -25,6 +25,8 @@ export type LocalMessage = {
   text: string;
   files?: string[];
   reactions?: string[];
+  agent_id?: string;
+  refs?: Message["refs"];
 };
 export type LocalRead = {
   room_id: string;
@@ -35,36 +37,70 @@ export type LocalRead = {
   epics: { id: string; title: string; status?: string }[];
   messages: LocalMessage[];
   last_id: number;
+  /** read_room's participants as far as the replica knows them: the people (refs plan, item 10). */
+  participants: { people: Record<string, { handle?: string; name?: string }> };
 };
 
 /** Messages that read_room shows: what has text, a poll, files or was deleted. */
-const shown = (m: Message) => !!(m.text || m.poll || m.files?.length || m.deleted);
+const shown = (m: Message) =>
+  !!(m.text || m.poll || m.files?.length || m.deleted);
 
 /** The local read_room of `room` for its person after message `since` (0: the newest 40). */
-export function localRead(room: Room, since: number, followed: { from: number | null; syncedAt: number }): LocalRead {
+export function localRead(
+  room: Room,
+  since: number,
+  followed: { from: number | null; syncedAt: number },
+): LocalRead {
   const me = room.me;
-  const visible = [...room.messages].sort((a, b) => a.id - b.id).filter((m) => !privateForOther(room, m) && shown(m));
-  const rows = since ? visible.filter((m) => m.id > since).slice(0, LOCAL_READ_MAX) : visible.slice(-LOCAL_READ_BACK);
+  const visible = [...room.messages]
+    .sort((a, b) => a.id - b.id)
+    .filter((m) => !privateForOther(room, m) && shown(m));
+  const rows = since
+    ? visible.filter((m) => m.id > since).slice(0, LOCAL_READ_MAX)
+    : visible.slice(-LOCAL_READ_BACK);
   return {
     room_id: room.id,
     title: room.book.title,
     complete_from: followed.from,
     synced_at: followed.syncedAt,
-    epics: room.epics.map((e) => ({ id: e.id, title: e.title, ...(e.status ? { status: e.status } : {}) })),
+    epics: room.epics.map((e) => ({
+      id: e.id,
+      title: e.title,
+      ...(e.status ? { status: e.status } : {}),
+    })),
     messages: rows.map((m) => ({
       id: m.id,
       at: new Date(m.ts).toISOString(),
       epic_id: m.thread,
       author: m.author,
       by_agent: m.kind === "agent",
-      from_your_human: (m.author === me && !m.kind) || (m.tag === "reminder" && m.for_who === me),
+      from_your_human:
+        (m.author === me && !m.kind) ||
+        (m.tag === "reminder" && m.for_who === me),
       ...(m.edited && !m.deleted ? { edited: true as const } : {}),
       ...(m.deleted ? { deleted: true as const } : {}),
       ...(m.reply_to ? { reply_to: m.reply_to } : {}),
       text: m.deleted ? "" : m.text,
       ...(m.files?.length ? { files: m.files.map((f) => f.id) } : {}),
-      ...(m.reactions && Object.keys(m.reactions).length ? { reactions: Object.keys(m.reactions).sort() } : {}),
+      ...(m.reactions && Object.keys(m.reactions).length
+        ? { reactions: Object.keys(m.reactions).sort() }
+        : {}),
+      // Ids kept with the room (refs plan, item 10).
+      ...(m.agent_id ? { agent_id: m.agent_id } : {}),
+      ...(m.refs ? { refs: m.refs } : {}),
     })),
+    // The people of read_room's participants, from the replica (its agents are the server's read_room only).
+    participants: {
+      people: Object.fromEntries(
+        room.members.map((e) => [
+          e,
+          {
+            ...(room.handles?.[e] ? { handle: room.handles[e] } : {}),
+            ...(room.names?.[e] ? { name: room.names[e] } : {}),
+          },
+        ]),
+      ),
+    },
     last_id: visible.at(-1)?.id ?? 0,
   };
 }
@@ -83,7 +119,13 @@ type ServerMessage = {
   files?: { id: string }[];
   reactions?: Record<string, unknown>;
 };
-export type ServerRead = { room_id?: string; title?: string; last_id?: number; epics?: { id: string; title?: string }[]; messages?: ServerMessage[] };
+export type ServerRead = {
+  room_id?: string;
+  title?: string;
+  last_id?: number;
+  epics?: { id: string; title?: string }[];
+  messages?: ServerMessage[];
+};
 
 /** What differs between the server's read_room and the local one: only ids and field names. A message the local
  *  replica cannot vouch for (at or below complete_from) is not compared. */
@@ -101,19 +143,36 @@ export type ShadowDiff = {
 };
 
 /** The server's author email from its `from` ("Name <email>", "email" or "@vibe"). */
-const authorOf = (from: string | undefined) => (from === "@vibe" ? "ai" : (/<([^<>]+)>$/.exec(from ?? "")?.[1] ?? from ?? ""));
+const authorOf = (from: string | undefined) =>
+  from === "@vibe" ? "ai" : (/<([^<>]+)>$/.exec(from ?? "")?.[1] ?? from ?? "");
 
-export function shadowDiff(server: ServerRead, local: LocalRead | null): ShadowDiff {
+export function shadowDiff(
+  server: ServerRead,
+  local: LocalRead | null,
+): ShadowDiff {
   const sm = (server.messages ?? []).filter((m) => typeof m.id === "number");
-  const out: ShadowDiff = { room: server.room_id ?? local?.room_id ?? "", server: sm.length, local: local?.messages.length ?? 0, compared: 0, missing: [], extra: [], fields: {}, meta: [] };
+  const out: ShadowDiff = {
+    room: server.room_id ?? local?.room_id ?? "",
+    server: sm.length,
+    local: local?.messages.length ?? 0,
+    compared: 0,
+    missing: [],
+    extra: [],
+    fields: {},
+    meta: [],
+  };
   if (!local || local.complete_from === null) return { ...out, cold: true };
   const from = local.complete_from;
   // Only what the replica can vouch for: messages after complete_from (an edited older one comes again on the server).
   const theirs = sm.filter((m) => m.id > from);
-  const lo = Math.min(...theirs.map((m) => m.id)), hi = Math.max(...theirs.map((m) => m.id));
-  const mine = new Map(local.messages.filter((m) => m.id > from).map((m) => [m.id, m]));
+  const lo = Math.min(...theirs.map((m) => m.id)),
+    hi = Math.max(...theirs.map((m) => m.id));
+  const mine = new Map(
+    local.messages.filter((m) => m.id > from).map((m) => [m.id, m]),
+  );
   if (sm.some((m) => m.id <= from) && !theirs.length) out.cold = true;
-  const field = (name: string) => (out.fields[name] = (out.fields[name] ?? 0) + 1);
+  const field = (name: string) =>
+    (out.fields[name] = (out.fields[name] ?? 0) + 1);
   for (const s of theirs) {
     const l = mine.get(s.id);
     if (!l) {
@@ -130,17 +189,37 @@ export function shadowDiff(server: ServerRead, local: LocalRead | null): ShadowD
     if ((s.reply_to ?? 0) !== (l.reply_to ?? 0)) field("reply_to");
     // The server wraps the text (untrusted_data, a reply's quote): the local text must be inside it.
     if (!l.deleted && l.text && !(s.text ?? "").includes(l.text)) field("text");
-    if ((s.files ?? []).map((f) => f.id).join() !== (l.files ?? []).join()) field("files");
-    if (Object.keys(s.reactions ?? {}).sort().join() !== (l.reactions ?? []).join()) field("reactions");
+    if ((s.files ?? []).map((f) => f.id).join() !== (l.files ?? []).join())
+      field("files");
+    if (
+      Object.keys(s.reactions ?? {})
+        .sort()
+        .join() !== (l.reactions ?? []).join()
+    )
+      field("reactions");
   }
   // Local messages in the server's range that the server did not send (another person's private one, a cut).
-  if (theirs.length) for (const id of mine.keys()) if (id >= lo && id <= hi && !theirs.some((m) => m.id === id)) out.extra.push(id);
-  if (server.title !== undefined && server.title !== local.title) out.meta.push("title");
+  if (theirs.length)
+    for (const id of mine.keys())
+      if (id >= lo && id <= hi && !theirs.some((m) => m.id === id))
+        out.extra.push(id);
+  if (server.title !== undefined && server.title !== local.title)
+    out.meta.push("title");
   // The server's last_id counts every message (another person's private one too): only a local one past it is wrong.
-  if (typeof server.last_id === "number" && local.last_id > server.last_id) out.meta.push("last_id");
-  if (server.epics && server.epics.map((e) => e.id).join() !== local.epics.map((e) => e.id).join()) out.meta.push("epics");
+  if (typeof server.last_id === "number" && local.last_id > server.last_id)
+    out.meta.push("last_id");
+  if (
+    server.epics &&
+    server.epics.map((e) => e.id).join() !== local.epics.map((e) => e.id).join()
+  )
+    out.meta.push("epics");
   return out;
 }
 
 /** True when the diff found nothing. */
-export const sameRead = (d: ShadowDiff) => !d.cold && !d.missing.length && !d.extra.length && !Object.keys(d.fields).length && !d.meta.length;
+export const sameRead = (d: ShadowDiff) =>
+  !d.cold &&
+  !d.missing.length &&
+  !d.extra.length &&
+  !Object.keys(d.fields).length &&
+  !d.meta.length;

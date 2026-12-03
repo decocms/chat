@@ -635,6 +635,8 @@ export type CallableAgent = z.infer<typeof CallableAgent>;
 export const RosterAgent = z.object({
   email: z.string(),
   name: z.string(),
+  /** Its `a_` id (refs plan, item 10): a message's refs name it by this. A sandbox has none. */
+  agent_id: z.optional(z.string()),
 });
 export type RosterAgent = z.infer<typeof RosterAgent>;
 export const AgentsResult = z.object({

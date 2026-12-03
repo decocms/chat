@@ -29,3 +29,72 @@ export const ownerHandle = (email: string, handle: string | null | undefined) =>
  *  never stored. */
 export const agentFullName = (name: string, handle: string) =>
   foldHandle(`${name}-${handle}`);
+
+/** The agents a client knows by id (the room's roster, or read_room's participants): their current @name and person. */
+export type RefAgents = Readonly<
+  Record<string, { name: string; email: string; full?: string }>
+>;
+/** A message's refs by tag (refs plan, item 10): what each @tag in `text` was resolved to when it was posted. The
+ *  chips read this first and fall back to the text. Keyed by the folded tag, so a slice of the text finds it too. */
+export type RefTags = Readonly<
+  Record<string, { agent_id: string } | { email: string }>
+>;
+export function refTags(
+  text: string,
+  refs:
+    | {
+        people: readonly { email: string; start: number; end: number }[];
+        agents: readonly { agent_id: string; start: number; end: number }[];
+      }
+    | null
+    | undefined,
+): RefTags | undefined {
+  if (!refs || (!refs.people.length && !refs.agents.length)) return undefined;
+  const out: Record<string, { agent_id: string } | { email: string }> = {};
+  const key = (start: number, end: number) =>
+    foldHandle(text.slice(start + 1, end));
+  for (const p of refs.people) out[key(p.start, p.end)] ??= { email: p.email };
+  for (const a of refs.agents)
+    out[key(a.start, a.end)] = { agent_id: a.agent_id };
+  return out;
+}
+/** `text` with each resolved @tag written in its canonical form, for a copy or a quote (output only; the stored text
+ *  never changes): an agent as `@<agent>-<handle>` under its current name, a person as their @handle. What the
+ *  client does not know stays as typed. */
+export function canonicalText(
+  text: string,
+  refs:
+    | {
+        people: readonly { email: string; start: number; end: number }[];
+        agents: readonly { agent_id: string; start: number; end: number }[];
+      }
+    | null
+    | undefined,
+  agents: RefAgents,
+  handles: Readonly<Record<string, string>> = {},
+): string {
+  if (!refs) return text;
+  const edits = [
+    ...refs.agents.flatMap((a) => {
+      const seat = agents[a.agent_id];
+      return seat
+        ? [
+            {
+              ...a,
+              to: `@${seat.full ?? agentFullName(seat.name, ownerHandle(seat.email, handles[seat.email]))}`,
+            },
+          ]
+        : [];
+    }),
+    ...refs.people.flatMap((p) =>
+      handles[p.email] && !refs.agents.some((a) => a.start === p.start)
+        ? [{ ...p, to: `@${handles[p.email]}` }]
+        : [],
+    ),
+  ]
+    .filter((e) => text[e.start] === "@" && e.end <= text.length)
+    .sort((x, y) => y.start - x.start);
+  let out = text;
+  for (const e of edits) out = out.slice(0, e.start) + e.to + out.slice(e.end);
+  return out;
+}

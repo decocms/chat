@@ -1,0 +1,75 @@
+// Refs plan, item 10: what the web and CLI clients do with ids. The composer's picks become `mentions` while the text
+// still has them, a message's refs name its chips, and a copy or a quote writes @tags canonically (output only).
+import { expect, test } from "bun:test";
+import { canonicalText, refTags, sentRefsOf } from "../shared/refs";
+import { storageDrafts } from "../web/features/composer/draftStore";
+import { agentsByIdOf } from "../web/features/chat/model";
+
+test("sentRefsOf: picks that still match the text, the others dropped", () => {
+  const text = "@bruna olha @claude-bruna";
+  const picks = [
+    { kind: "person" as const, id: "bruna@x", start: 0, end: 6 },
+    { kind: "agent" as const, id: "a_b", start: 12, end: 25 },
+    // Edited away: the span is no tag any more.
+    { kind: "agent" as const, id: "a_gone", start: 7, end: 11 },
+  ];
+  expect(sentRefsOf(text, picks)).toEqual({
+    people: [{ email: "bruna@x", start: 0, end: 6 }],
+    agents: [{ agent_id: "a_b", start: 12, end: 25 }],
+  });
+  expect(sentRefsOf("texto novo", picks)).toBeUndefined();
+  expect(sentRefsOf(text, [])).toBeUndefined();
+});
+
+test("refTags and canonicalText: a renamed agent under its current name; unknown ids stay as typed", () => {
+  const text = "@claude-bruna e @bruna, @velho";
+  const refs = {
+    people: [{ email: "bruna@x", start: 16, end: 22 }],
+    agents: [
+      { agent_id: "a_b", start: 0, end: 13, addresses: false },
+      { agent_id: "a_old", start: 24, end: 30, addresses: false },
+    ],
+    unresolved: [],
+  };
+  expect(refTags(text, refs)).toEqual({
+    "claude-bruna": { agent_id: "a_b" },
+    bruna: { email: "bruna@x" },
+    velho: { agent_id: "a_old" },
+  });
+  expect(refTags(text, null)).toBeUndefined();
+  const agents = agentsByIdOf(
+    [{ email: "bruna@x", name: "revisor", agent_id: "a_b" }],
+    { "bruna@x": "bru" },
+  );
+  expect(agents).toEqual({
+    a_b: { name: "revisor", email: "bruna@x", full: "revisor-bru" },
+  });
+  expect(canonicalText(text, refs, agents, { "bruna@x": "bru" })).toBe(
+    "@revisor-bru e @bru, @velho",
+  );
+  // No refs (an old message): the text as stored.
+  expect(canonicalText(text, undefined, agents)).toBe(text);
+});
+
+test("drafts keep their picks; malformed picks are dropped", () => {
+  const data = new Map<string, string>();
+  const storage = {
+    get length() {
+      return data.size;
+    },
+    key: (i: number) => [...data.keys()][i] ?? null,
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+    clear: () => data.clear(),
+  } as Storage;
+  const store = storageDrafts(storage);
+  const pick = { kind: "agent" as const, id: "a_b", start: 0, end: 13 };
+  store.write("k", { text: "@claude-bruna ", picks: [pick] });
+  expect(store.read("k")?.picks).toEqual([pick]);
+  data.set(
+    "vb:draft:bad",
+    JSON.stringify({ text: "x", picks: [{ kind: "x", id: 1 }, pick] }),
+  );
+  expect(store.read("bad")?.picks).toEqual([pick]);
+});

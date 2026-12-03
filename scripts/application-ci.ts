@@ -280,6 +280,13 @@ try {
             args: [],
             output: reportDirectory,
           },
+          // Agent chips from ids (refs plan, item 10): after a rename, and for a message without refs.
+          {
+            name: "agent chips from refs",
+            script: "scripts/refs-chips-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "refs-chips"),
+          },
         ]
       : suite === "application"
         ? [
@@ -317,6 +324,8 @@ try {
             ...process.env,
             TEST_BASE_URL: base,
             TEST_OUTPUT_DIR: check.output,
+            // The Worker's local state: a check may seed its D1 (scripts/refs-chips-browser.ts).
+            TEST_WORKER_STATE: resolve(privateDirectory, "worker-state"),
           },
         );
         const result = await awaitOwnedBrowserPhase({

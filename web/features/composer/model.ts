@@ -93,6 +93,7 @@ export function mentionPicks(
       agent: false,
       kind: undefined as string | undefined,
       invite: false,
+      agent_id: undefined as string | undefined,
     }));
   for (const agent of agents)
     if (
@@ -111,6 +112,7 @@ export function mentionPicks(
         agent: true,
         kind: agent.kind,
         invite: false,
+        agent_id: agent.agent_id,
       });
   // @room calls everyone in the room (the server reads @sala/@todos the same way).
   people.push({
@@ -120,6 +122,7 @@ export function mentionPicks(
     agent: false,
     kind: undefined,
     invite: false,
+    agent_id: undefined,
   });
   const matches = (person: { handle: string; label: string; email: string }) =>
     !query ||
@@ -149,6 +152,7 @@ export function mentionPicks(
               agent: false,
               kind: undefined,
               invite: true,
+              agent_id: undefined,
             };
           })
           .filter(matches)

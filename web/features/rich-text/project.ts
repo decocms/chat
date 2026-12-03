@@ -48,6 +48,30 @@ function mentions(text: string, context: RichContext): RichNode[] {
   let at = 0;
   for (const token of parseRefs(text)) {
     const start = token.start;
+    // Its refs first (refs plan, item 10): an agent chip under its current name (a rename shows), or the person.
+    const ref = context.author?.refs?.[token.key];
+    if (ref) {
+      if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+      out.push(
+        "agent" in ref
+          ? {
+              kind: "agent-mention",
+              text: `@${ref.agent}`,
+              name: ref.agent,
+              owner: ref.email,
+              ownerName: ref.ownerName,
+              yours: ref.email === context.room.me,
+            }
+          : {
+              kind: "mention",
+              text: `@${context.room.handles?.[ref.email] || token.raw}`,
+              who: ref.email,
+              mine: ref.email === context.room.me,
+            },
+      );
+      at = start + token.raw.length + 1;
+      continue;
+    }
     // The author's own agent (`@claude` in Gimenes's message is Gimenes's claude). An agent's name (`claude`) is never
     // a person's, so it wins over a member whose first name is Claude; another known name (`reviewer`) comes after
     // the people.
