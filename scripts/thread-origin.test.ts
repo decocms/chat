@@ -562,3 +562,92 @@ test("start_thread before the model answers keeps the agent's title", async () =
   await new Promise((r) => setTimeout(r, 0));
   expect(f.epic(id)?.title).toBe("Push: notificações não chegam");
 });
+
+test('"Abrir thread" on a message: the model names the thread while it has the app\'s cut text; a typed title stays', async () => {
+  const { messageThreadTitle } = await import("../shared/messageThreadTitle");
+  const long =
+    "olha só, as notificações de push não estão chegando nem no desktop nem no celular desde ontem";
+  const f = fixture();
+  const asked: string[] = [];
+  let answer: (t: string | null) => void = () => {};
+  f.book.suggestThreadTitle = (text: string) => {
+    asked.push(text);
+    return new Promise((r) => (answer = r));
+  };
+  const source = f.book.addMessage("main", email, long);
+  const cut = messageThreadTitle(long);
+  expect(
+    await f.run({ t: "epic", title: cut, from: source.id, id: "aaaa0101" }),
+  ).toEqual({ ok: true });
+  expect(f.epic("aaaa0101")?.title).toBe(cut);
+  expect(asked).toEqual([long]);
+  answer("Push: notificações não chegam");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(f.epic("aaaa0101")?.title).toBe("Push: notificações não chegam");
+  expect(
+    f.book.get("doc:aaaa0101")?.startsWith("# Push: notificações não chegam\n"),
+  ).toBe(true);
+
+  // A title that is not the app's cut text (typed by someone) is never sent to the model.
+  const other = f.book.addMessage("main", email, "e o onboarding novo?");
+  expect(
+    await f.run({
+      t: "epic",
+      title: "Onboarding",
+      from: other.id,
+      id: "aaaa0102",
+    }),
+  ).toEqual({ ok: true });
+  expect(asked).toHaveLength(1);
+
+  // Renamed before the model answers: the person's title stays.
+  const third = f.book.addMessage(
+    "main",
+    email,
+    "o deploy quebrou de novo no staging",
+  );
+  await f.run({
+    t: "epic",
+    title: messageThreadTitle("o deploy quebrou de novo no staging"),
+    from: third.id,
+    id: "aaaa0103",
+  });
+  await f.run({
+    t: "epic.rename",
+    id: "aaaa0103",
+    title: "Deploy: staging quebrado",
+  });
+  answer("Deploy: staging quebrou de novo");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(f.epic("aaaa0103")?.title).toBe("Deploy: staging quebrado");
+});
+
+test("the router's answer thread gets the model's title; the cut text stays when the model fails", async () => {
+  const { cutTitle } = await import("../src/threadTitle");
+  const long =
+    "por que o custo de aquisição de clientes subiu tanto no último trimestre comparado com o anterior?";
+  const f = fixture();
+  let answer: (t: string | null) => void = () => {};
+  f.book.suggestThreadTitle = () => new Promise((r) => (answer = r));
+  f.book.agentOpenDoc = async () => ({ ok: true, opened_in_tabs: 0, note: "" });
+  const q = f.book.addMessage("main", email, long);
+  await f.book.makeAnswerThread(q.id, email, long);
+  const [routed] = f.book.epicsFrom(q.id);
+  expect(f.epic(routed.id)?.title).toBe(cutTitle(long));
+  answer("CAC: alta no último trimestre");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(f.epic(routed.id)?.title).toBe("CAC: alta no último trimestre");
+  expect(f.book.get(`doc:${routed.id}`)).toBe(
+    "# CAC: alta no último trimestre\n",
+  );
+
+  const g = fixture();
+  g.book.suggestThreadTitle = async () => null;
+  g.book.agentOpenDoc = async () => ({ ok: true, opened_in_tabs: 0, note: "" });
+  const q2 = g.book.addMessage("main", email, "quanto custa o plano anual?");
+  await g.book.makeAnswerThread(q2.id, email, "quanto custa o plano anual?");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(g.epic(g.book.epicsFrom(q2.id)[0].id)?.title).toBe(
+    "quanto custa o plano anual?",
+  );
+});
