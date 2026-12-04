@@ -2,7 +2,8 @@
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
-  import { favoriteRooms, waitsByRoom } from "../home/model";
+  import { favoriteRooms } from "../home/model";
+  import { needsYouHere } from "../waits/model";
   import type { AppNavigationSession } from "./controller";
   import FavoriteStar from "./FavoriteStar.svelte";
   import RoomLink from "./RoomLink.svelte";
@@ -29,7 +30,6 @@
   const uid = $props.id();
   const t = $derived(createApplicationCopy(lang));
   const rooms = $derived(favoriteRooms($personal.me?.books ?? [], $starred));
-  const waits = $derived(waitsByRoom($personal.me?.waits ?? []));
 </script>
 
 {#if rooms.length}<section
@@ -48,7 +48,7 @@
           <RoomLink
             {room}
             seen={$personal.seen[room.id] ?? 0}
-            waits={waits.get(room.id) ?? []}
+            waiting={needsYouHere($personal.me, room.id)}
             now={$personal.now}
             {lang}
             selected={current === room.id}
