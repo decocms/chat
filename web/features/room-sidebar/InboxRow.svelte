@@ -39,6 +39,7 @@
     onopen,
     menu,
     menuOpen = false,
+    shortcut = null,
     ...rest
   }: {
     /** A link (a DM) or, without it, a button (a thread). */
@@ -74,6 +75,9 @@
     menu?: OpenRoomMenu;
     /** The row's menu is open: the row reads as hovered and its tooltip stays away. */
     menuOpen?: boolean;
+    /** A thread among the list's first rows: its digit (the hint on the avatar), its keys for `aria-keyshortcuts`,
+     *  and the tooltip's line. The modifier with the digit opens the row (InboxList). */
+    shortcut?: { digit: number; aria: string; tip: string } | null;
     [key: `data-${string}`]: string | undefined;
   } = $props();
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -83,6 +87,7 @@
     const extra = [
       ...(badge ? badgeTip(badge, t) : []),
       ...(count ? [count.label] : []),
+      ...(shortcut ? [shortcut.tip] : []),
     ].filter((l) => !tip.includes(l));
     return [...tip, ...extra];
   });
@@ -91,7 +96,14 @@
 </script>
 
 {#snippet body()}
-  <span class="relative z-[1] shrink-0">{@render avatar()}</span>
+  <span class="relative z-[1] shrink-0"
+    >{@render avatar()}{#if shortcut}<!-- The row's digit, on the avatar's corner: the title line keeps its time and the preview line its badge. --><kbd
+        data-inbox-digit
+        aria-hidden="true"
+        class="absolute -top-1.5 -left-2 inline-flex size-4 items-center justify-center rounded-sm border border-border bg-background font-sans text-[10px] leading-none font-medium text-muted-foreground max-md:hidden"
+        >{shortcut.digit}</kbd
+      >{/if}</span
+  >
   <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
     <span data-inbox-title-line class="flex h-5 min-w-0 items-center gap-1.5">
       <span
@@ -185,7 +197,9 @@
       {...props}
       type="button"
       use:roomMenuTrigger={menu}
-      aria-keyshortcuts={menu ? "Shift+F10" : undefined}
+      aria-keyshortcuts={[menu && "Shift+F10", shortcut?.aria]
+        .filter(Boolean)
+        .join(" ") || undefined}
       aria-current={selected ? "page" : undefined}
       class={cn(
         ROW,

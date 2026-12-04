@@ -4749,5 +4749,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No new `track()` event: the link is the existing message link.
 - Other options: Link a bare `#m<id>` only when the message is loaded (most old messages would stay text). Put the tooltip in the projection (the session's key would need every message). Draw a chip with the avatar, as for a pasted link (a request for each link).
 - Risk: low. Text such as `#m2` that is not a message id becomes a link that opens nothing. A bare `#123` is unchanged: a test asserts it.
+
+### 2026-12-04 · feat/sidebar-thread-digit-shortcuts · Digits open the first rows of the room's inbox
+
+- Agent: Claude Fable 5.2
+- Context: The request: in a room, the first threads of the sidebar get a number, and Cmd+1 to Cmd+8 open them, in the order that the list shows now (it changes with Pra você, Todas and Done). It did not say where the number goes, when it shows, what a browser tab does, or what the search does.
+- Decision:
+  - The order is `view.rows` of `InboxList`, the list that the rows are drawn from (the open chip's rows, in `inboxOrder`). A row that fades out has no digit. Fewer than 8 rows: only those rows have a digit, and a higher digit does nothing (the key is not taken).
+  - "Fixados" has no digit. It is a different block with pinned messages, files and apps, not thread rows. A pinned thread has its digit by its place in the list.
+  - The inline search (`/`) has no digit and the keys do nothing there: its results are a different list, and its field has the focus.
+  - The digit always shows (not only while the key is down). The request says that the rows have a number. A hint that comes and goes with ⌘ would blink on each ⌘C or ⌘Tab. It is a 16 px `kbd` on the corner of the avatar, in the look of the search dialog's `kbd`, so the title line keeps its time and the preview line its badge. The row's tooltip has a line with the keys ("Atalho: ⌘1, ⌃1"), and the row has `aria-keyshortcuts`.
+  - Keys: ⌘1 to ⌘8 on a Mac, Ctrl+1 to Ctrl+8 elsewhere, by the physical key (`event.code`), without Shift or Alt. A browser tab keeps these keys for its own tabs and the page does not get them: they work in the installed app (PWA window, deco.chat app). On a Mac, ⌃1 to ⌃8 is a second binding, for a browser tab. Chrome and Safari do not use it, it types nothing in a field, and the app has no other shortcut on it. Outside a Mac there is no second binding: Alt with a digit changes tabs in Chrome and Firefox on Linux.
+  - Computer only: the hint is `max-md:hidden` and the handler stops on `MOBILE_QUERY`. It also stops under an open dialog (the search dialog, a settings dialog) and when another handler took the key.
+  - It works with the focus in the composer. The composer's shortcuts do not use a digit without Shift (⌘⇧9 is the quote).
+  - No new `track()` event: the shortcut opens a thread as a click on its row does. It is not a new surface.
+  - The key test (`digitRow`) is in `inbox.ts` with the rest of the inbox's pure code. The app has no shortcut registry: ⌘K and ⌥⌘B each have their own listener.
+- Other options: Show the digit only while ⌘ is down. Put the digit at the end of the title line (it moves the time). Number the pinned items first. Use Alt with a digit as the second binding (on a Mac it types a character in the composer).
+- Risk: low. On a Mac with the system shortcut "Switch to Desktop N" turned on (off by default), macOS takes ⌃ with a digit and the second binding does nothing. The menu of the deco.chat app (decocms/chat-desktop) was not checked for ⌘ with a digit.
 - Undo: Revert the commit.
 - Status: open

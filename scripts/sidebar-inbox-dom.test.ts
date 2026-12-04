@@ -700,3 +700,162 @@ test("the pin button slides Fixados open and shut in CSS (grid rows 0fr ↔ 1fr,
   target.remove();
   localStorage.removeItem("vb:inboxPins:slide");
 });
+
+test("digits: the first 8 rows as drawn carry 1 to 8, and the modifier with a digit opens that row, per chip", () => {
+  const epics = Array.from({ length: 24 }, (_, i) => ({
+    id: `e${i}`,
+    title: `Thread ${i}`,
+    tasks: [],
+    owner: i % 2 ? ME : "ana@deco.cx",
+    from_msg: null,
+    parent: null,
+    status: i % 3 === 0 ? "done" : null,
+    prod: null,
+    created: i,
+    last: i,
+  }));
+  const messages = epics.map(
+    (e, i) =>
+      ({
+        id: i + 1,
+        thread: e.id,
+        author: i % 2 ? ME : "ana@deco.cx",
+        ts: i,
+        text: `m${i}`,
+      }) as Room["messages"][number],
+  );
+  const opened: string[] = [];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const app = mount(InboxList, {
+    target,
+    props: {
+      room: baseRoom({
+        at: 1,
+        epics: epics as unknown as Room["epics"],
+        messages,
+      }),
+      thread: "main",
+      vb,
+      onopen: (id: string) => opened.push(id),
+    },
+  });
+  flushSync();
+  // The rows a person sees, in the order of the page.
+  const drawn = () =>
+    [...target.querySelectorAll("[data-inbox-wrap]")]
+      .filter((el) => !classes(el).has("hidden"))
+      .map((el) => el.getAttribute("data-inbox-wrap")!);
+  const digits = () =>
+    [...target.querySelectorAll("[data-inbox-digit]")].map((el) => [
+      el.closest("[data-inbox-wrap]")!.getAttribute("data-inbox-wrap"),
+      el.textContent,
+    ]);
+  const press = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    window.dispatchEvent(event);
+    flushSync();
+    return event;
+  };
+  const seen: string[][] = [];
+  for (const chip of ["you", "all", "done"]) {
+    (
+      target.querySelector(`[data-inbox-chip="${chip}"]`) as HTMLElement
+    ).click();
+    flushSync();
+    const rows = drawn();
+    seen.push(rows.slice(0, 8));
+    expect(rows.length).toBeGreaterThanOrEqual(8);
+    expect(digits()).toEqual(
+      rows.slice(0, 8).map((id, index) => [id, String(index + 1)]),
+    );
+    opened.length = 0;
+    const event = press({ code: "Digit3", key: "3", ctrlKey: true });
+    expect(opened).toEqual([rows[2]!]);
+    expect(event.defaultPrevented).toBe(true);
+  }
+  // The three chips do not show the same first rows: the digit follows the chip.
+  expect(new Set(seen.map((rows) => rows.join())).size).toBe(3);
+  // The hint is quiet, hidden on a phone and from a screen reader; the row says its keys.
+  const hint = target.querySelector("[data-inbox-digit]")!;
+  expect(classes(hint).has("max-md:hidden")).toBe(true);
+  expect(hint.getAttribute("aria-hidden")).toBe("true");
+  expect(
+    hint.closest("[data-inbox-row]")!.getAttribute("aria-keyshortcuts"),
+  ).toContain("Control+1");
+  // A digit alone, Shift or Alt with it, and 9 are not ours.
+  opened.length = 0;
+  expect(press({ code: "Digit3", key: "3" }).defaultPrevented).toBe(false);
+  press({ code: "Digit3", key: "#", ctrlKey: true, shiftKey: true });
+  press({ code: "Digit3", key: "3", ctrlKey: true, altKey: true });
+  expect(press({ code: "Digit9", ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(opened).toEqual([]);
+  // The inline search draws another list: no digits there, and the keys do nothing.
+  document.body.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "/", bubbles: true }),
+  );
+  flushSync();
+  expect(target.querySelector("[data-inbox-digit]")).toBeNull();
+  expect(
+    press({ code: "Digit1", key: "1", ctrlKey: true }).defaultPrevented,
+  ).toBe(false);
+  expect(opened).toEqual([]);
+  target
+    .querySelector("[data-inbox-search-input]")!
+    .dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  flushSync();
+  // A phone has no handler.
+  const media = globalThis.matchMedia;
+  globalThis.matchMedia = ((query: string) => ({
+    ...media(query),
+    matches: /max-width/.test(query),
+  })) as typeof matchMedia;
+  press({ code: "Digit1", key: "1", ctrlKey: true });
+  globalThis.matchMedia = media;
+  expect(opened).toEqual([]);
+  press({ code: "Digit1", key: "1", ctrlKey: true });
+  expect(opened).toEqual([drawn()[0]!]);
+  unmount(app);
+  target.remove();
+});
+
+test("digits: fewer than 8 rows number only those rows, and a digit past the last row is left alone", () => {
+  const opened: string[] = [];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const app = mount(InboxList, {
+    target,
+    props: {
+      room: baseRoom({
+        at: 1,
+        epics: [epic("a", "Primeira"), epic("b", "Segunda")] as Room["epics"],
+        messages: [message(1, "a", "oi"), message(2, "b", "olá")],
+      }),
+      thread: "main",
+      vb,
+      onopen: (id: string) => opened.push(id),
+    },
+  });
+  flushSync();
+  expect(
+    [...target.querySelectorAll("[data-inbox-digit]")].map(
+      (el) => el.textContent,
+    ),
+  ).toEqual(["1", "2"]);
+  const event = new KeyboardEvent("keydown", {
+    code: "Digit5",
+    ctrlKey: true,
+    cancelable: true,
+  });
+  window.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(opened).toEqual([]);
+  unmount(app);
+  target.remove();
+});

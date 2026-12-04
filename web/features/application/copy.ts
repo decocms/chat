@@ -304,6 +304,7 @@ const EN: Readonly<Record<string, string>> = {
   "Buscar threads e mensagens": "Search threads and messages",
   "Fechar busca": "Close search",
   "Buscar (/)": "Search (/)",
+  "Atalho: {keys}": "Shortcut: {keys}",
   "Mostrar fixados": "Show pinned",
   "Busque por título de thread ou texto de mensagem.":
     "Search thread titles or message text.",
