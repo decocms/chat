@@ -2,6 +2,7 @@
 // UTC day in D1 `user_stats`, shown as a profile with titles (shared/titles.ts). A profile never carries the email.
 // Who can see one: yourself, anyone who shares a room with you (the hover card), and anyone at all once you turn the
 // public page on (/u/<handle>).
+import { UID_RE } from "../shared/inline/urls";
 import { AGENT_HANDLE } from "../shared/agentNames";
 import { agentFullName, handleClashes, ownerHandle } from "../shared/refs";
 import { namesRoomsOf } from "./refsNames";
@@ -193,10 +194,13 @@ export async function profileFor(
   who: string,
 ): Promise<ProfileResult | null> {
   const byEmail = who.includes("@");
-  if (byEmail && !viewer) return null;
+  // A person mention link's opaque id (users.uid, /u/:uid): the native app opens their profile by it. Signed in only,
+  // as by email.
+  const byUid = !byEmail && UID_RE.test(who);
+  if ((byEmail || byUid) && !viewer) return null;
   const u = await db
     .prepare(
-      `SELECT email, name, avatar, handle, profile_public, created_at FROM users WHERE ${byEmail ? "email" : "handle"} = ?`,
+      `SELECT email, name, avatar, handle, profile_public, created_at FROM users WHERE ${byEmail ? "email" : byUid ? "uid" : "handle"} = ?`,
     )
     .bind(who.toLowerCase())
     .first<UserRow>();

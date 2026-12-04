@@ -8,6 +8,7 @@ import {
   chipOf,
   clipText,
   entityOf,
+  flatSpans,
   flatText,
   link,
   linkify,
@@ -206,4 +207,27 @@ describe("linkText (PR 2: the stored text)", () => {
       `[@ana-claude](${A}) faz Y, cc [@ana](${P})`,
     );
   });
+});
+
+test("flatSpans: refs spans of the stored text land on the flat text", () => {
+  const A = "https://chat.decocms.com/a/a_1";
+  const text = `oi [@velho](${A}) e @bruna`;
+  const flat = flatText(text, () => "ana-claude");
+  expect(flat).toBe("oi @ana-claude e @bruna");
+  const spans = flatSpans(
+    text,
+    [
+      { start: 3, end: 3 + `[@velho](${A})`.length, id: "a" },
+      { start: text.indexOf("@bruna"), end: text.length, id: "p" },
+    ],
+    () => "ana-claude",
+  );
+  expect(spans.map((s) => flat.slice(s.start, s.end))).toEqual([
+    "@ana-claude",
+    "@bruna",
+  ]);
+  // Plain text: the same spans.
+  expect(flatSpans("oi @x", [{ start: 3, end: 5 }])).toEqual([
+    { start: 3, end: 5 },
+  ]);
 });

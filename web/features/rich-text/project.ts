@@ -84,7 +84,8 @@ function mentions(text: string, context: RichContext): RichNode[] {
       at = start + token.raw.length + 1;
       continue;
     }
-    if (!who) continue;
+    // A message with refs or links names people only through them (PR 3): its other @tags stay text.
+    if (!who || context.author?.exact) continue;
     if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
     // Shown as the person's @handle today (whoever typed @rafael before they became @valls sees @valls).
     const current = who === "ai" ? null : context.room.handles?.[who!];

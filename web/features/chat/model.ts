@@ -598,8 +598,9 @@ export function messageAuthor(
       : vb.name(message.author);
 }
 
-/** Who wrote a message, for the chips in it: its refs, then the agents its text names by full form (an agent's message
- *  is its person's too). Undefined for @vibe's. */
+/** Who wrote a message, for the chips in it (an agent's message is its person's too). Undefined for @vibe's. Its mention
+ *  links by id, else its refs (an old message: refs and no links, kept since there is no backfill); only a legacy
+ *  message with neither (from before the refs plan) is read by the full forms its text names (PR 3). */
 export function mentionAuthor(
   message: Pick<ChatMessage, "author" | "kind"> &
     Partial<Pick<ChatMessage, "text" | "refs">>,
@@ -619,24 +620,26 @@ export function mentionAuthor(
       }
     );
   };
-  // The full forms the text names (only those, not the whole roster): read when a tag has no ref.
-  const fullForms = vb.agentsByFull
-    ? Object.fromEntries(
-        parseRefs(message.text ?? "").flatMap((t) => {
-          const id = vb.agentsByFull![t.key];
-          const s = id && seat(id);
-          return s ? [[t.key, s]] : [];
-        }),
-      )
-    : {};
+  const links = mentionLinks(
+    message.text ?? "",
+    vb.pageUrl ?? (typeof location !== "undefined" ? location.href : undefined),
+  );
+  const exact = !!tags || links.length > 0;
+  // A legacy message only: the full forms its text names (not the whole roster).
+  const fullForms =
+    !exact && vb.agentsByFull
+      ? Object.fromEntries(
+          parseRefs(message.text ?? "").flatMap((t) => {
+            const id = vb.agentsByFull![t.key];
+            const s = id && seat(id);
+            return s ? [[t.key, s]] : [];
+          }),
+        )
+      : {};
   // The agents its mention links name, by id (only those): a chip under the current full form, never the label.
   const agents = Object.fromEntries(
     // Links to this app as served here count too (a dev or preview origin), as the renderer reads them.
-    mentionLinks(
-      message.text ?? "",
-      vb.pageUrl ??
-        (typeof location !== "undefined" ? location.href : undefined),
-    ).flatMap((l) => {
+    links.flatMap((l) => {
       const s = l.kind === "agent" && seat(l.id);
       return s ? [[l.id, s]] : [];
     }),
@@ -644,6 +647,7 @@ export function mentionAuthor(
   return {
     email: message.author,
     name: vb.name(message.author),
+    ...(exact ? { exact: true as const } : {}),
     ...(Object.keys(fullForms).length ? { fullForms } : {}),
     ...(Object.keys(agents).length ? { agents } : {}),
     ...(tags
