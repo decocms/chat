@@ -78,6 +78,22 @@ function mentions(text: string, context: RichContext): RichNode[] {
     const named = agentMentionTarget(token.raw, context.author);
     const who = named?.generic ? null : mentionTarget(token.raw, context);
     const agent = who ? null : named;
+    // Another person's agent by its full form (no refs yet, or none): a person's tag still wins, as on the server.
+    const full =
+      who || agent ? undefined : context.author?.fullForms?.[token.key];
+    if (full) {
+      if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+      out.push({
+        kind: "agent-mention",
+        text: `@${full.agent}`,
+        name: full.agent,
+        owner: full.email,
+        ownerName: full.ownerName,
+        yours: full.email === context.room.me,
+      });
+      at = start + token.raw.length + 1;
+      continue;
+    }
     if (!who && !agent) continue;
     if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
     if (agent && context.author) {

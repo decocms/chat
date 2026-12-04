@@ -1,4 +1,4 @@
-import { agentsByIdOf } from "../chat/model";
+import { rosterAgents } from "../chat/model";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
 import { classify } from "../optimistic";
@@ -1370,8 +1370,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     ...(data?.agents ?? []),
                     ...(data ? callableOf(data, scope.account) : []),
                   ]),
-                  // Once per roster, never per message (refs plan, item 10).
-                  agentsById: agentsByIdOf(data?.roster, value.handles),
+                  // Once per roster, never per message (refs plan, item 10): by id, and by full form.
+                  ...rosterAgents(data?.roster, value.handles),
                 },
                 actions,
                 onloadolder: () => {

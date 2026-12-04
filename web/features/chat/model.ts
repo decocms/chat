@@ -1,7 +1,9 @@
 import {
+  agentFullForms,
   agentFullName,
   canonicalText,
   ownerHandle,
+  parseRefs,
   refTags,
   type RefAgents,
 } from "../../../shared/refs";
@@ -602,15 +604,30 @@ export function messageAuthor(
 export function mentionAuthor(
   message: Pick<ChatMessage, "author" | "kind"> &
     Partial<Pick<ChatMessage, "text" | "refs">>,
-  vb: Pick<ChatBridge, "name" | "agentNames" | "agentsById">,
+  vb: Pick<ChatBridge, "name" | "agentNames" | "agentsById" | "agentsByFull">,
 ): RichAuthor | undefined {
   if (message.author === "ai") return undefined;
   // Who its @tags named when it was posted (refs plan, item 10): the chips read this first, then the text.
   const tags = refTags(message.text ?? "", message.refs);
+  const seat = (id: string) => {
+    const a = vb.agentsById?.[id];
+    return a && { agent: a.name, email: a.email, ownerName: vb.name(a.email) };
+  };
+  // The full forms the text names (only those, not the whole roster): read when a tag has no ref.
+  const fullForms = vb.agentsByFull
+    ? Object.fromEntries(
+        parseRefs(message.text ?? "").flatMap((t) => {
+          const id = vb.agentsByFull![t.key];
+          const s = id && seat(id);
+          return s ? [[t.key, s]] : [];
+        }),
+      )
+    : {};
   return {
     email: message.author,
     name: vb.name(message.author),
     agents: vb.agentNames?.[message.author],
+    ...(Object.keys(fullForms).length ? { fullForms } : {}),
     ...(tags
       ? {
           refs: Object.fromEntries(
@@ -660,6 +677,15 @@ export function agentsByIdOf(
         : [],
     ),
   );
+}
+
+/** The roster's agents by id and by full form (ChatBridge agentsById, agentsByFull). */
+export function rosterAgents(
+  roster: Parameters<typeof agentsByIdOf>[0],
+  handles: Readonly<Record<string, string>> = {},
+) {
+  const agentsById = agentsByIdOf(roster, handles);
+  return { agentsById, agentsByFull: agentFullForms(agentsById) };
 }
 
 /** email → the @names of that person's agents that this room knows: the agents in its presence (each with its name
