@@ -16,7 +16,7 @@ The room screen has five areas, from left to right.
 
 The sidebar names the room. The top bar names the view. Do not show the room's name two times.
 
-On a computer, the first 8 rows of the room's inbox, as drawn under the open chip, show a digit. ⌘1 to ⌘8 (Ctrl+1 to Ctrl+8) open the row at that place. On a Mac ⌃1 to ⌃8 open it too, because a browser tab keeps ⌘ with a digit for its own tabs. The search results and "Fixados" have no digit.
+On a computer, ⌘1 to ⌘8 (Ctrl+1 to Ctrl+8) open the first 8 rows of the room's inbox, as drawn under the open chip, by their place. A row shows its keys (⌘3, or Ctrl+3) only while the pointer is on it. At rest the row has no hint. On a Mac ⌃1 to ⌃8 open the rows too, because a browser tab keeps ⌘ with a digit for its own tabs. The search results and "Fixados" have no keys.
 
 A thread with an unsent draft in its composer on this device shows the draft on its row, in place of the last message: a pencil and "Rascunho: <text>" ("Draft:"), with the pencil and the label in the warning color. The row keeps its time, its badge, its place in the list and its chip. The row of the open thread does not show it, because its composer is on screen. For the main thread, the room's name shows the pencil. Only this browser knows a draft: the server and other devices do not.
 

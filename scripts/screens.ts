@@ -3556,8 +3556,9 @@ async function threadMenuScreens(
 }
 
 /**
- * The digits of the room's inbox (--digits): at 1440 px, under each chip, the first 8 rows as drawn carry 1 to 8 and
- * the modifier with 2 opens the second row, also from the composer. At 390 px the drawer shows no digit.
+ * The digits of the room's inbox (--digits): at 1440 px, under each chip, the first 8 rows as drawn carry the keys of
+ * 1 to 8 as a hint that shows only while the pointer is on the row, and the modifier with 2 opens the second row, also
+ * from the composer. At 390 px the drawer shows no hint.
  */
 async function digitScreens(
   browser: import("playwright").Browser,
@@ -3621,16 +3622,28 @@ async function digitScreens(
     await page.screenshot({ path: join(out, file) });
     shots.push(file);
   };
-  /** The rows a person sees, in the page's order, each with its digit. */
+  /** The rows a person sees, in the page's order, each with its hint: the text, if it shows now, and the row's box. */
   const drawn = (page: Page) =>
     page
       .locator("[data-room-sidebar] [data-inbox-wrap]:visible")
       .evaluateAll((rows) =>
-        rows.map((row) => ({
-          id: row.getAttribute("data-inbox-wrap")!,
-          digit: row.querySelector("[data-inbox-digit]")?.textContent ?? null,
-        })),
+        rows.map((row) => {
+          const hint = row.querySelector("[data-inbox-digit]");
+          const box = row.getBoundingClientRect();
+          return {
+            id: row.getAttribute("data-inbox-wrap")!,
+            digit: hint?.textContent ?? null,
+            shown: hint ? getComputedStyle(hint).opacity !== "0" : false,
+            box: [box.x, box.y, box.width, box.height].join(),
+          };
+        }),
       );
+  // The hint's keys as this computer writes them: "⌘3" on a Mac, "Ctrl+3" elsewhere.
+  const mod = (await desk.evaluate(() =>
+    /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent),
+  ))
+    ? "⌘"
+    : "Ctrl+";
   const opened = (page: Page, thread: string) =>
     page.waitForFunction(
       (t) => new URL(location.href).searchParams.get("t") === t,
@@ -3645,15 +3658,35 @@ async function digitScreens(
     const rows = await drawn(desk);
     if (rows.length < 2) throw new Error(`digits: ${chip} has no two rows`);
     rows.forEach((row, index) => {
-      const want = index < 8 ? String(index + 1) : null;
+      const want = index < 8 ? `${mod}${index + 1}` : null;
       if (row.digit !== want)
         throw new Error(
-          `digits: ${chip}, row ${index + 1} shows ${row.digit}, not ${want}`,
+          `digits: ${chip}, row ${index + 1} has ${row.digit}, not ${want}`,
         );
     });
     lists.push(rows.map((row) => row.id).join());
+    // At rest no row shows its hint.
     await desk.mouse.move(700, 450);
+    if ((await drawn(desk)).some((row) => row.shown))
+      throw new Error(`digits: ${chip} shows a hint with no pointer on a row`);
     await shot(desk, `digits-${chip}-1440.png`);
+    if (chip === "all") {
+      // The pointer on the third row: only that row shows its hint, and no row moves.
+      await desk
+        .locator(`[data-room-sidebar] [data-inbox-row="${rows[2]!.id}"]`)
+        .hover();
+      const hovered = await drawn(desk);
+      if (hovered.filter((row) => row.shown).length !== 1 || !hovered[2]!.shown)
+        throw new Error("digits: the pointer on a row does not show its hint");
+      if (hovered.some((row, index) => row.box !== rows[index]!.box))
+        throw new Error("digits: a row moved when the hint showed");
+      await desk.screenshot({
+        path: join(out, "digits-hover-1440.png"),
+        clip: { x: 0, y: 0, width: 520, height: 520 },
+      });
+      shots.push("digits-hover-1440.png");
+      await desk.mouse.move(700, 450);
+    }
     await desk.keyboard.press("ControlOrMeta+Digit2");
     await opened(desk, rows[1]!.id);
     if (chip === "all") await shot(desk, "digits-all-second-1440.png");
@@ -3702,7 +3735,7 @@ async function digitScreens(
   await phone.locator("[data-inbox-chip=all]").tap();
   await phone.locator("[data-inbox-wrap]:visible").first().waitFor();
   if (await phone.locator("[data-inbox-digit]:visible").count())
-    throw new Error("digits: the phone drawer shows a digit");
+    throw new Error("digits: the phone drawer shows a hint");
   await shot(phone, "digits-390.png");
   await phone.close();
 }

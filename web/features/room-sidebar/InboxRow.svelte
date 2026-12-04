@@ -80,9 +80,10 @@
     menu?: OpenRoomMenu;
     /** The row's menu is open: the row reads as hovered and its tooltip stays away. */
     menuOpen?: boolean;
-    /** A thread among the list's first rows: its digit (the hint on the avatar), its keys for `aria-keyshortcuts`,
-     *  and the tooltip's line. The modifier with the digit opens the row (InboxList). */
-    shortcut?: { digit: number; aria: string; tip: string } | null;
+    /** A thread among the list's first rows: its keys as the hint writes them ("⌘1", only while the pointer is on
+     *  the row), its keys for `aria-keyshortcuts`, and the tooltip's line. The modifier with the digit opens the row
+     *  (InboxList). */
+    shortcut?: { hint: string; aria: string; tip: string } | null;
     [key: `data-${string}`]: string | undefined;
   } = $props();
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -102,11 +103,11 @@
 
 {#snippet body()}
   <span class="relative z-[1] shrink-0"
-    >{@render avatar()}{#if shortcut}<!-- The row's digit, on the avatar's corner: the title line keeps its time and the preview line its badge. --><kbd
+    >{@render avatar()}{#if shortcut}<!-- The row's keys, only while the pointer is on the row. On the avatar's corner and out of the flow: the row does not move, and the title line keeps its time and the preview line its badge. --><kbd
         data-inbox-digit
         aria-hidden="true"
-        class="absolute -top-1.5 -left-2 inline-flex size-4 items-center justify-center rounded-sm border border-border bg-background font-sans text-[10px] leading-none font-medium text-muted-foreground max-md:hidden"
-        >{shortcut.digit}</kbd
+        class="pointer-events-none absolute -top-1.5 -left-2 inline-flex h-4 items-center justify-center rounded-sm border border-border bg-background px-1 font-sans text-[10px] leading-none font-medium whitespace-nowrap text-muted-foreground opacity-0 group-hover/row:opacity-100 max-md:hidden"
+        >{shortcut.hint}</kbd
       >{/if}</span
   >
   <span class="relative z-[1] flex min-w-0 flex-1 flex-col gap-0.5">
