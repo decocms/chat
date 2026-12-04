@@ -272,6 +272,7 @@ import {
   mentionLinks,
   searchableText,
   type Names,
+  type LinkCtx,
 } from "../shared/inline";
 import {
   ASK_OPENER,
@@ -295,6 +296,7 @@ import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
 import {
   agentNamesById,
+  linkAgents,
   refsEvidence,
   roomSeats,
   seatIdsOf,
@@ -1779,6 +1781,8 @@ export class Book extends DurableObject<Env> {
     );
     if (due.length) {
       const names = await this.names();
+      // addMessage links with the room as last read (linkNow): read it fresh for these writes.
+      await this.linkContext().catch(() => {});
       for (const r of due) {
         const thread = this.knownThread(r.thread) ? r.thread : "main";
         // Old set_reminder rows (no file) posted as the person; file reminders are @vibe speaking for them.
@@ -2089,8 +2093,9 @@ export class Book extends DurableObject<Env> {
   /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM): one @vibe line, tag issue, the app folds
    *  consecutive ones into one line. Quiet: no unread dot, no inbox bump, so listening Claudes don't wake for it. */
   /** A loud line from @vibe (mentions mail and wake listeners), e.g. an MCP write waiting on the connection's owner. */
-  vibePost(bookId: string, thread: string, text: string) {
+  async vibePost(bookId: string, thread: string, text: string) {
     this.bind(bookId);
+    await this.warmLinks(text);
     return this.addMessage(thread || "main", "ai", text, {}).id as number;
   }
   issuePost(bookId: string, head: string, what: string) {
@@ -3010,6 +3015,8 @@ export class Book extends DurableObject<Env> {
     bookId: string,
     lines: readonly { name: string; text: string }[],
   ): Promise<number> {
+    // addMessage links with the room as last read (linkNow): read it fresh when a line has an @.
+    await this.warmLinks(lines.map((l) => l.text).join("\n")); // raw-text: only whether a line has an @
     this.bind(bookId);
     if (this.transcriptOff) return 0;
     // The call's thread, also just after the call: its last part comes when the people have left.
@@ -3499,39 +3506,69 @@ export class Book extends DurableObject<Env> {
     );
   }
 
-  /** `text` as stored (shared/inline/link.ts): its plain @tags that name a member or a seated agent as links to
-   *  their ids, the labels of known links as the current names. Reads D1 only when the text has an @. Never fails: on an
-   *  error the text goes as it came (it still renders and wakes by name, as before PR 2). */
-  async linkText(text: string): Promise<string> {
-    if (!text.includes("@")) return text;
+  /** The room as linkText reads it (members, people's ids, every agent with its earlier names), read from D1 and
+   *  kept for addMessage's own pass (linkNow). Each read on its own: a failed one links less, never nothing. */
+  private linkCache: { ctx: LinkCtx; book: string } | undefined;
+  async linkContext(): Promise<LinkCtx> {
     const book = this.get("book_id") ?? "";
+    const soft = <T>(p: Promise<T>, empty: T) =>
+      p.catch((e) => (console.error("linkText", String(e)), empty));
+    const [members, names, handles, agents, uids] = await Promise.all([
+      soft(this.members(), [] as string[]),
+      soft(this.names(), {}),
+      soft(this.handles(), {}),
+      book ? soft(linkAgents(this.env.DB, book), []) : Promise.resolve([]),
+      soft(this.uids(), {}),
+    ]);
+    const ctx: LinkCtx = {
+      members,
+      names,
+      handles,
+      uids,
+      origin: publicOrigin(this.env),
+      agents: agents.map((a) => ({
+        agent_id: a.agent_id,
+        owner: a.owner,
+        name: a.name,
+        past: a.past,
+        gone: a.gone,
+      })),
+    };
+    this.linkCache = { ctx, book };
+    return ctx;
+  }
+  /** `text` as stored (shared/inline/link.ts): its plain @tags that name a member or an agent of the room (a full form,
+   *  current or past, or the author's own short `@<agent>`) as links to their ids, the labels of known links as the
+   *  current names. Reads D1 only when the text has an @. Never fails: on an error the text goes as it came. */
+  async linkText(text: string, author?: string): Promise<string> {
+    if (!text.includes("@")) return text;
     try {
-      // Each read on its own: a failed one links less (people or agents), never nothing.
-      const soft = <T>(p: Promise<T>, empty: T) =>
-        p.catch((e) => (console.error("linkText", String(e)), empty));
-      const [members, names, handles, seats, uids] = await Promise.all([
-        soft(this.members(), [] as string[]),
-        soft(this.names(), {}),
-        soft(this.handles(), {}),
-        book ? soft(roomSeats(this.env.DB, book), []) : Promise.resolve([]),
-        soft(this.uids(), {}),
-      ]);
-      return linkText(text, {
-        members,
-        names,
-        handles,
-        uids,
-        origin: publicOrigin(this.env),
-        agents: seats.map((s) => ({
-          agent_id: s.agent_id,
-          owner: s.email,
-          name: s.name,
-        })),
-      });
+      return linkText(text, { ...(await this.linkContext()), author });
     } catch (e) {
       console.error("linkText", String(e));
       return text;
     }
+  }
+  /** linkText with the room as last read (addMessage's pass, the one place every message is written): the async
+   *  writers read it fresh just before (linkText, warmLinks). None read yet: the text as it came, and the read starts
+   *  for the next one. */
+  linkNow(text: string, author?: string): string {
+    if (!text.includes("@")) return text;
+    const cache = this.linkCache;
+    if (!cache || cache.book !== (this.get("book_id") ?? "")) {
+      void this.linkContext().catch(() => {});
+      return text;
+    }
+    try {
+      return linkText(text, { ...cache.ctx, author });
+    } catch (e) {
+      console.error("linkText", String(e));
+      return text;
+    }
+  }
+  /** Reads the room for linkNow before a write that has an @ (a writer with no linkText of its own). */
+  async warmLinks(text: string | null | undefined) {
+    if (text?.includes("@")) await this.linkContext().catch(() => {});
   }
 
   /** Who `text` by `author` mentions, as ids (shared/refs/resolve.ts), from the room's members and live seats. Reads D1
@@ -3626,6 +3663,9 @@ export class Book extends DurableObject<Env> {
       sentVia?: SentVia | null;
     } = {},
   ): Msg {
+    // Every message is stored with its mentions as links (Gimenes, thread c9941b41): this is the one place they are all
+    // written, so no writer can skip it. Idempotent: a writer that linked already gets the same text.
+    text = this.linkNow(text, author);
     // A reply points at a message of this room; anything else is dropped rather than refused.
     const replied = extra.replyTo
       ? this.sql
@@ -7721,7 +7761,10 @@ export class Book extends DurableObject<Env> {
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
-    const text = await this.linkText(clipText(raw.trim(), MESSAGE_TEXT_LIMIT));
+    const text = await this.linkText(
+      clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
+      email,
+    );
     // Read before the repeat checks, so no wait comes between them and the insert.
     const app = await this.sentViaFor(email, sentVia);
     // "Aprovar tudo" already approved this permission ask (src/agent.ts post): it is stored closed "auto" and quiet, a
@@ -9075,6 +9118,7 @@ export class Book extends DurableObject<Env> {
       return { ok: true as const, id: msgId };
     }
     if (!this.knownThread(thread)) thread = "main";
+    await this.warmLinks(text);
     const m = this.addMessage(thread, email, text.slice(0, 500), {
       card,
       quiet: true,
@@ -9102,7 +9146,10 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     const clientId = send?.clientId;
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
-    const text = await this.linkText(clipText(raw.trim(), MESSAGE_TEXT_LIMIT));
+    const text = await this.linkText(
+      clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
+      email,
+    );
     // Read before the repeat check, so no wait comes between it and the insert.
     const sentVia = await this.sentViaFor(email, send?.sentVia);
     // Files must already be this room's (uploaded here by a member); a poll needs a question and two options.
@@ -9302,6 +9349,8 @@ export class Book extends DurableObject<Env> {
     answer = false,
     placement?: "same" | "sibling" | "child",
   ) {
+    // addMessage links with the room as last read (linkNow): read it fresh for this write.
+    await this.linkContext().catch(() => {});
     this.bind(bookId);
     // A DM is only a conversation: an epic asked for here goes to the room it belongs to.
     if (this.isDm)
@@ -10473,6 +10522,7 @@ export class Book extends DurableObject<Env> {
         // idempotent, so a retry finds the same text).
         const text = await this.linkText(
           clipText(String(m.text ?? "").trim(), MESSAGE_TEXT_LIMIT),
+          email,
         );
         // Read before the repeat check, so no wait comes between it and the insert.
         const sentVia = await this.sentViaFor(
@@ -10954,6 +11004,7 @@ export class Book extends DurableObject<Env> {
         // and creates the epic from that message.
         // Posted as that person: in their own language, not the room owner's.
         const en = (await this.langs([email]))[email] === "en";
+        await this.warmLinks(`${picked.title} ${picked.why ?? ""} ${picked.tasks.join(" ")}`);
         const tasks = picked.tasks.length
           ? `\n${en ? "Suggested tasks" : "Tarefas sugeridas"}:\n${picked.tasks.map((t) => `- ${t}`).join("\n")}`
           : "";

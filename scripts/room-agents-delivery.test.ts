@@ -5,7 +5,12 @@
 // and listen (roleWake) and read_room (agentRead) wake and mark only the agents in it.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
-import { ROOM_AGENTS_SCHEMA, seatsOf } from "../src/roomAgents";
+import {
+  AGENT_NAMES_SCHEMA,
+  AGENT_NAME_REMEMBER,
+  ROOM_AGENTS_SCHEMA,
+  seatsOf,
+} from "../src/roomAgents";
 import { entityColumns, toEntities } from "./agentEntityFixture";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
@@ -54,9 +59,13 @@ function fixture() {
     `CREATE TABLE sandboxes (email TEXT, book_id TEXT, name TEXT)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, arm TEXT, decision TEXT, why TEXT, source TEXT, reply_id INTEGER, ms INTEGER, cost REAL, text TEXT, ts INTEGER, to_ids TEXT, to_names TEXT, to_by TEXT, PRIMARY KEY (book_id, msg_id, email))`,
+    `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
+    AGENT_NAMES_SCHEMA,
     ...ROOM_AGENTS_SCHEMA,
   ])
     db.run(q);
+  for (const email of [ME, OTHER])
+    db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, email]);
   entityColumns(db);
   db.run(`INSERT INTO machine_rooms VALUES (?, ?, 1)`, [MAC, ROOM]);
   const sql = {
@@ -298,12 +307,12 @@ test("read_room: to_agent is the address, not_for_you = the agent is not in it",
   const f = fixture();
   for (const q of [
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
-    `CREATE TABLE members (book_id TEXT, email TEXT)`,
+    `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   ])
     f.db.run(q);
   f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
-  f.db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, ME]);
+  f.db.run(`INSERT OR IGNORE INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2");
   const named = f.post("main", ME, "@me-claude-2 sobe a #12");
@@ -482,12 +491,12 @@ test("claim: read_room gives claimed_by, and not_for_you to the other agents", a
   const f = fixture();
   for (const q of [
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
-    `CREATE TABLE members (book_id TEXT, email TEXT)`,
+    `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   ])
     f.db.run(q);
   f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
-  f.db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, ME]);
+  f.db.run(`INSERT OR IGNORE INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2");
   const any = f.post("t1", ME, "sobe a #13");
@@ -520,12 +529,12 @@ test("offline (msg 7268 2.4): @name to an offline agent waits in its queue, and 
   const f = fixture();
   for (const q of [
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT)`,
-    `CREATE TABLE members (book_id TEXT, email TEXT)`,
+    `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT)`,
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
   ])
     f.db.run(q);
   f.db.run(`INSERT INTO books VALUES (?, 'Room')`, [ROOM]);
-  f.db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, ME]);
+  f.db.run(`INSERT OR IGNORE INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2", { online: false });
   const named = f.post("main", ME, "@me-claude-2 roda a migração");
@@ -786,4 +795,34 @@ test("thread owner and reply by agent id (refs plan, item 8): a rename keeps the
   expect(
     (await f.to(f.post("main", OTHER, "boa", { reply: old })))?.names,
   ).toEqual(["claude"]);
+});
+
+// Gimenes (thread c9941b41): every write goes through addMessage's linkText, with every name the agent ever had.
+test("a rename: a writer with no linkText of its own (@vibe's post) still stores an old full form as a link by id", async () => {
+  const f = fixture();
+  f.seat("claude-2");
+  f.db.run(`UPDATE room_agents SET name = 'revisor' WHERE id = 'id-claude-2'`);
+  f.db.query(AGENT_NAME_REMEMBER).run("a_idclaude2", ROOM, ME, "claude-2", 1);
+  const sql = (
+    f.book as unknown as {
+      sql: {
+        exec: (q: string, ...p: unknown[]) => { toArray: () => unknown[] };
+      };
+    }
+  ).sql;
+  const text = async (id: number) =>
+    (
+      sql.exec(`SELECT text FROM messages WHERE id = ?`, id).toArray()[0] as {
+        text: string;
+      }
+    ).text;
+  const link = "[@me-revisor](https://chat.decocms.com/a/a_idclaude2)";
+  expect(
+    await text(await f.book.vibePost(ROOM, "main", "**@me-claude-2** olha")),
+  ).toBe(`**${link}** olha`);
+  // Its human's own short tag, old or new.
+  expect(await f.book.linkText("@claude-2 e @revisor", ME)).toBe(
+    `${link} e ${link}`,
+  );
+  expect(await f.book.linkText("@revisor", OTHER)).toBe("@revisor");
 });

@@ -12,7 +12,17 @@ export type LinkCtx = {
   handles: Readonly<Record<string, string>>;
   /** email → users.uid (a member with none is written as plain text). */
   uids: Readonly<Record<string, string>>;
-  agents: readonly { agent_id: string; owner: string; name: string }[];
+  agents: readonly {
+    agent_id: string;
+    owner: string;
+    name: string;
+    /** Its earlier names in this room (agent_names): a tag with an old full form still links to it. */
+    past?: readonly string[];
+    /** Removed or not seated: links by its past and current full forms, but never by the author's short tag. */
+    gone?: boolean;
+  }[];
+  /** The message's author: their own agent's short `@<agent>` links to it too. */
+  author?: string;
   /** The origin new links are written with (the env's PUBLIC_ORIGIN); links on it are read too. */
   origin?: string;
 };
@@ -23,9 +33,28 @@ export type LinkCtx = {
  *  linkText(linkText(x)) === linkText(x). */
 export function linkText(text: string, ctx: LinkCtx): string {
   if (!text.includes("@")) return text;
-  const byFull = new Map(
-    ctx.agents.map((a) => [agentTagOf(a.name, a.owner, ctx.handles), a]),
-  );
+  // Every full form to its agent: current names first (a live seat first), then past ones where no current one is.
+  const byFull = new Map<string, (typeof ctx.agents)[number]>();
+  const forms = (
+    names: (a: (typeof ctx.agents)[number]) => readonly string[],
+  ) => {
+    for (const a of [...ctx.agents].sort((x, y) => +!!x.gone - +!!y.gone))
+      for (const n of names(a)) {
+        const key = agentTagOf(n, a.owner, ctx.handles);
+        if (!byFull.has(key)) byFull.set(key, a);
+      }
+  };
+  forms((a) => [a.name]);
+  forms((a) => a.past ?? []);
+  // The author's own agents by their short name (current, then past): `@claude` from its human is that agent.
+  const byShort = new Map<string, (typeof ctx.agents)[number]>();
+  for (const pass of [
+    (a: (typeof ctx.agents)[number]) => [a.name],
+    (a: (typeof ctx.agents)[number]) => a.past ?? [],
+  ])
+    for (const a of ctx.agents)
+      if (ctx.author && a.owner === ctx.author && !a.gone)
+        for (const n of pass(a)) if (!byShort.has(n)) byShort.set(n, a);
   const byId = new Map(ctx.agents.map((a) => [a.agent_id, a]));
   const emailOf = new Map(
     Object.entries(ctx.uids).map(([email, uid]) => [uid, email]),
@@ -63,7 +92,7 @@ export function linkText(text: string, ctx: LinkCtx): string {
     if (links.some((l) => t.start >= l.start && t.start < l.end)) continue;
     const who = mentionWho(t.key, people);
     const uid = who ? ctx.uids[who] : undefined;
-    const agent = who ? undefined : byFull.get(t.key);
+    const agent = who ? undefined : (byFull.get(t.key) ?? byShort.get(t.key));
     if (who && uid)
       edits.push({
         start: t.start,

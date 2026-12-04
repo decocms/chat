@@ -84,6 +84,10 @@ import {
   ROOM_AGENTS_NAME_LIVE,
   ROOM_AGENTS_NAME_LIVE_KEY,
   ROOM_AGENTS_SCHEMA_EARLY,
+  AGENT_NAMES_INDEX,
+  AGENT_NAMES_SCHEMA,
+  AGENT_NAMES_SEED,
+  AGENT_NAMES_SEED_KEY,
 } from "./roomAgents";
 import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
@@ -274,6 +278,8 @@ const SCHEMA = [
   // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. The
   // only source of truth for a person's agents in a room.
   ...ROOM_AGENTS_SCHEMA_EARLY,
+  AGENT_NAMES_SCHEMA,
+  AGENT_NAMES_INDEX,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
   // The Android app's FCM registration token per device (src/fcm.ts), like push_subs for web push. The device of the
   // last person who registered it.
@@ -383,6 +389,11 @@ const schemaKey = (alters: string[]) => {
 // room_agents_switches, room_agents_one_per_persona, agents_entity) ran in production and were removed with the old
 // tables they read (Dec 2026): a new database starts in the new shape.
 const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
+  // Every current name of each agent, once (Gimenes, thread c9941b41): later names come in on rename.
+  {
+    k: AGENT_NAMES_SEED_KEY,
+    run: (db) => AGENT_NAMES_SEED.map((q) => db.prepare(q)),
+  },
   // After the ALTERs that add agents.conn_id.
   { k: AGENTS_CONN_INDEX_KEY, run: (db) => [db.prepare(AGENTS_CONN_INDEX)] },
   // Cleanup step 2 (owner approved the drop, Dec 1 2026): room_agents with its foreign key, and the old tables dropped.

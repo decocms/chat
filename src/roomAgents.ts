@@ -86,6 +86,54 @@ export const ROOM_AGENTS_REBUILD = [
   `DROP TABLE IF EXISTS persona_rooms`,
 ];
 
+/** Every name an agent has had in a room (Gimenes, thread c9941b41): a tag with an old full form still links to that
+ *  agent's id (shared/inline/link.ts). Written on rename (the old name), seeded once with every current name. */
+export const AGENT_NAMES_SCHEMA = `CREATE TABLE IF NOT EXISTS agent_names (agent_id TEXT NOT NULL, book_id TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, at INTEGER, PRIMARY KEY (agent_id, name))`;
+export const AGENT_NAMES_INDEX = `CREATE INDEX IF NOT EXISTS agent_names_book ON agent_names (book_id)`;
+export const AGENT_NAMES_SEED_KEY = "agent_names_seed";
+export const AGENT_NAMES_SEED = [
+  `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) SELECT agent_id, book_id, email, name, 0 FROM room_agents WHERE agent_id IS NOT NULL AND name IS NOT NULL /* removed seats too: every name */`,
+];
+/** Keeps `name` as one of the agent's names in the room (idempotent). */
+export const AGENT_NAME_REMEMBER = `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) VALUES (?1, ?2, ?3, ?4, ?5)`;
+
+/** The room's agents as linkText reads them (shared/inline/link.ts LinkCtx agents): live seats, sandboxes and removed
+ *  agents, each with its earlier names. A removed agent (or a past member's) is `gone`. */
+export async function linkAgents(
+  db: D1Database,
+  book: string,
+): Promise<
+  {
+    agent_id: string;
+    owner: string;
+    name: string;
+    past: string[];
+    gone: boolean;
+  }[]
+> {
+  const [seats, names] = await Promise.all([
+    db
+      .prepare(
+        `SELECT ra.agent_id, ra.email, ra.name, ra.removed_at IS NOT NULL OR m.email IS NULL AS gone FROM room_agents ra LEFT JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email WHERE ra.book_id = ? AND ra.agent_id IS NOT NULL AND ra.name IS NOT NULL /* removed seats too: their old tags */ ORDER BY ra.removed_at IS NULL DESC`,
+      )
+      .bind(book)
+      .all<{ agent_id: string; email: string; name: string; gone: number }>(),
+    db
+      .prepare(`SELECT agent_id, owner, name FROM agent_names WHERE book_id = ?`)
+      .bind(book)
+      .all<{ agent_id: string; owner: string; name: string }>()
+      .catch(() => ({ results: [] as { agent_id: string; owner: string; name: string }[] })),
+  ]);
+  const out = new Map<string, { agent_id: string; owner: string; name: string; past: string[]; gone: boolean }>();
+  for (const r of seats.results)
+    if (!out.has(r.agent_id)) out.set(r.agent_id, { agent_id: r.agent_id, owner: r.email, name: r.name, past: [], gone: !!r.gone });
+  for (const r of names.results) {
+    const a = out.get(r.agent_id);
+    if (a && a.name !== r.name && !a.past.includes(r.name)) a.past.push(r.name);
+  }
+  return [...out.values()];
+}
+
 /** Made once, after the ALTERs that add agents.conn_id (src/index.ts ONCE). */
 export const AGENTS_CONN_INDEX_KEY = "agents_conn_index";
 export { AGENTS_CONN_INDEX };

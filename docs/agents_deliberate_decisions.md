@@ -4968,3 +4968,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A reply of yours to your agent now wakes it with no model. `recent` changes only for messages with newlines.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · fix/link-never-misses · Every message is linked in addMessage, with every name an agent had
+
+- Agent: Claude Opus 5.5
+- Context: After PR A (names by id), a plain `@tag` that linkText did not turn into a link still showed the old name or no chip: old full forms, the author's own short `@claude`, tags right after markdown (`**@ana**`), removed and sandbox agents, and writers that skipped linkText (live cards, thread origins, reminders, call transcripts, @vibe's posts, an accepted suggestion). Approved by Gimenes (deco.chat room f94aedb83899, thread c9941b41).
+- Decision:
+  - D1 `agent_names` (agent_id, book_id, owner, name): every name an agent had in a room. Seeded once from `room_agents`, written on rename (old and new).
+  - linkText links the current and past full forms of every agent of the room (removed and sandbox agents too), and the author's own short `@<agent>`. A current name wins over another agent's old one; a person wins over an agent, as before.
+  - `addMessage` runs linkText (`linkNow`) on every message, from the room as the Book last read it. The writers with no linkText of their own read it fresh just before (`linkContext`).
+  - The tag grammar (`shared/refs/parse.ts`) also takes a tag after `*`, `~`, `"`, `'`, `“`, `|`, `>`, `[`, and after `_` when it opens italic. Never after a letter or digit, and never a mention link's own label.
+- This changes one earlier rule: a person's bare `@revisor` to their own agent is now that agent (browser case `e` updated), as the approved plan says.
+- Other options: Make `addMessage` async (more than 20 callers, many in sync paths).
+- Risk: medium. If the Book has not read the room yet when a writer with no linkText posts, that message stays plain (the next read fixes later posts, and the backfill job fixes old ones).
+- Undo: Revert the commit. The table can stay.
+- Status: open

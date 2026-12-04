@@ -34,6 +34,15 @@ const ALLOWED: { file: string; has: string }[] = [
     file: "roomAgents.ts",
     has: "removed seats included: evidence for old rows",
   },
+  // agent_names: every name an agent had, removed seats too (their old tags still link).
+  {
+    file: "roomAgents.ts",
+    has: "removed seats too: every name",
+  },
+  {
+    file: "roomAgents.ts",
+    has: "removed seats too: their old tags",
+  },
   // flip's `where` is built with LIVE_SEAT a line above.
   {
     file: "seatSwitch.ts",
