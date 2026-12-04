@@ -505,7 +505,7 @@ try {
     // Edit it (ArrowUp in the empty composer edits your last message): it shows the @name, and stays a chip.
     // Its edit action (hover the row, then "Editar mensagem").
     await row().hover();
-    await row().locator("[data-edit-message]").first().click();
+    await bia.locator("[data-edit-message]:visible").last().click();
     const editor = bia.locator("[data-message-editor] textarea");
     await expect(editor).toHaveValue(`@${anaTag}-revisor kcase ida`);
     await editor.press("End");
@@ -587,12 +587,18 @@ try {
     );
     const bia = await person("bia-chips@example.com");
     await bia.goto(`${base}/`);
+    // The item is a row of the Inbox (its open button) or a card of the Home desk, whichever this layout draws.
     const item = bia
-      .locator("[data-inbox-open]")
+      .locator("[data-room-inbox-message], [data-inbox-row], [data-home-card]")
       .filter({ hasText: "mcase" })
       .first();
     await expect(item).toBeVisible();
-    await item.click();
+    await bia.screenshot({ path: `${output}/m-inbox.png` });
+    const openButton = item.locator("[data-inbox-open]");
+    if (await openButton.count()) {
+      await item.hover();
+      await openButton.first().click();
+    } else await item.click();
     const field = bia
       .locator("[data-task-workspace] [data-composer] textarea")
       .first();
