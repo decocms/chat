@@ -618,9 +618,9 @@ try {
     await field.fill("");
   });
 
-  // Gimenes #8901: an avatar does what a name and a mention do: the mouse resting on it opens the card, a click goes to
-  // the DM with that person.
-  await run("n-avatar-hover-card-click-dm", async () => {
+  // Gimenes (thread 01699c39): a hover opens nothing; a click on an avatar opens the card (a person's has "Send a
+  // message"), and a click on an agent's chip opens the agent's own card, with no message button.
+  await run("n-avatar-click-card", async () => {
     const bia = await person("bia-chips@example.com");
     // Bia speaks first, so Ana's line starts a run and shows her avatar.
     await post(bia, `/api/books/${room}/post`, {
@@ -629,27 +629,50 @@ try {
     });
     const said = JSON.parse(
       await post(ana, `/api/books/${room}/post`, {
-        text: "ncase oi",
+        text: `ncase oi [@x](${base}/a/${agent})`,
         client_id: `chips-n-${Date.now()}`,
       }),
     ) as { ok: boolean };
     assert(said.ok, "post");
     await open(bia, room);
-    const avatar = bia
+    const row = bia
       .locator("[data-message-row]")
       .filter({ hasText: "ncase" })
-      .last()
-      .locator(`[data-message-avatar] [data-hover-card="${email}"]`);
+      .last();
+    const avatar = row.locator(
+      `[data-message-avatar] [data-card-trigger="${email}"]`,
+    );
     await expect(avatar).toBeVisible();
+    const card = bia.locator(`[data-card-content="${email}"]`);
     await avatar.hover();
-    const card = bia.locator(`[data-hover-card-content="${email}"]`);
-    await expect(card).toBeVisible();
-    await bia.screenshot({ path: `${output}/n-card.png` });
-    await bia.mouse.move(0, 0);
+    await bia.waitForTimeout(700);
     await expect(card).toHaveCount(0);
+    const box = await avatar.boundingBox();
     await avatar.click();
-    await expect(bia).toHaveURL(/\/b\/dm[0-9a-f]{20}/);
-    await bia.screenshot({ path: `${output}/n-dm.png` });
+    await expect(card).toBeVisible();
+    await expect(card.locator(`[data-card-dm="${email}"]`)).toBeVisible();
+    expect(await avatar.boundingBox()).toEqual(box);
+    await expect(bia).not.toHaveURL(/\/b\/dm[0-9a-f]{20}/);
+    await bia.screenshot({ path: `${output}/n-card.png` });
+    await bia.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    const chip = row.locator("[data-rich-agent-mention]");
+    await chip.hover();
+    await bia.waitForTimeout(700);
+    await expect(bia.locator("[data-card-content]")).toHaveCount(0);
+    await chip.click();
+    const agentCard = bia.locator("[data-card-content] [data-agent-card]");
+    await expect(agentCard).toBeVisible();
+    await expect(agentCard.locator("[data-agent-full]")).toContainText(
+      "revisor",
+    );
+    await expect(bia.locator("[data-card-content] [data-card-dm]")).toHaveCount(
+      0,
+    );
+    await bia.screenshot({ path: `${output}/n-agent-card.png` });
+    // A click outside closes it.
+    await bia.mouse.click(5, 5);
+    await expect(agentCard).toHaveCount(0);
   });
 
   await run("i-link-chip-current-name", async () => {
@@ -677,13 +700,16 @@ try {
     await ana.screenshot({ path: `${output}/i.png` });
   });
 
-  // Resting the mouse on an author's name opens the same card as the avatar (Gimenes); Escape closes it.
-  await run("j-hover-card-on-author-name", async () => {
+  // A click on an author's name opens the same card as the avatar (Gimenes); Escape closes it.
+  await run("j-card-on-author-name", async () => {
     await open(ana, room);
     const name = ana.locator("[data-message-author]").last();
     const box = await name.boundingBox();
     await name.hover();
-    const card = ana.locator("[data-hover-card-content]");
+    const card = ana.locator("[data-card-content]");
+    await ana.waitForTimeout(700);
+    await expect(card).toHaveCount(0);
+    await name.click();
     await expect(card).toBeVisible();
     // No layout shift: the name did not move.
     expect(await name.boundingBox()).toEqual(box);

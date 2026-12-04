@@ -24,19 +24,26 @@ export type RichAuthor = {
   /** A legacy message (no refs and no mention links: from before the refs plan) only: the room's agents by the full
    *  form its text names. A message with refs or links is read only by them (PR 3: no guessing from text). */
   fullForms?: Readonly<
-    Record<string, { agent: string; email: string; ownerName: string }>
+    Record<
+      string,
+      { agent: string; email: string; ownerName: string; short?: string }
+    >
   >;
   refs?: Readonly<
     Record<
       string,
-      { agent: string; email: string; ownerName: string } | { email: string }
+      | { agent: string; email: string; ownerName: string; short?: string }
+      | { email: string }
     >
   >;
   /** Its @tags are read only by refs or links (a message with either): a plain @tag is text, never a guessed chip. */
   exact?: true;
   /** The agents its mention links name, by id (mentions-as-links): `agent` is the current full form. */
   agents?: Readonly<
-    Record<string, { agent: string; email: string; ownerName: string }>
+    Record<
+      string,
+      { agent: string; email: string; ownerName: string; short?: string }
+    >
   >;
 };
 export type RichFileReference = {
@@ -87,6 +94,8 @@ export type RichNode =
       kind: "agent-mention";
       text: string;
       name: string;
+      /** Its @name in the room (claude), when the room's roster says it: its card's key. */
+      short?: string;
       owner: string;
       ownerName: string;
       yours: boolean;
