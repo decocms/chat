@@ -703,7 +703,7 @@ describe("room panels", () => {
         PersonAvatar,
         { email: "ana@test.com", size: "2xs", "data-avatar": "person" },
       ],
-      [AgentMark, { mark: "✻" }],
+      [AgentMark, { mark: "✻", tint: false }],
       [AgentMark, { via: "codex", size: "2xs", class: "text-success" }],
       [AgentMark, { via: "gemini-3-pro", size: "xs", tint: true }],
       [
@@ -776,8 +776,14 @@ describe("room panels", () => {
       "✦",
     ]);
     expect(classes(seen.agent[1])).toContain("text-success");
-    // A tinted mark paints the provider's tile; an untinted one stays muted.
+    // Every agent avatar paints its kind's tile by default (one map: Claude orange, Codex black/white); only a status
+    // light that opts out (tint={false}) stays muted.
     expect(seen.agent[0]!.querySelector("[data-agent-tile]")).toBeNull();
+    expect(seen.agent[0]!.getAttribute("data-agent-kind")).toBeNull();
+    expect(seen.agent[1]!.getAttribute("data-agent-kind")).toBe("codex");
+    expect(
+      classes(seen.agent[1]!.querySelector('[data-agent-tile="codex"]')),
+    ).toContain("bg-agent-codex");
     expect(
       classes(seen.agent[2]!.querySelector('[data-agent-tile="gemini"]')),
     ).toContain("bg-agent-gemini");
