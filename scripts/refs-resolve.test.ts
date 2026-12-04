@@ -50,15 +50,61 @@ test("agents: own short form addresses; another's full form only notifies", () =
   expect(agents(resolveRefs("@claude sobe", ctx, ANA))).toEqual(["a_ana1"]);
   expect(agents(resolveRefs("@claude sobe", ctx, BRUNA))).toEqual(["a_bru1"]);
   expect(
-    agents(resolveRefs("@claude-bruna olha e @codex-2-bruna.", ctx, ANA)),
+    agents(resolveRefs("@bruna-claude olha e @bruna-codex-2.", ctx, ANA)),
   ).toEqual(["a_bru1 (notify)", "a_bru2 (notify)"]);
-  expect(agents(resolveRefs("@claude-bruna olha", ctx, BRUNA))).toEqual([
+  expect(agents(resolveRefs("@bruna-claude olha", ctx, BRUNA))).toEqual([
     "a_bru1",
   ]);
   // A quote never addresses, even your own agent.
   expect(agents(resolveRefs("> @claude falou\nok", ctx, ANA))).toEqual([
     "a_ana1 (notify)",
   ]);
+});
+
+test("back-compat: the old order <agent>-<handle> still names the agent when it names nothing else", () => {
+  expect(
+    agents(resolveRefs("@claude-bruna olha e @codex-2-bruna.", ctx, ANA)),
+  ).toEqual(["a_bru1 (notify)", "a_bru2 (notify)"]);
+  expect(agents(resolveRefs("@claude-bruna olha", ctx, BRUNA))).toEqual([
+    "a_bru1",
+  ]);
+  // Ambiguous: x-ana's claude and ana's claude-x both had the old form claude-x-ana. Neither is named.
+  const amb: RefCtx = {
+    ...ctx,
+    members: [...ctx.members, "xana@x"],
+    handles: { ...ctx.handles, "xana@x": "x-ana" },
+    agents: [
+      { agent_id: "a_xa", owner: "xana@x", name: "claude" },
+      { agent_id: "a_an", owner: ANA, name: "claude-x" },
+    ],
+  };
+  const r = resolveRefs("@claude-x-ana", amb, BRUNA);
+  expect(r.agents).toEqual([]);
+  expect(r.unresolved.map((u) => u.raw)).toEqual(["claude-x-ana"]);
+  // An old form that is another agent's new full form: the new form wins.
+  const both: RefCtx = {
+    ...ctx,
+    members: [...ctx.members, "claude@x"],
+    handles: { ...ctx.handles, "claude@x": "claude" },
+    agents: [
+      { agent_id: "a_bru1", owner: BRUNA, name: "claude" },
+      { agent_id: "a_cb", owner: "claude@x", name: "bruna" },
+    ],
+  };
+  expect(agents(resolveRefs("@claude-bruna", both, ANA))).toEqual([
+    "a_cb (notify)",
+  ]);
+  // A pick of the old form by id is kept too.
+  expect(
+    agents(
+      acceptClientRefs(
+        "@claude-bruna",
+        { agents: [{ agent_id: "a_bru1", start: 0, end: 13 }] },
+        ctx,
+        ANA,
+      ),
+    ),
+  ).toEqual(["a_bru1 (notify)"]);
 });
 
 test("spans, @room and the unresolved", () => {
@@ -72,9 +118,9 @@ test("an old collision: a full form that is also a person's tag resolves to the 
   const c: RefCtx = {
     ...ctx,
     members: [...ctx.members, "x@x"],
-    handles: { ...ctx.handles, "x@x": "claude-bruna" },
+    handles: { ...ctx.handles, "x@x": "bruna-claude" },
   };
-  const r = resolveRefs("@claude-bruna", c, ANA);
+  const r = resolveRefs("@bruna-claude", c, ANA);
   expect(r.people.map((p) => p.email)).toEqual(["x@x"]);
   expect(r.agents).toEqual([]);
 });
@@ -142,7 +188,7 @@ test("acceptClientRefs: a pick settles a tie; forged, spanless, non-member and r
   ).toEqual(["a_ana1"]);
   // A real pick by full form is kept, and it never addresses for someone else's agent, whatever the client says.
   const full = acceptClientRefs(
-    "@claude-bruna olha",
+    "@bruna-claude olha",
     { agents: [{ agent_id: "a_bru1", start: 0, end: 13 }] },
     ctx,
     ANA,

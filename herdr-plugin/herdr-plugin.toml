@@ -1,6 +1,6 @@
 id = "deco-chat"
 name = "deco-chat"
-version = "1.10.50"
+version = "1.10.51"
 min_herdr_version = "0.9.0"
 description = "Retired: deco.chat's runner now runs in herdr-core (deco-chat watch, or the deco.chat app). Remove this plugin: herdr plugin uninstall deco-chat"
 platforms = ["linux", "macos"]

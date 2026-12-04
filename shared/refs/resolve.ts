@@ -1,6 +1,6 @@
 // Tokens to ids, given a room (refs plan, item 5): who a message mentions, stored in messages.refs. Pure, no I/O.
 import { mentionWho } from "../mention";
-import { agentFullName, ownerHandle } from "./format";
+import { agentFullName, agentOldFullName, ownerHandle } from "./format";
 import { parseRefs } from "./parse";
 
 /** A room as resolve reads it: its members (names, handles) and its agents (live seats), by agent id. */
@@ -26,9 +26,24 @@ export type MessageRefs = {
 /** @room, @sala, @todos: everyone (src/mentionmail.ts ROOM_TAGS). */
 const ROOM_TAGS = new Set(["room", "sala", "todos"]);
 
+/** The old order, `<agent>-<handle>` (format.ts agentOldFullName), by key: only a key that one agent has and that is no
+ *  agent's full form. A person's tag still wins over it. */
+function oldFullForms(ctx: RefCtx, full: ReadonlyMap<string, unknown>) {
+  const out = new Map<string, RefCtx["agents"][number] | null>();
+  for (const a of ctx.agents) {
+    const key = agentOldFullName(
+      a.name,
+      ownerHandle(a.owner, ctx.handles[a.owner]),
+    );
+    out.set(key, out.has(key) || full.has(key) ? null : a);
+  }
+  return out;
+}
+
 /** Who `text` mentions. `author`: the human the message is from (an agent's message is from its human). A token can
  *  hit a person and an agent at once, as today; a tie between people reaches no one (shared/mention.ts). An agent is
- *  named by its full form (`@claude-bruna`), or by its short name (`@claude`) only by its own human. */
+ *  named by its full form (`@bruna-claude`), or by its short name (`@claude`) only by its own human. The old order
+ *  (`@claude-bruna`) still names it when it names nothing else. */
 export function resolveRefs(
   text: string,
   ctx: RefCtx,
@@ -46,6 +61,7 @@ export function resolveRefs(
       a,
     ]),
   );
+  const old = oldFullForms(ctx, full);
   for (const t of parseRefs(text)) {
     const span = { start: t.start, end: t.end };
     if (ROOM_TAGS.has(t.key)) {
@@ -56,7 +72,9 @@ export function resolveRefs(
     // A full form that is also a person's tag (an old collision, shared/refs/collide.ts): the person wins.
     const byFull = who ? undefined : full.get(t.key);
     const agent =
-      byFull ?? ctx.agents.find((a) => a.owner === author && a.name === t.key);
+      byFull ??
+      ctx.agents.find((a) => a.owner === author && a.name === t.key) ??
+      (who ? undefined : (old.get(t.key) ?? undefined));
     if (who) out.people.push({ email: who, ...span });
     if (agent)
       out.agents.push({
@@ -109,7 +127,14 @@ export function acceptClientRefs(
       seat.name,
       ownerHandle(seat.owner, ctx.handles[seat.owner]),
     );
-    if (t.key !== full && !(seat.owner === author && t.key === seat.name))
+    if (
+      t.key !== full &&
+      !(seat.owner === author && t.key === seat.name) &&
+      // The old order, when the text alone reads it as this agent too.
+      !resolveRefs(text.slice(t.start, t.end), ctx, author).agents.some(
+        (x) => x.agent_id === seat.agent_id,
+      )
+    )
       continue;
     out.agents = out.agents.filter((x) => x.start !== t.start);
     out.agents.push({

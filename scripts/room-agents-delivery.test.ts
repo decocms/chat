@@ -728,7 +728,7 @@ test("router by id (refs plan, item 7): the @ step reads the refs; reply and own
     { agent_id: "a_idclaude2", start: 0, end: 9, addresses: true },
   ]);
   // Another person's full form notifies, never wakes at the @ step.
-  const full = f.post("main", OTHER, "@claude-2-me olha isso");
+  const full = f.post("main", OTHER, "@me-claude-2 olha isso");
   expect((await plan(full)).get(ME)).toMatchObject({ hold: true, now: [] });
   expect(JSON.parse((row(full) as { refs: string }).refs).agents).toEqual([
     { agent_id: "a_idclaude2", start: 0, end: 12, addresses: false },

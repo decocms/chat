@@ -6,7 +6,7 @@ import { storageDrafts } from "../web/features/composer/draftStore";
 import { agentsByIdOf } from "../web/features/chat/model";
 
 test("sentRefsOf: picks that still match the text, the others dropped", () => {
-  const text = "@bruna olha @claude-bruna";
+  const text = "@bruna olha @bruna-claude";
   const picks = [
     { kind: "person" as const, id: "bruna@x", start: 0, end: 6 },
     { kind: "agent" as const, id: "a_b", start: 12, end: 25 },
@@ -22,7 +22,7 @@ test("sentRefsOf: picks that still match the text, the others dropped", () => {
 });
 
 test("refTags and canonicalText: a renamed agent under its current name; unknown ids stay as typed", () => {
-  const text = "@claude-bruna e @bruna, @velho";
+  const text = "@bruna-claude e @bruna, @velho";
   const refs = {
     people: [{ email: "bruna@x", start: 16, end: 22 }],
     agents: [
@@ -32,7 +32,7 @@ test("refTags and canonicalText: a renamed agent under its current name; unknown
     unresolved: [],
   };
   expect(refTags(text, refs)).toEqual({
-    "claude-bruna": { agent_id: "a_b" },
+    "bruna-claude": { agent_id: "a_b" },
     bruna: { email: "bruna@x" },
     velho: { agent_id: "a_old" },
   });
@@ -42,10 +42,10 @@ test("refTags and canonicalText: a renamed agent under its current name; unknown
     { "bruna@x": "bru" },
   );
   expect(agents).toEqual({
-    a_b: { name: "revisor", email: "bruna@x", full: "revisor-bru" },
+    a_b: { name: "revisor", email: "bruna@x", full: "bru-revisor" },
   });
   expect(canonicalText(text, refs, agents, { "bruna@x": "bru" })).toBe(
-    "@revisor-bru e @bru, @velho",
+    "@bru-revisor e @bru, @velho",
   );
   // No refs (an old message): the text as stored.
   expect(canonicalText(text, undefined, agents)).toBe(text);
@@ -65,7 +65,7 @@ test("drafts keep their picks; malformed picks are dropped", () => {
   } as Storage;
   const store = storageDrafts(storage);
   const pick = { kind: "agent" as const, id: "a_b", start: 0, end: 13 };
-  store.write("k", { text: "@claude-bruna ", picks: [pick] });
+  store.write("k", { text: "@bruna-claude ", picks: [pick] });
   expect(store.read("k")?.picks).toEqual([pick]);
   data.set(
     "vb:draft:bad",

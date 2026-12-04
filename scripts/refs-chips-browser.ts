@@ -6,6 +6,8 @@
 //  a  a person's @claude to their own agent is a chip of that agent (from the message's refs)
 //  b  after the agent is renamed, the same message's chip shows its new name (the refs name it by id)
 //  c  a message without refs (as an old cached one has none) still draws its chip from the text
+//  d  another person sees Ana's agent in the @ list under its full form `<handle>-<agent>`, found by her handle and by
+//     the agent's name; picking it sends `mentions` with the agent's id
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -186,6 +188,80 @@ try {
     await expect(chip(page, "claude")).toBeVisible();
     await expect(page.getByText("olha o deploy").first()).toBeVisible();
     await page.screenshot({ path: `${output}/c.png` });
+  });
+
+  await run("d-other-persons-agent-in-autocomplete", async () => {
+    const other = "bia-chips@example.com";
+    await post(ana, `/api/books/${room}/members`, { email: other });
+    const bia = await person(other);
+    await post(bia, `/api/books/${room}/invite`, { yes: true });
+    const frames: string[] = [];
+    await bia.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => ws.send(message));
+      ws.onMessage((message) => {
+        if (typeof message === "string") frames.push(message);
+        server.send(message);
+      });
+    });
+    // A send may also go over HTTP when the socket is not open yet.
+    bia.on("request", (request) => {
+      const body = request.postData();
+      if (body && body.includes("olha isso")) frames.push(body);
+    });
+    await open(bia, room);
+    const field = bia.locator("[data-composer] textarea").first();
+    const option = bia.locator(
+      `[role="option"][data-mention-agent="${agent}"]`,
+    );
+    // By the agent's name, then by its human's handle (ownerHandle: no users.handle = the email's local part).
+    await field.click();
+    await field.pressSequentially("@revis");
+    await expect(option).toBeVisible();
+    const handle = (await option.locator("b").first().textContent())!.trim();
+    assert.match(handle, /^@[a-z0-9._-]+-revisor$/, `option: ${handle}`);
+    assert(!handle.startsWith("@revisor-"), `old order: ${handle}`);
+    await field.fill("");
+    await field.pressSequentially(`@${handle.slice(1, 5)}`);
+    await expect(option).toBeVisible();
+    await option.click();
+    await expect(field).toHaveValue(new RegExp(`^${handle} `));
+    await field.pressSequentially("olha isso");
+    await field.press("Enter");
+    // The msg command, wherever the frame nests it (JSON-RPC batches of room.command, or an HTTP body): the object
+    // whose text is the one sent.
+    type Sent = { text?: string; mentions?: { agents?: unknown } };
+    const find = (v: unknown): Sent | null => {
+      if (!v || typeof v !== "object") return null;
+      const text = (v as Sent).text;
+      if (typeof text === "string" && text.includes("olha isso")) return v;
+      for (const inner of Object.values(v)) {
+        const hit = find(inner);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const sentMsg = () => {
+      for (const f of frames)
+        try {
+          const hit = find(JSON.parse(f));
+          if (hit) return { params: hit };
+        } catch {}
+      return undefined;
+    };
+    await bia.screenshot({ path: `${output}/d.png` });
+    await expect
+      .poll(
+        () =>
+          !!sentMsg() ||
+          `no msg; sent: ${frames.map((f) => f.slice(0, 400)).join(" | ")}`,
+      )
+      .toBe(true);
+    const frame = sentMsg()?.params;
+    assert.deepEqual(frame?.mentions?.agents, [
+      { agent_id: agent, start: 0, end: handle.length },
+    ]);
+    return { handle };
   });
 } finally {
   await writeFile(
