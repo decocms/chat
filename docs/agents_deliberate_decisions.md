@@ -4886,3 +4886,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit. The lines already posted stay as @vibe messages.
 - Status: open
+
+### 2026-12-04 · sidebar-recent-order · Room inbox: the latest message first, no pins
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (#9088) asked that the room sidebar orders threads like WhatsApp: the thread with the latest message on top, also when the message is your own. Until now `inboxOrder` put each thread that waits on you (`need`, which is also each thread with unread news since #932) on top, and only then the latest. A row's time used only the last loaded message, so a stale window from IndexedDB could keep a thread low.
+- Decision:
+  - All three chips (Pra você · Todas · Done) sort only by the latest interaction, newest first. A thread that waits on you is not pinned: its badge shows that it waits.
+  - A row's time is the newest of: its last loaded message (from anyone: you, people, agents), the epic's `last` from the server, the epic's `created`, and your send that the room did not echo yet (`ComposerDrafts.sending`, from the outbox). A thread with no messages sorts by when it was made.
+  - The pinned items (the pin button above the list) stay at the top, as before. The main thread is the room's name, not a row, so it does not move. The ⌘-digit hints follow the drawn order, as before (`view.rows`).
+  - Not in the search results: they already sort by the same time.
+- Other options: Keep the threads that wait on you on top. Sort Done by when it was done.
+- Risk: low. Only the order of the rows changes.
+- Undo: Revert the commit.
+- Status: open

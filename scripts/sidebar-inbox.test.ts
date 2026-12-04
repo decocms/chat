@@ -98,7 +98,7 @@ test("rows: who wrote, mentions, my agent's reactions, waits, done", () => {
   expect(by.m!.mentioned).toBe(true);
   expect(by.own!.mentioned).toBe(false); // my own agent mentioning me is not a mention
   const view = inboxView(rows, "you");
-  expect(view.rows[0]!.epic.id).toBe("n"); // needs me: pinned
+  expect(view.rows[0]!.epic.id).toBe("own"); // the newest message first; needs me does not pin
   expect(view.counts).toEqual({ you: 6, all: 8, done: 1 });
   expect(inboxView(rows, "done").rows.map((r) => r.epic.id)).toEqual(["d"]);
 });
@@ -138,7 +138,7 @@ test("mentions", () => {
   expect(mentionsMe("@gimenesx", ME)).toBe(false);
 });
 
-test("sort: need on top (not done), then latest", () => {
+test("sort: the latest interaction first, like a messenger; needs me and done do not pin", () => {
   const rows = [
     { id: "old", need: false, done: false, at: 1 },
     { id: "new", need: false, done: false, at: 9 },
@@ -146,11 +146,54 @@ test("sort: need on top (not done), then latest", () => {
     { id: "doneNeed", need: true, done: true, at: 5 },
   ];
   expect(rows.sort(inboxOrder).map((r) => r.id)).toEqual([
-    "need",
     "new",
     "doneNeed",
     "old",
+    "need",
   ]);
+});
+
+test("order: a thread goes up on a message from anyone, on the server's newer `last`, and on my send before its echo", () => {
+  const base = {
+    me: ME,
+    epics: [
+      epic("a", { created: 1 }),
+      epic("b", { created: 2 }),
+      epic("c", { created: 3, last: 3 }),
+    ],
+    messages: [] as Message[],
+  };
+  const order = (room: typeof base, sending?: Map<string, number>) =>
+    inboxView(
+      inboxRows(room, () => false, sending),
+      "all",
+    ).rows.map((r) => r.epic.id);
+  // No messages: when each thread was made, newest first.
+  expect(order(base)).toEqual(["c", "b", "a"]);
+  // An agent writes in a: a goes up.
+  const agent = {
+    ...base,
+    messages: [msg("a", "zip@deco.cx", "pronto", { kind: "agent", ts: 100 })],
+  };
+  expect(order(agent)).toEqual(["a", "c", "b"]);
+  // Someone writes in b, then I write in c.
+  const live = {
+    ...agent,
+    messages: [
+      ...agent.messages,
+      msg("b", "gui@deco.cx", "oi", { ts: 200 }),
+      msg("c", ME, "eu", { ts: 300 }),
+    ],
+  };
+  expect(order(live)).toEqual(["c", "b", "a"]);
+  // A stale window (IndexedDB) holds an old message of a, but the server says a spoke last.
+  const stale = {
+    ...live,
+    epics: live.epics.map((e) => (e.id === "a" ? { ...e, last: 400 } : e)),
+  };
+  expect(order(stale)).toEqual(["a", "c", "b"]);
+  // My send in b, not echoed yet, takes b to the top at once.
+  expect(order(stale, new Map([["b", 500]]))).toEqual(["b", "a", "c"]);
 });
 
 test("progress", () => {
