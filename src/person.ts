@@ -174,8 +174,10 @@ export class Person extends DurableObject<Env> {
         await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
       }
     } else if (msg?.t === "listeners-stopped" && Array.isArray(msg.listeners)) {
-      const rooms = await expireRoomListeners(this.env.DB, email, machine, msg.listeners);
+      const stops = await expireRoomListeners(this.env.DB, email, machine, msg.listeners);
+      const rooms = [...new Set(stops.map((s) => s.book))];
       await Promise.all(rooms.map((book) => pokeRoom(this.env, book, { t: "agents", book })));
+      await Promise.all(stops.map((s) => listenLine(this.env, s.agent, email, s.book, false)));
       if (rooms.length) await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
     } else if (msg?.t === "desired?") await this.sendDesired(email, machine, [ws]);
     else if (msg?.t === "runner") {
@@ -367,8 +369,23 @@ export async function markListening(env: Env, agent: string, email: string, room
       .bind(agent, room).first<{ listening_at: number }>();
     await env.DB.prepare(`INSERT INTO agent_listeners (agent, book_id, listening_at) VALUES (?, ?, ?)
       ON CONFLICT(agent, book_id) DO UPDATE SET listening_at = max(listening_at, excluded.listening_at)`).bind(agent, room, now).run();
-    if (!previous || now - previous.listening_at > LISTEN_FRESH) await pokeRoom(env, room, { t: "agents", book: room });
+    if (!previous || now - previous.listening_at > LISTEN_FRESH)
+      await Promise.all([pokeRoom(env, room, { t: "agents", book: room }), listenLine(env, agent, email, room, true)]);
   } else if (!was?.listening_at || now - was.listening_at > LISTEN_FRESH || was.listen_room) {
     await poke(env, [email], { t: "agents", book: "*" });
+  }
+}
+
+/** An agent started or stopped listening to a room: the room's presence line (src/book.ts presenceLine), with the
+ *  agent's @name there (room_agents), or "agent" for a session with no agent in the room. Never fails. */
+async function listenLine(env: Env, agent: string, email: string, room: string, on: boolean) {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id
+       WHERE ra.book_id = ? AND ra.email = ? AND e.conn_id = ? AND ra.removed_at IS NULL LIMIT 1`,
+    ).bind(room, email, agent).first<{ name: string }>();
+    await env.BOOK.get(env.BOOK.idFromName(room)).presenceLine(room, { t: "listen", email, agent: row?.name || "agent", on });
+  } catch (e) {
+    console.error("presence line", String(e));
   }
 }

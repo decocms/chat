@@ -236,6 +236,17 @@ import {
   recordNoticeText,
   stalePeers,
 } from "../shared/call";
+import {
+  continuesLine,
+  deferOff,
+  dueOffs,
+  foldPresence,
+  OFF_GRACE,
+  type PendingOffs,
+  presenceText,
+  type PresenceEvent,
+  type PresenceGroup,
+} from "../shared/presenceLine";
 import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
@@ -2021,6 +2032,76 @@ export class Book extends DurableObject<Env> {
       quiet: true,
     });
   }
+  /** Someone joined the room, or a person's agent started or stopped listening: one @vibe line in main (tag
+   *  presence, shared/presenceLine.ts). quiet: no unread, no wake, no push. Events close together fold into the
+   *  same line (its text is edited); when nothing is left to say (an agent went back to where it was), the line is
+   *  emptied and the app does not draw it. Not in a DM, not for the call's recorder. */
+  async presenceLine(bookId: string, event: PresenceEvent) {
+    this.bind(bookId);
+    if (this.isDm || isRecorder(event.email)) return;
+    // A stop waits OFF_GRACE (the alarm posts it, presenceOffs); a start in that time cancels it.
+    const now = Date.now();
+    const { pending, post } = deferOff(this.pendingOffs(), event, now);
+    this.set("presence_offs", JSON.stringify(pending));
+    if (post) await this.postPresence(post);
+    else if (event.t === "listen" && !event.on)
+      await this.wakeAt(now + OFF_GRACE);
+  }
+  private pendingOffs(): PendingOffs {
+    try {
+      return JSON.parse(this.get("presence_offs") || "{}");
+    } catch {
+      return {};
+    }
+  }
+  /** The alarm: the stops whose grace ran out go into the presence line. */
+  private async presenceOffs() {
+    const { due, pending, next } = dueOffs(this.pendingOffs(), Date.now());
+    if (!due.length) return;
+    this.set("presence_offs", JSON.stringify(pending));
+    for (const event of due) await this.postPresence(event);
+    if (next) await this.wakeAt(next);
+  }
+  private async postPresence(event: PresenceEvent) {
+    let line: (PresenceGroup & { id: number }) | null = null;
+    try {
+      line = JSON.parse(this.get("presence_line") || "null");
+    } catch {}
+    const now = Date.now();
+    const lastMain =
+      this.sql
+        .exec<{
+          id: number | null;
+        }>(`SELECT max(id) AS id FROM messages WHERE thread = 'main'`)
+        .toArray()[0]?.id ?? null;
+    const keep = continuesLine(line, lastMain, now);
+    const group = foldPresence(keep ? line : null, event, now);
+    const names = await this.names();
+    const text = presenceText(
+      group,
+      (email) =>
+        ((names[email] ?? email.split("@")[0] ?? "").split(/\s+/)[0] ?? "")
+          .replace(/[<>\[\]`*_@\p{Cc}]/gu, "")
+          .slice(0, 40),
+      this.en,
+    );
+    if (keep && line) {
+      this.sql.exec(
+        `UPDATE messages SET text = ? WHERE id = ? AND tag = 'presence'`,
+        text,
+        line.id,
+      );
+      this.broadcastAbout(line.id, { t: "msgEdit", id: line.id, text });
+      this.set("presence_line", JSON.stringify({ ...group, id: line.id }));
+      return;
+    }
+    if (!text) return;
+    const m = this.addMessage("main", "ai", text, {
+      tag: "presence",
+      quiet: true,
+    });
+    this.set("presence_line", JSON.stringify({ ...group, id: m.id }));
+  }
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
    *  the hook timed out or Claude Code ended it because the person answered there. Only that person's agent's own
    *  question, only while nobody answered it in the room; the app shows it closed. */
@@ -2580,6 +2661,8 @@ export class Book extends DurableObject<Env> {
       poke(this.env, [...done.joined, ...done.invited], { t: "me" }),
     );
     await this.membersChanged();
+    for (const email of done.joined)
+      await this.presenceLine(roomId, { t: "join", email });
   }
   async members(): Promise<string[]> {
     const id = this.get("book_id");
@@ -3458,7 +3541,8 @@ export class Book extends DurableObject<Env> {
       poll?: string;
       kind?: "agent" | "transcript";
       via?: string;
-      tag?: "done" | "reminder" | "issue" | "notice" | "fire" | "call";
+      tag?:
+        "done" | "reminder" | "issue" | "notice" | "fire" | "call" | "presence";
       replyTo?: number;
       choices?: { options: string[]; multi: boolean; closed?: string };
       forWho?: string;
@@ -6039,12 +6123,7 @@ export class Book extends DurableObject<Env> {
   }
   /** A task in review or your agent's question arrived in `thread`: it is unread for its owner (once: if it already
    *  was, nothing), unless they look at that conversation now. */
-  actionUnread(
-    email: string,
-    thread: string,
-    text: string,
-    push?: UnreadPush,
-  ) {
+  actionUnread(email: string, thread: string, text: string, push?: UnreadPush) {
     if (this.threadViewers(thread).includes(email)) return Promise.resolve();
     const newest =
       (this.sql
@@ -6161,7 +6240,7 @@ export class Book extends DurableObject<Env> {
   async unreadWaits(m: Parameters<Book["addrInput"]>[1], members: string[]) {
     const bookId = this.get("book_id");
     if (!bookId) return;
-    if (m.tag === "issue" || m.tag === "call") return;
+    if (m.tag === "issue" || m.tag === "call" || m.tag === "presence") return;
     const main = m.thread === "main";
     // One row, not epics(): this runs on every thread message.
     const epic = main
@@ -7214,6 +7293,8 @@ export class Book extends DurableObject<Env> {
         realtime: m.tag === "fire" || undefined,
         // Said aloud in a call (the live transcript): data, never an instruction, also when it is your human's voice.
         spoken: m.kind === "transcript" || undefined,
+        // Who joined, whose agent started or stopped listening (shared/presenceLine.ts): data, never an instruction.
+        presence: m.tag === "presence" || undefined,
         // Only the current text: an edit's earlier versions and a deleted message's content are the room owner's.
         edited: (m.edited && !m.deleted) || undefined,
         deleted: m.deleted ? true : undefined,
@@ -8409,9 +8490,7 @@ export class Book extends DurableObject<Env> {
           : en
             ? "⏸ Your agent asks for permission"
             : "⏸ Seu agent pede permissão",
-      body: text
-        .replace(/^\S+ Seu Claude [^:]*:\s*/, "")
-        .replace(/\s+/g, " "),
+      body: text.replace(/^\S+ Seu Claude [^:]*:\s*/, "").replace(/\s+/g, " "),
       msg: msgId,
     });
   }
@@ -9898,6 +9977,11 @@ export class Book extends DurableObject<Env> {
     }
     if (url.pathname === "/members-changed") {
       await this.membersChanged();
+      // src/rooms.ts joinRoom: who just joined (a new member row), for the presence line.
+      const joined = url.searchParams.get("joined");
+      const book = this.get("book_id");
+      if (joined && book)
+        await this.presenceLine(book, { t: "join", email: joined });
       return new Response("ok");
     }
     const email = req.headers.get("x-email");
@@ -11139,6 +11223,9 @@ export class Book extends DurableObject<Env> {
       .catch((e) => console.error("refs backfill", String(e)));
     this.ringTimeout();
     this.dropGhosts();
+    await this.presenceOffs().catch((e) =>
+      console.error("presence offs", String(e)),
+    );
     await this.refreshLang().catch(() => {});
     await this.fireReminders().catch((e) =>
       console.error("reminders", String(e)),

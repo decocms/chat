@@ -370,9 +370,21 @@
                 {message}
                 {room}
                 {vb}
-              />{:else}<Message
+              />{:else if message.tag === "presence"}<!-- Who joined, whose agent started or stopped listening
+                   (shared/presenceLine.ts): a small system line. Empty: the events cancelled out. -->{#if message.text}<p
+                  id={`m${message.id}`}
+                  data-chat-message={message.id}
+                  data-presence-line
+                  class="m-0 mt-3 px-3 text-center font-sans text-xs text-muted-foreground"
+                >
+                  {message.text}
+                  <time datetime={new Date(message.ts).toISOString()}
+                    >{vb.hhmm(message.ts)}</time
+                  >
+                </p>{/if}{:else}<Message
                 {message}
                 previous={newDay(before, message) ||
+                before?.tag === "presence" ||
                 (before && askDone(room, before, replies))
                   ? undefined
                   : before}

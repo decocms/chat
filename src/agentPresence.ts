@@ -71,9 +71,10 @@ export async function applyLiveSessions(db: Db, email: string, machine: string, 
 }
 
 
-/** Drop heartbeats for rooms the hub stopped listening to. A newer heartbeat wins a late stop. */
-export async function expireRoomListeners(db: Db, email: string, machine: string, raw: unknown[], now = Date.now()): Promise<string[]> {
-  const rooms = new Set<string>();
+/** Drop heartbeats for rooms the hub stopped listening to. A newer heartbeat wins a late stop. Each (agent, room) that
+ *  stopped, once. */
+export async function expireRoomListeners(db: Db, email: string, machine: string, raw: unknown[], now = Date.now()): Promise<{ book: string; agent: string }[]> {
+  const rooms = new Map<string, { book: string; agent: string }>();
   for (const item of raw.slice(0, 20)) {
     const { agent, book, at } = item && typeof item === "object" ? item as { agent?: unknown; book?: unknown; at?: unknown } : {};
     if (typeof agent !== "string" || !CONN.test(agent) || typeof book !== "string" || !/^[a-z0-9]{6,40}$/.test(book)
@@ -84,7 +85,7 @@ export async function expireRoomListeners(db: Db, email: string, machine: string
       .bind(agent, book, cutoff, email, machine).run();
     const legacy = await db.prepare(`UPDATE agents SET listen_room = NULL, listening_at = NULL WHERE id = ?1 AND listen_room = ?2 AND listening_at <= ?3 AND email = ?4 AND machine_id = ?5`)
       .bind(agent, book, cutoff, email, machine).run();
-    if (expired.meta.changes || legacy.meta.changes) rooms.add(book);
+    if (expired.meta.changes || legacy.meta.changes) rooms.set(`${agent} ${book}`, { book, agent });
   }
-  return [...rooms];
+  return [...rooms.values()];
 }

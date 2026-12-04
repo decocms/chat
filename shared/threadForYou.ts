@@ -25,7 +25,7 @@ export const myAgentReacted = (line: ThreadLine, me: string) =>
   );
 
 /** A message that makes its conversation unread (bold) for `me`: not your own words, not a quiet line, a card (a
- *  poll, an app's line), an issue or call line, a deleted one, a reminder for someone else or someone else's private
+ *  poll, an app's line), an issue, call or presence line, a deleted one, a reminder for someone else or someone else's private
  *  line. An agent's line counts, your own Claude's too. The one rule of the room (src/book.ts unreadThreads) and the
  *  replica (shared/replica/reduce.ts). */
 export function unreadLine(
@@ -46,6 +46,7 @@ export function unreadLine(
     !message.deleted &&
     message.tag !== "issue" &&
     message.tag !== "call" &&
+    message.tag !== "presence" &&
     (!message.for_who || message.for_who === me) &&
     (!message.private_to || message.private_to === me)
   );

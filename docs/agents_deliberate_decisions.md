@@ -4872,3 +4872,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. Fewer pushes: a second message in a conversation that you did not read does not push.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · room-presence-lines · Presence lines fold and wait
+
+- Agent: Claude Opus 5.5
+- Context: Cecilia asked for a small system line in a room's chat when a person joins and when a person's agent starts or stops listening, with consecutive events grouped so that flaps do not fill the chat.
+- Decision:
+  - The line is a @vibe message in main with tag `presence` and `quiet` (as the call line): no unread, no wake, no push. `read_room` marks it `presence: true`.
+  - Events fold into the same line (its text is edited) while it is the last message in main and its last event is less than 5 min old (`PRESENCE_WINDOW`). The line shows each agent's net change: on, off, on says "started" once; off, on says nothing. An empty line is not drawn.
+  - A stop waits 5 min (`OFF_GRACE`, the Book alarm) because the CLI hub reports a stop each time a listener exits to wake its Claude. A start of the same agent in that time cancels it.
+  - The text is in the room's language, as the call line. The agent's `@` is the full-width `＠`, so that the line mentions no agent.
+  - Not in a DM. A listener that only goes stale (no stop from the hub) gets no "stopped" line.
+- Other options: Draw the line in the app from structured data (each viewer's language). One line per event, with no folding.
+- Risk: low.
+- Undo: Revert the commit. The lines already posted stay as @vibe messages.
+- Status: open

@@ -92,7 +92,7 @@ test("stopping one room keeps the session's other room and any newer heartbeat",
   sqlite.run("UPDATE agents SET listen_room = 'roomaa', listening_at = 10 WHERE id = ?", [S1]);
   const stop = { agent: S1, book: "roomaa", at: 15 };
   expect(await expireRoomListeners(db, ME, PC, [stop], 25)).toEqual([]);
-  expect(await expireRoomListeners(db, ME, MAC, [stop, { agent: S1, book: "roombb", at: 15 }], 25)).toEqual(["roomaa"]);
+  expect(await expireRoomListeners(db, ME, MAC, [stop, { agent: S1, book: "roombb", at: 15 }], 25)).toEqual([{ book: "roomaa", agent: S1 }]);
   expect(sqlite.query("SELECT book_id FROM agent_listeners ORDER BY book_id").all()).toEqual([{ book_id: "roombb" }]);
   expect(sqlite.query("SELECT listen_room FROM agents WHERE id = ?").get(S1)).toEqual({ listen_room: null });
 });
