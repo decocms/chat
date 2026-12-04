@@ -67,7 +67,11 @@ function fixture() {
   };
   const book = new Book(
     ctx as unknown as ConstructorParameters<typeof Book>[0],
-    { DB: { prepare: statement } } as unknown as ConstructorParameters<typeof Book>[1],
+    {
+      DB: { prepare: statement },
+      // The person's poke after the wait (a no-op here).
+      PEOPLE: { idFromName: (e: string) => e, get: () => ({ fetch: async () => new Response("ok") }) },
+    } as unknown as ConstructorParameters<typeof Book>[1],
   );
   book.set("book_id", room);
   book.wakeAt = async () => {};
@@ -109,7 +113,8 @@ test("auto-approve off (or it failed): the usual ask, with notification and user
   await f.settle();
   expect(posted).not.toHaveProperty("auto_approved");
   expect(f.notified).toEqual([email]);
-  expect(f.waits()).toHaveLength(1);
+  // The a row (the user center) and the conversation's u (it became unread for you: that change pushed).
+  expect(f.waits()).toHaveLength(2);
   const [m] = f.pushes();
   expect(m.quiet).toBeUndefined();
   expect(JSON.parse(m.choices!).closed).toBeUndefined();
@@ -121,7 +126,8 @@ test("a ❓ question is never auto-approved", async () => {
   await f.settle();
   expect(posted).not.toHaveProperty("auto_approved");
   expect(f.notified).toEqual([email]);
-  expect(f.waits()).toHaveLength(1);
+  // The a row (the user center) and the conversation's u (it became unread for you: that change pushed).
+  expect(f.waits()).toHaveLength(2);
 });
 
 // The `post` tool's decision (src/agent.ts → sendAsk): which agentPost it makes for the setting and failures.

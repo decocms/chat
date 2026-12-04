@@ -506,3 +506,56 @@ test("a ✓ on what is unread for you reads it in the room: its next message is 
   await f.say(t, ana, "Segunda.");
   expect(f.news()).toEqual([`voce:u${t}`]);
 });
+
+/** The pushes the room sends (Book.notify), as `email:thread`, instead of sending them. */
+function pushes(f: ReturnType<typeof fixture>) {
+  const sent: string[] = [];
+  f.book.notify = async (emails: string[], _title, _body, _msg, thread) => {
+    for (const e of emails) sent.push(`${e.split("@")[0]}:${thread}`);
+  };
+  return sent;
+}
+
+test("a push goes only when a conversation becomes unread for you: not again while it is, never to who looks at it", async () => {
+  const f = fixture();
+  const sent = pushes(f);
+  await f.say("main", ana, "Bom dia!"); // bold only: no push
+  expect(sent).toEqual([]);
+  await f.say("main", ana, "@bia pode olhar o PR?");
+  await f.say("main", ana, "@bia e o outro também");
+  expect(sent).toEqual(["bia:main"]); // once: it was already unread
+  const t = await f.thread("Onboarding");
+  await f.say(t, voce, "Começo amanhã.");
+  f.book.roomHere("room01", voce, t, true); // you look at the thread
+  await f.settle();
+  await f.say(t, ana, "Combinado.");
+  expect(sent).toEqual(["bia:main"]);
+});
+
+test("a push for a DM from a person; the other one's agent pushes only when it mentions you", async () => {
+  const f = fixture({ bookId: "dm0123456789abcdef0123" });
+  f.db.query(`DELETE FROM members WHERE email NOT IN (?, ?)`).run(voce, ana);
+  const sent = pushes(f);
+  await f.say("main", ana, "Rodei os testes.", { kind: "agent" });
+  expect(sent).toEqual(["ana:main"]); // Ana's own agent: for Ana, not for you
+  await f.say("main", ana, "@voce os testes passaram.", { kind: "agent" });
+  expect(sent).toEqual(["ana:main", "voce:main"]);
+});
+
+test("your agent's question pushes once, when it makes the conversation unread; its block after it does not", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  await f.say(t, voce, "Pode subir.");
+  const q = await f.say(t, ana, "Subindo.");
+  f.book.roomHere("room01", voce, t, true);
+  await f.settle();
+  f.book.roomHere("room01", voce, "main", true);
+  await f.settle();
+  const sent = pushes(f);
+  await f.book.askWait(voce, q.id, t, "❓ Seu Claude pergunta: qual região?");
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}`]);
+  await f.book.blockedWait(voce, q.id, "permissão");
+  await f.settle();
+  expect(sent).toEqual([`voce:${t}`]);
+});
