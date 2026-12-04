@@ -18,6 +18,10 @@
 //  g  one avatar per kind (Gimenes): the same Claude agent shows the same tile (data-agent-kind="claude", the shared
 //     AgentMark) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
 //     Codex agent shows "codex" in all three
+//  k  a pick from the @ list is a chip in the field, goes out as the link to its id, is a chip in the chat, and an edit of
+//     that message shows the @name and keeps the chip
+//  l  copy gives text/plain with the @name and text/markdown with the link; pasting that markdown brings the chip back
+//  m  the Home's composer (an Inbox item open in its workspace) offers the room's agents in its @ list
 //  i  a link to an agent ([@label](/a/<id>)) is a chip under its current full form, after a rename too
 //  j  hovering an author's name opens their card (the avatar's), with no layout shift; Escape closes it
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
@@ -296,9 +300,14 @@ try {
       )
       .toBe(true);
     const frame = sentMsg()?.params;
-    assert.deepEqual(frame?.mentions?.agents, [
-      { agent_id: agent, start: 0, end: handle.length },
-    ]);
+    // The pick went in as the link to the agent's id (mentions-as-links PR 2): no picks on the side.
+    assert(
+      new RegExp(
+        `^\\[${handle}\\]\\(https?://[^)]+/a/${agent}\\) olha isso`,
+      ).test(frame?.text ?? ""),
+      `sent text: ${frame?.text}`,
+    );
+    assert.equal(frame?.mentions, undefined);
     return { handle };
   });
 
@@ -475,6 +484,122 @@ try {
 
   // Mentions as links (PR 1b): a link to an agent is a chip under its current full form; the stored label never shows,
   // and a rename shows at once.
+  // PR 2 (write side): the pick is a chip in the field, sent as a link, a chip in the chat; editing it keeps the chip.
+  await run("k-pick-chip-send-edit", async () => {
+    const bia = await person("bia-chips@example.com");
+    await open(bia, room);
+    const field = bia.locator("[data-composer] textarea").first();
+    await field.click();
+    await field.pressSequentially("@revis");
+    await bia.locator(`[role="option"][data-mention-agent="${agent}"]`).click();
+    const chipInField = bia.locator('[data-field-chip="agent"]');
+    await expect(chipInField).toHaveText(`@${anaTag}-revisor`);
+    await field.pressSequentially("kcase ida");
+    await field.press("Enter");
+    const row = () =>
+      bia.locator("[data-message-row]").filter({ hasText: "kcase" }).last();
+    await expect(row().locator("[data-rich-agent-mention]")).toHaveText(
+      `@${anaTag}-revisor`,
+    );
+    await expect(row()).not.toContainText("chat.decocms.com");
+    // Edit it (ArrowUp in the empty composer edits your last message): it shows the @name, and stays a chip.
+    await field.click();
+    await field.press("ArrowUp");
+    const editor = bia.locator("[data-message-editor] textarea");
+    await expect(editor).toHaveValue(`@${anaTag}-revisor kcase ida`);
+    await editor.press("End");
+    await editor.pressSequentially(" e volta");
+    await editor.press("Enter");
+    await expect(row()).toContainText("kcase ida e volta");
+    await expect(row().locator("[data-rich-agent-mention]")).toHaveText(
+      `@${anaTag}-revisor`,
+    );
+    await bia.screenshot({ path: `${output}/k.png` });
+  });
+
+  // Copy gives text/plain with the @name and text/markdown with the link; a paste of that brings the chip back.
+  await run("l-copy-paste-keeps-the-link", async () => {
+    const bia = await person("bia-chips@example.com");
+    await open(bia, room);
+    const field = bia.locator("[data-composer] textarea").first();
+    await field.click();
+    await field.pressSequentially("@revis");
+    await bia.locator(`[role="option"][data-mention-agent="${agent}"]`).click();
+    await field.pressSequentially("lcase");
+    const copied = await field.evaluate((node: HTMLTextAreaElement) => {
+      node.focus();
+      node.setSelectionRange(0, node.value.length);
+      const data = new DataTransfer();
+      node.dispatchEvent(
+        new ClipboardEvent("copy", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      return {
+        plain: data.getData("text/plain"),
+        markdown: data.getData("text/markdown"),
+      };
+    });
+    assert.equal(copied.plain, `@${anaTag}-revisor lcase`);
+    assert.match(
+      copied.markdown,
+      new RegExp(
+        `^\\[@${anaTag}-revisor\\]\\(https?://[^)]+/a/${agent}\\) lcase$`,
+      ),
+    );
+    await field.fill("");
+    await expect(bia.locator('[data-field-chip="agent"]')).toHaveCount(0);
+    await field.evaluate((node: HTMLTextAreaElement, markdown: string) => {
+      node.focus();
+      const data = new DataTransfer();
+      data.setData("text/plain", "ignored");
+      data.setData("text/markdown", markdown);
+      node.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, copied.markdown);
+    await expect(bia.locator('[data-field-chip="agent"]')).toHaveText(
+      `@${anaTag}-revisor`,
+    );
+    await expect(field).toHaveValue(`@${anaTag}-revisor lcase`);
+    await bia.screenshot({ path: `${output}/l.png` });
+    await field.fill("");
+  });
+
+  // The Home's composer (TaskWorkspace) offers the room's agents in its @ list too.
+  await run("m-home-composer-offers-agents", async () => {
+    await post(ana, `/api/books/${room}/post`, {
+      text: "@bia-chips mcase olha a home",
+      client_id: `chips-m-${Date.now()}`,
+    });
+    const bia = await person("bia-chips@example.com");
+    await bia.goto(`${base}/`);
+    const item = bia
+      .locator("[data-inbox-open]")
+      .filter({ hasText: "mcase" })
+      .first();
+    await expect(item).toBeVisible();
+    await item.click();
+    const field = bia
+      .locator("[data-task-workspace] [data-composer] textarea")
+      .first();
+    await expect(field).toBeVisible();
+    await field.click();
+    await field.pressSequentially("@revis");
+    await expect(
+      bia.locator(`[role="option"][data-mention-agent="${agent}"]`),
+    ).toBeVisible();
+    await bia.screenshot({ path: `${output}/m.png` });
+    await bia.keyboard.press("Escape");
+    await field.fill("");
+  });
+
   await run("i-link-chip-current-name", async () => {
     await post(ana, `/api/books/${room}/post`, {
       text: `linkcase [@old-label](${base}/a/${agent}) veja`,

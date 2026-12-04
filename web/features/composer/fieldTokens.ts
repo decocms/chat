@@ -8,14 +8,17 @@ export type FieldMark =
   | Readonly<{ kind: "room"; id: string; title: string; icon: number }>
   | Readonly<{ kind: "thread" }>
   | Readonly<{ kind: "person"; email: string; avatar: number | null }>
-  | Readonly<{ kind: "lock" }>;
+  | Readonly<{ kind: "lock" }>
+  /** A mention (an agent or a person): no mark, the chat's purple @name. */
+  | Readonly<{ kind: "mention" }>;
 
 /** A link in the text that the field draws as a chip: the same places the chat's app link chip names. */
 export type FieldLink = Readonly<{
   /** Where the link is in the stored text. */
   start: number;
   end: number;
-  kind: "room" | "thread" | "message" | "dm" | "private";
+  /** agent/person: a mention link (`[@name](…/a/<id>)`, `…/u/<uid>`), drawn as the purple @name under its current name. */
+  kind: "room" | "thread" | "message" | "dm" | "private" | "agent" | "person";
   /** The chip's words (a thread's room before it, a message's author and where it is, "Sala privada"). */
   label: string;
   mark: FieldMark;
@@ -38,7 +41,8 @@ export type FieldView = Readonly<{ text: string; tokens: FieldToken[] }>;
 export const TOKEN_MARK = "\u2007\u2007\u202f";
 
 export function tokenText(link: FieldLink) {
-  return TOKEN_MARK + link.label.replace(/\s/g, "\u00a0");
+  const label = link.label.replace(/\s/g, "\u00a0");
+  return link.mark.kind === "mention" ? label : TOKEN_MARK + label;
 }
 
 /** The view of `text` with `links` (sorted, not overlapping) drawn as tokens. */

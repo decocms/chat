@@ -34,6 +34,11 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import type { ComposerUpload } from "../composer/types";
   import type { BrowserApplicationServices } from "./browser";
+  import { createAgentsApi } from "../agents/api";
+  import { callableAgents } from "../agents/model";
+  import { rosterAgents } from "../chat/model";
+  import type { AgentsResult } from "../../../shared/schemas";
+  import type { ComposerAgent } from "../composer/types";
   /**
    * The Home as the place you work: the open Inbox item is its whole thread,
    * as the room draws it (older pages load on scroll; the item's message is
@@ -257,9 +262,35 @@
           ? `${Math.round(m / 60)} h`
           : `${Math.round(m / 1440)} d`;
   };
+  // The room's agents (GET /api/books/:id/agents), read once per open item: the @ list offers them here too, and the
+  // chat's chips read them by id (mentions-as-links plan, PR 2). Derived only, nothing cached (IndexedDB is the store).
+  let agentData = $state.raw<AgentsResult | null>(null);
+  $effect(() => {
+    const abort = new AbortController();
+    createAgentsApi()
+      .room(roomId, abort.signal)
+      .then((data) => {
+        if (!abort.signal.aborted) agentData = data;
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  });
+  const roster = $derived(rosterAgents(agentData?.roster, room?.handles));
+  const composerAgents = $derived.by((): ComposerAgent[] => {
+    const account = $personal.me?.email ?? "";
+    if (!agentData) return [];
+    return [
+      ...callableAgents(agentData, account),
+      ...(agentData.roster ?? []).filter(
+        (r) => r.email !== account && !!r.agent_id,
+      ),
+    ];
+  });
   const bridge = $derived.by((): ChatBridge => {
     const person = $personal.me;
     return {
+      agentsById: roster.agentsById,
+      agentsByFull: roster.agentsByFull,
       t,
       name,
       ago,
@@ -572,6 +603,8 @@
           navigate={(id) => actions.navigate(id)}
           waits={threadWaits}
           {resolveWait}
+          agents={composerAgents}
+          agentsByFull={roster.agentsByFull}
         />
       </div>{/if}
   </div>
@@ -690,6 +723,8 @@
             navigate={(id) => actions.navigate(id)}
             waits={threadWaits}
             {resolveWait}
+            agents={composerAgents}
+            agentsByFull={roster.agentsByFull}
           />
         </div>
       </div>

@@ -1,6 +1,7 @@
 // shared/inline (mentions-as-links plan, PR 1): links to entities, mention links, the flat reading of a text and the
 // chips links draw. `marked` (the renderer's tokenizer) must read `[@x](url)` as a link in every place a mention goes.
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { linkText as linkTextFn } from "../shared/inline/link";
 import { marked } from "marked";
 import {
   agentUrl,
@@ -145,4 +146,64 @@ test("marked reads a mention link as a link: plain, any handle, in bold, in a qu
   expect(links("```\n[@bruna](" + P + ")\n```")).toEqual([]);
   // No GFM email autolink out of the label: it has no local part.
   expect(links(`[@bruna](${P})`)).toHaveLength(1);
+});
+
+describe("linkText (PR 2: the stored text)", () => {
+  const linkText = linkTextFn;
+  const UID = "0123456789abcdef0123456789";
+  const ctx = {
+    members: ["ana@x.com", "bia@x.com"],
+    names: { "ana@x.com": "Ana", "bia@x.com": "Bia" },
+    handles: { "ana@x.com": "ana", "bia@x.com": "bia" },
+    uids: { "ana@x.com": UID },
+    agents: [{ agent_id: "a_1", owner: "ana@x.com", name: "claude" }],
+  };
+  const A = "https://chat.decocms.com/a/a_1";
+  const P = `https://chat.decocms.com/u/${UID}`;
+  test("plain tags that name a seated agent or a member become links; unknown ones stay", () => {
+    expect(linkText("oi @ana-claude e @ana e @ninguem", ctx)).toBe(
+      `oi [@ana-claude](${A}) e [@ana](${P}) e @ninguem`,
+    );
+  });
+  test("idempotent", () => {
+    const once = linkText("@ana-claude veja, @ana", ctx);
+    expect(linkText(once, ctx)).toBe(once);
+  });
+  test("a known link's stale label is rewritten to the current name; its URL is kept", () => {
+    expect(linkText(`[@velho](${A}) e [@x](${P})`, ctx)).toBe(
+      `[@ana-claude](${A}) e [@ana](${P})`,
+    );
+    const renamed = {
+      ...ctx,
+      agents: [{ ...ctx.agents[0]!, name: "revisor" }],
+    };
+    expect(linkText(`[@ana-claude](${A})`, renamed)).toBe(
+      `[@ana-revisor](${A})`,
+    );
+  });
+  test("a forged or unknown id, and someone outside the room, stay as written", () => {
+    const forged = `[@ana-claude](https://chat.decocms.com/a/a_forged) [@bia](https://chat.decocms.com/u/ffffffffffffffffffffffffff)`;
+    expect(linkText(forged, ctx)).toBe(forged);
+    // bia is a member with no uid yet: plain stays plain. A non-member's @handle is no one here.
+    expect(linkText("@bia @carla", ctx)).toBe("@bia @carla");
+    const outside = { ...ctx, members: ["bia@x.com"] };
+    expect(linkText(`[@ana](${P})`, outside)).toBe(`[@ana](${P})`);
+  });
+  test("code is never touched", () => {
+    const text = "`@ana-claude` e\n```\n@ana\n[@x](" + A + ")\n```";
+    expect(linkText(text, ctx)).toBe(text);
+  });
+  test("new links take the given origin, and links on it are read", () => {
+    const o = { ...ctx, origin: "http://localhost:8787" };
+    const out = linkText("@ana-claude", o);
+    expect(out).toBe("[@ana-claude](http://localhost:8787/a/a_1)");
+    expect(linkText("[@old](http://localhost:8787/a/a_1)", o)).toBe(out);
+  });
+  test("an agent's edit is linked again whole (no diff)", () => {
+    const first = linkText("@ana-claude faz X", ctx);
+    const edited = first.replace("faz X", "faz Y, cc @ana");
+    expect(linkText(edited, ctx)).toBe(
+      `[@ana-claude](${A}) faz Y, cc [@ana](${P})`,
+    );
+  });
 });

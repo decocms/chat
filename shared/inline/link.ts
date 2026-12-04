@@ -1,0 +1,89 @@
+// The write side of mentions as links (mentions-as-links plan, PR 2): what the server stores for a message's text.
+// One pure pass, before the insert and the broadcast, on add and on edit (an agent's edit too: the whole text again).
+import { mentionWho } from "../mention";
+import { agentTagOf, ownerHandle } from "../refs/format";
+import { parseRefs } from "../refs/parse";
+import { link, mentionLinks } from "./mention";
+
+/** The room as linkText reads it: its members (names, handles, uids) and its seated agents. */
+export type LinkCtx = {
+  members: readonly string[];
+  names: Readonly<Record<string, string>>;
+  handles: Readonly<Record<string, string>>;
+  /** email → users.uid (a member with none is written as plain text). */
+  uids: Readonly<Record<string, string>>;
+  agents: readonly { agent_id: string; owner: string; name: string }[];
+  /** The origin new links are written with (the env's PUBLIC_ORIGIN); links on it are read too. */
+  origin?: string;
+};
+
+/** `text` as stored: each plain `@tag` that names a seated agent (its full form) or a member is a link to its id;
+ *  each mention link to a known id carries the current name as its label. Unknown tags stay plain, a link to an
+ *  unknown or forged id stays as it is (an ordinary link to the reader), code is never touched, and
+ *  linkText(linkText(x)) === linkText(x). */
+export function linkText(text: string, ctx: LinkCtx): string {
+  if (!text.includes("@")) return text;
+  const byFull = new Map(
+    ctx.agents.map((a) => [agentTagOf(a.name, a.owner, ctx.handles), a]),
+  );
+  const byId = new Map(ctx.agents.map((a) => [a.agent_id, a]));
+  const emailOf = new Map(
+    Object.entries(ctx.uids).map(([email, uid]) => [uid, email]),
+  );
+  const people = {
+    members: ctx.members,
+    names: ctx.names,
+    handles: ctx.handles,
+  };
+  const personTag = (email: string) =>
+    `@${ownerHandle(email, ctx.handles[email])}`;
+  const agentTag = (a: { name: string; owner: string }) =>
+    `@${agentTagOf(a.name, a.owner, ctx.handles)}`;
+  type Edit = { start: number; end: number; with: string };
+  const edits: Edit[] = [];
+  const links = mentionLinks(text, ctx.origin);
+  // Links already there: the current name as the label, the URL kept as written (its id is what counts).
+  for (const l of links) {
+    const a = l.kind === "agent" ? byId.get(l.id) : undefined;
+    const email = l.kind === "person" ? emailOf.get(l.id) : undefined;
+    const label = a
+      ? agentTag(a)
+      : email && ctx.members.includes(email)
+        ? personTag(email)
+        : undefined;
+    if (label && label !== l.label)
+      edits.push({
+        start: l.start,
+        end: l.end,
+        with: link(l.kind, l.id, label).replace(/\]\(.*\)$/, `](${l.url})`),
+      });
+  }
+  // Plain tags outside links: a member (the person wins a clash, as resolveRefs) or a seated agent's full form.
+  for (const t of parseRefs(text)) {
+    if (links.some((l) => t.start >= l.start && t.start < l.end)) continue;
+    const who = mentionWho(t.key, people);
+    const uid = who ? ctx.uids[who] : undefined;
+    const agent = who ? undefined : byFull.get(t.key);
+    if (who && uid)
+      edits.push({
+        start: t.start,
+        end: t.end,
+        with: link("person", uid, personTag(who), ctx.origin),
+      });
+    else if (agent)
+      edits.push({
+        start: t.start,
+        end: t.end,
+        with: link("agent", agent.agent_id, agentTag(agent), ctx.origin),
+      });
+  }
+  if (!edits.length) return text;
+  edits.sort((x, y) => x.start - y.start);
+  let out = "",
+    at = 0;
+  for (const e of edits) {
+    out += text.slice(at, e.start) + e.with;
+    at = e.end;
+  }
+  return out + text.slice(at);
+}

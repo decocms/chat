@@ -12,6 +12,8 @@ export type RefCtx = {
   agents: readonly { agent_id: string; owner: string; name: string }[];
   /** users.uid → email, for person links (`/u/:uid`); without it a person link names no one. */
   uids?: Readonly<Record<string, string>>;
+  /** The origin the server writes links with (its PUBLIC_ORIGIN): links on it are read as well as on APP_ORIGINS. */
+  origin?: string;
 };
 export type MessageRefs = {
   people: { email: string; start: number; end: number }[];
@@ -67,7 +69,7 @@ export function resolveRefs(
   }
   // Mention links (shared/inline/mention.ts, mentions-as-links plan §6): the id decides, never the label. Only a seated
   // agent or a member counts; a link on a quote line can notify, never address.
-  for (const l of mentionLinks(text)) {
+  for (const l of mentionLinks(text, ctx.origin)) {
     const span = { start: l.start, end: l.end };
     if (l.kind === "agent") {
       const seat = ctx.agents.find((a) => a.agent_id === l.id);

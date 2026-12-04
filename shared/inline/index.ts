@@ -4,3 +4,4 @@ export * from "./urls";
 export * from "./mention";
 export * from "./flatten";
 export * from "./nodes";
+export * from "./link";

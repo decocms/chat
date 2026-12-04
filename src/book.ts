@@ -172,6 +172,7 @@ import {
   ownerHandle,
   parseRefs,
   acceptClientRefs,
+  resolveRefs,
   addressedIds,
   viaLabel,
   type MessageRefs,
@@ -243,6 +244,7 @@ import {
   clipText,
   flatChars,
   flatText,
+  linkText,
   mentionLinks,
   searchableText,
   type Names,
@@ -2228,9 +2230,6 @@ export class Book extends DurableObject<Env> {
               ),
             )
           : new Map<string, WakePlan>();
-        // No wake plan read the room (roles, no seats, an error): the refs are written on their own.
-        if (m.refs == null)
-          this.storeRefs(m.id, m.text ?? "", m.author, m.mentions); // raw-text: stored: refs index the stored text
         // The thread's news (u) is written before the pokes, so the /api/me they bring already counts it.
         await this.unreadWaits(m, members).catch((e) =>
           console.error("unread waits", String(e)),
@@ -2334,16 +2333,21 @@ export class Book extends DurableObject<Env> {
       users.results.filter((r) => r.router === 0).map((r) => r.email),
     );
     if (m.refs == null) {
+      // raw-text: stored: refs index the stored text
       const refs =
-        parseRefs(m.text ?? "").length || mentionLinks(m.text ?? "").length // raw-text: stored: refs index the stored text
+        parseRefs(m.text ?? "").length ||
+        mentionLinks(m.text ?? "", publicOrigin(this.env)).length // raw-text: stored: refs index the stored text
           ? acceptClientRefs(
               m.text ?? "", // raw-text: stored: refs index the stored text
               m.mentions,
               {
                 members,
                 uids: invert(
-                  mentionLinks(m.text ?? "").length ? await this.uids() : {},
+                  mentionLinks(m.text ?? "", publicOrigin(this.env)).length
+                    ? await this.uids()
+                    : {},
                 ),
+                origin: publicOrigin(this.env),
                 names: Object.fromEntries(
                   users.results.flatMap((u) =>
                     u.name ? [[u.email, u.name]] : [],
@@ -2363,11 +2367,7 @@ export class Book extends DurableObject<Env> {
               m.author,
             )
           : { people: [], agents: [], unresolved: [] };
-      this.sql.exec(
-        `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
-        JSON.stringify(refs),
-        m.id,
-      );
+      // In memory only (PR 2): a new message's mentions are links in its text, which every reader resolves by id.
       m.refs = refs;
     }
     for (const email of members) {
@@ -3352,6 +3352,41 @@ export class Book extends DurableObject<Env> {
     );
   }
 
+  /** `text` as stored (shared/inline/link.ts): its plain @tags that name a member or a seated agent as links to
+   *  their ids, the labels of known links as the current names. Reads D1 only when the text has an @. Never fails: on an
+   *  error the text goes as it came (it still renders and wakes by name, as before PR 2). */
+  async linkText(text: string): Promise<string> {
+    if (!text.includes("@")) return text;
+    const book = this.get("book_id") ?? "";
+    try {
+      // Each read on its own: a failed one links less (people or agents), never nothing.
+      const soft = <T>(p: Promise<T>, empty: T) =>
+        p.catch((e) => (console.error("linkText", String(e)), empty));
+      const [members, names, handles, seats, uids] = await Promise.all([
+        soft(this.members(), [] as string[]),
+        soft(this.names(), {}),
+        soft(this.handles(), {}),
+        book ? soft(roomSeats(this.env.DB, book), []) : Promise.resolve([]),
+        soft(this.uids(), {}),
+      ]);
+      return linkText(text, {
+        members,
+        names,
+        handles,
+        uids,
+        origin: publicOrigin(this.env),
+        agents: seats.map((s) => ({
+          agent_id: s.agent_id,
+          owner: s.email,
+          name: s.name,
+        })),
+      });
+    } catch (e) {
+      console.error("linkText", String(e));
+      return text;
+    }
+  }
+
   /** Who `text` by `author` mentions, as ids (shared/refs/resolve.ts), from the room's members and live seats. Reads D1
    *  only when the text has an @tag. */
   async refsOf(
@@ -3359,7 +3394,10 @@ export class Book extends DurableObject<Env> {
     author: string,
     sent?: SentRefs,
   ): Promise<MessageRefs> {
-    if (!parseRefs(text).length && !mentionLinks(text).length)
+    if (
+      !parseRefs(text).length &&
+      !mentionLinks(text, publicOrigin(this.env)).length
+    )
       return { people: [], agents: [], unresolved: [] };
     const book = this.get("book_id") ?? "";
     const [members, names, handles, seats, uids] = await Promise.all([
@@ -3367,7 +3405,9 @@ export class Book extends DurableObject<Env> {
       this.names(),
       this.handles(),
       book ? roomSeats(this.env.DB, book) : Promise.resolve([]),
-      mentionLinks(text).length ? this.uids() : Promise.resolve({}),
+      mentionLinks(text, publicOrigin(this.env)).length
+        ? this.uids()
+        : Promise.resolve({}),
     ]);
     return acceptClientRefs(
       text,
@@ -3377,6 +3417,7 @@ export class Book extends DurableObject<Env> {
         names,
         handles,
         uids: invert(uids),
+        origin: publicOrigin(this.env),
         agents: seats.map((s) => ({
           agent_id: s.agent_id,
           owner: s.email,
@@ -3384,22 +3425,6 @@ export class Book extends DurableObject<Env> {
         })),
       },
       author,
-    );
-  }
-  /** A new message's refs (refs plan, item 5): written after the insert, as an UPDATE of refs only, which does not bump
-   *  rev (src/bookChanges.ts UNLOGGED_COLUMNS). Only while it has none: an edit that came first wins. Written, not read
-   *  yet. */
-  storeRefs(id: number, text: string, author: string, sent?: SentRefs) {
-    this.ctx.waitUntil(
-      this.refsOf(text, author, sent)
-        .then((refs) => {
-          this.sql.exec(
-            `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
-            JSON.stringify(refs),
-            id,
-          );
-        })
-        .catch((e) => console.error("refs", String(e))),
     );
   }
 
@@ -3476,10 +3501,6 @@ export class Book extends DurableObject<Env> {
         extra.agentId ?? null,
       )
       .one().id as number;
-    // A message that pokes the room gets its refs from the wake plan's reads (pokeMessage, refs plan item 7: no D1
-    // read of its own); a quiet or private one here.
-    if (extra.quiet || privateTo)
-      this.storeRefs(id, text, author, extra.mentions);
     const m: Msg = {
       id,
       thread,
@@ -3547,13 +3568,7 @@ export class Book extends DurableObject<Env> {
             ts,
             ...(extra.mentions ? { mentions: extra.mentions } : {}),
           },
-        })
-          .catch((e) => {
-            // No poke, no wake plan: the refs are written on their own.
-            this.storeRefs(id, text, author, extra.mentions);
-            throw e;
-          })
-          .then(() => this.readOnPost(author, byPerson, id)),
+        }).then(() => this.readOnPost(author, byPerson, id)),
       );
     if (!extra.quiet && !privateTo)
       this.readInThread(thread, id, byPerson ? author : null);
@@ -5216,7 +5231,8 @@ export class Book extends DurableObject<Env> {
     }
     if (!author)
       return { ok: false, error: "only its author can edit a message" };
-    text = clipText(text.trim(), MESSAGE_TEXT_LIMIT);
+    // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one.
+    text = await this.linkText(clipText(text.trim(), MESSAGE_TEXT_LIMIT));
     if (!text)
       return { ok: false, error: "empty message: to remove it, delete it" };
     const secret = findSecret(text);
@@ -6108,7 +6124,8 @@ export class Book extends DurableObject<Env> {
           ? json<MessageRefs>(m.refs)
           : m.refs
         : // raw-text: stored: refs index the stored text
-          parseRefs(m.text ?? "").length || mentionLinks(m.text ?? "").length
+          parseRefs(m.text ?? "").length ||
+            mentionLinks(m.text ?? "", publicOrigin(this.env)).length
           ? await this.refsOf(m.text ?? "", m.author, m.mentions).catch(
               () => null,
             )
@@ -6537,9 +6554,20 @@ export class Book extends DurableObject<Env> {
       replied && replied.author === email && replied.kind === "agent"
         ? replied
         : null;
+    // Mention links (PR 2): their ids address, never their labels (a renamed agent's old label names no one). The
+    // plain @tags around them still go by name, as before.
+    const links = mentionLinks(m.text ?? "", publicOrigin(this.env)); // raw-text: links are read by id
+    let plain = m.text ?? ""; // raw-text: links cut out below, the rest is read as tags
+    for (const l of [...links].reverse())
+      plain = plain.slice(0, l.start) + plain.slice(l.end);
+    const linkIds =
+      from === "human" || from === "own_agent"
+        ? links.flatMap((l) => (l.kind === "agent" && !l.quoted ? [l.id] : []))
+        : [];
+    const refIds = addressedIds(m.refs);
     return {
       from,
-      at: addressHandles(flatText(m.text ?? "")),
+      at: addressHandles(flatText(plain)),
       reply_agent: replyAgent?.agent_name ?? null,
       thread_owner: owner?.name ?? null,
       agent_name: from === "own_agent" ? m.agent_name : null,
@@ -6548,7 +6576,10 @@ export class Book extends DurableObject<Env> {
       thread_owner_id: owner?.agent_id ?? null,
       agent_id: from === "own_agent" ? (m.agent_id ?? null) : null,
       handles,
-      at_ids: addressedIds(m.refs),
+      at_ids:
+        refIds || links.length
+          ? [...new Set([...(refIds ?? []), ...linkIds])]
+          : null,
       owner: ownerTag,
     };
   }
@@ -6777,6 +6808,15 @@ export class Book extends DurableObject<Env> {
       .toArray();
     const handles = rows.length ? await this.ownHandles(bookId, email) : [];
     const owner = await this.ownerTag(email);
+    // Mention links read as the current name by id (PR 2), never the stored label. Plain text reads as it is, so the
+    // router's prompt for it does not change (the bench's hashes).
+    const flatNames = rows.some((r) => String(r.text ?? "").includes("[@")) // raw-text: a cheap gate, the text is flattened below
+      ? this.seatNames(
+          await roomSeats(this.env.DB, bookId),
+          tagPeople.handles,
+          await this.uids(),
+        )
+      : undefined;
     const messages = rows.map((m) => {
       const thread = m.thread as string;
       const recent = this.sql
@@ -6789,7 +6829,7 @@ export class Book extends DurableObject<Env> {
         .reverse()
         .map(
           (x) =>
-            `${who(x.author)}${x.kind === "agent" ? " (Claude)" : ""}: ${flatChars(x.text, 300)}`,
+            `${who(x.author)}${x.kind === "agent" ? " (Claude)" : ""}: ${flatChars(x.text, 300, flatNames)}`,
         )
         .join("\n");
       const epic = epics.find((e) => e.id === thread);
@@ -6813,11 +6853,14 @@ export class Book extends DurableObject<Env> {
         agent: m.kind === "agent",
         tag: (m.tag as string | null) ?? null,
         for_who: (m.for_who as string | null) ?? null,
-        text: flatText((m.text as string | null) ?? "").slice(0, 1500),
+        text: flatText((m.text as string | null) ?? "", flatNames).slice(
+          0,
+          1500,
+        ),
         mentions_you:
           m.author !== email &&
           mentionsMe(
-            flatText((m.text as string | null) ?? ""),
+            flatText((m.text as string | null) ?? "", flatNames),
             !m.kind && m.author !== "ai",
           ),
         recent,
@@ -6883,11 +6926,35 @@ export class Book extends DurableObject<Env> {
     // The room's live seats, read once: the address of each message and participants (refs plan, item 6).
     const seatsNow = await roomSeats(this.env.DB, bookId);
     // Each mention link reads as `@<current name>` (shared/inline/flatten.ts): the agent's full form by id.
-    const flatNames = this.seatNames(
-      seatsNow,
-      tagPeople.handles,
-      await this.uids(),
-    );
+    const roomUids = await this.uids();
+    const flatNames = this.seatNames(seatsNow, tagPeople.handles, roomUids);
+    // A message with links and no stored refs (every new one since PR 2): its refs from the links, read here by id.
+    const refCtx = {
+      ...tagPeople,
+      uids: invert(roomUids),
+      origin: publicOrigin(this.env),
+      agents: seatsNow.map((s) => ({
+        agent_id: s.agent_id,
+        owner: s.email,
+        name: s.name,
+      })),
+    };
+    // A private one's people stay out, as its stored refs did (src/bookMessages.ts storedRefs).
+    const linkedRefs = (
+      id: number,
+      text: string | null | undefined,
+      author: string,
+    ) => {
+      if (!text || !mentionLinks(text, refCtx.origin).length) return undefined;
+      const refs = resolveRefs(text, refCtx, author);
+      const priv = this.sql
+        .exec<{ p: string | null }>(
+          `SELECT private_to AS p FROM messages WHERE id = ?`,
+          id,
+        )
+        .toArray()[0]?.p;
+      return priv ? { ...refs, people: [] } : refs;
+    };
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) =>
       tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
@@ -6956,7 +7023,11 @@ export class Book extends DurableObject<Env> {
             .toArray()
             .reverse()
       ).filter((m) => m.text || m.poll || m.files || m.deleted), // raw-text: only whether it has text; the rows are flattened just below
-    ).map((m) => ({ ...m, text: flatText(m.text, flatNames) }));
+    ).map((m) => ({
+      ...m,
+      refs: m.refs ?? linkedRefs(m.id, m.text, m.author), // raw-text: links resolved by id before the flat read
+      text: flatText(m.text, flatNames),
+    }));
     // A reply carries what it answers (author + the start of its text): "@guilherme" alone, replying to a question,
     // read as an empty mention to the Claude (Nov 2026).
     const quoted = this.quotes(
@@ -7380,7 +7451,8 @@ export class Book extends DurableObject<Env> {
     mentions?: SentRefs,
   ) {
     this.bind(bookId);
-    const text = clipText(raw.trim(), MESSAGE_TEXT_LIMIT);
+    // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
+    const text = await this.linkText(clipText(raw.trim(), MESSAGE_TEXT_LIMIT));
     // "Aprovar tudo" already approved this permission ask (src/agent.ts post): it is stored closed "auto" and quiet, a
     // record only. No wait, no user center row, no push, no chime (Gimenes, thread 5295eb60).
     const silent = autoApproved && !!choices && isPermissionAsk(text);
@@ -8769,7 +8841,8 @@ export class Book extends DurableObject<Env> {
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
     const clientId = send?.clientId;
-    const text = clipText(raw.trim(), MESSAGE_TEXT_LIMIT);
+    // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
+    const text = await this.linkText(clipText(raw.trim(), MESSAGE_TEXT_LIMIT));
     // Files must already be this room's (uploaded here by a member); a poll needs a question and two options.
     const ids = (send?.files ?? []).slice(0, MESSAGE_FILE_LIMIT);
     const files = ids.length
@@ -9893,8 +9966,8 @@ export class Book extends DurableObject<Env> {
   async roomSnapshot(email: string, bookId: string, q: URLSearchParams) {
     this.trackSize(bookId);
     // The D1 reads in parallel (each is a round trip): opening a room waited on six of them in a row.
-    const [book, people, requests, names, avatars, handles, uids] = await Promise.all(
-      [
+    const [book, people, requests, names, avatars, handles, uids] =
+      await Promise.all([
         this.env.DB.prepare(
           `SELECT title, folder, summary, owner, dm FROM books WHERE id = ?`,
         )
@@ -9906,8 +9979,7 @@ export class Book extends DurableObject<Env> {
         this.avatars(),
         this.handles(),
         this.uids(),
-      ],
-    );
+      ]);
     const { dm, ...meta } = book ?? {
       title: DEFAULT_TITLE,
       owner: email,
@@ -10140,7 +10212,11 @@ export class Book extends DurableObject<Env> {
     switch (m.t) {
       case "msg": {
         // The limit counts the text as people read it (shared/inline/flatten.ts clipText): a link is never cut.
-        const text = clipText(String(m.text ?? "").trim(), MESSAGE_TEXT_LIMIT);
+        // Stored with its mentions as links (mentions-as-links plan, PR 2), before the repeat check (linkText is
+        // idempotent, so a retry finds the same text).
+        const text = await this.linkText(
+          clipText(String(m.text ?? "").trim(), MESSAGE_TEXT_LIMIT),
+        );
         const thread = this.knownThread(String(m.thread)) ? m.thread : null;
         const ids = Array.isArray(m.files)
           ? m.files.map(String).slice(0, MESSAGE_FILE_LIMIT)

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { flatText } from "../../../shared/inline/flatten";
+  import { mentionLinks } from "../../../shared/inline/mention";
   import type { Snippet } from "svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { COMPOSER_BOX, COMPOSER_ROW } from "./shape";
@@ -380,21 +382,45 @@
     caret = toStored(view, textarea.selectionStart);
     selectionEnd = toStored(view, textarea.selectionEnd);
   }
-  /** Copy and cut keep the links the chips stand for. */
+  /** Copy and cut keep the links the chips stand for: text/markdown is the stored text (a paste here keeps the
+   *  mentions as links), text/plain reads them as their @names (mentions-as-links plan, PR 2). */
   function clip(event: ClipboardEvent, cut: boolean) {
     if (!textarea || !event.clipboardData || !view.tokens.length) return;
     const { selectionStart: start, selectionEnd: end } = textarea;
     if (start === end || !view.tokens.some((t) => t.from < end && t.to > start))
       return;
     event.preventDefault();
+    const stored = storedSlice(view, value, start, end);
     event.clipboardData.setData(
       "text/plain",
-      storedSlice(view, value, start, end),
+      flatText(stored, (kind, id) =>
+        view.tokens
+          .find(
+            (t) =>
+              t.kind === kind &&
+              mentionLinks(t.url, window.location.href)[0]?.id === id,
+          )
+          ?.label.replace(/^@/, ""),
+      ),
     );
+    event.clipboardData.setData("text/markdown", stored);
     if (!cut || !ok()) return;
     const from = toStored(view, start);
     onedit(value.slice(0, from) + value.slice(toStored(view, end)));
     void focus(from);
+  }
+  /** A paste whose text/markdown has mention links (a copy from a field or a message): the links go in as they are,
+   *  so they are chips again, not their @names. */
+  function mentionPaste(event: ClipboardEvent) {
+    const md = event.clipboardData?.getData("text/markdown") ?? "";
+    if (!textarea || !md || !mentionLinks(md, window.location.href).length)
+      return false;
+    event.preventDefault();
+    const from = toStored(view, textarea.selectionStart),
+      to = toStored(view, textarea.selectionEnd);
+    onedit(value.slice(0, from) + md + value.slice(to));
+    void focus(from + md.length);
+    return true;
   }
   async function submit() {
     if (!ok() || waiting) return;
@@ -667,6 +693,12 @@
                   data-field-mention
                   class="rounded-sm bg-brand-purple/15 text-brand-purple-text ring-2 ring-brand-purple/15 [-webkit-text-stroke:0.3px_currentColor]"
                   >{part.text}</mark
+                >{:else if part.kind === "chip" && part.token.mark.kind === "mention"}<!-- A mention link: the purple @name, as a typed mention looks. --><mark
+                  data-field-mention
+                  data-field-chip={part.token.kind}
+                  data-field-link={part.token.url}
+                  class="rounded-sm bg-brand-purple/15 text-brand-purple-text ring-2 ring-brand-purple/15 [-webkit-text-stroke:0.3px_currentColor]"
+                  >{part.text}</mark
                 >{:else if part.kind === "chip"}<span
                   data-field-chip={part.token.kind}
                   data-field-link={part.token.url}
@@ -749,7 +781,8 @@
         }}
         onkeydown={keydown}
         onpaste={(event) => {
-          if (ok()) markdownPaste(event);
+          if (!ok()) return;
+          if (!mentionPaste(event)) markdownPaste(event);
         }}
         onfocus={() => (focused = true)}
         onblur={() => {

@@ -20,6 +20,11 @@ import type {
 import { isDmId } from "../../../shared/dm";
 import type { FieldLink } from "./fieldTokens";
 import { appLink, type AppLink } from "../../../shared/inline/urls";
+import {
+  link as mentionLink,
+  mentionLinks,
+} from "../../../shared/inline/mention";
+import { ownerHandle } from "../../../shared/refs/format";
 import type { LinkResolution } from "../../../shared/schemas";
 import { CALL_THREAD } from "../../../shared/call";
 export const AUDIO_EXT: Readonly<Record<string, string>> = {
@@ -671,4 +676,58 @@ export function roomLinks(
       out.push(resolvedFieldLink(start, end, value, resolve.t));
   }
   return out;
+}
+
+/** The mention links in the draft that the field draws as the purple @name (mentions-as-links plan, PR 2): an agent
+ *  of the room by id under its current full form, a member by uid under their @handle. A link to an id the room does
+ *  not know stays its plain markdown (its stored label is never a chip). */
+export function mentionFieldLinks(
+  text: string,
+  room: Pick<Room, "handles" | "uids">,
+  agents: readonly ComposerAgent[],
+  page: string,
+): FieldLink[] {
+  const out: FieldLink[] = [];
+  if (!text.includes("[@")) return out;
+  const handles = room.handles ?? {};
+  for (const l of mentionLinks(text, page)) {
+    const label =
+      l.kind === "agent"
+        ? ((a) => a?.name && `@${agentTagOf(a.name, a.email, handles)}`)(
+            agents.find((a) => a.agent_id === l.id),
+          )
+        : ((email) => email && `@${ownerHandle(email, handles[email])}`)(
+            Object.keys(room.uids ?? {}).find((e) => room.uids![e] === l.id),
+          );
+    if (label)
+      out.push({
+        start: l.start,
+        end: l.end,
+        kind: l.kind,
+        label,
+        mark: { kind: "mention" },
+      });
+  }
+  return out;
+}
+
+/** What a pick from the @ list inserts (PR 2): the link to its id when it has one (an agent's `a_` id, a member's
+ *  uid), the plain @handle otherwise (an invite, a sandbox). The server links what it can either way. */
+export function mentionInsert(
+  pick: Readonly<{
+    handle: string;
+    agent: boolean;
+    agent_id?: string | null;
+    email: string;
+    invite?: boolean;
+  }>,
+  room: Pick<Room, "uids">,
+  origin?: string,
+): string {
+  if (pick.agent && pick.agent_id)
+    return mentionLink("agent", pick.agent_id, pick.handle, origin);
+  const uid = !pick.agent && !pick.invite ? room.uids?.[pick.email] : undefined;
+  return uid
+    ? mentionLink("person", uid, pick.handle, origin)
+    : `@${pick.handle}`;
 }
