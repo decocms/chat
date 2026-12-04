@@ -920,7 +920,13 @@ export const api = roomPosts
     const svc = c.get("svc"), id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { favorite } = c.req.valid("json");
-    await svc.sql(`UPDATE members SET favorite_at = ? WHERE book_id = ? AND email = ?`, favorite ? Date.now() : null, id, c.get("email"));
+    const email = c.get("email");
+    await svc.sql(
+      `UPDATE members SET favorite_at = CASE WHEN ? THEN coalesce(favorite_at,
+        max(?, (SELECT coalesce(max(favorite_at), 0) + 1 FROM members WHERE email = ?)))
+        ELSE NULL END WHERE book_id = ? AND email = ?`,
+      favorite ? 1 : 0, Date.now(), email, id, email,
+    );
     svc.track("room_favorite", { book: id, on: favorite ? 1 : 0 });
     await svc.pokeMe();
     return c.json(ok, 200);

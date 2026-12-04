@@ -1828,8 +1828,34 @@ test("Favoritos: the starred rooms, in the order of the stars; a star on this sc
   ];
   expect(favoriteRooms(books).map((r) => r.id)).toEqual(["cccccc", "aaaaaa"]);
   expect(
-    favoriteRooms(books, { bbbbbb: true, cccccc: false }).map((r) => r.id),
+    favoriteRooms(books, { bbbbbb: 40, cccccc: null }).map((r) => r.id),
   ).toEqual(["aaaaaa", "bbbbbb"]);
-  expect(isFavorite(books[1]!, { bbbbbb: true })).toBe(true);
+  expect(isFavorite(books[1]!, { bbbbbb: 40 })).toBe(true);
   expect(isFavorite(books[0]!)).toBe(true);
+});
+
+test("Favoritos keeps a new star until the room list confirms the write", async () => {
+  const timer = manualClock();
+  let books = [room("aaaaaa"), room("bbbbbb")];
+  const personal = createPersonalSession(
+    homeApi({ me: async () => me({ books }) }),
+    { clock: timer.clock },
+  );
+  await personal.refresh();
+  const rooms = createRoomsSession(personal, timer.clock);
+  const first = rooms.favorite("bbbbbb", true);
+  const second = rooms.favorite("aaaaaa", true);
+  await Promise.all([first, second]);
+  await settle();
+  const pending = get(rooms.starred);
+  expect(pending.bbbbbb).toBeGreaterThan(0);
+  expect(pending.aaaaaa).toBeGreaterThan(pending.bbbbbb!);
+  books = [
+    room("aaaaaa", { favorite_at: 20 }),
+    room("bbbbbb", { favorite_at: 10 }),
+  ];
+  await personal.refresh();
+  expect(get(rooms.starred)).toEqual({});
+  rooms.dispose();
+  personal.dispose();
 });
