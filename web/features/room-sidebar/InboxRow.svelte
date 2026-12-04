@@ -19,6 +19,7 @@
     selected = false,
     title,
     time = null,
+    count = null,
     strong = false,
     muted = false,
     done = false,
@@ -41,6 +42,8 @@
     selected?: boolean;
     title: string;
     time?: string | null;
+    /** How many items the row stands for, beside the time: the number, and its words ("3 mensagens"). */
+    count?: { n: number; label: string } | null;
     /** Unread: a bolder title and time. */
     strong?: boolean;
     /** A done thread: a quieter title. */
@@ -85,6 +88,14 @@
           muted && "text-muted-foreground",
         )}>{title}</span
       >
+      {#if count}<!-- A count is red, as every notification count (Gimenes): the number, its words for a screen reader. --><span
+          data-inbox-count
+          role="img"
+          aria-label={count.label}
+          title={count.label}
+          class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
+          >{count.n > 99 ? "99+" : count.n}</span
+        >{/if}
       {#if time}<span
           class={cn(
             "shrink-0 text-[11px]",

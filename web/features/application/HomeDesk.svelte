@@ -809,6 +809,14 @@
                   : row.ts
                     ? since(row.ts)
                     : null}
+              count={(row.count ?? 1) > 1
+                ? {
+                    n: row.count ?? 1,
+                    label: row.folded?.length
+                      ? t("{n} itens", { n: row.count ?? 1 })
+                      : t("{n} mensagens", { n: row.count ?? 1 }),
+                  }
+                : null}
               strong={fresh(row)}
               preview={preview(row)}
               badge={badgeOf(row)}

@@ -567,6 +567,14 @@
                             ? inboxPreview(row.text)
                             : row.where}
                           time={row.ts ? when(row.ts) : null}
+                          count={(row.message?.count ?? 1) > 1
+                            ? {
+                                n: row.message?.count ?? 1,
+                                label: t("{n} mensagens", {
+                                  n: row.message?.count ?? 1,
+                                }),
+                              }
+                            : null}
                           preview={preview(row)}
                           badge={badgeOf(row)}
                           {t}
