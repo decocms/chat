@@ -363,6 +363,7 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovado por {who}": "Approved by {who}",
   "Negado por {who}": "Denied by {who}",
   Aprovar: "Approve",
+  Devolver: "Send back",
   // The request in the composer (ComposerAsk) and its line in the thread (AskLine).
   "Seu Claude quer seguir com este plano":
     "Your Claude wants to go ahead with this plan",
