@@ -353,6 +353,8 @@ const ALTERS = [
   `ALTER TABLE router_feedback ADD COLUMN agent_id TEXT`,
   `ALTER TABLE router_cases ADD COLUMN agent_id TEXT`,
   `ALTER TABLE books ADD COLUMN last_agent_agent_id TEXT`,
+  // A hook question of your agent (wait a<msg>): its kind, so the Inbox shows its tile (AgentMark via).
+  `ALTER TABLE waits ADD COLUMN via TEXT`,
 ];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => {

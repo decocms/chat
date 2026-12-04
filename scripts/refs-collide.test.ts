@@ -6,7 +6,7 @@ import { freeName } from "../shared/agentNames";
 import {
   agentClashes,
   agentFullName,
-  agentOldFullName,
+  agentTagOf,
   handleClashes,
   ownerHandle,
   roomClashes,
@@ -24,7 +24,8 @@ const ANA = "ana@x",
 
 test("full form: handle-name, folded; no handle = the email's local part", () => {
   expect(agentFullName("claude", "bruna")).toBe("bruna-claude");
-  expect(agentOldFullName("claude", "bruna")).toBe("claude-bruna");
+  expect(agentTagOf("claude", "b@x", {})).toBe("b-claude");
+  expect(agentTagOf("claude", "b@x", { "b@x": "Bruna" })).toBe("bruna-claude");
   expect(ownerHandle("Bruna.S@x", null)).toBe("bruna.s");
   expect(ownerHandle("b@x", "Brúna")).toBe("bruna");
 });

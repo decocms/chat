@@ -7,6 +7,7 @@
     mark,
     size = "sm",
     tint = true,
+    spin = false,
     class: className,
   }: {
     /** The agent's model or client name; picks its mark. */
@@ -17,6 +18,8 @@
     /** Color the tile by provider (Claude orange, Codex black, Gemini blue…). On by default: an agent's avatar is
      *  always its kind's tile. Off only for a status light that borrows the shape (the ✻ in Agents). */
     tint?: boolean;
+    /** The glyph turns slowly (the agent is working). */
+    spin?: boolean;
     class?: string;
   } = $props();
   const glyph = $derived(mark ?? agentMark(via));
@@ -38,6 +41,11 @@
           // leading-none: the inherited line height pushed the glyph below the tile's center (most visible in the tiny badges).
           "grid size-full place-items-center leading-none",
           AGENT_TILES[provider],
-        )}>{glyph}</span
+        )}
+        ><span
+          class={spin
+            ? "inline-block animate-[spin_3s_linear_infinite] motion-reduce:animate-none"
+            : undefined}>{glyph}</span
+        ></span
       >{:else}{glyph}{/if}{/snippet}
 </Avatar>

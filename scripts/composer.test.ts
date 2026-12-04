@@ -191,7 +191,7 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
     ["me-codex", "codex"],
   ]);
   // Another person's live agent by its full form, <handle>-<agent> (refs plan): found by the person's handle, name and
-  // by the agent's name, with its id for `mentions`. Your own agents stay by short name.
+  // by the agent's name, with its id for `mentions`.
   const withHandles = { ...r, handles: { "you@test": "jose" } };
   const roster = [
     { email: r.me, name: "claude", agent_id: "a_me" },
@@ -208,12 +208,6 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
       ?.items.filter((item) => item.agent)
       .map((item) => item.handle),
   ).toEqual(["me-claude", "jose-claude"]);
-  // Your own agent, found by its name, is picked by its full form with its id (sent as `mentions`).
-  expect(
-    mentionPicks("@clau", 5, withHandles, {}, roster)?.items.find(
-      (item) => item.agent_id === "a_me",
-    ),
-  ).toMatchObject({ handle: "me-claude", agent: true });
   expect(emojiPicks(":thumbsup:").some((item) => item.emoji === "👍")).toBe(
     true,
   );
@@ -1098,17 +1092,19 @@ test("⌘⇧K takes an address with no https://, and a paste needs https:// or w
   // A selected address is the URL, not the name: pasting over it is a normal paste.
   expect(linkEdit("www.decocms.com", 0, 15, "https://x.org")).toBeNull();
 });
-test("your Claudes in the room are picked by their full form @<you>-<name>, found by their name, once each", () => {
+test("your Claudes in the room are picked by their full form @<you>-<name>, found by their name, once each, with their id", () => {
   const r = room();
   const picks = mentionPicks("@cla", 4, r, {}, [
-    { email: r.me, name: "claude", sandbox: false },
+    { email: r.me, name: "claude", sandbox: false, agent_id: "a_me" },
     { email: r.me, name: "claude-2", sandbox: false },
     { email: r.me, name: "claude-2", sandbox: false },
     { email: "you@test", name: "claude-3", sandbox: false },
   ]);
-  expect(picks?.items.map((item) => [item.handle, item.label])).toEqual([
-    ["me-claude", "seu agent nesta sala"],
-    ["me-claude-2", "seu agent nesta sala"],
+  expect(
+    picks?.items.map((item) => [item.handle, item.label, item.agent_id]),
+  ).toEqual([
+    ["me-claude", "seu agent nesta sala", "a_me"],
+    ["me-claude-2", "seu agent nesta sala", undefined],
   ]);
 });
 

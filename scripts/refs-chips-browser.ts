@@ -10,16 +10,14 @@
 //  c  a message without refs (as an old cached one has none) still draws its chip from the text's full form
 //  d  another person sees Ana's agent in the @ list under its full form `<handle>-<agent>`, found by her handle and by
 //     the agent's name; picking it sends `mentions` with the agent's id
-//  e  the purple chip (bg-brand-purple) for each way an agent is named: your own and another person's by
-//     `<handle>-<agent>`, and by the old `<agent>-<handle>`; your own bare short name is text; live (sent while the
-//     page is open, before its refs are written) and with no refs at all
-//  f  the same forms are purple inside the composer while typing, before the send (ChatField's mention tint): your own
-//     agent's `@<you>-<agent>` is purple, your own bare `@revisor` is not
+//  e  the purple chip (bg-brand-purple) for an agent named by `<handle>-<agent>`, your own and another person's; a
+//     bare short name is text, from its own human and from Bia who has no revisor; live (sent while the page is open,
+//     before its refs are written) and with no refs at all
+//  f  the same is purple inside the composer while typing, before the send (ChatField's mention tint): the full form
+//     is purple, a bare `@revisor` is not, for Ana and for Bia
 //  g  one avatar per kind (Gimenes): the same Claude agent shows the same tile (data-agent-kind="claude", the shared
 //     AgentMark) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
 //     Codex agent shows "codex" in all three
-//  h  Bia (no revisor) typing @revisor is not purple in the composer and her sent @revisor is no chip, while her
-//     @<handle>-revisor is both
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -311,7 +309,7 @@ try {
       )?.handle?.slice(1, -"-revisor".length) ?? "ana-chips";
     const said = JSON.parse(
       await post(bia, `/api/books/${room}/post`, {
-        text: `forms: @${handle}-revisor and @revisor-${handle} ok`,
+        text: `forms: @${handle}-revisor and bare @revisor ok`,
         client_id: `chips-e-${Date.now()}`,
       }),
     );
@@ -331,9 +329,10 @@ try {
         );
     const check = async (page: Page, where: string) => {
       const others = purple(page, "forms:");
-      await expect(others, `${where}: another person's forms`).toHaveCount(2);
-      for (const i of [0, 1])
-        await expect(others.nth(i)).toHaveClass(/bg-brand-purple/);
+      await expect(others, `${where}: another person's full form`).toHaveCount(
+        1,
+      );
+      await expect(others).toHaveClass(/bg-brand-purple/);
       const own = purple(page, "own:");
       await expect(own, `${where}: own full form only`).toHaveCount(1);
       await expect(own).toHaveClass(/bg-brand-purple/);
@@ -355,23 +354,21 @@ try {
           handle?: string;
         }
       )?.handle?.slice(1, -"-revisor".length) ?? "ana-chips";
-    const tinted = async (page: Page, typed: string[]) => {
-      await open(page, room);
-      const field = page.locator("[data-composer] textarea").first();
-      await field.click();
-      await field.pressSequentially(typed.join(" ") + " x");
-      await page.keyboard.press("Escape");
-      for (const tag of typed) {
-        const mark = page.locator("[data-field-mention]").filter({
-          hasText: new RegExp(`^${tag.replace(/[.-]/g, "\\$&")}$`),
-        });
-        await expect(mark, `composer tint: ${tag}`).toHaveCount(1);
-        await expect(mark).toHaveClass(/bg-brand-purple/);
-      }
-      await field.fill("");
-    };
+    // Bia has no revisor: her full form of Ana's is purple, her bare @revisor is not.
     const bia = await person("bia-chips@example.com");
-    await tinted(bia, [`@${handle}-revisor`, `@revisor-${handle}`]);
+    await open(bia, room);
+    const biaField = bia.locator("[data-composer] textarea").first();
+    await biaField.click();
+    await biaField.pressSequentially(`@${handle}-revisor e @revisor x`);
+    await bia.keyboard.press("Escape");
+    const biaMarks = bia.locator("[data-field-mention]");
+    const full = biaMarks.filter({
+      hasText: new RegExp(`^@${handle.replace(/[.-]/g, "\\$&")}-revisor$`),
+    });
+    await expect(full, "composer tint: full form").toHaveCount(1);
+    await expect(full).toHaveClass(/bg-brand-purple/);
+    await expect(biaMarks.filter({ hasText: /^@revisor$/ })).toHaveCount(0);
+    await biaField.fill("");
     await bia.screenshot({ path: `${output}/f-other.png` });
     // Ana's own agent by its full form: purple; her bare @revisor is not. (The @ list offers her agents that are
     // switched on here, and the server turns a seat with no machine off, so the pick of her own agent is covered by
@@ -468,48 +465,6 @@ try {
     }
     await ana2.screenshot({ path: `${output}/g.png` });
     return kinds;
-  });
-
-  await run("h-short-name-only-own", async () => {
-    const handle =
-      (
-        results["d-other-persons-agent-in-autocomplete"]?.detail as {
-          handle?: string;
-        }
-      )?.handle?.slice(1, -"-revisor".length) ?? "ana-chips";
-    const bia = await person("bia-chips@example.com");
-    await open(bia, room);
-    const field = bia.locator("[data-composer] textarea").first();
-    await field.click();
-    await field.pressSequentially(`short @revisor full @${handle}-revisor x`);
-    await bia.keyboard.press("Escape");
-    const marks = bia.locator("[data-field-mention]");
-    await expect(
-      marks.filter({
-        hasText: new RegExp(`^@${handle.replace(/[.-]/g, "\\$&")}-revisor$`),
-      }),
-    ).toHaveCount(1);
-    await expect(marks.filter({ hasText: /^@revisor$/ })).toHaveCount(0);
-    await bia.screenshot({ path: `${output}/h-composer.png` });
-    await field.fill("");
-    const said = JSON.parse(
-      await post(bia, `/api/books/${room}/post`, {
-        text: `hcase @revisor e @${handle}-revisor`,
-        client_id: `chips-h-${Date.now()}`,
-      }),
-    );
-    assert(said.ok, `post: ${JSON.stringify(said)}`);
-    const row = bia
-      .locator("[data-message-row]")
-      .filter({ hasText: "hcase" })
-      .last();
-    await expect(row).toBeVisible();
-    await expect(row.locator("[data-rich-agent-mention]")).toHaveCount(1);
-    await expect(row.locator("[data-rich-agent-mention]")).toHaveAttribute(
-      "data-agent-owner",
-      email,
-    );
-    await bia.screenshot({ path: `${output}/h-message.png` });
   });
 } finally {
   await writeFile(

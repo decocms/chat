@@ -587,6 +587,7 @@
                           }}
                         >
                           {#snippet avatar()}{#if row.kind === "claude"}<AgentMark
+                                via={row.wait?.via}
                                 class="text-sm"
                               />{:else if row.kind === "thread" && row.author !== "ai"}<span
                                 class="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"

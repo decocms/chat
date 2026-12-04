@@ -746,6 +746,7 @@
       class="grid size-7 shrink-0 place-items-center text-muted-foreground"
       ><Icon icon="message-circle-01" size={16} /></span
     >{:else if yourClaude(row)}<AgentMark
+      via={row.wait?.via}
       class="text-xs"
     />{:else if row.kind === "task"}<span
       class="grid size-7 shrink-0 place-items-center text-muted-foreground"

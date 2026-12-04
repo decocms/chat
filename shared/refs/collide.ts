@@ -7,7 +7,7 @@
 // The app refuses a create, rename or handle change that breaks one. Existing data may already break one (`roomClashes`,
 // the audit): a token that hits both resolves to the person, and the agent's full form is ambiguous.
 import { foldHandle } from "../mention";
-import { agentFullName, ownerHandle } from "./format";
+import { agentTagOf, ownerHandle } from "./format";
 
 export type NamesRoom = {
   /** The members, with their users.handle (null = none yet). */
@@ -22,25 +22,27 @@ export type Clash = {
   with: { person: string } | { agent: string };
 };
 
-const handleOf = (room: NamesRoom, email: string) =>
-  ownerHandle(email, room.people.find((p) => p.email === email)?.handle);
+/** An agent's full form in `room`, from its members' handles. */
+const fullOf = (room: NamesRoom, a: { email: string; name: string }) =>
+  agentTagOf(
+    a.name,
+    a.email,
+    Object.fromEntries(room.people.map((p) => [p.email, p.handle])),
+  );
 
 /** Checks 1 and 2 for one agent (new, renamed, or `id` already in the room: it is not compared with itself). */
 export function agentClashes(
   room: NamesRoom,
   agent: { id?: string; email: string; name: string },
 ): Clash[] {
-  const full = agentFullName(agent.name, handleOf(room, agent.email));
+  const full = fullOf(room, agent);
   const agentId = agent.id ?? "";
   const out: Clash[] = [];
   for (const p of room.people)
     if (ownerHandle(p.email, p.handle) === full)
       out.push({ full, agent: agentId, with: { person: p.email } });
   for (const a of room.agents)
-    if (
-      a.id !== agent.id &&
-      agentFullName(a.name, handleOf(room, a.email)) === full
-    )
+    if (a.id !== agent.id && fullOf(room, a) === full)
       out.push({ full, agent: agentId, with: { agent: a.id } });
   return out;
 }
@@ -62,7 +64,7 @@ export function handleClashes(
   for (const a of after.agents) {
     if (a.email === email) out.push(...agentClashes(after, a));
     else {
-      const full = agentFullName(a.name, handleOf(after, a.email));
+      const full = fullOf(after, a);
       if (full === handle)
         out.push({ full, agent: a.id, with: { person: email } });
     }

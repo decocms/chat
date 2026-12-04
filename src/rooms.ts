@@ -398,7 +398,7 @@ export const waitsFor = async (
   (
     await db
       .prepare(
-        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about
+        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          LEFT JOIN users u ON u.email = w.author
          WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
@@ -416,6 +416,7 @@ export const waitsFor = async (
         text: string;
         ts: number;
         about: string | null;
+        via: string | null;
       }>()
   ).results;
 

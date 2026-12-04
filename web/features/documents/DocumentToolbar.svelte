@@ -7,7 +7,7 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
   import { paneIcons, paneLabel } from "./paneIcons";
-  import AgentMark from "../agents/AgentMark.svelte";
+  import AgentStatusMark from "../agents/AgentStatusMark.svelte";
   import type { AgentMarkView } from "../agents/model";
   import type { Room } from "../../../shared/room";
   import type { DocumentPane } from "./types";
@@ -185,7 +185,7 @@
                 labelled && compact && "flex-1 justify-start",
               )}
               onclick={(event: MouseEvent) => choose(event, item.id)}
-              >{#if item.id === "agents"}<AgentMark
+              >{#if item.id === "agents"}<AgentStatusMark
                   state={agent.state}
                   count={agent.count}
                   on={agent.on}

@@ -48,7 +48,7 @@ function d1(db: Database) {
 function fixture() {
   const room = new Database(":memory:"),
     db = new Database(":memory:");
-  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (book_id, ref, email));
+  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT);

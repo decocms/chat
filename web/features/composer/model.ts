@@ -1,9 +1,8 @@
 import { mentionHandle, mentionWho } from "../../../shared/mention";
 import {
-  agentFullName,
+  agentTagOf,
   mentionTags,
   openMention,
-  ownerHandle,
   parseRefs,
 } from "../../../shared/refs";
 import {
@@ -108,10 +107,7 @@ export function mentionPicks(
     const mine = agent.email === room.me;
     if (typeof agent.name !== "string" || !agent.name.trim()) continue;
     if (!mine && !agent.agent_id) continue;
-    const handle = agentFullName(
-      agent.name,
-      ownerHandle(agent.email, room.handles?.[agent.email]),
-    );
+    const handle = agentTagOf(agent.name, agent.email, room.handles ?? {});
     if (people.some((p) => p.agent && p.handle === handle)) continue;
     people.push({
       email: agent.email,

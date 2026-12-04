@@ -645,17 +645,8 @@
       knownMention(handle, room, vb.knownNames) ||
       invitePicks.has(handle.toLowerCase()) ||
       // An agent only by its full form, yours too (Gimenes: no short aliases), as the chat's chips read it
-      // (chat/model.ts mentionAuthor); your sandboxes have no seat in the roster, so the @ list's rows add theirs.
+      // (chat/model.ts mentionAuthor); your sandboxes are in it too (room-scope/controller.ts).
       Object.hasOwn(agentsByFull, foldHandle(handle)) ||
-      mentionPicks(
-        `@${handle}`,
-        handle.length + 1,
-        room,
-        {},
-        agents,
-      )?.items.some(
-        (item) => item.agent && item.handle === foldHandle(handle),
-      ) ||
       refPicks.some(
         (pick) =>
           pick.kind === "agent" &&

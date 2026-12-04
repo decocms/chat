@@ -65,50 +65,17 @@ test("agents: only the full form; your own addresses, another's only notifies; a
   ]);
 });
 
-test("back-compat: the old order <agent>-<handle> still names the agent when it names nothing else", () => {
-  expect(
-    agents(resolveRefs("@claude-bruna olha e @codex-2-bruna.", ctx, ANA)),
-  ).toEqual(["a_bru1 (notify)", "a_bru2 (notify)"]);
-  expect(agents(resolveRefs("@claude-bruna olha", ctx, BRUNA))).toEqual([
-    "a_bru1",
-  ]);
-  // Ambiguous: x-ana's claude and ana's claude-x both had the old form claude-x-ana. Neither is named.
-  const amb: RefCtx = {
-    ...ctx,
-    members: [...ctx.members, "xana@x"],
-    handles: { ...ctx.handles, "xana@x": "x-ana" },
-    agents: [
-      { agent_id: "a_xa", owner: "xana@x", name: "claude" },
-      { agent_id: "a_an", owner: ANA, name: "claude-x" },
-    ],
-  };
-  const r = resolveRefs("@claude-x-ana", amb, BRUNA);
+test("the first order, <agent>-<handle>, names no agent", () => {
+  const r = resolveRefs("@claude-bruna olha", ctx, BRUNA);
   expect(r.agents).toEqual([]);
-  expect(r.unresolved.map((u) => u.raw)).toEqual(["claude-x-ana"]);
-  // An old form that is another agent's new full form: the new form wins.
-  const both: RefCtx = {
-    ...ctx,
-    members: [...ctx.members, "claude@x"],
-    handles: { ...ctx.handles, "claude@x": "claude" },
-    agents: [
-      { agent_id: "a_bru1", owner: BRUNA, name: "claude" },
-      { agent_id: "a_cb", owner: "claude@x", name: "bruna" },
-    ],
-  };
-  expect(agents(resolveRefs("@claude-bruna", both, ANA))).toEqual([
-    "a_cb (notify)",
-  ]);
-  // A pick of the old form by id is kept too.
   expect(
-    agents(
-      acceptClientRefs(
-        "@claude-bruna",
-        { agents: [{ agent_id: "a_bru1", start: 0, end: 13 }] },
-        ctx,
-        ANA,
-      ),
-    ),
-  ).toEqual(["a_bru1 (notify)"]);
+    acceptClientRefs(
+      "@claude-bruna",
+      { agents: [{ agent_id: "a_bru1", start: 0, end: 13 }] },
+      ctx,
+      ANA,
+    ).agents,
+  ).toEqual([]);
 });
 
 test("a short name never resolves to another person's agent: @claude from someone with no claude", () => {

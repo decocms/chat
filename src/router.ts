@@ -10,12 +10,7 @@ import { bookStub } from "./rooms";
 import { RouterStats } from "../shared/schemas";
 import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
-import {
-  addressHandles,
-  agentFullName,
-  agentOldFullName,
-  ownerHandle,
-} from "../shared/refs";
+import { addressHandles, agentFullName, ownerHandle } from "../shared/refs";
 import { jev, own, whichOf } from "./router-jev";
 import { LIVE_SEAT } from "./liveSeat";
 
@@ -203,7 +198,7 @@ export async function decideMessage(
   const m = input.messages.find((x) => x.id === msgId);
   if (!m) return "skip";
   const at = m.author === me.email && !m.agent ? addressHandles(m.text) : [];
-  // Your agents as you @-name them: only by full form, `<handle>-<agent>` (or the old `<agent>-<handle>`), never a
+  // Your agents as you @-name them: only by full form, `<handle>-<agent>`, never a
   // bare short name (Gimenes: no short aliases).
   const names = at.length
     ? await (async () => {
@@ -221,12 +216,7 @@ export async function decideMessage(
             .catch(() => null),
         ]);
         const handle = ownerHandle(me.email, user?.handle);
-        return new Set(
-          rows.results.flatMap((r) => [
-            agentFullName(r.name, handle),
-            agentOldFullName(r.name, handle),
-          ]),
-        );
+        return new Set(rows.results.map((r) => agentFullName(r.name, handle)));
       })()
     : undefined;
   const fixed = rule(

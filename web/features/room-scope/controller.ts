@@ -1,5 +1,6 @@
 import { countsOf, threadNeedsYou } from "../waits/model";
 import { rosterAgents } from "../chat/model";
+import { agentTagOf } from "../../../shared/refs";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
 import { classify } from "../optimistic";
@@ -1226,6 +1227,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           data = metadata?.data;
         // The roster's agents by id and by full form: the chat's chips and the composer's tint read the same maps.
         const roster = rosterAgents(data?.roster, value.handles);
+        // Your agents here (the @ list's own rows), and the composer's tint by full form: your sandboxes have no seat
+        // in the roster, so theirs are added (with no id: no chip reads them).
+        const ownAgents = data ? callableAgents(data, scope.account) : [];
+        const composerFull = {
+          ...roster.agentsByFull,
+          ...Object.fromEntries(
+            ownAgents
+              .filter((a) => a.sandbox)
+              .map((a) => [
+                agentTagOf(a.name, a.email, value.handles ?? {}),
+                "",
+              ]),
+          ),
+        };
         const status = agentStatus(
           agentPresence(data ?? null, value.me, Date.now()),
           metadata ? metadata.hasAgent : null,
@@ -1439,13 +1454,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 // Then every other person's live agent in the room's roster, picked by its full form (refs plan).
                 agents: data
                   ? [
-                      ...callableAgents(data, scope.account),
+                      ...ownAgents,
                       ...(data.roster ?? []).filter(
                         (r) => r.email !== scope.account && !!r.agent_id,
                       ),
                     ]
                   : [],
-                agentsByFull: roster.agentsByFull,
+                agentsByFull: composerFull,
                 rooms: mentionRooms(me()?.books ?? []),
                 colleagues: mentionColleagues(me()),
                 // This thread's waits on you: the bar over the composer (waits/doneAction.ts).
