@@ -50,6 +50,8 @@
     history,
     onforward,
     sheet = $bindable(false),
+    pinned = false,
+    suppressed = false,
   }: {
     message: ChatMessage;
     roomId: string;
@@ -80,6 +82,10 @@
     /** The phone's actions sheet (Gimenes #4402): holding a message opens it, from the bottom, with every action the
      *  hover toolbar has. */
     sheet?: boolean;
+    /** A click on the message pinned the bar (toolbarPin.ts): it stays up without the pointer. */
+    pinned?: boolean;
+    /** Another message's bar is pinned: no bar on hover here. */
+    suppressed?: boolean;
   } = $props();
   let sheetBox = $state<HTMLElement | null>(null);
   /** A row of the sheet: it closes the sheet, then acts. */
@@ -270,9 +276,13 @@
     class={cn(
       "flex items-center gap-0.5",
       floating &&
-        "pointer-events-none absolute -top-3 right-3 z-10 in-data-continuous:-top-8 origin-top-right translate-y-0.5 scale-[.98] rounded-full bg-card p-1 opacity-0 shadow-[var(--vb-shadow-edge),0_2px_8px_rgb(0_0_0/0.06)] transition-[opacity,translate,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:translate-y-0 group-has-focus-visible:scale-100 group-has-focus-visible:opacity-100 motion-reduce:transition-none pointer-coarse:hidden",
+        "pointer-events-none absolute -top-3 right-3 z-10 in-data-continuous:-top-8 origin-top-right translate-y-0.5 scale-[.98] rounded-full bg-card p-1 opacity-0 shadow-[var(--vb-shadow-edge),0_2px_8px_rgb(0_0_0/0.06)] transition-[opacity,translate,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-has-focus-visible:pointer-events-auto group-has-focus-visible:translate-y-0 group-has-focus-visible:scale-100 group-has-focus-visible:opacity-100 motion-reduce:transition-none pointer-coarse:hidden",
+      // One bar at a time: while a click pins another message's, a hover here brings up none.
       floating &&
-        (menuOpen || picking) &&
+        !suppressed &&
+        "group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100",
+      floating &&
+        (menuOpen || picking || pinned) &&
         "pointer-events-auto translate-y-0 scale-100 opacity-100",
       // While the seen popover under the message is open, it is the one thing over the message: the bar steps away
       // instead of peeking out from under it (Valls).
