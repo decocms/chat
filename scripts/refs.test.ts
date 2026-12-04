@@ -215,3 +215,23 @@ test("goldens: agent labels and you_are are byte-identical to main", () => {
     }),
   );
 });
+
+// Gimenes (thread c9941b41): a tag right after markdown or a quote mark is a tag; after a letter or digit it never is.
+test("grammar: markdown and quote marks before the @; never a letter, digit, email or URL", () => {
+  expect(tags(`**@a** _@b_ ~@c~ "@d" '@e' “@f” |@g| >@h [@i] x`)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+  ]);
+  // A mention link's own label is the link, not a tag.
+  expect(tags("[@ana](https://chat.decocms.com/a/a_1)")).toEqual([]);
+  expect(tags("ana@x.com https://u@host.com/x a_@b x1@y")).toEqual([]);
+  // `_` closes italic; a handle's own `_` inside stays.
+  expect(tags("_@ana_b_ e @ana_")).toEqual(["ana_b", "ana_"]);
+});

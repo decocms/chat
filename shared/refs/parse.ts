@@ -1,10 +1,14 @@
 // Text to mention tokens: the only place that holds a mention regex (scripts/mention-regex-check.ts fails on one
-// anywhere else). The grammar (refs plan, PR 2): `@tag` at the start, after whitespace or after `(`; a tag's trailing
+// anywhere else). The grammar (refs plan, PR 2): `@tag` at the start, after whitespace, `(` or a markdown or quote mark (TOKEN); a tag's trailing
 // `.` and `-` stay text (`@ana.` names ana); nothing in code (inline `code` or a fenced block) is a tag; a tag on a
 // quote line (`> `) is `quoted`: it can notify, never address (a pasted quote does not wake the paster's agent).
 import { foldHandle } from "../mention";
 
-const TOKEN = /(?<=^|[\s(])@([\p{L}\p{N}._-]+)/gu;
+// After the start, whitespace, `(`, or markdown and punctuation that opens a span (`**@ana**`, `_@ana_`, `~@ana~`,
+// `"@ana"`, `'@ana'`, `“@ana”`, `|@ana|` in a table, `>@ana`, `[@ana]`), never after a letter or digit (an email, a
+// URL's `user@host`). A mention link's own label (`[@ana](…)`) is the link, not a tag.
+// `_` counts only when it opens italic (`a_@b` is a word char, then the @, as in an email).
+const TOKEN = /(?<=^|[\s(*~"'“|>\[]|(?<![\p{L}\p{N}_])_)@([\p{L}\p{N}._-]+)/gu;
 
 /** One `@tag` in a text: `raw` without the `@`, `key` = foldHandle(raw), `start` = index of the `@`, `end` exclusive.
  *  `quoted`: the tag is on a quote line (`> `). */
@@ -58,9 +62,14 @@ export function parseRefs(text: string): Token[] {
   if (!text.includes("@")) return out;
   const code = /`|~~~/.test(text) ? codeRanges(text) : [];
   for (const m of text.matchAll(TOKEN)) {
-    const raw = m[1]!.replace(/[.-]+$/, "");
     const start = m.index;
+    // `_@ana_` (italic): the closing `_` is markdown, not the tag's.
+    const raw = (
+      text[start - 1] === "_" ? m[1]!.replace(/_+$/, "") : m[1]!
+    ).replace(/[.-]+$/, "");
     if (!raw || code.some(([a, b]) => start >= a && start < b)) continue;
+    if (text[start - 1] === "[" && /^[^\]\n]*\]\(/.test(text.slice(start)))
+      continue;
     const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     out.push({
       raw,

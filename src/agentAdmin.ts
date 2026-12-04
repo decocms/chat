@@ -11,6 +11,7 @@ import { agentClashes } from "../shared/refs";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { namesRoom, type NamesDb } from "./refsNames";
 import { LIVE_SEAT } from "./liveSeat";
+import { AGENT_NAME_REMEMBER } from "./roomAgents";
 
 type Stmt = {
   bind(...values: unknown[]): Stmt;
@@ -79,6 +80,14 @@ export async function renameAgent(db: AdminDb, email: string, book: string, id: 
   if (agentClashes(await namesRoom(db as unknown as NamesDb, book), { id: a.row_id, email, name }).length) return clashError;
   try {
     await db.prepare(`UPDATE room_agents SET name = ? WHERE id = ?`).bind(name, a.row_id).run();
+    // Both names stay the agent's (src/roomAgents.ts agent_names): a tag with the old one still links to it. Never fails the rename.
+    const now = Date.now();
+    await db
+      .batch([
+        db.prepare(AGENT_NAME_REMEMBER).bind(id, book, email, a.name, now),
+        db.prepare(AGENT_NAME_REMEMBER).bind(id, book, email, name, now),
+      ])
+      .catch((e) => console.error("agent_names", String(e)));
   } catch {
     return takenError; // the unique index (room_agents_name) lost a race
   }

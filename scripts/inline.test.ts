@@ -166,6 +166,57 @@ describe("linkText (PR 2: the stored text)", () => {
       `oi [@ana-claude](${A}) e [@ana](${P}) e @ninguem`,
     );
   });
+  // Gimenes (thread c9941b41): linking never misses an agent of the room.
+  test("an old full form, the author's own short tag, and a removed agent's full form link by id", () => {
+    const B = "https://chat.decocms.com/a/a_2";
+    const wide = {
+      ...ctx,
+      agents: [
+        {
+          agent_id: "a_1",
+          owner: "ana@x.com",
+          name: "revisor",
+          past: ["claude"],
+        },
+        { agent_id: "a_2", owner: "bia@x.com", name: "codex", gone: true },
+      ],
+    };
+    const R = `[@ana-revisor](${A})`;
+    expect(linkText("@ana-claude e @ana-revisor", wide)).toBe(`${R} e ${R}`);
+    // The short tag is the author's own agent only: from Ana it links, from Bia it is text.
+    expect(
+      linkText("@revisor e @claude", { ...wide, author: "ana@x.com" }),
+    ).toBe(`${R} e ${R}`);
+    expect(linkText("@revisor", { ...wide, author: "bia@x.com" })).toBe(
+      "@revisor",
+    );
+    // A removed agent: its full form links (old messages, quotes), its short tag does not.
+    expect(linkText("@bia-codex", wide)).toBe(`[@bia-codex](${B})`);
+    expect(linkText("@codex", { ...wide, author: "bia@x.com" })).toBe("@codex");
+    // A current name wins over another agent's old one.
+    expect(
+      linkText("@ana-claude", {
+        ...wide,
+        agents: [
+          ...wide.agents,
+          { agent_id: "a_3", owner: "ana@x.com", name: "claude" },
+        ],
+      }),
+    ).toBe("[@ana-claude](https://chat.decocms.com/a/a_3)");
+    // Markdown around a tag: linked, the markdown kept.
+    expect(linkText("**@ana-claude** e _@ana_", wide)).toBe(
+      `**${R}** e _[@ana](${P})_`,
+    );
+    // Never in code, never in an email.
+    expect(linkText("`@ana-claude` ana@x.com", wide)).toBe(
+      "`@ana-claude` ana@x.com",
+    );
+    const once = linkText("**@ana-claude** @revisor", {
+      ...wide,
+      author: "ana@x.com",
+    });
+    expect(linkText(once, { ...wide, author: "ana@x.com" })).toBe(once);
+  });
   test("idempotent", () => {
     const once = linkText("@ana-claude veja, @ana", ctx);
     expect(linkText(once, ctx)).toBe(once);

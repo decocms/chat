@@ -11,7 +11,7 @@
 //  d  another person sees Ana's agent in the @ list under its full form `<handle>-<agent>`, found by her handle and by
 //     the agent's name; picking it sends `mentions` with the agent's id
 //  e  the purple chip (bg-brand-purple) for an agent named by `<handle>-<agent>`, your own and another person's; a
-//     bare short name is text, from its own human and from Bia who has no revisor; live (sent while the page is open,
+//     bare short name is text from Bia, who has no revisor, and a link from its own human (stored as a link to its id); live (sent while the page is open,
 //     before its refs are written) and with no refs at all
 //  f  the same is purple inside the composer while typing, before the send (ChatField's mention tint): the full form
 //     is purple, a bare `@revisor` is not, for Ana and for Bia
@@ -331,7 +331,7 @@ try {
       }),
     );
     assert(said.ok, `post: ${JSON.stringify(said)}`);
-    // Ana names her own agent by its full form, and by the bare short name (no agent).
+    // Ana names her own agent by its full form, and by the bare short name (hers: a link to it too).
     await post(ana, `/api/books/${room}/post`, {
       text: `own: @${anaTag}-revisor ok, bare @revisor no`,
       client_id: `chips-e2-${Date.now()}`,
@@ -350,9 +350,14 @@ try {
         1,
       );
       await expect(others).toHaveClass(/bg-brand-purple/);
+      // Her own bare @revisor is her agent too (Gimenes, thread c9941b41: the author's own short tag links by id).
       const own = purple(page, "own:");
-      await expect(own, `${where}: own full form only`).toHaveCount(1);
-      await expect(own).toHaveClass(/bg-brand-purple/);
+      await expect(
+        own,
+        `${where}: own full form and own short tag`,
+      ).toHaveCount(2);
+      for (const chip of await own.all())
+        await expect(chip).toHaveClass(/bg-brand-purple/);
     };
     await check(live, "live");
     await live.screenshot({ path: `${output}/e-live.png` });
