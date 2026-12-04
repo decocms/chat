@@ -2,13 +2,14 @@
 // chips "Pra você" / "Todas" / "Done". Pure: it reads the room the app already has (epics, loaded messages, receipts,
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
-import { mentionTags } from "../../../shared/refs";
 import { epicStatus } from "./model";
 import {
   forYou,
+  mentionedIn,
+  mentionsMe,
   mine,
-  myAgentReacted,
   myAgents,
+  threadReasons,
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
 
@@ -45,7 +46,14 @@ type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
   Partial<
     Pick<
       Room,
-      "unread" | "receipts" | "handles" | "origins" | "counts" | "at" | "rev"
+      | "unread"
+      | "forYou"
+      | "receipts"
+      | "handles"
+      | "origins"
+      | "counts"
+      | "at"
+      | "rev"
     >
   >;
 /** The room's threads are not here yet (a room shown before its first state): the list is a skeleton, never empty. */
@@ -55,19 +63,10 @@ export const inboxLoading = (room: RoomPart) =>
   room.at == null &&
   room.rev == null;
 
-/** Does this text @mention me (my @handle, or my email's local part)? */
-export function mentionsMe(text: string, me: string, handle?: string) {
-  const names = new Set(
-    [handle, me.split("@")[0]].filter(Boolean).map((x) => x!.toLowerCase()),
-  );
-  for (const tag of mentionTags(text))
-    if (names.has(tag.toLowerCase())) return true;
-  return false;
-}
 const isAgent = (message: Pick<Message, "kind" | "author">) =>
   message.kind === "agent" || message.author === "ai";
 // The For-you rule is shared with the server's u<thread> wait (shared/threadForYou.ts).
-export { forYou, mine, myAgents };
+export { forYou, mentionsMe, mine, myAgents };
 
 /** Tasks done / total; no tasks = the bar is full. */
 export function inboxProgress(epic: Pick<Epic, "tasks">) {
@@ -106,24 +105,24 @@ export function inboxRows(
   const byId = new Map(room.messages.map((m) => [m.id, m]));
   return room.epics.map((epic) => {
     const messages = (byThread.get(epic.id) ?? []).filter((m) => !m.deleted);
-    let wrote = false,
-      agentWrote = false,
-      mentioned = false,
-      unread = 0;
-    for (const message of messages) {
-      if (mine(message, me)) wrote = true;
-      else if (myAgents(message, me)) agentWrote = true;
-      // Who it mentions, as the server reads it (refs.people, src/book.ts unreadWaits); an older message has no refs.
-      else if (
-        message.refs
-          ? message.refs.people.some((person) => person.email === me)
-          : mentionsMe(message.text, me, handle)
-      )
-        mentioned = true;
-      if (myAgentReacted(message, me)) agentWrote = true;
+    // Who it mentions, as the server reads it (refs.people, src/book.ts unreadWaits); an older message has no refs.
+    const loaded = threadReasons(
+      messages.map((message) => ({
+        ...message,
+        mentions: mentionedIn(message, me, handle) ? [me] : [],
+      })),
+      me,
+    );
+    // The room open read every message of the thread (Book.forYouThreads): the app holds only the newest few of a
+    // thread it has not opened, so an older mention or line of yours is only there.
+    const told = room.forYou?.[epic.id] ?? [];
+    const wrote = loaded.wrote || told.includes("wrote"),
+      mentioned = loaded.mentioned || told.includes("mentioned"),
+      agentWrote = loaded.agentWrote || told.includes("agent");
+    let unread = 0;
+    for (const message of messages)
       if (message.author !== me && message.id > read && unreadIds.has(epic.id))
         unread++;
-    }
     if (!unread && unreadIds.has(epic.id)) unread = 1;
     const status = epicStatus(epic) as InboxRow["status"];
     const done = !!epic.done || status === "done";

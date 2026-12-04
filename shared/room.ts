@@ -322,6 +322,10 @@ export const RoomSnapshotSchema = z.object({
   briefs: opt(z.array(BriefSchema)),
   /** The threads with a message you have not seen there (Book.unreadThreads): the sidebar shows their names bolder. */
   unread: opt(strings),
+  /** The open threads that are for you from all their messages (Book.forYouThreads), with why: you wrote there, you
+   *  were mentioned there, your agent wrote or reacted there. The app holds only the newest few messages of a thread
+   *  it has not opened, so the sidebar's "Pra você" reads this too. */
+  forYou: opt(z.record(str, z.array(z.enum(["wrote", "mentioned", "agent"])))),
   /** When the Book built this state, and the hash of its epics: a reconnect sends them back (since/at/eh) to resume. */
   at: opt(num),
   eh: opt(str),

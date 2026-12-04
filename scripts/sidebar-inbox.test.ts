@@ -132,6 +132,45 @@ test("a mention is who the message's refs name, as the server reads it; text alo
   expect(by.c!.mentioned).toBe(true);
 });
 
+test("a thread whose older messages are not loaded is for you from the room open's forYou (Gimenes #9090)", () => {
+  const room = {
+    me: ME,
+    handles: { [ME]: "gimenes" },
+    unread: ["m"],
+    // Only the newest messages of each thread came: none of them names me.
+    forYou: {
+      m: ["mentioned" as const],
+      w: ["wrote" as const],
+      a: ["agent" as const],
+    },
+    epics: [
+      epic("m"),
+      epic("w"),
+      epic("a"),
+      epic("x"),
+      epic("d", { done: true }),
+    ],
+    messages: [
+      msg("m", "zip@deco.cx", "seguindo"),
+      msg("w", "zip@deco.cx", "seguindo"),
+      msg("x", "zip@deco.cx", "seguindo"),
+    ],
+  };
+  const by = Object.fromEntries(
+    inboxRows(
+      { ...room, forYou: { ...room.forYou, d: ["wrote"] } },
+      () => false,
+    ).map((r) => [r.epic.id, r]),
+  );
+  expect([by.m!, by.w!, by.a!].every((r) => r.forYou)).toBe(true);
+  expect(by.m!.why).toEqual(["mentioned"]);
+  expect(by.m!.mentioned).toBe(true); // unread: the @ shows
+  expect(by.w!.why).toEqual(["wrote"]);
+  expect(by.a!.why).toEqual(["agent"]);
+  expect(by.x!.forYou).toBe(false);
+  expect(by.d!.forYou).toBe(false); // done: never for you
+});
+
 test("mentions", () => {
   expect(mentionsMe("oi @Gimenes!", ME, "gimenes")).toBe(true);
   expect(mentionsMe("email gimenes@deco.cx", ME)).toBe(false);
