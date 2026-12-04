@@ -11,6 +11,10 @@ if (document.querySelector('meta[name="vb-page"]')) {
 } else {
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing application root");
+  // a room page this browser asked to open in the desktop app (Settings → This device); this page stays behind it
+  const { browserPrefs, openInDesktop } =
+    await import("./features/download/desktopLink");
+  openInDesktop(window, browserPrefs());
   const { mountApplication } = await import("./features/application/mount");
   mountApplication(target, document);
 }
