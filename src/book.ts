@@ -7277,6 +7277,12 @@ export class Book extends DurableObject<Env> {
         text: flatText(m.text, flatNames, refCtx.origin),
       };
     });
+    // Each agent message's current @name by its agent id (a rename shows at once), the stored one for a row with none.
+    const authorNames = await agentNamesById(
+      this.env.DB,
+      bookId,
+      rows.map((m) => m.agent_id),
+    );
     // A reply carries what it answers (author + the start of its text): "@guilherme" alone, replying to a question,
     // read as an empty mention to the Claude (Nov 2026).
     const quoted = this.quotes(
@@ -7414,6 +7420,12 @@ export class Book extends DurableObject<Env> {
           undefined,
         for_your_role: forMe || undefined,
         from_agent: m.kind === "agent" ? m.via || "agent" : undefined,
+        agent_name:
+          m.kind === "agent"
+            ? ((m.agent_id ? authorNames.get(m.agent_id) : undefined) ??
+              m.agent_name ??
+              undefined)
+            : undefined,
         reply_to: m.reply_to ?? undefined,
         reply_quote: m.reply_to ? quoted.get(m.reply_to) : undefined,
         choices_wire: m.choices || undefined,
@@ -7981,8 +7993,9 @@ export class Book extends DurableObject<Env> {
         note: string | null;
         name: string | null;
         kind: string | null;
+        agent_id: string | null;
       }>(
-        `SELECT msg_id, agent, email, who, status, note, ts, name, kind FROM acks WHERE msg_id IN (SELECT value FROM json_each(?)) ORDER BY ts DESC`,
+        `SELECT msg_id, agent, email, who, status, note, ts, name, kind, agent_id FROM acks WHERE msg_id IN (SELECT value FROM json_each(?)) ORDER BY ts DESC`,
         JSON.stringify(ids),
       )
       .toArray();
@@ -8000,8 +8013,9 @@ export class Book extends DurableObject<Env> {
         note: string | null;
         name: string | null;
         kind: string | null;
+        agent_id: string | null;
       }>(
-        `SELECT msg_id, agent, email, who, status, note, ts, name, kind FROM acks WHERE ${where}`,
+        `SELECT msg_id, agent, email, who, status, note, ts, name, kind, agent_id FROM acks WHERE ${where}`,
         ...args,
       )
       .toArray();
@@ -8626,17 +8640,18 @@ export class Book extends DurableObject<Env> {
       ts: number;
       name: string | null;
       kind: string | null;
+      agent_id: string | null;
     };
     const since = Date.now() - 14 * 864e5;
     const agents = this.sql
       .exec<Row>(
-        `SELECT agent, email, who, read, delivered, ts, name, kind FROM receipts WHERE ts > ? AND substr(agent, 1, 2) NOT IN ('n_', 'p:') ORDER BY ts DESC LIMIT 20`,
+        `SELECT agent, email, who, read, delivered, ts, name, kind, agent_id FROM receipts WHERE ts > ? AND substr(agent, 1, 2) NOT IN ('n_', 'p:') ORDER BY ts DESC LIMIT 20`,
         since,
       )
       .toArray();
     const people = this.sql
       .exec<Row>(
-        `SELECT agent, email, who, read, delivered, ts, name, kind FROM receipts WHERE ts > ? AND substr(agent, 1, 2) = 'p:' ORDER BY ts DESC LIMIT 50`,
+        `SELECT agent, email, who, read, delivered, ts, name, kind, agent_id FROM receipts WHERE ts > ? AND substr(agent, 1, 2) = 'p:' ORDER BY ts DESC LIMIT 50`,
         since,
       )
       .toArray();

@@ -372,3 +372,66 @@ test("an agent's avatar, name and mention open the agent's own card: its full na
   }
   expect(dms).toEqual([]);
 });
+
+// Gimenes (thread c9941b41): a rename changes every author line at once, in every member's client, with no reload. The
+// app reads the room through rosterRoom (shared/callable.ts): each message's name by its agent id.
+test("a rename shows the new name on every message of that agent, in each member's client, without a reload", async () => {
+  const { rosterRoom } = await import("../shared/callable");
+  const posted = (id: number, name: string): Message => ({
+    ...agentMessage(id, `passo ${id}`),
+    ts: 1_000 + id * 10 * 60_000,
+    agent_name: name,
+    agent_id: AGENT,
+  });
+  // One thread as Gimenes saw it: some posted before an earlier rename, some after.
+  const base = (me: string) => ({
+    ...room([posted(1, "claude"), posted(2, "revisor"), posted(3, "claude")]),
+    me,
+  });
+  const roster = (name: string) => [
+    { email: "you@test", name, agent_id: AGENT },
+  ];
+  const clients = ["me@test", "you@test"].map((me) => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const props = (name: string): ChatProps => {
+      const r = rosterRoom(base(me), roster(name));
+      return {
+        room: r,
+        thread: "main",
+        list: r.messages,
+        more: false,
+        replyCount: 0,
+        vb: vb(name),
+        actions: {
+          request: async (): Promise<CommandOutcome> => ({ ok: true }),
+          draftReply: () => {},
+          reply: () => {},
+          navigate: () => {},
+          openFile: () => {},
+          openPerson: () => {},
+        },
+        onloadolder: () => {},
+      };
+    };
+    const view = mountView("chat", target, props("revisor"));
+    active.push(view);
+    return { target, rename: (name: string) => view.update(props(name)) };
+  });
+  const authors = (target: HTMLElement) =>
+    [
+      ...target.querySelectorAll(
+        "[data-chat-message] [data-card-trigger^='you@test/']",
+      ),
+    ].map((w) => w.getAttribute("data-card-trigger"));
+  await settle();
+  for (const c of clients) {
+    expect(authors(c.target).length).toBeGreaterThan(0);
+    expect(new Set(authors(c.target))).toEqual(new Set(["you@test/revisor"]));
+    expect(c.target.textContent).not.toContain("claude de");
+  }
+  for (const c of clients) c.rename("critico");
+  await settle();
+  for (const c of clients)
+    expect(new Set(authors(c.target))).toEqual(new Set(["you@test/critico"]));
+});

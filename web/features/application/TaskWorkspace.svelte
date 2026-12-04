@@ -37,6 +37,7 @@
   import { createAgentsApi } from "../agents/api";
   import { callableAgents } from "../agents/model";
   import { rosterAgents } from "../chat/model";
+  import { rosterAll, rosterRoom } from "../../../shared/callable";
   import type { AgentsResult } from "../../../shared/schemas";
   import type { ComposerAgent } from "../composer/types";
   /**
@@ -275,7 +276,9 @@
       .catch(() => {});
     return () => abort.abort();
   });
-  const roster = $derived(rosterAgents(agentData?.roster, room?.handles));
+  const roster = $derived(rosterAgents(rosterAll(agentData), room?.handles));
+  // The room as the app shows it (shared/callable.ts rosterRoom): every agent's name by its id, acks of the roster only.
+  const shownRoom = $derived(room && rosterRoom(room, rosterAll(agentData)));
   const composerAgents = $derived.by((): ComposerAgent[] => {
     const account = $personal.me?.email ?? "";
     if (!agentData) return [];
@@ -371,7 +374,9 @@
     openFileReference: (file) => void openFile(file.id, undefined, file.name),
   };
 
-  const list = $derived(room ? visibleChatMessages(room, selected) : []);
+  const list = $derived(
+    shownRoom ? visibleChatMessages(shownRoom, selected) : [],
+  );
   const more = $derived(
     !!room &&
       !room.complete &&
@@ -561,7 +566,7 @@
               </div>{/each}
           </div>{/if}
       {:else}<Chat
-          {room}
+          room={shownRoom ?? room}
           thread={selected}
           {list}
           {more}

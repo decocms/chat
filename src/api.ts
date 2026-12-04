@@ -332,6 +332,9 @@ export interface ApiServices {
   ): Promise<{ error: string; status: 400 | 403 } | null>;
   /** Tell the person's tabs to refetch this room's agents (after the response). */
   pokeAgents(roomId: string): void;
+  /** Tell every member's tabs to refetch this room's agents and their lists: a rename or a removal changes the name
+   *  that every message, ack and inbox row of that agent shows (by its id). */
+  pokeRoomAgents(roomId: string): void;
   /** Your agents in a room (src/agentAdmin.ts): add one for a machine, rename it, remove it. */
   roomAgents: {
     add(
@@ -1347,7 +1350,7 @@ export const roomApi = accountApi
       );
       if ("error" in r)
         return c.json({ error: r.error } satisfies ErrorBody, r.status);
-      svc.pokeAgents(id);
+      svc.pokeRoomAgents(id);
       svc.track("agent_rename", { book: id });
       return c.json(
         { ok: true as const, name: r.name } satisfies RoomAgentResult,
@@ -1362,7 +1365,7 @@ export const roomApi = accountApi
     const r = await svc.roomAgents.remove(id, c.req.param("aid"));
     if ("error" in r)
       return c.json({ error: r.error } satisfies ErrorBody, r.status);
-    svc.pokeAgents(id);
+    svc.pokeRoomAgents(id);
     // Its listen wakes now and is told it was removed (src/agentEntity.ts removedIn): it ends.
     svc.pokeListeners(id);
     svc.track("agent_remove", { book: id });
@@ -1917,7 +1920,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   // when one room stops; another room can still have a fresh agent_listeners row, which must keep its own room label.
   const listenRoom = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
     WHEN ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END`;
-  const [rows, machines, mine, sbx, own, removing, roster] = await Promise.all([
+  const [rows, machines, mine, sbx, own, removing, roster, gone] = await Promise.all([
     // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
     // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
     // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
@@ -1993,6 +1996,13 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
     svc.sqlAll(
       `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
+      id,
+    ),
+    // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks
+    // show their name by id. The newest row of each id first.
+    svc.sqlAll(
+      `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
+         ORDER BY ra.removed_at IS NULL DESC, ra.removed_at DESC LIMIT 500`,
       id,
     ),
   ]);
@@ -2216,6 +2226,12 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   // Every @name you call here, with one rule for on and listening: the app's list, footer, count and @ read only this.
   out.callable = callableRows(out, me0);
   out.roster = rosterOf(roster, out.sandboxes);
+  const live = new Set(out.roster.flatMap((r) => (r.agent_id ? [r.agent_id] : [])));
+  out.roster_removed = rosterOf(
+    gone.filter((r) => !live.has(String((r as { agent_id?: unknown }).agent_id))),
+    [],
+    true,
+  );
   return c.json(out, 200);
 });
 

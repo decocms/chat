@@ -73,10 +73,12 @@ export function callableRows(data: Input, me: string): CallableAgent[] {
 }
 
 /** The room's roster (GET /api/books/:id/agents `roster`): every agent of every person in the room, from their room rows
- *  (src/agentEntity.ts) and the room's sandboxes. Rows that are not an agent with a name are dropped. */
+ *  (src/agentEntity.ts) and the room's sandboxes. Rows that are not an agent with a name are dropped. One row per agent
+ *  id (a sandbox whose seat has one gets it), and per person + name for rows with none. */
 export function rosterOf(
   rows: readonly unknown[],
   sandboxes: readonly { email: string; name: string | null }[],
+  removed = false,
 ): RosterAgent[] {
   const out: RosterAgent[] = [];
   const add = (
@@ -92,15 +94,22 @@ export function rosterOf(
       !name
     )
       return;
-    if (!out.some((r) => r.email === email && r.name === name))
-      out.push({
-        email,
-        name,
-        ...(typeof agentId === "string" && agentId
-          ? { agent_id: agentId }
-          : {}),
-        ...(typeof kind === "string" && kind ? { kind } : {}),
-      });
+    const id = typeof agentId === "string" && agentId ? agentId : undefined;
+    if (
+      out.some((r) =>
+        id && r.agent_id
+          ? r.agent_id === id
+          : r.email === email && r.name === name,
+      )
+    )
+      return;
+    out.push({
+      email,
+      name,
+      ...(id ? { agent_id: id } : {}),
+      ...(typeof kind === "string" && kind ? { kind } : {}),
+      ...(removed ? { removed: true } : {}),
+    });
   };
   for (const row of rows) {
     const r = row as {
@@ -115,46 +124,126 @@ export function rosterOf(
   return out;
 }
 
+/** The live roster and the removed agents in one list (`removed: true` on these): what the app resolves names by id
+ *  with. The live rows come first, so a live agent wins. */
+export const rosterAll = (
+  data:
+    | {
+        roster?: readonly RosterAgent[];
+        roster_removed?: readonly RosterAgent[];
+      }
+    | null
+    | undefined,
+): RosterAgent[] | undefined =>
+  data?.roster && [
+    ...data.roster,
+    ...(data.roster_removed ?? [])
+      .filter(
+        (r) =>
+          !data.roster!.some((l) => l.agent_id && l.agent_id === r.agent_id),
+      )
+      .map((r) => ({ ...r, removed: true })),
+  ];
+
 type Named = {
   email: string;
   name?: string | null;
   status?: string;
   person?: boolean;
+  agent_id?: string | null;
 };
 
-/** Is this the agent of a room row? An ack or receipt that names an agent (its @name) must be in the roster. One with no
- *  @name (an older row, the router, a person's own "dismissed") names no agent, and a person's receipt is a person. */
-export const inRoster = (roster: readonly RosterAgent[], row: Named) =>
-  !row.name ||
-  !!row.person ||
-  roster.some(
-    (r) => r.email === row.email && r.name === row.name?.replace(/^@/, ""),
+/** Is this the agent of a room row? An ack or receipt with an agent id is that agent, by id (Gimenes, Dec 2026: a
+ *  rename keeps its "doing"); a removed one is not in the room. Else by its @name; one with no @name (an older row,
+ *  the router, a person's own "dismissed") names no agent, and a person's receipt is a person. */
+export function inRoster(roster: readonly RosterAgent[], row: Named) {
+  if (row.person) return true;
+  const byId = row.agent_id
+    ? roster.find((r) => r.agent_id === row.agent_id)
+    : undefined;
+  if (byId) return !byId.removed;
+  return (
+    !row.name ||
+    roster.some(
+      (r) =>
+        !r.removed &&
+        r.email === row.email &&
+        r.name === row.name?.replace(/^@/, ""),
+    )
+  );
+}
+
+/** The current @name of each agent id in the roster (removed agents too). */
+export const rosterNames = (roster: readonly RosterAgent[]) =>
+  new Map(
+    [...roster]
+      .reverse()
+      .flatMap((r) => (r.agent_id ? [[r.agent_id, r.name] as const] : [])),
   );
 
-/** The room with only the acks and receipts of agents in its roster (Gimenes, Dec 2026): every place of the app that
- *  shows an agent's work or "visto" (the line under a message, the thread's "working", the faces) reads the room
- *  through this. An agent that is not in the roster (a removed `claude-4` whose "doing" ack stayed) is reported once
- *  and not shown. No roster yet (the list did not load): the room as it is. */
+/** The room as the app shows it (Gimenes, Dec 2026): only the acks and receipts of agents in its roster, and every
+ *  name of an agent (a message's author, an ack's, a receipt's) read by its agent id, so a rename changes them all at
+ *  once. The stored name is only for rows with no id or an id the roster does not know. Every place of the app that
+ *  shows an agent's work, name or "visto" reads the room through this. An agent that is not in the roster (a removed
+ *  `claude-4` whose "doing" ack stayed) is reported once and not shown. No roster yet (the list did not load): the
+ *  room as it is. */
 export function rosterRoom<
-  R extends { acks?: readonly Named[]; receipts?: readonly Named[] },
+  R extends {
+    acks?: readonly Named[];
+    receipts?: readonly Named[];
+    messages?: readonly {
+      agent_id?: string | null;
+      agent_name?: string | null;
+    }[];
+  },
 >(
   room: R,
   roster: readonly RosterAgent[] | undefined,
   report: (row: Named) => void = () => {},
 ): R {
   if (!roster) return room;
+  const names = rosterNames(roster);
+  const renamed = <T extends { agent_id?: string | null }>(
+    row: T,
+    key: "name" | "agent_name",
+  ): T => {
+    const name = row.agent_id ? names.get(row.agent_id) : undefined;
+    const now = (row as Record<string, unknown>)[key];
+    return name && now && now !== name && now !== `@${name}`
+      ? { ...row, [key]: name }
+      : row;
+  };
   const keep = <T extends Named>(rows: readonly T[] | undefined) => {
     if (!rows) return rows;
-    const out = rows.filter((row) => {
-      if (row.status === "dismissed" || inRoster(roster, row)) return true;
-      report(row);
-      return false;
+    let changed = false;
+    const out = rows.flatMap((row) => {
+      if (row.status !== "dismissed" && !inRoster(roster, row)) {
+        report(row);
+        changed = true;
+        return [];
+      }
+      const next = renamed(row, "name");
+      if (next !== row) changed = true;
+      return [next];
     });
-    return out.length === rows.length ? rows : out;
+    return changed ? out : rows;
   };
+  const messages =
+    room.messages &&
+    (() => {
+      let changed = false;
+      const out = room.messages!.map((m) => {
+        const next = renamed(m, "agent_name");
+        if (next !== m) changed = true;
+        return next;
+      });
+      return changed ? out : room.messages;
+    })();
   const acks = keep(room.acks),
     receipts = keep(room.receipts);
-  return acks === room.acks && receipts === room.receipts
+  return acks === room.acks &&
+    receipts === room.receipts &&
+    messages === room.messages
     ? room
-    : { ...room, acks, receipts };
+    : { ...room, acks, receipts, messages };
 }

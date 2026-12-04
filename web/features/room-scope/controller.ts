@@ -79,7 +79,7 @@ import {
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
 import { threadWorkers, workerMemo } from "../chat/model";
-import { rosterRoom } from "../../../shared/callable";
+import { rosterAll, rosterRoom } from "../../../shared/callable";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
 import { holdForward, takeForward } from "../forward/pending";
@@ -1039,7 +1039,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             snapshot?.room &&
             rosterRoom(
               snapshot.room,
-              agent ? get(agent.state).data?.roster : undefined,
+              agent ? rosterAll(get(agent.state).data) : undefined,
               reportOffRoster,
             );
         if (!snapshot || !value) break;
@@ -1226,7 +1226,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
         // The roster's agents by id and by full form: the chat's chips and the composer's tint read the same maps.
-        const roster = rosterAgents(data?.roster, value.handles);
+        const roster = rosterAgents(rosterAll(data), value.handles);
         // Your agents here (the @ list's own rows), and the composer's tint by full form: your sandboxes have no seat
         // in the roster, so theirs are added (with no id: no chip reads them).
         const ownAgents = data ? callableAgents(data, scope.account) : [];

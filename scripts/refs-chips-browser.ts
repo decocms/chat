@@ -25,6 +25,7 @@
 //  n  an avatar: the mouse resting on it opens the person's card, a click opens the DM with them (as a name, a mention)
 //  i  a link to an agent ([@label](/a/<id>)) is a chip under its current full form, after a rename too
 //  j  hovering an author's name opens their card (the avatar's), with no layout shift; Escape closes it
+//  p  a rename (PATCH room-agents) reaches another member's open tab with no reload: their @ list has the new name
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -716,6 +717,43 @@ try {
     await ana.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     await ana.screenshot({ path: `${output}/j.png` });
+  });
+
+  // Gimenes (thread c9941b41): a rename reaches every member's open tab at once (the poke goes to the whole room), so
+  // Bia's @ list, with no reload, offers Ana's agent under its new name only.
+  await run("p-rename-reaches-other-members-live", async () => {
+    const bia = await person("bia-chips@example.com");
+    await open(bia, room);
+    const option = bia.locator(
+      `[role="option"][data-mention-agent="${agent}"]`,
+    );
+    const field = bia.locator("[data-composer] textarea").first();
+    const renamed = JSON.parse(
+      await ana.evaluate(
+        async (to) =>
+          (
+            await fetch(to, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: "redator" }),
+            })
+          ).text(),
+        `/api/books/${room}/room-agents/${agent}`,
+      ),
+    );
+    assert(renamed.ok, `rename: ${JSON.stringify(renamed)}`);
+    await expect
+      .poll(
+        async () => {
+          await field.fill("");
+          await field.pressSequentially("@redat");
+          return option.count();
+        },
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
+    await expect(option.locator("b").first()).toHaveText(`@${anaTag}-redator`);
+    await bia.screenshot({ path: `${output}/p.png` });
   });
 } finally {
   await writeFile(

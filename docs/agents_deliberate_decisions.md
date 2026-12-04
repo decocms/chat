@@ -4931,3 +4931,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. One more SQL read for each room open, on the messages of open threads only.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · fix/agent-id-display · The app shows every agent name by its id, and removed agents come in `roster_removed`
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes renamed an agent (deco.chat room f94aedb83899, thread c9941b41). In one thread, some messages showed the old name and some the new one: the author line read the stored `messages.agent_name`. The approved model: an agent is its id everywhere, and the app maps the id to the current name, so a rename changes every place at once.
+- Decision:
+  - `rosterRoom` (`shared/callable.ts`) also gives each message's `agent_name` and each ack's and receipt's `name` from the roster by `agent_id`. Acks and receipts now carry `agent_id`, and `inRoster` matches by id first, so a rename keeps an agent's "doing". The stored name is only for rows with no id, or an id the roster does not know.
+  - `GET /api/books/:id/agents` adds `roster_removed`: removed agents and the agents of past members, by id, with `removed: true`. The app resolves names with them but never shows them as agents of the room. They are a separate field, not rows of `roster`, because the native clients read `roster` as the live agents.
+  - A rename or a removal pokes every member of the room (`pokeRoomAgents`), so every open tab reads the roster again. The inbox's last author and read_room's `agent_name` are read by id on the server.
+- Other options: Rewrite `messages.agent_name` on rename (every place that stores a copy, such as replicas and native clients, would still be stale). Put removed rows in `roster` with a flag (an older client would list them as live agents).
+- Risk: low. A projection of the room on each draw, which allocates only the rows whose name changed.
+- Undo: Revert the commit.
+- Status: open
