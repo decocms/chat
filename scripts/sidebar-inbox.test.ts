@@ -103,6 +103,35 @@ test("rows: who wrote, mentions, my agent's reactions, waits, done", () => {
   expect(inboxView(rows, "done").rows.map((r) => r.epic.id)).toEqual(["d"]);
 });
 
+test("a mention is who the message's refs name, as the server reads it; text alone only without refs", () => {
+  const refs = (emails: string[]) => ({
+    people: emails.map((email) => ({ email, start: 0, end: 1 })),
+    agents: [],
+    unresolved: [],
+  });
+  const room = {
+    me: ME,
+    handles: { [ME]: "gimenes" },
+    unread: ["a", "b", "c"],
+    epics: [epic("a"), epic("b"), epic("c")],
+    messages: [
+      // A link mention: no @handle in the text, but the refs name me.
+      msg("a", "zip@deco.cx", "olha isso [Gimenes](/u/x)", {
+        refs: refs([ME]),
+      }),
+      // @gimenes resolved to someone else (another person with that handle in this room).
+      msg("b", "zip@deco.cx", "@gimenes olha", { refs: refs(["g@x.com"]) }),
+      msg("c", "zip@deco.cx", "@gimenes olha"), // an older message, no refs
+    ],
+  };
+  const by = Object.fromEntries(
+    inboxRows(room, () => false).map((r) => [r.epic.id, r]),
+  );
+  expect(by.a!.mentioned).toBe(true);
+  expect(by.b!.mentioned).toBe(false);
+  expect(by.c!.mentioned).toBe(true);
+});
+
 test("mentions", () => {
   expect(mentionsMe("oi @Gimenes!", ME, "gimenes")).toBe(true);
   expect(mentionsMe("email gimenes@deco.cx", ME)).toBe(false);

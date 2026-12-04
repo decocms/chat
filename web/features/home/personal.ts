@@ -34,7 +34,12 @@ export function createPersonalSession(
   /** The waits and the counts as drawn: without what you resolved a moment ago. */
   const drawn = () => {
     const waits = overlay.apply(serverWaits);
-    return { waits, counts: withoutHidden(serverCounts, serverWaits, waits) };
+    return {
+      waits,
+      counts: overlay.applyCounts(
+        withoutHidden(serverCounts, serverWaits, waits),
+      ),
+    };
   };
   const state = writable({
     me: null as MeResult | null,

@@ -115,8 +115,11 @@ test("one row per thread: its newest message, the count, every wait and mention 
     count: 2,
     text: "m5",
   });
-  // The Inbox's number counts actions (shared/needsYou.ts): T1's m/r waits are one, a6, b8 and m9 one each.
-  expect(inboxCount(data.waits)).toBe(4);
+  // The Inbox's number counts only what is unread for you (u, shared/needsYou.ts): asks and questions are not in it.
+  expect(inboxCount(data.waits)).toBe(0);
+  expect(inboxCount([...data.waits, { ...data.waits[0]!, ref: "uT1" }])).toBe(
+    1,
+  );
 });
 test("your open threads: never an ask, the fresher copy from your waits, quiet ones from the Inbox's list", () => {
   const ready = { ...wait("eT1", 5), thread: "T1", text: "review|2/2" };
@@ -284,9 +287,8 @@ test("Pra você: one row per thread, its tasks in review and the thread ready to
     "tk2",
   ]);
   expect(cleared.mentions.map((row) => row.msg_id)).toEqual([15]);
-  // The Inbox's number counts actions (shared/needsYou.ts): T1's asks and ready-to-close are one reply, its two tasks
-  // in review one each, the question one, T2 one.
-  expect(inboxCount(data.waits)).toBe(5);
+  // The Inbox's number counts only what is unread for you (u, shared/needsYou.ts): tasks, asks and questions are not.
+  expect(inboxCount(data.waits)).toBe(0);
 });
 
 test("a resolved thread leaves the Inbox's copy with its older messages and held @mentions, not the newer ones", () => {

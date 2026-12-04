@@ -4814,5 +4814,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The keys, the tooltip's line and `aria-keyshortcuts` do not change.
 - Other options: Remove the hint and keep only the tooltip's line (the feedback permits a hint on hover, and it teaches the keys faster than a tooltip with a delay). Show the hint while the modifier is down (it blinks on each ⌘C). Put the hint at the end of the title line (it covers or moves the time).
 - Risk: low. Outside a Mac, "Ctrl+3" is wider than the old digit and covers more of the avatar while the pointer is on the row.
+### 2026-12-04 · notif-unread-2 · The number is the unread conversations; the badge has three states
+
+- Agent: Claude Opus 5.5
+- Context: The plan (PR 2) said that the number counts only `u` (1 for each conversation), that `m` leaves the number, and that the badge has three states (red number, bold, nothing). Some details were not given.
+- Decision:
+  - The badge shows the number also when it is 1 (no glyph for 1). Its tooltip and label say "Não lida pra você" / "{n} conversas não lidas pra você". The grey dot, the ring of a thread of yours and the unread pill are gone: a row is bold through its own `strong`.
+  - The "Pra você" chip reads a mention from `refs.people`, as the server does. A message without `refs` (older than refs) still reads its `@handle` text.
+  - The bold rule is one function, `unreadLine` in `shared/threadForYou.ts`, that the room and the replica both use. Because the replica is in the CLI bundle, the version goes up (1.10.63).
+  - "Marcar como lida" on a room also hides, at once, every conversation of that room that has a number (from `counts`), not only the listed waits.
+- Other options: A glyph for 1 (the plan says no glyph). Keep the regex for mentions (it differs from the server's rule).
+- Risk: medium. The meaning of `/api/me` `counts` changes for the native clients (see the pull request).
 - Undo: Revert the commit.
 - Status: open

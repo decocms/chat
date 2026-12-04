@@ -982,7 +982,7 @@ describe("room panels", () => {
           } as never,
           waiting: {
             count: 1,
-            waits: [{ ref: "m1", text: "", author: "" }],
+            waits: [{ ref: "umain", text: "", author: "" }],
           },
           lang: "en",
           now: 0,
@@ -991,12 +991,11 @@ describe("room panels", () => {
       }),
     );
     try {
-      // Three signals: the one number (the messages that ask you; a task in review lives in the Inbox), the
-      // new-messages dot, the ✻. The cloud is words only.
+      // Three signals: the one number (the conversations unread for you; a task in review lives in "Pra fazer"),
+      // the new-messages dot, the ✻. The cloud is words only.
       expect(target.querySelector("[data-room-badge=cloud]")).toBeNull();
       expect(
-        target.querySelector<HTMLElement>("[data-state-badge=m]")?.dataset
-          .count,
+        target.querySelector<HTMLElement>("[data-state-badge]")?.dataset.count,
       ).toBe("1");
       expect(
         target.querySelector('[data-room-badge="unread-human"]'),
@@ -5339,7 +5338,7 @@ describe("stable sidebar integration", () => {
         ...vb,
         epicBusy: () => null,
         waitsIn: (id: string) =>
-          id === "main" ? [{ ref: "m1", text: "", author: "" }] : [],
+          id === "main" ? [{ ref: "umain", text: "", author: "" }] : [],
         needsYouIn: (id: string) => (id === "main" ? 1 : 0),
         waitsInRoom: () => [],
       },
@@ -5349,7 +5348,7 @@ describe("stable sidebar integration", () => {
     )!;
     expect(name.textContent).toContain(room.book.title);
     expect(
-      name.querySelector<HTMLElement>("[data-state-badge=m]")?.dataset.count,
+      name.querySelector<HTMLElement>("[data-state-badge]")?.dataset.count,
     ).toBe("1");
     expect(name.getAttribute("aria-current")).toBeNull();
     // No row for the room in the thread list, on any screen; nothing in the sidebar opens a task board.

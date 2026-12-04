@@ -1,13 +1,10 @@
 // "Precisa de você": the one number the tray, a room's tile, a folder and a thread show, from the waits (D1 `waits`,
-// MeWait). Browser-safe. It counts per action, not per item: one reply in a thread answers its asks and mentions (m),
-// the answers to your requests (r) and its ready-to-close (an urgent e) together (src/book.ts answeredHere), and
-// opening it reads its news (u: new messages in a thread that is for you, shared/threadForYou.ts), so they count 1
-// together; each task in review (t) and each question of your Claude (a, b) needs its own action and counts 1.
-// A quiet thread of yours (e, neither ready nor stale: shared/threadWait.ts) never counts, else the number never goes
-// to zero. A room = the sum of its threads; the tray = the sum of the rooms. Other unread messages are not counted
-// here (a thread that is not for you shows only a dot).
+// MeWait). Browser-safe. Notification = unread (Gimenes, 04/12): it counts the conversations unread for you (u, one
+// per conversation: shared/threadForYou.ts, written by the room, src/book.ts pingUnread), 1 each. What waits on you to
+// act (t, a, b, e) is in "Pra fazer", and a mention (m) still goes to MCP `pending` and the e-mail, not to the number.
+// A room = the sum of its threads; the tray = the sum of the rooms. A conversation unread but not for you is bold.
 // The server sends the same numbers for every wait, with no cap (src/rooms.ts waitCountsFor, NEEDS_YOU_SQL).
-import { isThreadWait, urgentThreadWait } from "./threadWait";
+import { isUnreadWait } from "./threadForYou";
 
 export type NeedsYouWait = {
   book_id: string;
@@ -19,22 +16,9 @@ export type NeedsYouWait = {
 /** How many actions waits on you, per room, per thread: {room: {thread: n}}. Threads with 0 are left out. */
 export type NeedsYouCounts = Record<string, Record<string, number>>;
 
-/** A wait that counts at all: every m/r/u/t/a/b, and a thread wait only when it is urgent. */
-const counts = (wait: Pick<NeedsYouWait, "ref" | "text" | "author">) =>
-  isThreadWait(wait) ? urgentThreadWait(wait) : /^[mrutab]/.test(wait.ref);
-
-/** The waits of one thread as one number: m + r + u + an urgent e count 1 together, each t, a and b counts 1. */
-export function needsYou(
-  waits: readonly Pick<NeedsYouWait, "ref" | "text" | "author">[],
-) {
-  let reply = 0,
-    each = 0;
-  for (const wait of waits) {
-    if (!counts(wait)) continue;
-    if (/^[tab]/.test(wait.ref)) each++;
-    else reply = 1;
-  }
-  return reply + each;
+/** The waits of one conversation as one number: 1 when it is unread for you (a u wait), else 0. */
+export function needsYou(waits: readonly Pick<NeedsYouWait, "ref">[]) {
+  return waits.some(isUnreadWait) ? 1 : 0;
 }
 
 /** needsYou for every thread of every room, from a list of waits. */
