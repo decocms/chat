@@ -1,14 +1,10 @@
 import { expect, test } from "bun:test";
 import {
-  continuesLine,
   deferOff,
   dueOffs,
-  foldPresence,
   OFF_GRACE,
-  PRESENCE_WINDOW,
   presenceText,
   type PresenceEvent,
-  type PresenceGroup,
 } from "../shared/presenceLine";
 import { unreadLine } from "../shared/threadForYou";
 
@@ -18,11 +14,6 @@ const NAMES: Record<string, string> = {
   "caio@x.test": "Caio",
 };
 const name = (email: string) => NAMES[email] ?? email;
-const fold = (events: PresenceEvent[]) =>
-  events.reduce<PresenceGroup | null>(
-    (g, e, i) => foldPresence(g, e, i),
-    null,
-  )!;
 const on = (email: string, agent = "claude"): PresenceEvent => ({
   t: "listen",
   email,
@@ -35,70 +26,66 @@ const off = (email: string, agent = "claude"): PresenceEvent => ({
   agent,
   on: false,
 });
+const join = (email: string): PresenceEvent => ({ t: "join", email });
 
-test("one join, and several joins in one line", () => {
-  expect(
-    presenceText(fold([{ t: "join", email: "ana@x.test" }]), name, false),
-  ).toBe("Ana entrou na sala.");
-  const three = fold(
-    ["ana@x.test", "bia@x.test", "caio@x.test", "ana@x.test"].map((email) => ({
-      t: "join",
-      email,
-    })),
+test("a join is its own line", () => {
+  expect(presenceText(join("ana@x.test"), name, false)).toBe(
+    "Ana entrou na sala.",
   );
-  expect(presenceText(three, name, false)).toBe(
-    "Ana, Bia e Caio entraram na sala.",
-  );
-  expect(presenceText(three, name, true)).toBe(
-    "Ana, Bia and Caio joined the room.",
+  expect(presenceText(join("bia@x.test"), name, true)).toBe(
+    "Bia joined the room.",
   );
 });
 
 test("an agent's start and stop, with a full-width ＠ that mentions nobody", () => {
-  expect(presenceText(fold([on("ana@x.test")]), name, false)).toBe(
+  expect(presenceText(on("ana@x.test"), name, false)).toBe(
     "＠claude de Ana começou a ouvir.",
   );
-  expect(presenceText(fold([off("ana@x.test")]), name, true)).toBe(
+  expect(presenceText(off("ana@x.test"), name, false)).toBe(
+    "＠claude de Ana parou de ouvir.",
+  );
+  expect(presenceText(on("ana@x.test", "codex"), name, true)).toBe(
+    "Ana's ＠codex started listening.",
+  );
+  expect(presenceText(off("ana@x.test"), name, true)).toBe(
     "Ana's ＠claude stopped listening.",
   );
-  expect(presenceText(fold([on("ana@x.test")]), name, false)).not.toContain(
-    "@",
-  );
+  expect(presenceText(on("ana@x.test"), name, false)).not.toContain("@");
 });
 
-test("a flap folds to its net change: on, off, on says it started once; off, on says nothing", () => {
-  expect(
-    presenceText(
-      fold([on("ana@x.test"), off("ana@x.test"), on("ana@x.test")]),
-      name,
-      false,
-    ),
-  ).toBe("＠claude de Ana começou a ouvir.");
-  expect(
-    presenceText(fold([off("ana@x.test"), on("ana@x.test")]), name, false),
-  ).toBe("");
-  // Another agent of the same person is its own entry.
-  expect(
-    presenceText(
-      fold([
-        { t: "join", email: "bia@x.test" },
-        on("ana@x.test"),
-        on("ana@x.test", "codex"),
-      ]),
-      name,
-      false,
-    ),
-  ).toBe(
-    "Bia entrou na sala. ＠claude de Ana começou a ouvir. ＠codex de Ana começou a ouvir.",
-  );
+test("events close together are still one line each: Bia joined, Caio joined, Ana's agent started", () => {
+  let pending = {};
+  const lines: string[] = [];
+  for (const [i, e] of [
+    join("bia@x.test"),
+    join("caio@x.test"),
+    on("ana@x.test"),
+  ].entries()) {
+    const r = deferOff(pending, e, i);
+    pending = r.pending;
+    if (r.post) lines.push(presenceText(r.post, name, false));
+  }
+  expect(lines).toEqual([
+    "Bia entrou na sala.",
+    "Caio entrou na sala.",
+    "＠claude de Ana começou a ouvir.",
+  ]);
 });
 
-test("a line goes on only while it is the last message in main and recent", () => {
-  const line = { id: 7, last: 1_000 };
-  expect(continuesLine(line, 7, 1_000 + PRESENCE_WINDOW)).toBe(true);
-  expect(continuesLine(line, 8, 1_001)).toBe(false);
-  expect(continuesLine(line, 7, 1_001 + PRESENCE_WINDOW)).toBe(false);
-  expect(continuesLine(null, 7, 1_001)).toBe(false);
+test("an on, off, on flap shows the start once", () => {
+  let pending = {};
+  const posted: PresenceEvent[] = [];
+  for (const [i, e] of [
+    on("ana@x.test"),
+    off("ana@x.test"),
+    on("ana@x.test"),
+  ].entries()) {
+    const r = deferOff(pending, e, i * 1000);
+    pending = r.pending;
+    if (r.post) posted.push(r.post);
+  }
+  expect(posted).toEqual([on("ana@x.test")]);
+  expect(dueOffs(pending, 10 * OFF_GRACE).due).toEqual([]);
 });
 
 test("a stop waits its grace: a start in time cancels it, else the alarm posts it", () => {

@@ -237,15 +237,12 @@ import {
   stalePeers,
 } from "../shared/call";
 import {
-  continuesLine,
   deferOff,
   dueOffs,
-  foldPresence,
   OFF_GRACE,
   type PendingOffs,
   presenceText,
   type PresenceEvent,
-  type PresenceGroup,
 } from "../shared/presenceLine";
 import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
@@ -2032,10 +2029,9 @@ export class Book extends DurableObject<Env> {
       quiet: true,
     });
   }
-  /** Someone joined the room, or a person's agent started or stopped listening: one @vibe line in main (tag
-   *  presence, shared/presenceLine.ts). quiet: no unread, no wake, no push. Events close together fold into the
-   *  same line (its text is edited); when nothing is left to say (an agent went back to where it was), the line is
-   *  emptied and the app does not draw it. Not in a DM, not for the call's recorder. */
+  /** Someone joined the room, or a person's agent started or stopped listening: one @vibe line in main per event
+   *  (tag presence, shared/presenceLine.ts). quiet: no unread, no wake, no push. Not in a DM, not for the call's
+   *  recorder. */
   async presenceLine(bookId: string, event: PresenceEvent) {
     this.bind(bookId);
     if (this.isDm || isRecorder(event.email)) return;
@@ -2063,44 +2059,16 @@ export class Book extends DurableObject<Env> {
     if (next) await this.wakeAt(next);
   }
   private async postPresence(event: PresenceEvent) {
-    let line: (PresenceGroup & { id: number }) | null = null;
-    try {
-      line = JSON.parse(this.get("presence_line") || "null");
-    } catch {}
-    const now = Date.now();
-    const lastMain =
-      this.sql
-        .exec<{
-          id: number | null;
-        }>(`SELECT max(id) AS id FROM messages WHERE thread = 'main'`)
-        .toArray()[0]?.id ?? null;
-    const keep = continuesLine(line, lastMain, now);
-    const group = foldPresence(keep ? line : null, event, now);
     const names = await this.names();
     const text = presenceText(
-      group,
+      event,
       (email) =>
         ((names[email] ?? email.split("@")[0] ?? "").split(/\s+/)[0] ?? "")
           .replace(/[<>\[\]`*_@\p{Cc}]/gu, "")
           .slice(0, 40),
       this.en,
     );
-    if (keep && line) {
-      this.sql.exec(
-        `UPDATE messages SET text = ? WHERE id = ? AND tag = 'presence'`,
-        text,
-        line.id,
-      );
-      this.broadcastAbout(line.id, { t: "msgEdit", id: line.id, text });
-      this.set("presence_line", JSON.stringify({ ...group, id: line.id }));
-      return;
-    }
-    if (!text) return;
-    const m = this.addMessage("main", "ai", text, {
-      tag: "presence",
-      quiet: true,
-    });
-    this.set("presence_line", JSON.stringify({ ...group, id: m.id }));
+    this.addMessage("main", "ai", text, { tag: "presence", quiet: true });
   }
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
    *  the hook timed out or Claude Code ended it because the person answered there. Only that person's agent's own

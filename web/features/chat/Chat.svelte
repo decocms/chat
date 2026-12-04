@@ -371,11 +371,12 @@
                 {room}
                 {vb}
               />{:else if message.tag === "presence"}<!-- Who joined, whose agent started or stopped listening
-                   (shared/presenceLine.ts): a small system line. Empty: the events cancelled out. -->{#if message.text}<p
+                   (shared/presenceLine.ts): a small system line, one per event. Lines in a row sit closer; after a
+                   message whose seen faces hang in the gap under it, the group's 24px, so the faces stay clear. -->{#if message.text}<p
                   id={`m${message.id}`}
                   data-chat-message={message.id}
                   data-presence-line
-                  class="m-0 mt-3 px-3 text-center font-sans text-xs text-muted-foreground"
+                  class="m-0 mt-3 px-3 py-1 text-center font-sans text-xs text-muted-foreground [[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-6 [[data-chat-row]:has(>*>[data-presence-line])+[data-chat-row]>*>&:first-child]:mt-0"
                 >
                   {message.text}
                   <time datetime={new Date(message.ts).toISOString()}
