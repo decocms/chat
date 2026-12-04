@@ -326,7 +326,7 @@ const ALTERS = [
   `ALTER TABLE users ADD COLUMN profile_public INTEGER`,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`,
   `ALTER TABLE books ADD COLUMN last_by TEXT`,
-  `ALTER TABLE books ADD COLUMN last_text TEXT`,
+  `ALTER TABLE books ADD COLUMN last_text TEXT`, // raw-text: the column's migration
   `ALTER TABLE books ADD COLUMN last_agent INTEGER`,
   `ALTER TABLE waits ADD COLUMN about TEXT`,
   `ALTER TABLE books ADD COLUMN org TEXT`,

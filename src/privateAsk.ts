@@ -26,11 +26,11 @@ export async function sendAsk<T extends { ok: boolean }>(eligible: boolean, auto
 }
 
 /** The SQL twin of isAsk, for rows of `messages` (alias-free column names). */
-const ASK_SQL = (t: string) => `${t}.kind = 'agent' AND ${t}.choices IS NOT NULL AND (${ASK_OPENERS.map((o) => `${t}.text LIKE '${o}%'`).join(" OR ")})`;
+const ASK_SQL = (t: string) => `${t}.kind = 'agent' AND ${t}.choices IS NOT NULL AND (${ASK_OPENERS.map((o) => `${t}.text LIKE '${o}%'`).join(" OR ")})`; // raw-text: the hook's opener prefix: a link never starts an ask
 
 type AskRow = { kind: string | null; author: string; text: string | null; choices: string | object | null | undefined };
 
-export const isAsk = (m: AskRow) => m.kind === "agent" && !!m.choices && ASK_OPENER.test(m.text ?? "");
+export const isAsk = (m: AskRow) => m.kind === "agent" && !!m.choices && ASK_OPENER.test(m.text ?? ""); // raw-text: the hook's opener prefix: a link never starts an ask
 
 /** Whose this new message is alone, or null for the room: a hook's question is its author's, and so is that
  *  author's own answer to it. */

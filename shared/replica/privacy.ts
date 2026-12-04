@@ -4,6 +4,7 @@
 // The browser's chat (web/features/chat/privacy.ts) and the CLI hub's local read (cli/replicaRead.ts) use the same
 // rule. Isomorphic: no DOM, no node:.
 import type { Message, Room } from "../room";
+import { flatText } from "../inline/flatten";
 
 const positions = new WeakMap<
   readonly Message[],
@@ -39,7 +40,14 @@ export const privateAskForOther = (
 ) =>
   message?.kind === "agent" &&
   message.author !== room.me &&
-  /^(⏸ Seu Claude|❓ Seu Claude)/.test(message.text || "");
+  /^(⏸ Seu Claude|❓ Seu Claude)/.test(message.text || ""); // raw-text: the hook's opener prefix: a link never starts an ask
+/** How another person's private ask (or a reply to one) is kept: its text read flat, so no mention link (an id) is
+ *  left in it, and no names of the people it mentions (refs plan, revision 10). */
+export const forOtherView = (message: Message): Message => ({
+  ...message,
+  text: flatText(message.text),
+  ...(message.refs ? { refs: { ...message.refs, people: [] } } : {}),
+});
 /** The message, or the one it replies to, is another person's private ask. */
 export function privateForOther(
   room: Pick<Room, "me" | "messages" | "origins">,

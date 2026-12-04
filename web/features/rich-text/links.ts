@@ -3,7 +3,7 @@ import { decodeHTML } from "entities";
 import type { Attachment } from "../../../shared/room";
 import type { LinkTarget, RichContext, RichNode } from "./types";
 import { collectRoomFiles, roomFileFingerprint } from "./roomFiles";
-import { appLink } from "./appLinks";
+import { appLink } from "../../../shared/inline/urls";
 const protocols = new Set(
   "http: https: ftp: ftps: mailto: tel: callto: sms: cid: xmpp:".split(" "),
 );
@@ -144,7 +144,7 @@ export function agentMentionLabel(
   node: Extract<RichNode, { kind: "agent-mention" }>,
   t: (text: string, vars?: Record<string, string | number>) => string,
 ): string {
-  return node.yours
-    ? node.text
-    : t("{via} de {who}", { via: node.name, who: node.ownerName });
+  void t;
+  // Always its full form, `@<handle>-<agent>`, the same as the composer (Gimenes: no short aliases).
+  return node.text;
 }

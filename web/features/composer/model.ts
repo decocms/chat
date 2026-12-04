@@ -20,7 +20,7 @@ import type {
 } from "./types";
 import { isDmId } from "../../../shared/dm";
 import type { FieldLink } from "./fieldTokens";
-import { appLink, type AppLink } from "../rich-text/appLinks";
+import { appLink, type AppLink } from "../../../shared/inline/urls";
 import type { LinkResolution } from "../../../shared/schemas";
 import { CALL_THREAD } from "../../../shared/call";
 export const AUDIO_EXT: Readonly<Record<string, string>> = {

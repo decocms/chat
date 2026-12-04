@@ -202,7 +202,7 @@ export function storedMessageRows(
             : row.answers_ask;
     const base = BaseMessage.safeParse({
       ...row,
-      text: row.text ?? "",
+      text: row.text ?? "", // raw-text: the stored projection (the room's wire, rendered as markdown)
       answers_ask: answersAsk,
       agent_name:
         typeof row.agent_name === "string" && row.agent_name
@@ -272,7 +272,7 @@ export function storedQuote(row: unknown, issue: StoredIssue = ignore) {
   }
   return {
     ...parsed.data,
-    text: parsed.data.text ?? "",
+    text: parsed.data.text ?? "", // raw-text: the stored quote row; Book.quotes flattens it
     files:
       record(row) && row.files
         ? storedFileRefs(row.files, issue).map((file) => file.name)

@@ -153,6 +153,8 @@ export const RoomEventSchemas = {
     deleted: z.optional(num),
     // Who the edited text mentions, resolved again (refs plan, item 5). Absent from an older server.
     refs: z.optional(MessageRefsSchema),
+    // A rewrite by the room, not by its author (mentions-as-links plan §8): no "edited" mark, no wake.
+    silent: z.optional(z.literal(true)),
   }),
   // A message's earlier versions, sent only to the room owner's tab that asked (msg.history).
   history: event("history", {

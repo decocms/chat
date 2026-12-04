@@ -367,12 +367,13 @@ export { fileHeaders } from "./fileHeaders";
  * ref m<id> = a message Jev read as an ask to them; t<id> = a task of theirs in review. */
 // An open thread of yours that is neither ready to close nor called about by @vibe (shared/threadWait.ts): only the
 // Inbox's "Suas threads" lists it (threadWaitsFor), not the waits of the home, the rail, the digest or MCP pending.
-const QUIET_THREAD_SQL = `w.ref LIKE 'e%' AND w.author != 'ai' AND w.text NOT LIKE 'review|%'`;
+const QUIET_THREAD_SQL = `w.ref LIKE 'e%' AND w.author != 'ai' AND w.text NOT LIKE 'review|%'`; // raw-text: the review|… marker of a thread wait, not a message
 /** Every open thread you own (waits e<epic>): the Inbox's "Suas threads". */
 export const threadWaitsFor = async (db: D1Database, email: string) =>
   (
     await db
       .prepare(
+        // raw-text: waits.text, flattened when written
         `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, NULL AS author_name, w.text, w.ts
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          WHERE w.email = ? AND m.archived_at IS NULL AND w.ref LIKE 'e%' ORDER BY w.ts DESC LIMIT 200`,
@@ -398,6 +399,7 @@ export const waitsFor = async (
   (
     await db
       .prepare(
+        // raw-text: waits.text, flattened when written
         `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          LEFT JOIN users u ON u.email = w.author

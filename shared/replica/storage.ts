@@ -3,7 +3,7 @@
 // in the CLI (cli/replicaStore.ts). A replica is a cache, never the truth: the server's answer replaces it. This file has the rules both adapters share: what is
 // saved, when a saved room is too old, whose room it is, and the batched writes. Isomorphic: no DOM, no node:.
 import type { Room } from "../room";
-import { privateForOther } from "./privacy";
+import { forOtherView, privateForOther } from "./privacy";
 
 /** A saved room older than this is not used (and is deleted when it is read). */
 export const REPLICA_MAX_AGE_MS = 7 * 86_400_000;
@@ -42,14 +42,10 @@ export function savedRoom(room: Room): Room {
   const cut = new Set(
     room.messages.slice(0, -REPLICA_MAX_MESSAGES).map((m) => m.thread),
   );
-  // Another person's private ask (or a reply to one) keeps no names of who it mentions (refs plan, revision 10).
+  // Another person's private ask (or a reply to one) is saved flat: no mention link, no names of who it mentions.
   const messages = room.messages
     .slice(-REPLICA_MAX_MESSAGES)
-    .map((m) =>
-      m.refs?.people.length && privateForOther(room, m)
-        ? { ...m, refs: { ...m.refs, people: [] } }
-        : m,
-    );
+    .map((m) => (privateForOther(room, m) ? forOtherView(m) : m));
   return {
     ...rest,
     typing: {},

@@ -100,7 +100,7 @@ export const ROUTER_ACTIONS: readonly RouterAction[] = [
     when: (m, room) =>
       m.thread === "main" &&
       !room.isDm &&
-      m.text.length >= 12 &&
+      m.text.length >= 12 && // raw-text: ActionMessage comes flat (Book.routerActions)
       !room.hasThreadFrom(m.id),
     ready: (m, room) => room.listening(m.author),
     question:
@@ -143,7 +143,7 @@ export const ROUTER_READINGS: readonly RouterReading[] = [
     // Who waits on this message (Valls, 18/11: a bare ask is for the author's own Claude, not for everyone).
     name: "waits",
     async ask(m, room) {
-      if (!m.text.trim() || !room.people || !room.saveWaits) return null;
+      if (!m.text.trim() || !room.people || !room.saveWaits) return null; // raw-text: ActionMessage comes flat (Book.routerActions)
       const p = await room.people(m);
       if (!p || !p.others.length) return null;
       const others = p.others.slice(0, WAIT_PEOPLE_MAX);
@@ -205,7 +205,7 @@ export async function runRouterActions(
   read: Record<string, string[]>;
 }> {
   const open = actions.filter((action) => action.when(m, room));
-  const exact = open.find((action) => action.exact?.(m.text));
+  const exact = open.find((action) => action.exact?.(m.text)); // raw-text: ActionMessage comes flat (Book.routerActions)
   if (exact) {
     await exact.run(m, room, "exact");
     return {
@@ -221,13 +221,13 @@ export async function runRouterActions(
   for (const action of open)
     if (
       action.question &&
-      (action.name !== "mark_done" || m.text.trim().length <= MARK_DONE_MAX) &&
+      (action.name !== "mark_done" || m.text.trim().length <= MARK_DONE_MAX) && // raw-text: ActionMessage comes flat (Book.routerActions)
       (!action.ready || (await action.ready(m, room)))
     )
       asked.push(action);
   const state: Record<string, string> = {
     thread: context.topic,
-    message: m.text.slice(0, 1500),
+    message: m.text.slice(0, 1500), // raw-text: ActionMessage comes flat (Book.routerActions)
   };
   const reads: (ReadingAsk & { name: string })[] = [];
   for (const reading of readings) {

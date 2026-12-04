@@ -80,9 +80,9 @@ async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: bool
   // A wait in the main thread is stored with the topic "sala principal" (src/book.ts): named in the reader's language.
   const topic = (w: Wait) => (w.thread === "main" && w.topic ? t.main : w.topic);
   // An open thread of yours (e<epic>) reads as its state ("Pronta pra fechar · 3/3 tarefas"), not its stored line.
-  const said = (w: Wait) => { const tw = threadWait(w); return tw ? threadWaitLine(tw, lang === "en") : w.text; };
+  const said = (w: Wait) => { const tw = threadWait(w); return tw ? threadWaitLine(tw, lang === "en") : w.text; }; // raw-text: waits.text, flattened when written (src/book.ts saveWaits, routedReply, ownAgentWait)
   const wl = waits.slice(0, 15).map((w) => row(`${w.room}${topic(w) ? ` › ${topic(w)}` : ""}`, said(w), link(w.book_id, w.thread, /^m\d/.test(w.ref) ? Number(w.ref.slice(1)) : undefined)));
-  const il = items.map((i) => row(`${i.room} · ${i.author}`, i.text, link(i.book_id, i.thread, i.msg_id)));
+  const il = items.map((i) => row(`${i.room} · ${i.author}`, i.text, link(i.book_id, i.thread, i.msg_id))); // raw-text: digest_items.text, flattened when written (src/book.ts queueDigest)
   const unsub = await unsubscribeUrl(env.SESSION_SECRET, origin, to);
   const html = emailHtml(
     t.title(morning),
@@ -94,7 +94,7 @@ ${il.length ? `<p style="margin:0 0 8px;font-weight:700">${t.mentions}</p><ul st
   const text = [
     t.title(morning),
     waits.length ? `\n${t.waits}:\n${waits.slice(0, 15).map((w) => `- ${w.room}${topic(w) ? ` › ${topic(w)}` : ""}: ${said(w).slice(0, 240)}`).join("\n")}` : "",
-    items.length ? `\n${t.mentions}:\n${items.map((i) => `- ${i.room} · ${i.author}: ${i.text.slice(0, 240)}`).join("\n")}` : "",
+    items.length ? `\n${t.mentions}:\n${items.map((i) => `- ${i.room} · ${i.author}: ${i.text.slice(0, 240)}`).join("\n")}` : "", // raw-text: digest_items.text, flattened when written
     `\n${t.off}: ${unsub}`,
   ].join("\n");
   return { to, from: { email: mailFrom(env, "mention"), name: "deco.chat" }, subject: t.subject(waits.length + items.length), text, html };

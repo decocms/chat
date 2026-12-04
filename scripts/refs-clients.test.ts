@@ -102,7 +102,15 @@ test("rosterAgents: full forms by agent id, the old order only when unambiguous;
     { name: (e) => e.split("@")[0]!, agentsById, agentsByFull },
   );
   expect(author?.fullForms).toEqual({
-    "bruna-claude": { agent: "claude", email: "bruna@x", ownerName: "bruna" },
-    "claude-bruna": { agent: "claude", email: "bruna@x", ownerName: "bruna" },
+    "bruna-claude": {
+      agent: "bruna-claude",
+      email: "bruna@x",
+      ownerName: "bruna",
+    },
+    "claude-bruna": {
+      agent: "bruna-claude",
+      email: "bruna@x",
+      ownerName: "bruna",
+    },
   });
 });

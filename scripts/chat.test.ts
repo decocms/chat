@@ -628,7 +628,7 @@ test("a message's author for its chips: no short names, only the agents its text
     mentionAuthor({ author: "g@x.com", kind: null, text: "@g-claude-3 oi" }, vb)
       ?.fullForms,
   ).toEqual({
-    "g-claude-3": { agent: "claude-3", email: "g@x.com", ownerName: "g" },
+    "g-claude-3": { agent: "g-claude-3", email: "g@x.com", ownerName: "g" },
   });
   expect(mentionAuthor({ author: "ai", kind: null }, vb)).toBeUndefined();
 });

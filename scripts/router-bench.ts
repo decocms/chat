@@ -58,6 +58,8 @@ globalThis.fetch = Object.assign(
 type Case = {
   d1?: boolean;
   note?: string;
+  /** The text as mentions-as-links stores it (`[@bruno](…/u/<uid>)`): read flat it must be `text` (PR 1). */
+  linked?: string;
   agents?: string[];
   own: boolean;
   name: string;
@@ -170,6 +172,30 @@ if (args.includes("--d1")) {
       (r) => r.action !== "wake",
     ) as unknown as D1ActionRow[];
 }
+// Mentions as links (PR 1): a case's `linked` is its text with mention links, as PR 2 will store it. The router reads
+// it flat (src/book.ts routerInput, shared/inline flatText), which must give the case's plain text: the same prompts,
+// so the same prompt hash. A base without shared/inline skips the check and sends the plain text, as it always did.
+const inlineMod = (await import("../shared/inline").catch(
+  () => ({}),
+)) as Partial<typeof import("../shared/inline")>;
+let linkedBad = 0,
+  linkedN = 0;
+for (const c of cases)
+  if (c.linked && inlineMod.flatText) {
+    linkedN++;
+    const flat = inlineMod.flatText(c.linked);
+    if (flat === c.text) c.text = flat;
+    else {
+      linkedBad++;
+      console.log(
+        `BAD linked | ${c.note ?? ""}: reads ${JSON.stringify(flat)}`,
+      );
+    }
+  }
+if (linkedN)
+  console.log(
+    `linked: ${linkedN - linkedBad}/${linkedN} read flat as their plain text`,
+  );
 const wakeTally = { wake: { right: 0, n: 0 }, wake_d1: { right: 0, n: 0 } };
 // A base from before PR 3 (main before it) has no address(): the "to" part is new there.
 const ruleMod = (await import("../src/router-rule")) as Partial<
@@ -503,4 +529,4 @@ console.log(
 );
 if (args.includes("--json"))
   writeFileSync(args[args.indexOf("--json") + 1], JSON.stringify(scores));
-if (failed) process.exit(1);
+if (failed || linkedBad) process.exit(1);

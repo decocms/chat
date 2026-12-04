@@ -57,7 +57,7 @@ export const routerOn = async (db: D1Database, email: string) =>
   )?.router !== 0;
 
 const prompt = (name: string, memory: string, m: Msg) =>
-  `${memory}\n\nThread: ${m.topic}${m.epic_doc ? `\nThis epic's doc (start):\n${m.epic_doc}` : ""}\n\nRecent in this thread:\n${m.recent || "(none)"}\n\nNEW MESSAGE from ${m.from}${m.agent ? " (someone's Claude)" : ""}:\n${m.text}`;
+  `${memory}\n\nThread: ${m.topic}${m.epic_doc ? `\nThis epic's doc (start):\n${m.epic_doc}` : ""}\n\nRecent in this thread:\n${m.recent || "(none)"}\n\nNEW MESSAGE from ${m.from}${m.agent ? " (someone's Claude)" : ""}:\n${m.text}`; // raw-text: the router's message comes flat from Book.routerInput
 
 const SYSTEM = (
   name: string,
@@ -202,7 +202,7 @@ export async function decideMessage(
   const input = await room.routerInput(bookId, msgId - 1, me.email);
   const m = input.messages.find((x) => x.id === msgId);
   if (!m) return "skip";
-  const at = m.author === me.email && !m.agent ? addressHandles(m.text) : [];
+  const at = m.author === me.email && !m.agent ? addressHandles(m.text) : []; // raw-text: the router's message comes flat from Book.routerInput
   // Your agents as you @-name them: only by full form, `<handle>-<agent>` (or the old `<agent>-<handle>`), never a
   // bare short name (Gimenes: no short aliases).
   const names = at.length
@@ -279,7 +279,7 @@ export async function decideMessage(
       out.source?.slice(0, 200) ?? null,
       out.ms,
       out.cost,
-      `${m.from}: ${m.text}`.slice(0, 200),
+      `${m.from}: ${m.text}`.slice(0, 200), // raw-text: the router's message comes flat from Book.routerInput
       Date.now(),
       to && JSON.stringify(to.ids),
       to && JSON.stringify(to.names),
@@ -483,6 +483,7 @@ export async function routerStats(
   };
   const recent = await db
     .prepare(
+      // raw-text: router_log.text, written flat (line above)
       `SELECT r.book_id, b.title AS room, r.email AS who, r.msg_id, r.arm, r.decision, r.why, r.source, r.reply_id, r.ms, r.cost, r.text, r.ts FROM router_log r LEFT JOIN books b ON b.id = r.book_id WHERE r.${where.replace(/ AND /g, " AND r.")} ORDER BY r.ts DESC LIMIT 40`,
     )
     .bind(...binds)

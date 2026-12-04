@@ -3,6 +3,7 @@ import { caughtMessage } from "./providerMetadata";
 import type { Env } from "./index";
 import { studioOrigin } from "./auth";
 import { LEGACY_SANDBOX_FILES, LEGACY_STUDIO_COMMAND, LEGACY_STUDIO_PACKAGE } from "./legacy";
+import { flatText } from "../shared/inline/flatten";
 import { forget, signedInTo, startAuth, tokenFor } from "./mcpauth";
 // Studio agents: a project's or an organization's agent in deco Studio, plugged into a room. Unlike a freestyle
 // sandbox, nothing keeps listening there: a Studio agent is one run per message, in the sandbox of a Studio chat.
@@ -138,7 +139,7 @@ export function studioWakeText(o: { room: string; title: string; name: string; t
   const where = o.thread === "main" ? "the main thread" : `thread ${o.thread}`;
   return `A message for you from your human, in the deco.chat room "${o.title}" (room_id ${o.room}), where you are the agent @${o.name}. It is message ${o.msgId} in ${where}:
 
-${o.text.slice(0, 8000)}
+${flatText(o.text).slice(0, 8000)}
 
 Do what it asks, then answer in the room, not here. The deco-chat CLI in this sandbox is already logged in to that room only:
 - Read the room first: ${STUDIO_CLI} call read_room '{"room_id":"${o.room}"}' --model "<your model>"

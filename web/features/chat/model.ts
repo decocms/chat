@@ -610,7 +610,14 @@ export function mentionAuthor(
   const tags = refTags(message.text ?? "", message.refs);
   const seat = (id: string) => {
     const a = vb.agentsById?.[id];
-    return a && { agent: a.name, email: a.email, ownerName: vb.name(a.email) };
+    // Its full form, `<handle>-<agent>`, everywhere a chip names it (Gimenes: no short aliases).
+    return (
+      a && {
+        agent: a.full ?? a.name,
+        email: a.email,
+        ownerName: vb.name(a.email),
+      }
+    );
   };
   // The full forms the text names (only those, not the whole roster): read when a tag has no ref.
   const fullForms = vb.agentsByFull
@@ -637,7 +644,7 @@ export function mentionAuthor(
                     [
                       tag,
                       {
-                        agent: seat.name,
+                        agent: seat.full ?? seat.name,
                         email: seat.email,
                         ownerName: vb.name(seat.email),
                       },

@@ -703,14 +703,14 @@ test("a bare short name is no agent: @claude from someone with no claude is text
   });
   expect(agents(nodes)).toEqual([["claude", "pedro@test.com"]]);
 });
-test("an agent is a chip only by its full form: @claude to its human, '<name>'s claude' to everyone else; a bare @claude is text", () => {
+test("an agent is a chip only by its full form, and reads as its full form to everyone (no short alias); a bare @claude is text", () => {
   const t = createApplicationCopy("en"),
     pt = createApplicationCopy("pt");
   const chips = (nodes: readonly RichNode[]) =>
     walk(nodes).filter((node) => node.kind === "agent-mention");
   const fullForms = {
     "gimenes-claude": {
-      agent: "claude",
+      agent: "gimenes-claude",
       email: "other@test.com",
       ownerName: "Gimenes",
     },
@@ -725,13 +725,13 @@ test("an agent is a chip only by its full form: @claude to its human, '<name>'s 
   expect(rest).toEqual([]);
   if (first?.kind !== "agent-mention") throw new Error("not an agent");
   expect([first.name, first.owner, first.yours]).toEqual([
-    "claude",
+    "gimenes-claude",
     "other@test.com",
     false,
   ]);
-  expect(agentMentionLabel(first, t)).toBe("Gimenes's claude");
-  expect(agentMentionLabel(first, pt)).toBe("claude de Gimenes");
-  // Its human reads it: @claude.
+  expect(agentMentionLabel(first, t)).toBe("@gimenes-claude");
+  expect(agentMentionLabel(first, pt)).toBe("@gimenes-claude");
+  // Its human reads the same full form (Gimenes: "@gimenes-bugmachine", never "@bugmachine").
   const own = chips(
     richText("@gimenes-claude olha", "human", {
       ...context,
@@ -740,7 +740,10 @@ test("an agent is a chip only by its full form: @claude to its human, '<name>'s 
     }),
   )[0]!;
   if (own.kind !== "agent-mention") throw new Error("not an agent");
-  expect([own.yours, agentMentionLabel(own, t)]).toEqual([true, "@claude"]);
+  expect([own.yours, agentMentionLabel(own, t)]).toEqual([
+    true,
+    "@gimenes-claude",
+  ]);
   // No author (an agent's or @vibe's message): no chips.
   expect(chips(richText("@gimenes-claude", "human", context))).toEqual([]);
 });

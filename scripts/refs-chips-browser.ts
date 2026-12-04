@@ -182,20 +182,24 @@ try {
 
   await run("a-chip-from-refs", async () => {
     await open(ana, room);
-    await expect(chip(ana, "claude")).toBeVisible();
-    await expect(chip(ana, "claude")).toHaveAttribute(
+    await expect(chip(ana, `${anaTag}-claude`)).toBeVisible();
+    await expect(chip(ana, `${anaTag}-claude`)).toHaveAttribute(
       "data-agent-owner",
       email,
     );
-    await expect(chip(ana, "claude")).toHaveClass(/bg-brand-purple/);
+    await expect(chip(ana, `${anaTag}-claude`)).toHaveClass(/bg-brand-purple/);
+    // Its full form, never the short name (Gimenes: "@gimenes-bugmachine", not "@bugmachine").
+    await expect(chip(ana, `${anaTag}-claude`)).toHaveText(`@${anaTag}-claude`);
     await ana.screenshot({ path: `${output}/a.png` });
   });
 
   await run("b-chip-after-rename", async () => {
     d1(`UPDATE room_agents SET name = 'revisor' WHERE id = 'ra_${agent}'`);
     await open(ana, room);
-    await expect(chip(ana, "revisor")).toBeVisible();
-    await expect(chip(ana, "revisor")).toHaveText("@revisor");
+    await expect(chip(ana, `${anaTag}-revisor`)).toBeVisible();
+    await expect(chip(ana, `${anaTag}-revisor`)).toHaveText(
+      `@${anaTag}-revisor`,
+    );
     // The stored text is unchanged.
     await expect(ana.getByText("olha o deploy").first()).toBeVisible();
     await ana.screenshot({ path: `${output}/b.png` });
@@ -215,7 +219,7 @@ try {
       .filter({ hasText: "confere" })
       .last();
     await expect(
-      row.locator('[data-rich-agent-mention="revisor"]'),
+      row.locator(`[data-rich-agent-mention="${anaTag}-revisor"]`),
     ).toHaveCount(1);
     await page.screenshot({ path: `${output}/c.png` });
   });
@@ -327,7 +331,7 @@ try {
         .filter({ hasText: needle })
         .last()
         .locator(
-          `[data-rich-agent-mention="revisor"][data-agent-owner="${email}"]`,
+          `[data-rich-agent-mention="${anaTag}-revisor"][data-agent-owner="${email}"]`,
         );
     const check = async (page: Page, where: string) => {
       const others = purple(page, "forms:");
@@ -508,6 +512,9 @@ try {
     await expect(row.locator("[data-rich-agent-mention]")).toHaveAttribute(
       "data-agent-owner",
       email,
+    );
+    await expect(row.locator("[data-rich-agent-mention]")).toHaveText(
+      `@${handle}-revisor`,
     );
     await bia.screenshot({ path: `${output}/h-message.png` });
   });

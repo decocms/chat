@@ -77,7 +77,7 @@ export function messageEvents(m: Message): RoomEvent[] {
       : {
           t: "msgEdit",
           id: m.id,
-          text: m.text,
+          text: m.text, // raw-text: the replica keeps the stored text
           ...(m.edited ? { edited: m.edited } : {}),
         },
     { t: "reactions", id: m.id, reactions: m.reactions ?? {} },

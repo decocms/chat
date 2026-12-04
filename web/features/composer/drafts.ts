@@ -1,4 +1,5 @@
 import { sentRefsOf, type RefPick } from "../../../shared/refs";
+import { flatLength } from "../../../shared/inline/flatten";
 import {
   MESSAGE_TEXT_LIMIT,
   MESSAGE_FILE_LIMIT,
@@ -752,7 +753,8 @@ export function createComposerDrafts(
           fileIds,
           replyId: reply?.id,
         };
-        if (payload.text.length > MESSAGE_TEXT_LIMIT) {
+        // The limit counts the text as people read it: a mention link counts as its @name.
+        if (flatLength(payload.text) > MESSAGE_TEXT_LIMIT) {
           state.update((s) => ({ ...s, error: "text-limit" }));
           return;
         }

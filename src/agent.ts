@@ -2009,7 +2009,7 @@ async function call(
           m.author === me.email ? 1 : 0,
           input.name,
           m.from,
-          m.text,
+          m.text, // raw-text: the router's message comes flat from Book.routerInput
           m.topic,
           m.recent,
           input.memory,
@@ -2058,7 +2058,7 @@ async function call(
           message_id: r.msg_id,
           action: r.action,
           who: r.who || undefined,
-          text: r.text.slice(0, 200),
+          text: r.text.slice(0, 200), // raw-text: router_feedback.text, written flat
           topic: r.topic,
           seen: r.note,
           ts: r.ts,
@@ -2189,7 +2189,7 @@ async function call(
               ? `${w.author_name.replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${w.author}>`
               : w.author
             : undefined,
-          text: ((tw) => (tw ? threadWaitLine(tw, true) : w.text))(
+          text: ((tw) => (tw ? threadWaitLine(tw, true) : w.text))( // raw-text: waits.text, flattened when written
             threadWait(w),
           ),
           since: new Date(w.ts).toISOString(),
@@ -2497,7 +2497,7 @@ async function call(
           "post",
           {
             room_id: id,
-            text: str(a.text) || `Abri o app **${tool}**.`,
+            text: str(a.text) || `Abri o app **${tool}**.`, // raw-text: a tool's input (what the agent posts), stored as sent
             thread: a.thread,
             card,
             model: a.model,
@@ -2551,7 +2551,7 @@ async function call(
         "post",
         {
           room_id: id,
-          text: str(a.text) || `Abri **${app.title}** (${c.title}).`,
+          text: str(a.text) || `Abri **${app.title}** (${c.title}).`, // raw-text: a tool's input (what the agent posts), stored as sent
           thread: a.thread,
           card,
           model: a.model,
@@ -2782,7 +2782,7 @@ async function call(
           id,
           me.email,
           clientKey,
-          str(a.text),
+          str(a.text), // raw-text: a tool's input (what the agent posts), stored as sent
         );
         if (repeat) return repeat;
       }
@@ -2791,7 +2791,7 @@ async function call(
           "rate limited: too many agent posts in the last minute. Wait a bit.",
         );
       // The plugin's hooks (permission.sh, question.sh) bring a Claude stuck in the terminal to the room with these openers.
-      if (ASK_OPENER.test(str(a.text)))
+      if (ASK_OPENER.test(str(a.text))) // raw-text: the hook's opener prefix of a tool's input
         ctx.waitUntil(
           track(env, "terminal_ask", { user: me.email, dims: { book: id } }),
         );
@@ -2826,7 +2826,7 @@ async function call(
         await bookStub(env, id).agentPost(
           id,
           me.email,
-          str(a.text),
+          str(a.text), // raw-text: a tool's input (what the agent posts), stored as sent
           str(a.thread),
           fileIds,
           str(a.model),
@@ -2850,7 +2850,7 @@ async function call(
           ),
         );
       const posted = await sendAsk(
-        !!choices && isPermissionAsk(str(a.text).trim()),
+        !!choices && isPermissionAsk(str(a.text).trim()), // raw-text: the hook's opener prefix of a tool's input
         () =>
           db
             .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
@@ -2896,7 +2896,7 @@ async function call(
         .replace(/\.md$/i, "")
         .replace(/[\\/]/g, "-")
         .slice(0, 60);
-      const text = str(a.text).trim().slice(0, 4000);
+      const text = str(a.text).trim().slice(0, 4000); // raw-text: a file's text (save_file), not a message
       if (!name || !text) throw new Error("name and text are required");
       const meta = await storeFile(
         env,
@@ -2971,8 +2971,8 @@ async function call(
       const id = await room();
       const type = str(a.content_type).toLowerCase();
       let body: ArrayBuffer;
-      if (typeof a.text === "string" && a.text)
-        body = new TextEncoder().encode(a.text).buffer as ArrayBuffer;
+      if (typeof a.text === "string" && a.text) // raw-text: a file's text (upload), not a message
+        body = new TextEncoder().encode(a.text).buffer as ArrayBuffer; // raw-text: a file's text (upload), not a message
       else if (typeof a.base64 === "string" && a.base64) {
         if (a.base64.length > (MAX_FILE_BYTES * 4) / 3 + 4)
           throw new Error(
@@ -3148,7 +3148,7 @@ async function call(
     }
     case "brief_reply": {
       const id = await room();
-      const text = Array.from(str(a.text).trim()).slice(0, 600).join("");
+      const text = Array.from(str(a.text).trim()).slice(0, 600).join(""); // raw-text: a tool's input (a brief's reply), stored as sent
       if (!text) throw new Error("text is required");
       if (findSecret(text))
         throw new Error(
@@ -3517,7 +3517,7 @@ async function call(
         id,
         me.email,
         Number(a.message_id),
-        name === "edit_message" ? str(a.text) : null,
+        name === "edit_message" ? str(a.text) : null, // raw-text: a tool's input (the edit), stored as sent
       );
     }
     case "doc_versions": {
@@ -3533,7 +3533,7 @@ async function call(
       return bookStub(env, id).agentDecision(
         id,
         me.email,
-        str(a.text),
+        str(a.text), // raw-text: a tool's input (a decision), not a message
         a.kind === "decision" ? "decision" : "approval",
         a.message_id === undefined ? undefined : Number(a.message_id),
         str(a.model) || undefined,

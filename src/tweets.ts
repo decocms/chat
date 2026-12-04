@@ -64,7 +64,7 @@ export function tweetFrom(raw: unknown): TweetResult | null {
   const t = r.data;
   // X counts the range in code points. It leaves out the t.co link of the media and the @names of a reply.
   const [from, to] = t.display_text_range ?? [0, Infinity];
-  let text = Array.from(t.text).slice(from, to).join("");
+  let text = Array.from(t.text).slice(from, to).join(""); // raw-text: a tweet's text, not a message
   for (const u of t.entities?.urls ?? []) text = text.split(u.url).join(u.expanded_url);
   const handle = t.user.screen_name,
     avatar = t.user.profile_image_url_https;

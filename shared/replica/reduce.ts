@@ -150,7 +150,12 @@ export function reduceRoom(
             choices: null,
             poll: null,
           }
-        : { text: event.text, edited: event.edited };
+        : // `edited` only when the event has it: an edit without it (a silent rewrite, or sync.ts's notice of an unedited
+          // message) must not wipe the "edited" mark.
+          {
+            text: event.text, // raw-text: the replica keeps the stored text (rendered as markdown)
+            ...(event.edited !== undefined ? { edited: event.edited } : {}),
+          };
       return {
         ...s,
         messages: updateMessage(event.id, patch),
@@ -176,7 +181,7 @@ export function reduceRoom(
       delete typing[event.id];
       return {
         ...s,
-        messages: updateMessage(event.id, { text: event.text }),
+        messages: updateMessage(event.id, { text: event.text }), // raw-text: the replica keeps the stored text
         typing,
       };
     }
@@ -211,8 +216,8 @@ export function reduceRoom(
         return { ...s, docs };
       }
       return event.epic
-        ? { ...s, docs: { ...docs, [event.epic]: event.text ?? "" } }
-        : { ...s, doc: event.text ?? "" };
+        ? { ...s, docs: { ...docs, [event.epic]: event.text ?? "" } } // raw-text: a doc, not a message
+        : { ...s, doc: event.text ?? "" }; // raw-text: a doc, not a message
     }
     case "meta":
       return {

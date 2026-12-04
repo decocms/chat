@@ -96,7 +96,7 @@ import {
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
 import type { RichActions, RichNavigation } from "../rich-text/types";
-import type { AppLink } from "../rich-text/appLinks";
+import type { AppLink } from "../../../shared/inline/urls";
 import type { ComposerUpload } from "../composer/types";
 import type { ComposerEntry } from "../composer/drafts";
 import type { DocumentPane } from "../documents/types";
