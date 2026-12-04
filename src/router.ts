@@ -197,8 +197,8 @@ export async function decideMessage(
   const input = await room.routerInput(bookId, msgId - 1, me.email);
   const m = input.messages.find((x) => x.id === msgId);
   if (!m) return "skip";
-  const at = m.author === me.email && !m.agent ? addressHandles(m.text) : []; // raw-text: the router's message comes flat from Book.routerInput
-  // Your agents as you @-name them: only by full form, `<handle>-<agent>`, never a
+  const at = m.author === me.email ? addressHandles(m.text) : []; // raw-text: the router's message comes flat from Book.routerInput
+  // Your agents as you (or another of your agents) @-name them: only by full form, `<handle>-<agent>`, never a
   // bare short name (Gimenes: no short aliases).
   const names = at.length
     ? await (async () => {
@@ -381,16 +381,6 @@ export async function gate(
     );
     if (out !== "skip" && out.decision === "wake" && !wake)
       wake = await forMe(out.to_ids);
-    // The router skips the person's own agents' posts (rule: no model, no ack), but one that calls another of their
-    // agents by @name is for that agent (Gimenes, Dec 2026: @bugmac → @bugmachine was never read). Its address names
-    // it (src/router-rule.ts address: only @names, never the author itself), so only the named agent wakes.
-    if (out === "skip" && !wake && m.addr?.from === "own_agent") {
-      const to = address(
-        m.addr,
-        (seats ??= await seatsOf(db, me.email, bookId)),
-      );
-      if (to.ids.length) wake = await forMe(to.ids);
-    }
   }
   return wake;
 }

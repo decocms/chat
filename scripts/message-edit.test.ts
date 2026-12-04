@@ -292,6 +292,15 @@ test("a file's name never reaches the text of your human's file-only message (cu
   expect(m.files?.[0].name).toBe(evil);
 });
 
+test("from_your_human: your human's agent counts as your human, another person's agent does not (Gimenes #9195)", async () => {
+  const { book } = fixture();
+  const mine = book.addMessage("main", email, "@member-claude-2 roda os testes", { kind: "agent" }).id;
+  const theirs = book.addMessage("main", other, "@member-claude-2 roda os testes", { kind: "agent" }).id;
+  const read = await book.agentRead("abcdef", 0, email);
+  expect(read.messages.find((m) => m.id === mine)).toMatchObject({ by_agent: true, from_your_human: true });
+  expect(read.messages.find((m) => m.id === theirs)).toMatchObject({ by_agent: true, from_your_human: false });
+});
+
 test("an ask you reacted to before the router read it does not wait on you (Gimenes #4604)", async () => {
   const { book, run, d1 } = fixture();
   const ask = book.addMessage("main", owner, "posso subir hoje?").id;

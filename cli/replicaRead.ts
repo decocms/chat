@@ -95,8 +95,9 @@ export function localRead(
       epic_id: m.thread,
       author: m.author,
       by_agent: m.kind === "agent",
+      // As the server reads it (src/book.ts agentRead): your human or one of their agents; speech in a call is data.
       from_your_human:
-        (m.author === me && !m.kind) ||
+        (m.author === me && m.kind !== "transcript") ||
         (m.tag === "reminder" && m.for_who === me),
       ...(m.edited && !m.deleted ? { edited: true as const } : {}),
       ...(m.deleted ? { deleted: true as const } : {}),

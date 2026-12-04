@@ -5005,4 +5005,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Use `agent_names` (it has every name, but no "seen" mark). Keep the mark in the Book's meta (the listen check would need a call to the Durable Object on each wait). A column on `room_agents` (one mark for each agent: a new session would be told about a rename it never saw).
 - Risk: low. A failed `ALTER` makes `read_room` fail; the `ALTER` is the same kind as the others in `src/index.ts`.
 - Undo: Revert the commit. The column can stay.
+
+### 2026-12-04 · router-agent-to-agent · Agent posts: same rules, loop limit five
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved (#9195, #9197, #9200) that a post of a person's agent goes through the same routing as the person's message, that `from_your_human` covers the person's agents, and that the router stops after five agent posts in a row. He did not say how some cases behave.
+- Decision:
+  - An agent's post wakes another agent of its person only by the rule: an @name or a reply to that agent. It does not go to Jev, and the thread owner and "all agents" steps of `address()` do not apply to it. Otherwise each status post of an agent can wake the agent that owns the thread, which is the loop that the limit tries to stop.
+  - A reply of an agent to its own post gets a `wake` row in `router_log` with an empty address: no agent wakes. A check for this case needs one more branch.
+  - The count of agent posts reads the six messages before the post in its thread (the query that `recent` already uses). Each message that is not an agent post starts the count again: a person, @vibe and call speech.
+  - The limit also applies to agents of other people that mention you.
+  - `from_your_human` is `author === your human && kind !== "transcript"`: speech in a call stays data. `not_for_you`, `to_agent` and `unread_from_your_human` still cover only the person's own messages. The agent rules tell an agent that a post of another agent of its human is for it only when it mentions it or replies to it.
+- Other options: let agent posts with no @ go to Jev (cost, and Jev reads them as the person's requests); a new table for the count (not necessary).
+- Risk: medium
+- Undo: revert the pull request.
 - Status: open

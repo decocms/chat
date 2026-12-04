@@ -16,18 +16,26 @@ export type RuleMsg = {
   reply_own_agent?: boolean;
   /** Your message @mentions a person, not only in a "cc" (src/router-jev.ts peopleTagged). */
   tags_people?: boolean;
+  /** Agent posts right before it in its thread, since the last message of a person (src/book.ts routerInput). */
+  agents_before?: number;
+};
+/** The loop limit (Gimenes #9195): the AGENT_RUN-th agent post in a row in a thread wakes no agent; a person's message
+ *  starts the count again. */
+export const AGENT_RUN = 5;
+/** The agent posts at the end of a thread, back to the last message of a person: `before` is newest first. */
+export const agentsBefore = (before: readonly { kind: string | null }[]) => {
+  const i = before.findIndex((x) => x.kind !== "agent");
+  return i < 0 ? before.length : i;
 };
 /** Decisions that need no model: whose message it is, and what it answers. null = ask the arm. */
 export function rule(
   m: RuleMsg,
   email: string,
 ): { arm: "rule"; decision: "ignore" | "wake"; why: string } | null | "skip" {
-  if (m.author === email && m.agent) return "skip"; // your own Claudes' posts
   if (m.author === "ai")
     return m.tag === "reminder" && m.for_who === email
       ? { arm: "rule", decision: "wake", why: "seu lembrete" }
       : "skip";
-  if (m.agent && !m.mentions_you) return "skip"; // other people's Claudes talking among themselves
   // Your own messages go to Jev too (Gui, 14/11, #2319: "concordo em tirar a regra fixa"; Gimenes wanted to talk to
   // a person without his Codex answering): route() asks whether you're talking to your Claude, biased to wake, since
   // on 13/11 a request of Gui's was missed when the router could ignore his messages.
@@ -36,21 +44,25 @@ export function rule(
   // A reply to one of your agents' messages is said to that agent: it wakes too, with no model (Gimenes, Dec 2026:
   // Jev read short replies as talk to people and the agent "parou"). A reply that also @mentions a person stays with
   // Jev (own(), line 0.5): "@pedro olha o que meu agent fez" is for Pedro. Which agent gets it is address().
-  if (m.author === email) {
-    if (m.to_own_agent)
-      return {
-        arm: "rule",
-        decision: "wake",
-        why: "você chamou o seu agent pelo nome",
-      };
-    if (m.reply_own_agent && !m.tags_people)
-      return {
-        arm: "rule",
-        decision: "wake",
-        why: "você respondeu ao seu agent",
-      };
-    return null;
-  }
+  // Your agents' posts are yours too (Gimenes #9195): one that names or answers another of your agents wakes it the same
+  // way (address() never gives an agent its own post).
+  const call =
+    m.author !== email
+      ? null
+      : m.to_own_agent
+        ? "você chamou o seu agent pelo nome"
+        : m.reply_own_agent && !m.tags_people
+          ? "você respondeu ao seu agent"
+          : null;
+  if (m.agent && !m.mentions_you && !call) return "skip"; // an agent's post that calls none of your agents
+  if (m.agent && (m.agents_before ?? 0) >= AGENT_RUN - 1)
+    return {
+      arm: "rule",
+      decision: "ignore",
+      why: `${AGENT_RUN} mensagens seguidas de agents; espera uma pessoa`,
+    };
+  if (call) return { arm: "rule", decision: "wake", why: call };
+  if (m.author === email) return null;
   // Another person's message that doesn't mention you is for whoever it answers or whoever owns the epic. Jev read
   // Gui's requests to his own Claude as work for Gimenes's (for_them 0.75), and Haiku answered one in Gimenes's name
   // (#2250, 14/11). No model needed to see who it's addressed to.
@@ -135,12 +147,15 @@ const routable = (s: AddrSeat) => s.on && (s.online || !!s.resumes);
 
 /** The person's agents that get this message, in this order: 1. @name (only the person's own messages and their
  *  agents' messages: another person's @claude is their Claude); 2. it replies to one of the agents; 3. the agent that
- *  owns the thread; 4. else all live agents. A message of one of the person's agents gets only 1 (an agent's post is
- *  not work for the others unless it names one: no loop between two Claudes). 1 needs a seat that is on (an offline
+ *  owns the thread; 4. else all live agents. A message of one of the person's agents gets only 1 and 2 (an agent's
+ *  post is not work for the others unless it names or answers one; src/router-rule.ts AGENT_RUN stops a loop), and
+ *  never goes to the agent that wrote it. 1 needs a seat that is on (an offline
  *  one gets it when it comes back: it waits in its queue); 2 and 3 a seat that is on and online, or offline with its
  *  computer online (it resumes). 4 skips role agents: a role gets only what is for its role (shared/roles.ts forRole).
  *  When 4 has two or more agents to choose from, the router may pick one (whichOf, src/router.ts gate). */
 export function address(m: AddrMsg, seats: AddrSeat[]): Address {
+  // The agent that wrote it (an own_agent post): it never gets its own post.
+  const self = (s: AddrSeat) => is(s, m.agent_id, m.agent_name ?? null);
   if (m.from !== "other") {
     // By id when the message has refs and the seats carry their agent; else by full form.
     const byId = m.at_ids != null && seats.every((s) => s.agent_id);
@@ -150,15 +165,15 @@ export function address(m: AddrMsg, seats: AddrSeat[]): Address {
       : seats.filter((s) => m.at.includes(tag(s.name)));
     if (named.length || m.at.some((h) => m.handles?.some((n) => tag(n) === h)))
       return pick(
-        named.filter((s) => s.on && !is(s, m.agent_id, m.agent_name ?? null)),
+        named.filter((s) => s.on && !self(s)),
         "at",
       );
-    if (m.from === "own_agent") return pick([], "none");
   }
   const reply = seats.find(
-    (s) => is(s, m.reply_agent_id, m.reply_agent) && routable(s),
+    (s) => is(s, m.reply_agent_id, m.reply_agent) && routable(s) && !self(s),
   );
   if (reply) return pick([reply], "reply");
+  if (m.from === "own_agent") return pick([], "none");
   const owner = seats.find(
     (s) => is(s, m.thread_owner_id, m.thread_owner) && routable(s),
   );
@@ -192,7 +207,7 @@ export function picked(
 /** Whom a new message wakes among one person's listeners (the CLI hub's targeted wake, the `to` of the {t:"me"} poke,
  *  docs/architecture.md): the agent ids (`a_…`) of its address, [] for none of them, or undefined = all of them, as
  *  before. Only what is known when the message is posted narrows it: an @name, a reply to one of the agents, the
- *  thread's owner, or one of the person's own agents' posts that names none (it is no work for the others). An
+ *  thread's owner, or one of the person's own agents' posts that names and answers none (it is no work for the others). An
  *  ambiguous address ("any": another person's message for nobody in particular), a person with a role agent (roles
  *  wake by their own rules, shared/roles.ts) or with no seats wakes all: never fewer than the server would deliver. */
 export function wakeTo(
