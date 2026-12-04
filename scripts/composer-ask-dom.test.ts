@@ -1007,14 +1007,10 @@ describe("the thread's waits on you in the same bar (waits/doneAction.ts)", () =
       ).replyId,
     ).toBe(7);
   });
-  test("a task in review: Aprovar sends the task's status; Ciente resolves an answer at once", async () => {
-    const resolved: string[] = [];
+  test("a task in review: Aprovar sends the task's status; an r (gone) never shows", async () => {
     const h = renderComposer(roomWith([]), undefined, "main", {
       waits: [wait("tk1", "Landing nova"), wait("r9", "Achei 4 concorrentes")],
-      resolveWait: async (ref) => {
-        resolved.push(ref);
-        return true;
-      },
+      resolveWait: async () => true,
     });
     await settle();
     h.q("[data-ask-pill]")!.click();
@@ -1023,10 +1019,6 @@ describe("the thread's waits on you in the same bar (waits/doneAction.ts)", () =
     press("1", document.body);
     await settle();
     expect(h.sent).toEqual([{ t: "task.status", id: "k1", status: "done" }]);
-    expect(h.q("[data-ask-wait]")?.dataset.askWait).toBe("r9");
-    press("1", document.body);
-    await settle();
-    expect(resolved).toEqual(["r9"]);
-    expect(h.q("[data-composer-ask]")).toBeNull();
+    expect(h.q("[data-ask-wait]")).toBeNull();
   });
 });

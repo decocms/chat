@@ -33,7 +33,6 @@
     pending = false,
     badge = null,
     t,
-    phoneDot = false,
     progress,
     tip,
     labels,
@@ -67,8 +66,6 @@
     badge?: StateBadgeInput | null;
     /** The app's copy, for the badge's label and tooltip. */
     t: BadgeCopy;
-    /** The room's phone drawer (Gimenes #8556): no message counts there; an unread row shows a dot instead. */
-    phoneDot?: boolean;
     /** A thread's progress, 0..1, and its status text color (epicStatusLooks). */
     progress?: { value: number; color: string };
     /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
@@ -167,7 +164,6 @@
           input={badge}
           {t}
           tooltip={!tip?.length}
-          dotOnPhone={phoneDot}
         />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
         >{/if}
     </span>

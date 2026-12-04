@@ -23,7 +23,6 @@
     t: copy,
     size = "row",
     surface = "sidebar",
-    dotOnPhone = false,
     tooltip = true,
     class: className = "",
   }: {
@@ -34,8 +33,6 @@
     size?: "tray" | "row";
     /** The colour behind the badge, which a tray badge rings itself with. */
     surface?: "sidebar" | "background";
-    /** The room's phone drawer (Gimenes #8556): unread is a dot there, not a number. */
-    dotOnPhone?: boolean;
     /** Off where the parent row already shows these lines in its own tooltip (InboxRow, Gimenes #8905). */
     tooltip?: boolean;
     class?: string;

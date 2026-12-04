@@ -594,7 +594,6 @@
             >
               <div class="min-h-0 overflow-hidden">
                 <InboxRow
-                  phoneDot
                   data-inbox-row={row.epic.id}
                   selected={thread === row.epic.id}
                   title={row.epic.title}
@@ -635,10 +634,9 @@
                     : {
                         waits: vb.waitsIn(row.epic.id),
                         count: vb.needsYouIn(row.epic.id),
-                        // No number for unread (Gimenes): a thread for you has its news (u) among its waits, any
-                        // other shows a dot, so the room's number stays the sum of its threads.
+                        // A thread for you has its news (u) in its number; any other is only bold, so the
+                        // room's number stays the sum of its threads.
                         news: row.unread > 0,
-                        own: row.epic.owner === room.me,
                       }}
                   t={vb.t}
                   progress={{ value: row.progress.width, color: look.text }}

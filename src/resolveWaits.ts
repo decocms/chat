@@ -17,10 +17,10 @@ export function resolveStatements(email: string, item: ResolveItem): ResolveStat
   const kind = item.ref[0];
   if (kind === "u") return [];
   const id = /^[mabrd]\d+$/.test(item.ref) ? Number(item.ref.slice(1)) : NaN;
-  if (item.thread && Number.isSafeInteger(id) && (kind === "m" || kind === "r" || kind === "d"))
+  if (item.thread && Number.isSafeInteger(id) && (kind === "m" || kind === "d"))
     return [
       {
-        query: `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref = ? OR ((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?))`,
+        query: `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref = ? OR (ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) <= ?))`,
         binds: [item.book_id, email, item.thread, item.ref, id],
       },
       {

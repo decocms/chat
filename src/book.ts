@@ -510,10 +510,9 @@ export class Book extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS doc_dirty (doc TEXT PRIMARY KEY, first INTEGER, last INTEGER, gap INTEGER, by TEXT);
       CREATE TABLE IF NOT EXISTS briefs (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, email TEXT, ts INTEGER, text TEXT, answered_at INTEGER, model TEXT);
       CREATE TABLE IF NOT EXISTS message_edits (msg_id INTEGER, kind TEXT, text TEXT, files TEXT, card TEXT, by TEXT, ts INTEGER);
-      CREATE TABLE IF NOT EXISTS routed (msg_id INTEGER PRIMARY KEY, thread TEXT, author TEXT, text TEXT);
+      DROP TABLE IF EXISTS routed;
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
-      CREATE TABLE IF NOT EXISTS unread_waits (email TEXT, thread TEXT, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
       CREATE TABLE IF NOT EXISTS claims (msg_id INTEGER PRIMARY KEY, agent TEXT, email TEXT, name TEXT, ts INTEGER);
     `);
@@ -913,14 +912,23 @@ export class Book extends DurableObject<Env> {
     return origin ?? (creator.includes("@") ? creator.toLowerCase() : null);
   }
   /** unread_waits (a u<thread> the room wrote to D1) becomes thread_reads.ping_id = -1: "maybe a u row in D1". The
-   *  next read of that thread deletes it blind, once. unread_waits stays, unused, until a later deploy drops it (a
-   *  rollback still reads it). */
+   *  next read of that thread deletes it blind, once. Then the old table goes (a rollback makes it again, empty: see
+   *  the pull request's rollback). */
   migrateUnreadWaits() {
     if (this.get("ping_v1") === "1") return;
-    this.sql.exec(
-      `INSERT INTO thread_reads (email, thread, last_id, ping_id) SELECT email, thread, 0, -1 FROM unread_waits WHERE true
-       ON CONFLICT(email, thread) DO UPDATE SET ping_id = -1`,
-    );
+    if (
+      this.sql
+        .exec(
+          `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unread_waits'`,
+        )
+        .toArray().length
+    ) {
+      this.sql.exec(
+        `INSERT INTO thread_reads (email, thread, last_id, ping_id) SELECT email, thread, 0, -1 FROM unread_waits WHERE true
+         ON CONFLICT(email, thread) DO UPDATE SET ping_id = -1`,
+      );
+      this.sql.exec(`DROP TABLE unread_waits`);
+    }
     this.set("ping_v1", "1");
   }
   migrateEpicStatus() {
@@ -3592,12 +3600,6 @@ export class Book extends DurableObject<Env> {
     if (privateTo) return m;
     if (byPerson && !extra.quiet)
       this.ctx.waitUntil(this.answeredHere(author, thread, id));
-    if (!extra.quiet && !extra.forWho)
-      this.ctx.waitUntil(
-        this.routedReply(m).catch((e) =>
-          console.error("routed reply", String(e)),
-        ),
-      );
     // A thread @vibe called its owner about moved again: the call is over, and the owner's wait leaves "Para você".
     if (
       author !== "ai" &&
@@ -3756,8 +3758,8 @@ export class Book extends DurableObject<Env> {
   /** A person wrote in this thread: what was asked of them earlier in it counts as answered (Gui, 13/11: the count
    * should go when you reply, not when Jev agrees you did). Only asks (m<id>); their tasks (t<id>) stay. */
   /** A person reacted to a message: if it was an ask to them (m<id>), it counts as answered. */
-  /** It also answers the answers to that person's Home requests in the same thread (r<msg>), and the thread's "ready
-   *  to close" (e<thread>, review|…) like a reply does. Agents react through agentReact, never here. */
+  /** It also answers the thread's "ready to close" (e<thread>, review|…) like a reply does. Agents react through
+   *  agentReact, never here. */
   async reactedHere(email: string, id: number) {
     const bookId = this.get("book_id");
     if (!bookId) return;
@@ -3769,9 +3771,9 @@ export class Book extends DurableObject<Env> {
         )
         .toArray()[0]?.thread ?? null;
     const r = await this.env.DB.prepare(
-      `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref LIKE 'r%' AND thread = ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`, // raw-text: the review|… marker of a thread wait
+      `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref = 'e' || ? AND text LIKE 'review|%'))`, // raw-text: the review|… marker of a thread wait
     )
-      .bind(bookId, email, `m${id}`, thread, thread)
+      .bind(bookId, email, `m${id}`, thread)
       .run();
     if (r.meta.changes) await poke(this.env, [email], { t: "me" });
   }
@@ -3782,57 +3784,12 @@ export class Book extends DurableObject<Env> {
     // Only a person's post calls this, so an agent's delivery doesn't clear it. Same as waits/optimistic.ts answeredBy.
     const r = await this.env.DB.prepare(
       // raw-text: the review|… marker of a thread wait
-      `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) < ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`,
+      `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND ((ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) < ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`,
     )
       .bind(bookId, email, thread, id, thread)
       .run();
     if (r.meta.changes) await poke(this.env, [email], { t: "me" });
   }
-  /** Someone (a person, an agent, @vibe) wrote in a thread where a person's Home request (routed) is still their last
-   *  word: the answer goes to that person's Home as a wait r<request> (the newest answer wins). Their own reply,
-   *  reaction or ✓ clears it (answeredHere, reactedHere, /api/waits/resolve). Their own agent's answer counts. */
-  async routedReply(m: Msg) {
-    const bookId = this.get("book_id");
-    if (!bookId) return;
-    const asks = this.sql
-      .exec<{ msg_id: number; author: string; text: string }>(
-        // raw-text: routed.text is stored as is and flattened where it is read (below)
-        `SELECT r.msg_id, r.author, r.text FROM routed r WHERE r.thread = ? AND r.msg_id < ?
-           AND r.msg_id = (SELECT max(id) FROM messages WHERE thread = r.thread AND author = r.author AND kind IS NULL AND id < ?)
-           AND (r.author != ? OR ? = 'agent')`,
-        m.thread,
-        m.id,
-        m.id,
-        m.author,
-        m.kind ?? "",
-      )
-      .toArray();
-    if (!asks.length) return;
-    const topic =
-      m.thread !== "main"
-        ? (this.epics().find((e) => e.id === m.thread)?.title ?? "")
-        : "";
-    const DB = this.env.DB;
-    await DB.batch(
-      asks.map((a) =>
-        DB.prepare(
-          `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts, about) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(
-          bookId,
-          `r${a.msg_id}`,
-          a.author,
-          m.thread,
-          topic,
-          m.author,
-          flatText(m.text).slice(0, 280),
-          m.ts,
-          flatText(a.text),
-        ),
-      ),
-    );
-    await poke(this.env, [...new Set(asks.map((a) => a.author))], { t: "me" });
-  }
-
   // ---- mention emails (src/mentionmail.ts) ----
   /** Someone was @mentioned: email them in MAIL_DELAY_MS unless they read it first. */
   async queueMentions(m: Msg) {
@@ -7726,8 +7683,7 @@ export class Book extends DurableObject<Env> {
             m.agent_kind ?? m.via ?? null,
           ),
         );
-      // Anything else it says is for its human, like a mention (Gimenes #5427): a number on the room until they read it.
-      else this.ctx.waitUntil(this.ownAgentWait(email, m));
+      // Anything else it says is unread for its human (unreadWaits: your agent's line, in any conversation).
     }
     // The delivery puts the thread in review: it waits on a person, who marks it done (Gimenes #4249).
     if (thread !== "main" && done && this.delivered(thread))
@@ -8394,41 +8350,6 @@ export class Book extends DurableObject<Env> {
       `${blocked(en)}: ${text}`,
     );
   }
-  /** A message your own agent posted (its reply, answer, report) waits on you like a message that mentions you
-   *  (Gimenes #5427): an m<id> wait, the room's red number, gone once you read it (readWaits) or write in the thread
-   *  (answeredHere). Nothing when you have the room open or already read past it: you are looking at it. Its question
-   *  with buttons is an a<id> instead (askWait). Other people's agents never make one for you: their "você" is their
-   *  human (findWaits). */
-  async ownAgentWait(
-    email: string,
-    m: Pick<Msg, "id" | "thread" | "text" | "ts">,
-  ) {
-    const bookId = this.get("book_id");
-    if (!bookId || !m.text.trim() || this.online().includes(email)) return; // raw-text: only whether it has text; flattened where written
-    const topic =
-      m.thread === "main"
-        ? ""
-        : (this.epics().find((e) => e.id === m.thread)?.title ?? "");
-    const r = await this.env.DB.prepare(
-      `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) SELECT ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE NOT EXISTS (SELECT 1 FROM human_reads WHERE email = ? AND book_id = ? AND last_id >= ?)`,
-    )
-      .bind(
-        bookId,
-        `m${m.id}`,
-        email,
-        m.thread,
-        topic,
-        email,
-        flatText(m.text).slice(0, 280),
-        m.ts,
-        email,
-        bookId,
-        m.id,
-      )
-      .run();
-    if (r.meta.changes) await poke(this.env, [email], { t: "me" });
-  }
   /** The wait row for an open hook question (ref a<msg>), or its removal (text null). `about` keeps its choices (the
    *  message's JSON), so the Home answers it with a click. */
   async askWait(
@@ -9068,19 +8989,6 @@ export class Book extends DurableObject<Env> {
     const m = said ?? polled;
     if (!m)
       return { ok: false, error: en ? "Empty message." : "Mensagem vazia." };
-    // Sent from the Home's ask box: an answer here by someone else comes back to the sender's Home (routedReply).
-    if (send?.routed)
-      this.sql.exec(
-        `INSERT OR REPLACE INTO routed (msg_id, thread, author, text) VALUES (?, ?, ?, ?)`,
-        m.id,
-        m.thread,
-        email,
-        (
-          text ||
-          poll?.question.trim() ||
-          files.map((f) => f.name).join(", ")
-        ).slice(0, 280),
-      );
     if (text) this.personWrote(thread, text, { id: m.id, author: email });
     this.ctx.waitUntil(
       track(this.env, "message", {

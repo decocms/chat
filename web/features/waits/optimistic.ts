@@ -62,16 +62,14 @@ export const optimisticWaits = createOptimisticWaits();
 const readyToClose = (wait: Wait, thread: string | null | undefined) =>
   wait.ref === `e${thread}` && wait.text.startsWith("review|");
 /** What a reaction to, or an answer of, message `id` in `thread` answers on the server (src/book.ts reactedHere):
- *  its own ask, the answers to your Home requests in the same thread, and the thread's ready-to-close. */
+ *  its own ask and the thread's ready-to-close. */
 export const answers =
   (roomId: string, id: number, thread: string | null | undefined) =>
   (wait: Wait) =>
     wait.book_id === roomId &&
-    (wait.ref === `m${id}` ||
-      (wait.ref.startsWith("r") && wait.thread === thread) ||
-      readyToClose(wait, thread));
+    (wait.ref === `m${id}` || readyToClose(wait, thread));
 /** What your reply in `thread` (to `replyId`, if any) answers on the server (src/book.ts answeredHere): the replied
- *  message's ask, the asks and routed replies of the thread, its news (u: writing there reads it, readInThread), and
+ *  message's ask, the asks of the thread, its news (u: writing there reads it, readInThread), and
  *  the thread's ready-to-close. */
 export const answeredBy =
   (roomId: string, thread: string, replyId: number | undefined) =>
@@ -79,5 +77,5 @@ export const answeredBy =
     wait.book_id === roomId &&
     ((replyId !== undefined &&
       (wait.ref === `m${replyId}` || wait.ref === `a${replyId}`)) ||
-      (wait.thread === thread && /^[mru]/.test(wait.ref)) ||
+      (wait.thread === thread && /^[mu]/.test(wait.ref)) ||
       readyToClose(wait, thread));

@@ -176,7 +176,7 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
    - Two or more requests are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
    - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
    - The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
-   - When no request of your Claude waits, the other waits on you in the thread (`b`, `m`, `t`, `r`) use the same bar, with the actions of `web/features/waits/doneAction.ts`: `m` and `b` "Responder" or "Feito" (with "Desfazer" for 5 seconds), `r` "Ciente", `t` "Aprovar" or "Devolver". The highest one shows first (`b`, `m`, `t`, `r`). The bar starts collapsed as the pill over the composer, because reading a message also clears its `m`. Only the person that the wait is for sees it: the waits come from their `/api/me`.
+   - When no request of your Claude waits, the other waits on you in the thread (`b`, `m`, `t`) use the same bar, with the actions of `web/features/waits/doneAction.ts`: `m` and `b` "Responder" or "Feito" (with "Desfazer" for 5 seconds), `t` "Aprovar" or "Devolver". The highest one shows first (`b`, `m`, `t`). The bar starts collapsed as the pill over the composer, because reading a message also clears its `m`. Only the person that the wait is for sees it: the waits come from their `/api/me`.
    - A delivered thread that is still open does not ask in the composer to be marked done. It is in the Inbox's "Pra fazer" (Gimenes, 04/12), with "Marcar como feita".
 5. The close button of a view stays in the view.
 
