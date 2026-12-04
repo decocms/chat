@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--inboxorder] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2343,6 +2343,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("inboxorder")) await inboxOrderScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -3436,6 +3437,105 @@ async function searchScreens(
       "phone: the Search pane stayed over the chat after a tap on a match",
     );
   await shot(phone, "search-phone-jump-390.png");
+}
+
+/**
+ * The order of the room's inbox under "Pra você" (--inboxorder), at 1440 px and 390 px. The room has three threads of
+ * the test email and one of a colleague. The oldest one has the wait of a thread that @vibe called its owner about,
+ * the second one a task in review (both waits are faked in /api/me), and the newest one has no message and no wait.
+ * The run fails if the rows are not: the task in review, the newest thread, the stalled thread (`--before` saves the
+ * screens without the check).
+ */
+async function inboxOrderScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const [stalled, review, fresh] = ["c0000021", "c0000022", "c0000024"];
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala com a ordem do inbox",
+    [
+      { id: stalled, title: "Migrar o blog antigo" },
+      { id: review, title: "Corrigir o rodapé", status: "doing" },
+      { id: "c0000023", title: "Planejar o evento", theirs: true },
+      { id: fresh, title: "Pedido de agora", status: "doing" },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  const wait = (ref: string, thread: string, author: string, text: string) => ({
+    book_id: id,
+    room: "Sala com a ordem do inbox",
+    ref,
+    thread,
+    topic: null,
+    author,
+    author_name: null,
+    text,
+    ts: Date.now(),
+  });
+  for (const [width, height, mobile] of [
+    [1440, 900, false],
+    [390, 844, true],
+  ] as const) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      locale: "pt-BR",
+      hasTouch: mobile,
+      isMobile: mobile,
+    });
+    const page = await context.newPage();
+    await page.route(/\/api\/me(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const me = (await response.json()) as {
+        waits?: object[];
+        counts?: Record<string, Record<string, number>>;
+      };
+      await route.fulfill({
+        response,
+        json: {
+          ...me,
+          waits: [
+            ...(me.waits ?? []),
+            wait(`e${stalled}`, stalled, "ai", "todo|0/0"),
+            wait("t-screens", review, "", "Trocar o link do rodapé"),
+          ],
+          counts: {
+            ...me.counts,
+            [id]: { ...me.counts?.[id], [stalled]: 1, [review]: 1 },
+          },
+        },
+      });
+    });
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    if (mobile) await page.locator("[data-phone-title]").tap();
+    const rows = page.locator(
+      mobile
+        ? "[data-inbox-row]:visible"
+        : "[data-room-sidebar] [data-inbox-row]:visible",
+    );
+    await page.locator("[data-inbox-chip=you]:visible").first().waitFor();
+    await rows.first().waitFor();
+    await page.waitForTimeout(600);
+    const file = `inboxorder-${width}.png`;
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+    const order = await rows.evaluateAll((list) =>
+      list.map((row) => row.getAttribute("data-inbox-row")),
+    );
+    await context.close();
+    if (!flag("before") && order.join() !== [review, fresh, stalled].join())
+      throw new Error(`inboxorder: the rows at ${width} px are ${order}`);
+  }
 }
 
 /**
