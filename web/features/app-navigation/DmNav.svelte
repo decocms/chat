@@ -41,7 +41,6 @@
     dmEntries,
     targetHref,
     unreadCount,
-    waitsByRoom,
     type DmEntry,
   } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
@@ -55,7 +54,8 @@
   import RoomRow from "./RoomRow.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
-  import { countsOf, totalNeedsYou } from "../waits/model";
+  import { needsYouHere, NOTHING_HERE } from "../waits/model";
+  import { createApplicationCopy } from "../application/copy";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   /**
    * Your home's own sidebar, built like a room's: "Mensagens diretas" names
@@ -78,7 +78,6 @@
     nav = $derived(controller.state),
     company = $derived(controller.company);
   const dms = $derived(dmEntries($personal.me));
-  const waits = $derived(waitsByRoom($personal.me?.waits ?? []));
   const current = $derived($nav.roomId ?? null);
   const archivedDms = $derived($personal.me?.archived_dms ?? 0);
 </script>
@@ -90,7 +89,7 @@
     entry.room,
     $personal.me?.email ?? "",
     entry.name,
-    waits.get(entry.room.id) ?? [],
+    needsYouHere($personal.me, entry.room.id),
     current === entry.room.id
       ? null
       : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
@@ -109,14 +108,11 @@
       time={entry.room.updated_at
         ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
         : null}
-      strong={!!row.signal}
+      strong={row.strong}
       preview={row.preview}
-      signal={row.signal}
-      labels={{
-        you: homeText(lang, "you"),
-        need: homeText(lang, "mentionsYou"),
-        mention: homeText(lang, "mentionsYou"),
-      }}
+      badge={row.badge}
+      t={createApplicationCopy(lang)}
+      labels={{ you: homeText(lang, "you") }}
       onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
     >
       {#snippet avatar()}<RoomAvatar
@@ -172,7 +168,7 @@
     <li data-home-inbox-desk class="max-md:hidden">
       <InboxRow
         selected={!current}
-        waits={totalNeedsYou(countsOf($personal.me))}
+        waiting={needsYouHere($personal.me)}
         {lang}
         oninbox={controller.callbacks.home}
       />
@@ -182,9 +178,9 @@
       <!-- With an Inbox row under it, the count is on the Inbox (like a room's), not on Home. -->
       <HomeRow
         selected={!current && !$nav.inbox}
-        waits={controller.callbacks.inbox
-          ? 0
-          : totalNeedsYou(countsOf($personal.me))}
+        waiting={controller.callbacks.inbox
+          ? NOTHING_HERE
+          : needsYouHere($personal.me)}
         {lang}
         onhome={controller.callbacks.home}
       />
@@ -192,7 +188,7 @@
     {#if controller.callbacks.inbox}<li data-home-inbox-row class="md:hidden">
         <InboxRow
           selected={!current && $nav.inbox}
-          waits={totalNeedsYou(countsOf($personal.me))}
+          waiting={needsYouHere($personal.me)}
           {lang}
           oninbox={controller.callbacks.inbox}
         />

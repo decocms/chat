@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -27,6 +27,7 @@
   import { threadTitle } from "../room-sidebar/model";
   import { roomIcon, type RoomSummary } from "../home/model";
   import { reduceRoom } from "../../app/roomStore";
+  import { resumeOf } from "../../../shared/replica/sync";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type { Attachment, Room, RoomEvent } from "../../../shared/room";
   import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
@@ -34,17 +35,19 @@
   import type { ComposerUpload } from "../composer/types";
   import type { BrowserApplicationServices } from "./browser";
   /**
-   * The Home as the place you work: the open Inbox item is its thread, cut to
-   * the stretch around the ask (EXCERPT messages before and after; "Ver a
-   * conversa inteira na sala" goes to the room), with the item's own actions
-   * (`itemActions`) and the room's composer. When the item is about a thing
+   * The Home as the place you work: the open Inbox item is its whole thread,
+   * as the room draws it (older pages load on scroll; the item's message is
+   * scrolled to and marked), and the room's composer with
+   * the same bar over it as in the room (ComposerAsk: the thread's waits on
+   * you, waits/doneAction.ts). When the item is about a thing
    * (a file, a room app such as a presentation, the thread's doc: see
    * itemArtifacts for the rule), a button opens it full screen, with what you
    * are answering and the thread's composer at its foot; the thread's own
    * "Abrir" on an app or a file does the same. Esc or ✕ comes back. It is the
    * room itself, over a connection of its own (services.peekRoom: the data
    * flow's room.get and live events, as a look that is not a read; reduced by
-   * reduceRoom), and the room's file viewer (FileViewer, embedded), so nothing
+   * reduceRoom; it draws the room's saved copy first, resumes from it and
+   * saves what it reads back there, services.peekReplica), and the room's file viewer (FileViewer, embedded), so nothing
    * here is a copy.
    */
   let {
@@ -58,7 +61,6 @@
     onchanged,
     onopen,
     onclose,
-    itemActions,
   }: {
     services: BrowserApplicationServices;
     drafts: ComposerDrafts;
@@ -74,15 +76,14 @@
     /** "Abrir na sala": leave the Home for the room, on this thread. */
     onopen: () => void;
     onclose: () => void;
-    /** What the open item asks of you, above the composer: Ciente, Aprovar / Reprovar, your Claude's choices. */
-    itemActions?: Snippet;
   } = $props();
   const roomId = untrack(() => book),
     selected = untrack(() => thread),
     t = untrack(() => services.t),
     locale = untrack(() => services.locale),
     lang = untrack(() => (services.language === "en" ? "en" : "pt")),
-    personal = untrack(() => services.personal.state);
+    personal = untrack(() => services.personal.state),
+    replica = untrack(() => services.peekReplica);
 
   let room = $state.raw<Room | null>(null),
     phase = $state<"loading" | "live" | "gone">("loading"),
@@ -95,9 +96,15 @@
   // The room and thread this look is for. Over the data flow no socket opens: the url only names them. When the data
   // flow is off it is the deprecated room socket.
   const socketUrl = (code: string) => {
+    // The room this look has (its saved copy, or a read before a reconnect) resumes from the room's change log.
+    const resume = resumeOf(room);
     const url = new URL(
       // peek=1: looking at an item from the Inbox is not reading the room (Book.isPeekSocket, room.here peek).
-      `/ws/${encodeURIComponent(roomId)}?t=${encodeURIComponent(selected)}&peek=1${code ? `&rc=${encodeURIComponent(code)}` : ""}`,
+      `/ws/${encodeURIComponent(roomId)}?t=${encodeURIComponent(selected)}&peek=1${code ? `&rc=${encodeURIComponent(code)}` : ""}${
+        resume
+          ? `&since=${resume.since}&at=${resume.at}${resume.eh ? `&eh=${encodeURIComponent(resume.eh)}` : ""}&rev=${resume.rev}`
+          : ""
+      }`,
       location.href,
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -132,6 +139,9 @@
     const next = reduceRoom(room, event, roomId);
     if (!next) return;
     room = next;
+    // What lasts goes to the room's saved copy, as the open room does (typing, streaming and presence do not).
+    if (event.t !== "typing" && event.t !== "delta" && event.t !== "online")
+      replica.save(next);
     if (event.t === "state") {
       phase = "live";
       if (!asked) {
@@ -148,13 +158,31 @@
     url: socketUrl,
     onEvent: receive,
     onRemoved: () => {
-      if (active) phase = "gone";
+      if (!active) return;
+      // No longer yours: its saved copy is not drawn either.
+      room = null;
+      phase = "gone";
     },
     onUnavailable: () => {
       if (active) phase = "gone";
     },
   });
-  onMount(() => connection.start());
+  // The room's saved copy draws first and the look resumes from it; the read waits at most 300 ms, as the open room's.
+  onMount(() => {
+    let started = false;
+    const start = () => {
+      if (started || !active) return;
+      started = true;
+      connection.start();
+    };
+    const timer = setTimeout(start, 300);
+    void replica.load(roomId).then((saved) => {
+      clearTimeout(timer);
+      if (saved && !started && active && !room) room = saved;
+      start();
+    });
+    return () => clearTimeout(timer);
+  });
   // The room's own file viewer, embedded: the same reads, versions and media as the room's side pane.
   const side = createSideFileSession(
     createFileViewer({
@@ -254,6 +282,20 @@
         ),
     };
   });
+  // The thread's waits on you: the same bar over the composer as in the room (waits/doneAction.ts).
+  const threadWaits = $derived(
+    ($personal.me?.waits ?? []).filter(
+      (wait) =>
+        wait.book_id === roomId &&
+        wait.thread === selected &&
+        /^[bmtr]/.test(wait.ref),
+    ),
+  );
+  const resolveWait = async (ref: string) => {
+    const ok = await services.rooms.resolve(roomId, ref);
+    if (ok && active) onchanged();
+    return ok;
+  };
   const entry = () => drafts.entry(scope());
   function replyTo(id: number, text?: string) {
     const target = room && roomMessages(room).find((m) => m.id === id);
@@ -305,22 +347,6 @@
       !room.full?.includes(selected) &&
       list.length > 0,
   );
-  // The stretch around the ask: EXCERPT messages before and after it (with no asked message, the last 2×EXCERPT).
-  const EXCERPT = 10;
-  const range = $derived.by(() => {
-    const at = anchor ? list.findIndex((message) => message.id === anchor) : -1;
-    return at >= 0
-      ? {
-          from: Math.max(0, at - EXCERPT),
-          to: Math.min(list.length, at + EXCERPT + 1),
-        }
-      : { from: Math.max(0, list.length - EXCERPT * 2), to: list.length };
-  });
-  const excerpt = $derived(list.slice(range.from, range.to));
-  const cut = $derived({
-    before: range.from,
-    after: list.length - range.to,
-  });
   const doc = $derived(
     room ? (selected === "main" ? room.doc : room.docs?.[selected]) : undefined,
   );
@@ -503,19 +529,15 @@
                 </div>
               </div>{/each}
           </div>{/if}
-      {:else}{#if cut.before}<p
-            class="m-0 pt-3 text-center text-xs text-muted-foreground"
-          >
-            {t("{n} mensagens antes", { n: cut.before })}
-          </p>{/if}<Chat
+      {:else}<Chat
           {room}
           thread={selected}
-          list={excerpt}
-          more={false}
+          {list}
+          {more}
           vb={bridge}
           {actions}
           onloadolder={() => {
-            const first = excerpt[0]?.id;
+            const first = list[0]?.id;
             if (first)
               connection.send({
                 t: "older",
@@ -523,17 +545,10 @@
                 before: first,
               });
           }}
-        />{#if cut.after}<button
-            type="button"
-            class="block w-full cursor-pointer border-0 bg-transparent py-3 text-center font-sans text-xs text-muted-foreground hover:text-foreground"
-            onclick={onopen}
-            >{t("{n} mensagens depois", { n: cut.after })} · {t(
-              "Ver a conversa inteira na sala",
-            )}</button
-          >{/if}{/if}
+        />{/if}
     </div>
     {#if room && !full}<div data-task-answer class="shrink-0 pt-2">
-        {#if itemActions || artifacts.primary}<div
+        {#if artifacts.primary}<div
             data-task-item-actions
             class="flex flex-wrap items-center gap-1.5 px-4 pb-1"
           >
@@ -546,7 +561,6 @@
                   >{t("Abrir {name}", { name: primary.name })}</span
                 ></Button
               >{/if}
-            {@render itemActions?.()}
           </div>{/if}
         <Composer
           {room}
@@ -556,6 +570,8 @@
           request={composerRequest}
           {upload}
           navigate={(id) => actions.navigate(id)}
+          waits={threadWaits}
+          {resolveWait}
         />
       </div>{/if}
   </div>
@@ -664,12 +680,6 @@
               >
               {askedMessage.text}
             </p>{/if}
-          {#if itemActions}<div
-              data-task-item-actions
-              class="flex flex-wrap items-center gap-1.5 px-4 pb-1"
-            >
-              {@render itemActions()}
-            </div>{/if}
           <Composer
             {room}
             thread={selected}
@@ -678,6 +688,8 @@
             request={composerRequest}
             {upload}
             navigate={(id) => actions.navigate(id)}
+            waits={threadWaits}
+            {resolveWait}
           />
         </div>
       </div>

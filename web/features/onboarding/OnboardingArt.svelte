@@ -1,6 +1,6 @@
 <script lang="ts">
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
-  import { AGENT_TILES, agentMark } from "../../lib/components/agent";
+  import AgentMark from "../../lib/components/AgentMark.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { OnboardingStep } from "./model";
   /** The picture on top of each first-run step, drawn with the app's own pieces
@@ -67,12 +67,11 @@
     </div>
   {:else if art === "connect"}
     <div class="flex items-center gap-3">
-      <span
-        class={[
-          "grid size-16 place-items-center rounded-2xl text-3xl leading-none shadow-edge",
-          AGENT_TILES.claude,
-        ]}>{agentMark("claude")}</span
-      >
+      <AgentMark
+        via="claude"
+        size="xl"
+        class="rounded-2xl text-3xl shadow-edge"
+      />
       <span class="flex items-center gap-1.5">
         {#each [0, 1, 2, 3, 4] as dot (dot)}<span
             class={[

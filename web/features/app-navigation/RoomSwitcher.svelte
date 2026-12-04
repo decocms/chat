@@ -2,19 +2,19 @@
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import type { NeedsYouCounts } from "../waits/model";
+  import type { MeResult } from "../../../shared/schemas";
   import type { DmEntry, RoomSummary, RoomTarget } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
   import RoomList from "./RoomList.svelte";
   /**
    * The phone's room switcher: a sheet from the top with Home and every room,
    * each drawn with the same RoomAvatar as the desktop rail. Controlled: the
-   * caller owns `open` and passes the rooms, counts and read marks.
+   * caller owns `open` and passes the rooms, your waits and read marks.
    */
   let {
     open = $bindable(false),
     rooms,
-    counts,
+    me,
     seen,
     now,
     current = null,
@@ -25,7 +25,7 @@
   }: {
     open?: boolean;
     rooms: readonly RoomSummary[];
-    counts: NeedsYouCounts;
+    me: Pick<MeResult, "waits" | "counts">;
     seen: Record<string, number>;
     now: number;
     /** The open room's id; null on Home. */
@@ -57,7 +57,7 @@
     <RoomList
       {rooms}
       {dms}
-      {counts}
+      {me}
       {seen}
       {now}
       {current}

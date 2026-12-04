@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import type { Message } from "../../../shared/room";
   import type { ComposerProps } from "./types";
   import ComposerForm from "./ComposerForm.svelte";
@@ -15,6 +15,8 @@
     pendingAgentQuestion,
     threadLaunched,
   } from "./asks";
+  import { doneTitle, firstDone, type DoneWait } from "../waits/doneAction";
+  import { BADGE_ICON, type BadgeKind } from "../waits/badge";
   let props: ComposerProps = $props();
   const scope = $derived(`${props.room.me}:${props.room.id}:${props.thread}`);
   // Your Claude's questions that wait on you here take the composer's place (ComposerAsk). Its last option, "Outra
@@ -59,19 +61,70 @@
       ? props.thread
       : undefined,
   );
-  const holding = $derived(!!asks.length || !!markDone);
+  // The thread's other waits on you (b, m, t, r: waits/doneAction.ts) are the same bar, with their own actions. One
+  // resolved here leaves at once; ✓ Feito waits UNDO_MS for Desfazer before it reaches the server.
+  const UNDO_MS = 5000;
+  // Keys are room/ref: a ref (m12) is only unique in its room.
+  let doneHere = $state<string[]>([]);
+  let undo = $state<{
+    key: string;
+    commit: () => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const waits = $derived(
+    props.hidden
+      ? []
+      : (props.waits ?? []).filter(
+          (wait) => !doneHere.includes(`${props.room.id}/${wait.ref}`),
+        ),
+  );
+  const waitHere = $derived(
+    asks.length ? undefined : firstDone(waits, ["b", "m", "t", "r"]),
+  );
+  function settleUndo() {
+    if (!undo) return;
+    clearTimeout(undo.timer);
+    undo.commit();
+    undo = null;
+  }
+  function resolved(wait: DoneWait, how: "undo" | "now" | "done") {
+    settleUndo();
+    const key = `${props.room.id}/${wait.ref}`;
+    doneHere = [...doneHere, key];
+    if (how === "done") return;
+    // The room's resolve now: the composer may show another room when Desfazer's time is up.
+    const resolveWait = props.resolveWait;
+    const commit = () =>
+      void Promise.resolve(resolveWait?.(wait.ref)).then((ok) => {
+        if (ok === false) doneHere = doneHere.filter((item) => item !== key);
+      });
+    if (how === "now") commit();
+    else undo = { key, commit, timer: setTimeout(settleUndo, UNDO_MS) };
+  }
+  function undoDone() {
+    if (!undo) return;
+    clearTimeout(undo.timer);
+    const key = undo.key;
+    doneHere = doneHere.filter((item) => item !== key);
+    undo = null;
+  }
+  // Leaving the thread sends what Desfazer still held.
+  onDestroy(settleUndo);
+  const holding = $derived(!!asks.length || !!waitHere || !!markDone);
   let chatIn = $state(""),
     opened = $state("");
   /** The mark-done request without high confidence: collapsed to the pill until a click opens it. */
   const folded = $derived(
-    !asks.length && !!markDone && !launched && opened !== scope,
+    !asks.length &&
+      (!!waitHere || (!!markDone && !launched)) &&
+      opened !== scope,
   );
   const chatting = $derived(chatIn === scope || folded);
   /** The question that the composer answers now (its draft replies to it), if any. */
   let answering = $state<number | null>(null);
   $effect(() => {
     if (!holding && chatIn) chatIn = "";
-    if (!markDone && opened) opened = "";
+    if (!markDone && !waitHere && opened) opened = "";
     if (!chatting && answering !== null) answering = null;
   });
   // The draft leaves the question when its reply goes: you send the answer (it leaves the box at once, and the
@@ -119,6 +172,8 @@
 {#key props.drafts}{#key scope}{#if holding}<ComposerAsk
         {asks}
         {markDone}
+        {waits}
+        onresolve={resolved}
         onmarked={() => (marked = [...marked, doneKey])}
         ondismiss={() => {
           dismissMarkDone(doneKey);
@@ -144,15 +199,23 @@
             chatIn = "";
             opened = scope;
           }}
-          ><Icon icon={first ? "clock" : "check-circle"} size={12} /><span
-            class="truncate"
-            >{!first
-              ? props.vb.t("Isso foi entregue")
-              : first.kind === "plan"
-                ? props.vb.t("Seu Claude quer seguir com este plano")
-                : first.kind === "permission"
-                  ? props.vb.t("Seu Claude pede permissão")
-                  : props.vb.t("Seu Claude pergunta")}{first?.header
+          ><Icon
+            icon={first
+              ? "clock"
+              : waitHere
+                ? BADGE_ICON[waitHere.ref[0] as BadgeKind]
+                : "check-circle"}
+            size={12}
+          /><span class="truncate"
+            >{!first && waitHere
+              ? props.vb.t(doneTitle(waitHere))
+              : !first
+                ? props.vb.t("Isso foi entregue")
+                : first.kind === "plan"
+                  ? props.vb.t("Seu Claude quer seguir com este plano")
+                  : first.kind === "permission"
+                    ? props.vb.t("Seu Claude pede permissão")
+                    : props.vb.t("Seu Claude pergunta")}{first?.header
               ? ` · ${first.header}`
               : ""}</span
           >{#if asks.length > 1}<span
@@ -170,6 +233,18 @@
               "O texto conta como Negar (o hook só repassa a decisão).",
             )}</small
           >{/if}
+      </div>{/if}{#if undo}<div
+        role="status"
+        data-done-undo={undo.key}
+        class="flex min-w-0 items-center gap-2 px-3 pt-2 font-sans text-xs text-muted-foreground md:px-2"
+      >
+        <Icon icon="check" size={12} /><span>{props.vb.t("Feito")}</span>
+        <button
+          type="button"
+          data-done-undo-button
+          class="cursor-pointer rounded border-0 bg-transparent p-0 font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          onclick={undoDone}>{props.vb.t("Desfazer")}</button
+        >
       </div>{/if}<ComposerForm
       {...props}
       hidden={props.hidden || (holding && !chatting)}

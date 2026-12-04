@@ -577,14 +577,18 @@
                           who: null,
                         }
                       : null}
-                  signal={row.signal}
+                  badge={row.done
+                    ? null
+                    : {
+                        waits: vb.waitsIn(row.epic.id),
+                        count: vb.needsYouIn(row.epic.id),
+                        unread: row.unread,
+                        own: row.epic.owner === room.me,
+                      }}
+                  t={vb.t}
                   progress={{ value: row.progress.width, color: look.text }}
                   {tip}
-                  labels={{
-                    you: vb.t("Você"),
-                    need: vb.t("precisa de você"),
-                    mention: vb.t("você foi mencionado"),
-                  }}
+                  labels={{ you: vb.t("Você") }}
                   onopen={() => onopen(row.epic.id)}
                   menu={out ? undefined : onmenu?.(row.epic.id)}
                   menuOpen={menuThread === row.epic.id}

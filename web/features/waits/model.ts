@@ -15,6 +15,30 @@ export const countsOf = (
   me: Pick<MeResult, "waits" | "counts"> | null | undefined,
 ): NeedsYouCounts => me?.counts ?? needsYouCounts(me?.waits ?? []);
 export { roomNeedsYou, threadNeedsYou, totalNeedsYou };
+type MeWait = MeResult["waits"][number];
+/** What waits on you in a place, for its StateBadge: the number (from the counts) and the waits behind it (for the
+ *  glyph and the colour). */
+export type NeedsYouHere = { count: number; waits: readonly MeWait[] };
+export const NOTHING_HERE: NeedsYouHere = { count: 0, waits: [] };
+/** In some rooms (every room when left out), or in one thread of one room. */
+export function needsYouHere(
+  me: Pick<MeResult, "waits" | "counts"> | null | undefined,
+  rooms?: string | readonly string[],
+  thread?: string,
+): NeedsYouHere {
+  const counts = countsOf(me);
+  const ids = typeof rooms === "string" ? [rooms] : rooms;
+  const waits = (me?.waits ?? []).filter(
+    (wait) =>
+      (!ids || ids.includes(wait.book_id)) &&
+      (thread === undefined || wait.thread === thread),
+  );
+  const count =
+    thread !== undefined && typeof rooms === "string"
+      ? threadNeedsYou(counts, rooms, thread)
+      : totalNeedsYou(counts, ids);
+  return { count, waits };
+}
 export type { NeedsYouCounts };
 export type WaitCopy = (
   pt: string,

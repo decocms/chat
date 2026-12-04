@@ -20,6 +20,7 @@ import type {
 } from "../web/features/application/types";
 import { homeApi, me, manualClock, settle, deferred } from "./home-fixtures";
 import { createRoomVisits } from "../web/features/navigation/recent";
+import type { RoomCache } from "../web/features/room-cache/store";
 
 function canonical(id = "aaaaaa", account = "me@test.com"): Room {
   return {
@@ -43,6 +44,7 @@ function fixture(
   shellVersion: string | null = "development",
   /** When given, the browser has view transitions: their updates land here. */
   transitions?: (() => Promise<void> | void)[],
+  roomCache?: RoomCache,
 ) {
   const timer = manualClock();
   let href = initial,
@@ -110,6 +112,7 @@ function fixture(
   const visits = createRoomVisits(null);
   const services = createApplicationServices({
     visits,
+    ...(roomCache ? { roomCache } : {}),
     browser: {
       origin: "http://vb.test",
       href: () => href,
@@ -943,4 +946,36 @@ test("coming back to a room by itself reopens the thread you left; a link still 
   h.services.actions.navigate({ roomId: "aaaaaa", thread: "main" });
   expect(new URL(h.history.at(-1)!, "http://vb.test").search).toBe("");
   h.services.dispose();
+});
+
+test("the Inbox's peek reads and saves the room's saved copy, for the signed-in account only", async () => {
+  const saved = new Map<string, Room>();
+  const loads: string[] = [];
+  const cache: RoomCache = {
+    load: async (account, id) => {
+      loads.push(`${account}/${id}`);
+      const room = saved.get(id);
+      return room && room.me === account ? room : null;
+    },
+    save: (account, room) => void saved.set(room.id, { ...room, me: account }),
+    drop: (id) => void saved.delete(id),
+    keep: () => {},
+    clear: () => saved.clear(),
+  };
+  const h = fixture("http://vb.test/", "development", undefined, cache);
+  // Before /api/me: no account, nothing read.
+  expect(await h.services.peekReplica.load("aaaaaa")).toBeNull();
+  expect(loads).toEqual([]);
+  h.services.start();
+  await settle();
+  const account = get(h.services.personal.state).me!.email;
+  h.services.peekReplica.save(canonical("aaaaaa", account));
+  h.services.peekReplica.save(canonical("bbbbbb", "other@test.com"));
+  h.services.peekReplica.save({
+    ...canonical("cccccc", account),
+    members: ["other@test.com"],
+  });
+  expect([...saved.keys()]).toEqual(["aaaaaa"]);
+  expect((await h.services.peekReplica.load("aaaaaa"))?.id).toBe("aaaaaa");
+  expect(loads).toEqual([`${account}/aaaaaa`]);
 });

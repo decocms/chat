@@ -254,7 +254,7 @@ export function canStep(shape: RailShape, id: string, delta: -1 | 1) {
 export const sameShape = (a: RailShape, b: RailShape) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** A closed folder's signals: the red number is what waits on you in all its rooms (each room's WaitBadge, summed),
+/** A closed folder's signals: the red number is what waits on you in all its rooms (each room's StateBadge, summed),
  *  the edge dot says new messages in any (a person wrote: strong; only agents: muted). */
 export function folderSignals(
   rooms: readonly RoomSummary[],

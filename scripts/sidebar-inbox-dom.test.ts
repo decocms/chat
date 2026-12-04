@@ -599,11 +599,11 @@ test("phone drawer (Gimenes #8556): no search in the chip bar and no message cou
   for (const chip of view.target.querySelectorAll("[data-inbox-chip]"))
     expect(/\d/.test(chip.textContent ?? "")).toBe(false);
   expect(view.target.querySelector("[data-inbox-pins]") ?? true).toBeTruthy();
-  // An unread row: the count is desktop only; the phone gets a red dot without a number.
-  const badge = view.target.querySelector('[data-inbox-signal="unread"]')!;
+  // An unread row: the count is desktop only; the phone gets a grey dot without a number (StateBadge).
+  const badge = view.target.querySelector('[data-state-badge="unread"]')!;
   expect(badge.textContent?.trim()).toMatch(/^\d+$/);
   expect(classes(badge).has("max-md:hidden")).toBe(true);
-  const dot = view.target.querySelector('[data-inbox-signal-phone="unread"]')!;
+  const dot = view.target.querySelector('[data-state-badge-phone="unread"]')!;
   expect(classes(dot).has("md:hidden")).toBe(true);
   expect(dot.textContent).toBe("");
   view.done();

@@ -12,8 +12,8 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
-  import Spinner from "../../lib/studio/Spinner.svelte";
-  import Textarea from "../../lib/studio/Textarea.svelte";
+  import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import type { StateBadgeInput } from "../waits/badge";
   import { cn } from "../../lib/studio/utils";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import type { BrowserApplicationServices } from "./browser";
@@ -31,7 +31,7 @@
   } from "./roomInboxModel";
   /**
    * The Inbox, a triage list: what waits on you, newest first, two lines each.
-   * A row opens its message; its actions reply in place, open or resolve.
+   * A row (the room sidebar's InboxRow) opens its thread, whole, in the room; Responder opens it too.
    * "Resolve" waits INBOX_UNDO_MS before it reaches the server (Undo).
    * "Resolve all" lives in the home Inbox's bar (HomeInbox, InboxControls).
    */
@@ -207,13 +207,9 @@
   });
   const order = $derived(groups.flatMap((group) => group.rows));
 
-  // Selection (asks only), the current row (keyboard), the inline reply.
+  // Selection (asks only), the current row (keyboard).
   let selected = $state<Record<string, boolean>>({}),
     cursor = $state<string | null>(null),
-    replying = $state<string | null>(null),
-    draft = $state(""),
-    sending = $state(false),
-    replyError = $state(""),
     leaving = $state<Record<string, boolean>>({}),
     notice = $state(""),
     reduced = $state(false);
@@ -293,9 +289,55 @@
           : "muted";
   const statusTone = (status: string) =>
     status === "review" ? "success" : status === "doing" ? "info" : "muted";
-  const avatar = (email: string) =>
+  const avatarOf = (email: string) =>
     roomAvatarVersion($root.room, $personal.me, email);
 
+  // The row is the room sidebar's (InboxRow): the place on top, then who said what (WhatsApp style), or the
+  // task's or thread's state and where it is.
+  const preview = (row: Item) =>
+    row.kind === "task"
+      ? {
+          text: [
+            t(
+              row.task?.status === "review"
+                ? "revisar"
+                : row.task?.status === "doing"
+                  ? "fazendo"
+                  : "a fazer",
+            ),
+            row.where,
+            row.task?.due,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          who: null,
+        }
+      : row.kind === "thread"
+        ? {
+            text: [row.open ? t(threadWaitLabel(row.open)) : "", row.where]
+              .filter(Boolean)
+              .join(" · "),
+            who: null,
+          }
+        : {
+            text: inboxPreview(row.text),
+            who:
+              row.kind === "claude"
+                ? { kind: "agent" as const, name: name(row) }
+                : { kind: "person" as const, name: name(row) },
+          };
+  // Its one state badge (waits/badge.ts): the thread's waits; a mention without a wait is an @.
+  const badgeOf = (row: Item): StateBadgeInput | null => {
+    const waits = row.message?.waits?.length
+      ? row.message.waits
+      : row.wait
+        ? [row.wait]
+        : [];
+    if (waits.length) return { waits };
+    return row.kind === "mention"
+      ? { waits: [{ ref: "m", text: "", author: "" }] }
+      : null;
+  };
   function open(row: Item) {
     if (!current()) return;
     if (row.task) owner.openTask(opening, row.task);
@@ -317,7 +359,6 @@
     const next = order.slice(index + 1).find((row) => !gone.has(row.key));
     cursor = next?.key ?? null;
     for (const row of rows) delete selected[row.key];
-    if (replying && gone.has(replying)) replying = null;
     for (const row of rows) leaving[row.key] = true;
     setTimeout(() => {
       for (const row of rows) delete leaving[row.key];
@@ -337,36 +378,6 @@
           : "Não deu pra marcar como feita. Tente de novo.",
       ),
     );
-  }
-  async function startReply(row: Item) {
-    if (!current() || (row.kind !== "ask" && row.kind !== "mention")) return;
-    replying = row.key;
-    cursor = row.key;
-    draft = "";
-    replyError = "";
-    await tick();
-    document
-      .querySelector<HTMLTextAreaElement>(
-        `[data-inbox-reply="${CSS.escape(row.key)}"] textarea`,
-      )
-      ?.focus();
-  }
-  async function send(row: Item) {
-    if (!current() || sending || !draft.trim()) return;
-    sending = true;
-    replyError = "";
-    const ok = await owner.reply(opening, row, draft);
-    if (!current()) return;
-    sending = false;
-    if (!ok) {
-      replyError = t("Não deu pra enviar. Tente de novo.");
-      return;
-    }
-    replying = null;
-    draft = "";
-    // A reply answers the ask on the server: the row collapses until the refresh drops it.
-    if (row.kind === "ask") leaving[row.key] = true;
-    say(t("Resposta enviada"));
   }
   function editable(target: EventTarget | null) {
     return (
@@ -405,7 +416,7 @@
       open(row);
     } else if (event.key === "r") {
       event.preventDefault();
-      void startReply(row);
+      open(row);
     } else if (event.key === "e") {
       event.preventDefault();
       resolve([row]);
@@ -549,82 +560,42 @@
                           "bg-muted/60 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-foreground",
                       )}
                     >
-                      <Button
-                        variant="ghost"
-                        class="col-start-2 row-start-1 h-auto min-w-0 items-start justify-start gap-3 rounded-lg p-1.5 text-left font-normal leading-5 whitespace-normal hover:bg-transparent"
-                        onclick={(event) => {
-                          if (live(event)) {
-                            cursor = row.key;
-                            open(row);
-                          }
-                        }}
-                      >
-                        {#if row.kind === "claude"}<AgentMark
-                            class="mt-0.5 text-sm"
-                          />{:else if row.kind === "thread" && row.author !== "ai"}<span
-                            class="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
-                            ><Icon icon="hash-02" size={14} /></span
-                          >{:else if row.kind === "task"}<span
-                            class="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
-                            ><Icon icon="check-circle" size={14} /></span
-                          >{:else if row.author === "ai"}<VibeCube
-                            class="mt-0.5 text-sm text-foreground"
-                          />{:else}<PersonAvatar
-                            data-avatar="person"
-                            size="sm"
-                            class="mt-0.5"
-                            email={row.author}
-                            version={avatar(row.author)}
-                          />{/if}
-                        <span class="grid min-w-0 flex-1 gap-0.5">
-                          <span
-                            class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm"
-                          >
-                            {#if row.kind !== "task" && (row.kind !== "thread" || row.author === "ai")}<strong
-                                class="font-medium">{name(row)}</strong
-                              >{/if}<Badge
-                              size="sm"
-                              variant={row.open
-                                ? threadTone(row.open)
-                                : row.task
-                                  ? statusTone(row.task.status)
-                                  : kindTone[row.kind]}
-                              >{t(
-                                row.open
-                                  ? threadWaitLabel(row.open)
-                                  : row.task
-                                    ? row.task.status === "review"
-                                      ? "revisar"
-                                      : row.task.status === "doing"
-                                        ? "fazendo"
-                                        : "a fazer"
-                                    : kindLabel[row.kind],
-                              )}</Badge
-                            ><span
-                              class="min-w-0 truncate text-xs text-muted-foreground"
-                              >{row.where}</span
-                            >{#if (row.message?.count ?? 1) > 1}<span
-                                data-inbox-count
-                                class="text-xs text-muted-foreground tabular-nums"
-                                >{t("{n} mensagens", {
-                                  n: row.message?.count ?? 1,
-                                })}</span
-                              >{/if}{#if row.ts}<span
-                                class="text-xs text-muted-foreground tabular-nums"
-                                >{when(row.ts)}</span
-                              >{/if}{#if row.task?.due}<Badge
-                                variant="neutral"
-                                size="sm">{row.task.due}</Badge
-                              >{/if}
-                          </span>
-                          <span
-                            class={cn(
-                              "line-clamp-2 break-words text-sm",
-                              row.kind === "thread" && "font-medium",
-                            )}>{inboxPreview(row.text)}</span
-                          >
-                        </span>
-                      </Button>
+                      <div class="col-start-2 row-start-1 min-w-0">
+                        <InboxRow
+                          selected={cursor === row.key}
+                          title={row.kind === "task" || row.kind === "thread"
+                            ? inboxPreview(row.text)
+                            : row.where}
+                          time={row.ts ? when(row.ts) : null}
+                          preview={preview(row)}
+                          badge={badgeOf(row)}
+                          {t}
+                          labels={{ you: t("Você") }}
+                          onopen={(event) => {
+                            if (live(event)) {
+                              cursor = row.key;
+                              open(row);
+                            }
+                          }}
+                        >
+                          {#snippet avatar()}{#if row.kind === "claude"}<AgentMark
+                                class="text-sm"
+                              />{:else if row.kind === "thread" && row.author !== "ai"}<span
+                                class="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
+                                ><Icon icon="hash-02" size={14} /></span
+                              >{:else if row.kind === "task"}<span
+                                class="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
+                                ><Icon icon="check-circle" size={14} /></span
+                              >{:else if row.author === "ai"}<VibeCube
+                                class="text-sm text-foreground"
+                              />{:else}<PersonAvatar
+                                data-avatar="person"
+                                size="sm"
+                                email={row.author}
+                                version={avatarOf(row.author)}
+                              />{/if}{/snippet}
+                        </InboxRow>
+                      </div>
                       {#if row.kind === "ask"}<Checkbox
                           aria-label={t("Selecionar")}
                           class="col-start-1 row-start-1 mt-3.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=checked]:opacity-100 [@media(hover:none)]:opacity-100"
@@ -646,7 +617,7 @@
                             size="icon-sm"
                             tooltipSide="bottom"
                             onclick={(event) => {
-                              if (live(event)) void startReply(row);
+                              if (live(event)) open(row);
                             }}
                             ><Icon icon="reverse-left" size={15} /></IconButton
                           >{/if}{#if row.kind === "thread"}<Button
@@ -693,69 +664,6 @@
                             ><Icon icon="check-circle" size={15} /></IconButton
                           >{/if}
                       </div>
-                      {#if replying === row.key}<form
-                          data-inbox-reply={row.key}
-                          class="col-start-2 col-end-4 row-start-2 grid animate-in gap-2 px-1.5 pt-1 pb-2 duration-150 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:-0.25rem] motion-reduce:animate-none"
-                          onsubmit={(event) => {
-                            event.preventDefault();
-                            if (live(event)) void send(row);
-                          }}
-                        >
-                          <Textarea
-                            rows={2}
-                            value={draft}
-                            disabled={sending}
-                            placeholder={t("Responder em {topic}…", {
-                              topic: row.where,
-                            })}
-                            aria-label={t("Responder")}
-                            oninput={(event) => {
-                              if (current()) draft = event.currentTarget.value;
-                            }}
-                            onkeydown={(event) => {
-                              if (
-                                event.key === "Enter" &&
-                                (event.metaKey || event.ctrlKey)
-                              ) {
-                                event.preventDefault();
-                                void send(row);
-                              } else if (event.key === "Escape") {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                replying = null;
-                              }
-                            }}
-                          />
-                          <div class="flex flex-wrap items-center gap-2">
-                            <Button
-                              type="submit"
-                              size="sm"
-                              class="h-7"
-                              disabled={sending || !draft.trim()}
-                              aria-busy={sending || undefined}
-                              >{#if sending}<Spinner size="xs" />{/if}{t(
-                                sending ? "Enviando…" : "Enviar",
-                              )}</Button
-                            ><Button
-                              size="sm"
-                              variant="ghost"
-                              class="h-7"
-                              disabled={sending}
-                              onclick={(event) => {
-                                if (live(event)) replying = null;
-                              }}>{t("Cancelar")}</Button
-                            >
-                            {#if row.kind === "ask"}<span
-                                class="text-xs text-muted-foreground"
-                                >{t("Enviar também resolve este pedido")}</span
-                              >{/if}
-                            {#if replyError}<span
-                                role="alert"
-                                class="text-xs text-destructive"
-                                >{replyError}</span
-                              >{/if}
-                          </div>
-                        </form>{/if}
                     </article>
                   {/snippet}</Snapshot
                 >

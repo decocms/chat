@@ -101,8 +101,6 @@ plugin({
 const { mount, unmount, flushSync, tick } = await import("svelte");
 const { default: Home } = await import("../web/features/home/HomePanel.svelte");
 const { default: NoticeHarness } = await import("./notice-harness.svelte");
-const { default: Inbox } =
-  await import("../web/features/application/Inbox.svelte");
 const { default: WaitList } =
   await import("../web/features/home/WaitList.svelte");
 const { default: AppNavigation } =
@@ -458,112 +456,7 @@ test("connected old creator controls cannot edit or submit a replacement opening
   expect(creates).toBe(1);
   expect(h.href()).toContain("/b/bbbbbb");
 });
-test("Inbox shows all three canonical sections, keeps retry explicit and rejects stale connected navigation", async () => {
-  let current = true,
-    retries = 0;
-  const mentions = [
-    {
-      book_id: "aaaaaa",
-      room: "Room",
-      msg_id: 7,
-      thread: "main",
-      author: "friend@test",
-      author_name: "Friend",
-      text: "Held mention",
-      ts: 1,
-    },
-  ];
-  const tasks = [
-    {
-      book_id: "aaaaaa",
-      room: "Room",
-      epic_id: "e",
-      epic: "Epic",
-      task_id: "t1",
-      title: "Open task",
-      status: "doing",
-      due: null,
-    },
-  ];
-  const opened: unknown[] = [];
-  const target = document.createElement("div");
-  document.body.append(target);
-  const component = flushSync(() =>
-    mount(Inbox, {
-      target,
-      props: {
-        waits: [
-          {
-            book_id: "aaaaaa",
-            room: "Room",
-            ref: "m1",
-            thread: "main",
-            topic: null,
-            author: "friend@test",
-            author_name: "Friend",
-            text: "Waiting question",
-            ts: 1,
-          },
-        ],
-        mentions,
-        tasks,
-        roomId: null,
-        vb: { t: (text: string) => text, ago: () => "now" },
-        readError: true,
-        current: () => current,
-        onretry: () => {
-          retries++;
-        },
-        onmention: (value: InboxMention) => opened.push(value),
-        ontask: (value: InboxTask) => opened.push(value),
-        onopen: () => {},
-        onresolve: () => {},
-        onclose: () => {},
-      },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(component);
-    }),
-  );
-  await flush();
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Esperando você",
-  );
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Te mencionaram",
-  );
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Suas tarefas",
-  );
-  const retry = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-  ].find((button) => button.textContent?.trim() === "Tentar de novo");
-  expect(retry).toBeDefined();
-  retry!.click();
-  expect(retries).toBe(1);
-  const links = [
-    ...document.querySelectorAll<HTMLAnchorElement>('[role="dialog"] a'),
-  ];
-  const mention = links.find((link) =>
-      link.textContent?.includes("Held mention"),
-    )!,
-    task = links.find((link) => link.textContent?.includes("Open task"))!;
-  expect(mention.href).toContain("#m7");
-  expect(task.href).toContain("t=e");
-  current = false;
-  mention.click();
-  task.click();
-  retry!.click();
-  expect(opened).toEqual([]);
-  expect(retries).toBe(1);
-  current = true;
-  mention.click();
-  task.click();
-  expect(opened).toEqual([mentions[0], tasks[0]]);
-});
-test("Home waits and the Inbox share one avatar language: people circles, agents and @vibe squares", async () => {
+test("Home waits use one avatar language: people circles, agents and @vibe squares", async () => {
   const wait = (ref: string, author: string, author_name: string) => ({
     book_id: "aaaaaa",
     room: "Room",
@@ -615,49 +508,8 @@ test("Home waits and the Inbox share one avatar language: people circles, agents
       home.remove();
     }),
   );
-  const box = document.createElement("div");
-  document.body.append(box);
-  const inbox = flushSync(() =>
-    mount(Inbox, {
-      target: box,
-      props: {
-        waits,
-        mentions: [
-          {
-            book_id: "aaaaaa",
-            room: "Room",
-            msg_id: 7,
-            thread: "main",
-            author: "ai",
-            author_name: "@vibe",
-            text: "vibe mention",
-            ts: 1,
-          },
-        ],
-        tasks: [],
-        roomId: null,
-        vb: { t: (text: string) => text, ago: () => "now" },
-        readError: false,
-        current: () => true,
-        onretry: () => {},
-        onmention: () => {},
-        ontask: () => {},
-        onopen: () => {},
-        onresolve: () => {},
-        onclose: () => {},
-      },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(inbox);
-      box.remove();
-    }),
-  );
   await flush();
   expect(shapes(home)).toEqual(expected);
-  const dialog = document.querySelector('[role="dialog"]')!;
-  expect(shapes(dialog)).toEqual([...expected, ["vibe", ""]]);
 });
 test("global Inbox (/?inbox) rejects old connected account controls and closes on identity replacement", async () => {
   let resolves = 0;
@@ -2904,22 +2756,24 @@ test("a call on in a room: the green speaker inside the tile's top right, the re
   );
   // The red number sits under it, the news stays on the left edge: three signals, three places.
   expect(
-    tile("aaaaaa").querySelector<HTMLElement>("[data-count]")?.dataset.count,
+    tile("aaaaaa").querySelector<HTMLElement>("[data-state-badge]")?.dataset
+      .count,
   ).toBe("1");
-  const count = tile("aaaaaa").querySelector<HTMLElement>("[data-wait-badge]")!;
+  const count =
+    tile("aaaaaa").querySelector<HTMLElement>("[data-state-badge]")!;
   expect(count.className).toContain("-bottom-0.5");
   expect(count.className).not.toContain("top");
   // No call: every red number on the rail is at the bottom right too, the smaller rail size.
   expect(
-    tile("bbbbbb").querySelector<HTMLElement>("[data-wait-badge]")!.className,
+    tile("bbbbbb").querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("-bottom-0.5");
   expect(
-    tile("bbbbbb").querySelector<HTMLElement>("[data-count]")!.className,
+    tile("bbbbbb").querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("h-4");
   // The cube's total (Home) follows the same rule: bottom right, rail size.
   const cube = [
     ...document.querySelectorAll<HTMLElement>(
-      "[data-app-navigation] [data-count]",
+      "[data-app-navigation] [data-state-badge]",
     ),
   ].find((count) => count.className.includes("pointer-events-none"))!;
   expect(cube.dataset.count).toBe("2");
@@ -2965,7 +2819,7 @@ test("a closed folder shows the green speaker when a call is on in any of its ro
   expect(badge.getAttribute("aria-label")).toBe("Call: Bia");
   expect(badge.dataset.corner).toBe("top");
   expect(
-    tile.querySelector<HTMLElement>("[data-wait-badge]")!.className,
+    tile.querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("-bottom-0.5");
   expect(tile.getAttribute("aria-label")).toBe(
     "Clientes · 2 rooms · Call: Bia · 1 waiting for you",
@@ -2982,7 +2836,7 @@ test("a closed folder shows the green speaker when a call is on in any of its ro
   const quiet = await draw(null);
   expect(quiet.querySelector('[data-room-badge="call"]')).toBeNull();
   expect(
-    quiet.querySelector<HTMLElement>("[data-wait-badge]")!.className,
+    quiet.querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("-bottom-0.5");
   expect(document.querySelector('[data-room-badge="call"]')).toBeNull();
 });

@@ -29,7 +29,7 @@
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
-  import { countsOf, roomNeedsYou, totalNeedsYou } from "../waits/model";
+  import { countsOf, needsYouHere, totalNeedsYou } from "../waits/model";
   import HomeAsk from "./HomeAsk.svelte";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -193,6 +193,18 @@
       : card.kind === "thread"
         ? [card.text, card.where].filter(Boolean).join(" · ")
         : `${homeInboxWho(card, $account.me, appText)}: ${inboxPreview(homeInboxSaid(card))}`;
+  /** A card's StateBadge: its waits and the ones folded under it; a held @mention is a message for you. */
+  function cardBadge(card: HomeInboxCard) {
+    const waits = [card, ...(card.folded ?? [])].flatMap((item) =>
+      item.wait ? [item.wait] : [],
+    );
+    return {
+      waits:
+        waits.length || !mentionKeys.has(card.key)
+          ? waits
+          : [{ ref: "m", text: "", author: "" }],
+    };
+  }
   function openCard(card: HomeInboxCard) {
     const binding = $inboxView?.binding;
     if (inbox && binding && inbox.owns(binding))
@@ -610,7 +622,7 @@
                   />{/snippet}
                 {#snippet trailing()}<ChatRowEnd
                     time={card.ts ? ago(card.ts) : null}
-                    mention={mentionKeys.has(card.key)}
+                    badge={cardBadge(card)}
                     {lang}
                   />{/snippet}
               </RoomRow>
@@ -765,7 +777,7 @@
                 size="xl"
                 now={$account.now}
                 seen={$account.seen[room.id] ?? 0}
-                waiting={roomNeedsYou(countsOf(me), room.id)}
+                waiting={needsYouHere(me, room.id)}
                 {onnavigate}
                 onmenu={onroommenu}
               />{/each}

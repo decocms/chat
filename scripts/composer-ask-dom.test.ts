@@ -189,6 +189,7 @@ function renderComposer(
   room: Room,
   respond: () => Promise<CommandOutcome> = async () => ({ ok: true }),
   thread = "main",
+  extra: Partial<ComposerProps> = {},
 ) {
   const sent: RoomCommand[] = [];
   const drafts = createComposerDrafts();
@@ -212,6 +213,7 @@ function renderComposer(
     navigate: () => {},
     speechFactory: null,
     mediaFactory: null,
+    ...extra,
   };
   const view = mountView("composer", slot, props);
   active.push(view);
@@ -1218,5 +1220,96 @@ describe("the composer asks to mark a delivered thread done", () => {
     h.q("[data-ask-pill]")!.click();
     await settle();
     expect(h.q("[data-ask-mark-done]")).not.toBeNull();
+  });
+});
+
+describe("the thread's waits on you in the same bar (waits/doneAction.ts)", () => {
+  const wait = (ref: string, text = "") => ({
+    ref,
+    thread: "main",
+    text,
+    author: "you@test",
+    ts: 1,
+  });
+  const ask = (id: number): Message => ({
+    id,
+    thread: "main",
+    author: "you@test",
+    ts: 1_000 + id,
+    text: "@me topa a versão 2?",
+    kind: null,
+  });
+  test("a message for you starts as the pill; the bar offers Responder and ✓ Feito, which waits for Desfazer", async () => {
+    const resolved: string[] = [];
+    const h = renderComposer(roomWith([ask(7)]), undefined, "main", {
+      waits: [wait("m7", "@me topa a versão 2?")],
+      resolveWait: async (ref) => {
+        resolved.push(ref);
+        return true;
+      },
+    });
+    await settle();
+    expect(askShown(h.target)).toBe(false);
+    expect(composerHidden(h.target)).toBe(false);
+    expect(h.q("[data-ask-pill]")?.textContent).toContain(
+      "Uma mensagem pra você",
+    );
+    h.q("[data-ask-pill]")!.click();
+    await settle();
+    expect(h.q("[data-ask-wait]")?.dataset.askWait).toBe("m7");
+    expect(
+      [...h.target.querySelectorAll("[data-ask-option]")].map((el) =>
+        el.textContent?.trim(),
+      ),
+    ).toEqual(["1Responder", "2Feito"]);
+    press("2", document.body);
+    await settle();
+    expect(h.q("[data-ask-wait]")).toBeNull();
+    expect(h.q("[data-done-undo]")).not.toBeNull();
+    expect(resolved).toEqual([]);
+    h.q("[data-done-undo-button]")!.click();
+    await settle();
+    expect(h.q("[data-done-undo]")).toBeNull();
+    expect(h.q("[data-ask-pill]")).not.toBeNull();
+    expect(resolved).toEqual([]);
+  });
+  test("Responder replies to the message in the composer", async () => {
+    const h = renderComposer(roomWith([ask(7)]), undefined, "main", {
+      waits: [wait("m7")],
+    });
+    await settle();
+    h.q("[data-ask-pill]")!.click();
+    await settle();
+    press("1", document.body);
+    await settle();
+    expect(askShown(h.target)).toBe(false);
+    expect(
+      get(
+        h.drafts.entry({ account: "me@test", roomId: "r", thread: "main" })
+          .state,
+      ).replyId,
+    ).toBe(7);
+  });
+  test("a task in review: Aprovar sends the task's status; Ciente resolves an answer at once", async () => {
+    const resolved: string[] = [];
+    const h = renderComposer(roomWith([]), undefined, "main", {
+      waits: [wait("tk1", "Landing nova"), wait("r9", "Achei 4 concorrentes")],
+      resolveWait: async (ref) => {
+        resolved.push(ref);
+        return true;
+      },
+    });
+    await settle();
+    h.q("[data-ask-pill]")!.click();
+    await settle();
+    expect(h.q("[data-ask-wait]")?.dataset.askWait).toBe("tk1");
+    press("1", document.body);
+    await settle();
+    expect(h.sent).toEqual([{ t: "task.status", id: "k1", status: "done" }]);
+    expect(h.q("[data-ask-wait]")?.dataset.askWait).toBe("r9");
+    press("1", document.body);
+    await settle();
+    expect(resolved).toEqual(["r9"]);
+    expect(h.q("[data-composer-ask]")).toBeNull();
   });
 });
