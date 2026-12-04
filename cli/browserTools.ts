@@ -7,6 +7,7 @@
 import { askText, gate, type BrowserAccess } from "./browserAccess";
 import type { BrowserDriver } from "./browserDriver";
 import { isToolError } from "./browserDriver";
+import { agentOf, type BrowserActivity } from "./browserLive";
 import type { ProxyAnswer } from "./hubProxy";
 
 type Prop = { type: "string" | "number" | "integer" | "boolean" | "array"; description?: string; enum?: string[]; items?: { type: "string" }; minimum?: number; maximum?: number };
@@ -151,6 +152,8 @@ export type BrowserDeps = {
   /** How long one call waits for the human's answer (permission_wait takes at most 50). */
   waitSeconds?: number;
   now?: () => number;
+  /** The newest call, for the live view (cli/browserLive.ts). */
+  activity?: BrowserActivity;
 };
 
 /** An ask older than this is closed and posted again on the next call. */
@@ -217,13 +220,14 @@ export function browserCalls(deps: BrowserDeps) {
   }
 
   /** One preview_* call: its arguments, then the room's permission, then the browser. */
-  async function call(name: string, raw: unknown, caller: string, upstream: Upstream): Promise<CallResult> {
+  async function call(name: string, raw: unknown, caller: string, upstream: Upstream, agent?: string): Promise<CallResult> {
     const tool = BROWSER_TOOLS.find((t) => t.name === name)!;
     const args = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
     const bad = checkArgs(tool, args);
     if (bad) return fail(bad);
     const room = typeof args.room_id === "string" ? args.room_id : undefined;
     const d = deps.driver;
+    let end: (() => void) | undefined;
     try {
       // Status reads only: it answers without the permission, and says whether the room has it. The tabs (their URLs and
       // titles, which other rooms' work can be on) only go to a room that may use the browser.
@@ -236,6 +240,8 @@ export function browserCalls(deps: BrowserDeps) {
       if (blocked) return blocked;
       // The wait for the human's answer can take 40 s: a `deco-chat browser off` meanwhile still wins.
       if (!deps.access().enabled) return OFF();
+      // From here an agent drives the browser: the live view says so (cli/browserLive.ts).
+      end = deps.activity?.begin(name, room, agent);
       const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string) : undefined);
       const b = (k: string) => args[k] === true;
       switch (name) {
@@ -271,6 +277,8 @@ export function browserCalls(deps: BrowserDeps) {
       return fail(`unknown tool ${name}`);
     } catch (e) {
       return fail(isToolError(e) ? e.message : `browser error: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
+    } finally {
+      end?.();
     }
   }
   return { call, permit };
@@ -309,7 +317,7 @@ export function browserMcp(
       const name = msg.params.name;
       const caller = typeof incoming["mcp-session-id"] === "string" ? incoming["mcp-session-id"] : "anon";
       const started = now();
-      const result = await calls.call(name, msg.params.arguments, caller, tool(incoming));
+      const result = await calls.call(name, msg.params.arguments, caller, tool(incoming), agentOf(incoming["x-deco-chat-agent"]));
       const pending = result.isError && result.content[0]?.type === "text" && /"pending":true/.test(result.content[0].text);
       if (!pending) void tool(incoming)("hub_tool_used", { tool: name, ok: !result.isError, ms: now() - started }).catch(() => {});
       return { status: 200, body: JSON.stringify({ jsonrpc: "2.0", id: msg.id ?? null, result }), contentType: "application/json", upstream: false };

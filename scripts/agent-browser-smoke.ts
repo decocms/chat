@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserDriver } from "../cli/browserDriver";
+import { browserActivity, browserLive } from "../cli/browserLive";
 
 const home = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 const profile = mkdtempSync(join(tmpdir(), "agent-browser-smoke-"));
@@ -50,6 +51,18 @@ try {
   const shot = await driver.screenshot("s_test", {});
   check(statSync(shot.path).size > 1000, `screenshot: ${shot.path}`);
   rmSync(shot.path, { force: true });
+  // The live view (cli/browserLive.ts): a real CDP screencast of the agent's tab, JPEG frames, a new one on a change.
+  const live = browserLive({ driver, activity: browserActivity() });
+  const frames: Buffer[] = [];
+  const unwatch = live.watch((j) => frames.push(j));
+  for (let i = 0; i < 50 && !frames.length; i++) await new Promise((r) => setTimeout(r, 100));
+  check(frames[0]?.[0] === 0xff && frames[0]?.[1] === 0xd8, `live: a JPEG frame of the tab (${frames[0]?.length ?? 0} bytes)`);
+  const before = frames.length;
+  await driver.evaluate("s_test", "document.body.style.background = 'rgb(200, 30, 30)'");
+  for (let i = 0; i < 50 && frames.length === before; i++) await new Promise((r) => setTimeout(r, 100));
+  check(frames.length > before, "live: a change of the page sends a new frame");
+  unwatch();
+  await live.shutdown();
 } catch (e) {
   failed++;
   console.error(e);
