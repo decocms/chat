@@ -107,6 +107,16 @@ test("back-compat: the old order <agent>-<handle> still names the agent when it 
   ).toEqual(["a_bru1 (notify)"]);
 });
 
+test("a short name never resolves to another person's agent: @claude from someone with no claude", () => {
+  const noClaude: RefCtx = {
+    ...ctx,
+    agents: ctx.agents.filter((a) => a.agent_id !== "a_ana1"),
+  };
+  const r = resolveRefs("@claude e @bruna-claude", noClaude, ANA);
+  expect(agents(r)).toEqual(["a_bru1 (notify)"]);
+  expect(r.unresolved.map((u) => u.raw)).toEqual(["claude"]);
+});
+
 test("spans, @room and the unresolved", () => {
   const r = resolveRefs("oi @ana, @sala e @ninguem", ctx, BRUNA);
   expect(r.people).toEqual([{ email: ANA, start: 3, end: 7 }]);

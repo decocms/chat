@@ -15,6 +15,8 @@
 //  g  one avatar per kind (Gimenes): the same Claude agent shows the same tile (data-agent-kind="claude", the shared
 //     AgentMark) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
 //     Codex agent shows "codex" in all three
+//  h  a short name is only the viewer's own agent: Bia (no revisor) typing @revisor is not purple in the composer and
+//     her sent @revisor is no chip, while her @<handle>-revisor is both
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -438,6 +440,48 @@ try {
     }
     await ana2.screenshot({ path: `${output}/g.png` });
     return kinds;
+  });
+
+  await run("h-short-name-only-own", async () => {
+    const handle =
+      (
+        results["d-other-persons-agent-in-autocomplete"]?.detail as {
+          handle?: string;
+        }
+      )?.handle?.slice(1, -"-revisor".length) ?? "ana-chips";
+    const bia = await person("bia-chips@example.com");
+    await open(bia, room);
+    const field = bia.locator("[data-composer] textarea").first();
+    await field.click();
+    await field.pressSequentially(`short @revisor full @${handle}-revisor x`);
+    await bia.keyboard.press("Escape");
+    const marks = bia.locator("[data-field-mention]");
+    await expect(
+      marks.filter({
+        hasText: new RegExp(`^@${handle.replace(/[.-]/g, "\\$&")}-revisor$`),
+      }),
+    ).toHaveCount(1);
+    await expect(marks.filter({ hasText: /^@revisor$/ })).toHaveCount(0);
+    await bia.screenshot({ path: `${output}/h-composer.png` });
+    await field.fill("");
+    const said = JSON.parse(
+      await post(bia, `/api/books/${room}/post`, {
+        text: `hcase @revisor e @${handle}-revisor`,
+        client_id: `chips-h-${Date.now()}`,
+      }),
+    );
+    assert(said.ok, `post: ${JSON.stringify(said)}`);
+    const row = bia
+      .locator("[data-message-row]")
+      .filter({ hasText: "hcase" })
+      .last();
+    await expect(row).toBeVisible();
+    await expect(row.locator("[data-rich-agent-mention]")).toHaveCount(1);
+    await expect(row.locator("[data-rich-agent-mention]")).toHaveAttribute(
+      "data-agent-owner",
+      email,
+    );
+    await bia.screenshot({ path: `${output}/h-message.png` });
   });
 } finally {
   await writeFile(

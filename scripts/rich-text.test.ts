@@ -649,7 +649,11 @@ test("a person's @claude is a chip of their own agent: @claude to them, '<name>'
   // Viewer jose reads other@'s message: their claude, signed with their name.
   const theirs = richText("@claude, ask @reviewer. Not @claude.x.", "human", {
     ...context,
-    author: { email: "other@test.com", name: "Gimenes", agents: ["reviewer"] },
+    author: {
+      email: "other@test.com",
+      name: "Gimenes",
+      agents: ["claude", "reviewer"],
+    },
   });
   expect(text(theirs)).toBe("@claude, ask @reviewer. Not @claude.x.");
   expect(
@@ -669,7 +673,7 @@ test("a person's @claude is a chip of their own agent: @claude to them, '<name>'
   // The author reads their own message: @claude, and a trailing dot stays text.
   const mine = richText("thanks @claude-2.", "human", {
     ...context,
-    author: { email: "jose@test.com", name: "José" },
+    author: { email: "jose@test.com", name: "José", agents: ["claude-2"] },
   });
   const own = agents(mine)[0]!;
   if (own.kind !== "agent-mention") throw new Error("not an agent");
@@ -745,7 +749,11 @@ test("an agent's name wins over a member whose first name is the same; a known a
   const nodes = richText("@claude @reviewer", "human", {
     ...context,
     room,
-    author: { email: "other@test.com", name: "Gimenes", agents: ["reviewer"] },
+    author: {
+      email: "other@test.com",
+      name: "Gimenes",
+      agents: ["claude", "reviewer"],
+    },
   });
   expect(
     walk(nodes)
@@ -754,6 +762,29 @@ test("an agent's name wins over a member whose first name is the same; a known a
       )
       .map((node) => node.kind),
   ).toEqual(["agent-mention", "mention"]);
+});
+test("a short name is only the author's own agent: @claude from someone with no claude is no one's; @x-claude is", () => {
+  const agents = (nodes: readonly RichNode[]) =>
+    walk(nodes).flatMap((node) =>
+      node.kind === "agent-mention" ? [[node.name, node.owner]] : [],
+    );
+  // Gimenes has no claude here; Pedro does.
+  const nodes = richText("@claude e @pedro-claude", "human", {
+    ...context,
+    author: {
+      email: "other@test.com",
+      name: "Gimenes",
+      agents: ["bugmachine"],
+      fullForms: {
+        "pedro-claude": {
+          agent: "claude",
+          email: "pedro@test.com",
+          ownerName: "Pedro",
+        },
+      },
+    },
+  });
+  expect(agents(nodes)).toEqual([["claude", "pedro@test.com"]]);
 });
 test("the session renders again when the author's agents change", () => {
   const session = createRichSession();

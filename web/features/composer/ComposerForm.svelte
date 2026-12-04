@@ -9,7 +9,6 @@
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
   import { COMPOSER_FRAME } from "./shape";
-  import { AGENT_HANDLE } from "../../../shared/agentNames";
   import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
@@ -649,7 +648,6 @@
     mention={(handle) =>
       knownMention(handle, room, vb.knownNames) ||
       invitePicks.has(handle.toLowerCase()) ||
-      AGENT_HANDLE.test(handle.toLowerCase()) ||
       agents.some(
         (agent) => agent.email === room.me && agent.name === handle,
       ) ||
