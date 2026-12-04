@@ -6,7 +6,20 @@ export const RECENT_THREADS = 3;
 /** Rooms kept per account; the oldest visit drops out past this. */
 const ROOMS_KEPT = 200;
 
-type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
+/** Places kept per account: the search dialog shows the first ones, the rest stand in when one is on screen. */
+const PLACES_KEPT = 10;
+
+type Storage = Pick<globalThis.Storage, "getItem" | "setItem"> &
+  Partial<Pick<globalThis.Storage, "removeItem">>;
+/** What the main view showed: a thread of a room (main included) or of a DM, with its names as they were then. */
+export type RecentPlace = {
+  roomId: string;
+  thread: string;
+  /** The room's title. */
+  room: string;
+  /** The thread's title ("" for main). */
+  title: string;
+};
 export type RoomVisit = {
   /** The thread you were in when you left the room ("main" included). */
   last: string;
@@ -17,6 +30,7 @@ export type RoomVisit = {
 type Visits = Record<string, RoomVisit>;
 
 const key = (account: string) => `vb.visits.${account}`;
+const placesKey = (account: string) => `vb.places.${account}`;
 
 function browserStorage(): Storage | null {
   try {
@@ -51,6 +65,30 @@ function parse(raw: string | null): Visits {
   }
 }
 
+function parsePlaces(raw: string | null): RecentPlace[] {
+  try {
+    const value: unknown = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter(
+        (place: Partial<RecentPlace> | null): place is RecentPlace =>
+          typeof place?.roomId === "string" &&
+          typeof place.thread === "string" &&
+          typeof place.room === "string" &&
+          typeof place.title === "string",
+      )
+      .slice(0, PLACES_KEPT)
+      .map(({ roomId, thread, room, title }) => ({
+        roomId,
+        thread,
+        room,
+        title,
+      }));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The recent list changes only when a thread outside it opens: moving between
  * the three already on top keeps their order, so the row you click stays put.
@@ -73,6 +111,7 @@ export function createRoomVisits(
 ) {
   let account: string | null = null;
   let visits: Visits = {};
+  let places: RecentPlace[] = [];
   const state = writable<{ account: string | null; visits: Visits }>({
     account,
     visits,
@@ -85,7 +124,34 @@ export function createRoomVisits(
     } catch {
       visits = {};
     }
+    try {
+      places = parsePlaces(storage?.getItem(placesKey(next)) ?? null);
+    } catch {
+      places = [];
+    }
     state.set({ account, visits });
+  }
+  /** The place goes to the top of the account's list, once. */
+  function place(next: RecentPlace) {
+    const top = places[0];
+    if (
+      top?.roomId === next.roomId &&
+      top.thread === next.thread &&
+      top.room === next.room &&
+      top.title === next.title
+    )
+      return;
+    places = [
+      next,
+      ...places.filter(
+        (prior) => prior.roomId !== next.roomId || prior.thread !== next.thread,
+      ),
+    ].slice(0, PLACES_KEPT);
+    try {
+      storage?.setItem(placesKey(account!), JSON.stringify(places));
+    } catch {
+      // Without device storage the places last until the tab closes.
+    }
   }
   function save() {
     if (!account) return;
@@ -103,12 +169,23 @@ export function createRoomVisits(
   }
   return {
     state: state as Readable<{ account: string | null; visits: Visits }>,
-    /** A thread of the room is on screen. */
-    enter(owner: string, roomId: string, thread: string) {
+    /** A thread of the room is on screen; `names` are the room's and the thread's titles, for the list of places. */
+    enter(
+      owner: string,
+      roomId: string,
+      thread: string,
+      names: { room?: string; title?: string } = {},
+    ) {
       // The room's old call chat (before each call had its own thread) is never where a room reopens: a person
       // left in it came back to it on every visit (Gimenes, 2026-11-25, "não sai").
       if (thread.startsWith("pre:") || thread === CALL_THREAD) return;
       load(owner);
+      place({
+        roomId,
+        thread,
+        room: names.room ?? "",
+        title: names.title ?? "",
+      });
       const prior = visits[roomId];
       if (prior?.last === thread) return;
       visits = {
@@ -130,6 +207,19 @@ export function createRoomVisits(
     recent(owner: string, roomId: string): readonly string[] {
       load(owner);
       return visits[roomId]?.recent ?? [];
+    },
+    /** The places you had on screen last, on this device, newest first (the one on screen is the first). */
+    places(owner: string): readonly RecentPlace[] {
+      load(owner);
+      return places;
+    },
+    /** Sign-out: the places go, because they keep titles. Where you were in each room (ids only) stays. */
+    forgetPlaces(owner: string | null = account) {
+      if (!owner) return;
+      if (owner === account) places = [];
+      try {
+        storage?.removeItem?.(placesKey(owner));
+      } catch {}
     },
   };
 }

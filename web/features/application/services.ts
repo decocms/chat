@@ -382,6 +382,20 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           .seeOrgRooms(until, AbortSignal.timeout(15_000))
           .then(() => {}),
       meApp: (signal) => accountApi.meApp(signal),
+      recentPlaces: () => {
+        const me = get(personal.state).me?.email,
+          shown = root.read();
+        return me
+          ? visits
+              .places(me)
+              .filter(
+                (place) =>
+                  place.roomId !== currentRoomId() ||
+                  place.roomId !== shown.roomId ||
+                  place.thread !== shown.thread,
+              )
+          : [];
+      },
       joinOrg: async (room) => {
         // Not let in (the room closed meanwhile): it went as a request, and the room's page says so.
         await accountApi.joinOrg(room, AbortSignal.timeout(15_000));
@@ -523,6 +537,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     success: () => {
       browserDrafts().clear();
       browserOutbox().clear();
+      visits.forgetPlaces(get(personal.state).me?.email);
       options.roomCache?.clear();
       browser.navigateDocument("/login?out=1");
     },
@@ -650,7 +665,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         return;
     }
     root.selectThread(thread);
-    visits.enter(scope.account, scope.roomId, thread);
+    visits.enter(scope.account, scope.roomId, thread, {
+      room: room.book.title,
+      title: room.epics.find((epic) => epic.id === thread)?.title,
+    });
     if (
       !owns(scope) ||
       currentLease() !== current ||

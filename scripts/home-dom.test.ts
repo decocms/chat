@@ -1407,6 +1407,50 @@ test("account switch while navigation code loads drops private intent and cannot
   );
 });
 
+test("search: the recent places are the first group, each with its room and thread, and typing takes them away", async () => {
+  const { controller, trigger, code } = await pendingNavigation();
+  controller.openSearch(trigger);
+  code.resolve(NavigationDialogs);
+  await flush();
+  await waitForView(document, '[role="combobox"]');
+  controller.search.state.update((value) => ({
+    ...value,
+    recent: [
+      { roomId: "aaaaaa", thread: "epic-1", room: "Old name", title: "Epic" },
+      { roomId: "zzzzzz", thread: "main", room: "Left room", title: "" },
+      { roomId: "aaaaaa", thread: "epic-2", room: "Room", title: "" },
+    ],
+  }));
+  await flush();
+  const groups = [...document.querySelectorAll('[role="group"]')],
+    options = () => [
+      ...document.querySelectorAll<HTMLAnchorElement>('[role="option"]'),
+    ];
+  expect(groups[0]!.getAttribute("aria-label")).toBe("Recent");
+  const recent = [...groups[0]!.querySelectorAll('[role="option"]')];
+  expect(recent.map((option) => option.getAttribute("href"))).toEqual([
+    "/b/aaaaaa?t=epic-1",
+    "/b/zzzzzz",
+    "/b/aaaaaa?t=epic-2",
+  ]);
+  expect(recent[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(recent[0]!.id).toBe("result-0");
+  // The room's name as /api/me has it now, the thread's as it was when you were there.
+  expect(recent[0]!.textContent).toContain("Room");
+  expect(recent[0]!.textContent).not.toContain("Old name");
+  expect(recent[0]!.textContent).toContain("Epic");
+  // A room that is not in your list keeps the name it had; main and a thread with no title have their own text.
+  expect(recent[1]!.textContent).toContain("Left room");
+  expect(recent[1]!.textContent).toContain("main room");
+  expect(recent[2]!.textContent).toContain("Thread");
+  // The rooms the empty dialog lists come after.
+  expect(options().at(3)!.getAttribute("href")).toBe("/b/aaaaaa");
+  controller.search.edit("Room");
+  await flush();
+  expect(options().map((option) => option.getAttribute("href"))).toEqual([
+    "/b/aaaaaa",
+  ]);
+});
 test("search: a pasted link to a room is one selected row, with no empty text, and a link to an unknown room too", async () => {
   const { controller, trigger, code } = await pendingNavigation();
   controller.openSearch(trigger);

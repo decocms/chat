@@ -957,6 +957,50 @@ test("account revision clears Archived cache and fences late restore before page
   archive.dispose();
   personal.dispose();
 });
+test("search: with nothing typed the three last places come first, the first one selected; typing or a link hides them", async () => {
+  const timer = manualClock(),
+    personal = createPersonalSession(homeApi(), { clock: timer.clock });
+  await personal.refresh();
+  const navigate: unknown[] = [],
+    places = ["e1", "main", "e2", "e3"].map((thread) => ({
+      roomId: thread === "main" ? "aaaaaa" : "bbbbbb",
+      thread,
+      room: "Room",
+      title: thread === "main" ? "" : thread.toUpperCase(),
+    })),
+    search = createSearchSession(
+      personal,
+      (t) => navigate.push(t),
+      timer.clock,
+      () => "http://127.0.0.1:8797",
+      () => places,
+    );
+  search.open();
+  expect(get(search.state).recent).toEqual(places.slice(0, 3));
+  expect(get(search.state).selected).toBe(0);
+  // The recent places, then the rooms the empty dialog lists.
+  expect(search.targets()).toEqual([
+    { roomId: "bbbbbb", thread: "e1" },
+    { roomId: "aaaaaa", thread: "main" },
+    { roomId: "bbbbbb", thread: "e2" },
+    { roomId: "aaaaaa" },
+  ]);
+  search.edit("Room");
+  expect(search.targets()).toEqual([{ roomId: "aaaaaa" }]);
+  search.edit("https://chat.decocms.com/b/cccccc");
+  expect(search.targets()).toMatchObject([{ roomId: "cccccc" }]);
+  search.edit("");
+  expect(search.targets()).toHaveLength(4);
+  search.activate();
+  expect(navigate).toEqual([{ roomId: "bbbbbb", thread: "e1" }]);
+  expect(get(search.state).open).toBe(false);
+  // The list is read when the dialog opens: the place you went to is not in the next one.
+  places.shift();
+  search.open();
+  expect(search.targets()[0]).toEqual({ roomId: "aaaaaa", thread: "main" });
+  search.dispose();
+  personal.dispose();
+});
 test("search: a pasted link to this app parses with the router, on the app's origins only", () => {
   const page = "http://127.0.0.1:8797";
   expect(

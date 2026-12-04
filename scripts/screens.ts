@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2341,6 +2341,7 @@ try {
   if (flag("forward")) await forwardScreens(browser, shots);
   if (flag("search")) await searchScreens(browser, shots);
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
+  if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -2984,6 +2985,177 @@ async function forwardScreens(
   await phone.locator("[data-forward-copy]").tap();
   await copied(phone, false);
   await shot(phone, "forward-copied-390.png");
+}
+
+/**
+ * The recent places in the search dialog (--searchrecent). At 1440 px (Portuguese): after a room's main, one of its
+ * threads and a second room, the dialog with nothing typed, the thread after Enter, the dialog there (the second room
+ * is first), the second room after Enter, and the dialog after a reload. At 390 px (English): the dialog with nothing
+ * typed. The run fails if "Recentes" is not the first group, if the place on screen is in it, if its first row is not
+ * the place you were in before and selected, if Enter reloads the page or opens another place, or if typing keeps
+ * the group.
+ */
+async function searchRecentScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const create = async (title: string) => {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    if (!made.ok) throw new Error(`create room: ${made.status}`);
+    return ((await made.json()) as { id: string }).id;
+  };
+  const room = await create("Projeto Aurora"),
+    other = await create("Sala de apoio"),
+    thread = "e0000002",
+    topic = "Preparar a demo de sexta";
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  /** Opens a place by its address and waits until the device has it as the last place. */
+  const visit = async (page: Page, id: string, at = "main") => {
+    await page.goto(`${base}/b/${id}${at === "main" ? "" : `?t=${at}`}`, {
+      waitUntil: "networkidle",
+    });
+    await onScreen(page, id, at);
+  };
+  const onScreen = (page: Page, id: string, at = "main") =>
+    page.waitForFunction(
+      ({ id, at }) =>
+        Object.keys(localStorage).some((key) => {
+          if (!key.startsWith("vb.places.")) return false;
+          const [last] = JSON.parse(localStorage.getItem(key) ?? "[]") as {
+            roomId: string;
+            thread: string;
+          }[];
+          return last?.roomId === id && last.thread === at;
+        }),
+      { id, at },
+    );
+  const open = async (page: Page) => {
+    await page.keyboard.press("Control+KeyK");
+    await page.locator("[data-search] [role=combobox]").waitFor();
+    await page.waitForTimeout(500);
+  };
+  /** The first group is the recent places: these rows (text in each), the first one selected. */
+  const recent = async (
+    page: Page,
+    label: string,
+    rows: string[][],
+    how: string,
+  ) => {
+    const group = page.locator("[data-search] [role=group]").first();
+    if ((await group.getAttribute("aria-label")) !== label)
+      throw new Error(
+        `${how}: the first group is "${await group.getAttribute("aria-label")}"`,
+      );
+    const options = group.locator("[role=option]");
+    if ((await options.count()) !== rows.length)
+      throw new Error(`${how}: ${await options.count()} recent places`);
+    for (const [index, parts] of rows.entries()) {
+      const text = (await options.nth(index).textContent()) ?? "";
+      for (const part of parts)
+        if (!text.includes(part))
+          throw new Error(`${how}: row ${index + 1} reads "${text.trim()}"`);
+    }
+    if ((await options.first().getAttribute("aria-selected")) !== "true")
+      throw new Error(`${how}: the first recent place is not selected`);
+  };
+
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const desk = await context.newPage();
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(desk, room, [{ t: "epic", title: topic, id: thread }]);
+  await desk.getByText(topic).first().waitFor();
+  await desk.waitForTimeout(2500);
+  await visit(desk, room);
+  await visit(desk, room, thread);
+  await visit(desk, other);
+  await open(desk);
+  await recent(
+    desk,
+    "Recentes",
+    [
+      ["Projeto Aurora", topic],
+      ["Projeto Aurora", "sala principal"],
+    ],
+    "in the second room",
+  );
+  await shot(desk, "searchrecent-1440.png");
+  // Enter goes there inside the app: a reload would lose this mark.
+  await desk.evaluate(() => {
+    (window as unknown as { kept?: true }).kept = true;
+  });
+  for (const [turn, back] of [true, false, true].entries()) {
+    await desk.keyboard.press("Enter");
+    await desk.waitForURL(
+      back ? `${base}/b/${room}?t=${thread}` : `${base}/b/${other}`,
+    );
+    await onScreen(desk, back ? room : other, back ? thread : "main");
+    if (await desk.locator("[data-search]").isVisible())
+      throw new Error("the search dialog stayed open after Enter");
+    if (turn === 0) {
+      await desk
+        .locator("[data-thread-title]", { hasText: topic })
+        .first()
+        .waitFor();
+      await shot(desk, "searchrecent-back-1440.png");
+    }
+    await open(desk);
+    await recent(
+      desk,
+      "Recentes",
+      back
+        ? [["Sala de apoio"], ["Projeto Aurora", "sala principal"]]
+        : [
+            ["Projeto Aurora", topic],
+            ["Projeto Aurora", "sala principal"],
+          ],
+      `after Enter number ${turn + 1}`,
+    );
+    if (turn === 0) await shot(desk, "searchrecent-toggle-1440.png");
+  }
+  if (!(await desk.evaluate(() => (window as unknown as { kept?: true }).kept)))
+    throw new Error("Enter on a recent place reloaded the page");
+  // Typing takes the group away: the rooms are searched as before.
+  await desk.locator("[data-search] [role=combobox]").fill("Sala de apoio");
+  await desk.waitForTimeout(900);
+  const typed = desk.locator("[data-search] [role=group]").first();
+  if ((await typed.getAttribute("aria-label")) === "Recentes")
+    throw new Error("the recent places stayed with text typed");
+  await shot(desk, "searchrecent-typed-1440.png");
+  await desk.keyboard.press("Escape");
+  await desk.reload({ waitUntil: "networkidle" });
+  await open(desk);
+  await recent(
+    desk,
+    "Recentes",
+    [["Sala de apoio"], ["Projeto Aurora", "sala principal"]],
+    "after a reload",
+  );
+  await shot(desk, "searchrecent-reload-1440.png");
+  await context.close();
+
+  const mobile = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "en-US",
+  });
+  const phone = await mobile.newPage();
+  await visit(phone, room, thread);
+  await visit(phone, other);
+  await open(phone);
+  await recent(phone, "Recent", [["Projeto Aurora", topic]], "at 390 px");
+  await shot(phone, "searchrecent-390.png");
+  await mobile.close();
 }
 
 /**

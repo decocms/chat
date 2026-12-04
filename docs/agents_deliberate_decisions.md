@@ -4721,3 +4721,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Text that is exactly a link to a room is no longer searched as text.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · feat/palette-recent-places · The search dialog starts with your last places
+
+- Agent: Claude Fable 5.2
+- Context: The request was for the search dialog (Cmd+K), with nothing typed, to list the last three threads on screen first, so that Cmd+K and Enter goes back to the place before, and again goes forward. A place is a thread of a room, a room's main, or a DM. The request did not say where the list is kept, where the titles come from, or what happens to a room that is not yours any more.
+- Decision:
+  - The list is in `web/features/navigation/recent.ts`, next to where you were in each room (`createRoomVisits`), in its own `localStorage` key for each account (`vb.places.<email>`), ten places. `enter` writes it, and `enter` is called from the one function that puts a thread on screen (`flushTarget` in `application/services.ts`). Thus each path counts: the rail, the sidebar, a link, search, back and forward. A suggestion's preview and the old call chat are not places, as for `last`.
+  - The dialog reads the list when it opens and keeps the first three without the place on screen. They are the group "Recentes", before the rooms that the empty dialog lists, and the first one is selected. Text in the field takes the group away. A pasted link stays the one row.
+  - A place keeps the room's title and the thread's title as they were when you were there. The row shows the room's name from `/api/me` when it has the room, else the kept one. It shows the kept thread title, "sala principal" for a room's main, nothing for a DM's main, and "Thread" for a thread with no title. No request is made for a title.
+  - A room that is not in your list any more is not left out. It can be an archived room that you still read, and the room's own access flow answers when you open it.
+  - Sign-out removes the list from the device (`forgetPlaces`), with the drafts, because it keeps titles. An expired session does not remove it.
+  - No new `track()` event: the rows are results of the search dialog, not a new surface.
+- Other options: Keep only ids and read the titles from the saved rooms in IndexedDB when the dialog opens (an async read on each Cmd+K). Make the list from `vb.visits` (it keeps one thread for each room, so two threads of one room cannot alternate). Leave out a room that `/api/me` does not list (this breaks the back and forth with an archived room). Keep the list on the server, for each account on all devices (not asked: the request is about this screen).
+- Risk: low. A thread or a room that changed its name shows the old one until you open it again, for a room only when `/api/me` does not list it.
+- Undo: Revert the commit. The `vb.places.<email>` keys stay in the browsers and nothing reads them.
+- Status: open
