@@ -38,6 +38,7 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 | update checks (`/cli.mjs`, `/api/tray/latest`)        | direct                                              | hub `GET /origin?path=` (only these paths)                                  |
 | session refresh (`/oauth/token`)                      | every process that called                           | only the hub                                                                |
 | `deco-chat login` (`/oauth/register`, `/oauth/token`) | direct                                              | direct: it makes the session the hub runs on                                |
+| `deco-chat call preview_*` (the agent browser)        | none                                                | the hub answers it on this computer, never sent on ([agent-browser.md](agent-browser.md)) |
 
 - Any command that needs deco.chat starts the hub if it is not running (`ensureHub`). If it cannot start, the command fails with a clear message. There is no direct path.
 - The hub forwards the caller's `mcp-session-id` and `x-deco-chat-*` headers (agent, seat, session, folder, role, context, CLI version) and sets the machine headers and the session itself. A hub's own error says so in `x-deco-chat-hub-error` (`fatal`: the CLI dies with its message, such as "Not logged in"; `transient`: loops retry).

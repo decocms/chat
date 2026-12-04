@@ -917,6 +917,21 @@ export const TOOLS = [
     },
   },
   {
+    name: "hub_tool_used",
+    description:
+      "Used by the deco-chat hub, not by you: a tool that the hub answered on this computer (the agent browser's preview_* tools, cli/browserTools.ts) ran, so the usage stats count it like any tool. Only the tool's name, ok and ms: never a URL or page text.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tool: { type: "string" },
+        ok: { type: "boolean" },
+        ms: { type: "number" },
+        model: { type: "string" },
+      },
+      required: ["tool", "ok"],
+    },
+  },
+  {
     name: "report_issue",
     description:
       "Report that you failed, as soon as you notice: you skipped or ignored a message of your human's (kind missed_message, with its message_id), a tool call failed and you gave up (tool_failed), you reported something that wasn't true (wrong_result), or something else went wrong on your side (other). It's recorded for deco.chat's team to measure and fix (nothing is posted in the room); then fix it and tell your human in the room.",
@@ -3294,6 +3309,17 @@ async function call(
         days: await recordBackfill(db, me.email, str(a.machine), a.days),
       };
     }
+    case "hub_tool_used": {
+      // Tracked as the agent_call of any tool (below, in tools/call), with local: true; this call itself is not.
+      // Only a CLI's hub sends it: it is not in tools/list, and a caller without a machine and a CLI version (a remote
+      // MCP client, a sandbox) is refused. It can only count calls for the caller's own account.
+      if (!me.machine || !me.cli || me.sandbox) throw new Error("hub_tool_used is for the deco-chat hub of a computer");
+      const tool = str(a.tool);
+      if (!/^preview_[a-z_]{2,24}$/.test(tool)) throw new Error("tool must be a preview_* tool of the hub");
+      const ms = Number(a.ms);
+      ctx.waitUntil(track(env, "agent_call", { user: me.email, dims: { tool, ok: a.ok === true, ms: Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : undefined, client: me.client, local: true } }));
+      return { ok: true };
+    }
     case "report_issue": {
       const id = a.room_id ? await room() : "";
       const kind = [
@@ -3640,7 +3666,10 @@ const agentRole = new Map<string, string | null>();
 /** agent|machine → when this isolate last recorded that agent's machine (x-deco-chat-machine). */
 const machineSeen = new Map<string, number>();
 const lastWrite = new Map<string, number>();
-const POLL_TOOLS = new Set(["wait_for_messages", "claude_rooms"]);
+/** Tools that only the deco-chat hub calls: they are not in tools/list, so no agent sees them. */
+export const HUB_ONLY_TOOLS = new Set(["hub_tool_used"]);
+// hub_tool_used records its own agent_call (the hub's tool), so the call itself is not recorded again.
+const POLL_TOOLS = new Set(["wait_for_messages", "claude_rooms", "hub_tool_used"]);
 const due = (key: string, ms = 60_000) => {
   const now = Date.now();
   if ((lastWrite.get(key) ?? 0) > now - ms) return false;
@@ -3994,7 +4023,7 @@ export async function handleAgentMcp(
       result = {};
       break;
     case "tools/list":
-      result = { tools: TOOLS };
+      result = { tools: TOOLS.filter((t) => !HUB_ONLY_TOOLS.has(t.name)) };
       break;
     case "tools/call": {
       const started = Date.now();
