@@ -5034,3 +5034,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-04 · feat/favorite-channels · Stars wait for the room list
+
+- Agent: gpt-6.2-sol
+- Context: A star could disappear between the write response and the new room list. Stars set close together could show in room-list order.
+- Decision: The browser keeps each change until the room list confirms it. The browser uses the next time for a new star. The server assigns a time greater than the last star for that person and keeps the time of a repeated star. The search results use a grid so that a room link and its star have separate cells.
+- Other options: Load the room list before drawing the change. That would delay the star until the network answers.
+- Risk: low.
+- Undo: Revert this commit.

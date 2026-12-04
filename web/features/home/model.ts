@@ -36,24 +36,22 @@ export const orderedRooms = (books: readonly RoomSummary[]) =>
 /** Your rooms without the DMs (those are listed with your DMs, `dmEntries`). */
 export const roomsOnly = (books: readonly RoomSummary[]) =>
   books.filter((room) => !room.dm);
-/** Whether a room has your star: a change on this screen (`starred`) wins until /api/me shows it. */
-export const isFavorite = (
-  room: RoomSummary,
-  starred: Readonly<Record<string, boolean>> = {},
-) => starred[room.id] ?? !!room.favorite_at;
-/** Your Favoritos (the desktop sidebar's top section): the rooms with your star, in the order you starred them. A
- *  room starred on this screen, not yet in /api/me, comes last. */
+type Starred = Readonly<Record<string, number | null>>;
+function favoriteAt(room: RoomSummary, starred: Starred) {
+  const pending = starred[room.id];
+  return pending === undefined ? (room.favorite_at ?? 0) : (pending ?? 0);
+}
+/** A change on this screen wins until /api/me shows it. */
+export const isFavorite = (room: RoomSummary, starred: Starred = {}) =>
+  favoriteAt(room, starred) > 0;
+/** The desktop sidebar lists the starred rooms in the order of their stars. */
 export const favoriteRooms = (
   books: readonly RoomSummary[],
-  starred: Readonly<Record<string, boolean>> = {},
+  starred: Starred = {},
 ) =>
   roomsOnly(books)
     .filter((room) => isFavorite(room, starred))
-    .sort(
-      (a, b) =>
-        (a.favorite_at ?? Number.MAX_SAFE_INTEGER) -
-        (b.favorite_at ?? Number.MAX_SAFE_INTEGER),
-    );
+    .sort((a, b) => favoriteAt(a, starred) - favoriteAt(b, starred));
 /** One DM in your list: whom it's with, and its room (a stand-in with the same id until someone writes). */
 export type DmEntry = {
   /** The other person's email; yours for "Você". */
