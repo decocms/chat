@@ -181,7 +181,9 @@ test("the room finds the reply's agent and the thread's owner; main has no owner
   f.seat("claude");
   f.seat("claude-2");
   // @name.
-  expect(await f.to(f.post("main", ME, "@me-claude-2 sobe a #12"))).toMatchObject({
+  expect(
+    await f.to(f.post("main", ME, "@me-claude-2 sobe a #12")),
+  ).toMatchObject({
     names: ["claude-2"],
     by: "at",
   });
@@ -668,9 +670,9 @@ test("wakePlan: router on holds with the mentions in now; router off: @name, rep
   expect((await plan(said)).get(ME)).toEqual({ to: [] });
   // Router off: the address alone.
   f.db.run(`INSERT INTO users (email, router) VALUES (?, 0)`, [ME]);
-  expect((await plan(f.post("main", ME, "@me-claude-2 de novo"))).get(ME)).toEqual(
-    { to: ["a_idclaude2"] },
-  );
+  expect(
+    (await plan(f.post("main", ME, "@me-claude-2 de novo"))).get(ME),
+  ).toEqual({ to: ["a_idclaude2"] });
   expect((await plan(f.post("main", ME, "sobe a #13"))).has(ME)).toBe(false);
   expect(
     (await plan(f.post("main", OTHER, "valeu", { reply: said }))).get(ME),
@@ -718,21 +720,25 @@ test("router by id (refs plan, item 7): the @ step reads the refs; reply and own
       .toArray()[0] as Parameters<InstanceType<typeof Book>["addrInput"]>[1];
   const plan = async (id: number) =>
     await f.book.wakePlan(ROOM, row(id), [ME, OTHER]);
-  // The wake plan writes the refs from its own reads.
-  const mine = f.post("main", ME, "@me-claude-2 sobe a #12");
+  // The text is stored with the mention as a link to the agent's id (PR 2); the wake plan reads the id from it and
+  // writes no refs.
+  const linked = await f.book.linkText("@me-claude-2 sobe a #12");
+  expect(linked).toBe(
+    "[@me-claude-2](https://chat.decocms.com/a/a_idclaude2) sobe a #12",
+  );
+  const mine = f.post("main", ME, linked);
   expect((await plan(mine)).get(ME)).toMatchObject({
     hold: true,
     now: ["a_idclaude2"],
   });
-  expect(JSON.parse((row(mine) as { refs: string }).refs).agents).toEqual([
-    { agent_id: "a_idclaude2", start: 0, end: 12, addresses: true },
-  ]);
+  expect((row(mine) as { refs: string | null }).refs).toBeNull();
   // Another person's full form notifies, never wakes at the @ step.
-  const full = f.post("main", OTHER, "@me-claude-2 olha isso");
+  const full = f.post(
+    "main",
+    OTHER,
+    await f.book.linkText("@me-claude-2 olha isso"),
+  );
   expect((await plan(full)).get(ME)).toMatchObject({ hold: true, now: [] });
-  expect(JSON.parse((row(full) as { refs: string }).refs).agents).toEqual([
-    { agent_id: "a_idclaude2", start: 0, end: 12, addresses: false },
-  ]);
   // Another person's reply to claude-2, and their message in claude's thread: still theirs.
   const said = f.post("main", ME, "feito", { agent: "claude-2" });
   expect(

@@ -14,7 +14,6 @@
   import { browserFireCapture } from "./fireAudio";
   import { onDestroy, onMount, untrack } from "svelte";
   import { get } from "svelte/store";
-  import type { RefPick } from "../../../shared/refs";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
@@ -27,6 +26,8 @@
     roomPicks,
     roomReference,
     roomLinks,
+    mentionFieldLinks,
+    mentionInsert,
     appLinksIn,
     quoteSnippet,
     composerError,
@@ -130,20 +131,6 @@
   );
   // The people picked with "Convidar" in this draft (@handle → email): the send brings the ones still named in.
   let invitePicks = $state(new Map<string, string>());
-  // Who was picked from the @ list (refs plan, item 10), kept with the draft once its text has the insert: a draft
-  // update before that would put the old text back in the field.
-  let refPicks = $state.raw<RefPick[]>(
-    untrack(() => get(entry.state).picks ?? []),
-  );
-  $effect(() => {
-    void $draft.text;
-    untrack(() => {
-      const picks = refPicks;
-      const saved = get(entry.state).picks ?? [];
-      if (saved !== picks && (picks.length || saved.length))
-        entry.state.update((s) => ({ ...s, picks }));
-    });
-  });
   // Any link to this app in the draft asks the chat's resolver where it goes, so the field draws its chip (the plain
   // link shows until the answer comes). A link still being typed at the end of the text waits for what comes after
   // it; a paste or a drop asks at once.
@@ -260,26 +247,12 @@
     if (!mentions || !pick) return;
     if (pick.invite)
       invitePicks = new Map(invitePicks).set(pick.handle, pick.email);
-    // Replace the typed "@par" (from its @ to the caret) with the handle.
-    // Read before the caret moves: the open @ list is derived from it.
-    const start = mentions.start;
+    // Replace the typed "@par" (from its @ to the caret) with the mention: the link to who was picked, by id
+    // (mentions-as-links plan, PR 2), which the field draws as the purple @name. Read before the caret moves: the open
+    // @ list is derived from it.
     selectionEnd = caret;
-    caret = start;
-    field?.insert(`@${pick.handle} `);
-    // Who was picked, with the span it inserts (refs plan, item 10): sent as `mentions` while the text still has it.
-    const id = pick.agent
-      ? pick.agent_id
-      : pick.invite
-        ? undefined
-        : pick.email;
-    if (id) {
-      const end = start + 1 + pick.handle.length;
-      const kind: "agent" | "person" = pick.agent ? "agent" : "person";
-      refPicks = [
-        ...refPicks.filter((p) => p.start !== start),
-        { kind, id, start, end },
-      ];
-    }
+    caret = mentions.start;
+    field?.insert(`${mentionInsert(pick, room)} `);
   }
   function keydown(event: KeyboardEvent) {
     if (items.length) {
@@ -637,7 +610,6 @@
         onsend?.();
       const invite = mentionInvitesIn($draft.text, invitePicks, room);
       if (invite.length) invitePicks = new Map();
-      refPicks = [];
       void entry.submit({ invite });
     }}
     onkeydown={keydown}
@@ -646,20 +618,18 @@
       invitePicks.has(handle.toLowerCase()) ||
       // An agent only by its full form, yours too (Gimenes: no short aliases), as the chat's chips read it
       // (chat/model.ts mentionAuthor); your sandboxes are in it too (room-scope/controller.ts).
-      Object.hasOwn(agentsByFull, foldHandle(handle)) ||
-      refPicks.some(
-        (pick) =>
-          pick.kind === "agent" &&
-          $draft.text.slice(pick.start + 1, pick.end) === handle,
-      )}
+      Object.hasOwn(agentsByFull, foldHandle(handle))}
     links={(text) =>
-      roomLinks(text, rooms, room, window.location.href, {
-        read: (link) => {
-          const state = linkResolver.read(link, room);
-          return state.status === "ready" ? state.value : null;
-        },
-        t: vb.t,
-      })}
+      [
+        ...roomLinks(text, rooms, room, window.location.href, {
+          read: (link) => {
+            const state = linkResolver.read(link, room);
+            return state.status === "ready" ? state.value : null;
+          },
+          t: vb.t,
+        }),
+        ...mentionFieldLinks(text, room, agents, window.location.href),
+      ].sort((a, b) => a.start - b.start)}
     t={vb.t}
     locale={vb.locale || "pt-BR"}
     id="input"

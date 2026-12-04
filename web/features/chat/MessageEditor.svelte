@@ -13,6 +13,7 @@
     markdownShortcut,
   } from "../composer/markdownShortcuts";
   import { stopEditing } from "./editing";
+  import { flatText } from "../../../shared/inline/flatten";
   let {
     message,
     actions,
@@ -24,7 +25,14 @@
   } = $props();
   // Your message, edited in place like Discord: the text becomes a box as wide as the text was, Enter saves (Shift+Enter
   // is a new line), Esc cancels. The same "msg.edit" the edit dialog sent.
-  let text = $state(untrack(() => message.text)),
+  // Its mention links read as the current @names (mentions-as-links plan, PR 2): you edit what you see, and the server
+  // links the @names again on save, so they are chips again.
+  const shown = untrack(() =>
+    flatText(message.text ?? "", (kind, id) =>
+      kind === "agent" ? vb.agentsById?.[id]?.full : undefined,
+    ),
+  );
+  let text = $state(shown),
     busy = $state(false),
     error = $state(""),
     picking = $state(false),
@@ -48,7 +56,7 @@
     if (busy) return;
     // An empty text does not delete the message: that is the delete button, which asks first.
     if (!text.trim()) return;
-    if (text === message.text) {
+    if (text === shown) {
       cancel();
       return;
     }

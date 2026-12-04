@@ -1,4 +1,3 @@
-import type { SentRefs } from "../../../shared/refs";
 import { classify } from "../optimistic";
 import type { Attachment } from "../../../shared/room";
 import type { ChatMessage } from "../../app/chatTypes";
@@ -18,8 +17,6 @@ export type OutboxItem = {
   files: Attachment[];
   replyId?: number;
   invite?: string[];
-  /** The picks from the @ list that still match the text (refs plan, item 10): sent as `mentions`. */
-  mentions?: SentRefs;
   /** When it was sent: its time in the chat until the room's copy replaces it. */
   ts: number;
   /** The room's newest message id when it was sent (the content match of an old server, and its pop-in). */

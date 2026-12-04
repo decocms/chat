@@ -24,6 +24,18 @@ const ME = "ana@test.local",
   OTHER = "bruna@test.local",
   ROOM = "room01";
 
+const UID_ME = "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+  UID_OTHER = "bbbbbbbbbbbbbbbbbbbbbbbbbb";
+const agentLink = (id: string, label: string) =>
+  `[@${label}](https://chat.decocms.com/a/${id})`;
+const personLink = (uid: string, label: string) =>
+  `[@${label}](https://chat.decocms.com/u/${uid})`;
+const textOf = (f: { room: Database }, id: number) =>
+  (
+    f.room.query(`SELECT text FROM messages WHERE id = ?`).get(id) as {
+      text: string;
+    }
+  ).text;
 function d1(db: Database) {
   const prepare = (query: string) => {
     const bound = (...params: (string | number | null)[]) => ({
@@ -49,7 +61,7 @@ function fixture() {
     `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, role TEXT, machine_id TEXT, persona_id TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER)`,
     `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
     `CREATE TABLE members (book_id TEXT, email TEXT)`,
-    `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
+    `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, uid TEXT)`,
     `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, last_agent INTEGER, last_agent_agent_id TEXT)`,
     `CREATE TABLE router_feedback (book_id TEXT, msg_id INTEGER, action TEXT, who TEXT, agent_id TEXT)`,
     `CREATE TABLE router_cases (book_id TEXT, msg_id INTEGER, email TEXT, agent_id TEXT)`,
@@ -64,10 +76,10 @@ function fixture() {
     ME,
   ]);
   db.run(`INSERT INTO members VALUES (?, ?), (?, ?)`, [ROOM, ME, ROOM, OTHER]);
-  db.run(`INSERT INTO users VALUES (?, 'Ana', 'ana'), (?, 'Bruna', 'bruna')`, [
-    ME,
-    OTHER,
-  ]);
+  db.run(
+    `INSERT INTO users VALUES (?, 'Ana', 'ana', '${UID_ME}'), (?, 'Bruna', 'bruna', '${UID_OTHER}')`,
+    [ME, OTHER],
+  );
   for (const [email, name] of [
     [ME, "claude"],
     [OTHER, "claude"],
@@ -143,7 +155,7 @@ function fixture() {
   return { book, room, db, agentId, settle, rev, row };
 }
 
-test("a post stores its agent and who it mentions; the refs write does not bump rev", async () => {
+test("an agent's post is stored with its mentions as links (PR 2); no refs are written, rev does not move", async () => {
   const f = fixture();
   const a = f.agentId(ME);
   const posted = (await f.book.agentPost(
@@ -171,21 +183,10 @@ test("a post stores its agent and who it mentions; the refs write does not bump 
   expect(f.rev()).toBe(r0);
   const row = f.row(posted.id);
   expect(row.agent_id).toBe(a);
-  expect(JSON.parse(row.refs!)).toEqual({
-    people: [{ email: OTHER, start: 16, end: 22 }],
-    agents: [
-      { agent_id: f.agentId(OTHER), start: 0, end: 13, addresses: false },
-    ],
-    unresolved: [],
-  });
-  // A message with no @tag gets empty refs (no D1 read).
-  const plain = f.book.addMessage("main", OTHER, "bom dia");
-  await f.settle();
-  expect(JSON.parse(f.row(plain.id).refs!)).toEqual({
-    people: [],
-    agents: [],
-    unresolved: [],
-  });
+  expect(row.refs).toBeNull();
+  expect(textOf(f, posted.id)).toBe(
+    `${agentLink(f.agentId(OTHER), "bruna-claude")} e ${personLink(UID_OTHER, "bruna")}, olhem`,
+  );
 });
 
 test("ack, claim and receipt store the agent id", async () => {
@@ -228,7 +229,7 @@ test("ack, claim and receipt store the agent id", async () => {
 
 test("an edit resolves its refs again and sends them in msgEdit", async () => {
   const f = fixture();
-  const m = f.book.addMessage("main", ME, "oi @bruna");
+  const m = f.book.addMessage("main", ME, await f.book.linkText("oi @bruna"));
   await f.settle();
   const sent: unknown[] = [];
   Object.assign(f.book, {
@@ -241,9 +242,17 @@ test("an edit resolves its refs again and sends them in msgEdit", async () => {
       "na verdade @ana-claude",
     ),
   ).toEqual({ ok: true });
+  const linked = `na verdade ${agentLink(f.agentId(ME), "ana-claude")}`;
   const refs = {
     people: [],
-    agents: [{ agent_id: f.agentId(ME), start: 11, end: 22, addresses: true }],
+    agents: [
+      {
+        agent_id: f.agentId(ME),
+        start: 11,
+        end: linked.length,
+        addresses: true,
+      },
+    ],
     unresolved: [],
   };
   expect(JSON.parse(f.row(m.id).refs!)).toEqual(refs);
@@ -251,7 +260,7 @@ test("an edit resolves its refs again and sends them in msgEdit", async () => {
     {
       t: "msgEdit",
       id: m.id,
-      text: "na verdade @ana-claude",
+      text: linked,
       edited: expect.any(Number),
       refs,
     },
@@ -264,20 +273,21 @@ const privateReply = async (f: ReturnType<typeof fixture>) => {
     kind: "agent",
     choices: { options: ["sim", "não"], multi: false },
   });
-  const reply = f.book.addMessage("main", ME, "@bruna sim", {
-    replyTo: ask.id,
-  });
+  const reply = f.book.addMessage(
+    "main",
+    ME,
+    await f.book.linkText("@bruna sim"),
+    { replyTo: ask.id },
+  );
   await f.settle();
   expect(
     f.room.query(`SELECT private_to FROM messages WHERE id = ?`).get(reply.id),
   ).toEqual({ private_to: ME });
-  expect(JSON.parse(f.row(reply.id).refs!).people).toEqual([
-    { email: OTHER, start: 0, end: 6 },
-  ]);
+  expect(f.row(reply.id).refs).toBeNull();
   return reply;
 };
 
-test("a post's mentions: the composer's pick stands where the text allows it", async () => {
+test("a post's text is linked before it is stored; an old client's picks are not needed", async () => {
   const f = fixture();
   const out = (await f.book.humanPost(
     ROOM,
@@ -295,10 +305,11 @@ test("a post's mentions: the composer's pick stands where the text allows it", a
     },
   )) as { ok: true; id: number };
   await f.settle();
-  // The trim comes first; the pick at 14..18 is no token and is dropped.
-  expect(JSON.parse(f.row(out.id).refs!).agents).toEqual([
-    { agent_id: f.agentId(OTHER), start: 0, end: 13, addresses: false },
-  ]);
+  // The trim comes first, then the link; the id comes from the room, not from the client.
+  expect(textOf(f, out.id)).toBe(
+    `${agentLink(f.agentId(OTHER), "bruna-claude")} olha`,
+  );
+  expect(f.row(out.id).refs).toBeNull();
 });
 
 test("read_room: ids beside the names, and participants of the members only", async () => {
@@ -308,7 +319,11 @@ test("read_room: ids beside the names, and participants of the members only", as
     [ROOM],
   );
   const a = f.agentId(ME);
-  const m = f.book.addMessage("main", ME, "@ana-claude faz isso");
+  const m = f.book.addMessage(
+    "main",
+    ME,
+    await f.book.linkText("@ana-claude faz isso"),
+  );
   await f.settle();
   f.room.run(
     `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, 's_a', ?, 'claude', ?, ?)`,
@@ -323,8 +338,14 @@ test("read_room: ids beside the names, and participants of the members only", as
   expect(msg.to_agent_ids).toEqual([a]);
   expect(msg.claimed_by).toBe("@claude");
   expect(msg.claimed_by_id).toBe(a);
+  // Its refs come from the link, read by id (no stored refs since PR 2).
   expect(msg.refs?.agents).toEqual([
-    { agent_id: a, start: 0, end: 11, addresses: true },
+    {
+      agent_id: a,
+      start: 0,
+      end: agentLink(a, "ana-claude").length,
+      addresses: true,
+    },
   ]);
   expect(Object.keys(out.participants.people).sort()).toEqual([ME, OTHER]);
   expect(out.participants.agents[f.agentId(OTHER)]).toEqual({
@@ -369,8 +390,13 @@ test("privacy: a private message's people stay out of read_room, search, msgEdit
     ),
   ).toEqual({ ok: true });
   expect(sent[0]!.refs!.people).toEqual([]);
+  // The stored refs keep them (the edit wrote them); the stored text has the link, which only its owner reads.
   expect(JSON.parse(f.row(reply.id).refs!).people).toEqual([
-    { email: OTHER, start: 0, end: 6 },
+    {
+      email: OTHER,
+      start: 0,
+      end: personLink(UID_OTHER, "bruna").length,
+    },
   ]);
 });
 
@@ -567,8 +593,6 @@ test("backfill: ids from connection evidence only, unresolved refs, no rev, idem
 });
 
 // ---- mentions as links, PR 1 (read side): nothing writes a link yet, every reader takes one ----
-const agentLink = (id: string, label: string) =>
-  `[@${label}](https://chat.decocms.com/a/${id})`;
 
 test("links: a mention link names its seated agent by id (a stale label too); quoted, it never addresses", async () => {
   const f = fixture();
@@ -576,7 +600,8 @@ test("links: a mention link names its seated agent by id (a stale label too); qu
   const text = `${agentLink(mine, "old-name")} faz isso\n> ${agentLink(mine, "x")} citado\n${agentLink("a_nobody", "ghost")}`;
   const m = f.book.addMessage("main", ME, text);
   await f.settle();
-  const refs = JSON.parse(f.row(m.id).refs!);
+  const read = await f.book.agentRead(ROOM, 0, ME, { agents: [] });
+  const refs = read.messages.find((x) => x.id === m.id)!.refs!;
   expect(refs.agents).toEqual([
     {
       agent_id: mine,
@@ -627,8 +652,16 @@ test("an edit whose refs cannot be resolved keeps the old refs (never NULL)", as
   const f = fixture();
   const m = f.book.addMessage("main", ME, "oi @bruna");
   await f.settle();
+  // An old message's refs (written before PR 2).
+  f.room.run(`UPDATE messages SET refs = ? WHERE id = ?`, [
+    JSON.stringify({
+      people: [{ email: OTHER, start: 3, end: 9 }],
+      agents: [],
+      unresolved: [],
+    }),
+    m.id,
+  ]);
   const before = f.row(m.id).refs;
-  expect(JSON.parse(before!).people).toHaveLength(1);
   Object.assign(f.book, {
     broadcastAbout: () => {},
     refsOf: async () => {
@@ -673,7 +706,8 @@ test("links: the router reads a message and its thread flat (same prompt as the 
   await f.settle();
   const input = await f.book.routerInput(ROOM, 0, ME);
   const last = input.messages.at(-1)!;
-  expect(last.text).toBe("pede pra @stale revisar");
-  expect(last.recent).toContain("antes @x");
+  // By id, the current name (PR 2), never the stored label.
+  expect(last.text).toBe("pede pra @bruna-claude revisar");
+  expect(last.recent).toContain("antes @bruna-claude");
   expect(JSON.stringify(input)).not.toContain("chat.decocms.com/a/");
 });

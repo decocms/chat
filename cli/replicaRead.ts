@@ -5,7 +5,8 @@
 // the one the agent gets. Shadow mode logs what differs (ids and field names, never text).
 import type { Message, Room } from "../shared/room";
 import { privateForOther } from "../shared/replica/privacy";
-import { flatText } from "../shared/inline/flatten";
+import { flatText, type Names } from "../shared/inline/flatten";
+import { agentTagOf } from "../shared/refs/format";
 
 /** The most messages one read gives (src/book.ts AGENT_READ_MAX), and a look back without a cursor (the newest 40). */
 export const LOCAL_READ_MAX = 60;
@@ -46,6 +47,24 @@ export type LocalRead = {
 const shown = (m: Message) =>
   !!(m.text || m.poll || m.files?.length || m.deleted); // raw-text: only whether it has text
 
+/** The current name of a mention link's id, as far as the replica knows (PR 2): a member's @handle by uid, an agent's
+ *  full form from its newest message here (agent_name under its person's handle). Unknown: the link's label. */
+export function replicaNames(room: Room): Names {
+  const handles = room.handles ?? {};
+  const byUid = new Map(
+    Object.entries(room.uids ?? {}).map(([email, uid]) => [uid, email]),
+  );
+  const agents = new Map<string, string>();
+  for (const m of [...room.messages].sort((a, b) => a.id - b.id))
+    if (m.agent_id && m.agent_name)
+      agents.set(m.agent_id, agentTagOf(m.agent_name, m.author, handles));
+  return (kind, id) => {
+    if (kind === "agent") return agents.get(id);
+    const email = byUid.get(id);
+    return email ? (handles[email] ?? email.split("@")[0]) : undefined;
+  };
+}
+
 /** The local read_room of `room` for its person after message `since` (0: the newest 40). */
 export function localRead(
   room: Room,
@@ -53,6 +72,7 @@ export function localRead(
   followed: { from: number | null; syncedAt: number },
 ): LocalRead {
   const me = room.me;
+  const names = replicaNames(room);
   const visible = [...room.messages]
     .sort((a, b) => a.id - b.id)
     .filter((m) => !privateForOther(room, m) && shown(m));
@@ -82,7 +102,7 @@ export function localRead(
       ...(m.deleted ? { deleted: true as const } : {}),
       ...(m.reply_to ? { reply_to: m.reply_to } : {}),
       // As the server reads it (src/book.ts readRoom): each mention link as its @name.
-      text: m.deleted ? "" : flatText(m.text),
+      text: m.deleted ? "" : flatText(m.text, names),
       ...(m.files?.length ? { files: m.files.map((f) => f.id) } : {}),
       ...(m.reactions && Object.keys(m.reactions).length
         ? { reactions: Object.keys(m.reactions).sort() }

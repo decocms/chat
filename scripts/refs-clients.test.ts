@@ -1,5 +1,10 @@
 // Refs plan, item 10: what the web and CLI clients do with ids. The composer's picks become `mentions` while the text
 // still has them, a message's refs name its chips, and a copy or a quote writes @tags canonically (output only).
+import {
+  mentionFieldLinks,
+  mentionInsert,
+} from "../web/features/composer/model";
+import { fieldView, fromView } from "../web/features/composer/fieldTokens";
 import { expect, test } from "bun:test";
 import { canonicalText, refTags, sentRefsOf } from "../shared/refs";
 import { storageDrafts } from "../web/features/composer/draftStore";
@@ -55,7 +60,7 @@ test("refTags and canonicalText: a renamed agent under its current name; unknown
   expect(canonicalText(text, undefined, agents)).toBe(text);
 });
 
-test("drafts keep their picks; malformed picks are dropped", () => {
+test("drafts store the stored text: a picked mention is its link, nothing on the side (PR 2)", () => {
   const data = new Map<string, string>();
   const storage = {
     get length() {
@@ -68,14 +73,12 @@ test("drafts keep their picks; malformed picks are dropped", () => {
     clear: () => data.clear(),
   } as Storage;
   const store = storageDrafts(storage);
-  const pick = { kind: "agent" as const, id: "a_b", start: 0, end: 13 };
-  store.write("k", { text: "@bruna-claude ", picks: [pick] });
-  expect(store.read("k")?.picks).toEqual([pick]);
-  data.set(
-    "vb:draft:bad",
-    JSON.stringify({ text: "x", picks: [{ kind: "x", id: 1 }, pick] }),
-  );
-  expect(store.read("bad")?.picks).toEqual([pick]);
+  const text = "[@bruna-claude](https://chat.decocms.com/a/a_b) olha";
+  store.write("k", { text });
+  expect(store.read("k")?.text).toBe(text);
+  // An old draft's picks are not read back.
+  data.set("vb:draft:old", JSON.stringify({ text: "x", picks: [{ id: 1 }] }));
+  expect(store.read("old")).not.toHaveProperty("picks");
 });
 
 test("rosterAgents: full forms by agent id; mentionAuthor reads the text's", () => {
@@ -106,4 +109,49 @@ test("rosterAgents: full forms by agent id; mentionAuthor reads the text's", () 
       ownerName: "bruna",
     },
   });
+});
+
+test("composer (PR 2): a pick inserts the link by id; the field draws links of known ids under their current names", () => {
+  const room = {
+    handles: { "bruna@x": "bruna" },
+    uids: { "bruna@x": "0123456789abcdef0123456789" },
+  };
+  const agentPick = {
+    handle: "bruna-claude",
+    agent: true,
+    agent_id: "a_b",
+    email: "bruna@x",
+  };
+  expect(mentionInsert(agentPick, room)).toBe(
+    "[@bruna-claude](https://chat.decocms.com/a/a_b)",
+  );
+  expect(
+    mentionInsert({ handle: "bruna", agent: false, email: "bruna@x" }, room),
+  ).toBe("[@bruna](https://chat.decocms.com/u/0123456789abcdef0123456789)");
+  // No id (an invite, a sandbox): the plain @handle, which the server links if it can.
+  expect(
+    mentionInsert(
+      { handle: "carla", agent: false, email: "carla@x", invite: true },
+      room,
+    ),
+  ).toBe("@carla");
+  const text =
+    "oi [@velho](https://chat.decocms.com/a/a_b) e [@x](https://chat.decocms.com/u/0123456789abcdef0123456789) e [@g](https://chat.decocms.com/a/a_ghost)";
+  const links = mentionFieldLinks(
+    text,
+    room,
+    [{ name: "revisor", email: "bruna@x", agent_id: "a_b" }],
+    "https://chat.decocms.com/b/r",
+  );
+  expect(links.map((l) => [l.kind, l.label])).toEqual([
+    ["agent", "@bruna-revisor"],
+    ["person", "@bruna"],
+  ]);
+  const view = fieldView(text, links);
+  expect(view.text).toBe(
+    "oi @bruna-revisor e @bruna e [@g](https://chat.decocms.com/a/a_ghost)",
+  );
+  // An edit around a chip keeps its link.
+  const back = fromView(view, view.text.replace("oi ", "olha "));
+  expect(back.text).toBe(text.replace("oi ", "olha "));
 });
