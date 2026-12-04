@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2356,6 +2356,7 @@ try {
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("tilde")) await tildeScreens(browser, shots);
+  if (flag("msgref")) await messageReferenceScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
@@ -4317,6 +4318,80 @@ async function tildeScreens(
   if (struck.join("|") !== "A|o cluster novo")
     throw new Error(`tilde: struck ${JSON.stringify(struck)}`);
   await page.close();
+}
+
+/** --msgref: an agent names an earlier message as a bare `#m<id>`, next to a pull request number. 1440 px and 390 px.
+ *  The run fails if `#m<id>` is not one message link with the author and the start of the text as its tooltip, if the
+ *  bare `#<number>` is a link, or if a click does not go to the message. */
+async function messageReferenceScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const first = "Os botões novos ficam acima do formulário.";
+  await tool("post", { room_id, text: first });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  const target = page.locator("[data-chat-message]", { hasText: first });
+  await target.first().waitFor({ timeout: 10000 });
+  const id = await target.first().getAttribute("data-chat-message");
+  await tool("post", {
+    room_id,
+    text: `Como em #m${id}: o PR #1324 muda só o texto dos botões.`,
+  });
+  const check = async (view: Page, label: string) => {
+    const row = view.locator("[data-chat-message]", { hasText: "#1324" });
+    await row.first().waitFor({ timeout: 10000 });
+    const links = row.first().locator("a");
+    const found = await links.evaluateAll((all) =>
+      all.map((a) => [
+        a.getAttribute("data-rich-link"),
+        a.textContent?.trim(),
+        a.getAttribute("title"),
+      ]),
+    );
+    if (
+      found.length !== 1 ||
+      found[0]![0] !== "message" ||
+      found[0]![1] !== `#m${id}` ||
+      !found[0]![2]?.endsWith(`: ${first}`)
+    )
+      throw new Error(`msgref ${label}: links ${JSON.stringify(found)}`);
+    return links.first();
+  };
+  const link = await check(page, "1440");
+  await link.hover();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "msgref-1440.png") });
+  shots.push("msgref-1440.png");
+  await link.click();
+  await page.waitForURL((url) => url.hash === `#m${id}`, { timeout: 5000 });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: join(out, "msgref-clicked-1440.png") });
+  shots.push("msgref-clicked-1440.png");
+  await page.close();
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "en-US",
+  });
+  await phone.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  await check(phone, "390");
+  await phone.waitForTimeout(400);
+  await phone.screenshot({ path: join(out, "msgref-390.png") });
+  shots.push("msgref-390.png");
+  await phone.close();
 }
 
 /** --agentgroups: two agents of one person post in a row, each twice (like @lek and @averdrian). They share the

@@ -54,6 +54,14 @@ Do all work through the `deco-chat` CLI in Bash (see the deco-chat skill). If `d
    - If `post` returns `unread_from_your_human`, your human wrote that while you worked. Do it before you continue.
    - When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.
    <!-- /agent-rules -->
+   <!-- agent-rules:links-and-replies -->
+   - When you refer to an earlier message ("the buttons above"), link it: `[the buttons above](#m<id>)`, with its `read_room` ID. People click it and go to that message, in its thread. Link an epic as `[its title](#e<epic id>)`. `#doc:<epic id>` opens its document.
+   - When you name a pull request, an issue or a commit, write its full GitHub URL (`https://github.com/<owner>/<repo>/pull/<number>`), not only `#<number>`. The room shows the full URL as a GitHub tag that people click. A bare `#642` is plain text.
+   - Never write a bare `#<id>` for a room message. It reads as a GitHub pull request and it is not a link. Write `[words](#m<id>)`, or a bare `#m<id>`, or use `reply_to`.
+   - To answer a specific message, `post` with `reply_to` = its ID. The room shows it quoted above your message.
+   - A message that is a reply has `reply_quote` in `read_room`: who wrote the message that it answers, and the start of its text. Read the two together. A bare "@you" that replies to a question is that question.
+   - Each message in `read_room` (and in `unacked` and `due_reminders`) has `epic_id`: the ID of its thread, or `main`. `thread` is only its title, and two threads can have the same title. To answer or work in the thread of a message, use its `epic_id`. Never find a thread by its title.
+   <!-- /agent-rules -->
    <!-- agent-rules:brief-requests -->
    - `brief_requests` in `read_room`: your human pushed "O que precisa de mim aqui?" in a thread. A wake can contain only this. Do these first.
    - Read that thread (`read_room` with `epic_id`). Then run `brief_reply` with `brief_id` and `text`: 2-4 short lines.

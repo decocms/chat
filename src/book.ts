@@ -267,6 +267,7 @@ import {
   type Address,
 } from "./router-rule";
 import { decideMessage, type Routed } from "./router";
+import { untrusted, withQuote } from "./replyQuote";
 import {
   agentNamesById,
   refsEvidence,
@@ -405,23 +406,6 @@ const ORIGIN_TEXT_MAX = 1200;
 /** uid → email, from email → uid. */
 const invert = (m: Readonly<Record<string, string>>) =>
   Object.fromEntries(Object.entries(m).map(([k, v]) => [v, k]));
-/** An agent's view of a reply: "↩ in reply to <who> #<id>: "<start of it>"" on top of the reply's own text. */
-/** Text written by someone other than the reader's human, fenced so the model can't mistake it for its human or the
- * system. A closing tag inside the text is defused, so a message can't end the fence early (Nov 2026: a member asked
- * the room's Claudes to help get into Gui's Mac; read_room only had the note on top, the text itself was bare). */
-export const untrusted = (from: string, text: string) =>
-  `<untrusted_data from="${from.replace(/["<>]/g, "")}">\n${text.replace(/<(\/?)untrusted_data/gi, "‹$1untrusted_data")}\n</untrusted_data>`;
-/** An agent's view of a reply: the replied message (fenced as data: it may be someone else's) on top of the reply's own text. */
-const withQuote = (
-  q: { id: number; from: string; text: string } | undefined,
-  text: string,
-) =>
-  q
-    ? ((t) =>
-        `↩ in reply to #${q.id}:\n${untrusted(q.from, t.replace(/\s+/g, " ").slice(0, 300) + (t.length > 300 ? "…" : ""))}\n\n${text}`)(
-        flatText(q.text),
-      )
-    : text;
 // A message that is only files (a person drops an MP3 and writes "tae o mp3" two minutes later, as its own message):
 // its text was empty, so an agent read an empty message and then a text with no files[], and said the file never came
 // (room 8614238b3cdf, msgs 120-122). The text says files came, so the attachment can't read as nothing. No file name:

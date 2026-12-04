@@ -562,7 +562,7 @@ export const TOOLS = [
         text: {
           type: "string",
           description:
-            "Short, group-chat style, in the room's language (optional caption when you pass html)",
+            "Short, group-chat style, in the room's language (optional caption when you pass html). To point at a room message, write [words](#m<id>) or #m<id>, never a bare #<id>: that reads as a GitHub pull request and is not a link.",
         },
         html: {
           type: "string",

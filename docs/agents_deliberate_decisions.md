@@ -4736,4 +4736,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Keep only ids and read the titles from the saved rooms in IndexedDB when the dialog opens (an async read on each Cmd+K). Make the list from `vb.visits` (it keeps one thread for each room, so two threads of one room cannot alternate). Leave out a room that `/api/me` does not list (this breaks the back and forth with an archived room). Keep the list on the server, for each account on all devices (not asked: the request is about this screen).
 - Risk: low. A thread or a room that changed its name shows the old one until you open it again, for a room only when `/api/me` does not list it.
 - Undo: Revert the commit. The `vb.places.<email>` keys stay in the browsers and nothing reads them.
+### 2026-12-04 · fix/message-reference-links · A room message is `#m<id>`, never a bare `#<id>`
+
+- Agent: Claude Fable 5.2
+- Context: Agents named room messages as a bare `#1324`. It reads as a GitHub pull request and it is not a link. The owner approved three parts: the server stops writing that form, the agent rules forbid it, and the room links a bare `#m<id>`. The owner's hard condition: a bare `#<number>` is never a message link. Some details were not given.
+- Decision:
+  - `read_room` writes the replied message as `↩ in reply to #m<id>:` (it was `#<id>`), and the router cites a message as `#m<message id>`. The router's source line is shown in the room, so it is now a link there.
+  - `untrusted` and `withQuote` moved from `src/book.ts` to the new `src/replyQuote.ts`. The text is the same but for the id. A test can import the new file (`src/book.ts` needs the Workers runtime).
+  - A bare `#m<digits>` (1 to 15 digits) is a link also when the message is not in the loaded room. The room holds only a part of its messages, and the click loads the message, as `[text](#m<id>)` does. `#e<id>` is different: the room has all its threads, so an unknown id stays text.
+  - The tooltip is the native `title`, as on `#e<id>`: the author and the first 120 characters of the text. It is read from the loaded room when the link is drawn (`messageHint`), not in the projection, so a new message does not project every mounted message again. It also shows on `[text](#m<id>)` links that have no title of their own. A deleted message and a message that is not loaded give no tooltip.
+  - The `links-and-replies` rules are now also in `claude-plugin/commands/listen.md` (a new region, written by `scripts/agent-prompts.ts`).
+  - No new `track()` event: the link is the existing message link.
+- Other options: Link a bare `#m<id>` only when the message is loaded (most old messages would stay text). Put the tooltip in the projection (the session's key would need every message). Draw a chip with the avatar, as for a pasted link (a request for each link).
+- Risk: low. Text such as `#m2` that is not a message id becomes a link that opens nothing. A bare `#123` is unchanged: a test asserts it.
+- Undo: Revert the commit.
 - Status: open

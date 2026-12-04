@@ -134,22 +134,30 @@ function linkChip(
     : null;
 }
 /** `#e<epic id>` in a message (what start_thread returns as `link`): a link that opens that thread of the room. An id
- *  that the room does not have stays text. */
-const epicReference = /(^|[^\w#&/])#e([0-9a-f]{8})(?![\w-])/g;
+ *  that the room does not have stays text. `#m<message id>` (what read_room writes, and what the agent rules teach):
+ *  a link to that message, also when the message is not loaded (the click loads it). Only with the letter: a bare
+ *  `#<number>` is a pull request or an issue, never a message, and stays text. */
+const reference = /(^|[^\w#&/])#(?:e([0-9a-f]{8})|m(\d{1,15}))(?![\w-])/g;
 function references(text: string, context: RichContext): RichNode[] {
   const out: RichNode[] = [];
   let at = 0;
-  for (const match of text.matchAll(epicReference)) {
-    const epic = context.room.epics.find((e) => e.id === match[2]);
-    if (!epic) continue;
+  for (const match of text.matchAll(reference)) {
+    const epic =
+      match[2] === undefined
+        ? undefined
+        : context.room.epics.find((e) => e.id === match[2]);
+    if (match[2] !== undefined && !epic) continue;
     const start = match.index + match[1].length,
-      href = `#e${epic.id}`;
+      href = epic ? `#e${epic.id}` : `#m${match[3]}`;
     if (start > at) out.push(...mentions(text.slice(at, start), context));
     out.push({
       kind: "link",
-      target: { kind: "thread", id: epic.id, href },
+      target: epic
+        ? { kind: "thread", id: epic.id, href }
+        : { kind: "message", id: Number(match[3]), href },
       namespace: HTML_NS,
-      title: epic.title || undefined,
+      // A message link's tooltip comes from the loaded room when it is drawn (messageHint).
+      title: epic?.title || undefined,
       children: [{ kind: "text", text: href }],
     });
     at = start + href.length;
@@ -575,7 +583,7 @@ export function projectRichSource(
     children: readonly Tree.ChildNode[],
     namespace: RichNamespace = HTML_NS,
     code = false,
-    /** Inside a link or code: an epic reference stays text (no link in a link). */
+    /** Inside a link or code: an epic or message reference stays text (no link in a link). */
     plain = false,
   ): RichNode[] {
     const out: RichNode[] = [];
