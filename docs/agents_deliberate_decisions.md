@@ -4841,3 +4841,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · notif-unread-4 · Cleanup after "notification = unread"
+
+- Agent: Claude Opus 5.5
+- Context: The plan (PR 4) removes what the unread number made dead: `r` (the answer to a Home request), `ownAgentWait`, the badge's priority, `unread_waits`, and old `r` and agent `m` rows in D1.
+- Decision:
+  - `routedReply` and its `routed` table go. The Home's ask box still sends `routed: true`; the room ignores it. The answer in that conversation is unread for you (`u`) when the conversation is yours.
+  - `ownAgentWait` goes: your agent's line is unread for you (`u`) in any conversation (PR 1).
+  - The `ONCE` step `waits_notif_unread` deletes every `r` row and the `m` rows whose author is the person (the ones `ownAgentWait` made). The `m` of a mention or an ask stays: MCP `pending` and the e-mail still read it (D3).
+  - The Book drops `unread_waits` after it moves its rows to `ping_id = -1`, in the same step. A rollback makes the table again, empty (the rollback in PR 1 deletes the `u` rows).
+  - The composer's mark-done mode and its helpers (`offersMarkDone`, `threadLaunched`, "Ainda não" in the tab's session) go.
+  - `withoutHidden` stays: the overlay hides a `u` wait when you write in its thread (`answeredBy`), and the counts must drop with it.
+- Other options: Keep `routed` for a later use (nothing reads it).
+- Risk: low.
+- Undo: Revert the commit. The deleted `r` and agent `m` rows do not come back.
+- Status: open

@@ -1,7 +1,6 @@
 // What "done" is for each kind of wait (MeWait.ref): the actions the one bar over the composer offers (ComposerAsk),
 // the same in a room, in the Inbox and in the Home's workspace. Pure: it says what each action does; the caller runs it.
 //   m  a message for you:        Responder (your reply resolves it) · ✓ Feito (resolves it, with Desfazer)
-//   r  the answer to a request:  ✓ Ciente (resolves it); a reply resolves it too
 //   t  your task in review:      Aprovar (task done) · Devolver (task back to doing)
 //   a  your Claude's question:   its choices (an answer that replies to it) · Outra coisa… (the composer)
 //   b  your agent stuck:         Responder · ✓ Feito
@@ -34,8 +33,8 @@ export type DoneAction = {
   check?: boolean;
 };
 
-/** The kinds the bar handles, in the order it shows them (the badge's priority: b › a › m › t › r › e). */
-export const DONE_ORDER = ["b", "a", "m", "t", "r", "e"] as const;
+/** The kinds the bar handles, in the order it shows them (b › a › m › t › e). */
+export const DONE_ORDER = ["b", "a", "m", "t", "e"] as const;
 export type DoneKind = (typeof DONE_ORDER)[number];
 export const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
   (DONE_ORDER as readonly string[]).includes(wait.ref[0] ?? "")
@@ -53,8 +52,6 @@ export function doneTitle(wait: Pick<DoneWait, "ref">): string {
       return "Uma mensagem pra você";
     case "t":
       return "Uma tarefa sua em revisão";
-    case "r":
-      return "Chegou a resposta do seu pedido";
     case "e":
       return "Isso foi entregue. Marcar a thread como feita?";
     default:
@@ -75,16 +72,6 @@ export function doneActions(wait: DoneWait): DoneAction[] {
           effect: { kind: "resolve", undo: true },
           check: true,
         },
-      ];
-    case "r":
-      return [
-        {
-          label: "Ciente",
-          effect: { kind: "resolve", undo: false },
-          primary: true,
-          check: true,
-        },
-        { label: "Responder", effect: { kind: "compose" } },
       ];
     case "t":
       return [

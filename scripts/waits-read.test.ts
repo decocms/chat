@@ -51,7 +51,16 @@ function fixture() {
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
-    CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);`);
+    CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
+    CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
+    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT);
+    CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT, folder TEXT, summary TEXT, updated_at INTEGER,
+      last_by TEXT, last_text TEXT, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
+      last_human_id INTEGER, last_agent_id INTEGER);
+    INSERT INTO books (id, title) VALUES ('room01', 'Produto');`);
+  db.query(
+    `INSERT INTO members (book_id, email) VALUES ('room01', ?), ('room01', ?)`,
+  ).run(voce, other);
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
       const text = query.trim();
@@ -167,7 +176,7 @@ function quiet(f: ReturnType<typeof fixture>) {
   f.book.markBusy = async () => {};
 }
 
-test("your own Claude's reply is a number for you until you read it", async () => {
+test("your own Claude's reply makes its conversation unread for you (u) until you read it", async () => {
   const f = fixture();
   quiet(f);
   const r = await f.book.agentPost(
@@ -177,25 +186,23 @@ test("your own Claude's reply is a number for you until you read it", async () =
   );
   if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
   await settle();
-  expect(f.refs()).toEqual([`m${r.id}`]);
+  // One u for the conversation, not an m per line (ownAgentWait is gone).
+  expect(f.refs()).toEqual(["umain"]);
   expect(f.refs(other)).toEqual([]); // nobody else's number: it is your Claude talking to you
-  expect(messageWaits(f.refs())).toBe(1);
-  expect(f.poked).toContain(voce);
-  await f.book.markRead([voce], r.id); // you opened the room
+  await f.book.readThreadFor("room01", voce, "main"); // you read the conversation
   expect(f.refs()).toEqual([]);
-  expect(messageWaits(f.refs())).toBe(0);
 });
 
-test("no number when you have the room open, or already read past it", async () => {
+test("no number when you look at that conversation, or already read past it", async () => {
   const f = fixture();
   quiet(f);
-  f.book.online = () => [voce];
+  f.book.threadViewers = () => [voce];
   await f.book.agentPost("room01", voce, "Feito.");
   await settle();
   expect(f.refs()).toEqual([]);
   const g = fixture();
   quiet(g);
-  await g.book.markRead([voce], 999);
+  g.book.readThread(voce, "main", 999);
   await g.book.agentPost("room01", voce, "Feito.");
   await settle();
   expect(g.refs()).toEqual([]);
@@ -212,7 +219,7 @@ test("someone else's Claude talking makes no number for you", async () => {
   if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
   await settle();
   expect(f.refs()).toEqual([]); // its "você" is its own human
-  expect(f.refs(other)).toEqual([`m${r.id}`]);
+  expect(f.refs(other)).toEqual(["umain"]);
 });
 
 test("your Claude's question with buttons stays an a<id> in the Inbox, not a second m<id>", async () => {
@@ -255,11 +262,11 @@ test("the Home Inbox's look at an item (peek) is not being here: what arrives st
   ctx.getWebSockets = () => [tab, look];
   ctx.getTags = (ws: { tags: string[] }) => ws.tags;
   expect(f.book.online()).toEqual([other]);
-  // Your own Claude speaks while you only look at the thread from the Inbox: it still waits on you.
+  // Your own Claude speaks while you only look at the thread from the Inbox: it is still unread for you.
   const r = await f.book.agentPost("room01", voce, "Feito, dá uma olhada?");
   if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
   await settle();
-  expect(f.refs()).toEqual([`m${r.id}`]);
+  expect(f.refs()).toEqual(["umain"]);
 });
 
 test("answering from the Home Inbox reads your post but keeps the room's other asks (PO #5569)", async () => {

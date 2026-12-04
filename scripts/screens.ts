@@ -5234,8 +5234,7 @@ async function composerAskScreens(
         task_id: task.id,
         status: "done",
       });
-    // A public question with choices in the thread waits for its answer: the normal composer shows, not the
-    // mark-done request (Gimenes). After its answer (an option, then send) and the agent's delivery, the request shows.
+    // A public question with choices in the thread waits for its answer: the normal composer shows.
     const pending = (
       (await tool("post", {
         room_id: three,
@@ -5272,7 +5271,8 @@ async function composerAskScreens(
     });
     if (!picked.text)
       throw new Error("composer-ask: the question in the thread got no answer");
-    // The agent launches after the answer (shipped: true): the request opens expanded (threadLaunched).
+    // The agent launches after the answer (shipped: true). The composer no longer asks to mark the thread done: an
+    // open thread of yours is in the Inbox's "Pra fazer" (D2).
     await tool("post", {
       room_id: three,
       thread: epic_id,
@@ -5280,36 +5280,13 @@ async function composerAskScreens(
       done: true,
       shipped: true,
     });
-    await page.locator(`[data-ask-mark-done="${epic_id}"]`).waitFor();
-    await shot(page, `composer-ask-mark-done-${width}`);
-    if (touch) await page.locator('[data-ask-option="2"]').click();
-    else await page.keyboard.press("Escape");
-    await page.locator("[data-ask-pill]").waitFor();
-    await shot(page, `composer-ask-mark-done-chat-${width}`);
-    await page.locator("[data-ask-pill]").click();
-    await page.locator('[data-ask-option="0"]').waitFor();
-    if (touch) {
-      await page.locator('[data-ask-option="1"]').click();
-      await page.locator("[data-ask-mark-done]").waitFor({ state: "detached" });
-      await page.reload({ waitUntil: "networkidle" });
-      await page.locator("[data-composer]").first().waitFor();
-      await page.waitForTimeout(500);
-      if (await page.locator("[data-ask-mark-done]").count())
-        throw new Error("composer-ask: Ainda não did not stay dismissed");
-      if ((await read())?.done)
-        throw new Error("composer-ask: Ainda não marked the thread done");
-      await shot(page, `composer-ask-not-yet-${width}`);
-    } else {
-      await page.locator('[data-ask-option="0"]').focus();
-      await page.keyboard.press("Enter");
-      await page.locator("[data-ask-mark-done]").waitFor({ state: "detached" });
-      for (let i = 0; i < 20 && !(await read())?.done; i++)
-        await page.waitForTimeout(250);
-      if (!(await read())?.done)
-        throw new Error("composer-ask: Marcar feito did not mark the thread");
-      await page.locator('[data-epic-status="done"]').first().waitFor();
-      await shot(page, `composer-ask-marked-${width}`);
-    }
+    await page.locator("[data-composer]").first().waitFor();
+    await page.waitForTimeout(500);
+    if (await page.locator("[data-ask-mark-done], [data-ask-pill]").count())
+      throw new Error(
+        "composer-ask: the composer asked to mark the thread done",
+      );
+    await shot(page, `composer-ask-delivered-${width}`);
     return two;
   };
   const desk = await browser.newContext({

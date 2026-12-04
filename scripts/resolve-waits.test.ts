@@ -46,10 +46,10 @@ function db() {
   return { wait, held, run, left };
 }
 
-test("✓ on a thread's row takes the thread's older asks, answers and held mentions, also the ones the app never loaded", () => {
+test("✓ on a thread's row takes the thread's older asks and held mentions, also the ones the app never loaded", () => {
   const d = db();
-  // T1 has more than the app's capped list: m1..m3, an answer r2, held mentions 2 and 4, a newer ask m9.
-  for (const ref of ["m1", "m2", "m3", "m9", "r2", "a3", "tk1"])
+  // T1 has more than the app's capped list: m1..m3, held mentions 2 and 4, a newer ask m9.
+  for (const ref of ["m1", "m2", "m3", "m9", "a3", "tk1"])
     d.wait(ref, "T1");
   d.wait("m3", "T1", "other@x");
   d.wait("m0", "T2");

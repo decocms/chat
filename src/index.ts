@@ -398,6 +398,17 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
     k: ROOM_AGENTS_NAME_LIVE_KEY,
     run: (db) => ROOM_AGENTS_NAME_LIVE.map((q) => db.prepare(q)),
   },
+  // Notification = unread (Gimenes, 04/12): the answers to a Home request (r) and your own agent's lines as m (author
+  // = you: ownAgentWait) are no longer made; the u of their conversation counts instead. The m of a mention or an ask
+  // stays (MCP pending, the e-mail).
+  {
+    k: "waits_notif_unread",
+    run: (db) => [
+      db.prepare(
+        `DELETE FROM waits WHERE ref LIKE 'r%' OR (ref LIKE 'm%' AND author = email)`,
+      ),
+    ],
+  },
   // users.uid for everyone already there (new users get one on insert, USER_UID), then its unique index.
   {
     k: "users_uid",

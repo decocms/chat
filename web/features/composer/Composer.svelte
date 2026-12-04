@@ -53,7 +53,7 @@
         ),
   );
   const waitHere = $derived(
-    asks.length ? undefined : firstDone(waits, ["b", "m", "t", "r"]),
+    asks.length ? undefined : firstDone(waits, ["b", "m", "t"]),
   );
   function settleUndo() {
     if (!undo) return;

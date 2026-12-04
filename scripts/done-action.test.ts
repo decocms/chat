@@ -28,12 +28,9 @@ test("m and b: Responder, or ✓ Feito with Desfazer", () => {
   }
 });
 
-test("r: ✓ Ciente resolves it at once; a reply does too", () => {
-  expect(labels(w("r9"))).toEqual(["Ciente", "Responder"]);
-  expect(doneActions(w("r9"))[0]!.effect).toEqual({
-    kind: "resolve",
-    undo: false,
-  });
+test("r (the answer to a Home request) is gone: no actions, no title", () => {
+  expect(doneActions(w("r9"))).toEqual([]);
+  expect(doneTitle(w("r9"))).toBe("");
 });
 
 test("t: Aprovar sets the task done, Devolver back to doing", () => {
@@ -68,7 +65,7 @@ test("e: Marcar feito closes the thread, Ainda não stops asking here", () => {
   expect(doneTitle(w("x1"))).toBe("");
 });
 
-test("the bar shows the highest kind first (b › a › m › t › r › e), then the oldest", () => {
+test("the bar shows the highest kind first (b › a › m › t › e), then the oldest", () => {
   const list = [
     w("r1", { ts: 1 }),
     w("m2", { ts: 5 }),
@@ -76,7 +73,7 @@ test("the bar shows the highest kind first (b › a › m › t › r › e), th
     w("m4", { ts: 3 }),
   ];
   expect(firstDone(list)?.ref).toBe("m4");
-  expect(firstDone(list, ["t", "r"])?.ref).toBe("t3");
+  expect(firstDone(list, ["t"])?.ref).toBe("t3");
   expect(firstDone([...list, w("b9", { ts: 9 })])?.ref).toBe("b9");
   expect(firstDone([])).toBeUndefined();
 });

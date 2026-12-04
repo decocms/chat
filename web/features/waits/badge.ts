@@ -4,8 +4,8 @@
 import { needsYou } from "../../../shared/needsYou";
 import type { IconName } from "../../lib/studio/icons";
 
-export type BadgeKind = "b" | "a" | "m" | "t" | "r" | "u";
-export const BADGE_ORDER: readonly BadgeKind[] = ["b", "a", "m", "t", "r", "u"];
+/** The kinds of what waits on you to act (the composer's bar draws their icon). */
+export type BadgeKind = "b" | "a" | "m" | "t";
 export type BadgeWait = { ref: string; text: string; author: string };
 export type StateBadgeInput = {
   /** The waits on you here (MeWait, with the optimistic overlay). */
@@ -16,8 +16,6 @@ export type StateBadgeInput = {
   unread?: number | "dot" | null;
   /** New messages in a thread that is not for you: only the tooltip's line (the row is bold). */
   news?: boolean;
-  /** A thread of yours, open: no longer drawn. */
-  own?: boolean;
 };
 export type StateBadgeModel = { kind: "wait"; count: number };
 export type BadgeCopy = (pt: string, vars?: Record<string, number>) => string;
@@ -27,22 +25,7 @@ export const BADGE_ICON: Record<BadgeKind, IconName> = {
   a: "help-circle",
   m: "at-sign",
   t: "check",
-  r: "reverse-left",
-  u: "message-circle-01",
 };
-
-/** How many waits of each kind, in priority order. */
-export function badgeKinds(waits: readonly BadgeWait[]) {
-  const n: Partial<Record<BadgeKind, number>> = {};
-  for (const wait of waits) {
-    const kind = wait.ref[0] as BadgeKind;
-    if (BADGE_ORDER.includes(kind)) n[kind] = (n[kind] ?? 0) + 1;
-  }
-  return BADGE_ORDER.filter((kind) => n[kind]).map((kind) => ({
-    kind,
-    n: n[kind]!,
-  }));
-}
 
 /** The badge in three states (Gimenes, 04/12: notification = unread): a red number of the conversations unread for
  *  you (shared/needsYou.ts: 1 per conversation), else nothing. A conversation that is unread but not for you is bold

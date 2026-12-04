@@ -192,11 +192,10 @@ test("a wait that comes after the hide is not hidden; nothing matching is a no-o
   expect(h.shown()).toEqual(["m9"]);
 });
 
-test("answers mirrors the server: the message's ask and the routed replies of its thread", () => {
+test("answers mirrors the server: the message's ask (r, the answer to a Home request, is gone)", () => {
   const match = answers("r1", 5, "t1");
   expect(match(wait("r1", "m5", "x"))).toBe(true);
-  expect(match(wait("r1", "r3", "t1"))).toBe(true);
-  expect(match(wait("r1", "r3", "t2"))).toBe(false);
+  expect(match(wait("r1", "r3", "t1"))).toBe(false);
   expect(match(wait("r1", "m6", "t1"))).toBe(false);
   expect(match(wait("r2", "m5", "t1"))).toBe(false);
 });

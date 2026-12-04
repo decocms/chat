@@ -525,10 +525,12 @@ test("the Home's ask: a routed post carries the room's files and a poll, once", 
   expect(stored).toHaveLength(1);
   expect(messages[1]!.poll).toBe(stored[0]!.id);
   expect(JSON.parse(stored[0]!.options)).toEqual(["Norte", "Sul"]);
-  // The answer to the routed message comes back to the Home (r<msg>).
+  // No r<msg> any more (notification = unread): the room keeps no routed row.
   expect(
-    f.db.query(`SELECT msg_id FROM routed`).all() as { msg_id: number }[],
-  ).toEqual([{ msg_id: messages[0]!.id }]);
+    f.db
+      .query(`SELECT name FROM sqlite_master WHERE name = 'routed'`)
+      .all(),
+  ).toEqual([]);
 });
 
 test("the Home's ask: a poll alone is one message, and a file not in the room is refused", async () => {
