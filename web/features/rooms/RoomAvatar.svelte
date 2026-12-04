@@ -8,7 +8,6 @@
   import WaitBadge from "../waits/WaitBadge.svelte";
   import CallBadge from "./CallBadge.svelte";
   import { RAIL_COUNT_AT } from "./railBadges";
-  import type { WaitReference } from "../waits/model";
   import { homeText, type HomeLanguage } from "../home/copy";
   /**
    * A room's avatar: its icon (or the marble its title draws) and three signals
@@ -31,7 +30,7 @@
     surface = "sidebar",
     unread = null,
     busy = false,
-    waits = [],
+    waiting = 0,
     person = null,
     presence = null,
     call = null,
@@ -48,7 +47,8 @@
     unread?: "human" | "agent" | null;
     /** An agent is working in the room. */
     busy?: boolean;
-    waits?: readonly WaitReference[];
+    /** What waits on you here (shared/needsYou.ts roomNeedsYou). */
+    waiting?: number;
     /** A DM: the other person (you in "Você") drawn as PersonAvatar, not a room's tile. */
     person?: { email: string; version?: number | null } | null;
     /** A DM's person: their online dot, and what it says ("Name · Online"). */
@@ -121,7 +121,7 @@
   <WaitBadge
     solid
     {surface}
-    {waits}
+    count={waiting}
     label={(n) => text("waiting", { n })}
     {rail}
     class={rail ? RAIL_COUNT_AT : "absolute -top-1.5 -right-1.5"}

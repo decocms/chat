@@ -3,7 +3,6 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
-  import type { WaitReference } from "../waits/model";
   import type { HomeLanguage } from "../home/copy";
   import {
     callText,
@@ -23,7 +22,7 @@
     lang,
     now,
     seen = 0,
-    waits = [],
+    waiting = 0,
     selected = false,
     onnavigate,
     onmenu,
@@ -32,7 +31,8 @@
     lang: HomeLanguage;
     now: number;
     seen?: number;
-    waits?: readonly WaitReference[];
+    /** What waits on you here (shared/needsYou.ts roomNeedsYou). */
+    waiting?: number;
     selected?: boolean;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
@@ -43,7 +43,7 @@
   const pill = $derived(selected ? "selected" : (news ?? "idle"));
   const title = $derived(room.title ?? "deco.chat");
   const busy = $derived((room.busy_until ?? 0) > now);
-  const details = $derived(roomStatus(room, seen, waits, now, lang));
+  const details = $derived(roomStatus(room, seen, waiting, now, lang));
   const icon = $derived(roomIcon(room));
   const call = $derived(callText(room, lang) || null);
 </script>
@@ -86,7 +86,7 @@
           }}
         >
           <RailPill state={pill} />
-          <RoomAvatar {title} {icon} {lang} {busy} {waits} {call} rail />
+          <RoomAvatar {title} {icon} {lang} {busy} {waiting} {call} rail />
         </a>
       {/snippet}
     </TooltipTrigger>

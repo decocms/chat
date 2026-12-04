@@ -86,6 +86,7 @@ const vb = {
   avatarVersion: () => null,
   epicBusy: () => null,
   waitsIn: () => [],
+  needsYouIn: () => 0,
 };
 const baseRoom = (over: Partial<Room>): Room =>
   ({

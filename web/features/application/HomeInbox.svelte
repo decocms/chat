@@ -15,6 +15,7 @@
   import { roomInboxModel } from "./roomInboxModel";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
+  import { countsOf, totalNeedsYou } from "../waits/model";
   /**
    * The home's page (`/` on a desktop, `/?inbox` on a phone): your Inbox for
    * all rooms, the same triage list as a room's (RoomInbox). It has no room, so
@@ -42,7 +43,7 @@
   const mobile = new MediaQuery(MOBILE_QUERY);
   // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
   const installed = new MediaQuery(INSTALLED_QUERY, false);
-  const waiting = $derived($personal.me?.waits.length ?? 0);
+  const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
   // Zero: nothing at all in the Inbox (asks, mentions, reviews, your tasks)
