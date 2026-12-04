@@ -35,6 +35,26 @@ export const agentFullName = (name: string, handle: string) =>
 export const agentOldFullName = (name: string, handle: string) =>
   foldHandle(`${name}-${handle}`);
 
+/** The room's agents by the full form a text names them with (a message with no refs: a live one before its refs
+ *  are written, or an old cached one): `<handle>-<agent>`, and the old `<agent>-<handle>` when exactly one agent has it
+ *  and it is no agent's full form (as shared/refs/resolve.ts reads it). Keyed by folded tag, valued by agent id. */
+export function agentFullForms(agents: RefAgents): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, a] of Object.entries(agents)) if (a.full) out[a.full] = id;
+  const old = new Map<string, string | null>();
+  for (const [id, a] of Object.entries(agents)) {
+    if (!a.full) continue;
+    const handle = a.full.slice(
+      0,
+      a.full.length - foldHandle(a.name).length - 1,
+    );
+    const key = agentOldFullName(a.name, handle);
+    old.set(key, old.has(key) || key in out ? null : id);
+  }
+  for (const [key, id] of old) if (id) out[key] = id;
+  return out;
+}
+
 /** The agents a client knows by id (the room's roster, or read_room's participants): their current @name and person. */
 export type RefAgents = Readonly<
   Record<string, { name: string; email: string; full?: string }>

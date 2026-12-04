@@ -40,6 +40,8 @@ export type ChatBridge = {
   agentNames?: Readonly<Record<string, readonly string[]>>;
   /** The room's agents by id (its roster, refs plan item 10): a message's refs name them by this. */
   agentsById?: RefAgents;
+  /** The same agents by full form (shared/refs/format.ts agentFullForms), once per roster. */
+  agentsByFull?: Readonly<Record<string, string>>;
   pageUrl?: string;
   locale?: string;
   avatarVersion: (email: string) => number | null | undefined;

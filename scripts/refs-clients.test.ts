@@ -3,7 +3,11 @@
 import { expect, test } from "bun:test";
 import { canonicalText, refTags, sentRefsOf } from "../shared/refs";
 import { storageDrafts } from "../web/features/composer/draftStore";
-import { agentsByIdOf } from "../web/features/chat/model";
+import {
+  agentsByIdOf,
+  mentionAuthor,
+  rosterAgents,
+} from "../web/features/chat/model";
 
 test("sentRefsOf: picks that still match the text, the others dropped", () => {
   const text = "@bruna olha @bruna-claude";
@@ -72,4 +76,33 @@ test("drafts keep their picks; malformed picks are dropped", () => {
     JSON.stringify({ text: "x", picks: [{ kind: "x", id: 1 }, pick] }),
   );
   expect(store.read("bad")?.picks).toEqual([pick]);
+});
+
+test("rosterAgents: full forms by agent id, the old order only when unambiguous; mentionAuthor reads the text's", () => {
+  const roster = [
+    { email: "bruna@x", name: "claude", agent_id: "a_b" },
+    { email: "x-ana@x", name: "claude", agent_id: "a_xa" },
+    { email: "ana@x", name: "claude-x", agent_id: "a_an" },
+  ];
+  const handles = { "bruna@x": "bruna", "x-ana@x": "x-ana", "ana@x": "ana" };
+  const { agentsById, agentsByFull } = rosterAgents(roster, handles);
+  expect(agentsByFull).toEqual({
+    "bruna-claude": "a_b",
+    "x-ana-claude": "a_xa",
+    "ana-claude-x": "a_an",
+    // Old order: unique for bruna; claude-x-ana is both x-ana's claude and ana's claude-x, so neither.
+    "claude-bruna": "a_b",
+  });
+  const author = mentionAuthor(
+    {
+      author: "ana@x",
+      kind: null,
+      text: "@bruna-claude e @claude-bruna e @ninguem",
+    },
+    { name: (e) => e.split("@")[0]!, agentsById, agentsByFull },
+  );
+  expect(author?.fullForms).toEqual({
+    "bruna-claude": { agent: "claude", email: "bruna@x", ownerName: "bruna" },
+    "claude-bruna": { agent: "claude", email: "bruna@x", ownerName: "bruna" },
+  });
 });

@@ -8,6 +8,9 @@
 //  c  a message without refs (as an old cached one has none) still draws its chip from the text
 //  d  another person sees Ana's agent in the @ list under its full form `<handle>-<agent>`, found by her handle and by
 //     the agent's name; picking it sends `mentions` with the agent's id
+//  e  the purple chip (bg-brand-purple) for each way an agent is named: your own by short name, another person's by
+//     `<handle>-<agent>` and by the old `<agent>-<handle>`; live (sent while the page is open, before its refs are
+//     written) and with no refs at all
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -140,29 +143,9 @@ try {
   const chip = (page: Page, name: string) =>
     page.locator(`[data-rich-agent-mention="${name}"]`).first();
 
-  await run("a-chip-from-refs", async () => {
-    await open(ana, room);
-    await expect(chip(ana, "claude")).toBeVisible();
-    await expect(chip(ana, "claude")).toHaveAttribute(
-      "data-agent-owner",
-      email,
-    );
-    await ana.screenshot({ path: `${output}/a.png` });
-  });
-
-  await run("b-chip-after-rename", async () => {
-    d1(`UPDATE room_agents SET name = 'revisor' WHERE id = 'ra_${agent}'`);
-    await open(ana, room);
-    await expect(chip(ana, "revisor")).toBeVisible();
-    await expect(chip(ana, "revisor")).toHaveText("@revisor");
-    // The stored text is unchanged.
-    await expect(ana.getByText("olha o deploy").first()).toBeVisible();
-    await ana.screenshot({ path: `${output}/b.png` });
-  });
-
-  await run("c-old-message-without-refs", async () => {
-    // A fresh browser (no replica) whose every read comes without refs.
-    const page = await person(email);
+  /** A fresh browser (no replica) whose every read comes without refs, as an old cached message has none. */
+  async function withoutRefs(who: string) {
+    const page = await person(who);
     await page.route(`${base}/api/**`, async (route) => {
       const response = await route.fetch();
       const type = response.headers()["content-type"] ?? "";
@@ -183,6 +166,33 @@ try {
       });
       ws.onMessage((message) => server.send(message));
     });
+    return page;
+  }
+
+  await run("a-chip-from-refs", async () => {
+    await open(ana, room);
+    await expect(chip(ana, "claude")).toBeVisible();
+    await expect(chip(ana, "claude")).toHaveAttribute(
+      "data-agent-owner",
+      email,
+    );
+    await expect(chip(ana, "claude")).toHaveClass(/bg-brand-purple/);
+    await ana.screenshot({ path: `${output}/a.png` });
+  });
+
+  await run("b-chip-after-rename", async () => {
+    d1(`UPDATE room_agents SET name = 'revisor' WHERE id = 'ra_${agent}'`);
+    await open(ana, room);
+    await expect(chip(ana, "revisor")).toBeVisible();
+    await expect(chip(ana, "revisor")).toHaveText("@revisor");
+    // The stored text is unchanged.
+    await expect(ana.getByText("olha o deploy").first()).toBeVisible();
+    await ana.screenshot({ path: `${output}/b.png` });
+  });
+
+  await run("c-old-message-without-refs", async () => {
+    // A fresh browser (no replica) whose every read comes without refs.
+    const page = await withoutRefs(email);
     await open(page, room);
     // Its text decides: `@claude` is the author's agent by the name it was typed with.
     await expect(chip(page, "claude")).toBeVisible();
@@ -262,6 +272,56 @@ try {
       { agent_id: agent, start: 0, end: handle.length },
     ]);
     return { handle };
+  });
+
+  await run("e-purple-chip-every-form", async () => {
+    // Ana's page is open (live) when Bia posts; the message's refs are written after it is sent.
+    const live = await person(email);
+    await open(live, room);
+    const bia = await person("bia-chips@example.com");
+    const handle =
+      (
+        results["d-other-persons-agent-in-autocomplete"]?.detail as {
+          handle?: string;
+        }
+      )?.handle?.slice(1, -"-revisor".length) ?? "ana-chips";
+    const said = JSON.parse(
+      await post(bia, `/api/books/${room}/post`, {
+        text: `forms: @${handle}-revisor and @revisor-${handle} ok`,
+        client_id: `chips-e-${Date.now()}`,
+      }),
+    );
+    assert(said.ok, `post: ${JSON.stringify(said)}`);
+    // Ana also names her own agent by short name.
+    await post(ana, `/api/books/${room}/post`, {
+      text: "own: @revisor ok",
+      client_id: `chips-e2-${Date.now()}`,
+    });
+    const purple = (page: Page, needle: string) =>
+      page
+        .locator("[data-message-row]")
+        .filter({ hasText: needle })
+        .last()
+        .locator(
+          `[data-rich-agent-mention="revisor"][data-agent-owner="${email}"]`,
+        );
+    const check = async (page: Page, where: string) => {
+      const others = purple(page, "forms:");
+      await expect(others, `${where}: another person's forms`).toHaveCount(2);
+      for (const i of [0, 1])
+        await expect(others.nth(i)).toHaveClass(/bg-brand-purple/);
+      const own = purple(page, "own:");
+      await expect(own, `${where}: own short name`).toHaveCount(1);
+      await expect(own).toHaveClass(/bg-brand-purple/);
+    };
+    await check(live, "live");
+    await live.screenshot({ path: `${output}/e-live.png` });
+    const stripped = await withoutRefs(email);
+    await open(stripped, room);
+    await check(stripped, "no refs");
+    await open(ana, room);
+    await check(ana, "with refs");
+    await stripped.screenshot({ path: `${output}/e-norefs.png` });
   });
 } finally {
   await writeFile(
