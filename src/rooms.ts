@@ -45,7 +45,7 @@ export { DECLINE_HOLD_MS } from "./inviteHold";
 
 /** Puts `who` in the room: they said yes to an invite, or asked to join and were let in. */
 export async function joinRoom(env: Env, bookId: string, who: string) {
-  await env.DB.batch([
+  const [added] = await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO members (book_id, email) VALUES (?, ?)`,
     ).bind(bookId, who),
@@ -54,7 +54,11 @@ export async function joinRoom(env: Env, bookId: string, who: string) {
       who,
     ),
   ]);
-  await bookStub(env, bookId).fetch("https://book/members-changed", {
+  // A new member row: the room's presence line says they joined (src/book.ts presenceLine).
+  const joined = added?.meta.changes
+    ? `?joined=${encodeURIComponent(who)}`
+    : "";
+  await bookStub(env, bookId).fetch(`https://book/members-changed${joined}`, {
     method: "POST",
   });
   // Refs plan PR 3: their @handle may be an agent's full form here. The person wins; the clash is counted.

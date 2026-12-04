@@ -1,0 +1,70 @@
+// The room's presence lines (messages with tag "presence", by @vibe, quiet): who joined the room, and whose agent
+// started or stopped listening. One line per event. Browser-safe: no Worker types.
+
+export type PresenceEvent =
+  | { t: "join"; email: string }
+  | { t: "listen"; email: string; agent: string; on: boolean };
+
+/** A listener that exits says so at once (the CLI hub's listeners-stopped), also when its Claude only woke up to read
+ *  the room and listens again a moment later. So a stop waits OFF_GRACE: a start of the same agent in that time
+ *  cancels it, and the room sees nothing. */
+export const OFF_GRACE = 5 * 60_000;
+export type PendingOffs = Record<
+  string,
+  { email: string; agent: string; at: number }
+>;
+const offKey = (email: string, agent: string) => `${email}\n${agent}`;
+
+/** Route one event through the pending stops: post = the event to show now, or null. */
+export function deferOff(
+  pending: PendingOffs,
+  event: PresenceEvent,
+  now: number,
+): { pending: PendingOffs; post: PresenceEvent | null } {
+  if (event.t !== "listen") return { pending, post: event };
+  const key = offKey(event.email, event.agent);
+  const next = { ...pending };
+  if (!event.on) {
+    next[key] = { email: event.email, agent: event.agent, at: now };
+    return { pending: next, post: null };
+  }
+  if (next[key]) {
+    delete next[key];
+    return { pending: next, post: null };
+  }
+  return { pending: next, post: event };
+}
+
+/** The stops whose grace ran out (to show now), the ones still waiting, and when the next one is due. */
+export function dueOffs(
+  pending: PendingOffs,
+  now: number,
+): { due: PresenceEvent[]; pending: PendingOffs; next: number | null } {
+  const due: PresenceEvent[] = [];
+  const rest: PendingOffs = {};
+  let next: number | null = null;
+  for (const [key, off] of Object.entries(pending))
+    if (now - off.at >= OFF_GRACE)
+      due.push({ t: "listen", email: off.email, agent: off.agent, on: false });
+    else {
+      rest[key] = off;
+      next = Math.min(next ?? Infinity, off.at + OFF_GRACE);
+    }
+  return { due, pending: rest, next };
+}
+
+/** The line's text, in the room's language. The agent's @ is the full-width ＠, so that the line mentions no agent
+ *  (src/book.ts readRoom mentions_you). */
+export function presenceText(
+  event: PresenceEvent,
+  name: (email: string) => string,
+  en: boolean,
+): string {
+  const who = name(event.email);
+  if (event.t === "join")
+    return en ? `${who} joined the room.` : `${who} entrou na sala.`;
+  const agent = `＠${event.agent}`;
+  return en
+    ? `${who}'s ${agent} ${event.on ? "started" : "stopped"} listening.`
+    : `${agent} de ${who} ${event.on ? "começou a" : "parou de"} ouvir.`;
+}
