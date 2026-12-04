@@ -503,8 +503,9 @@ try {
     );
     await expect(row()).not.toContainText("chat.decocms.com");
     // Edit it (ArrowUp in the empty composer edits your last message): it shows the @name, and stays a chip.
-    await field.click();
-    await field.press("ArrowUp");
+    // Its edit action (hover the row, then "Editar mensagem").
+    await row().hover();
+    await row().locator("[data-edit-message]").first().click();
     const editor = bia.locator("[data-message-editor] textarea");
     await expect(editor).toHaveValue(`@${anaTag}-revisor kcase ida`);
     await editor.press("End");
@@ -574,10 +575,16 @@ try {
 
   // The Home's composer (TaskWorkspace) offers the room's agents in its @ list too.
   await run("m-home-composer-offers-agents", async () => {
-    await post(ana, `/api/books/${room}/post`, {
-      text: "@bia-chips mcase olha a home",
-      client_id: `chips-m-${Date.now()}`,
-    });
+    const said = JSON.parse(
+      await post(ana, `/api/books/${room}/post`, {
+        text: "mcase olha a home",
+        client_id: `chips-m-${Date.now()}`,
+      }),
+    ) as { id: number };
+    // An Inbox item for Bia: a wait on her for that message (the router writes these; here, straight into D1).
+    d1(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${room}', 'm${said.id}', 'bia-chips@example.com', 'main', NULL, '${email}', 'mcase olha a home', ${Date.now()})`,
+    );
     const bia = await person("bia-chips@example.com");
     await bia.goto(`${base}/`);
     const item = bia
