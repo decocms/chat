@@ -651,6 +651,12 @@ test("download page: both .dmg files on a Mac of unknown chip, the GitHub page w
       ?.href,
   ).toBe(`${base}/deco.chat-windows-x86_64.msi`);
   expect(ok.textContent).toContain("Open Anyway");
+  // The version links to its release, in the repo its files come from (decocms/chat for tray-v, up to 1.10.59).
+  expect(
+    [...ok.querySelectorAll<HTMLAnchorElement>("a")].find((a) =>
+      a.textContent?.includes("1.10.15"),
+    )?.href,
+  ).toBe("https://github.com/decocms/chat/releases/tag/tray-v1.10.15");
   expect(ok.querySelector("[data-setup-command]")?.textContent).toBe(
     "curl -fsSL https://chat.example/setup.sh | sh",
   );
@@ -658,5 +664,5 @@ test("download page: both .dmg files on a Mac of unknown chip, the GitHub page w
   expect(failed.querySelector("[data-download]")).toBeNull();
   expect(
     failed.querySelector<HTMLAnchorElement>("[data-download-failed] a")?.href,
-  ).toBe("https://github.com/decocms/chat/releases/latest");
+  ).toBe("https://github.com/decocms/chat-desktop/releases");
 });

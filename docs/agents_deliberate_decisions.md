@@ -4610,6 +4610,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Refuse a join. Leave a person with no handle out of the checks.
 - Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
 - Undo: Revert the commit.
+
+### 2026-12-03 · chore/desktop-releases-itself · decocms/chat-desktop releases the deco.chat app
+
+- Agent: claude-opus-5-5
+- Context: Dex asked that each repo deploys itself: this repo the web, decocms/chat-desktop the app (window and menu bar), with the tray's pipeline moved there. He did not say how the installed apps (1.10.59 and older) find the new releases, where the app's CLI comes from, or how the versions relate. Later he picked "B + A" for the app's CLI: chat-desktop releases an app patch with each new npm CLI (B), and the update hint compares the app's CLI with the CLI of the newest app release (A).
+- Decision:
+  - `release-tray.yml` and `scripts/tray-bins.ts` are removed. `release-on-main.yml` starts only `publish-cli.yml`. chat-desktop's `.github/workflows/release.yml` builds the same seven files and publishes the GitHub release `v<version>` there (its `Cargo.toml` version).
+  - `/api/tray/latest` reads the "Latest" release of both repos (chat-desktop `v*`, this repo's old `tray-v*`) with its `SHA256SUMS.txt`, and answers the higher version with the links of that repo's files. The route, its JSON shape and its cache stay, so installed apps need no change, and the download page reads the same API (only its links to the GitHub release pages change, below). The old check of this deploy's own version (`shared/release.ts`) is removed: this repo makes no app release now.
+  - `setup.sh` downloads from the link in `assets`. Without one, it uses this repo's `tray-v` release, as before.
+  - The CLI opens `<origin>/download` on Windows, not this repo's `tray-v` release page. This changes `cli/`, so the version goes to 1.10.60.
+  - The web's links to the app's releases (the download page, the Windows line of the setup steps) point to chat-desktop or to `/download`.
+  - The app takes its CLI from npm (`@decocms/chat`), not from a checkout of this repo.
+  - (A) The app's CLI says so with a new header, `x-deco-chat-app` (sent by a compiled CLI: only the app ships one). `/api/tray/latest` adds `cli` (optional field: the CLI inside the newest app release, from chat-desktop's `release.json`). `updateHint` compares an app CLI with that `cli`; when it is unknown, the app's CLI gets no hint. An app CLI before 1.10.60 sends no header and keeps the old rule. `minCli` (the floor) and the runner's `DESIRED_CLI` line are not changed: they are floors that ops set, not "a newer CLI exists".
+- Other options: Keep `tray-v` tag names in chat-desktop (the old `setup.sh` regex). Make chat-desktop check out this repo to compile the CLI from source (two repos in one release again). Repeat chat-desktop's releases here (a cross-repo token). For A: a hint that names the app version (the CLI does not know it in every process).
+- Risk: medium. A 1.10.59 or older app on Windows opens this repo's release page for the next version, which does not exist (404): those people download the `.msi` once from `/download`. Until chat-desktop's first release, nothing changes for anyone.
+- Undo: Revert the commit. chat-desktop's releases then stop reaching the installed apps.
 - Status: open
 
 ### 2026-12-03 · refs-fullform-order · The full form is `<handle>-<agent>`; the old order still resolves

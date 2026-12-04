@@ -1,17 +1,23 @@
-// The newest release of the menu bar app (GET /api/tray/latest), for setup.sh and the app's "Procurar atualizações".
+// The newest deco.chat app (GET /api/tray/latest), for setup.sh, the app's "Procurar atualizações" and the download page.
 // Before, both read GitHub's API with no token: 60 requests an hour for each address. A Mac that ran out read no
 // release, and setup.sh said "no release of the app yet" and did not update the app (Gimenes, Dec 2026).
 //
-// The Worker reads two pages of github.com that are not the API, at the same time, and takes the newer version:
-// - this deploy's version (shared/release.ts), when its release is complete: release-tray.yml uploads all the files
-//   with SHA256SUMS.txt in one `gh release create`, so that file means the release is there;
-// - the release that GitHub marks "Latest": /releases/latest redirects to its tag. While the tray of this version still
-//   builds (about 10 minutes after the merge), this is the one before it.
+// Each repo deploys itself (Dex, Dec 2026): the app (window + menu bar) is released by decocms/chat-desktop, as the
+// GitHub release v<version> (its .github/workflows/release.yml). Up to 1.10.59 this repo built it, as tray-v<version>.
+// The Worker reads, for both repos at the same time, two pages of github.com that are not the API: the release that
+// GitHub marks "Latest" (/releases/latest redirects to its tag), then that release's SHA256SUMS.txt (both workflows
+// upload every file with it in one `gh release create`, so that file means the release is complete). It answers the
+// newer of the two, with the links of that repo's files. So the installed apps (1.10.41 and older read only `version`;
+// setup.sh reads the link of its file) move from this repo's releases to chat-desktop's without a reinstall, and a
+// chat-desktop release that is not complete yet (or its retired v0.x app) never wins over tray-v1.10.59.
 // The answer is cached at the edge for 5 minutes.
-import { RELEASE } from "../shared/release";
 import { AppRelease } from "../shared/schemas";
 
-export const TRAY_REPO = "decocms/chat";
+/** Where the app is released now: tags v<version>. */
+export const APP_REPO = "decocms/chat-desktop";
+/** Where it was released up to 1.10.59: tags tray-v<version>. Read as long as installed apps may be older than its
+ *  newest release (harmless after: chat-desktop's version is higher). */
+export const OLD_APP_REPO = "decocms/chat";
 
 /** The files of a release that setup.sh downloads, by the name after `deco.chat-` (docs/app.md, "Release"). */
 export const TRAY_ASSETS = [
@@ -26,7 +32,14 @@ export const TRAY_ASSETS = [
 
 export type TrayLatest = AppRelease;
 
-const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+/** A repo that releases the app, and the prefix of its tags before the version. */
+export type AppSource = { repo: string; tag: "v" | "tray-v" };
+export const APP_SOURCES: readonly AppSource[] = [
+  { repo: APP_REPO, tag: "v" },
+  { repo: OLD_APP_REPO, tag: "tray-v" },
+];
+
+const VERSION = "\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}";
 
 const newer = (a: string, b: string) => {
   const x = a.split(".").map(Number);
@@ -35,43 +48,74 @@ const newer = (a: string, b: string) => {
   return false;
 };
 
-export function trayRelease(version: string, repo = TRAY_REPO): TrayLatest {
-  const tag = `tray-v${version}`;
+export function trayRelease(version: string, source: AppSource = APP_SOURCES[0]!, cli?: string): TrayLatest {
+  const tag = `${source.tag}${version}`;
   return {
     version,
     tag,
-    assets: Object.fromEntries(TRAY_ASSETS.map((a) => [a, `https://github.com/${repo}/releases/download/${tag}/deco.chat-${a}`])),
+    assets: Object.fromEntries(TRAY_ASSETS.map((a) => [a, `https://github.com/${source.repo}/releases/download/${tag}/deco.chat-${a}`])),
+    ...(cli ? { cli } : {}),
   };
 }
 
-/** The newest complete tray release, or null when neither page answers (GitHub down, or no release). */
-export async function trayLatest(fetcher: typeof fetch, release: string = RELEASE, repo = TRAY_REPO): Promise<TrayLatest | null> {
-  const base = `https://github.com/${repo}`;
-  const timeout = () => AbortSignal.timeout(8000);
-  const [own, marked] = await Promise.all([
-    VERSION.test(release)
-      ? fetcher(`${base}/releases/download/tray-v${release}/SHA256SUMS.txt`, { method: "HEAD", redirect: "manual", signal: timeout() })
-          .then((r) => (r.status === 200 || (r.status >= 301 && r.status <= 308) ? release : ""))
-          .catch(() => "")
-      : Promise.resolve(""),
-    fetcher(`${base}/releases/latest`, { method: "HEAD", redirect: "manual", signal: timeout() })
-      .then((r) => r.headers.get("location")?.match(/\/releases\/tag\/tray-v(\d{1,4}\.\d{1,4}\.\d{1,4})$/)?.[1] ?? "")
-      .catch(() => ""),
-  ]);
-  const version = own && marked ? (newer(marked, own) ? marked : own) : own || marked;
-  return version ? trayRelease(version, repo) : null;
+/** The CLI inside a release. decocms/chat-desktop's release workflow uploads release.json ({version, cli, commit}) with
+ *  every release; a tray-v release of this repo shipped the CLI of its own version. "" when it cannot be read. */
+async function cliOf(fetcher: typeof fetch, source: AppSource, version: string): Promise<string> {
+  if (source.tag === "tray-v") return version;
+  try {
+    const r = await fetcher(`https://github.com/${source.repo}/releases/download/${source.tag}${version}/release.json`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) return "";
+    const cli = String(((await r.json()) as { cli?: unknown }).cli ?? "");
+    return new RegExp(`^${VERSION}$`).test(cli) ? cli : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The version of a repo's Latest release when it is a complete app release, else "". */
+async function latestOf(fetcher: typeof fetch, source: AppSource): Promise<string> {
+  const base = `https://github.com/${source.repo}`;
+  const signal = () => AbortSignal.timeout(8000);
+  try {
+    const r = await fetcher(`${base}/releases/latest`, { method: "HEAD", redirect: "manual", signal: signal() });
+    const version = r.headers.get("location")?.match(new RegExp(`/releases/tag/${source.tag}(${VERSION})$`))?.[1];
+    if (!version) return "";
+    const sums = await fetcher(`${base}/releases/download/${source.tag}${version}/SHA256SUMS.txt`, { method: "HEAD", redirect: "manual", signal: signal() });
+    return sums.status === 200 || (sums.status >= 301 && sums.status <= 308) ? version : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The newest complete app release of the sources, or null when none answers (GitHub down, or no release). */
+export async function trayLatest(fetcher: typeof fetch, sources: readonly AppSource[] = APP_SOURCES): Promise<TrayLatest | null> {
+  const found = await Promise.all(sources.map(async (source) => ({ source, version: await latestOf(fetcher, source) })));
+  let best: (typeof found)[number] | null = null;
+  for (const f of found) if (f.version && (!best || newer(f.version, best.version))) best = f;
+  return best ? trayRelease(best.version, best.source, await cliOf(fetcher, best.source, best.version)) : null;
 }
 
 /** trayLatest through the edge cache (5 minutes), for /api/tray/latest and the download page. A miss (GitHub did not
  *  answer) is cached for 30 seconds, so a GitHub outage does not get two requests per visit. */
-export async function cachedTrayLatest(origin: string, release: string = RELEASE): Promise<TrayLatest | null> {
-  const key = new Request(`${origin}/api/tray/latest?release=${release}`);
-  const miss = new Request(`${key.url}&miss=1`);
-  const hit = await caches.default.match(key);
+const cacheKey = (origin: string) => new Request(`${origin}/api/tray/latest?from=${APP_SOURCES.map((s) => s.repo).join(",")}&cli=1`);
+
+/** The cached answer only, never GitHub: undefined when this edge has none (src/agent.ts's update hint, which must not
+ *  hold an MCP call on GitHub; it refreshes in the background with cachedTrayLatest). */
+export async function peekTrayLatest(origin: string): Promise<TrayLatest | undefined> {
+  const hit = await caches.default.match(cacheKey(origin));
   const cached = hit ? AppRelease.safeParse(await hit.json().catch(() => null)) : null;
-  if (cached?.success) return cached.data;
+  return cached?.success ? cached.data : undefined;
+}
+
+export async function cachedTrayLatest(origin: string): Promise<TrayLatest | null> {
+  const key = cacheKey(origin);
+  const miss = new Request(`${key.url}&miss=1`);
+  const cached = await peekTrayLatest(origin);
+  if (cached) return cached;
   if (await caches.default.match(miss)) return null;
-  const latest = await trayLatest(fetch, release);
+  const latest = await trayLatest(fetch);
   if (latest) await caches.default.put(key, Response.json(latest, { headers: { "cache-control": "public, max-age=300" } }));
   else await caches.default.put(miss, new Response("miss", { headers: { "cache-control": "public, max-age=30" } }));
   return latest;

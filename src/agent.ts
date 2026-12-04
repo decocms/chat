@@ -110,7 +110,8 @@ import {
   recordLegacy,
 } from "./legacy";
 import { cliTooOld, isRoomTool, minCli, tooOldWords } from "./minCli";
-import { UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
+import { cachedTrayLatest, peekTrayLatest } from "./trayLatest";
+import { runsInApp, UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
 import {
   OLD_EMBED_GLOBAL,
   OLD_IDENTITY_HEADER_NAME,
@@ -4021,12 +4022,23 @@ export async function handleAgentMcp(
           },
         );
         // An outdated CLI or plugin (src/updateHint.ts): one short field first, in the answers its Claude reads each wake.
-        const update =
+        // The app's own CLI is compared with the CLI of the newest app release (/api/tray/latest), not with this release:
+        // it updates only with the app. Read from the edge cache only; on a miss, no CLI hint this time and the cache
+        // fills in the background (GitHub never holds the call).
+        const hinted =
           UPDATE_HINT_TOOLS.has(name) &&
           recordValue(answer) &&
-          answer.ok !== false
-            ? updateHint(request.headers)
-            : null;
+          answer.ok !== false;
+        let appCli: string | null | undefined;
+        if (hinted && runsInApp(request.headers)) {
+          const cached = await peekTrayLatest(origin).catch(() => undefined);
+          if (!cached)
+            ctx.waitUntil(cachedTrayLatest(origin).catch(() => null));
+          appCli = cached?.cli ?? null;
+        }
+        const update = hinted
+          ? updateHint(request.headers, undefined, appCli)
+          : null;
         const out =
           update && recordValue(answer) ? { update, ...answer } : answer;
         const model =

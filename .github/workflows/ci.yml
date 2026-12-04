@@ -32,7 +32,7 @@ jobs:
           # A pull request checks out its merge commit: the first parent is the base branch, for the release gate.
           fetch-depth: 2
       - uses: ./.github/actions/setup
-      # A pull request that changes what ships to clients (cli/, the plugins, scripts/tray-bins.ts) must raise the version
+      # A pull request that changes what ships to clients (cli/, the plugins) must raise the version
       # (scripts/release-gate.ts). Not on main: the merge already passed it, and release-on-main.yml publishes it.
       - name: Release gate (a change that ships to clients raises the version)
         id: release_gate

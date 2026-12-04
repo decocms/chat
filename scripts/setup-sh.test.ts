@@ -20,7 +20,19 @@ const script = (file: string, body: string) => {
 
 type Place = { sysApp?: boolean; homeApp?: boolean; running?: "sys" | "home" | "both"; appEnv?: "sys" | "home"; sysLocked?: boolean };
 
-function machine(system: "Darwin" | "Linux", latest: "ok" | "fail", place: Place = {}) {
+/** The server's newest app: "ok" = this repo's tray-v9.9.9 with no links (an older answer), "desktop" = chat-desktop's
+ *  v9.9.9 with the link of each file (Dec 2026 on), "fail" = no answer. */
+const DESKTOP = "https://github.com/decocms/chat-desktop/releases/download/v9.9.9";
+const latestJson = (latest: "ok" | "desktop") =>
+  latest === "ok"
+    ? '{"version":"9.9.9","tag":"tray-v9.9.9","assets":{}}'
+    : JSON.stringify({
+        version: "9.9.9",
+        tag: "v9.9.9",
+        assets: Object.fromEntries(["macos-aarch64.app.tar.gz", "macos-aarch64.dmg", "linux-x86_64.AppImage"].map((f) => [f, `${DESKTOP}/deco.chat-${f}`])),
+      });
+
+function machine(system: "Darwin" | "Linux", latest: "ok" | "desktop" | "fail", place: Place = {}) {
   const root = mkdtempSync(join(tmpdir(), "deco-chat-setup-"));
   // /Applications of this machine (DECO_CHAT_SYS_APPS), with an old app from the .dmg when sysApp.
   const sysApps = join(root, "Applications");
@@ -61,8 +73,9 @@ for a in "$@"; do last="$a"; done
 out=""; prev=""
 for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
 case "$*" in
-  *"${ORIGIN}/api/tray/latest"*) ${latest === "ok" ? `echo '{"version":"9.9.9","tag":"tray-v9.9.9","assets":{}}'` : "exit 22"};;
-  *tray-v9.9.9/deco.chat-macos-aarch64.app.tar.gz*) cp "${tarball}" "$out";;
+  *"${ORIGIN}/api/tray/latest"*) ${latest === "fail" ? "exit 22" : `echo '${latestJson(latest)}'`};;
+  *"https://github.com/decocms/chat/releases/download/tray-v9.9.9/deco.chat-macos-aarch64.app.tar.gz"*) cp "${tarball}" "$out";;
+  *"${DESKTOP}/deco.chat-macos-aarch64.app.tar.gz"*) cp "${tarball}" "$out";;
   *) exit 22;;
 esac`,
   );
@@ -122,6 +135,16 @@ test("macOS: the app's binary is the CLI, linked in ~/.local/bin; the bun instal
   expect(called).toContain(`pkill -a -f ${rx(join(home, "Applications", "deco.chat.app"))}/Contents/MacOS/`);
   expect(existsSync(join(home, "Applications", "deco.chat.app", "Contents", "MacOS", "deco-chat-desktop"))).toBe(true);
   expect(r.stdout).toContain("your rooms in a window");
+});
+
+test("macOS: a chat-desktop release (Dec 2026 on): the app comes from the server's link, not from decocms/chat", () => {
+  const { r, home, called } = machine("Darwin", "desktop");
+  expect(r.stderr).toBe("");
+  expect(r.status).toBe(0);
+  expect(called).toContain(`${DESKTOP}/deco.chat-macos-aarch64.app.tar.gz`);
+  expect(called).not.toContain("decocms/chat/releases");
+  expect(existsSync(join(home, "Applications", "deco.chat.app", "Contents", "MacOS", "deco-chat-desktop"))).toBe(true);
+  expect(r.stdout).toContain("ok: deco.chat 9.9.9");
 });
 
 test("macOS: no newest version: it stops with an error, before it touches the app", () => {

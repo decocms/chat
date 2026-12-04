@@ -62,8 +62,7 @@ The rule: quick CI on pull requests, long CI on `main`.
   - `chunk-diagnostics` (label `run-chunk-diagnostics`): which modules go into each chunk of the browser build.
 - The "Workers Builds" checks on a pull request are not required. Do not wait for them.
 - `router-bench` (`.github/workflows/router-bench.yml`) runs only on a pull request that touches the router (AGENTS.md, rule 14), and by hand. It needs the `OPENROUTER_API_KEY` and `CLOUDFLARE_API_TOKEN` (D1 read only) repository secrets. It comments the scores on the pull request and fails when a case fails or a score goes down. It does not print the text of a D1 case, because the logs are public. If it fails, do not merge: fix the change or ask a human.
-- `release-on-main` (`.github/workflows/release-on-main.yml`) runs on each push to `main`. When the version has no tag yet, it tags it and starts `publish-cli` and `release-tray` (see "The version").
-- `release-tray` (`.github/workflows/release-tray.yml`) runs only on a tag `v*` or `tray-v*`, and by hand. It builds the menu bar app (see "Publish the menu bar app").
+- `release-on-main` (`.github/workflows/release-on-main.yml`) runs on each push to `main`. When the version has no tag yet, it tags it and starts `publish-cli` (see "The version"). The deco.chat app is not built here: decocms/chat-desktop releases it (see "Publish the menu bar app").
 - If CI on `main` fails, `.github/workflows/main-red.yml` opens an issue with the label `main-red` and mentions the commit author. When CI on `main` passes, it closes the issue.
 
 ## Build output
@@ -203,7 +202,7 @@ The recorder (`recorder/`) is a Worker of its own, `chat-recorder`, with a conta
 
 ## The version
 
-All the packages that ship have one version: the CLI, the `deco-chat` and `vibebook` Claude Code plugins, the herdr plugin and the deco.chat app (`release-tray.yml` reads `cli/package.json`). `scripts/versions.ts` lists each place that holds it (`PLACES`).
+All the packages that ship from this repo have one version: the CLI, the `deco-chat` and `vibebook` Claude Code plugins and the herdr plugin. The deco.chat app has its own version in decocms/chat-desktop (Dec 2026 on). `scripts/versions.ts` lists each place that holds it (`PLACES`).
 
 - `bun run bump <x.y.z>` writes the version in each place and prints each change. The places are source files: the deploy builds `public/cli.mjs` with the version of `cli/deco-chat.ts`.
 - The version must be `x.y.z` and higher than each current version. The update checks offer only a higher version.
@@ -212,11 +211,11 @@ All the packages that ship have one version: the CLI, the `deco-chat` and `vibeb
 
 Every pull request that changes code the clients run must raise the version. An installed CLI, plugin or app updates only to a higher version: a change without a bump never reaches it (#685, #686 and #688 shipped so).
 
-- The release gate (`scripts/release-gate.ts`, in the `verify` job of each pull request) fails when the pull request changes a file that ships and the version is not higher than on `main`. The files that ship: `cli/`, `scripts/tray-bins.ts`, `claude-plugin/`, `claude-plugin-legacy/`, `herdr-plugin/`, and each other file that the CLI bundle contains (today `shared/legacy.ts` and `shared/agentKinds.ts`). `CLIENT_PATHS` is the list. There is no exception and no label to skip it.
+- The release gate (`scripts/release-gate.ts`, in the `verify` job of each pull request) fails when the pull request changes a file that ships and the version is not higher than on `main`. The files that ship: `cli/`, `claude-plugin/`, `claude-plugin-legacy/`, `herdr-plugin/`, and each other file that the CLI bundle contains (today `shared/legacy.ts` and `shared/agentKinds.ts`). `CLIENT_PATHS` is the list. There is no exception and no label to skip it.
 - If it fails, run the command that it prints (`bun run bump <next patch>`), commit and push. Run `bun run check:release` to check a branch locally (against `origin/main`).
 - If another pull request raised the version first, rebase and bump again to the next version.
-- The release happens on the merge: `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` (npm) and `release-tray.yml` (the menu bar app) on that tag. Nobody pushes a tag.
-- The Worker ships the version too (`shared/release.ts`). It is the latest version for the update hint: a CLI or a `deco-chat` plugin with a lower version, or a CLI that sends no version (before 1.10.1), gets an `update` field first in `read_room`, `inbox` and `pending` (`src/updateHint.ts`). The field tells its Claude to tell its human the update commands. From 1.10.3 the CLI also sends `x-deco-chat-plugin` (the version of the plugin).
+- The release happens on the merge: `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` (npm) on that tag. Nobody pushes a tag.
+- The Worker ships the version too (`shared/release.ts`). It is the latest version for the update hint (except for the CLI inside the deco.chat app, which sends `x-deco-chat-app` and is compared with the CLI of the newest app release, `/api/tray/latest`'s `cli`: it updates only with the app): a CLI or a `deco-chat` plugin with a lower version, or a CLI that sends no version (before 1.10.1), gets an `update` field first in `read_room`, `inbox` and `pending` (`src/updateHint.ts`). The field tells its Claude to tell its human the update commands. From 1.10.3 the CLI also sends `x-deco-chat-plugin` (the version of the plugin).
 
 ## Old names (vibebook)
 
@@ -296,18 +295,17 @@ To see the answer times:
 
 ## Release a new version
 
-One tag `v<version>` releases every package. The merge makes it.
+One tag `v<version>` releases every package of this repo. The merge makes it. The deco.chat app is not one of them (see "Publish the menu bar app").
 
 1. Run `bun run bump <version>`. Commit the changed files.
 2. Merge the pull request (see "Release (deploy)"). The merge deploys the new CLI at `/cli.mjs`, and the CLIs that install.sh installed update to it.
-3. `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` and `release-tray.yml` on the tag. Watch the three runs (`gh run list --branch main --workflow release-on-main.yml`, `gh run list --branch v<version>`).
-4. Do the checks of "Publish the CLI" and "Publish the menu bar app".
+3. `release-on-main.yml` tags the merged commit `v<version>` and starts `publish-cli.yml` on the tag. Watch the two runs (`gh run list --branch main --workflow release-on-main.yml`, `gh run list --branch v<version>`).
+4. Do the checks of "Publish the CLI".
 
 - If a run failed, fix the cause and run `release-on-main` again by hand ("Run workflow" on `main`): it starts only what is missing. You can also start one workflow on the tag: `gh workflow run publish-cli.yml --ref v<version>`.
-- A tag pushed by hand (`git tag v<version> <sha> && git push origin v<version>`) still starts both workflows. `release-on-main` then skips a workflow whose result exists (the npm version, the tray release) or that runs on the tag now, and starts it again only when its result is still missing after its run.
-- If the tray release exists but lacks `SHA256SUMS.txt` (an upload failed), `release-on-main` fails. Delete the release `tray-v<version>` and run `release-on-main` again.
-- `publish-cli.yml` and `release-tray.yml` each fail if the tag is not the version in its package file.
-- The old tags `cli-v<version>` and `tray-v<version>` still start one workflow each. Do not push them together with `v<version>`.
+- A tag pushed by hand (`git tag v<version> <sha> && git push origin v<version>`) still starts `publish-cli.yml`. `release-on-main` then skips it when the npm version exists or when it runs on the tag now, and starts it again only when the npm version is still missing after its run.
+- `publish-cli.yml` fails if the tag is not the version in `cli/package.json`.
+- The old tag `cli-v<version>` still starts `publish-cli.yml`. Do not push it together with `v<version>`. A `tray-v<version>` tag starts nothing now.
 - The Claude Code plugins and the herdr plugin have no tag. Claude Code and herdr read them from `main`.
 
 ## Publish the CLI
@@ -317,14 +315,11 @@ One tag `v<version>` releases every package. The merge makes it.
 
 ## Publish the menu bar app
 
-The deco.chat app ([decocms/chat-desktop](https://github.com/decocms/chat-desktop), `docs/app.md`) has its own release, made from the tag `v<version>`. A merge into `main` releases it only when the merge raises the version.
+The deco.chat app (window and menu bar, [decocms/chat-desktop](https://github.com/decocms/chat-desktop), `docs/app.md`) is released by that repo since Dec 2026 (Dex: each repo deploys itself). A merge into its `main` that raises the version in its `Cargo.toml` runs its `.github/workflows/release.yml`, which makes the GitHub Release `v<version>` there. Its `AGENTS.md` ("Release / deploy") has the steps. Up to 1.10.59 this repo made it (`release-tray.yml`, GitHub Releases `tray-v<version>` here).
 
-1. `.github/workflows/release-tray.yml` runs on the tag `v<version>` (started by `release-on-main.yml`, or by a pushed tag). It builds the desktop client of [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (its `main` by default; the input `desktop_ref` picks another ref) for macOS (arm64, x64), Windows (x64) and Linux (x64), with the CLI and `hc` of this commit beside its executable: `deco.chat.app` and its `.dmg` with that repo's `scripts/bundle.sh`, the `.msi`, AppImage and `.deb` with its `scripts/package.sh`. The run's summary names the desktop commit. A change merged into chat-desktop's `main` ships with the next release here: there is no bump for it in this repo, so raise the version here to release it.
-2. It makes the GitHub Release `tray-v<version>`, also for the tag `v<version>`. The installed apps and `public/setup.sh` read the newest `tray-v*` release from the Worker (`GET /api/tray/latest`, `src/trayLatest.ts`), not from the GitHub API.
-3. Look at the release. It must have the seven files in `docs/app.md` ("Release") and `SHA256SUMS.txt`.
-4. Run `curl -s https://chat.decocms.com/api/tray/latest`. It must show the new version (the edge keeps an answer for 5 minutes).
+What stays here, in the Worker: `GET /api/tray/latest` (`src/trayLatest.ts`) reads the newest complete release of both repos, and `public/setup.sh` installs from the links that it gives. To check a new app release: run `curl -s https://chat.decocms.com/api/tray/latest`. It must show the new version and links into decocms/chat-desktop (the edge keeps an answer for 5 minutes).
 
-To build without a release, run the workflow by hand (`workflow_dispatch`). The files are then in the artifacts of the run. The app ships the CLI of the commit that it builds, so a change to `cli/` gets to the app only with a new app release.
+The app ships the CLI from npm (`@decocms/chat`, the newest when the app's release runs). A change to `cli/` gets to the app on macOS only with the next app release.
 
 ## How each install updates
 

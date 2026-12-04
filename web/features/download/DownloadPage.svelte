@@ -30,7 +30,20 @@
     load?: () => Promise<AppRelease | null>;
     detect?: () => Promise<DownloadPlatform>;
   } = $props();
-  const RELEASES = "https://github.com/decocms/chat/releases";
+  /** Where the app is released (decocms/chat-desktop since Dec 2026; up to 1.10.59 it was decocms/chat's tray-v). */
+  const RELEASES = "https://github.com/decocms/chat-desktop/releases";
+  /** This release's page, in the repo its files come from. */
+  const releasePage = (r: AppRelease) =>
+    `${
+      Object.values(r.assets)
+        .map(
+          (url) =>
+            url.match(
+              /^(https:\/\/github\.com\/[^/]+\/[^/]+\/releases)\/download\//,
+            )?.[1],
+        )
+        .find(Boolean) ?? RELEASES
+    }/tag/${r.tag}`;
   const text = (
     key: DownloadCopyKey | Download,
     vars?: Record<string, string>,
@@ -83,7 +96,7 @@
       <Button
         size="lg"
         class="w-full"
-        href={`${RELEASES}/latest`}
+        href={RELEASES}
         target="_blank"
         rel="noopener noreferrer"
         ><Icon icon="link-external-01" />{text("github")}</Button
@@ -113,7 +126,7 @@
       <p class="m-0 text-xs text-muted-foreground">
         <a
           class="text-muted-foreground underline-offset-2 hover:underline"
-          href={`${RELEASES}/tag/${release.tag}`}
+          href={releasePage(release)}
           target="_blank"
           rel="noopener noreferrer"
           >{text("version", { version: release.version })}</a

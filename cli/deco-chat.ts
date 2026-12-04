@@ -36,6 +36,7 @@ import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import {
   checkEvery,
   cliUpdate as cliUpdateSteps,
+  downloadPage,
   inApp,
   linkCli,
   ownerApp,
@@ -119,8 +120,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.59" */
-const VERSION = "1.10.59";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.60" */
+const VERSION = "1.10.60";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -990,6 +991,13 @@ async function rpc(
 /** x-deco-chat-cli and x-deco-chat-legacy (cli/legacy.ts), and x-deco-chat-plugin: the version of the deco-chat Claude
  *  Code plugin on this machine, so the Worker can say when it is behind (src/updateHint.ts). The plugins are looked up
  *  once a process. */
+/** x-deco-chat-app: this CLI is the deco.chat app's own copy (compiled: only the app ships a compiled CLI; install.sh,
+ *  npm and bun run cli.mjs). It updates only with the app, so the Worker compares it with the CLI of the newest app
+ *  release, not with its own release (src/updateHint.ts). The value is the app's version when the app started this
+ *  process (DECO_CHAT_TRAY_VERSION), else "1". */
+const APP_HEADER: Record<string, string> = COMPILED
+  ? { "x-deco-chat-app": process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ?? "1" }
+  : {};
 let oldPluginChecked = false;
 let pluginHeader: Record<string, string> = {};
 function cliLegacyHeaders() {
@@ -1001,7 +1009,7 @@ function cliLegacyHeaders() {
     if (/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v))
       pluginHeader = { "x-deco-chat-plugin": v };
   }
-  return { ...legacyHeaders(VERSION, FALLBACKS), ...pluginHeader };
+  return { ...legacyHeaders(VERSION, FALLBACKS), ...pluginHeader, ...APP_HEADER };
 }
 const listTools = async (agent: string) =>
   ((await rpc("tools/list", {}, agent)) as { tools: Tool[] }).tools;
@@ -2973,7 +2981,7 @@ async function npmLatest(pkg: string): Promise<string> {
     return "";
   }
 }
-/** The newest tray-v* release of the menu bar app, as "x.y.z", or "". The server reads it (src/trayLatest.ts, cached):
+/** The newest release of the deco.chat app (decocms/chat-desktop; tray-v* here up to 1.10.59), as "x.y.z", or "". The server reads it (src/trayLatest.ts, cached):
  *  GitHub's API allows 60 requests an hour to an address with no token, and a Mac that ran out read no release. */
 async function trayLatest(origin: string): Promise<string> {
   try {
@@ -4311,10 +4319,7 @@ async function menuCore(): Promise<void> {
     let why = steps.includes("cli") ? await installCli("") : "";
     if (why && why !== tr.cliFailed) why = await installCli(" (again)");
     if (!why && steps.includes("app")) {
-      if (process.platform === "win32")
-        openBrowser(
-          `https://github.com/decocms/chat/releases/tag/tray-v${deco.appLatest}`,
-        );
+      if (process.platform === "win32") openBrowser(downloadPage(origin));
       else {
         // setup.sh replaces this app and starts the new one, which shows "Atualizado · <version>" (APP_UPDATED).
         // Until then the line stays "Instalando atualização…"; if no new app came in 5 min, check again.
