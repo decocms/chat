@@ -432,25 +432,28 @@ try {
     waitUntil: "domcontentloaded",
   });
   const foot = page.locator("[data-agent-foot-probe]");
+  // The closed accordion keeps its rows in the DOM, hidden: measure only the open part.
   const faces = () =>
     foot.evaluate((root) =>
-      [...root.querySelectorAll('[data-agent-foot] [data-avatar="agent"]')].map(
-        (face) => {
-          const box = face.getBoundingClientRect();
-          const row = face.closest(
-            "[data-agent-summary], [data-agent], [data-agent-sandbox], [data-agent-foot]",
-          )!;
-          const line = row.getBoundingClientRect();
-          return {
-            width: box.width,
-            height: box.height,
-            x: box.x,
-            centerY: box.y + box.height / 2,
-            rowCenterY: line.y + line.height / 2,
-            loading: !!face.closest('[data-agent-foot="loading"]'),
-          };
-        },
-      ),
+      [
+        ...root.querySelectorAll(
+          '[data-agent-foot]:not([data-agent-open="false"]) [data-avatar="agent"], [data-agent-summary] [data-avatar="agent"]',
+        ),
+      ].map((face) => {
+        const box = face.getBoundingClientRect();
+        const row = face.closest(
+          "[data-agent-summary], [data-agent], [data-agent-sandbox], [data-agent-foot]",
+        )!;
+        const line = row.getBoundingClientRect();
+        return {
+          width: box.width,
+          height: box.height,
+          x: box.x,
+          centerY: box.y + box.height / 2,
+          rowCenterY: line.y + line.height / 2,
+          loading: !!face.closest('[data-agent-foot="loading"]'),
+        };
+      }),
     );
   const sameFaces = (list: Awaited<ReturnType<typeof faces>>) => {
     const [first] = list;
@@ -480,6 +483,9 @@ try {
     );
   await foot.locator("[data-agent-summary]").click();
   await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  await expect
+    .poll(async () => (await faces()).filter((face) => face.width > 0).length)
+    .toBe(5);
   const loadedFaces = await faces();
   assert.equal(loadedFaces.length, 5, JSON.stringify(loadedFaces));
   sameFaces(loadedFaces);
