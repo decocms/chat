@@ -373,7 +373,9 @@ try {
     const bia = await person("bia-chips@example.com");
     await tinted(bia, [`@${handle}-revisor`, `@revisor-${handle}`]);
     await bia.screenshot({ path: `${output}/f-other.png` });
-    // Ana's own agent from the @ list: inserted as its full form, and purple; her bare @revisor is not.
+    // Ana's own agent from the @ list (it lists her agents that are switched on): inserted as its full form, and
+    // purple; her bare @revisor is not.
+    d1(`UPDATE room_agents SET on_ = 1 WHERE id = 'ra_${agent}'`);
     await open(ana, room);
     const field = ana.locator("[data-composer] textarea").first();
     await field.click();
