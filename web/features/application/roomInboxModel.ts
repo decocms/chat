@@ -170,6 +170,16 @@ export function roomInboxModel(
   }
   return { messages, oks, threads, groups: [...groups.values()] };
 }
+/** "Pra fazer" (Gimenes, 04/12: notification = unread): what waits on you to act, apart from what is unread for you
+ *  (the red number): a task in review, your Claude's question (a, b), and a thread of yours ready to close or called
+ *  about (e). Each has its ✓ Feito (or Marcar como feita) in the row. Its number is only on its chip in the Inbox. */
+export const inboxToDo = (row: {
+  kind: string;
+  open?: { ready?: boolean; stale?: boolean } | null;
+}) =>
+  row.kind === "review" ||
+  row.kind === "claude" ||
+  (row.kind === "thread" && (!!row.open?.ready || !!row.open?.stale));
 export function inboxTopic(
   item: RoomInboxMessage,
   room: Room | null,
