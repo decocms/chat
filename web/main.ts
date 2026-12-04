@@ -11,6 +11,17 @@ if (document.querySelector('meta[name="vb-page"]')) {
 } else {
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing application root");
-  const { mountApplication } = await import("./features/application/mount");
+  const app = import("./features/application/mount");
+  // a room page this browser asked to open in the desktop app (Settings → This device); this page stays behind it.
+  // The app's chunks load meanwhile: the check adds no round trip to first paint.
+  const { browserPrefs, openInDesktop } =
+    await import("./features/download/desktopLink");
+  const entry = performance.getEntriesByType("navigation")[0] as
+    PerformanceNavigationTiming | undefined;
+  openInDesktop(
+    { location, navigator, navigation: entry?.type },
+    browserPrefs(),
+  );
+  const { mountApplication } = await app;
   mountApplication(target, document);
 }

@@ -21,6 +21,12 @@
   import type { DeviceLock } from "./device";
   import { avatarImage } from "./image";
   import Snapshot from "../../lib/components/Snapshot.svelte";
+  import {
+    browserPrefs,
+    hasDesktopApp,
+    opensInDesktop,
+    setOpensInDesktop,
+  } from "../download/desktopLink";
   /**
    * The settings page (/settings): you (name, photo, how you sign in), the
    * agents you connected, cloud agents, this device, and signing out. Each
@@ -63,6 +69,12 @@
       settingsText(en ? "en" : "pt", key),
     home = (key: Parameters<typeof homeText>[1]) =>
       homeText(en ? "en" : "pt", key);
+  // Room links in the desktop app (download/desktopLink.ts): per browser, where the app exists.
+  const desktopApp = hasDesktopApp(
+    navigator.userAgent,
+    navigator.maxTouchPoints,
+  );
+  let inDesktop = $state(opensInDesktop(browserPrefs()));
   let active = true;
   onDestroy(() => {
     active = false;
@@ -434,6 +446,30 @@
                     disabled={!$lock.supported || $lock.busy}
                   />
                 </label>
+                {#if desktopApp}<label class="{rowClass} cursor-pointer">
+                    <div class="flex min-w-0 flex-col gap-0.5">
+                      <span id="settings-desktop-links"
+                        >{en
+                          ? "Open room links in the desktop app"
+                          : "Abrir links de salas no app desktop"}</span
+                      >
+                      <p class={hint}>
+                        {en
+                          ? "A room link opened in this browser goes to the deco.chat app."
+                          : "Um link de sala aberto neste navegador vai para o app do deco.chat."}
+                      </p>
+                    </div>
+                    <Switch
+                      aria-labelledby="settings-desktop-links"
+                      bind:checked={
+                        () => inDesktop,
+                        (wanted) => {
+                          inDesktop = wanted;
+                          setOpensInDesktop(browserPrefs(), wanted);
+                        }
+                      }
+                    />
+                  </label>{/if}
               </div>
             </section>
             <section class={section} aria-label={en ? "Account" : "Conta"}>
