@@ -21,8 +21,8 @@ export type RichAuthor = {
   name: string;
   /** What its @tags named when it was posted, by folded tag (refs plan, item 10): an agent under its current name
    *  and person, or a person. The chips read this first and fall back to the text. */
-  /** The room's agents by full form (shared/refs/format.ts agentFullForms): a text with no refs still names another
-   *  person's agent as `@<handle>-<agent>`. */
+  /** A legacy message (no refs and no mention links: from before the refs plan) only: the room's agents by the full
+   *  form its text names. A message with refs or links is read only by them (PR 3: no guessing from text). */
   fullForms?: Readonly<
     Record<string, { agent: string; email: string; ownerName: string }>
   >;
@@ -32,6 +32,8 @@ export type RichAuthor = {
       { agent: string; email: string; ownerName: string } | { email: string }
     >
   >;
+  /** Its @tags are read only by refs or links (a message with either): a plain @tag is text, never a guessed chip. */
+  exact?: true;
   /** The agents its mention links name, by id (mentions-as-links): `agent` is the current full form. */
   agents?: Readonly<
     Record<string, { agent: string; email: string; ownerName: string }>

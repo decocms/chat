@@ -229,7 +229,6 @@ export interface ApiServices {
       routed?: boolean;
       files?: string[];
       poll?: PostMessageBody["poll"];
-      mentions?: PostMessageBody["mentions"];
     },
   ): Promise<PostMessageResult>;
   /** One page of a thread (GET /api/books/:id/messages). The route checks membership first. */
@@ -624,13 +623,12 @@ const roomPosts = new Hono<ApiCtx>()
           } satisfies PostMessageResult,
           403,
         );
-      const { text, thread, client_id, routed, files, poll, mentions } =
+      const { text, thread, client_id, routed, files, poll } =
         c.req.valid("json");
       const out = await svc.humanPost(id, text, thread || "main", client_id, {
         routed,
         files,
         poll,
-        mentions,
       });
       if (!out.ok)
         return c.json(

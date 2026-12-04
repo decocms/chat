@@ -1,6 +1,6 @@
 // shared/refs/resolve.ts (refs plan, item 5): who a message mentions, as ids. Written to messages.refs, not read yet.
 import { expect, test } from "bun:test";
-import { acceptClientRefs, resolveRefs, type RefCtx } from "../shared/refs";
+import { resolveRefs, type RefCtx } from "../shared/refs";
 
 const ANA = "ana@x",
   BRUNA = "bruna@x",
@@ -68,14 +68,6 @@ test("agents: only the full form; your own addresses, another's only notifies; a
 test("the first order, <agent>-<handle>, names no agent", () => {
   const r = resolveRefs("@claude-bruna olha", ctx, BRUNA);
   expect(r.agents).toEqual([]);
-  expect(
-    acceptClientRefs(
-      "@claude-bruna",
-      { agents: [{ agent_id: "a_bru1", start: 0, end: 13 }] },
-      ctx,
-      ANA,
-    ).agents,
-  ).toEqual([]);
 });
 
 test("a short name never resolves to another person's agent: @claude from someone with no claude", () => {
@@ -104,86 +96,4 @@ test("an old collision: a full form that is also a person's tag resolves to the 
   const r = resolveRefs("@bruna-claude", c, ANA);
   expect(r.people.map((p) => p.email)).toEqual(["x@x"]);
   expect(r.agents).toEqual([]);
-});
-
-test("acceptClientRefs: a pick settles a tie; forged, spanless, non-member and removed picks are dropped", () => {
-  // @rafael is a tie: the text reaches no one, the composer's pick of one of them stands.
-  const tie = "oi @rafael";
-  const two = {
-    ...ctx,
-    members: [ANA, RAFA2, "rafael.a@y"],
-    names: { [RAFA2]: "Rafael V", "rafael.a@y": "Rafael A" },
-    handles: {},
-  };
-  expect(acceptClientRefs(tie, undefined, two, ANA).people).toEqual([]);
-  expect(
-    acceptClientRefs(
-      tie,
-      { people: [{ email: RAFA2, start: 3, end: 10 }] },
-      two,
-      ANA,
-    ).people,
-  ).toEqual([{ email: RAFA2, start: 3, end: 10 }]);
-  // A person the token can't name, a non-member, and a span that is no token: the text decides.
-  expect(
-    acceptClientRefs(
-      "oi @bruna",
-      { people: [{ email: ANA, start: 3, end: 9 }] },
-      ctx,
-      ANA,
-    ).people,
-  ).toEqual([{ email: BRUNA, start: 3, end: 9 }]);
-  expect(
-    acceptClientRefs(
-      tie,
-      { people: [{ email: "eve@x", start: 3, end: 10 }] },
-      two,
-      ANA,
-    ).people,
-  ).toEqual([]);
-  expect(
-    acceptClientRefs(
-      tie,
-      { people: [{ email: RAFA2, start: 0, end: 2 }] },
-      two,
-      ANA,
-    ).people,
-  ).toEqual([]);
-  // A forged agent id: another person's agent under my full form, a bare short name (even my own agent's), or an id
-  // that is not seated here (removed).
-  const forged = acceptClientRefs(
-    "@ana-claude sobe",
-    { agents: [{ agent_id: "a_bru1", start: 0, end: 11 }] },
-    ctx,
-    ANA,
-  );
-  expect(agents(forged)).toEqual(["a_ana1"]);
-  expect(
-    agents(
-      acceptClientRefs(
-        "@claude sobe",
-        { agents: [{ agent_id: "a_ana1", start: 0, end: 7 }] },
-        ctx,
-        ANA,
-      ),
-    ),
-  ).toEqual([]);
-  expect(
-    agents(
-      acceptClientRefs(
-        "@ana-claude sobe",
-        { agents: [{ agent_id: "a_gone", start: 0, end: 11 }] },
-        ctx,
-        ANA,
-      ),
-    ),
-  ).toEqual(["a_ana1"]);
-  // A real pick by full form is kept, and it never addresses for someone else's agent, whatever the client says.
-  const full = acceptClientRefs(
-    "@bruna-claude olha",
-    { agents: [{ agent_id: "a_bru1", start: 0, end: 13 }] },
-    ctx,
-    ANA,
-  );
-  expect(agents(full)).toEqual(["a_bru1 (notify)"]);
 });

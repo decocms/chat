@@ -89,3 +89,45 @@ export function flatChars(
   if (flat.length <= n) return flat;
   return Array.from(flat).slice(0, n).join("");
 }
+
+/** `spans` of the stored `text` (a message's refs: [start, end) of each mention) moved onto its flat reading, the text
+ *  flatText gives with the same `names` and `origin`: read_room hands the flat text, so its refs point into it. A span
+ *  that is a link becomes the `@name` it reads as; one outside the links shifts by what the links before it lost. */
+export function flatSpans<T extends { start: number; end: number }>(
+  text: string,
+  spans: readonly T[],
+  names?: Names | null,
+  origin?: string,
+): T[] {
+  const links = text.includes("[@") ? mentionLinks(text, origin) : [];
+  if (!links.length) return [...spans];
+  // Each link's raw start, raw end and flat start, flat end.
+  const moved: { start: number; end: number; from: number; to: number }[] = [];
+  let shift = 0;
+  for (const l of links) {
+    const name = names?.(l.kind, l.id);
+    const shown = name ? `@${name}` : l.label;
+    moved.push({
+      start: l.start,
+      end: l.end,
+      from: l.start + shift,
+      to: l.start + shift + shown.length,
+    });
+    shift += shown.length - (l.end - l.start);
+  }
+  const at = (i: number) => {
+    let delta = 0;
+    for (const m of moved) {
+      if (i < m.start) break;
+      if (i < m.end) return m.from;
+      delta = m.to - m.end;
+    }
+    return i + delta;
+  };
+  return spans.map((s) => {
+    const link = moved.find((m) => m.start === s.start && m.end === s.end);
+    return link
+      ? { ...s, start: link.from, end: link.to }
+      : { ...s, start: at(s.start), end: at(s.end) };
+  });
+}
