@@ -4768,3 +4768,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a Mac with the system shortcut "Switch to Desktop N" turned on (off by default), macOS takes ⌃ with a digit and the second binding does nothing. The menu of the deco.chat app (decocms/chat-desktop) was not checked for ⌘ with a digit.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · fix/inbox-recent-thread-order · Only an ask pins a row of the room inbox
+
+- Agent: claude-fable-5-2
+- Context: A person started four threads in a room and did not find them at the top of "Pra você". The inbox puts the rows that "need you" first, and a row needed you when the waits list had one wait of its thread. That list has the wait of each open thread that @vibe called its owner about (stalled for 3 days) and of each thread that is ready to close, but not the wait of a quiet open thread. Thus each stalled thread of the last days was above a thread that moved one minute ago. Also, a thread that the server opened from your request in main was not for you until a message of you or of your agent was loaded in it. The request did not say which rows stay on top.
+- Decision:
+  - A row is pinned only when an ask waits on you in its thread: each wait that is not the thread's own wait (`e`). These are the waits that the row shows as a red badge (`b`, `a`, `m`, `t`, `r`, `u`). A thread wait alone (stalled, ready to close) does not pin. The row keeps its ring, its place under "Pra você" and its number in the room. Then the rows are in the order of the last interaction, as before.
+  - An open thread that you own is for you (`why: "own"`, with the text "sua thread aberta" that the tooltip already had). The server has the same rule: the owner's `e` wait gives the owner the thread's news (`Book.unreadWaits`).
+- Other options: Keep the stalled threads pinned and put them after the other pinned rows (two tiers of pinned rows, and the old threads stay above the new ones). Pin nothing and sort only by the last interaction (a task in review from last week goes down the list; "needs you on top" was the design of the inbox). Send the quiet thread waits to the app and pin them too (all open threads of the owner are pinned, so the pin has no effect, and the waits list has a limit of 60). Put a new thread first for some minutes (a second sort rule, and a row that moves with no event).
+- Risk: medium. A thread that is ready to close, or that @vibe called you about, is no longer above the other rows of "Pra você". In a room with many old threads of yours whose messages are not loaded, "Pra você" has more rows.
+- Undo: Revert the commit.
+- Status: open

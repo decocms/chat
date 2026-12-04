@@ -111,10 +111,10 @@ test("mentions", () => {
 
 test("sort: need on top (not done), then latest", () => {
   const rows = [
-    { id: "old", need: false, done: false, at: 1 },
-    { id: "new", need: false, done: false, at: 9 },
-    { id: "need", need: true, done: false, at: 0 },
-    { id: "doneNeed", need: true, done: true, at: 5 },
+    { id: "old", pin: false, done: false, at: 1 },
+    { id: "new", pin: false, done: false, at: 9 },
+    { id: "need", pin: true, done: false, at: 0 },
+    { id: "doneNeed", pin: true, done: true, at: 5 },
   ];
   expect(rows.sort(inboxOrder).map((r) => r.id)).toEqual([
     "need",
@@ -122,6 +122,68 @@ test("sort: need on top (not done), then latest", () => {
     "doneNeed",
     "old",
   ]);
+});
+
+test("a thread you own is for you before one of its messages is loaded", () => {
+  // The server opened it from your request in main: the request is in main, and the thread has no message yet.
+  const room = {
+    me: ME,
+    epics: [
+      epic("mine", { owner: ME, from_msg: 1, created: 5000 }),
+      epic("theirs", { owner: "zip@deco.cx", from_msg: 2, created: 5000 }),
+      epic("closed", { owner: ME, from_msg: 3, done: true }),
+    ],
+    messages: [],
+  };
+  const by = Object.fromEntries(
+    inboxRows(room, () => []).map((r) => [r.epic.id, r]),
+  );
+  expect(by.mine!.forYou).toBe(true);
+  expect(by.mine!.why).toEqual(["own"]);
+  expect(by.mine!.at).toBe(5000);
+  expect(by.theirs!.forYou).toBe(false);
+  expect(by.closed!.forYou).toBe(false);
+});
+
+test("order: an ask on you pins a row, a thread wait alone does not", () => {
+  const min = 60_000,
+    now = 100 * 864e5;
+  const at = (ago: number) => ({ ts: now - ago });
+  const room = {
+    me: ME,
+    epics: ["stale", "ready", "review", "fresh", "news"].map((id) =>
+      epic(id, { owner: ME }),
+    ),
+    messages: [
+      // @vibe called you about it 19 h ago: it stood still for 3 days.
+      msg("stale", "ai", "essa thread está parada", at(19 * 60 * min)),
+      msg("ready", ME, "pronto", { kind: "agent", ...at(2 * min) }),
+      msg("review", ME, "ok", at(12 * min)),
+      // Made from your request a moment ago; only your agent wrote there since.
+      msg("fresh", ME, "comecei", { kind: "agent", ...at(3 * min) }),
+      msg("news", "zip@deco.cx", "olha", at(40 * min)),
+    ],
+  };
+  const waits: Record<string, { ref: string }[]> = {
+    stale: [{ ref: "estale" }],
+    ready: [{ ref: "eready" }],
+    review: [{ ref: "t1" }, { ref: "ereview" }],
+    news: [{ ref: "unews" }],
+  };
+  const rows = inboxRows(room, (id) => waits[id] ?? []);
+  const by = Object.fromEntries(rows.map((r) => [r.epic.id, r]));
+  expect(rows.every((r) => r.forYou)).toBe(true);
+  expect(by.stale!.need && !by.stale!.pin).toBe(true);
+  expect(by.review!.pin && by.news!.pin).toBe(true);
+  expect(inboxView(rows, "you").rows.map((r) => r.epic.id)).toEqual([
+    "review",
+    "news",
+    "ready",
+    "fresh",
+    "stale",
+  ]);
+  // A yes or no still works: it is an ask.
+  expect(inboxRows(room, () => true)[0]!.pin).toBe(true);
 });
 
 test("progress", () => {

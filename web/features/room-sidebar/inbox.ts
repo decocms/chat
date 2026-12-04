@@ -3,6 +3,7 @@
 // unread ids) and the waits on you (with the optimistic overlay), nothing from the server of its own.
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
 import { mentionTags } from "../../../shared/refs";
+import { isThreadWait } from "../../../shared/threadWait";
 import { epicStatus } from "./model";
 import {
   forYou,
@@ -17,9 +18,12 @@ export type InboxRow = {
   epic: Epic;
   status: Exclude<EpicStatus, "dismissed">;
   done: boolean;
-  /** Why it is "for you": I wrote, I was mentioned, my agent wrote or reacted, my agent waits on me. */
+  /** Why it is "for you": it is my thread, I wrote, I was mentioned, my agent wrote or reacted, something waits on me. */
   forYou: boolean;
+  /** Something waits on me there, my open thread's own wait (e) too. */
   need: boolean;
+  /** An ask waits on me there (every wait but e, the ones the row's red badge shows): the row goes on top. */
+  pin: boolean;
   mentioned: boolean;
   unread: number;
   last: Pick<
@@ -39,7 +43,7 @@ export type InboxRow = {
   /** Why it is for you (empty: it isn't), in this order. */
   why: InboxReason[];
 };
-export type InboxReason = "need" | "mentioned" | "wrote" | "agent";
+export type InboxReason = "need" | "mentioned" | "own" | "wrote" | "agent";
 type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
   Partial<
     Pick<
@@ -76,20 +80,22 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
   ).length;
   return { done, total, width: total ? done / total : 1 };
 }
-/** Needs me (and not done) pinned on top, then the latest interaction first. */
+/** An ask on me (and not done) pinned on top, then the latest interaction first. A thread wait alone does not pin:
+ *  the threads @vibe called me about days ago would sit above the ones that moved a minute ago. */
 export function inboxOrder(
-  a: Pick<InboxRow, "need" | "done" | "at">,
-  b: Pick<InboxRow, "need" | "done" | "at">,
+  a: Pick<InboxRow, "pin" | "done" | "at">,
+  b: Pick<InboxRow, "pin" | "done" | "at">,
 ) {
-  const pin = (row: Pick<InboxRow, "need" | "done">) =>
-    row.need && !row.done ? 1 : 0;
+  const pin = (row: Pick<InboxRow, "pin" | "done">) =>
+    row.pin && !row.done ? 1 : 0;
   return pin(b) - pin(a) || b.at - a.at;
 }
 
-/** Every thread's row. `waiting(id)` = something waits on me there (the waits store with its optimistic overlay). */
+/** Every thread's row. `waiting(id)` = what waits on me there (the waits store with its optimistic overlay), or only
+ *  a yes or no. The list has no quiet thread wait (src/rooms.ts waitsFor), so my own thread is read from its owner. */
 export function inboxRows(
   room: RoomPart,
-  waiting: (thread: string) => boolean,
+  waiting: (thread: string) => boolean | readonly { ref: string }[],
 ): InboxRow[] {
   const me = room.me,
     handle = room.handles?.[me];
@@ -122,7 +128,15 @@ export function inboxRows(
     if (!unread && unreadIds.has(epic.id)) unread = 1;
     const status = epicStatus(epic) as InboxRow["status"];
     const done = !!epic.done || status === "done";
-    const need = waiting(epic.id);
+    const waits = waiting(epic.id);
+    const need = typeof waits === "boolean" ? waits : waits.length > 0;
+    const pin =
+      typeof waits === "boolean"
+        ? waits
+        : waits.some((wait) => !isThreadWait(wait));
+    // My open thread is for me before a message of it is here (the server opened it from my request in main), as on
+    // the server, where its e wait counts (Book.unreadWaits).
+    const own = !!epic.owner && epic.owner === me;
     // A mention I already read no longer shows its @ (it stays "for you").
     const mentionedNow = mentioned && unreadIds.has(epic.id);
     const last = messages[messages.length - 1] ?? null;
@@ -141,17 +155,25 @@ export function inboxRows(
       status,
       done,
       need,
+      pin,
       mentioned: mentionedNow,
       unread,
       last,
       creator,
       at: last?.ts ?? epic.last ?? epic.created ?? 0,
       progress: inboxProgress(epic),
-      forYou: forYou({ done, wrote, mentioned, agentWrote, need }),
+      forYou: forYou({
+        done,
+        wrote,
+        mentioned,
+        agentWrote,
+        need: need || own,
+      }),
       why: (
         [
           need && "need",
           mentioned && "mentioned",
+          own && "own",
           wrote && "wrote",
           agentWrote && "agent",
         ] as const

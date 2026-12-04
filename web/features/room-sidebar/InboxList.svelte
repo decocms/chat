@@ -76,7 +76,7 @@
       kept = new Set();
     }
     return keepForYou(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0),
+      inboxRows(room, (id) => vb.waitsIn(id)),
       kept,
     );
   });
@@ -249,6 +249,7 @@
   const REASON = {
     need: "precisa de você",
     mentioned: "você foi mencionado",
+    own: "sua thread aberta",
     wrote: "você escreveu",
     agent: "seu agent escreveu",
   } as const;

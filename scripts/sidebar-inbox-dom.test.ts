@@ -261,7 +261,10 @@ test("v7: Pra você hidden with no threads for me, Done hidden with none done; f
   const view = render(
     baseRoom({
       at: 1,
-      epics: [epic("a", "Alpha") as Room["epics"][number]],
+      // Another person's thread: my own open thread is for me.
+      epics: [
+        epic("a", "Alpha", { owner: "bia@deco.cx" }) as Room["epics"][number],
+      ],
       messages: [message(1, "a", "oi")],
     }),
   );
