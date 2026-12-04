@@ -4898,6 +4898,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - Not in the search results: they already sort by the same time.
 - Other options: Keep the threads that wait on you on top. Sort Done by when it was done.
 - Risk: low. Only the order of the rows changes.
+- Undo: Revert the commit.
+- Status: open
 
 ### 2026-12-04 · fix-foryou-mentions · "Pra você" reads every message of a thread, from the room open
 
