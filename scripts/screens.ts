@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2343,6 +2343,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("digits")) await digitScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
@@ -3550,6 +3551,158 @@ async function threadMenuScreens(
   await phone.locator("[data-inbox-chip=done]").tap();
   await row(phone, other).waitFor({ state: "visible" });
   await shot(phone, "threadmenu-done-390.png");
+  await phone.close();
+}
+
+/**
+ * The digits of the room's inbox (--digits): at 1440 px, under each chip, the first 8 rows as drawn carry 1 to 8 and
+ * the modifier with 2 opens the second row, also from the composer. At 390 px the drawer shows no digit.
+ */
+async function digitScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const desk = await context.newPage();
+  const titles = [
+    "Revisar o fluxo de cadastro",
+    "Atualizar a página de preços",
+    "Preparar a demo de sexta",
+    "Escrever o guia de onboarding",
+    "Configurar o domínio de teste",
+    "Trocar o ícone do app",
+    "Medir o tempo de carga",
+    "Corrigir o link do rodapé",
+    "Planejar a pesquisa com clientes",
+    "Organizar a pasta de arquivos",
+    "Fechar o relatório do mês",
+    "Testar o convite por e-mail",
+  ];
+  const id = await threadRoom(
+    "Sala com atalhos",
+    titles.map((title, index) => ({
+      id: `d00000${String(index + 1).padStart(2, "0")}`,
+      title,
+      // Three of a colleague and two done: each chip draws another list.
+      theirs: index % 4 === 1,
+      done: index % 6 === 3,
+    })),
+    desk,
+    colleague,
+  );
+  // The test email writes in every second thread: those are "Pra você".
+  await commands(
+    desk,
+    id,
+    titles.flatMap((_, index) =>
+      index % 2
+        ? []
+        : [
+            {
+              t: "msg",
+              thread: `d00000${String(index + 1).padStart(2, "0")}`,
+              text: "Eu vejo isto hoje.",
+            },
+          ],
+    ),
+  );
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  /** The rows a person sees, in the page's order, each with its digit. */
+  const drawn = (page: Page) =>
+    page
+      .locator("[data-room-sidebar] [data-inbox-wrap]:visible")
+      .evaluateAll((rows) =>
+        rows.map((row) => ({
+          id: row.getAttribute("data-inbox-wrap")!,
+          digit: row.querySelector("[data-inbox-digit]")?.textContent ?? null,
+        })),
+      );
+  const opened = (page: Page, thread: string) =>
+    page.waitForFunction(
+      (t) => new URL(location.href).searchParams.get("t") === t,
+      thread,
+      { timeout: 5000 },
+    );
+  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  const lists: string[] = [];
+  for (const chip of ["you", "all", "done"]) {
+    await desk.locator(`[data-inbox-chip=${chip}]`).click();
+    await desk.waitForTimeout(400);
+    const rows = await drawn(desk);
+    if (rows.length < 2) throw new Error(`digits: ${chip} has no two rows`);
+    rows.forEach((row, index) => {
+      const want = index < 8 ? String(index + 1) : null;
+      if (row.digit !== want)
+        throw new Error(
+          `digits: ${chip}, row ${index + 1} shows ${row.digit}, not ${want}`,
+        );
+    });
+    lists.push(rows.map((row) => row.id).join());
+    await desk.mouse.move(700, 450);
+    await shot(desk, `digits-${chip}-1440.png`);
+    await desk.keyboard.press("ControlOrMeta+Digit2");
+    await opened(desk, rows[1]!.id);
+    if (chip === "all") await shot(desk, "digits-all-second-1440.png");
+  }
+  if (new Set(lists).size !== 3)
+    throw new Error("digits: two chips drew the same list");
+  // From the composer, with text in it: the digit opens the row and types nothing.
+  await desk.locator("[data-inbox-chip=all]").click();
+  await desk.waitForTimeout(400);
+  const all = await drawn(desk);
+  const field = desk.locator("[data-composer] textarea:visible").first();
+  await field.click();
+  await desk.keyboard.type("rascunho");
+  await desk.keyboard.press("ControlOrMeta+Digit5");
+  await opened(desk, all[4]!.id);
+  // The row's tooltip names the keys.
+  await desk
+    .locator(`[data-room-sidebar] [data-inbox-row="${all[0]!.id}"]`)
+    .hover();
+  await desk.getByText(/Atalho: /).waitFor();
+  await shot(desk, "digits-tip-1440.png");
+  // A search draws another list: no digits, and the keys do nothing.
+  await desk.mouse.move(700, 450);
+  await desk.locator("[data-inbox-search-open]").click();
+  await desk.locator("[data-inbox-search-input]").fill("teste");
+  await desk.locator("[data-inbox-hit-thread]").first().waitFor();
+  const before = desk.url();
+  await desk.keyboard.press("ControlOrMeta+Digit1");
+  await desk.waitForTimeout(300);
+  if (
+    desk.url() !== before ||
+    (await desk.locator("[data-inbox-digit]").count())
+  )
+    throw new Error("digits: the search results took a digit");
+  await shot(desk, "digits-search-1440.png");
+  await context.close();
+
+  // Phone: the drawer's rows have no digit.
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await phone.locator("[data-phone-title]").tap();
+  await phone.locator("[data-inbox-chip=all]").tap();
+  await phone.locator("[data-inbox-wrap]:visible").first().waitFor();
+  if (await phone.locator("[data-inbox-digit]:visible").count())
+    throw new Error("digits: the phone drawer shows a digit");
+  await shot(phone, "digits-390.png");
   await phone.close();
 }
 

@@ -18,6 +18,7 @@ import {
   inboxRows,
   inboxView,
   mentionsMe,
+  digitRow,
 } from "../web/features/room-sidebar/inbox";
 
 const ME = "gimenes@deco.cx";
@@ -343,4 +344,41 @@ test("DM preview: the agent's room name from /api/me (last_agent_name), agent on
       null,
     ).preview?.who,
   ).toBeNull();
+});
+
+test("digitRow: ⌘1..⌘8 and ⌃1..⌃8 on a Mac, Ctrl+1..8 elsewhere, by the physical key; nothing else", () => {
+  const key = (code: string, mods: Partial<KeyboardEvent> = {}) => ({
+    code,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...mods,
+  });
+  expect(digitRow(key("Digit1", { metaKey: true }), true)).toBe(0);
+  expect(digitRow(key("Digit8", { metaKey: true }), true)).toBe(7);
+  // A browser tab keeps ⌘ digits for its tabs: ⌃ digit is the second binding on a Mac.
+  expect(digitRow(key("Digit3", { ctrlKey: true }), true)).toBe(2);
+  expect(digitRow(key("Digit3", { ctrlKey: true }), false)).toBe(2);
+  // ⌘9 is the browser's last tab, ⌘0 its zoom: not ours.
+  expect(digitRow(key("Digit9", { metaKey: true }), true)).toBeNull();
+  expect(digitRow(key("Digit0", { metaKey: true }), true)).toBeNull();
+  expect(digitRow(key("Numpad1", { metaKey: true }), true)).toBeNull();
+  // No modifier types the digit; Shift and Alt belong to other shortcuts (⌘⇧9 quotes in the composer).
+  expect(digitRow(key("Digit1"), true)).toBeNull();
+  expect(digitRow(key("Digit1"), false)).toBeNull();
+  expect(
+    digitRow(key("Digit9", { metaKey: true, shiftKey: true }), true),
+  ).toBeNull();
+  expect(
+    digitRow(key("Digit1", { metaKey: true, shiftKey: true }), true),
+  ).toBeNull();
+  expect(
+    digitRow(key("Digit1", { metaKey: true, altKey: true }), true),
+  ).toBeNull();
+  expect(
+    digitRow(key("Digit1", { metaKey: true, ctrlKey: true }), true),
+  ).toBeNull();
+  // The Windows key is not a shortcut key outside a Mac.
+  expect(digitRow(key("Digit1", { metaKey: true }), false)).toBeNull();
 });

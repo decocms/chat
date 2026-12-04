@@ -20,7 +20,10 @@
     searchActive,
     type SearchFilter,
   } from "../chat/roomSearch";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import {
+    DIGIT_ROWS,
+    digitRow,
     inboxDiff,
     inboxChips,
     inboxLoading,
@@ -184,7 +187,49 @@
     searching = false;
     query = "";
   }
+  // ⌘1 to ⌘8 (digitRow) open the first rows of the list as it is drawn now: the open chip's rows, in their order.
+  // Not in the search results (another list), not on a phone, and not under a dialog.
+  const mac =
+    typeof navigator !== "undefined" &&
+    /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+  const digits = $derived(
+    new Map(
+      view.rows
+        .slice(0, DIGIT_ROWS)
+        .map((row, index) => [row.epic.id, index + 1] as const),
+    ),
+  );
+  function digitKeys(digit: number) {
+    return {
+      digit,
+      aria: mac ? `Meta+${digit} Control+${digit}` : `Control+${digit}`,
+      tip: vb.t("Atalho: {keys}", {
+        keys: mac ? `⌘${digit}, ⌃${digit}` : `Ctrl+${digit}`,
+      }),
+    };
+  }
+  function openDigit(event: KeyboardEvent) {
+    const index = digitRow(event, mac);
+    if (index === null) return false;
+    if (
+      event.defaultPrevented ||
+      event.repeat ||
+      searching ||
+      loading ||
+      matchMedia(MOBILE_QUERY).matches ||
+      document.querySelector(
+        "dialog[open], [data-dialog-content], [data-alert-dialog-content]",
+      )
+    )
+      return true;
+    const id = [...digits.keys()][index];
+    if (!id) return true;
+    event.preventDefault();
+    onopen(id);
+    return true;
+  }
   function onwindowkey(event: KeyboardEvent) {
+    if (openDigit(event)) return;
     if (event.key !== "/" || searching || event.metaKey || event.ctrlKey)
       return;
     const target = event.target as HTMLElement | null;
@@ -594,6 +639,9 @@
                   onopen={() => onopen(row.epic.id)}
                   menu={out ? undefined : onmenu?.(row.epic.id)}
                   menuOpen={menuThread === row.epic.id}
+                  shortcut={digits.has(row.epic.id)
+                    ? digitKeys(digits.get(row.epic.id)!)
+                    : null}
                 >
                   {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
                       <span class="relative block size-8 max-md:size-10"

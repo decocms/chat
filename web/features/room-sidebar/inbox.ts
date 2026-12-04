@@ -337,3 +337,24 @@ export function markParts(value: string, query: string) {
   });
   return parts;
 }
+
+/** How many rows of the list a digit opens: 1 to 8. A browser keeps 9 for its last tab. */
+export const DIGIT_ROWS = 8;
+/**
+ * The row (0 to 7) that a key press opens, or null. ⌘1 to ⌘8 on a Mac and Ctrl+1 to Ctrl+8 elsewhere. On a Mac ⌃1 to ⌃8
+ * work too: a browser tab keeps ⌘ with a digit for its own tabs and the page never gets it. The physical key counts,
+ * so a layout that needs Shift for its digits still works.
+ */
+export function digitRow(
+  event: Pick<
+    KeyboardEvent,
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+  >,
+  mac: boolean,
+): number | null {
+  if (event.altKey || event.shiftKey) return null;
+  if (mac ? event.metaKey === event.ctrlKey : !event.ctrlKey || event.metaKey)
+    return null;
+  const digit = /^Digit([1-8])$/.exec(event.code);
+  return digit ? Number(digit[1]) - 1 : null;
+}
