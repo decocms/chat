@@ -5,6 +5,13 @@ import type { PersonEvent } from "../shared/person";
 const HTTP_HERE_MS = 75_000;
 /** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home. */
 type HttpHere = { thread: string; until: number; peek?: true };
+/** The push of a change to "unread for you" (Book.pingUnread): its title (in each recipient's language), body and
+ *  message. */
+type UnreadPush = {
+  title: string | ((en: boolean) => string);
+  body: string;
+  msg: number;
+};
 /** Events about one message: the data flow sends their ids (roomEvent), never the event. */
 const MESSAGE_EVENTS = new Set<string>([
   "msg",
@@ -3165,7 +3172,7 @@ export class Book extends DurableObject<Env> {
   }
   private pushedAt = new Map<string, number>();
   /** A native notification (web push, and FCM for the Android app) to these people's devices, unless they have this room open; ≤1 per person per
-   *  room every 20s (the tag also folds them into one per room on the device). Mentions, asks for you, your Claude's ⏸/❓. */
+   *  room every 20s (the tag folds them into one per conversation on the device). Mentions, asks for you, your Claude's ⏸/❓. */
   /** `title` as a function is written in each recipient's language (users.lang). */
   async notify(
     emails: string[],
@@ -3220,7 +3227,7 @@ export class Book extends DurableObject<Env> {
         title: room ? `${t} · ${room}` : t,
         body,
         url,
-        tag: `vb-${bookId}`,
+        tag: `vb-${bookId}-${thread || "main"}`,
         book: bookId,
         thread: thread || "main",
         msg: msgId,
@@ -3807,23 +3814,7 @@ export class Book extends DurableObject<Env> {
             await this.handles(),
           );
     if (!who.length) return;
-    const nm = (await this.names())[m.author] || m.author.split("@")[0];
-    // notify adds the room (not in a DM): "Ana · Produto", "Agente · Produto" (Gimenes #4253).
-    this.ctx.waitUntil(
-      this.notify(
-        who,
-        (en) =>
-          notificationTitle({
-            from: notificationFrom(m),
-            name: nm,
-            room: null,
-            en,
-          }),
-        flatText(m.text).replace(/\s+/g, " "),
-        m.id,
-        m.thread,
-      ),
-    );
+    // No push here: the mention made the conversation unread for them, and that change pushes (pingUnread).
     const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS; // local dev: see it in seconds
     for (const e of who)
       this.sql.exec(
@@ -4731,19 +4722,7 @@ export class Book extends DurableObject<Env> {
         ? ""
         : (this.epics().find((e) => e.id === m.thread)?.title ?? "");
     if (asked.length) {
-      const nm = (await this.waitNames()).nm(m.author);
-      this.ctx.waitUntil(
-        this.notify(
-          asked,
-          (en) =>
-            en
-              ? `${nm} is waiting for your answer`
-              : `${nm} espera sua resposta`,
-          flatText(m.text).replace(/\s+/g, " "),
-          id,
-          m.thread,
-        ),
-      );
+      // No push: an ask (m) is not in the red number; the push follows what is unread for you (pingUnread).
       const DB = this.env.DB;
       await DB.batch(
         asked.map((e) =>
@@ -6002,13 +5981,15 @@ export class Book extends DurableObject<Env> {
   /** "Unread for you" (Gimenes, 04/12: notification = unread): these people get the conversation as unread from
    *  `pingId` on. Only a change writes: who already has it unread, or (for a message) already read past it, gets
    *  nothing, and D1 gets one u row per person that changed (the projection that /api/me counts). An action (a task in
-   *  review, your agent's question: `action`) has no new message, so it does not need one to be unread. */
+   *  review, your agent's question: `action`) has no new message, so it does not need one to be unread. The push
+   *  (`push`) goes to the same people, only on this change: a conversation already unread for you does not push again
+   *  (the icon's number did not change either). */
   pingUnread(
     emails: string[],
     thread: string,
     pingId: number,
     row: { topic: string; author: string; text: string; ts: number },
-    opts: { action?: boolean; poke?: boolean } = {},
+    opts: { action?: boolean; poke?: boolean; push?: UnreadPush } = {},
   ): Promise<void> {
     const bookId = this.get("book_id");
     if (!bookId || !emails.length) return Promise.resolve();
@@ -6026,6 +6007,13 @@ export class Book extends DurableObject<Env> {
       .toArray()
       .map((r) => r.email);
     if (!to.length) return Promise.resolve();
+    const push = opts.push;
+    if (push)
+      this.ctx.waitUntil(
+        this.notify(to, push.title, push.body, push.msg, thread).catch((e) =>
+          console.error("unread push", String(e)),
+        ),
+      );
     return this.unreadD1(async () => {
       await this.env.DB.prepare(
         // raw-text: flattened where bound (flatText below)
@@ -6051,7 +6039,12 @@ export class Book extends DurableObject<Env> {
   }
   /** A task in review or your agent's question arrived in `thread`: it is unread for its owner (once: if it already
    *  was, nothing), unless they look at that conversation now. */
-  actionUnread(email: string, thread: string, text: string) {
+  actionUnread(
+    email: string,
+    thread: string,
+    text: string,
+    push?: UnreadPush,
+  ) {
     if (this.threadViewers(thread).includes(email)) return Promise.resolve();
     const newest =
       (this.sql
@@ -6071,7 +6064,7 @@ export class Book extends DurableObject<Env> {
       thread,
       newest,
       { topic, author: "", text, ts: Date.now() },
-      { action: true, poke: true },
+      { action: true, poke: true, push },
     );
   }
   /** The room opens for a person: their u rows of conversations the room has as read go (a D1 write that failed, or
@@ -6209,6 +6202,19 @@ export class Book extends DurableObject<Env> {
       text: m.text ?? "", // raw-text: flattened by pingUnread
       ts: m.ts,
     };
+    // notify adds the room (not in a DM): "Ana · Produto", "Agente · Produto" (Gimenes #4253).
+    const nm = (await this.names())[m.author] || m.author.split("@")[0]!;
+    const push: UnreadPush = {
+      title: (en) =>
+        notificationTitle({
+          from: notificationFrom(m),
+          name: nm,
+          room: null,
+          en,
+        }),
+      body: flatText(m.text ?? "").replace(/\s+/g, " "), // raw-text: flattened here
+      msg: m.id,
+    };
     // A reminder is for one person only (its for_who), as its bold is.
     if (m.for_who)
       return this.pingUnread(
@@ -6216,6 +6222,7 @@ export class Book extends DurableObject<Env> {
         m.thread,
         m.id,
         row,
+        { push },
       );
     const json = <T>(text: string | null): T | null => {
       try {
@@ -6251,7 +6258,7 @@ export class Book extends DurableObject<Env> {
       dm: this.isDm,
     });
     // Written after the refs await: a read that came first wins (pingUnread only changes a row not read past m.id).
-    return this.pingUnread(to, m.thread, m.id, row);
+    return this.pingUnread(to, m.thread, m.id, row, { push });
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
    *  Claude's. A person seen here for the first time starts with none. */
@@ -8327,9 +8334,6 @@ export class Book extends DurableObject<Env> {
     // The wait and the push are that person's alone: in their language.
     const en = (await this.langs([email]))[email] === "en";
     text ||= en ? "a question in the terminal" : "uma pergunta no terminal";
-    this.ctx.waitUntil(
-      this.notify([email], blocked(en), text, msgId, m?.thread ?? "main"),
-    );
     await this.env.DB.prepare(
       `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
     )
@@ -8344,10 +8348,12 @@ export class Book extends DurableObject<Env> {
       )
       .run();
     await poke(this.env, [email], { t: "me" });
+    // The push goes only if this made the conversation unread for you (pingUnread).
     await this.actionUnread(
       email,
       m?.thread ?? "main",
       `${blocked(en)}: ${text}`,
+      { title: blocked(en), body: text, msg: msgId },
     );
   }
   /** The wait row for an open hook question (ref a<msg>), or its removal (text null). `about` keeps its choices (the
@@ -8373,22 +8379,6 @@ export class Book extends DurableObject<Env> {
       return;
     }
     const q = text.startsWith("❓");
-    this.ctx.waitUntil(
-      this.notify(
-        [email],
-        (en) =>
-          q
-            ? en
-              ? "❓ Your agent asks"
-              : "❓ Seu agent pergunta"
-            : en
-              ? "⏸ Your agent asks for permission"
-              : "⏸ Seu agent pede permissão",
-        text.replace(/^\S+ Seu Claude [^:]*:\s*/, "").replace(/\s+/g, " "),
-        msgId,
-        thread,
-      ),
-    );
     const topic =
       thread !== "main"
         ? (this.epics().find((e) => e.id === thread)?.title ?? "")
@@ -8409,7 +8399,21 @@ export class Book extends DurableObject<Env> {
       )
       .run();
     await poke(this.env, [email], { t: "me" });
-    await this.actionUnread(email, thread || "main", text);
+    // The push goes only if this made the conversation unread for you (pingUnread).
+    await this.actionUnread(email, thread || "main", text, {
+      title: (en) =>
+        q
+          ? en
+            ? "❓ Your agent asks"
+            : "❓ Seu agent pergunta"
+          : en
+            ? "⏸ Your agent asks for permission"
+            : "⏸ Seu agent pede permissão",
+      body: text
+        .replace(/^\S+ Seu Claude [^:]*:\s*/, "")
+        .replace(/\s+/g, " "),
+      msg: msgId,
+    });
   }
   /** Any move by a person's agent (a post, a task) means it got past the question: blocked acks go back to doing. */
   unblock(email: string) {

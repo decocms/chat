@@ -4857,3 +4857,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit. The deleted `r` and agent `m` rows do not come back.
 - Status: open
+
+### 2026-12-04 · notif-unread-5 · The push and the app icon follow the red number
+
+- Agent: Claude Opus 5.5
+- Context: The plan (PR 5) asked that the app icon show the red number and that a push goes only when a conversation becomes unread for you, with one tag for each conversation.
+- Decision:
+  - The icon's number is `appBadgeCount` (`totalNeedsYou(countsOf(me))`), the same number as the tray and the window's title. Before, it was the length of the waits list.
+  - `Book.pingUnread` sends the push to the people whose row changed (the `RETURNING` of the upsert), and only to them. A conversation that is already unread for you does not push again. Who looks at the conversation gets no change, so no push.
+  - A message's push has the title it had (`notificationTitle`). Your agent's question and its block keep their titles ("❓ Seu agent pergunta", "⏸ …"), and push only when they make the conversation unread.
+  - The pushes of `queueMentions` and `saveWaits` go (a mention pushes through its unread change; an ask `m` is not in the number). A task that arrives in review makes the conversation unread but does not push, as before. A call's push stays.
+  - The tag is `vb-<room>-<conversation>`, so the device keeps one notification for each conversation. The 20 s limit for each person and room stays.
+- Other options: A push for a task in review (it did not push before; a new push is a new feature).
+- Risk: medium. Fewer pushes: a second message in a conversation that you did not read does not push.
+- Undo: Revert the commit.
+- Status: open

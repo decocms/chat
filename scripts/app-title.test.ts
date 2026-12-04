@@ -6,6 +6,7 @@ import {
   tabTitle,
 } from "../web/features/notifications/title";
 import {
+  appBadgeCount,
   createAppBadge,
   type BadgeNavigator,
 } from "../web/features/notifications/appBadge";
@@ -71,4 +72,18 @@ test("the app badge does nothing without the Badging API and ignores a refusal",
   createAppBadge(nav)(4);
   await Promise.resolve();
   expect(calls).toEqual(["set 4"]);
+});
+
+test("the icon's number is the tray's (unread conversations), not the length of the waits list", () => {
+  const w = (book_id: string, ref: string, thread = "main") =>
+    ({ book_id, ref, thread, text: "", author: "", ts: 1 }) as never;
+  // Two unread conversations, plus a task in review, your Claude's question and a mention: the icon says 2.
+  const me = {
+    waits: [w("r1", "umain"), w("r1", "tk1"), w("r1", "a5"), w("r2", "m9")],
+    counts: { r1: { main: 1 }, r2: { T1: 1 } },
+  };
+  expect(appBadgeCount(me)).toBe(2);
+  // With no counts (an older copy), it counts the u waits: still not the list's length.
+  expect(appBadgeCount({ waits: me.waits } as never)).toBe(1);
+  expect(appBadgeCount(null)).toBe(0);
 });

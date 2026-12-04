@@ -36,7 +36,7 @@
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
   import { holdMusic } from "../call/holdMusic";
-  import { createAppBadge } from "../notifications/appBadge";
+  import { appBadgeCount, createAppBadge } from "../notifications/appBadge";
   let {
     services,
     drafts,
@@ -60,14 +60,15 @@
   // The hold music follows the app's call from the start, like the call itself.
   holdMusic();
   $effect(() => calls.setMe($personal.me?.email ?? ""));
-  // The installed app's icon badge: the Inbox's count (the number in the window's title), live with /api/me. Before
-  // /api/me answers, the badge keeps what it had (a dot from a push while the app was closed).
+  // The installed app's icon badge: the red number (the conversations unread for you, the number in the window's
+  // title), live with /api/me. Before /api/me answers, the badge keeps what it had (a dot from a push while the app
+  // was closed).
   const appBadge = createAppBadge(
     typeof navigator === "undefined" ? undefined : navigator,
   );
   $effect(() => {
     const me = $personal.me;
-    if (me) appBadge(me.waits.length);
+    if (me) appBadge(appBadgeCount(me));
   });
   // The panel takes me to the call's room with the stage open (the room's view takes the ask: hub.openStage).
   function openLiveCall(camera: boolean) {
