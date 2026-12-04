@@ -187,6 +187,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     legacy: () => {},
     pokeMe: async () => {},
     reviewsDismissed: async () => {},
+    roomRead: async () => {},
     waitCleared: () => {},
     vapidKey: "public-key",
     fcmOn: false,
@@ -881,7 +882,12 @@ test("the test push goes only to the FCM device that asks", async () => {
 });
 
 test("room and wait mutations validate inputs and scope writes to the signed-in person", async () => {
-  const f = fixture();
+  const read: string[] = [];
+  const f = fixture({
+    roomRead: async (room) => {
+      read.push(room);
+    },
+  });
   for (const [path, value] of [
     ["/api/books/room/archive", { archived: "no" }],
     ["/api/books/room/tint", { tint: 1 }],
@@ -910,16 +916,16 @@ test("room and wait mutations validate inputs and scope writes to the signed-in 
     ],
   ] as const)
     expect((await f.json(path, value)).status).toBe(200);
-  // An ask (m) also takes its held @mention: 3 for the room, 1 + 2 for the asks, 2 × 2 for the two asks at once.
-  expect(f.writes).toHaveLength(12);
+  // An ask (m) also takes its held @mention: 2 for the room, 1 + 2 for the asks, 2 × 2 for the two asks at once.
+  expect(f.writes).toHaveLength(11);
   expect(
     f.writes.every((write) => write.values.includes("test@example.com")),
   ).toBe(true);
-  // Marking a room read also clears what waited on you there, only there.
-  expect(
-    f.writes.find((write) => write.query.startsWith("DELETE FROM waits"))
-      ?.values,
-  ).toEqual(["room", "test@example.com"]);
+  // Marking a room read is the room's to do (Book.markRoomRead), only there: no D1 write of the Worker's own.
+  expect(read).toEqual(["room"]);
+  expect(f.writes.some((write) => /ref NOT LIKE 'e%'/.test(write.query))).toBe(
+    false,
+  );
   // Anything in the Inbox can be acknowledged: a task in review (t) is a wait; a held @mention (d) leaves the digest.
   const earlier = f.writes.length;
   expect(
@@ -977,7 +983,7 @@ test("a ✓ answers once /api/me's cache is stale, takes the thread's older mess
       ["room", "test@example.com", "T1", 7],
     ],
   ]);
-  // Tasks in review cleared at once go to their rooms; marking a room read clears all of yours there.
+  // Tasks in review cleared at once go to their rooms; marking a room read keeps them (they stay in "Pra fazer").
   expect(
     (
       await f.json("/api/waits/resolve-many", {
@@ -994,7 +1000,6 @@ test("a ✓ answers once /api/me's cache is stale, takes the thread's older mess
   expect(dismissed).toEqual([
     ["room", ["k1", "k2"]],
     ["other", ["k3"]],
-    ["room", null],
   ]);
   expect(
     (

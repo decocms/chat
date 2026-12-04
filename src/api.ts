@@ -273,6 +273,8 @@ export interface ApiServices {
   pokeMe(): Promise<void>;
   /** Your ✓ on tasks in review (task ids; null = all of yours in the room): they stay cleared while still in review. */
   reviewsDismissed(roomId: string, taskIds: string[] | null): Promise<void>;
+  /** "Marcar como lida" on a room: the room reads every conversation for you and clears their u and m waits. */
+  roomRead(roomId: string): Promise<void>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
   waitCleared(bookId: string, ref: string): void;
   vapidKey: string | null;
@@ -1002,16 +1004,9 @@ export const api = roomPosts
       c.get("email"),
       id,
     );
-    // Like Discord's: marking the room read also clears what waited on you there (asks, reviews), so its number goes.
-    // Your open threads (e<epic>) stay: reading is not closing them.
-    await svc.sql(
-      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref NOT LIKE 'e%'`,
-      id,
-      c.get("email"),
-    );
-    // The tasks in review you cleared stay cleared until they leave review (Book.dismissReviews), else the room's next
-    // board change wrote them again.
-    await svc.reviewsDismissed(id, null);
+    // Every conversation of the room is read for you (the room writes it: Book.markRoomRead), so its number goes.
+    // What waits on you to act (tasks in review, your agent's questions, your open threads) stays, in "Pra fazer".
+    await svc.roomRead(id);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     svc.track("book_marked_read", { book: id });
     return c.json(ok, 200);

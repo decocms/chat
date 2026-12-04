@@ -362,6 +362,9 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN last_agent_agent_id TEXT`,
   // A hook question of your agent (wait a<msg>): its kind, so the Inbox shows its tile (AgentMark via).
   `ALTER TABLE waits ADD COLUMN via TEXT`,
+  // A u<thread> wait ("unread for you"): the id of the message that made it, as the room's thread_reads.ping_id. The
+  // room deletes it only up to the id it read (DELETE … WHERE last_id <= ?), so a late delete never takes a newer one.
+  `ALTER TABLE waits ADD COLUMN last_id INTEGER`,
   // A person's opaque id (mentions-as-links plan): 26 hex, the /u/:uid in a mention link. Never their email.
   `ALTER TABLE users ADD COLUMN uid TEXT`,
 ];

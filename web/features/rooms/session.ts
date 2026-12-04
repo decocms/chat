@@ -14,6 +14,10 @@ import {
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { optimisticWaits } from "../waits/optimistic";
 import { createAction, transaction, type Child } from "../optimistic";
+
+/** What "Marcar como lida" clears on the server (Book.markRoomRead): what is unread (u) and the mentions (m); what
+ *  waits on you to act (t, a, b, e) stays. */
+const readClears = (wait: { ref: string }) => /^[um]/.test(wait.ref);
 export function createRoomsSession(
   personal: PersonalSession,
   clock: AuthClock = authClock,
@@ -153,7 +157,7 @@ export function createRoomsSession(
         (signal) => personal.api.read(id, signal),
         (me) =>
           (me.books.find((room) => room.id === id)?.read_id ?? upto) >= upto &&
-          !me.waits.some((wait) => wait.book_id === id),
+          !me.waits.some((wait) => wait.book_id === id && readClears(wait)),
         id,
         () => {
           const before = get(personal.state).seen[id];
@@ -163,7 +167,9 @@ export function createRoomsSession(
               settle: (outcome) =>
                 outcome === "refused" && personal.unsee(id, upto, before),
             },
-            optimisticWaits.hide((wait) => wait.book_id === id),
+            optimisticWaits.hide(
+              (wait) => wait.book_id === id && readClears(wait),
+            ),
           ];
         },
       );

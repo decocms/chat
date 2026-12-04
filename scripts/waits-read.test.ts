@@ -48,7 +48,7 @@ function d1(db: Database) {
 function fixture() {
   const room = new Database(":memory:"),
     db = new Database(":memory:");
-  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, PRIMARY KEY (book_id, ref, email));
+  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);`);
@@ -232,7 +232,8 @@ test("your Claude's question with buttons stays an a<id> in the Inbox, not a sec
   );
   if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
   await settle();
-  expect(f.refs()).toEqual([`a${r.id}`]);
+  // The question is the action (a, in "Pra fazer"); the conversation is unread for you once (umain), not a second m.
+  expect(f.refs().sort()).toEqual([`a${r.id}`, "umain"]);
 });
 
 test("a person's @mention still makes a number for whoever is not looking, cleared on read", async () => {

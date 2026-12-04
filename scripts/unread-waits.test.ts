@@ -1,7 +1,10 @@
-// A thread's news (Gimenes): a new message in a thread that is for you (you wrote there, were mentioned, your agent
-// wrote or reacted there, or something waits on you there: shared/threadForYou.ts) is one u<thread> wait for you, 1
-// per thread however many messages, until you read the thread or it is done. Not for its author, not for who looks at
-// the thread, never in main. The actual Book over in-memory SQLite; D1 is a second bun:sqlite database.
+// "Unread for you" (Gimenes, 04/12: notification = unread). A new message in a conversation that is for you
+// (shared/threadForYou.ts: in a thread, you wrote there, were mentioned, your agent wrote or reacted there; in main, a
+// mention, the other side of a DM, your agent's message) makes it unread for you: thread_reads.ping_id in the room,
+// and one u<conversation> row in D1, 1 per conversation however many messages, until you read it or it is done. A
+// task in review or your agent's question that arrives does the same, once. Not for its author, not for who looks at
+// the conversation. D1 is written only when that changes. The actual Book over in-memory SQLite; D1 is a second
+// bun:sqlite database.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { resolveRefs } from "../shared/refs";
@@ -50,25 +53,34 @@ function d1(db: Database, log: string[]) {
   };
 }
 
-function fixture() {
+function fixture(
+  opts: { bookId?: string; before?: (room: Database) => void } = {},
+) {
+  const bookId = opts.bookId ?? "room01";
   const room = new Database(":memory:"),
     db = new Database(":memory:");
-  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, PRIMARY KEY (book_id, ref, email));
+  opts.before?.(room);
+  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT, folder TEXT, summary TEXT, updated_at INTEGER,
       last_by TEXT, last_text TEXT, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
       last_human_id INTEGER, last_agent_id INTEGER);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
-    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT);
+    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
-    INSERT INTO books (id, title) VALUES ('room01', 'Produto');`);
+    INSERT INTO books (id, title) VALUES ('${bookId}', 'Produto');`);
   for (const email of people) {
     const handle = email.split("@")[0]!;
-    db.query(`INSERT INTO members (book_id, email) VALUES ('room01', ?)`).run(
+    db.query(`INSERT INTO members (book_id, email) VALUES (?, ?)`).run(
+      bookId,
       email,
     );
-    db.query(`INSERT INTO users VALUES (?, ?, ?)`).run(email, handle, handle);
+    db.query(`INSERT INTO users (email, name, handle) VALUES (?, ?, ?)`).run(
+      email,
+      handle,
+      handle,
+    );
   }
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
@@ -125,7 +137,7 @@ function fixture() {
       },
     } as unknown as ConstructorParameters<typeof Book>[1],
   );
-  book.set("book_id", "room01");
+  book.set("book_id", bookId);
   // No agent seats here: who an @tag names, by the room's people alone.
   book.refsOf = async (text: string, author: string) =>
     resolveRefs(
@@ -150,7 +162,7 @@ function fixture() {
     (
       db
         .query(
-          `SELECT email, ref FROM waits WHERE ref LIKE 'u%' ORDER BY email`,
+          `SELECT email, ref FROM waits WHERE ref LIKE 'u%' ORDER BY email, ref`,
         )
         .all() as { email: string; ref: string }[]
     ).map((r) => `${r.email.split("@")[0]}:${r.ref}`);
@@ -173,56 +185,109 @@ function fixture() {
     await settle();
     return id;
   };
-  return { book, db, news, row, say, thread, settle, poked, log };
+  return { book, db, room, news, row, say, thread, settle, poked, log };
 }
+
+/** The D1 statements that wrote a u row (insert or delete). */
+const uWrites = (log: string[]) =>
+  log.filter((q) =>
+    /INSERT INTO waits \(book_id, ref, email, thread, topic, author, text, ts, last_id\)|coalesce\(last_id, 0\) <=|ref LIKE 'u%'/.test(
+      q,
+    ),
+  );
+const ping = (f: ReturnType<typeof fixture>, email: string, thread: string) =>
+  (
+    f.room
+      .query(`SELECT ping_id FROM thread_reads WHERE email = ? AND thread = ?`)
+      .get(email, thread) as { ping_id: number | null } | null
+  )?.ping_id ?? null;
 
 test("a new message in a thread you wrote in is one u wait for you, not for its author; more messages keep one", async () => {
   const f = fixture();
   const t = await f.thread("Lançar o app");
   await f.say(t, voce, "Vou cuidar do deploy.");
   expect(f.news()).toEqual([]); // your own message is no news to you
-  await f.say(t, ana, "Já subiu?");
+  const first = await f.say(t, ana, "Já subiu?");
   expect(f.news()).toEqual([`voce:u${t}`]);
+  f.log.length = 0;
   await f.say(t, ana, "Tá no ar, confere.");
   expect(f.news()).toEqual([`voce:u${t}`]); // 1 per thread, not per message
+  // Its text is the first unread message ("since"), and the next one wrote nothing to D1.
   expect(f.row(voce, `u${t}`)).toMatchObject({
-    text: "Tá no ar, confere.",
+    text: "Já subiu?",
     author: ana,
     topic: "Lançar o app",
   });
-  expect(f.poked).toContain(voce);
+  expect(ping(f, voce, t)).toBe(first.id);
+  expect(uWrites(f.log)).toEqual([]);
   // Its author's own message never makes one for them, even after they took part.
   await f.say(t, voce, "Confirmado.");
   expect(f.news()).toEqual([`ana:u${t}`]);
 });
 
-test("for you: mentioned, your agent wrote or reacted, or something waits on you; a member who never took part gets none", async () => {
+test("for you: mentioned, or your agent wrote or reacted; a wait in the thread or never taking part is not", async () => {
   const f = fixture();
   const t = await f.thread("Pagamentos");
   await f.say(t, ana, "Começando.");
   await f.say(t, carla, "Olhei o log.", { kind: "agent" }); // Carla's agent
+  expect(f.news()).toEqual([`ana:u${t}`, `carla:u${t}`]); // her own agent's line is for her
   await f.db
     .query(
       `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 't9', ?, ?, '', '', 'revisar', 1)`,
     )
     .run(dani, t);
+  f.book.roomHere("room01", ana, t, true); // Ana reads it
+  await f.settle();
   const m = await f.say(t, ana, "Alguém viu o erro? @bia");
   expect(f.news()).toEqual([
     `bia:u${t}`, // mentioned in it
     `carla:u${t}`, // her agent wrote there
-    `dani:u${t}`, // a task in review waits on her there
-  ]);
+  ]); // Dani's task in review counted once, when it arrived: not on every message
   // A reaction of your agent makes the thread yours too.
   f.book.react(m.id, `${voce}#agent`, "👍");
   await f.say(t, ana, "Corrigi.");
   expect(f.news()).toContain(`voce:u${t}`);
 });
 
-test("never in main, never in a done thread, never for who looks at the thread", async () => {
+test("main: a mention or your agent's message counts; other lines are bold only", async () => {
   const f = fixture();
   await f.say("main", voce, "Bom dia");
   await f.say("main", ana, "Bom dia!");
-  expect(f.news()).toEqual([]); // main: only its mentions count (m waits)
+  expect(f.news()).toEqual([]); // bold, not a number
+  await f.say("main", ana, "@bia pode olhar o PR?");
+  expect(f.news()).toEqual(["bia:umain"]);
+  await f.say("main", carla, "Terminei o relatório.", { kind: "agent" });
+  expect(f.news()).toEqual(["bia:umain", "carla:umain"]);
+});
+
+test("a DM: a person's message counts for the other one; the other one's agent is bold only, unless it mentions you", async () => {
+  const f = fixture({ bookId: "dm0123456789abcdef0123" });
+  // A DM has two people.
+  f.db.query(`DELETE FROM members WHERE email NOT IN (?, ?)`).run(voce, ana);
+  await f.say("main", ana, "Oi, tudo bem?");
+  expect(f.news()).toEqual(["voce:umain"]);
+  f.book.roomHere("dm0123456789abcdef0123", voce, "main", true);
+  await f.settle();
+  expect(f.news()).toEqual([]);
+  f.book.roomHere("dm0123456789abcdef0123", voce, "main", false);
+  await f.settle();
+  await f.say("main", ana, "Rodei os testes.", { kind: "agent" }); // Ana's agent
+  expect(f.news()).toEqual(["ana:umain"]); // for Ana (hers), not a number for you
+  await f.say("main", ana, "@voce os testes passaram.", { kind: "agent" });
+  expect(f.news()).toEqual(["ana:umain", "voce:umain"]); // it mentions you: it counts
+});
+
+test("a reminder is for its for_who only", async () => {
+  const f = fixture();
+  await f.say("main", "ai", "Lembrete: enviar o relatório", {
+    tag: "reminder",
+    forWho: bia,
+  });
+  expect(f.news()).toEqual(["bia:umain"]);
+});
+
+test("never in a done thread, never for who looks at the conversation", async () => {
+  const f = fixture();
   const t = await f.thread("Onboarding");
   await f.say(t, voce, "Começo amanhã.");
   f.book.roomHere("room01", voce, t, true); // you look at the thread
@@ -247,11 +312,40 @@ test("reading the thread clears it; a heartbeat with nothing to clear writes not
   f.book.roomHere("room01", voce, t, true); // you open the thread
   await f.settle();
   expect(f.news()).toEqual([]);
+  expect(ping(f, voce, t)).toBeNull();
   expect(f.poked).toContain(voce);
   f.log.length = 0;
   f.book.roomHere("room01", voce, t, true); // the next heartbeat
   await f.settle();
   expect(f.log.filter((q) => /DELETE FROM waits/.test(q))).toEqual([]);
+});
+
+test("an old read never takes a newer message; a delete after a newer insert keeps the row", async () => {
+  const f = fixture();
+  const t = await f.thread("Corrida");
+  await f.say(t, voce, "Começo.");
+  const old = await f.say(t, ana, "Primeira.");
+  f.book.readThread(voce, t, old.id); // read up to it
+  await f.settle();
+  expect(f.news()).toEqual([]);
+  await f.say(t, ana, "Segunda.");
+  f.book.readThread(voce, t, old.id); // a late read of the older message
+  await f.settle();
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  // D1 out of order: a delete up to the old message does not take the row the newer one wrote.
+  await f.book.clearUnreadWait(voce, t, old.id);
+  expect(f.news()).toEqual([`voce:u${t}`]);
+});
+
+test("a read right after the message, before D1 answers, leaves no row: the room writes D1 in its own order", async () => {
+  const f = fixture();
+  const t = await f.thread("Ordem");
+  await f.say(t, voce, "Começo.");
+  const m = f.book.addMessage(t, ana, "Rápido."); // not settled: its D1 insert is still on the way
+  await new Promise((r) => setTimeout(r, 0));
+  f.book.readThread(voce, t, m.id);
+  await f.settle();
+  expect(f.news()).toEqual([]);
 });
 
 test("writing in the thread reads it: your reply clears your news", async () => {
@@ -273,4 +367,129 @@ test("done clears the thread's news for everyone", async () => {
   f.book.setEpicStatus(t, "done");
   await f.settle();
   expect(f.news()).toEqual([]);
+  expect(ping(f, ana, t)).toBeNull();
+});
+
+test("a task that arrives in review makes the thread unread for its owner once, again after it comes back; e never does", async () => {
+  const f = fixture();
+  const t = f.book.createEpic(
+    "Checkout",
+    [{ title: "Botão", owner: dani }],
+    people,
+    "",
+    undefined,
+    { by: { author: ana } },
+  );
+  await f.settle();
+  // An open thread of hers (e) waits on Dani: no reason for a number (D2), on a new message either.
+  await f.db
+    .query(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', ?, ?, ?, '', 'ai', 'parada', 1)`,
+    )
+    .run(`e${t}`, dani, t);
+  await f.say(t, ana, "Começando o botão.");
+  expect(f.news()).toEqual([]);
+  const review = (status: string) => {
+    f.room
+      .query(`UPDATE tasks SET status = ? WHERE epic_id = ?`)
+      .run(status, t);
+    f.book.epicsChanged();
+  };
+  review("review");
+  await f.settle();
+  expect(f.news()).toEqual([`dani:u${t}`]); // no new message: the task's arrival
+  f.log.length = 0;
+  f.book.epicsChanged(); // the board changes again, the task still in review
+  await f.settle();
+  expect(uWrites(f.log)).toEqual([]);
+  f.book.roomHere("room01", dani, t, true);
+  await f.settle();
+  f.book.roomHere("room01", dani, t, false);
+  await f.settle();
+  expect(f.news()).toEqual([]);
+  review("doing");
+  await f.settle();
+  review("review"); // back to review: it arrives again
+  await f.settle();
+  expect(f.news()).toEqual([`dani:u${t}`]);
+});
+
+test("your agent's question (a) and its block (b) make the conversation unread for you once", async () => {
+  const f = fixture();
+  const t = await f.thread("Deploy");
+  await f.say(t, voce, "Pode subir.");
+  const q = await f.say(t, ana, "Subindo.");
+  f.book.roomHere("room01", voce, t, true);
+  await f.settle();
+  f.book.roomHere("room01", voce, "main", true);
+  await f.settle();
+  expect(f.news()).toEqual([]);
+  await f.book.askWait(voce, q.id, t, "❓ Seu Claude pergunta: qual região?");
+  await f.settle();
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  f.log.length = 0;
+  await f.book.blockedWait(voce, q.id, "permissão");
+  await f.settle();
+  expect(uWrites(f.log)).toEqual([]); // already unread: nothing more
+});
+
+test("marking the room read reads every conversation and keeps what waits on you to act", async () => {
+  const f = fixture();
+  const t = await f.thread("Pagamentos");
+  await f.say(t, voce, "Comecei.");
+  await f.say(t, ana, "Boa.");
+  await f.say("main", ana, "@voce olha isso");
+  await f.db
+    .query(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 't9', ?, ?, '', '', 'revisar', 1), ('room01', 'm7', ?, 'main', '', ?, 'oi', 1)`,
+    )
+    .run(voce, t, voce, ana);
+  await f.book.markRoomRead("room01", voce);
+  await f.settle();
+  expect(
+    (
+      f.db.query(`SELECT ref FROM waits WHERE email = ?`).all(voce) as {
+        ref: string;
+      }[]
+    ).map((r) => r.ref),
+  ).toEqual(["t9"]);
+  expect(ping(f, voce, t)).toBeNull();
+  expect(ping(f, voce, "main")).toBeNull();
+  expect(f.book.unreadThreads(voce, "")).toEqual([]);
+});
+
+test("unread_waits moves to ping_id = -1: the first read deletes the old row once", async () => {
+  const f = fixture({
+    before: (room) =>
+      room.exec(
+        `CREATE TABLE unread_waits (email TEXT, thread TEXT, PRIMARY KEY (email, thread));
+         INSERT INTO unread_waits VALUES ('voce@example.com', 'old1');`,
+      ),
+  });
+  await f.db
+    .query(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'uold1', ?, 'old1', '', ?, 'antiga', 1)`,
+    )
+    .run(voce, ana);
+  expect(ping(f, voce, "old1")).toBe(-1);
+  f.book.readThread(voce, "old1", 5);
+  await f.settle();
+  expect(f.news()).toEqual([]);
+  expect(ping(f, voce, "old1")).toBeNull();
+});
+
+test("opening the room deletes the u rows the room has as read (a failed D1 delete, an older deploy)", async () => {
+  const f = fixture();
+  const t = await f.thread("Ops");
+  await f.say(t, voce, "Comecei.");
+  await f.say(t, ana, "Boa.");
+  await f.db
+    .query(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'ustale', ?, 'stale', '', ?, 'presa', 1)`,
+    )
+    .run(voce, ana);
+  expect(f.news()).toEqual([`voce:u${t}`, "voce:ustale"].sort());
+  f.book.roomHere("room01", voce, "main", true); // opens the room, in main
+  await f.settle();
+  expect(f.news()).toEqual([`voce:u${t}`]); // the stale one goes; the real one stays
 });
