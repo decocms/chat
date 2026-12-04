@@ -408,6 +408,63 @@ test("room/embed tools preserve explicit cross-connection consent even for read-
   authorized = false;
   expect((await tools("deco_chat_read", {})).isError).toBe(true);
 });
+test("a message embed reads the room, connections and metrics only after the viewer allows it; panel apps don't ask", async () => {
+  const r = room();
+  r.messages = [{ id: 1, author: r.me, thread: "main", ts: 1, text: "public" }];
+  const asked: string[] = [];
+  let allow = false,
+    metrics = 0;
+  const make = (embed: boolean) =>
+    createRoomAppTools({
+      room: () => r,
+      current: () => true,
+      name: (email) => email,
+      t: (text) => text,
+      ask: async (what) => {
+        asked.push(what);
+        return allow;
+      },
+      request: async () => ({ ok: true }),
+      connections: async () => [connection],
+      call: async () => toolOutput("unused"),
+      metric: async () => {
+        metrics++;
+        return {};
+      },
+      embed,
+    });
+  const embed = make(true);
+  for (const name of [
+    "deco_chat_read",
+    "deco_chat_connections",
+    "deco_chat_ai_spend",
+    "deco_chat_growth",
+  ]) {
+    const denied = await embed(name, {});
+    expect(denied.isError).toBe(true);
+    expect(JSON.stringify(denied)).not.toContain("public");
+    expect(JSON.stringify(denied)).not.toContain(connection.title);
+  }
+  expect(metrics).toBe(0);
+  expect(asked).toEqual([
+    "ler a sala",
+    "ver suas conexões",
+    "ver métricas",
+    "ver métricas",
+  ]);
+  allow = true;
+  const read = await embed("deco_chat_read", {});
+  expect(read.isError).toBeUndefined();
+  expect(JSON.stringify(read)).toContain("public");
+  // Allowed once: the same embed's next read doesn't ask again.
+  expect((await embed("deco_chat_read", {})).isError).toBeUndefined();
+  expect(asked.filter((what) => what === "ler a sala")).toHaveLength(2);
+  asked.length = 0;
+  const panel = make(false);
+  expect((await panel("deco_chat_read", {})).isError).toBeUndefined();
+  expect((await panel("deco_chat_connections", {})).isError).toBeUndefined();
+  expect(asked).toEqual([]);
+});
 test("consent disposal/scope replacement cannot send a queued room mutation or claim success before correlated ACK", async () => {
   const answer = deferred<boolean>(),
     ack = deferred<{ ok: true }>();
@@ -578,7 +635,7 @@ test("consent buttons own immutable exact questions; an old A approval cannot ap
   expect(consent.choose(second, true)).toBe(false);
   consent.dispose();
 });
-test("opaque room reads use the same private ask/parent/permission-reply visibility projection as Chat", async () => {
+test("opaque room reads never carry hook asks or their answers, not even the viewer's own (private_to)", async () => {
   const { roomRead } = await import("../web/features/apps/tools");
   const r = room();
   const own = {
@@ -628,7 +685,7 @@ test("opaque room reads use the same private ask/parent/permission-reply visibil
   ];
   expect(
     roomRead(r, {}, (email) => email).messages.map((message) => message.id),
-  ).toEqual([1, 4]);
+  ).toEqual([1]);
   expect(r.messages).toHaveLength(6);
 });
 test("connection endpoint membership403 latches authority; metrics403/bad-Origin403 do not revoke membership", async () => {

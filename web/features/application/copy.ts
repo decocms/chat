@@ -1253,6 +1253,13 @@ const EN: Readonly<Record<string, string>> = {
   Reabrir: "Reopen",
   Permitir: "Allow",
   postar: "post",
+  "ler a sala": "read the room",
+  "o doc, as tarefas, os membros e as mensagens de {room}":
+    "the doc, tasks, members and messages of {room}",
+  "ver métricas": "see metrics",
+  "ver suas conexões": "see your connections",
+  "os nomes e as ferramentas das suas conexões MCP":
+    "the names and tools of your MCP connections",
   "criar uma tarefa": "add a task",
   "mover uma tarefa": "move a task",
   "usar {tool} em {conn}": "use {tool} on {conn}",

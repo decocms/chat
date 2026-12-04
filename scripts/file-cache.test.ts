@@ -41,6 +41,26 @@ test("account cache partition leaves MIME, disposition and HTML sandbox intact",
   expect(headers.get("cross-origin-opener-policy")).toBe("same-origin");
 });
 
+test("only a room app may frame https pages; a message embed or a plain upload frames nothing", () => {
+  const csp = (name: string) =>
+    new Headers(fileHeaders("text/html", name)).get(
+      "content-security-policy",
+    ) ?? "";
+  for (const name of [
+    "embed.html",
+    "report.html",
+    "apps/../embed.html",
+    "xapps/a.html",
+  ]) {
+    expect(csp(name)).toContain("frame-src 'none'");
+    expect(csp(name)).not.toContain("https:;");
+    expect(csp(name)).toContain("sandbox allow-scripts;");
+    expect(csp(name)).toContain("connect-src 'none'");
+  }
+  expect(csp("apps/preview.html")).toContain("frame-src https:;");
+  expect(csp("apps/preview.html")).toContain("sandbox allow-scripts;");
+});
+
 test("plain text and unknown types retain non-executable serving policies", () => {
   expect(fileHeaders("text/markdown", "notes.md")["content-type"]).toBe(
     "text/plain; charset=utf-8",

@@ -32,3 +32,17 @@ export const visibleChatMessages = (room: Room, thread: string) =>
   room.messages.filter(
     (message) => message.thread === thread && visibleMessage(room, message),
   );
+/** A Claude's hook question (src/privateAsk.ts ASK_OPENER), whoever's it is. */
+const hookAsk = (message: Message | undefined) =>
+  message?.kind === "agent" &&
+  /^(⏸ Seu Claude|❓ Seu Claude)/.test(message.text || "");
+/** What an app's HTML may read: the room's own messages. Never a hook question or an answer to one, not even the
+ *  viewer's own (messages.private_to): the HTML is someone else's and runs as whoever looks at it. */
+export const appVisibleMessages = (room: Room, thread: string) =>
+  visibleChatMessages(room, thread).filter(
+    (message) =>
+      !hookAsk(message) &&
+      !(
+        message.reply_to != null && hookAsk(messageById(room, message.reply_to))
+      ),
+  );
