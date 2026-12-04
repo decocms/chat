@@ -1,6 +1,7 @@
 // Is a thread "for you"? One rule for the room sidebar's "Pra você" chip (web/features/room-sidebar/inbox.ts) and for
-// the server's u<thread> wait (src/book.ts unreadWaits), "Novidade numa conversa sua" (Gimenes): an open thread where
-// you wrote, where you were mentioned, where your agent wrote or reacted, or where something waits on you. Browser-safe.
+// the server's u<thread> wait (src/book.ts unreadWaits), "unread for you" (Gimenes): an open thread where you wrote,
+// where you were mentioned, where your agent wrote or reacted, or where something waits on you; in a room's main, a
+// mention, a DM or your agent's message. Browser-safe.
 
 /** A thread's message as the rule reads it. */
 export type ThreadLine = {
@@ -36,14 +37,19 @@ export function forYou(row: {
   );
 }
 
-/** The u<thread> wait's ref: one per thread and person, whatever the number of new messages. */
+/** The u<thread> wait's ref: one per conversation (a thread, or a room's main) and person, whatever the number of new
+ *  messages. It is the one "unread for you" row (Gimenes, 04/12: notification = unread): the red number counts these
+ *  rows, 1 per conversation (shared/needsYou.ts). */
 export const unreadWaitRef = (thread: string) => `u${thread}`;
 export const isUnreadWait = (wait: { ref: string }) => wait.ref.startsWith("u");
 
-/** Who gets the thread's u wait for a new message: the `people` the thread is for (forYou, from its messages and
- *  `mentions`, the emails each message's refs name), except its author (their own or their agent's message) and who
- *  is looking at the thread now (`seen`). `need` is left to the caller: the server adds the people with a wait in the
- *  thread in the same D1 statement. The main thread never makes one: only its mentions count (m waits). */
+/** Who gets the conversation's u wait for a new message (the last of `lines`):
+ *  - in a thread: the `people` the thread is for (forYou, from its messages and `mentions`, the emails each message's
+ *    refs name), and the owner of the agent that wrote it;
+ *  - in the room's main: who the message mentions, the owner of the agent that wrote it, and in a DM (`dm`) the other
+ *    person, when a person wrote it. Other main messages are bold only, never a number.
+ *  Never its author for their own message, nor who is looking at the conversation now (`seen`). `need` is not a reason
+ *  here: a task or a question counts once, when it arrives (src/book.ts actionUnread). */
 export function unreadWaitTargets(input: {
   thread: string;
   done: boolean;
@@ -51,11 +57,23 @@ export function unreadWaitTargets(input: {
   people: readonly string[];
   lines: readonly (ThreadLine & { mentions?: readonly string[] })[];
   seen?: Iterable<string>;
+  dm?: boolean;
 }): string[] {
-  if (input.thread === "main" || input.done) return [];
+  if (input.done) return [];
   const seen = new Set(input.seen ?? []);
+  const last = input.lines.at(-1);
+  if (!last) return [];
+  const byAgent = isAgentLine(last);
   return input.people.filter((me) => {
-    if (me === input.author || seen.has(me)) return false;
+    if (seen.has(me)) return false;
+    // Your agent wrote it: for you, wherever it is.
+    if (myAgents(last, me)) return true;
+    if (me === input.author) return false;
+    if (input.thread === "main")
+      return (
+        !!last.mentions?.includes(me) ||
+        (!!input.dm && !byAgent && last.author !== "ai")
+      );
     let wrote = false,
       agentWrote = false,
       mentioned = false;

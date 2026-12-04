@@ -4767,6 +4767,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Show the digit only while ⌘ is down. Put the digit at the end of the title line (it moves the time). Number the pinned items first. Use Alt with a digit as the second binding (on a Mac it types a character in the composer).
 - Risk: low. On a Mac with the system shortcut "Switch to Desktop N" turned on (off by default), macOS takes ⌃ with a digit and the second binding does nothing. The menu of the deco.chat app (decocms/chat-desktop) was not checked for ⌘ with a digit.
 - Undo: Revert the commit.
+
+
+### 2026-12-04 · notif-unread-1 · "Unread for you" lives in the Book (`thread_reads.ping_id`); details the plan did not fix
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved the plan "notificação = não lido": the room's `thread_reads` is the truth of what is unread for you (`ping_id`), and D1's `u<conversation>` row is its projection, written only when it changes. Some details of the implementation were not in the plan.
+- Decision:
+  - `ping_id` is written in the same pass as the old `unreadWaits` (after the room knows its members and the message's refs), not in the message insert. The upsert changes a row only when the person did not read past that message (`last_id < ping_id`), so a read that came first still wins.
+  - The room writes its `u` rows to D1 through one queue (`Book.unreadD1`), in its own order. So a delete never runs before the insert that it reads, and `waits.last_id` (`DELETE … WHERE last_id <= upto`) also keeps a late delete from taking a newer row.
+  - A task in review, your agent's question (`a`) or its block (`b`) that arrives sets `ping_id` to the newest message of the conversation, without the `last_id` condition, and not for a person who looks at it now. The `u` row's text is that action's text.
+  - "Marcar como lida" on a room no longer dismisses the tasks in review (they stay, in "Pra fazer").
+- Other options: Write `ping_id` in the insert (the members and refs are not known there without a D1 read). Make D1 writes order-free with `last_id` alone (a late insert after a delete can still leave a row; the open of the room corrects it).
+- Risk: medium. If the Book and D1 disagree, the open of the room (`reconcileUnread`) deletes the extra `u` rows; a missing row comes back at the next change.
+- Undo: Revert the commit, then run `DELETE FROM waits WHERE ref LIKE 'u%'` (the old code does not clear `u` rows of main, DMs or agents).
 - Status: open
 
 ### 2026-12-04 · feat/sidebar-draft-indicator · An unsent draft marks its thread's row

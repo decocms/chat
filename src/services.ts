@@ -543,6 +543,11 @@ export function services(
       bookStub(env, bookId)
         .dismissReviews(email, taskIds)
         .catch((e) => console.error("reviews dismissed", String(e))),
+    roomRead: (bookId) => bookStub(env, bookId).markRoomRead(bookId, email),
+    threadRead: (bookId, thread) =>
+      bookStub(env, bookId)
+        .readThreadFor(bookId, email, thread)
+        .catch((e) => console.error("thread read", String(e))),
     waitCleared: (bookId, ref) =>
       ctx.waitUntil(
         bookStub(env, bookId)

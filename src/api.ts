@@ -46,7 +46,7 @@ import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { ARCHIVED_SQL } from "./archived";
-import { resolveStatements } from "./resolveWaits";
+import { resolvedReads, resolveStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
 // index.ts mounts this app after its auth middleware.
@@ -273,6 +273,10 @@ export interface ApiServices {
   pokeMe(): Promise<void>;
   /** Your ✓ on tasks in review (task ids; null = all of yours in the room): they stay cleared while still in review. */
   reviewsDismissed(roomId: string, taskIds: string[] | null): Promise<void>;
+  /** "Marcar como lida" on a room: the room reads every conversation for you and clears their u and m waits. */
+  roomRead(roomId: string): Promise<void>;
+  /** A ✓ on what is unread for you: the room reads that conversation for you (its u wait goes). */
+  threadRead(roomId: string, thread: string): Promise<void>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
   waitCleared(bookId: string, ref: string): void;
   vapidKey: string | null;
@@ -589,6 +593,16 @@ const reviewsDismissed = async (
     [...rooms].map(([room, ids]) => svc.reviewsDismissed(room, ids)),
   );
 };
+/** The conversations a ✓ read (src/resolveWaits.ts resolvedReads), read by their rooms. */
+const readResolved = (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string; thread?: string }[],
+) =>
+  Promise.all(
+    resolvedReads(items).map(({ book_id, thread }) =>
+      svc.threadRead(book_id, thread),
+    ),
+  );
 const sfuDown = (error: unknown) =>
   ({
     error: (error instanceof Error ? error.message : String(error)).slice(
@@ -805,6 +819,7 @@ export const api = roomPosts
     const item = c.req.valid("json"),
       svc = c.get("svc");
     await svc.sqlEach(resolveStatements(c.get("email"), item));
+    await readResolved(svc, [item]);
     await reviewsDismissed(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     if (!item.ref.startsWith("d")) svc.waitCleared(item.book_id, item.ref);
@@ -817,6 +832,7 @@ export const api = roomPosts
       svc = c.get("svc"),
       email = c.get("email");
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
+    await readResolved(svc, items);
     await reviewsDismissed(svc, items);
     await svc.pokeMe();
     svc.track("wait_resolved", { n: items.length, many: 1 });
@@ -1002,16 +1018,9 @@ export const api = roomPosts
       c.get("email"),
       id,
     );
-    // Like Discord's: marking the room read also clears what waited on you there (asks, reviews), so its number goes.
-    // Your open threads (e<epic>) stay: reading is not closing them.
-    await svc.sql(
-      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref NOT LIKE 'e%'`,
-      id,
-      c.get("email"),
-    );
-    // The tasks in review you cleared stay cleared until they leave review (Book.dismissReviews), else the room's next
-    // board change wrote them again.
-    await svc.reviewsDismissed(id, null);
+    // Every conversation of the room is read for you (the room writes it: Book.markRoomRead), so its number goes.
+    // What waits on you to act (tasks in review, your agent's questions, your open threads) stays, in "Pra fazer".
+    await svc.roomRead(id);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     svc.track("book_marked_read", { book: id });
     return c.json(ok, 200);
