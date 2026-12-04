@@ -876,7 +876,7 @@ describe("room panels", () => {
             room,
             dm: isDm ? dm : undefined,
             seen: 0,
-            waits: [{ ref: "m1" }],
+            waiting: 1,
             now: 0,
             lang: "en",
             onnavigate: () => {},
@@ -973,7 +973,7 @@ describe("room panels", () => {
             last_agent_id: 0,
             read_id: 0,
           } as never,
-          waits: [{ ref: "m1" }, { ref: "t2" }],
+          waiting: 1,
           lang: "en",
           now: 0,
           onnavigate: () => {},
@@ -3202,6 +3202,9 @@ describe("chat", () => {
     expect(row?.className).toContain("min-h-6");
     expect(row?.className.split(/\s+/)).not.toContain("absolute");
     expect(row?.className.split(/\s+/)).not.toContain("hidden");
+    // 8px above it, like a question's text and its pills: it does not stick to the text or the choices.
+    expect(row?.className.split(/\s+/)).toContain("mt-2");
+    expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
     // A click reacts; on yours it takes it back (the same toggle).
     bar(10).querySelector<HTMLElement>('[data-quick-react="😂"]')!.click();
     bar(12).querySelector<HTMLElement>('[data-quick-react="🚀"]')!.click();
@@ -5188,6 +5191,7 @@ describe("stable sidebar integration", () => {
         ...vb,
         epicBusy: () => null,
         waitsIn: () => [],
+        needsYouIn: () => 0,
       },
       ...extra,
     };
@@ -5278,7 +5282,7 @@ describe("stable sidebar integration", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
-  test("titled sidebar sections share one header with a heading and a ghost + that opens an inline row", async () => {
+  test("the pinned area has no label: a compact add row on top opens the pin dialog (Gimenes: B with C's copy)", async () => {
     const room = fixture();
     room.pins = [
       { id: "p", kind: "link", ref: "https://example.com/", title: "Example" },
@@ -5287,27 +5291,31 @@ describe("stable sidebar integration", () => {
     const pins = rendered.target.querySelector("[data-pins]")!;
     // People & agents moved to the pane beside the chat (like Discord's member list).
     expect(rendered.target.querySelector("[data-people-panel]")).toBe(null);
-    const header = pins.querySelector<HTMLElement>("[data-section-header]")!;
-    const heading = header.querySelector("h3")!;
-    expect(heading.className.split(/\s+/)).toContain("text-xs");
-    expect(heading.className.split(/\s+/)).not.toContain("uppercase");
-    expect(heading.textContent).toBe("Fixados");
-    const label = document.getElementById(
-      pins.getAttribute("aria-labelledby")!,
-    );
-    expect(heading.contains(label)).toBe(true);
-    expect(label?.textContent).toBe("Fixados");
-    const add = header.querySelector<HTMLButtonElement>(
+    expect(pins.querySelector("[data-section-header]")).toBe(null);
+    expect(pins.getAttribute("aria-label")).toBe("Fixados");
+    const add = pins.querySelector<HTMLButtonElement>(
       'button[aria-label="Fixar um link"]',
     )!;
-    expect(add.hasAttribute("title")).toBe(false);
+    // The add row is the area's first thing, above the pins, with C's title and detail.
+    expect(pins.firstElementChild).toBe(add);
+    expect(add.textContent).toContain("Fixar um link");
+    expect(add.textContent).toContain("Fica aqui no topo da sala");
+    const cls = (el: Element | null) =>
+      new Set((el?.getAttribute("class") ?? "").split(/\s+/));
+    // A row (px-3, gap-2.5), its 24px dashed tile in the pin icon's column (w-8), so the titles line up.
+    for (const c of ["px-3", "gap-2.5"]) expect(cls(add).has(c)).toBe(true);
+    const tile = add.firstElementChild;
+    for (const c of ["h-6", "w-8", "border-dashed"])
+      expect(cls(tile).has(c)).toBe(true);
     add.click();
     await tick();
     flushSync();
-    expect(pins.querySelector("form input[name=url]")).not.toBeNull();
-    expect(header.querySelector('button[aria-label="Fixar um link"]')).toBe(
-      null,
-    );
+    // The form is the app's Dialog (Gimenes #8699): modal, so the composer's paste guard leaves a paste in it.
+    const dialog = window.document.querySelector('[role="dialog"]')!;
+    expect(
+      dialog.querySelector("[data-pin-form] input[name=url]"),
+    ).not.toBeNull();
+    expect(pins.querySelector("form")).toBe(null);
     rendered.destroy();
   });
   test("on a desktop the room's name is the main thread: no separate row, no message count, what waits on you (Gimenes #3989)", async () => {
@@ -5318,6 +5326,7 @@ describe("stable sidebar integration", () => {
         ...vb,
         epicBusy: () => null,
         waitsIn: (id: string) => (id === "main" ? [{ ref: "m1" }] : []),
+        needsYouIn: (id: string) => (id === "main" ? 1 : 0),
         waitsInRoom: () => [],
       },
     });
@@ -5367,13 +5376,13 @@ describe("stable sidebar integration", () => {
       .click();
     await tick();
     flushSync();
-    const oldInput = first.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=url]",
+    const oldInput = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=url]",
     )!;
     oldInput.value = "example.com";
     oldInput.dispatchEvent(new window.Event("input", { bubbles: true }));
     const oldForm =
-      first.target.querySelector<HTMLFormElement>("[data-pins] form")!;
+      window.document.querySelector<HTMLFormElement>("[data-pin-form]")!;
     const session = first.props.pins;
     first.destroy();
     expect(session.active).toBe(true);
@@ -5387,11 +5396,12 @@ describe("stable sidebar integration", () => {
     expect(first.events).toEqual([]);
     expect(next.events).toEqual([]);
     expect(
-      next.target.querySelector<HTMLInputElement>("[data-pins] input[name=url]")
-        ?.value,
+      window.document.querySelector<HTMLInputElement>(
+        "[data-pin-form] input[name=url]",
+      )?.value,
     ).toBe("example.com");
-    next.target
-      .querySelector<HTMLFormElement>("[data-pins] form")!
+    window.document
+      .querySelector<HTMLFormElement>("[data-pin-form]")!
       .dispatchEvent(
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
@@ -5411,18 +5421,18 @@ describe("stable sidebar integration", () => {
       .click();
     await tick();
     flushSync();
-    const url = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=url]",
+    const url = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=url]",
     )!;
-    const title = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=title]",
+    const title = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=title]",
     )!;
     url.value = "example.com";
     url.dispatchEvent(new window.Event("input", { bubbles: true }));
     title.value = "Example";
     title.dispatchEvent(new window.Event("input", { bubbles: true }));
     const form =
-      rendered.target.querySelector<HTMLFormElement>("[data-pins] form")!;
+      window.document.querySelector<HTMLFormElement>("[data-pin-form]")!;
     form.dispatchEvent(
       new window.Event("submit", { bubbles: true, cancelable: true }),
     );
@@ -5455,8 +5465,8 @@ describe("stable sidebar integration", () => {
     syncPinsSession(rendered.props.pins, next);
     rendered.view.update({ ...rendered.props, room: next });
     expect(
-      rendered.target.querySelector<HTMLInputElement>(
-        "[data-pins] input[name=title]",
+      window.document.querySelector<HTMLInputElement>(
+        "[data-pin-form] input[name=title]",
       )?.value,
     ).toBe("Edited while waiting");
     expect(rendered.target.querySelectorAll("[data-pin-id]")).toHaveLength(1);
@@ -5486,14 +5496,14 @@ describe("stable sidebar integration", () => {
     rendered.view.update({ ...rendered.props, room: { ...next, pins: [] } });
     expect(rendered.target.querySelectorAll("[data-pin-id]")).toHaveLength(0);
     expect(
-      rendered.target.querySelector<HTMLButtonElement>(
-        "[data-pins] button[type=submit]",
+      window.document.querySelector<HTMLButtonElement>(
+        "[data-pin-form] button[type=submit]",
       )?.disabled,
     ).toBe(true);
     await rendered.settle(1, { ok: true });
     expect(
-      rendered.target.querySelector<HTMLButtonElement>(
-        "[data-pins] button[type=submit]",
+      window.document.querySelector<HTMLButtonElement>(
+        "[data-pin-form] button[type=submit]",
       )?.disabled,
     ).toBe(false);
     disposePinsSession(rendered.props.pins);
@@ -5511,18 +5521,18 @@ describe("stable sidebar integration", () => {
       .click();
     await tick();
     flushSync();
-    const input = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=url]",
+    const input = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=url]",
     )!;
-    const name = rendered.target.querySelector<HTMLInputElement>(
-      "[data-pins] input[name=title]",
+    const name = window.document.querySelector<HTMLInputElement>(
+      "[data-pin-form] input[name=title]",
     )!;
     input.value = url;
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     name.value = title;
     name.dispatchEvent(new window.Event("input", { bubbles: true }));
     const form =
-      rendered.target.querySelector<HTMLFormElement>("[data-pins] form")!;
+      window.document.querySelector<HTMLFormElement>("[data-pin-form]")!;
     return {
       input,
       name,
@@ -5541,7 +5551,7 @@ describe("stable sidebar integration", () => {
     form.submit();
     expect(rendered.events).toHaveLength(1);
     await rendered.settle(0, { ok: true });
-    expect(rendered.target.querySelector("[data-pins] form")).toBeNull();
+    expect(window.document.querySelector("[data-pin-form]")).toBeNull();
     expect(rendered.target.querySelectorAll("[data-pin-id]")).toHaveLength(0);
     const next = {
       ...room,
@@ -5602,12 +5612,12 @@ describe("stable sidebar integration", () => {
     expect(current.input.value).toBe("next.example.com");
     expect(current.name.value).toBe("Next");
     expect(
-      next.target.querySelector<HTMLButtonElement>(
-        "[data-pins] button[type=submit]",
+      window.document.querySelector<HTMLButtonElement>(
+        "[data-pin-form] button[type=submit]",
       )?.disabled,
     ).toBe(true);
     await next.settle(0, { ok: true });
-    expect(next.target.querySelector("[data-pins] form")).toBeNull();
+    expect(window.document.querySelector("[data-pin-form]")).toBeNull();
   }, 30_000);
   test("duplicate explicit pin submit reports a no-op without calling the Promise request", async () => {
     const room = {
@@ -5635,7 +5645,7 @@ describe("stable sidebar integration", () => {
     expect(
       rendered.target.querySelector("[data-pins] [role=status]")?.textContent,
     ).toContain("Este link já está nos fixados");
-    expect(rendered.target.querySelector("[data-pins] form")).toBeNull();
+    expect(window.document.querySelector("[data-pin-form]")).toBeNull();
   }, 30_000);
 
   test("file/app pins open typed targets and disposed room actions stay inert", async () => {
@@ -5751,6 +5761,22 @@ describe("stable sidebar integration", () => {
     const row = (id: string) =>
       rendered.target.querySelector<HTMLLIElement>(`[data-pin-id=${id}]`)!;
 
+    // Pins are inbox rows (Gimenes #8691): the icon in the thread avatar's column and size, the text after the
+    // same gap, and no side inset on the pinned block, so both lists share one left edge.
+    const cls = (el: Element | null | undefined) =>
+      new Set((el?.getAttribute("class") ?? "").split(/\s+/));
+    const pinIcon = row("repo").querySelector("[data-pin-icon]")!;
+    const pinRow = pinIcon.parentElement!;
+    for (const c of ["size-8", "max-md:size-10"])
+      expect(cls(pinIcon).has(c)).toBe(true);
+    for (const c of ["px-3", "py-2.5", "gap-2.5", "max-md:py-3"])
+      expect(cls(pinRow).has(c)).toBe(true);
+    const box = rendered.target.querySelector("[data-inbox-pinned]")!;
+    expect([...cls(box)].some((c) => /^(mx|px|pl|ml)-/.test(c))).toBe(false);
+    // The add row is the pinned block's first thing: no pin renders above it.
+    const section = box.querySelector("[data-pins]")!;
+    expect(section.firstElementChild?.hasAttribute("data-pin-add")).toBe(true);
+    expect(cls(box).has("[--sidebar-sticky-top:0px]")).toBe(true);
     const site = row("site");
     expect(site.dataset.pinKind).toBe("link");
     expect(site.dataset.pinOpens).toBe("tab");
@@ -5811,14 +5837,16 @@ describe("stable sidebar integration", () => {
     open.set({ connection: "123456abcdef", tool: "router" });
     flushSync();
     expect(app.dataset.selected).toBe("true");
-    expect(app.className.split(/\s+/)).toContain("bg-sidebar-accent");
+    expect(app.className.split(/\s+/)).toContain("before:bg-sidebar-accent");
     expect(appButton.getAttribute("aria-current")).toBe("true");
     open.set({ connection: "room", tool: "router" });
     flushSync();
     expect(app.dataset.selected).toBeUndefined();
     open.set(null);
     flushSync();
-    expect(app.className.split(/\s+/)).not.toContain("bg-sidebar-accent");
+    expect(app.className.split(/\s+/)).not.toContain(
+      "before:bg-sidebar-accent",
+    );
   }, 30_000);
 
   test("pin rows open a context menu per kind; Desafixar unpins, Copiar link copies, keyboard opens it", async () => {
@@ -6235,6 +6263,7 @@ describe("stable sidebar integration", () => {
         ...vb,
         epicBusy: () => null,
         waitsIn: () => [],
+        needsYouIn: () => 0,
         notice: (text) => notices.push(text),
       },
     });
@@ -8367,6 +8396,7 @@ describe("room sidebar header and suggestion ownership", () => {
     ago: vb.ago,
     epicBusy: () => null,
     waitsIn: () => [],
+    needsYouIn: () => 0,
   };
   async function closed(role: string) {
     for (
@@ -8406,7 +8436,7 @@ describe("room sidebar header and suggestion ownership", () => {
     active.push(view);
     return { target, view, props, owner };
   }
-  test("bar status menu: sets the status and pins the epic, with no owner picker; a detached pill cannot write", async () => {
+  test("bar status menu: sets the status, with no pin item or owner picker; a detached pill cannot write", async () => {
     const room = fixture(),
       commands: RoomCommand[] = [],
       request = async (command: RoomCommand): Promise<CommandOutcome> => {
@@ -8435,22 +8465,8 @@ describe("room sidebar header and suggestion ownership", () => {
     expect(
       target.querySelector("[data-epic-status]")?.textContent?.trim(),
     ).toBe("Fazendo");
-    // The epic list has no ⋯: the status menu pins the epic (Gimenes #3924), with no owner picker (#3975).
-    menuItem(
-      target.querySelector("[data-epic-status]")!,
-      "Fixar no topo",
-    ).click();
-    await tick();
-    expect(commands.at(-1)).toEqual({ t: "epic.pin", id: "e", pinned: true });
-    const pinned: Room = {
-      ...next,
-      epics: next.epics.map((epic) => ({ ...epic, pinned: true })),
-    };
-    owner.sync(pinned, request);
-    view.update({ ...props, room: pinned });
-    await tick();
-    flushSync();
-    menuItem(target.querySelector("[data-epic-status]")!, "Desafixar");
+    // The status menu has no pin item (removed, Gimenes #8654) and no owner picker (#3975).
+    expect(window.document.querySelector("[data-epic-pin]")).toBeNull();
     expect(window.document.querySelector("[data-epic-owner-choice]")).toBe(
       null,
     );
@@ -8459,7 +8475,7 @@ describe("room sidebar header and suggestion ownership", () => {
     view.destroy();
     stale.click();
     await tick();
-    expect(commands).toHaveLength(2);
+    expect(commands).toHaveLength(1);
   }, 30_000);
   test("desktop bar title names the view, never the room again; a DM names the person; only an epic has actions", () => {
     const room = fixture();
@@ -8532,13 +8548,9 @@ describe("room sidebar header and suggestion ownership", () => {
       [
         ...document.querySelectorAll<HTMLElement>("[data-epic-status-choice]"),
       ].map((item) => item.textContent?.trim()),
-    ).toEqual(["A fazer", "Fazendo", "Requer ação", "Feito"]);
-    // The epic list has no actions menu: this menu pins the epic (Gimenes #3933); it picks no owner (#3975).
-    expect(
-      [...document.querySelectorAll("[role=menuitem]")].some(
-        (item) => item.textContent?.trim() === "Fixar no topo",
-      ),
-    ).toBe(true);
+    ).toEqual(["A fazer", "Fazendo", "Em revisão", "Feito"]);
+    // The status menu only picks the status: no pin item (Gimenes #8654), no owner (#3975).
+    expect(document.querySelector("[data-epic-pin]")).toBeNull();
     expect(document.querySelector("[data-epic-owner-choice]")).toBeNull();
     done.click();
     await tick();
@@ -8739,6 +8751,7 @@ describe("collapsed sidebar and typed presence", () => {
         ago: vb.ago,
         epicBusy: () => null,
         waitsIn: () => [],
+        needsYouIn: () => 0,
       },
       presence: {
         // Your rows under you are your agents in the room's list (shared/callable.ts).

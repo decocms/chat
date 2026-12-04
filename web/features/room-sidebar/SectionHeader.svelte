@@ -22,7 +22,8 @@
 <!-- A section's title stays put while its own list scrolls under it. -->
 <div
   class={[
-    "flex h-7 items-center justify-between gap-2 pr-0.5 pl-2",
+    "flex h-7 items-center justify-between gap-2",
+    "pr-0.5 pl-2",
     // Under the room's name bar when the sidebar has one (`--sidebar-sticky-top`, Sidebar).
     level === 3 && "sticky top-(--sidebar-sticky-top,0px) z-10 bg-sidebar",
   ]}

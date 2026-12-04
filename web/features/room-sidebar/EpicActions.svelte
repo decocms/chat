@@ -8,7 +8,6 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
-  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { buttonVariants } from "../../lib/studio/button";
@@ -73,19 +72,6 @@
               class="ml-auto text-foreground"
             />{/if}</DropdownMenuItem
         >{/each}
-      {#if !drawn.done}<DropdownMenuSeparator />
-        <DropdownMenuItem
-          data-epic-pin={epic.id}
-          onSelect={() =>
-            void owner.edit({
-              t: "epic.pin",
-              id: epic.id,
-              pinned: !drawn.pinned,
-            })}
-          ><Icon icon="pin-02" />{t(
-            drawn.pinned ? "Desafixar" : "Fixar no topo",
-          )}</DropdownMenuItem
-        >{/if}
     </DropdownMenuContent>
   </DropdownMenu>{/snippet}
 

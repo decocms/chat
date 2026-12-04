@@ -79,7 +79,7 @@ export function rosterOf(
   sandboxes: readonly { email: string; name: string | null }[],
 ): RosterAgent[] {
   const out: RosterAgent[] = [];
-  const add = (email: unknown, name: unknown) => {
+  const add = (email: unknown, name: unknown, agentId?: unknown) => {
     if (
       typeof email !== "string" ||
       typeof name !== "string" ||
@@ -88,11 +88,17 @@ export function rosterOf(
     )
       return;
     if (!out.some((r) => r.email === email && r.name === name))
-      out.push({ email, name });
+      out.push({
+        email,
+        name,
+        ...(typeof agentId === "string" && agentId
+          ? { agent_id: agentId }
+          : {}),
+      });
   };
   for (const row of rows) {
-    const r = row as { email?: unknown; name?: unknown };
-    add(r.email, r.name);
+    const r = row as { email?: unknown; name?: unknown; agent_id?: unknown };
+    add(r.email, r.name, r.agent_id);
   }
   for (const s of sandboxes) add(s.email, s.name);
   return out;

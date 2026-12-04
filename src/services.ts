@@ -49,6 +49,7 @@ import {
   storeFile,
   typesError,
   waitsFor,
+  waitCountsFor,
 } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
@@ -166,6 +167,7 @@ export async function meFor(
     waits,
     colleagues,
     folders,
+    counts,
   ] = await Promise.all([
     db
       .prepare(
@@ -245,6 +247,7 @@ export async function meFor(
           .then((r) => r.results)
       : Promise.resolve([]),
     railFolders(db, email),
+    waitCountsFor(db, email),
   ]);
   const inRooms = new Set(people.results.map((r) => r.email));
   // Remember the language for emails sent later (mentions, invites): an explicit choice wins, else the browser's, once.
@@ -318,6 +321,7 @@ export async function meFor(
     read_receipts: me?.read_receipts !== 0,
     auto_approve: me?.auto_approve === 1,
     archived_dms: Number(me?.archived_dms ?? 0),
+    counts,
     waits: keep(
       "waits",
       MeWait,
@@ -600,7 +604,7 @@ export function services(
     roomSearch: async (roomId, q, from, before) => {
       if (!(await env.AGENT_LIMIT.limit({ key: `search:${email}` })).success)
         return false;
-      const { messages, more } = await bookStub(env, roomId).search(
+      const { messages, more } = await bookStub(env, roomId).searchNamed(
         roomId,
         q,
         30,

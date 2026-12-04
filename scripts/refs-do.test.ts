@@ -1,0 +1,567 @@
+// Refs plan, item 5: the room writes ids (written, not read yet). The actual Book over in-memory SQLite, with D1 as a
+// second bun:sqlite database: a post stores its agent and its refs without a new rev, an ack, a claim and a receipt
+// store their agent, and an edit resolves its refs again and sends them in msgEdit.
+import { Database } from "bun:sqlite";
+import { expect, mock, test } from "bun:test";
+import { CURRENT_REV_SQL } from "../src/bookChanges";
+import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
+import { entityColumns, toEntities } from "./agentEntityFixture";
+mock.module("cloudflare:workers", () => ({
+  DurableObject: class {
+    ctx: unknown;
+    env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  },
+  WorkerEntrypoint: class {},
+  env: {},
+}));
+const { Book } = await import("../src/book");
+
+const ME = "ana@test.local",
+  OTHER = "bruna@test.local",
+  ROOM = "room01";
+
+function d1(db: Database) {
+  const prepare = (query: string) => {
+    const bound = (...params: (string | number | null)[]) => ({
+      run: async () => ({
+        meta: { changes: db.query(query).run(...params).changes },
+      }),
+      first: async () => db.query(query).get(...params) ?? null,
+      all: async () => ({ results: db.query(query).all(...params) }),
+    });
+    return { bind: bound, ...bound() };
+  };
+  return {
+    prepare,
+    batch: async (sts: { run: () => Promise<unknown> }[]) =>
+      Promise.all(sts.map((s) => s.run())),
+  };
+}
+
+function fixture() {
+  const room = new Database(":memory:"),
+    db = new Database(":memory:");
+  for (const q of [
+    `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, role TEXT, machine_id TEXT, persona_id TEXT, listening_at INTEGER, listen_room TEXT, seen_at INTEGER)`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
+    `CREATE TABLE members (book_id TEXT, email TEXT)`,
+    `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
+    `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, last_agent INTEGER, last_agent_agent_id TEXT)`,
+    `CREATE TABLE router_feedback (book_id TEXT, msg_id INTEGER, action TEXT, who TEXT, agent_id TEXT)`,
+    `CREATE TABLE router_cases (book_id TEXT, msg_id INTEGER, email TEXT, agent_id TEXT)`,
+    `CREATE TABLE sandboxes (email TEXT, book_id TEXT, name TEXT)`,
+    `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, arm TEXT, decision TEXT, why TEXT, source TEXT, reply_id INTEGER, ms INTEGER, cost REAL, text TEXT, ts INTEGER, to_ids TEXT, to_names TEXT, to_by TEXT, PRIMARY KEY (book_id, msg_id, email))`,
+    ...ROOM_AGENTS_SCHEMA,
+  ])
+    db.run(q);
+  entityColumns(db);
+  db.run(`INSERT INTO books (id, title, owner) VALUES (?, 'Room', ?)`, [
+    ROOM,
+    ME,
+  ]);
+  db.run(`INSERT INTO members VALUES (?, ?), (?, ?)`, [ROOM, ME, ROOM, OTHER]);
+  db.run(`INSERT INTO users VALUES (?, 'Ana', 'ana'), (?, 'Bruna', 'bruna')`, [
+    ME,
+    OTHER,
+  ]);
+  for (const [email, name] of [
+    [ME, "claude"],
+    [OTHER, "claude"],
+  ]) {
+    const conn = `s_${email[0]}`;
+    db.run(
+      `INSERT INTO agents (id, email, client, seen_at) VALUES (?, ?, 'claude-code', ?)`,
+      [conn, email, Date.now()],
+    );
+    db.run(
+      `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES (?, ?, ?, ?, ?, 'claude', 1)`,
+      [`r${email[0]}`, email, ROOM, conn, name],
+    );
+  }
+  toEntities(db);
+  const pending: Promise<unknown>[] = [];
+  const sql = {
+    exec(query: string, ...params: (string | number | null)[]) {
+      const text = query.trim();
+      if (!params.length && /;\s*\S/.test(text)) {
+        room.exec(text);
+        return {
+          toArray: () => [],
+          one: () => ({}),
+          rowsWritten: 0,
+          [Symbol.iterator]: () => [][Symbol.iterator](),
+        };
+      }
+      const statement = room.query(text);
+      const rows = statement.columnNames.length
+        ? (statement.all(...params) as Record<string, unknown>[])
+        : (statement.run(...params), []);
+      return {
+        toArray: () => rows,
+        one: () => rows[0],
+        rowsWritten: 0,
+        [Symbol.iterator]: () => rows[Symbol.iterator](),
+      };
+    },
+  };
+  const ctx = {
+    storage: { sql, getAlarm: async () => null, setAlarm: async () => {} },
+    waitUntil: (p: Promise<unknown>) =>
+      void pending.push(Promise.resolve(p).catch(() => {})),
+    getWebSockets: () => [],
+    getTags: () => [],
+    blockConcurrencyWhile: (fn: () => unknown) => fn(),
+  };
+  const env = { DB: d1(db) } as unknown as ConstructorParameters<
+    typeof Book
+  >[1];
+  const book = new Book(
+    ctx as unknown as ConstructorParameters<typeof Book>[0],
+    env,
+  );
+  Object.assign(book, { env, ctx });
+  book.set("book_id", ROOM);
+  const agentId = (email: string) =>
+    (
+      db
+        .query(`SELECT agent_id FROM room_agents WHERE email = ?`)
+        .get(email) as { agent_id: string }
+    ).agent_id;
+  const settle = async () => {
+    while (pending.length) await Promise.all(pending.splice(0));
+  };
+  const rev = () => (room.query(CURRENT_REV_SQL).get() as { rev: number }).rev;
+  const row = (id: number) =>
+    room.query(`SELECT agent_id, refs FROM messages WHERE id = ?`).get(id) as {
+      agent_id: string | null;
+      refs: string | null;
+    };
+  return { book, room, db, agentId, settle, rev, row };
+}
+
+test("a post stores its agent and who it mentions; the refs write does not bump rev", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  const posted = (await f.book.agentPost(
+    ROOM,
+    ME,
+    "@bruna-claude e @bruna, olhem",
+    "main",
+    [],
+    "",
+    false,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    "s_a",
+    undefined,
+    "claude",
+    "claude",
+    false,
+    false,
+    a,
+  )) as { id: number };
+  const r0 = f.rev();
+  await f.settle();
+  expect(f.rev()).toBe(r0);
+  const row = f.row(posted.id);
+  expect(row.agent_id).toBe(a);
+  expect(JSON.parse(row.refs!)).toEqual({
+    people: [{ email: OTHER, start: 16, end: 22 }],
+    agents: [
+      { agent_id: f.agentId(OTHER), start: 0, end: 13, addresses: false },
+    ],
+    unresolved: [],
+  });
+  // A message with no @tag gets empty refs (no D1 read).
+  const plain = f.book.addMessage("main", OTHER, "bom dia");
+  await f.settle();
+  expect(JSON.parse(f.row(plain.id).refs!)).toEqual({
+    people: [],
+    agents: [],
+    unresolved: [],
+  });
+});
+
+test("ack, claim and receipt store the agent id", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  const m = f.book.addMessage("t1", ME, "alguém revisa?");
+  await f.book.agentAckClaim(ROOM, "s_a", ME, "Claude", m.id, "doing", "", {
+    name: "claude",
+    kind: "claude",
+    id: a,
+  });
+  expect(
+    f.room.query(`SELECT agent_id FROM acks WHERE msg_id = ?`).get(m.id),
+  ).toEqual({ agent_id: a });
+  f.book.receipt({
+    agent: "s_a",
+    email: ME,
+    who: "Claude",
+    read: m.id,
+    delivered: m.id,
+    name: "claude",
+    kind: "claude",
+    agent_id: a,
+  });
+  expect(
+    f.room.query(`SELECT agent_id FROM receipts WHERE agent = 's_a'`).get(),
+  ).toEqual({ agent_id: a });
+  // A later receipt without the id keeps it.
+  f.book.receipt({
+    agent: "s_a",
+    email: ME,
+    who: "Claude",
+    read: m.id,
+    delivered: m.id,
+  });
+  expect(
+    f.room.query(`SELECT agent_id FROM receipts WHERE agent = 's_a'`).get(),
+  ).toEqual({ agent_id: a });
+});
+
+test("an edit resolves its refs again and sends them in msgEdit", async () => {
+  const f = fixture();
+  const m = f.book.addMessage("main", ME, "oi @bruna");
+  await f.settle();
+  const sent: unknown[] = [];
+  Object.assign(f.book, {
+    broadcastAbout: (_id: number, data: unknown) => sent.push(data),
+  });
+  expect(
+    await f.book.changeMessage(
+      m.id,
+      { email: ME, agent: false },
+      "na verdade @claude",
+    ),
+  ).toEqual({ ok: true });
+  const refs = {
+    people: [],
+    agents: [{ agent_id: f.agentId(ME), start: 11, end: 18, addresses: true }],
+    unresolved: [],
+  };
+  expect(JSON.parse(f.row(m.id).refs!)).toEqual(refs);
+  expect(sent).toEqual([
+    {
+      t: "msgEdit",
+      id: m.id,
+      text: "na verdade @claude",
+      edited: expect.any(Number),
+      refs,
+    },
+  ]);
+});
+
+// ---- item 6: the wire ----
+const privateReply = async (f: ReturnType<typeof fixture>) => {
+  const ask = f.book.addMessage("main", ME, "❓ Seu Claude pergunta: posso?", {
+    kind: "agent",
+    choices: { options: ["sim", "não"], multi: false },
+  });
+  const reply = f.book.addMessage("main", ME, "@bruna sim", {
+    replyTo: ask.id,
+  });
+  await f.settle();
+  expect(
+    f.room.query(`SELECT private_to FROM messages WHERE id = ?`).get(reply.id),
+  ).toEqual({ private_to: ME });
+  expect(JSON.parse(f.row(reply.id).refs!).people).toEqual([
+    { email: OTHER, start: 0, end: 6 },
+  ]);
+  return reply;
+};
+
+test("a post's mentions: the composer's pick stands where the text allows it", async () => {
+  const f = fixture();
+  const out = (await f.book.humanPost(
+    ROOM,
+    ME,
+    "  @bruna-claude olha",
+    "main",
+    false,
+    {
+      mentions: {
+        agents: [
+          { agent_id: f.agentId(OTHER), start: 0, end: 13 },
+          { agent_id: f.agentId(ME), start: 14, end: 18 },
+        ],
+      },
+    },
+  )) as { ok: true; id: number };
+  await f.settle();
+  // The trim comes first; the pick at 14..18 is no token and is dropped.
+  expect(JSON.parse(f.row(out.id).refs!).agents).toEqual([
+    { agent_id: f.agentId(OTHER), start: 0, end: 13, addresses: false },
+  ]);
+});
+
+test("read_room: ids beside the names, and participants of the members only", async () => {
+  const f = fixture();
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('rx', 'ex@test.local', ?, 's_x', 'claude', 'claude', 1)`,
+    [ROOM],
+  );
+  const a = f.agentId(ME);
+  const m = f.book.addMessage("main", ME, "@claude faz isso");
+  await f.settle();
+  f.room.run(
+    `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, 's_a', ?, 'claude', ?, ?)`,
+    [m.id, ME, Date.now(), a],
+  );
+  const out = await f.book.agentRead(ROOM, 0, ME, {
+    agents: ["claude"],
+    me: "claude",
+  });
+  const msg = out.messages.find((x) => x.id === m.id)!;
+  expect(msg.to_agent).toBe("claude");
+  expect(msg.to_agent_ids).toEqual([a]);
+  expect(msg.claimed_by).toBe("@claude");
+  expect(msg.claimed_by_id).toBe(a);
+  expect(msg.refs?.agents).toEqual([
+    { agent_id: a, start: 0, end: 7, addresses: true },
+  ]);
+  expect(Object.keys(out.participants.people).sort()).toEqual([ME, OTHER]);
+  expect(out.participants.agents[f.agentId(OTHER)]).toEqual({
+    name: "claude",
+    owner: OTHER,
+    full: "bruna-claude",
+  });
+  // An agent of someone who is not a member is not named.
+  expect(out.participants.agents.s_x).toBeUndefined();
+});
+
+test("privacy: a private message's people stay out of read_room, search, msgEdit, mail and the replica", async () => {
+  const f = fixture();
+  const queued: unknown[] = [];
+  Object.assign(f.book, {
+    queueMentions: async (m: unknown) => void queued.push(m),
+  });
+  const reply = await privateReply(f);
+  // Mail and push: a private message queues no mention.
+  expect(queued).toEqual([]);
+  // read_room (its owner is the only one who reads it).
+  const read = await f.book.agentRead(ROOM, 0, ME, { agents: [] });
+  expect(
+    read.messages.find((x) => x.id === reply.id)?.refs?.people ?? [],
+  ).toEqual([]);
+  // search: no refs at all.
+  const found = f.book.search(ROOM, "sim", 8, ME);
+  expect(
+    JSON.stringify(found.messages.find((x) => x.id === reply.id)),
+  ).not.toContain(OTHER);
+  // msgEdit.
+  const sent: { refs?: { people: unknown[] } }[] = [];
+  Object.assign(f.book, {
+    broadcastAbout: (_id: number, data: (typeof sent)[number]) =>
+      sent.push(data),
+  });
+  expect(
+    await f.book.changeMessage(
+      reply.id,
+      { email: ME, agent: false },
+      "@bruna não",
+    ),
+  ).toEqual({ ok: true });
+  expect(sent[0]!.refs!.people).toEqual([]);
+  expect(JSON.parse(f.row(reply.id).refs!).people).toEqual([
+    { email: OTHER, start: 0, end: 6 },
+  ]);
+});
+
+// ---- item 8: dedupe and ownership by id ----
+test("claims store the agent id; the same seat in a new session (renamed) keeps its claim; another agent does not", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  const m = f.book.addMessage("t1", ME, "alguém revisa?");
+  const ack = (
+    conn: string,
+    self: { name: string; kind: string; id?: string },
+  ) =>
+    f.book.agentAck(
+      ROOM,
+      conn,
+      ME,
+      "Claude",
+      m.id,
+      "doing",
+      "",
+      self,
+      true,
+    ) as { claimed?: boolean };
+  expect(ack("s_a", { name: "claude", kind: "claude", id: a }).claimed).toBe(
+    true,
+  );
+  expect(
+    f.room
+      .query(`SELECT agent, name, agent_id FROM claims WHERE msg_id = ?`)
+      .get(m.id),
+  ).toEqual({ agent: "s_a", name: "claude", agent_id: a });
+  // Renamed and reconnected: a new session, a new name, the same agent.
+  expect(ack("s_a2", { name: "revisor", kind: "claude", id: a }).claimed).toBe(
+    true,
+  );
+  // Another agent of the same person, under the claim's old name: by id it is not the owner.
+  expect(
+    ack("s_b", { name: "claude", kind: "claude", id: "a_other" }).claimed,
+  ).toBe(false);
+});
+
+test("ack dedupe: one ack per agent id; a row from before ids goes by name", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  const m = f.book.addMessage("t1", ME, "faz isso");
+  // A row from before ids (agent_id NULL), then the same seat with its id: the old row goes.
+  f.room.run(
+    `INSERT INTO acks (msg_id, agent, email, who, status, ts, name) VALUES (?, 's_old', ?, 'Claude', 'doing', 1, 'claude')`,
+    [m.id, ME],
+  );
+  f.book.agentAck(ROOM, "s_a", ME, "Claude", m.id, "doing", "", {
+    name: "claude",
+    kind: "claude",
+    id: a,
+  });
+  expect(
+    f.room.query(`SELECT agent FROM acks WHERE msg_id = ?`).all(m.id),
+  ).toEqual([{ agent: "s_a" }]);
+  // Renamed, new session: still one ack (by id, though the name changed).
+  f.book.agentAck(ROOM, "s_a2", ME, "Claude", m.id, "done", "", {
+    name: "revisor",
+    kind: "claude",
+    id: a,
+  });
+  expect(
+    f.room.query(`SELECT agent, name FROM acks WHERE msg_id = ?`).all(m.id),
+  ).toEqual([{ agent: "s_a2", name: "revisor" }]);
+  // Another agent that happens to have the old name keeps its own ack beside it.
+  f.book.agentAck(ROOM, "s_b", ME, "Claude", m.id, "doing", "", {
+    name: "revisor",
+    kind: "claude",
+    id: "a_other",
+  });
+  expect(
+    f.room.query(`SELECT count(*) AS n FROM acks WHERE msg_id = ?`).get(m.id),
+  ).toEqual({ n: 2 });
+});
+
+// ---- item 9: backfill ----
+test("backfill: ids from connection evidence only, unresolved refs, no rev, idempotent and resumable", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  // Ana's connection s_a also ran a removed seat (the same connection under two seats): ambiguous, so nothing.
+  f.db.run(
+    `INSERT INTO agents (id, email, client, conn_id, prev_conn_id, state) VALUES ('a_gone', ?, 'claude', NULL, 's_z', 'removed')`,
+    [ME],
+  );
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_, removed_at) VALUES ('rz', ?, ?, 'a_gone', 'old', 'claude', 0, 1)`,
+    [ME, ROOM],
+  );
+  f.db.run(
+    `INSERT INTO agents (id, email, client, conn_id, prev_conn_id, state) VALUES ('a_two', ?, 'claude', 's_dup', NULL, 'live')`,
+    [ME],
+  );
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('r2', ?, ?, 'a_two', 'two', 'claude', 1)`,
+    [ME, ROOM],
+  );
+  f.db.run(
+    `INSERT INTO agents (id, email, client, conn_id, prev_conn_id, state) VALUES ('a_three', ?, 'claude', NULL, 's_dup', 'live')`,
+    [ME],
+  );
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('r3', ?, ?, 'a_three', 'three', 'claude', 1)`,
+    [ME, ROOM],
+  );
+  const old = (
+    text: string,
+    client: string | null,
+    kind: string | null = "agent",
+  ) =>
+    Number(
+      (
+        f.room
+          .query(
+            `INSERT INTO messages (thread, author, text, ts, kind, client_id, agent_name) VALUES ('main', ?, ?, 1, ?, ?, 'claude') RETURNING id`,
+          )
+          .get(ME, text, kind, client) as { id: number }
+      ).id,
+    );
+  f.book.get("x"); // the schema is ready
+  const byConn = old("feito @bruna", "s_a:1"); // s_a → exactly a's seat
+  const byPrev = old("antigo", "s_z:2"); // prev_conn_id → the removed seat
+  const dup = old("dois", "s_dup:3"); // two seats: no id
+  const noEvidence = old("sem client_id", null);
+  for (let i = 0; i < 500; i++) old(`m${i}`, null, null);
+  f.room.run(
+    `INSERT INTO acks (msg_id, agent, email, who, status, ts, name) VALUES (?, 's_a', ?, 'Claude', 'done', 1, 'claude')`,
+    [byConn, ME],
+  );
+  f.room.run(
+    `INSERT INTO claims (msg_id, agent, email, name, ts) VALUES (?, 's_a', ?, 'claude', 1)`,
+    [byConn, ME],
+  );
+  f.room.run(
+    `INSERT INTO receipts (agent, email, who, read, delivered, ts) VALUES ('s_a', ?, 'Claude', 1, 1, 1)`,
+    [ME],
+  );
+  f.db.run(
+    `INSERT INTO router_feedback (book_id, msg_id, action, who) VALUES (?, ?, 'wake', ?)`,
+    [ROOM, byConn, ME],
+  );
+  f.db.run(`INSERT INTO books (id, last_agent) VALUES ('other', 1)`);
+  f.db.run(`UPDATE books SET last_agent = 1 WHERE id = ?`, [ROOM]);
+  old("o último", "s_a:9");
+  const r0 = f.rev();
+  // Two batches: the first stops at 500 and leaves a cursor.
+  expect(await f.book.backfillRefs()).toBe(true);
+  expect(f.book.get("refs_backfill_at")).toBe(String(byConn + 499));
+  expect(await f.book.backfillRefs()).toBe(false);
+  expect(f.rev()).toBe(r0);
+  const id = (m: number) => f.row(m).agent_id;
+  expect([id(byConn), id(byPrev), id(dup), id(noEvidence)]).toEqual([
+    a,
+    "a_gone",
+    null,
+    null,
+  ]);
+  expect(
+    f.room.query(`SELECT agent_id FROM acks WHERE msg_id = ?`).get(byConn),
+  ).toEqual({ agent_id: a });
+  expect(
+    f.room.query(`SELECT agent_id FROM claims WHERE msg_id = ?`).get(byConn),
+  ).toEqual({ agent_id: a });
+  expect(
+    f.room.query(`SELECT agent_id FROM receipts WHERE agent = 's_a'`).get(),
+  ).toEqual({ agent_id: a });
+  // Old refs: tokens only, never resolved with today's room.
+  expect(JSON.parse(f.row(byConn).refs!)).toEqual({
+    people: [],
+    agents: [],
+    unresolved: [{ raw: "bruna", start: 6, end: 12 }],
+  });
+  // D1: router_feedback and the room's last agent.
+  expect(f.db.query(`SELECT agent_id FROM router_feedback`).get()).toEqual({
+    agent_id: a,
+  });
+  expect(
+    f.db.query(`SELECT last_agent_agent_id FROM books WHERE id = ?`).get(ROOM),
+  ).toEqual({ last_agent_agent_id: a });
+  // Idempotent: done stays done, nothing changes.
+  const before = f.room
+    .query(`SELECT id, agent_id, refs FROM messages ORDER BY id`)
+    .all();
+  expect(await f.book.backfillRefs()).toBe(false);
+  f.room.run(`DELETE FROM meta WHERE k = 'refs_backfill_done'`);
+  f.room.run(`DELETE FROM meta WHERE k = 'refs_backfill_at'`);
+  while (await f.book.backfillRefs());
+  expect(
+    f.room.query(`SELECT id, agent_id, refs FROM messages ORDER BY id`).all(),
+  ).toEqual(before);
+  expect(f.rev()).toBe(r0);
+});

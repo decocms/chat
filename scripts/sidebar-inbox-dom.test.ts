@@ -86,6 +86,7 @@ const vb = {
   avatarVersion: () => null,
   epicBusy: () => null,
   waitsIn: () => [],
+  needsYouIn: () => 0,
 };
 const baseRoom = (over: Partial<Room>): Room =>
   ({
@@ -369,13 +370,20 @@ test("v7: the pin button shows the pinned items at the top, remembered per room"
     return { target, app };
   };
   const first = mountIt();
-  expect(first.target.querySelector("[data-test-pins]")).toBeNull();
+  // Closed: drawn but folded shut (the slide), inert.
+  expect(
+    first.target.querySelector("[data-test-pins]")!.closest("[inert]"),
+  ).not.toBeNull();
   first.target.querySelector<HTMLButtonElement>("[data-inbox-pins]")!.click();
   flushSync();
-  expect(first.target.querySelector("[data-test-pins]")).toBeTruthy();
+  expect(
+    first.target.querySelector("[data-test-pins]")!.closest("[inert]"),
+  ).toBeNull();
   unmount(first.app);
   const again = mountIt();
-  expect(again.target.querySelector("[data-test-pins]")).toBeTruthy();
+  expect(
+    again.target.querySelector("[data-test-pins]")!.closest("[inert]"),
+  ).toBeNull();
   unmount(again.app);
 });
 
@@ -599,4 +607,97 @@ test("phone drawer (Gimenes #8556): no search in the chip bar and no message cou
   expect(classes(dot).has("md:hidden")).toBe(true);
   expect(dot.textContent).toBe("");
   view.done();
+});
+
+test("Fixados sticks at 0 in its own scroller: no row can show above its header (Gimenes #8683)", () => {
+  localStorage.setItem("vb:inboxPins:r", "1");
+  const target = document.createElement("div");
+  document.body.append(target);
+  const { createRawSnippet } = require("svelte") as typeof import("svelte");
+  const app = mount(InboxList, {
+    target,
+    props: {
+      room: baseRoom({ at: 1 }),
+      thread: "main",
+      vb,
+      onopen: () => {},
+      pinned: createRawSnippet(() => ({
+        render: () => "<section data-pins></section>",
+      })),
+    },
+  });
+  flushSync();
+  const box = target.querySelector("[data-inbox-pinned]")!;
+  expect(classes(box).has("overflow-y-auto")).toBe(true);
+  expect(classes(box).has("[--sidebar-sticky-top:0px]")).toBe(true);
+  unmount(app);
+  target.remove();
+  localStorage.removeItem("vb:inboxPins:r");
+});
+
+test("a thread row's avatar column is the pins' icon column: px-3, then a size-8 (phone size-10) slot, gap-2.5", () => {
+  const real = render(
+    baseRoom({
+      at: 1,
+      epics: [
+        {
+          id: "e1",
+          title: "T",
+          tasks: [],
+          owner: ME,
+          from_msg: null,
+          parent: null,
+          status: null,
+          prod: null,
+          created: 1,
+          last: 2,
+        },
+      ] as unknown as Room["epics"],
+    }),
+  );
+  const row = real.target.querySelector("[data-inbox-row]")!;
+  for (const c of ["px-3", "gap-2.5"]) expect(classes(row).has(c)).toBe(true);
+  expect(
+    sizeOf(row.querySelector(":scope > span > span, :scope > span > *")),
+  ).toEqual(["max-md:size-10", "size-8"]);
+  real.done();
+});
+
+test("the pin button slides Fixados open and shut in CSS (grid rows 0fr ↔ 1fr, fade), never unmounting it", () => {
+  const { createRawSnippet } = require("svelte") as typeof import("svelte");
+  const target = document.createElement("div");
+  document.body.append(target);
+  const app = mount(InboxList, {
+    target,
+    props: {
+      room: baseRoom({ id: "slide", at: 1 } as Partial<Room>),
+      thread: "main",
+      vb,
+      onopen: () => {},
+      pinned: createRawSnippet(() => ({
+        render: () => "<section data-pins></section>",
+      })),
+    },
+  });
+  flushSync();
+  const slide = target.querySelector("[data-inbox-pins-slide]")!;
+  const pins = target.querySelector("[data-pins]")!;
+  expect(classes(slide).has("grid-rows-[0fr]")).toBe(true);
+  expect(slide.hasAttribute("inert")).toBe(true);
+  for (const c of [
+    "transition-[grid-template-rows,opacity,translate]",
+    "duration-200",
+    "ease-out",
+    "motion-reduce:transition-none",
+  ])
+    expect(classes(slide).has(c)).toBe(true);
+  (target.querySelector("[data-inbox-pins]") as HTMLElement).click();
+  flushSync();
+  expect(target.querySelector("[data-inbox-pins-slide]")).toBe(slide);
+  expect(target.querySelector("[data-pins]")).toBe(pins);
+  expect(classes(slide).has("grid-rows-[1fr]")).toBe(true);
+  expect(slide.hasAttribute("inert")).toBe(false);
+  unmount(app);
+  target.remove();
+  localStorage.removeItem("vb:inboxPins:slide");
 });

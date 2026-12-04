@@ -1,3 +1,4 @@
+import { sentRefsOf, type RefPick } from "../../../shared/refs";
 import {
   MESSAGE_TEXT_LIMIT,
   MESSAGE_FILE_LIMIT,
@@ -44,6 +45,8 @@ export type PollDraft = {
 export type ComposerState = {
   text: string;
   quotes: ComposerQuote[];
+  /** Who was picked from the @ list, with the span each pick inserted (refs plan, item 10). */
+  picks: RefPick[];
   replyId?: number;
   attachments: PendingAttachment[];
   revision: number;
@@ -79,6 +82,7 @@ export type CleanPoll = NonNullable<ReturnType<typeof cleanPoll>>;
 const blank = (): ComposerState => ({
   text: "",
   quotes: [],
+  picks: [],
   attachments: [],
   revision: 0,
   error: "",
@@ -453,6 +457,14 @@ export function createComposerDrafts(
           reply_to: item.replyId,
           client_id: clientId,
           ...(item.invite?.length ? { invite: [...item.invite] } : {}),
+          ...(item.mentions
+            ? {
+                mentions: {
+                  people: item.mentions.people && [...item.mentions.people],
+                  agents: item.mentions.agents && [...item.mentions.agents],
+                },
+              }
+            : {}),
         });
       });
       // Settled by what the room said, whoever owns the send now.
@@ -756,6 +768,11 @@ export function createComposerDrafts(
           ),
           replyId: reply?.id,
           invite: o?.invite?.length ? [...o.invite] : undefined,
+          // Only when the text is sent as typed: a deny prefix moves every span.
+          mentions:
+            payload.text === draft.text
+              ? sentRefsOf(draft.text, draft.picks)
+              : undefined,
           ts: Date.now(),
           baseline: maxMessageId(room!),
           status: "sending",
@@ -771,6 +788,7 @@ export function createComposerDrafts(
           ...s,
           text: "",
           quotes: [],
+          picks: [],
           replyId: undefined,
           attachments: s.attachments.filter((one) => one.phase === "error"),
           revision: s.revision + 1,
@@ -958,16 +976,18 @@ export function createComposerDrafts(
             ...s,
             text: saved.text,
             quotes: saved.quotes,
+            picks: saved.picks ?? [],
             replyId: saved.replyId,
           }));
         let last = JSON.stringify([
           saved?.text ?? "",
           saved?.quotes ?? [],
           saved?.replyId,
+          saved?.picks ?? [],
         ]);
         const unsubscribe = entry.state.subscribe((s) => {
           changed();
-          const now = JSON.stringify([s.text, s.quotes, s.replyId]);
+          const now = JSON.stringify([s.text, s.quotes, s.replyId, s.picks]);
           if (now === last) return;
           last = now;
           if (s.text || s.quotes.length || s.replyId !== undefined)
@@ -975,6 +995,7 @@ export function createComposerDrafts(
               text: s.text,
               quotes: s.quotes,
               replyId: s.replyId,
+              picks: s.picks,
             });
           else store.remove(id);
         });

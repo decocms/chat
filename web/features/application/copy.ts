@@ -317,7 +317,7 @@ const EN: Readonly<Record<string, string>> = {
   "Nome (opcional)": "Name (optional)",
   Nome: "Name",
   Fixar: "Pin",
-  "Fixar site, repo ou app": "Pin a site, repo or app",
+  "Fica aqui no topo da sala": "It stays here at the top of the room",
   "Ao vivo · {host}": "Live · {host}",
   "Site externo · {host}": "Outside site · {host}",
   "Site externo": "Outside site",
@@ -835,7 +835,6 @@ const EN: Readonly<Record<string, string>> = {
     "A thread marked done moves here.",
   "Ver menos": "Show less",
   "Ver mais ({n})": "Show more ({n})",
-  "Fixar no topo": "Pin to top",
   Fixado: "Pinned",
   "Buscar salas, conversas e arquivos…":
     "Search rooms, conversations and files…",
@@ -975,7 +974,7 @@ const EN: Readonly<Record<string, string>> = {
     'Couldn\'t copy. Use "copy" next to {email} in People.',
   "A fazer": "To do",
   Fazendo: "Doing",
-  "Requer ação": "Requires action",
+  "Em revisão": "In review",
   Feito: "Done",
   "Marcar feito": "Mark done",
   "Arraste, ou use ← →. Clique pra abrir a thread.":

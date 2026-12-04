@@ -2735,9 +2735,10 @@ test("a closed folder on the rail: one tile with its rooms' mini icons, the sum 
   expect(
     folder().querySelectorAll("[data-rail-folder-icons] [data-room-mark]"),
   ).toHaveLength(3);
-  // The red number: what waits on you in its rooms (1 + 2), not the room outside it.
+  // The red number: what waits on you in its rooms (1 + 1: two asks in one thread are one reply, shared/needsYou.ts),
+  // not the room outside it.
   expect(tile().querySelector<HTMLElement>("[data-count]")?.dataset.count).toBe(
-    "3",
+    "2",
   );
   // A person wrote in one of them: the strong edge dot.
   expect(

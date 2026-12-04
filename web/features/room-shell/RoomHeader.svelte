@@ -41,6 +41,7 @@
   import RoomSearchField from "../chat/RoomSearchField.svelte";
   import Count from "../../lib/components/Count.svelte";
   import { userCenterCount } from "../user-center/count";
+  import { countsOf, totalNeedsYou } from "../waits/model";
   let {
     presentation,
     header,
@@ -81,7 +82,7 @@
     current() &&
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
-  const waits = $derived($personal.me?.waits ?? []);
+  const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // Phone: the user center's rows wait on the Chats list, not over the chat; ← shows how many (Gimenes, step 4).
@@ -102,7 +103,7 @@
   );
   const centerLabel = $derived(centerCount ? ` · ${centerText}` : "");
   // The tab's icon carries a red dot while the title shows "(n)".
-  $effect(() => setFaviconBadge(waits.length > 0));
+  $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
   // A DM's face stands for it, the same as in your DM list.
   const peer = $derived(dmPeer(header.room));
@@ -331,11 +332,7 @@
 <!-- The tab's name follows the room (the server's <title> only names the first page, in the room's language). -->
 <svelte:head
   ><title
-    >{tabTitle(
-      header.room.book.title ?? "",
-      waits.length,
-      installed.current,
-    )}</title
+    >{tabTitle(header.room.book.title ?? "", waiting, installed.current)}</title
   ></svelte:head
 >
 

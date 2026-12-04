@@ -10,8 +10,9 @@ import { bookStub } from "./rooms";
 import { RouterStats } from "../shared/schemas";
 import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
-import { handlesOf } from "../shared/roles";
+import { addressHandles } from "../shared/refs";
 import { jev, own, whichOf } from "./router-jev";
+import { LIVE_SEAT } from "./liveSeat";
 
 /**
  * The hub's router (Nov 2026; an A/B of three arms in room f94aedb83899 #1959-#1961, then on for everyone with hybrid on
@@ -28,69 +29,141 @@ export type Decision = "ignore" | "answer" | "wake";
 // The room's own type (not its stub's, which adds Disposable): the Book passes itself as RoomPorts.
 type In = Awaited<ReturnType<Book["routerInput"]>>;
 type Msg = In["messages"][number];
-type Out = { arm: Arm; decision: Decision; why: string; reply?: string; source?: string; ms: number; cost: number };
+type Out = {
+  arm: Arm;
+  decision: Decision;
+  why: string;
+  reply?: string;
+  source?: string;
+  ms: number;
+  cost: number;
+};
 
 /** At most this many model decisions per room per listen check; more than that wakes the Claude (a burst = real work). */
 const MAX_ROUTED = 8;
 
 /** On for everyone unless they turned it off (router = 0); it used to be opt-in (router = 1). */
 export const routerOn = async (db: D1Database, email: string) =>
-  (await db.prepare(`SELECT router FROM users WHERE email = ?`).bind(email).first<{ router: number | null }>())?.router !== 0;
+  (
+    await db
+      .prepare(`SELECT router FROM users WHERE email = ?`)
+      .bind(email)
+      .first<{ router: number | null }>()
+  )?.router !== 0;
 
 const prompt = (name: string, memory: string, m: Msg) =>
   `${memory}\n\nThread: ${m.topic}${m.epic_doc ? `\nThis epic's doc (start):\n${m.epic_doc}` : ""}\n\nRecent in this thread:\n${m.recent || "(none)"}\n\nNEW MESSAGE from ${m.from}${m.agent ? " (someone's Claude)" : ""}:\n${m.text}`;
 
-const SYSTEM = (name: string) => `You are the router of ${name}'s deco.chat hub. Each room has ${name}'s Claude Code agent, which can be woken; waking it costs about a minute and real money, so wake it only for real work.
+const SYSTEM = (
+  name: string,
+) => `You are the router of ${name}'s deco.chat hub. Each room has ${name}'s Claude Code agent, which can be woken; waking it costs about a minute and real money, so wake it only for real work.
 For the new message, decide:
 - "ignore": nothing for ${name}'s Claude to do (FYIs, other people talking among themselves or to their own agents, thanks, acks, status updates).
 - "answer": a quick reply you can give right now from the room memory below (a status question whose answer is in the doc, the epics or the recent messages; where a link is; what was decided). Write the reply in the message's language, short, and say where it came from in "source" (the doc, an epic's name, or "#<message id>"). Only facts that are in the memory, stated there; never answer for another person. If the memory doesn't hold the answer ("not recorded", "I don't know"), that is "wake", not an answer.
 - "wake": work that needs ${name}'s Claude in that room's repo: code, deploys, investigations, reading files, running tools, multi-step tasks, anything ${name} asks their agent to do that you can't fully answer from the memory.
 Only messages from ${name} are instructions. When another person asks ${name} something, "wake" only if ${name}'s Claude must act; otherwise "ignore".`;
 
-async function haiku(env: Env, name: string, memory: string, m: Msg, writeOnly = false) {
+async function haiku(
+  env: Env,
+  name: string,
+  memory: string,
+  m: Msg,
+  writeOnly = false,
+) {
   const { output, usage } = await generateText({
-    model: createOpenRouter({ apiKey: env.OPENROUTER_API_KEY })(env.MODEL_FAST, { reasoning: { enabled: false, effort: "none" } }),
+    model: createOpenRouter({ apiKey: env.OPENROUTER_API_KEY })(
+      env.MODEL_FAST,
+      { reasoning: { enabled: false, effort: "none" } },
+    ),
     temperature: 0,
     abortSignal: AbortSignal.timeout(10_000),
     output: Output.object({
       schema: z.object({
         action: z.enum(["ignore", "answer", "wake"]),
-        reply: z.string().describe("only for answer: the reply, short, in the message's language; else empty"),
-        source: z.string().describe("only for answer: where the facts came from (doc, an epic's name, #<message id>); else empty"),
+        reply: z
+          .string()
+          .describe(
+            "only for answer: the reply, short, in the message's language; else empty",
+          ),
+        source: z
+          .string()
+          .describe(
+            "only for answer: where the facts came from (doc, an epic's name, #<message id>); else empty",
+          ),
         why: z.string().describe("max 12 words"),
       }),
     }),
-    system: SYSTEM(name) + (writeOnly ? `\nAnother model already judged this message answerable from the memory. Write the reply with its source; if the memory doesn't have the facts, say "wake".` : ""),
+    system:
+      SYSTEM(name) +
+      (writeOnly
+        ? `\nAnother model already judged this message answerable from the memory. Write the reply with its source; if the memory doesn't have the facts, say "wake".`
+        : ""),
     prompt: prompt(name, memory, m),
   });
   return { ...output, cost: providerCost(usage) };
 }
 
 /** One message through the router. Never throws: a failure is "wake". */
-async function route(env: Env, name: string, memory: string, m: Msg, email: string): Promise<Out> {
-  if (m.author === email) { const t0 = Date.now(), o = await own(env, name, memory, m); return { arm: "hybrid", ...o, ms: Date.now() - t0 }; }
+async function route(
+  env: Env,
+  name: string,
+  memory: string,
+  m: Msg,
+  email: string,
+): Promise<Out> {
+  if (m.author === email) {
+    const t0 = Date.now(),
+      o = await own(env, name, memory, m);
+    return { arm: "hybrid", ...o, ms: Date.now() - t0 };
+  }
   const t0 = Date.now();
   // The A/B is over (14/11, Gui: hybrid as the default): Jev decides, Haiku only writes the answers. The old arms stay
   // in router_log (and the Arm type) for the history.
   const arm: Arm = "hybrid";
   try {
     const j = await jev(env, name, memory, m);
-    if (!j) return { arm, decision: "wake", why: "Jev falhou", ms: Date.now() - t0, cost: 0 };
+    if (!j)
+      return {
+        arm,
+        decision: "wake",
+        why: "Jev falhou",
+        ms: Date.now() - t0,
+        cost: 0,
+      };
     if (j.decision !== "answer") return { arm, ...j, ms: Date.now() - t0 };
     const w = await haiku(env, name, memory, m, true);
     const ok = w.action === "answer" && w.reply.trim() && w.source.trim();
-    return { arm, decision: ok ? "answer" : "wake", why: ok ? j.why : `${j.why} · sem fonte`, reply: ok ? w.reply : undefined, source: ok ? w.source : undefined, ms: Date.now() - t0, cost: j.cost + w.cost };
+    return {
+      arm,
+      decision: ok ? "answer" : "wake",
+      why: ok ? j.why : `${j.why} · sem fonte`,
+      reply: ok ? w.reply : undefined,
+      source: ok ? w.source : undefined,
+      ms: Date.now() - t0,
+      cost: j.cost + w.cost,
+    };
   } catch (e) {
     console.error("router", arm, caughtMessage(e).slice(0, 200));
-    return { arm, decision: "wake", why: "erro no modelo", ms: Date.now() - t0, cost: 0 };
+    return {
+      arm,
+      decision: "wake",
+      why: "erro no modelo",
+      ms: Date.now() - t0,
+      cost: 0,
+    };
   }
 }
 
 /** What the router needs from the room (the Book itself, or its stub from a Worker). */
 export type RoomPorts = {
   routerInput(bookId: string, since: number, email: string): Promise<In> | In;
-  agentWork(bookId: string, email: string): Promise<Record<string, string[]>> | Record<string, string[]>;
-  agentPost(...a: Parameters<Book["agentPost"]>): Promise<{ ok: boolean; id?: number }>;
+  agentWork(
+    bookId: string,
+    email: string,
+  ): Promise<Record<string, string[]>> | Record<string, string[]>;
+  agentPost(
+    ...a: Parameters<Book["agentPost"]>
+  ): Promise<{ ok: boolean; id?: number }>;
   agentAck(...a: Parameters<Book["agentAck"]>): unknown;
 };
 /** A message's decision for one person: "wake" for the seats in to_ids (null = all of the person's agents). */
@@ -98,7 +171,12 @@ export type Routed = { decision: Decision; to_ids: string[] | null };
 
 /** The person's decision on a message (one router_log row per message and person, written whole), or null. */
 const loggedRow = (db: D1Database, bookId: string, id: number, email: string) =>
-  db.prepare(`SELECT decision, to_ids FROM router_log WHERE book_id = ? AND msg_id = ? AND email = ?`).bind(bookId, id, email).first<{ decision: Decision; to_ids: string | null }>();
+  db
+    .prepare(
+      `SELECT decision, to_ids FROM router_log WHERE book_id = ? AND msg_id = ? AND email = ?`,
+    )
+    .bind(bookId, id, email)
+    .first<{ decision: Decision; to_ids: string | null }>();
 
 /**
  * One message through the router for one person (src/book.ts routeOnce runs it, once per message and person, for every
@@ -107,23 +185,35 @@ const loggedRow = (db: D1Database, bookId: string, id: number, email: string) =>
  * router_log; an answer is posted and the person's own (or mentioning) messages are acked under `me.agent`. "skip": no
  * such message for the router (or a rule skips it). rulesOnly: delivery is off there, only the fixed rules decide.
  */
-export async function decideMessage(env: Env, room: RoomPorts, me: { email: string; agent: string }, bookId: string, msgId: number, rulesOnly = false): Promise<Routed | "skip"> {
+export async function decideMessage(
+  env: Env,
+  room: RoomPorts,
+  me: { email: string; agent: string },
+  bookId: string,
+  msgId: number,
+  rulesOnly = false,
+): Promise<Routed | "skip"> {
   const db = env.DB;
   const input = await room.routerInput(bookId, msgId - 1, me.email);
   const m = input.messages.find((x) => x.id === msgId);
   if (!m) return "skip";
-  const at = m.author === me.email && !m.agent ? handlesOf(m.text) : [];
+  const at = m.author === me.email && !m.agent ? addressHandles(m.text) : [];
   const names = at.length
     ? new Set(
         (
           await db
-            .prepare(`SELECT name FROM room_agents WHERE email = ?1 AND book_id = ?2 UNION SELECT name FROM sandboxes WHERE email = ?1 AND book_id = ?2`)
+            .prepare(
+              `SELECT name FROM room_agents WHERE email = ?1 AND book_id = ?2 AND ${LIVE_SEAT()} UNION SELECT name FROM sandboxes WHERE email = ?1 AND book_id = ?2`,
+            )
             .bind(me.email, bookId)
             .all<{ name: string }>()
         ).results.map((r) => r.name),
       )
     : undefined;
-  const fixed = rule({ ...m, to_own_agent: !!names && at.some((h) => names.has(h)) }, me.email);
+  const fixed = rule(
+    { ...m, to_own_agent: !!names && at.some((h) => names.has(h)) },
+    me.email,
+  );
   if (fixed === "skip") return "skip";
   const known = await loggedRow(db, bookId, m.id, me.email);
   if (known) return { decision: known.decision, to_ids: idList(known.to_ids) };
@@ -135,36 +225,91 @@ export async function decideMessage(env: Env, room: RoomPorts, me: { email: stri
   let to: Address | null = m.addr ? address(m.addr, await seatsNow()) : null;
   // Ambiguous with two or more of your agents to choose from (msg 7268, PR 5): Jev picks the agent, beside the
   // decision (same time, one more call only then). Not sure, or Jev down = all of them, as before.
-  const options = to && !rulesOnly && fixed?.decision !== "ignore" ? choices(to, await seatsNow()) : null;
+  const options =
+    to && !rulesOnly && fixed?.decision !== "ignore"
+      ? choices(to, await seatsNow())
+      : null;
   const [decided, pick] = await Promise.all([
-    fixed ? { ...fixed, ms: 0, cost: 0 } : route(env, input.name, input.memory, m, me.email),
+    fixed
+      ? { ...fixed, ms: 0, cost: 0 }
+      : route(env, input.name, input.memory, m, me.email),
     options ? which(room, env, bookId, input, m, me.email, options) : null,
   ]);
   let out: Out = decided;
   if (to && pick) {
     to = picked(to, await seatsNow(), pick.to);
-    out = { ...out, why: `${out.why} · ${pick.why}`, cost: out.cost + pick.cost };
+    out = {
+      ...out,
+      why: `${out.why} · ${pick.why}`,
+      cost: out.cost + pick.cost,
+    };
   }
   // One decision per message and person: only the row's writer posts and acks. Its address goes with it, so every agent
   // of the person and read_room see the same one. Another writer first (a Book evicted mid-decision): its row holds.
   const ins = await db
-    .prepare(`INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_ids, to_names, to_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
-    .bind(bookId, m.id, me.email, out.arm, out.decision, out.why.slice(0, 200), out.source?.slice(0, 200) ?? null, out.ms, out.cost, `${m.from}: ${m.text}`.slice(0, 200), Date.now(), to && JSON.stringify(to.ids), to && JSON.stringify(to.names), to?.by ?? null)
+    .prepare(
+      `INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_ids, to_names, to_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    )
+    .bind(
+      bookId,
+      m.id,
+      me.email,
+      out.arm,
+      out.decision,
+      out.why.slice(0, 200),
+      out.source?.slice(0, 200) ?? null,
+      out.ms,
+      out.cost,
+      `${m.from}: ${m.text}`.slice(0, 200),
+      Date.now(),
+      to && JSON.stringify(to.ids),
+      to && JSON.stringify(to.names),
+      to?.by ?? null,
+    )
     .run();
   if (!ins.meta.changes) {
     const won = await loggedRow(db, bookId, m.id, me.email);
-    return won ? { decision: won.decision, to_ids: idList(won.to_ids) } : { decision: out.decision, to_ids: to?.ids ?? null };
+    return won
+      ? { decision: won.decision, to_ids: idList(won.to_ids) }
+      : { decision: out.decision, to_ids: to?.ids ?? null };
   }
   const result: Routed = { decision: out.decision, to_ids: to?.ids ?? null };
   // Delivery off: the agent is out of the room (src/delivery.ts), so the router posts no answer and no ack for it.
   if (out.decision === "wake" || rulesOnly) return result;
   const label = `roteador · ${{ jev: "Jev", hybrid: "Jev + Haiku", haiku: "Haiku", rule: "regra" }[out.arm]}`;
   if (out.decision === "answer" && out.reply) {
-    const posted = await room.agentPost(bookId, me.email, `${out.reply}\n\n*${label} · fonte: ${out.source}*`, m.thread, [], label, false, false, m.id, undefined, undefined, me.agent);
-    if (posted.ok && posted.id) await db.prepare(`UPDATE router_log SET reply_id = ? WHERE book_id = ? AND msg_id = ? AND email = ?`).bind(posted.id, bookId, m.id, me.email).run();
+    const posted = await room.agentPost(
+      bookId,
+      me.email,
+      `${out.reply}\n\n*${label} · fonte: ${out.source}*`,
+      m.thread,
+      [],
+      label,
+      false,
+      false,
+      m.id,
+      undefined,
+      undefined,
+      me.agent,
+    );
+    if (posted.ok && posted.id)
+      await db
+        .prepare(
+          `UPDATE router_log SET reply_id = ? WHERE book_id = ? AND msg_id = ? AND email = ?`,
+        )
+        .bind(posted.id, bookId, m.id, me.email)
+        .run();
   }
   // Only messages someone could expect an ack on: your own, and ones that mention you.
-  if (m.author === me.email || m.mentions_you) await room.agentAck(bookId, me.agent, me.email, label, m.id, out.decision === "answer" ? "done" : "idle");
+  if (m.author === me.email || m.mentions_you)
+    await room.agentAck(
+      bookId,
+      me.agent,
+      me.email,
+      label,
+      m.id,
+      out.decision === "answer" ? "done" : "idle",
+    );
   return result;
 }
 
@@ -174,34 +319,61 @@ export async function decideMessage(env: Env, room: RoomPorts, me: { email: stri
  * routed message acked under it by the router (so the room shows what happened and nothing is left "unacked").
  * true = wake the Claude (it reads everything new as before); false = the cursor moves past them.
  */
-export async function gate(env: Env, me: { email: string; agent: string }, bookId: string, rulesOnly = false): Promise<boolean> {
+export async function gate(
+  env: Env,
+  me: { email: string; agent: string },
+  bookId: string,
+  rulesOnly = false,
+): Promise<boolean> {
   const db = env.DB;
-  const since = (await db.prepare(`SELECT last_id FROM agent_reads WHERE agent = ? AND book_id = ?`).bind(me.agent, bookId).first<{ last_id: number }>())?.last_id ?? 0;
+  const since =
+    (
+      await db
+        .prepare(
+          `SELECT last_id FROM agent_reads WHERE agent = ? AND book_id = ?`,
+        )
+        .bind(me.agent, bookId)
+        .first<{ last_id: number }>()
+    )?.last_id ?? 0;
   if (!since) return true; // a new agent reads the room first
   const stub = bookStub(env, bookId);
   const input = await stub.routerInput(bookId, since, me.email);
   if (!input.messages.length) return true;
-  let wake = false, routed = 0;
+  let wake = false,
+    routed = 0;
   let seats: Awaited<ReturnType<typeof seatsOf>> | undefined;
   const forMe = async (ids: string[] | null) => {
-    const mine = (seats ??= await seatsOf(db, me.email, bookId)).find((s) => s.agent === me.agent);
+    const mine = (seats ??= await seatsOf(db, me.email, bookId)).find(
+      (s) => s.agent === me.agent,
+    );
     return !ids || !mine || ids.includes(mine.id);
   };
   for (const m of input.messages) {
     const known = await loggedRow(db, bookId, m.id, me.email);
     if (known) {
-      if (known.decision === "wake" && !wake) wake = await forMe(idList(known.to_ids));
+      if (known.decision === "wake" && !wake)
+        wake = await forMe(idList(known.to_ids));
       continue;
     }
     // A burst (more than MAX_ROUTED undecided messages) is real work: wake without asking the model about the rest.
     if (!rulesOnly && ++routed > MAX_ROUTED) return true;
-    const out = await stub.routeOnce(bookId, me.email, me.agent, m.id, rulesOnly);
-    if (out !== "skip" && out.decision === "wake" && !wake) wake = await forMe(out.to_ids);
+    const out = await stub.routeOnce(
+      bookId,
+      me.email,
+      me.agent,
+      m.id,
+      rulesOnly,
+    );
+    if (out !== "skip" && out.decision === "wake" && !wake)
+      wake = await forMe(out.to_ids);
     // The router skips the person's own agents' posts (rule: no model, no ack), but one that calls another of their
     // agents by @name is for that agent (Gimenes, Dec 2026: @bugmac → @bugmachine was never read). Its address names
     // it (src/router-rule.ts address: only @names, never the author itself), so only the named agent wakes.
     if (out === "skip" && !wake && m.addr?.from === "own_agent") {
-      const to = address(m.addr, (seats ??= await seatsOf(db, me.email, bookId)));
+      const to = address(
+        m.addr,
+        (seats ??= await seatsOf(db, me.email, bookId)),
+      );
       if (to.ids.length) wake = await forMe(to.ids);
     }
   }
@@ -210,10 +382,34 @@ export async function gate(env: Env, me: { email: string; agent: string }, bookI
 
 /** The router's pick of the agent (src/router-jev.ts whichOf), with each agent's kind, role and recent threads (the
  *  room's DO, Book.agentWork). Never throws: a failure is "any". */
-async function which(room: RoomPorts, env: Env, bookId: string, input: In, m: Msg, email: string, options: { name: string; kind?: string | null; role: string | null }[]) {
+async function which(
+  room: RoomPorts,
+  env: Env,
+  bookId: string,
+  input: In,
+  m: Msg,
+  email: string,
+  options: {
+    name: string;
+    kind?: string | null;
+    role: string | null;
+    agent_id?: string;
+  }[],
+) {
   try {
     const work = await room.agentWork(bookId, email);
-    return await whichOf(env, input.name, input.memory, m, options.map((s) => ({ name: s.name, kind: s.kind ?? null, role: s.role, threads: work[s.name] ?? [] })));
+    return await whichOf(
+      env,
+      input.name,
+      input.memory,
+      m,
+      options.map((s) => ({
+        name: s.name,
+        kind: s.kind ?? null,
+        role: s.role,
+        threads: (s.agent_id && work[s.agent_id]) || work[s.name] || [],
+      })),
+    );
   } catch (e) {
     console.error("router which", caughtMessage(e).slice(0, 200));
     return { to: "any" as const, why: "qual agent: erro", cost: 0 };
@@ -232,33 +428,67 @@ const idList = (j: string | null) => {
 
 /** The A/B so far: per arm, how many of each decision, latency and cost; the last 40. One room = every member's router there
  * (the caller checked membership; Gimenes saw only zeros, his own router being off); no room = the person's own, all rooms. */
-export async function routerStats(db: D1Database, email: string, room?: string, days = 14): Promise<RouterStats> {
+export async function routerStats(
+  db: D1Database,
+  email: string,
+  room?: string,
+  days = 14,
+): Promise<RouterStats> {
   const from = Date.now() - days * 86_400_000;
   const where = room ? "book_id = ? AND ts > ?" : "email = ? AND ts > ?";
   const binds = [room ?? email, from];
   const arms = await db
-    .prepare(`SELECT arm, decision, count(*) AS n, avg(ms) AS ms, sum(cost) AS cost FROM router_log WHERE ${where} GROUP BY arm, decision`)
+    .prepare(
+      `SELECT arm, decision, count(*) AS n, avg(ms) AS ms, sum(cost) AS cost FROM router_log WHERE ${where} GROUP BY arm, decision`,
+    )
     .bind(...binds)
-    .all<{ arm: Arm; decision: Decision; n: number; ms: number; cost: number }>();
+    .all<{
+      arm: Arm;
+      decision: Decision;
+      n: number;
+      ms: number;
+      cost: number;
+    }>();
   const lat = async (arm: Arm) => {
-    const r = await db.prepare(`SELECT ms FROM router_log WHERE ${where} AND arm = ? ORDER BY ms`).bind(...binds, arm).all<{ ms: number }>();
+    const r = await db
+      .prepare(
+        `SELECT ms FROM router_log WHERE ${where} AND arm = ? ORDER BY ms`,
+      )
+      .bind(...binds, arm)
+      .all<{ ms: number }>();
     const v = r.results.map((x) => x.ms);
-    return { p50: v[Math.floor(v.length * 0.5)] ?? null, p95: v[Math.floor(v.length * 0.95)] ?? null };
+    return {
+      p50: v[Math.floor(v.length * 0.5)] ?? null,
+      p95: v[Math.floor(v.length * 0.95)] ?? null,
+    };
   };
   const recent = await db
-    .prepare(`SELECT r.book_id, b.title AS room, r.email AS who, r.msg_id, r.arm, r.decision, r.why, r.source, r.reply_id, r.ms, r.cost, r.text, r.ts FROM router_log r LEFT JOIN books b ON b.id = r.book_id WHERE r.${where.replace(/ AND /g, " AND r.")} ORDER BY r.ts DESC LIMIT 40`)
+    .prepare(
+      `SELECT r.book_id, b.title AS room, r.email AS who, r.msg_id, r.arm, r.decision, r.why, r.source, r.reply_id, r.ms, r.cost, r.text, r.ts FROM router_log r LEFT JOIN books b ON b.id = r.book_id WHERE r.${where.replace(/ AND /g, " AND r.")} ORDER BY r.ts DESC LIMIT 40`,
+    )
     .bind(...binds)
     .all();
   const by = (arm: Arm) => {
     const rows = arms.results.filter((r) => r.arm === arm);
     const n = rows.reduce((s, r) => s + r.n, 0);
     const of = (d: Decision) => rows.find((r) => r.decision === d)?.n ?? 0;
-    return { n, ignore: of("ignore"), answer: of("answer"), wake: of("wake"), cost: rows.reduce((s, r) => s + (r.cost ?? 0), 0) };
+    return {
+      n,
+      ignore: of("ignore"),
+      answer: of("answer"),
+      wake: of("wake"),
+      cost: rows.reduce((s, r) => s + (r.cost ?? 0), 0),
+    };
   };
   // D1 rows are untyped: checked against the schema the room app reads, before they leave.
   return RouterStats.parse({
     since: new Date(from).toISOString(),
-    arms: { jev: { ...by("jev"), ...(await lat("jev")) }, hybrid: { ...by("hybrid"), ...(await lat("hybrid")) }, haiku: { ...by("haiku"), ...(await lat("haiku")) }, rule: by("rule") },
+    arms: {
+      jev: { ...by("jev"), ...(await lat("jev")) },
+      hybrid: { ...by("hybrid"), ...(await lat("hybrid")) },
+      haiku: { ...by("haiku"), ...(await lat("haiku")) },
+      rule: by("rule"),
+    },
     recent: recent.results,
   });
 }

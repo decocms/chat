@@ -16,6 +16,8 @@ export type SidebarBridge = {
   waitsIn: (
     thread: string,
   ) => readonly import("../features/waits/model").WaitReference[];
+  /** What waits on you in a thread of this room, as one number (shared/needsYou.ts threadNeedsYou). */
+  needsYouIn: (thread: string) => number;
   /** Everything waiting on you in this room (the Inbox's "this room" count). */
   waitsInRoom?: () => readonly import("../features/waits/model").WaitReference[];
   /** The room's notice at the foot of the screen (a thread menu's "Copiado"). */

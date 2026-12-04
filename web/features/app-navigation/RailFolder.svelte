@@ -7,7 +7,8 @@
   import { cn } from "../../lib/studio/utils";
   import { createApplicationCopy } from "../application/copy";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import { roomIcon, type RoomSummary, type Wait } from "../home/model";
+  import { roomIcon, type RoomSummary } from "../home/model";
+  import type { NeedsYouCounts } from "../waits/model";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
   import CallBadge from "../rooms/CallBadge.svelte";
   import { RAIL_COUNT_AT } from "../rooms/railBadges";
@@ -30,7 +31,7 @@
     open,
     lang,
     seen,
-    waits,
+    counts,
     selected = false,
     target = false,
     ontoggle,
@@ -42,7 +43,8 @@
     open: boolean;
     lang: HomeLanguage;
     seen: Readonly<Record<string, number>>;
-    waits: readonly Wait[];
+    /** What waits on you, per room and thread (waits/model.ts countsOf). */
+    counts: NeedsYouCounts;
     /** The open room is in this folder: a closed folder shows the current bar. */
     selected?: boolean;
     /** A dragged room is over it: let go to put it in. */
@@ -54,10 +56,7 @@
   } = $props();
   const t = $derived(createApplicationCopy(lang));
   const name = $derived(folder.name || t("Pasta"));
-  const signals = $derived(folderSignals(rooms, seen, waits));
-  const mine = $derived(
-    waits.filter((wait) => rooms.some((room) => room.id === wait.book_id)),
-  );
+  const signals = $derived(folderSignals(rooms, seen, counts));
   const pill = $derived(
     open ? "idle" : selected ? "selected" : (signals.unread ?? "idle"),
   );
@@ -129,7 +128,7 @@
               >{/if}
             {#if !open}<WaitBadge
                 solid
-                waits={mine}
+                count={signals.count}
                 label={(n) => homeText(lang, "waiting", { n })}
                 rail
                 class={RAIL_COUNT_AT}

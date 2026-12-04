@@ -131,6 +131,28 @@ test("chat folds only adjacent matching reminders/issues and never mutates canon
   expect(continues(message(1), { ...message(2), kind: "agent" })).toBe(false);
   // A reply starts its own group (avatar and name), even right after the same author.
   expect(continues(message(1), { ...message(2), reply_to: 1 })).toBe(false);
+  // Two agents of the same person: each starts its own group with its own name.
+  const agent = (id: number, agent_name: string) => ({
+    ...message(id),
+    kind: "agent",
+    agent_name,
+  });
+  expect(continues(agent(1, "lek"), agent(2, "lek"))).toBe(true);
+  expect(continues(agent(1, "lek"), agent(2, "averdrian"))).toBe(false);
+  // Older agent messages have no @name: the row names the model (via), so a new model starts a new group.
+  const legacy = (id: number, via: string) => ({
+    ...message(id),
+    kind: "agent",
+    via,
+  });
+  expect(continues(legacy(1, "Claude Opus"), legacy(2, "Claude Opus"))).toBe(
+    true,
+  );
+  expect(continues(legacy(1, "Claude Opus"), legacy(2, "Codex"))).toBe(false);
+  // A person's own messages keep their group, whatever their via.
+  expect(
+    continues({ ...message(1), via: "home" }, { ...message(2), via: "ws" }),
+  ).toBe(true);
 });
 test("a 🚀 card is a deploy banner: one line with its changes, and banners in a row stack", () => {
   const card = (title: string) =>

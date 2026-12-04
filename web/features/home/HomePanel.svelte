@@ -29,6 +29,7 @@
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
+  import { countsOf, roomNeedsYou, totalNeedsYou } from "../waits/model";
   import HomeAsk from "./HomeAsk.svelte";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -203,7 +204,8 @@
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // The tab's icon carries a red dot while the title shows "(n)".
-  $effect(() => setFaviconBadge(waits.length > 0));
+  const waiting = $derived(totalNeedsYou(countsOf($account.me)));
+  $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
   // Triage filters over the cards; a filter with nothing in it hides. Picking
   // one scrolls down to the cards, so they deal out already filtered.
@@ -429,7 +431,7 @@
   </div>{/snippet}
 
 <svelte:head
-  ><title>{tabTitle("", waits.length, installed.current)}</title></svelte:head
+  ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
 >
 <!-- The first run is a dialog over this Home, not a page of its own (Valls). -->
 <Onboarding owner={onboarding} {lang} />
@@ -763,7 +765,7 @@
                 size="xl"
                 now={$account.now}
                 seen={$account.seen[room.id] ?? 0}
-                waits={me.waits.filter((wait) => wait.book_id === room.id)}
+                waiting={roomNeedsYou(countsOf(me), room.id)}
                 {onnavigate}
                 onmenu={onroommenu}
               />{/each}

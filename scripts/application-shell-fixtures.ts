@@ -11,7 +11,7 @@ import type {
 import type { AgentsApi } from "../web/features/agents/api";
 import type { HomeApi } from "../web/features/home/api";
 import type { RoomConnectionOptions } from "../web/app/roomConnection";
-import type { RoomCommand } from "../shared/commands";
+import type { CommandOutcome, RoomCommand } from "../shared/commands";
 import { homeApi, me, manualClock } from "./home-fixtures";
 export function shellFixture(
   overrides: Partial<HomeApi> = {},
@@ -32,6 +32,8 @@ export function shellFixture(
     connectionCallbacks: RoomConnectionOptions[] = [],
     roomCommands: RoomCommand[] = [],
     backs: string[] = [];
+  // What the room answers each request; a test can hold or refuse it.
+  let roomAnswer: () => Promise<CommandOutcome> = async () => ({ ok: true });
   const device = createDeviceLock({
     storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     credentials: null,
@@ -134,9 +136,9 @@ export function shellFixture(
           roomCommands.push(command);
           return true;
         },
-        request: async (command) => {
+        request: (command) => {
           roomCommands.push(command);
-          return { ok: true };
+          return roomAnswer();
         },
       };
     },
@@ -178,6 +180,9 @@ export function shellFixture(
     connectionCallbacks,
     roomCommands,
     backs,
+    answerRoom(answer: () => Promise<CommandOutcome>) {
+      roomAnswer = answer;
+    },
     canonical(value: typeof canonical) {
       canonical = value;
     },

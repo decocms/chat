@@ -55,7 +55,7 @@
   import RoomRow from "./RoomRow.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
-  import { inboxCount } from "../waits/model";
+  import { countsOf, totalNeedsYou } from "../waits/model";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   /**
    * Your home's own sidebar, built like a room's: "Mensagens diretas" names
@@ -131,7 +131,6 @@
           surface="sidebar"
           unread={null}
           busy={false}
-          waits={[]}
           call={null}
         />{/snippet}
     </InboxItem>
@@ -173,7 +172,7 @@
     <li data-home-inbox-desk class="max-md:hidden">
       <InboxRow
         selected={!current}
-        waits={inboxCount($personal.me?.waits ?? [])}
+        waits={totalNeedsYou(countsOf($personal.me))}
         {lang}
         oninbox={controller.callbacks.home}
       />
@@ -185,7 +184,7 @@
         selected={!current && !$nav.inbox}
         waits={controller.callbacks.inbox
           ? 0
-          : inboxCount($personal.me?.waits ?? [])}
+          : totalNeedsYou(countsOf($personal.me))}
         {lang}
         onhome={controller.callbacks.home}
       />
@@ -193,7 +192,7 @@
     {#if controller.callbacks.inbox}<li data-home-inbox-row class="md:hidden">
         <InboxRow
           selected={!current && $nav.inbox}
-          waits={inboxCount($personal.me?.waits ?? [])}
+          waits={totalNeedsYou(countsOf($personal.me))}
           {lang}
           oninbox={controller.callbacks.inbox}
         />

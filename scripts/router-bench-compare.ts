@@ -6,7 +6,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 type Part = { right: number; n: number; falseYes?: number };
-type Scores = { wake?: Part; wake_d1?: Part; to?: Part; actions?: Record<string, Part> };
+/** prompts: the sha256 of the Jev request bodies the run sent (scripts/router-bench.ts). Same hash = same prompts. */
+type Scores = { wake?: Part; wake_d1?: Part; to?: Part; actions?: Record<string, Part>; prompts?: { sha256: string; n: number } };
 
 export function compareBench(base: Scores, head: Scores) {
   const parts = (s: Scores): Record<string, Part> => ({
@@ -58,9 +59,15 @@ export function compareBench(base: Scores, head: Scores) {
     "|---|---|---|---|",
     ...rows,
   ].join("\n");
+  // The prompt hash is shown, not gated: a change that means to change a prompt changes it. A refactor that must not
+  // (refs plan PR 1 and PR 6) shows "igual" here.
+  const hash = (s: Scores) => (s.prompts ? `\`${s.prompts.sha256.slice(0, 12)}\` (${s.prompts.n})` : "—");
+  const samePrompts = !!base.prompts && !!head.prompts && base.prompts.sha256 === head.prompts.sha256;
+  const prompts = `| prompts (sha256) | ${hash(base)} | ${hash(head)} | ${base.prompts && head.prompts ? (samePrompts ? "igual" : "mudou") : ""} |`;
   return {
     worse,
-    markdown: `### Router bench (AGENTS.md, regra 14)\n\n${table}\n\n${worse ? "**Um caso falhou ou uma nota caiu: o check falha.**" : "Todos os casos passaram."}\n`,
+    samePrompts,
+    markdown: `### Router bench (AGENTS.md, regra 14)\n\n${table}\n${prompts}\n\n${worse ? "**Um caso falhou ou uma nota caiu: o check falha.**" : "Todos os casos passaram."}\n`,
   };
 }
 

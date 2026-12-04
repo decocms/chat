@@ -1,4 +1,5 @@
 import type { Message, Room } from "../../../shared/room";
+import { mentionTags } from "../../../shared/refs";
 import type { DeviceAlerts } from "./device";
 /** When a message alerts you. `device` gates each output: the chime needs `sound`, a browser notification needs `notifications`. */
 export function notificationPolicy(
@@ -15,9 +16,9 @@ export function notificationPolicy(
   target: (handle: string) => string | null | undefined,
 ) {
   const bot = message.kind === "agent" || message.author === "ai";
-  const mentioned = [
-    ...message.text.matchAll(/(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu),
-  ].some((match) => target(match[1]) === room.me);
+  const mentioned = mentionTags(message.text).some(
+    (tag) => target(tag) === room.me,
+  );
   if ((message.author === room.me && !bot) || message.quiet)
     return { chime: false, browser: false, mentioned };
   if (

@@ -5,6 +5,11 @@ import { HomeFailure } from "./api";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import type { PresenceUpdate } from "./connection";
 import { optimisticWaits, type OptimisticWaits } from "../waits/optimistic";
+import {
+  needsYouCounts,
+  withoutHidden,
+  type NeedsYouCounts,
+} from "../../../shared/needsYou";
 const ENSURE_MAX_AGE = 60_000;
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
@@ -24,6 +29,13 @@ export function createPersonalSession(
   const overlay = options.waits ?? optimisticWaits;
   /** /api/me's own waits; `state.me.waits` is them without the ones you resolved a moment ago. */
   let serverWaits: MeResult["waits"] = [];
+  /** /api/me's own counts (shared/needsYou.ts); a cache from before them: counted from its waits. */
+  let serverCounts: NeedsYouCounts = {};
+  /** The waits and the counts as drawn: without what you resolved a moment ago. */
+  const drawn = () => {
+    const waits = overlay.apply(serverWaits);
+    return { waits, counts: withoutHidden(serverCounts, serverWaits, waits) };
+  };
   const state = writable({
     me: null as MeResult | null,
     agents: null as AgentGrantsResult | null,
@@ -59,9 +71,7 @@ export function createPersonalSession(
   overlay.source(() => serverWaits);
   const stopOverlay = overlay.subscribe(() => {
     if (active && get(state).me)
-      state.update((s) =>
-        s.me ? { ...s, me: { ...s.me, waits: overlay.apply(serverWaits) } } : s,
-      );
+      state.update((s) => (s.me ? { ...s, me: { ...s.me, ...drawn() } } : s));
   });
   const agentsOwner = createAuthOwner(clock);
   let agentsPromise: Promise<boolean> | undefined;
@@ -100,6 +110,7 @@ export function createPersonalSession(
     if (changed) {
       draft.set({ ask: "", create: "", unknown: null });
       serverWaits = [];
+      serverCounts = {};
       overlay.clear();
       state.update((s) => ({
         ...s,
@@ -168,10 +179,11 @@ export function createPersonalSession(
         loadedAt = Date.now();
         acceptIdentity(me.email, false);
         serverWaits = me.waits;
+        serverCounts = me.counts ?? needsYouCounts(me.waits);
         overlay.sync(mark);
         state.update((s) => ({
           ...s,
-          me: { ...me, waits: overlay.apply(serverWaits) },
+          me: { ...me, ...drawn() },
           loading: false,
           error: "",
         }));

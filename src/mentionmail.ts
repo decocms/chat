@@ -4,6 +4,7 @@
 import type { Lang } from "./lang";
 import { emailHtml, escapeHtml, hmac, safeEqual } from "./auth";
 import { mentionWho } from "../shared/mention";
+import { mentionTags } from "../shared/refs";
 
 export const MAIL_DELAY_MS = 5 * 60_000; // time to read it in the app before we email
 export const MAIL_GAP_MS = 20 * 60_000; // ≤1 email per person per room in this window (later mentions wait and group)
@@ -12,7 +13,7 @@ export const MAIL_DAY_MAX = 20; // per person per day, across rooms (counted in 
 const fold = (x: string) => x.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9._-]/g, "");
 /** @room (or @sala, @todos) in a person's message calls everyone in the room (Gimenes #2051: announcements). */
 export const ROOM_TAGS = new Set(["room", "sala", "todos"]);
-export const tagsOf = (text: string) => [...text.matchAll(/(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu)].map((m) => fold(m[1]));
+export const tagsOf = (text: string) => mentionTags(text).map(fold);
 /** Members mentioned in a text (never the author's own person); `room` = @room counts (people's messages only).
  *  Each tag names one person or no one (shared/mention.ts): two Rafaels typed as @rafael reach neither. */
 export function mentioned(text: string, members: string[], names: Record<string, string>, author: string, room = false, handles: Record<string, string> = {}) {

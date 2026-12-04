@@ -167,35 +167,27 @@ test("a drop's intent: a tile's middle is together, its edges before or after; a
   });
 });
 
-test("a closed folder's signals: the summed red number (asks only) and the strongest news", () => {
+test("a closed folder's signals: its rooms' numbers summed (shared/needsYou.ts) and the strongest news", () => {
   const rooms = [
     room("a", { last_human_id: 0, last_agent_id: 3 }),
     room("b", { last_human_id: 4 }),
   ];
-  const w = (book_id: string, ref: string) => ({
-    book_id,
-    room: "",
-    ref,
-    thread: "main",
-    topic: null,
-    author: "",
-    author_name: null,
-    text: "",
-    ts: 1,
-  });
   expect(
-    folderSignals(rooms, {}, [
-      w("a", "m1"),
-      w("b", "m2"),
-      w("b", "t1"),
-      w("z", "m3"),
-    ]),
+    folderSignals(
+      rooms,
+      {},
+      {
+        a: { main: 1 },
+        b: { main: 1, e1: 1 },
+        z: { main: 1 },
+      },
+    ),
   ).toEqual({
-    count: 2,
+    count: 3,
     unread: "human",
     call: [],
   });
-  expect(folderSignals(rooms, { b: 4 }, [])).toEqual({
+  expect(folderSignals(rooms, { b: 4 }, {})).toEqual({
     count: 0,
     unread: "agent",
     call: [],
@@ -208,10 +200,10 @@ test("a closed folder's green speaker: everyone in a call in any of its rooms, e
     room("b", { in_call: JSON.stringify(["Bia", "Caio"]) }),
     room("c", { in_call: null }),
   ];
-  expect(folderSignals(rooms, {}, []).call).toEqual(["Ana", "Bia", "Caio"]);
-  expect(folderSignals(rooms.slice(2), {}, []).call).toEqual([]);
+  expect(folderSignals(rooms, {}, {}).call).toEqual(["Ana", "Bia", "Caio"]);
+  expect(folderSignals(rooms.slice(2), {}, {}).call).toEqual([]);
   // A broken value reads as no call, never as a crash.
   expect(
-    folderSignals([room("d", { in_call: "not json" })], {}, []).call,
+    folderSignals([room("d", { in_call: "not json" })], {}, {}).call,
   ).toEqual([]);
 });

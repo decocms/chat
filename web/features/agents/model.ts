@@ -33,6 +33,8 @@ export const callableAgents = (
             email: row.email,
             sandbox: row.source === "sandbox",
             kind: row.kind,
+            // Its `a_` id: a pick from the @ list sends it (refs plan, item 10). A sandbox has none.
+            ...(row.source === "agent" ? { agent_id: row.id } : {}),
           },
         ]
       : [],

@@ -12,6 +12,7 @@
   import { homeText, type HomeLanguage } from "./copy";
   import { byImportance } from "./deskHand";
   import ChatRowEnd from "./ChatRowEnd.svelte";
+  import { countsOf, roomNeedsYou } from "../waits/model";
   import {
     chatList,
     claudeWait,
@@ -66,6 +67,7 @@
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
   const rows = $derived(chatList(me));
   const byRoom = $derived(waitsByRoom(me.waits));
+  const counts = $derived(countsOf(me));
   const waits = $derived(byImportance(me.waits));
   let expanded = $state(false);
   const pinned = $derived(expanded ? waits : waits.slice(0, PINNED));
@@ -140,7 +142,7 @@
           {dm}
           selfLabel={homeText(lang, "you")}
           seen={seen[room.id] ?? 0}
-          waits={byRoom.get(room.id) ?? []}
+          waiting={roomNeedsYou(counts, room.id)}
           {now}
           {lang}
           variant="chats"

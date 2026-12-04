@@ -10,6 +10,7 @@ import {
   DecisionSchema,
   EpicSchema,
   MessageSchema,
+  MessageRefsSchema,
   MessageVersionSchema,
   PinSchema,
   PollSchema,
@@ -27,6 +28,7 @@ import {
 const str = z.string();
 const num = z.number();
 const strings = z.array(str);
+export { MessageRefsSchema };
 const event = <T extends string, S extends z.core.$ZodLooseShape>(
   t: T,
   shape: S,
@@ -149,6 +151,8 @@ export const RoomEventSchemas = {
     text: str,
     edited: z.optional(num),
     deleted: z.optional(num),
+    // Who the edited text mentions, resolved again (refs plan, item 5). Absent from an older server.
+    refs: z.optional(MessageRefsSchema),
   }),
   // A message's earlier versions, sent only to the room owner's tab that asked (msg.history).
   history: event("history", {

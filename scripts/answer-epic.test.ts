@@ -571,6 +571,8 @@ test("the room's last line keeps the agent's room name (books.last_agent_name, t
   await new Promise((resolve) => setTimeout(resolve, 0));
   const touches = f.d1.filter((row) => row.query.includes("last_agent_name"));
   expect(touches.length).toBe(2);
-  expect(touches[0]!.values.at(-1)).toBe("bugmachine");
-  expect(touches[1]!.values.at(-1)).toBeNull();
+  expect(touches[0]!.values[11]).toBe("bugmachine");
+  expect(touches[1]!.values[11]).toBeNull();
+  // The agent id beside it (refs plan, item 9): none given here.
+  expect(touches[0]!.values[12]).toBeNull();
 });

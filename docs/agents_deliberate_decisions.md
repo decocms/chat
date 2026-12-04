@@ -1539,7 +1539,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: Gimenes #3989 (items 3 and 4), with the defaults he approved in #3993.
 - Decision:
   - The visible text says "thread" (Portuguese: "a thread", feminine), not "épico". The code, the commands, the tool names and the `epics` table keep their names. There is no migration.
-  - The states are A fazer, Fazendo, Requer ação (stored as `review`) and Feito. An epic archived without being done (`dismissed`) shows as Feito. The menu has no separate "Arquivado".
+  - The states are A fazer, Fazendo, Em revisão (stored as `review`) and Feito. An epic archived without being done (`dismissed`) shows as Feito. The menu has no separate "Arquivado".
   - The sidebar has 2 tabs: "Threads abertas" and "Feitas". @vibe's suggestions (the old Plano tab) show under the open threads.
 - Other options: Rename the storage and the tools too. Keep "Arquivado" as a fifth state.
 - Risk: low. The server is unchanged.
@@ -4596,6 +4596,33 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The room's notice says the thread changed also when the answer was lost (a timeout), as before #863. The mutation session returns one result for `ok` and `lost`, and this change does not split it.
 - Other options: Draw the menu in `InboxList` (it would need the mutations as a new prop). Add the menu to the search results too. Raise the version.
 - Risk: low. On a phone, a long press on a thread row opens the menu and does not open the thread, as before #863.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-03 · refs-pr3-collisions · Name collisions: full form of a person with no handle, and join only counts
+
+- Agent: Claude Opus 5.5
+- Context: The refs plan (approved by Gimenes) adds collision checks for an agent's full form `<agent>-<handle>` on create, rename and handle change, and a check on room join. The plan did not say what the handle is for a person with no `users.handle`, or what a join does with a clash.
+- Decision:
+  - A person with no `users.handle` is written as their email's local part, folded (`shared/refs/format.ts` ownerHandle). The checks and the full form use the same rule.
+  - A join is never refused. `joinRoom` counts the room's clashes and sends `refs_collision` (`at: "join"`). The person wins a clash; the agent's full form is ambiguous (the resolver, a later PR).
+  - A name that the room picks (`freeName`) skips a name whose full form clashes. A name that a person typed is refused with 409.
+  - Handle change (check 3) is refused as `taken`, the same answer as a handle someone has.
+- Other options: Refuse a join. Leave a person with no handle out of the checks.
+- Risk: low. The D1 audit (`bun scripts/refs-collision-audit.ts`) found no clash in production on 2026-12-03.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-03 · refs-fullform-order · The full form is `<handle>-<agent>`; the old order still resolves
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked for `<user_handle>-<agent_name>` (`@gimenes-bugmachine`) so typing a person's handle finds their agents. The `<agent>-<handle>` order shipped hours before, so messages already use it.
+- Decision:
+  - `agentFullName` builds `<handle>-<agent>`; every output (`full`, `full_name`, `canonicalText`, the @ list) uses it. The collision checks run on the new form.
+  - The resolver also reads the old order (`agentOldFullName`) when exactly one agent has it, it is no agent's new full form and no person's tag. Stored text, `to_agent`, `claimed_by` and `you_are.name` are unchanged.
+  - The web @ list shows every other person's live agent (the room's roster) by its full form, found by the person's handle and name and by the agent's name; a pick sends its id in `mentions`.
+- Other options: Keep the old order. Accept both orders without the ambiguity rule.
+- Risk: low. The D1 audit gives the same counts in both orders (347 rooms, 1273 seats: 4 rooms with clashes, 0 person clashes, 9 agent clashes).
 - Undo: Revert the commit.
 - Status: open
 

@@ -8,9 +8,8 @@ import {
   roomsOnly,
   unread,
   type RoomSummary,
-  type Wait,
 } from "../home/model";
-import { waitCount } from "../waits/model";
+import { totalNeedsYou, type NeedsYouCounts } from "../waits/model";
 
 export type RailFolder = MeFolder;
 export type RailEntry =
@@ -260,10 +259,12 @@ export const sameShape = (a: RailShape, b: RailShape) =>
 export function folderSignals(
   rooms: readonly RoomSummary[],
   seen: Readonly<Record<string, number>>,
-  waits: readonly Wait[],
+  counts: NeedsYouCounts,
 ) {
-  const ids = new Set(rooms.map((room) => room.id));
-  const count = waitCount(waits.filter((wait) => ids.has(wait.book_id)));
+  const count = totalNeedsYou(
+    counts,
+    rooms.map((room) => room.id),
+  );
   let news: "human" | "agent" | null = null;
   for (const room of rooms) {
     const kind = unread(room, seen[room.id] ?? 0);

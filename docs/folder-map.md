@@ -7,7 +7,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | Folder | Contents |
 |---|---|
 | `src/` | The Worker and its Durable Objects. `index.ts` (routes, D1 schema), `book.ts` (room), `docroom.ts` (document), `person.ts` (person), `agent.ts` (agent tools at `/mcp`), `api.ts` (typed API routes), `auth.ts` and `connect.ts` (sign-in and OAuth). One file for each other subsystem, named after it. |
-| `shared/` | Code that the server and the browser both use: zod schemas, wire types, commands, events. No backend imports. `shared/replica/` is the room replica that the browser and the CLI share. |
+| `shared/` | Code that the server and the browser both use: zod schemas, wire types, commands, events. No backend imports. `shared/replica/` is the room replica that the browser and the CLI share. `shared/refs/` is who a message mentions: the only place with a mention regex (`parse.ts`) and the agent labels and full forms (`format.ts`), the name-collision checks (`collide.ts`); `bun scripts/mention-regex-check.ts` fails on a mention regex elsewhere. |
 | `packages/server-only/` | The `server-only` marker. The browser build stops if a module imports it. |
 
 ## Browser

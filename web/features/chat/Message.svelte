@@ -24,6 +24,7 @@
     messageKind,
     messageAuthor,
     mentionAuthor,
+    copiedText,
     messageSnippet,
     newThreadId,
     reminderParts,
@@ -52,6 +53,7 @@
   import { tweetIds } from "../link-preview/tweets";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
   import { startedThread } from "./threadUndo";
+  import { classify } from "../optimistic";
   import { swipeMessage } from "./swipe";
   import PersonCard from "../profile/PersonCard.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
@@ -146,20 +148,25 @@
       threadTitle(m.text ?? "") ||
       threadTitle(messageSnippet(m, vb.t("votação"))) ||
       vb.t("Thread");
-    const outcome = await actions.request({
+    // Optimistic (root-room/session.ts): the room draws the thread as soon as the request goes, so it opens now, not
+    // after the server's answer. A refused create takes it away again and brings you back to this message
+    // (room-scope/controller.ts request).
+    const outcome = actions.request({
       t: "epic",
       title,
       from: m.id,
       id,
     });
+    actions.openThread?.(id);
+    const answer = await outcome;
     threadBusy = false;
-    if (!outcome.ok) {
+    if (classify(answer) === "refused") {
       threadError = vb.t("Não deu pra criar a thread.");
       return;
     }
     // From inside a thread the server also writes a line in main, and an undo would leave it there: no undo.
-    startedThread.set(m.thread === "main" ? { id, at: Date.now() } : null);
-    actions.openThread?.(id);
+    if (answer.ok)
+      startedThread.set(m.thread === "main" ? { id, at: Date.now() } : null);
   }
   function showToolbar() {
     toolbar = true;
@@ -442,7 +449,10 @@
               : "text-foreground/80",
           ]}>@{author(quote)}</span
         ><span class="min-w-0 truncate group-hover/quote:text-foreground"
-          >{messageSnippet(quote, vb.t("votação"))}</span
+          >{messageSnippet(
+            { ...quote, text: copiedText(quote, vb) },
+            vb.t("votação"),
+          )}</span
         >{:else}<span class="truncate italic">{vb.t("mensagem anterior")}</span
         >{/if}
     </button>{/if}
@@ -680,14 +690,15 @@
           />{/each}{/if}
       <!-- One bar under the message (Gui #2761): reactions on the left, acks and seen on the right. Only when there
            is something in it (chips or acks): the quick reactions are in the hover toolbar, with reply (Valls), so a
-           hover adds nothing under a message and covers nothing below it. It pulls up over the body's 4px gap, inside
-           the message. Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
+           hover adds nothing under a message and covers nothing below it. 8px above it (mt-2, which the body's 4px
+           space-y collapses into), the gap a question leaves between its text and its pills, so the chips do not
+           stick to the text or the choices (Gimenes). Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
       {#if !origin && !outgoing && !editing && (footer || reacted)}<div
           data-reaction-row={m.id}
           data-faces-only={facesOnly || undefined}
           class={[
-            "-mt-1 flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
+            "mt-2 flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
             // Faces only: under the message, in the gap (top-full, 24px high, the faces centered in it), right-aligned.

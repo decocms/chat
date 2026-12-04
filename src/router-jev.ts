@@ -2,6 +2,7 @@
 // scores before and after in the pull request. A score must not go down. New behavior gets new bench cases.
 import type { Env } from "./index";
 import { decide } from "./jev";
+import { atNameIn, copiedTags, routerTags } from "../shared/refs";
 
 // The router's Jev questions (src/router.ts), apart from the Worker so scripts/router-bench.ts can run them on the
 // collected cases: the bench is how a change to these questions proves it didn't get worse.
@@ -27,15 +28,12 @@ export async function jev(env: Env, name: string, memory: string, m: JevMsg) {
 /** The @handles in a message other than the author's own (and @vibe or an agent's name): the people it is said to. */
 export function taggedOthers(name: string, text: string) {
   const me = name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  const tags = [...text.matchAll(/(?<![\w.])@([\p{L}\p{N}_.-]+)/gu)].map((t) => t[1]!.replace(/[.,:;!?-]+$/, "").toLowerCase());
+  const tags = routerTags(text);
   return [...new Set(tags)].filter((t) => t && t !== me && !["vibe", "claude", "codex", "agent", "all", "todos"].includes(t));
 }
 
 /** The @handles that a "cc" copies in ("cc @ana", "cc: @ana @bruno"): people copied, not people spoken to. */
-export function copiedIn(text: string) {
-  const runs = [...text.matchAll(/(?<![\p{L}\p{N}])cc:?\s+((?:@[\p{L}\p{N}_.-]+[\s,]*)+)/giu)].map((r) => r[1]!);
-  return new Set(runs.flatMap((r) => [...r.matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map((t) => t[1]!.replace(/[.,:;!?-]+$/, "").toLowerCase())));
-}
+export const copiedIn = (text: string) => copiedTags(text);
 
 /** In `recent` ("Name: text" or "Name (Claude): text" lines), the person whose agent wrote last, if any. */
 export function lastAgentOwner(recent: string) {
@@ -73,7 +71,7 @@ export async function own(env: Env, name: string, memory: string, m: JevMsg): Pr
   const otherAgent = !!lastAgent && first(lastAgent) !== first(name);
   const answering = !!before && !before.agent && first(before.who) !== first(name) && before.who !== "@vibe";
   // Someone else asked the author by @name in the last lines (Gimenes #4191: "@gimenes da uma olhada aqui").
-  const askedBy = answering && m.recent.trim().split("\n").slice(-3).some((l) => l.startsWith(`${before!.who}:`) && new RegExp(`@${first(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(l));
+  const askedBy = answering && m.recent.trim().split("\n").slice(-3).some((l) => l.startsWith(`${before!.who}:`) && atNameIn(l, first(name)));
   const signals = [
     others.length ? `The message @mentions other people: ${others.map((t) => `@${t}`).join(", ")}.` : "",
     copied.length ? `The message only copies ${copied.map((t) => `@${t}`).join(", ")} in (cc): it is not said to them.` : "",

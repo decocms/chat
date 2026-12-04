@@ -254,7 +254,8 @@ export async function auditDocumentAnswers(
         await tab.goto(roomUrl);
         await expect(header(tab)).toBeVisible();
         await expect(
-          tab.locator(`[data-epic-thread="${epic}"]`).first(),
+          // The thread's row in the sidebar inbox (#863 removed EpicTree's [data-epic-thread]).
+          tab.locator(`[data-inbox-row="${epic}"]`).first(),
         ).toBeAttached();
       }
       result.phase = "open-exact-epic-in-own-tabs";

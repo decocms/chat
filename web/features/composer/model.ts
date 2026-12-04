@@ -1,5 +1,12 @@
 import { mentionHandle, mentionWho } from "../../../shared/mention";
 import {
+  agentFullName,
+  mentionTags,
+  openMention,
+  ownerHandle,
+  parseRefs,
+} from "../../../shared/refs";
+import {
   FILE_TYPES as UPLOAD_FILE_TYPES,
   maxBytes,
 } from "../../../shared/composition";
@@ -74,7 +81,7 @@ export function mentionPicks(
   colleagues: readonly ComposerColleague[] = [],
 ) {
   const before = text.slice(0, caret),
-    match = /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(before);
+    match = openMention(before);
   if (!match) return null;
   const query = fold(match[2]);
   const tagPeople = {
@@ -92,6 +99,7 @@ export function mentionPicks(
       agent: false,
       kind: undefined as string | undefined,
       invite: false,
+      agent_id: undefined as string | undefined,
     }));
   for (const agent of agents)
     if (
@@ -110,7 +118,35 @@ export function mentionPicks(
         agent: true,
         kind: agent.kind,
         invite: false,
+        agent_id: agent.agent_id,
       });
+  // Another person's agent by its full form, `@<handle>-<agent>` (refs plan): it notifies them and never wakes it. Found
+  // by the person's handle and name and by the agent's name.
+  for (const agent of agents)
+    if (
+      agent.email !== room.me &&
+      agent.agent_id &&
+      typeof agent.name === "string" &&
+      agent.name.trim() &&
+      !people.some((p) => p.agent_id === agent.agent_id)
+    ) {
+      const owner =
+        room.names?.[agent.email] ||
+        names[agent.email] ||
+        agent.email.split("@")[0];
+      people.push({
+        email: agent.email,
+        handle: agentFullName(
+          agent.name,
+          ownerHandle(agent.email, room.handles?.[agent.email]),
+        ),
+        label: `${owner} · ${agent.name}`,
+        agent: true,
+        kind: agent.kind,
+        invite: false,
+        agent_id: agent.agent_id,
+      });
+    }
   // @room calls everyone in the room (the server reads @sala/@todos the same way).
   people.push({
     email: "",
@@ -119,6 +155,7 @@ export function mentionPicks(
     agent: false,
     kind: undefined,
     invite: false,
+    agent_id: undefined,
   });
   const matches = (person: { handle: string; label: string; email: string }) =>
     !query ||
@@ -148,6 +185,7 @@ export function mentionPicks(
               agent: false,
               kind: undefined,
               invite: true,
+              agent_id: undefined,
             };
           })
           .filter(matches)
@@ -164,9 +202,7 @@ export function mentionInvitesIn(
   picked: ReadonlyMap<string, string>,
   room: Room,
 ) {
-  const tags = new Set(
-    [...text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)].map((m) => fold(m[2])),
-  );
+  const tags = new Set(mentionTags(text).map((tag) => fold(tag)));
   return [
     ...new Set(
       [...picked]
@@ -204,10 +240,9 @@ export function mentionSpans(
 ): [number, number][] {
   const out: [number, number][] = [];
   if (!text.includes("@")) return out;
-  for (const match of text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)) {
-    if (!known(match[2])) continue;
-    const start = match.index + match[1].length;
-    out.push([start, start + match[2].length + 1]);
+  for (const token of parseRefs(text)) {
+    if (!known(token.raw)) continue;
+    out.push([token.start, token.end]);
   }
   return out;
 }

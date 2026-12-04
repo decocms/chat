@@ -13,7 +13,10 @@ import {
   homeInboxLists,
 } from "../web/features/application/homeInboxLists";
 import { createApplicationCopy } from "../web/features/application/copy";
-import { inboxCount, waitText } from "../web/features/waits/model";
+import { waitText } from "../web/features/waits/model";
+import { needsYouCounts, totalNeedsYou } from "../shared/needsYou";
+const inboxCount = (waits: Parameters<typeof needsYouCounts>[0]) =>
+  totalNeedsYou(needsYouCounts(waits));
 import { createApplicationInbox } from "../web/features/application/inbox";
 import { roomScopeFixture } from "./room-scope-fixtures";
 import { deferred, me, settle } from "./home-fixtures";
@@ -112,7 +115,7 @@ test("one row per thread: its newest message, the count, every wait and mention 
     count: 2,
     text: "m5",
   });
-  // The Inbox's number counts the same rows: T1's m/r waits are one, a6, b8 and m9 one each.
+  // The Inbox's number counts actions (shared/needsYou.ts): T1's m/r waits are one, a6, b8 and m9 one each.
   expect(inboxCount(data.waits)).toBe(4);
 });
 test("your open threads: never an ask, the fresher copy from your waits, quiet ones from the Inbox's list", () => {
@@ -281,8 +284,9 @@ test("Pra você: one row per thread, its tasks in review and the thread ready to
     "tk2",
   ]);
   expect(cleared.mentions.map((row) => row.msg_id)).toEqual([15]);
-  // The Inbox's number counts the same rows: T1, the question, T2.
-  expect(inboxCount(data.waits)).toBe(3);
+  // The Inbox's number counts actions (shared/needsYou.ts): T1's asks and ready-to-close are one reply, its two tasks
+  // in review one each, the question one, T2 one.
+  expect(inboxCount(data.waits)).toBe(5);
 });
 
 test("a resolved thread leaves the Inbox's copy with its older messages and held @mentions, not the newer ones", () => {
