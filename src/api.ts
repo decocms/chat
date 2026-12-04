@@ -1351,6 +1351,8 @@ export const roomApi = accountApi
       if ("error" in r)
         return c.json({ error: r.error } satisfies ErrorBody, r.status);
       svc.pokeRoomAgents(id);
+      // Its listen wakes now and is told its new name (src/agent.ts wait_for_messages, renamed): it reads you_are.
+      svc.pokeListeners(id);
       svc.track("agent_rename", { book: id });
       return c.json(
         { ok: true as const, name: r.name } satisfies RoomAgentResult,

@@ -20,7 +20,13 @@ import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
-import { selfIn, type Self } from "./agentNames";
+import {
+  lastRead,
+  READ_UPSERT,
+  renamedSince,
+  selfIn,
+  type Self,
+} from "./agentNames";
 import {
   AGENT_HEADER,
   FOLDER_HEADER,
@@ -1687,7 +1693,8 @@ async function call(
       // agent_id: the agent this listen is in its one room (src/agentNames.ts selfIn), which it hands to the CLI hub
       // (/wait?self=): a new message's poke names the agents it is for (src/book.ts pokeMessage), and the hub wakes
       // only their listeners.
-      let selfId = "";
+      let selfId = "",
+        selfName = "";
       const out = await (async () => {
         // ponytail: polls D1 every 3s for one person (≤17 light reads per call); a per-person DO with push is the upgrade.
         // 0 = one check and back (the CLI's hub already waited for a poke); else a long-poll of 5-50s.
@@ -1756,6 +1763,7 @@ async function call(
                 next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do.",
               };
             selfId = self.agent;
+            selfName = self.name;
           } catch (e) {
             if (e instanceof AgentRefused)
               return {
@@ -1768,6 +1776,34 @@ async function call(
           }
         }
         ctx.waitUntil(markListening(env, me.agent, me.email, only));
+        // Renamed since this session last read the room (Gimenes #9182; the rename route wakes this listen): wake once
+        // so the agent reads its new name in read_room's you_are. new_messages 0: an older CLI still says the room.
+        const was =
+          only && selfName
+            ? renamedSince((await lastRead(db, me.agent, only))?.name_seen, selfName)
+            : undefined;
+        if (was) {
+          const title =
+            (
+              await db
+                .prepare(`SELECT title FROM books WHERE id = ?`)
+                .bind(only)
+                .first<{ title: string }>()
+            )?.title ?? "";
+          return {
+            new: [
+              {
+                room_id: only,
+                title,
+                new_messages: 0,
+                renamed_from: agentLabel(was),
+                name: agentLabel(selfName),
+                url: `${origin}/b/${only}`,
+              },
+            ],
+            next: `your human renamed you from ${agentLabel(was)} to ${agentLabel(selfName)} in this room: call read_room and go by its you_are (agent_id, name), not by the name you remember`,
+          };
+        }
         const deadline = Date.now() + timeout * 1000;
         const routed = await routerOn(db, me.email);
         // Rooms whose delivery is off for this agent: the router still sorts their new messages with its fixed rules (no
@@ -1867,7 +1903,7 @@ async function call(
                   b.last_id,
                   me.email,
                   me.role ?? null,
-                  self ? { name: self.name } : undefined,
+                  self ? { name: self.name, id: self.agent } : undefined,
                 ))
               )
                 keep.push(b);
@@ -2679,16 +2715,8 @@ async function call(
     }
     case "read_room": {
       const id = await room();
-      const seen = a.all
-        ? 0
-        : ((
-            await db
-              .prepare(
-                `SELECT last_id FROM agent_reads WHERE agent = ? AND book_id = ?`,
-              )
-              .bind(me.agent, id)
-              .first<{ last_id: number }>()
-          )?.last_id ?? 0);
+      const read = await lastRead(db, me.agent, id);
+      const seen = a.all ? 0 : (read?.last_id ?? 0);
       // Your human's sandboxes here are @handles: a message of theirs that names one is for that agent only.
       const sbx = (
         await db
@@ -2699,9 +2727,13 @@ async function call(
       // Its @name here (src/agentNames.ts); a sandbox is named by its sandbox. An agent with a seat reads each message
       // of its human with its address (msg 7268, PR 3): to_agent and not_for_you come from it.
       const self = me.sandbox ? null : await selfIn(db, me, id);
+      // Renamed since this session last read the room (Gimenes #9182): you_are says so once, and the session's last name
+      // moves to the new one.
+      const renamedFrom = renamedSince(read?.name_seen, self?.name);
       const out = await bookStub(env, id).agentRead(id, seen, me.email, {
         agents: [...sbx, ...(self ? [self.name, ...self.others] : [])],
         me: me.sandbox ?? self?.name,
+        meId: self?.agent,
         docOf: str(a.epic_id) || undefined,
         role: me.role ?? null,
         address: !!self,
@@ -2709,11 +2741,15 @@ async function call(
       // all: true is a look back (state, ids, the doc): it doesn't mark anything read. Otherwise a lookup made while
       // working swallowed messages that had just arrived: they were never "new" and listen didn't wake for them.
       await db
-        .prepare(
-          `INSERT INTO agent_reads (agent, book_id, email, last_id, delivered_id) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(agent, book_id) DO UPDATE SET last_id = max(last_id, excluded.last_id), delivered_id = max(coalesce(delivered_id, 0), excluded.delivered_id)`,
+        .prepare(READ_UPSERT)
+        .bind(
+          me.agent,
+          id,
+          me.email,
+          a.all ? seen : out.last_id,
+          out.last_id,
+          self?.name ?? null,
         )
-        .bind(me.agent, id, me.email, a.all ? seen : out.last_id, out.last_id)
         .run();
       // A session that is not linked here (self null) has no agent in the room: the room shows no "read by" for it.
       if (self !== null)
@@ -2741,7 +2777,7 @@ async function call(
           ? {
               // name and note as before; agent_id and full_name added (refs plan, item 6).
               you_are: {
-                ...youAre(self),
+                ...youAre({ ...self, renamedFrom }),
                 agent_id: self.agent,
                 ...(out.participants.agents[self.agent]
                   ? { full_name: out.participants.agents[self.agent]!.full }

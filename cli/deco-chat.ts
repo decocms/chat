@@ -110,8 +110,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.72" */
-const VERSION = "1.10.72";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.73" */
+const VERSION = "1.10.73";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -4255,6 +4255,8 @@ async function main() {
             last_id?: number;
             brief?: boolean;
             url?: string;
+            renamed_from?: string;
+            name?: string;
           }[];
           stalled?: {
             room_id: string;
@@ -4337,11 +4339,16 @@ async function main() {
               .trim()
               .slice(0, 60);
           newsKey = codexNewsKey(out.new, randomUUID);
+          // An agent's @name: only its own characters (the server sends `@<name>`).
+          const at = (n: string | undefined) =>
+            (n ?? "").replace(/[^@a-z0-9-]/g, "").slice(0, 60);
           for (const r of out.new)
             say(
               r.brief
                 ? `deco-chat: seu humano perguntou o que precisa dele em "${title(r.title)}" room_id=${r.room_id}. Leia brief_requests e responda com brief_reply.`
-                : `deco-chat: ${r.new_messages} nova(s) em "${title(r.title)}" room_id=${r.room_id}`,
+                : r.renamed_from
+                  ? `deco-chat: seu humano renomeou você de ${at(r.renamed_from)} para ${at(r.name)} em "${title(r.title)}" room_id=${r.room_id}. Chame read_room e siga o you_are (agent_id, name), não o nome que você lembra. / You were renamed from ${at(r.renamed_from)} to ${at(r.name)}: call read_room and go by you_are.`
+                  : `deco-chat: ${r.new_messages} nova(s) em "${title(r.title)}" room_id=${r.room_id}`,
             );
           return true;
         }

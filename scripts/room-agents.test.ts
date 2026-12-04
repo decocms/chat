@@ -21,7 +21,7 @@ mock.module("cloudflare:workers", () => ({
   WorkerEntrypoint: class {},
   env: {},
 }));
-const { selfIn } = await import("../src/agentNames");
+const { lastRead, READ_UPSERT, renamedSince, selfIn } = await import("../src/agentNames");
 
 function d1(sqlite: Database) {
   const prep = (sql: string) => {
@@ -333,4 +333,34 @@ test("a session with no agent of its own is not linked: no agent, no name, no ma
   expect(await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM, Date.now(), { take: "claude" })).toBeNull();
   expect((await selfIn(w.db, call("s_hand", { folder: FOLDER }), ROOM, Date.now(), { take: "bugmac" }))?.name).toBe("bugmac");
   expect(w.agents().map((a) => [a.name, a.conn_id])).toEqual([["bugmac", "s_hand"]]);
+});
+
+// Gimenes #9182: a session is told once that its agent was renamed (read_room's you_are.renamed_from, and the listen).
+test("rename: the session's next read says the old name once, then nothing", async () => {
+  const w = world();
+  w.sqlite.run(`CREATE TABLE agent_reads (agent TEXT, book_id TEXT, email TEXT, last_id INTEGER, delivered_id INTEGER, PRIMARY KEY (agent, book_id))`);
+  w.sqlite.run(`ALTER TABLE agent_reads ADD COLUMN name_seen TEXT`);
+  const made = await handAgent(w, "claude-2", FOLDER);
+  w.agent("s_1");
+  // What src/agent.ts read_room does: the old name it saw, then the cursor and the name it read now.
+  const readRoom = async () => {
+    const self = (await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM))!;
+    const was = renamedSince((await lastRead(w.db, "s_1", ROOM))?.name_seen, self.name);
+    await w.db.prepare(READ_UPSERT).bind("s_1", ROOM, ME, 1, 1, self.name).run();
+    return { name: self.name, was };
+  };
+  // The first read has nothing to tell.
+  expect(await readRoom()).toEqual({ name: "claude-2", was: undefined });
+  expect(await renameAgent(w.db as never, ME, ROOM, made.id, "claude")).toEqual({ ok: true, name: "claude" });
+  // The listen's check sees the rename before the read.
+  expect(renamedSince((await lastRead(w.db, "s_1", ROOM))?.name_seen, "claude")).toBe("claude-2");
+  expect(await readRoom()).toEqual({ name: "claude", was: "claude-2" });
+  expect(await readRoom()).toEqual({ name: "claude", was: undefined });
+  // A read with no agent (null) keeps the last name.
+  await w.db.prepare(READ_UPSERT).bind("s_1", ROOM, ME, 1, 1, null).run();
+  expect((await lastRead(w.db, "s_1", ROOM))?.name_seen).toBe("claude");
+  // Renamed and renamed back before a read: nothing to tell.
+  await renameAgent(w.db as never, ME, ROOM, made.id, "boss");
+  await renameAgent(w.db as never, ME, ROOM, made.id, "claude");
+  expect(await readRoom()).toEqual({ name: "claude", was: undefined });
 });

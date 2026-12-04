@@ -1683,7 +1683,10 @@ test("raw-body adapters (icon, avatar) go through the typed routes and check the
 });
 
 test("your agents in a room (src/agentAdmin.ts): add, rename, remove, and each one's switch", async () => {
-  const { app, json, saved } = fixture();
+  const listens: string[] = [];
+  const { app, json, saved } = fixture({
+    pokeListeners: (room) => void listens.push(room),
+  });
   const made = await json("/api/books/r1/room-agents", {
     machine: "m_1",
     kind: "codex",
@@ -1703,6 +1706,8 @@ test("your agents in a room (src/agentAdmin.ts): add, rename, remove, and each o
     body: JSON.stringify({ name: "boss" }),
   });
   expect(await renamed.json()).toEqual({ ok: true, name: "boss" });
+  // The rename wakes the agent's listen (Gimenes #9182), as the add before it did.
+  expect(listens).toEqual(["r1", "r1"]);
   expect(
     (await app.request("/api/books/r1/room-agents/a_9", { method: "DELETE" }))
       .status,

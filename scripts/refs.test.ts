@@ -17,6 +17,7 @@ import {
   stripLeadingMention,
   viaLabel,
   youAre,
+  YOU_ARE_NOTE,
 } from "../shared/refs";
 import { addressHandles as handlesOf } from "../shared/refs";
 import { tagsOf } from "../src/mentionmail";
@@ -196,7 +197,7 @@ test("openMention: the picker's partial tag at the caret", () => {
 });
 
 // Goldens: the bytes origin/main sends, copied from its source (src/agent.ts, src/book.ts, src/delivery.ts).
-test("goldens: agent labels and you_are are byte-identical to main", () => {
+test("goldens: agent labels and you_are (its note changed for renames, Gimenes #9182)", () => {
   expect(agentLabel("claude-2")).toBe("@claude-2");
   expect(viaLabel(null, "Ana")).toBe("Claude de Ana");
   expect(viaLabel("", "Ana")).toBe("Claude de Ana");
@@ -204,9 +205,15 @@ test("goldens: agent labels and you_are are byte-identical to main", () => {
   expect(JSON.stringify(youAre({ name: "claude" }))).toBe(
     JSON.stringify({
       name: "@claude",
-      note: "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.",
+      note: YOU_ARE_NOTE,
     }),
   );
+  // Renamed since its last read (Gimenes #9182): renamed_from and the note say so.
+  expect(youAre({ name: "claude", renamedFrom: "claude-2" })).toEqual({
+    name: "@claude",
+    renamed_from: "@claude-2",
+    note: `You were renamed from @claude-2 to @claude: messages to @claude are for you, and so are the ones to @claude-2 from before. ${YOU_ARE_NOTE}`,
+  });
   expect(JSON.stringify(youAre({ name: "codex-2", evicted: true }))).toBe(
     JSON.stringify({
       name: "@codex-2",
