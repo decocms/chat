@@ -5,14 +5,15 @@
   import Avatar from "../../lib/studio/Avatar.svelte";
   import type { AvatarSize } from "../../lib/studio/avatar";
   import { cn } from "../../lib/studio/utils";
-  import WaitBadge from "../waits/WaitBadge.svelte";
+  import StateBadge from "../waits/StateBadge.svelte";
+  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import CallBadge from "./CallBadge.svelte";
   import { RAIL_COUNT_AT } from "./railBadges";
   import { homeText, type HomeLanguage } from "../home/copy";
   /**
    * A room's avatar: its icon (or the marble its title draws) and three signals
    * around it, each with one meaning and one place. Top right, the only number:
-   * what waits on you (WaitBadge). Left edge, a dot without a number: new
+   * what waits on you (StateBadge). Left edge, a dot without a number: new
    * messages (strong when a person wrote, muted when only agents did). Bottom
    * left, the ✻: an agent works here. Bottom right, the green speaker: a call
    * is on (it takes the place of a DM's online dot). With `rail` (like
@@ -30,7 +31,7 @@
     surface = "sidebar",
     unread = null,
     busy = false,
-    waiting = 0,
+    waiting = NOTHING_HERE,
     person = null,
     presence = null,
     call = null,
@@ -47,8 +48,8 @@
     unread?: "human" | "agent" | null;
     /** An agent is working in the room. */
     busy?: boolean;
-    /** What waits on you here (shared/needsYou.ts roomNeedsYou). */
-    waiting?: number;
+    /** What waits on you here (waits/model.ts needsYouHere): its StateBadge. */
+    waiting?: NeedsYouHere;
     /** A DM: the other person (you in "Você") drawn as PersonAvatar, not a room's tile. */
     person?: { email: string; version?: number | null } | null;
     /** A DM's person: their online dot, and what it says ("Name · Online"). */
@@ -118,12 +119,11 @@
       label={presence.label}
       class={ring}
     />{/if}
-  <WaitBadge
-    solid
+  <StateBadge
+    input={waiting}
+    {lang}
+    size="tray"
     {surface}
-    count={waiting}
-    label={(n) => text("waiting", { n })}
-    {rail}
     class={rail ? RAIL_COUNT_AT : "absolute -top-1.5 -right-1.5"}
   />
 </span>

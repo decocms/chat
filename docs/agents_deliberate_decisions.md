@@ -4625,3 +4625,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The D1 audit gives the same counts in both orders (347 rooms, 1273 seats: 4 rooms with clashes, 0 person clashes, 9 agent clashes).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · notif/3-state-badge · Glyphs are icons; tile and phone details
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved one `StateBadge` (variant A of the badge mock): a pill with a glyph (b `!`, a `?`, m `@`, t `✓`, r `↩`), red for b/a, purple for m/t/r, grey for unread, a ring for e. The mock draws the glyphs as text, and some details were not in it.
+- Decision:
+  - The glyphs are sprite icons (rule 13): b `alert-circle` (pulses), a `help-circle` (added from Untitled UI, the same path as the package), m `at-sign`, t `check`, r `reverse-left`. A new component, because no existing one draws a state with a glyph and a tier colour (`Count` is one red number).
+  - The number is the per-action count of `shared/needsYou.ts` (the same as the tray), shown when it is more than 1. On a tile (16px) the pill shows the number, or the glyph when it is 1; a tile shows no unread and no ring.
+  - The phone's chat list shows the badge at the row's end (`ChatRowEnd`), not on the avatar. The room's phone drawer keeps a dot for unread, now grey.
+  - An @mention with no wait is no longer its own `@` badge: the row shows its unread number. A held @mention on the Home's phone list counts as `m`.
+- Other options: Text glyphs. Show the badge on the phone's avatar too.
+- Risk: low. Visual only.
+- Undo: Revert the commit.
+- Status: open

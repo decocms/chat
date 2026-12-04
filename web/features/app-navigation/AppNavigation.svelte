@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { corporateDomain, isDmId } from "../../../shared/dm";
-  import Count from "../../lib/components/Count.svelte";
-  import { RAIL_COUNT, RAIL_COUNT_AT } from "../rooms/railBadges";
+  import StateBadge from "../waits/StateBadge.svelte";
+  import { RAIL_COUNT_AT } from "../rooms/railBadges";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import SortableItem from "../../lib/components/SortableItem.svelte";
   import SortableList from "../../lib/components/SortableList.svelte";
@@ -45,7 +45,7 @@
     roomRailTint,
   } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import { countsOf, roomNeedsYou, totalNeedsYou } from "../waits/model";
+  import { needsYouHere } from "../waits/model";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
@@ -150,7 +150,6 @@
   });
   const focusBack = () => controller.returnFocus(homeButton);
   // Neighbours of one colour stand as a group on a tinted backdrop; everything else stands alone.
-  const counts = $derived(countsOf($personal.me));
   // Your rail: rooms and your folders (railFolders.ts). A change shows at
   // once; the saved rail takes over when it arrives (or after the save gives
   // up, 10 s). While a tile is dragged, the rail shows where it would go in
@@ -320,8 +319,6 @@
   const freshDms = $derived(
     unreadDms($personal.me, $personal.seen, $nav.roomId ?? null),
   );
-  // Desktop: your Inbox for all rooms sits under the logo while something waits on you (Gimenes #3837).
-  const waiting = $derived(totalNeedsYou(counts));
   // The home cube turns while an agent works in any of your rooms: the rooms' busy_until, the same
   // signal as each room tile's turning ✻ (personal's clock ticks `now` when the earliest one ends).
   const working = $derived(
@@ -357,15 +354,12 @@
         onclick={(event) => {
           if (event.currentTarget.isConnected) controller.callbacks.home();
         }}><RailCube {working} /></RailButton
-      >{#if waiting}<Count
-          value={waiting}
-          label={text("waiting", { n: waiting })}
-          class={cn(
-            "pointer-events-none ring-2 ring-sidebar",
-            RAIL_COUNT_AT,
-            RAIL_COUNT,
-          )}
-        />{/if}</span
+      ><StateBadge
+        input={needsYouHere($personal.me)}
+        {lang}
+        size="tray"
+        class={cn("pointer-events-none", RAIL_COUNT_AT)}
+      /></span
     ></span
   >
   <span
@@ -449,7 +443,7 @@
                 now={$personal.now}
                 selected={$nav.roomId === tile.entry.room.id}
                 seen={$personal.seen[tile.entry.room.id] ?? 0}
-                waiting={roomNeedsYou(counts, tile.entry.room.id)}
+                waiting={needsYouHere($personal.me, tile.entry.room.id)}
                 onnavigate={controller.callbacks.navigate}
                 onmenu={controller.openMenu}
               />
@@ -460,7 +454,7 @@
               {open}
               {lang}
               seen={$personal.seen}
-              {counts}
+              me={$personal.me}
               selected={tile.entry.rooms.some(
                 (room) => room.id === $nav.roomId,
               )}
@@ -485,7 +479,7 @@
                     now={$personal.now}
                     selected={$nav.roomId === room.id}
                     seen={$personal.seen[room.id] ?? 0}
-                    waiting={roomNeedsYou(counts, room.id)}
+                    waiting={needsYouHere($personal.me, room.id)}
                     onnavigate={controller.callbacks.navigate}
                     onmenu={controller.openMenu}
                   />
@@ -549,7 +543,7 @@
       bind:open={switcher}
       rooms={roomsOnly($personal.me.books)}
       dms={talkedDms}
-      {counts}
+      me={$personal.me}
       seen={$personal.seen}
       now={$personal.now}
       current={$nav.roomId ?? null}

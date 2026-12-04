@@ -16,7 +16,6 @@ import {
   inboxOrder,
   inboxProgress,
   inboxRows,
-  inboxSignal,
   inboxView,
   mentionsMe,
 } from "../web/features/room-sidebar/inbox";
@@ -95,7 +94,7 @@ test("rows: who wrote, mentions, my agent's reactions, waits, done", () => {
   ).toBe(true);
   expect(by.x!.forYou).toBe(false);
   expect(by.d!.forYou).toBe(false);
-  expect(by.m!.signal).toEqual({ kind: "mention" });
+  expect(by.m!.mentioned).toBe(true);
   expect(by.own!.mentioned).toBe(false); // my own agent mentioning me is not a mention
   const view = inboxView(rows, "you");
   expect(view.rows[0]!.epic.id).toBe("n"); // needs me: pinned
@@ -122,24 +121,6 @@ test("sort: need on top (not done), then latest", () => {
     "doneNeed",
     "old",
   ]);
-});
-
-test("signal priority", () => {
-  expect(
-    inboxSignal({ done: false, need: true, mentioned: true, unread: 3 }),
-  ).toEqual({ kind: "need" });
-  expect(
-    inboxSignal({ done: false, need: false, mentioned: true, unread: 3 }),
-  ).toEqual({ kind: "mention" });
-  expect(
-    inboxSignal({ done: false, need: false, mentioned: false, unread: 3 }),
-  ).toEqual({ kind: "unread", n: 3 });
-  expect(
-    inboxSignal({ done: false, need: false, mentioned: false, unread: 0 }),
-  ).toBeNull();
-  expect(
-    inboxSignal({ done: true, need: true, mentioned: true, unread: 3 }),
-  ).toBeNull();
 });
 
 test("progress", () => {
@@ -208,40 +189,37 @@ test("loading ends: no threads before the first state; a thread whose messages n
   expect(loaded[0]!.unloaded).toBe(0);
 });
 
-test("DM rows: who wrote last, one signal (mention > need > unread > agent dot)", () => {
+test("DM rows: who wrote last and one StateBadge input (its waits and count, else its unread)", () => {
   const room = { last_by: ME, last_text: "oi" };
-  expect(dmInbox(room, ME, "Zip", [], null)).toEqual({
+  const none = { count: 0, waits: [] };
+  expect(dmInbox(room, ME, "Zip", none, null)).toEqual({
     preview: { text: "oi", who: { kind: "you" } },
-    signal: null,
+    badge: { waits: [], count: 0, unread: null },
+    strong: false,
   });
   expect(
     dmInbox(
       { last_by: "zip@deco.cx", last_by_name: "Zip Lopes", last_text: "valeu" },
       ME,
       "Zip",
-      [],
+      none,
       3,
     ),
   ).toEqual({
     preview: { text: "valeu", who: null },
-    signal: { kind: "unread", n: 3 },
+    badge: { waits: [], count: 0, unread: 3 },
+    strong: true,
   });
-  expect(
-    dmInbox(
-      { last_by: "zip@deco.cx", last_agent: 1, last_text: "feito" },
-      ME,
-      "Zip",
-      [],
-      "dot",
-    ).signal,
-  ).toEqual({ kind: "dot" });
-  expect(
-    dmInbox(room, ME, "Zip", [{ ref: "m9" }, { ref: "t1" }], 2).signal,
-  ).toEqual({ kind: "mention" });
-  expect(dmInbox(room, ME, "Zip", [{ ref: "t1" }], 2).signal).toEqual({
-    kind: "need",
+  const waits = [
+    { ref: "m9", text: "", author: "" },
+    { ref: "t1", text: "", author: "" },
+  ];
+  expect(dmInbox(room, ME, "Zip", { count: 2, waits }, 2).badge).toEqual({
+    waits,
+    count: 2,
+    unread: 2,
   });
-  expect(dmInbox({}, ME, "Zip", [], null).preview).toBeNull();
+  expect(dmInbox({}, ME, "Zip", none, null).preview).toBeNull();
 });
 
 test("motion: diff and leaving rows kept in place", () => {
@@ -304,7 +282,7 @@ test("DM preview: an agent's line falls back to @agent (no name in /api/me)", ()
       { last_by: "zip@deco.cx", last_agent: 1, last_text: "feito" },
       ME,
       "Zip",
-      [],
+      { count: 0, waits: [] },
       null,
     ).preview?.who,
   ).toEqual({ kind: "agent", name: "agent" });
@@ -349,7 +327,7 @@ test("DM preview: the agent's room name from /api/me (last_agent_name), agent on
       },
       ME,
       "Zip",
-      [],
+      { count: 0, waits: [] },
       null,
     ).preview,
   ).toEqual({
@@ -357,7 +335,12 @@ test("DM preview: the agent's room name from /api/me (last_agent_name), agent on
     who: { kind: "agent", name: "bugmachine" },
   });
   expect(
-    dmInbox({ last_by: "zip@deco.cx", last_text: "oi" }, ME, "Zip", [], null)
-      .preview?.who,
+    dmInbox(
+      { last_by: "zip@deco.cx", last_text: "oi" },
+      ME,
+      "Zip",
+      { count: 0, waits: [] },
+      null,
+    ).preview?.who,
   ).toBeNull();
 });

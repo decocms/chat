@@ -2904,22 +2904,24 @@ test("a call on in a room: the green speaker inside the tile's top right, the re
   );
   // The red number sits under it, the news stays on the left edge: three signals, three places.
   expect(
-    tile("aaaaaa").querySelector<HTMLElement>("[data-count]")?.dataset.count,
+    tile("aaaaaa").querySelector<HTMLElement>("[data-state-badge]")?.dataset
+      .count,
   ).toBe("1");
-  const count = tile("aaaaaa").querySelector<HTMLElement>("[data-wait-badge]")!;
+  const count =
+    tile("aaaaaa").querySelector<HTMLElement>("[data-state-badge]")!;
   expect(count.className).toContain("-bottom-0.5");
   expect(count.className).not.toContain("top");
   // No call: every red number on the rail is at the bottom right too, the smaller rail size.
   expect(
-    tile("bbbbbb").querySelector<HTMLElement>("[data-wait-badge]")!.className,
+    tile("bbbbbb").querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("-bottom-0.5");
   expect(
-    tile("bbbbbb").querySelector<HTMLElement>("[data-count]")!.className,
+    tile("bbbbbb").querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("h-4");
   // The cube's total (Home) follows the same rule: bottom right, rail size.
   const cube = [
     ...document.querySelectorAll<HTMLElement>(
-      "[data-app-navigation] [data-count]",
+      "[data-app-navigation] [data-state-badge]",
     ),
   ].find((count) => count.className.includes("pointer-events-none"))!;
   expect(cube.dataset.count).toBe("2");
@@ -2965,7 +2967,7 @@ test("a closed folder shows the green speaker when a call is on in any of its ro
   expect(badge.getAttribute("aria-label")).toBe("Call: Bia");
   expect(badge.dataset.corner).toBe("top");
   expect(
-    tile.querySelector<HTMLElement>("[data-wait-badge]")!.className,
+    tile.querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("-bottom-0.5");
   expect(tile.getAttribute("aria-label")).toBe(
     "Clientes · 2 rooms · Call: Bia · 1 waiting for you",
@@ -2982,7 +2984,7 @@ test("a closed folder shows the green speaker when a call is on in any of its ro
   const quiet = await draw(null);
   expect(quiet.querySelector('[data-room-badge="call"]')).toBeNull();
   expect(
-    quiet.querySelector<HTMLElement>("[data-wait-badge]")!.className,
+    quiet.querySelector<HTMLElement>("[data-state-badge]")!.className,
   ).toContain("-bottom-0.5");
   expect(document.querySelector('[data-room-badge="call"]')).toBeNull();
 });
