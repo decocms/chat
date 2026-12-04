@@ -3047,6 +3047,9 @@ async function searchLinkScreens(
   await commands(desk, room, [
     { t: "epic", title: "Preparar a demo de sexta", id: thread },
   ]);
+  // Let the page save its copy of the room with the new thread: a copy from before the thread opens main.
+  await desk.getByText("Preparar a demo de sexta").first().waitFor();
+  await desk.waitForTimeout(2500);
   await desk.goto(`${base}/b/${other}`, { waitUntil: "networkidle" });
   await type(desk, link);
   await oneRow(desk, "Projeto Aurora", "a link to a thread");
