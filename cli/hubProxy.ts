@@ -198,5 +198,7 @@ export function hubProxy(deps: {
 }
 export type HubProxy = ReturnType<typeof hubProxy>;
 
-/** The public reads of deco.chat that the CLI's update checks make (no session): only these paths. */
+/** The public reads of deco.chat that the CLI's update checks make (no session): only these paths. This CLI no longer
+ *  reads /api/tray/latest (the app does, itself), but an older CLI's menu (`watch --menu` of an app before 1.11.x)
+ *  may still ask the machine's one hub for it: kept until no supported app runs that menu. */
 export const PUBLIC_PATHS = new Set(["/cli.mjs", "/api/tray/latest"]);

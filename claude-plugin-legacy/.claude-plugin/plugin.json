@@ -1,7 +1,7 @@
 {
   "name": "vibebook",
   "description": "The old name of the deco-chat plugin (Nov 2026). It installs the deco-chat plugin and keeps /vibebook:listen and /vibebook:setup working by pointing them to /deco-chat:listen and /deco-chat:setup. It has no room hooks, so nothing runs twice beside deco-chat.",
-  "version": "1.10.67",
+  "version": "1.10.68",
   "author": {
     "name": "deco.chat",
     "email": "gui@deco.cx"
