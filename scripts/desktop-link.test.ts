@@ -12,6 +12,8 @@ const WINDOWS =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+const MAC =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
 const LINUX =
   "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
 
@@ -37,9 +39,10 @@ test("a room page keeps its thread and message in the app's address; other pages
 
 test("the page goes to the app only when this browser asked, on a system the app runs on", () => {
   const prefs = memory();
-  const at = (userAgent: string) => ({
+  const at = (userAgent: string, navigation = "navigate", touch = 0) => ({
     location: { href: "https://chat.decocms.com/b/ce4397b5caf8?t=c57c5bfc" },
-    navigator: { userAgent },
+    navigator: { userAgent, maxTouchPoints: touch },
+    navigation,
   });
   const off = at(WINDOWS);
   openInDesktop(off, prefs);
@@ -51,11 +54,20 @@ test("the page goes to the app only when this browser asked, on a system the app
   openInDesktop(on, prefs);
   expect(on.location.href).toBe("decochat://b/ce4397b5caf8?t=c57c5bfc");
 
-  for (const ua of [IPHONE, LINUX]) {
-    const elsewhere = at(ua);
-    openInDesktop(elsewhere, prefs);
-    expect(elsewhere.location.href).toStartWith("https://");
+  // a phone, Linux (no handler), an iPad (Safari says Macintosh), and the tab left behind reloading or restored
+  for (const page of [
+    at(IPHONE),
+    at(LINUX),
+    at(MAC, "navigate", 5),
+    at(WINDOWS, "reload"),
+    at(WINDOWS, "back_forward"),
+  ]) {
+    openInDesktop(page, prefs);
+    expect(page.location.href).toStartWith("https://");
   }
+  const mac = at(MAC);
+  openInDesktop(mac, prefs);
+  expect(mac.location.href).toStartWith("decochat://");
 
   setOpensInDesktop(prefs, false);
   expect(opensInDesktop(prefs)).toBe(false);

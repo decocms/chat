@@ -35,9 +35,10 @@ export function setOpensInDesktop(storage: Prefs, on: boolean) {
   }
 }
 
-/** The desktop app runs on macOS and Windows (its Linux build has no link handler yet). */
-export function hasDesktopApp(userAgent: string): boolean {
-  const { os } = detectPlatform(userAgent);
+/** The desktop app runs on macOS and Windows (its Linux build has no link handler yet). An iPad's Safari says
+ *  "Macintosh": only its touch points tell it apart. */
+export function hasDesktopApp(userAgent: string, touchPoints = 0): boolean {
+  const { os } = detectPlatform(userAgent, { touchPoints });
   return os === "mac" || os === "windows";
 }
 
@@ -49,14 +50,23 @@ export function desktopHref(href: string): string | null {
 }
 
 /** On a room page's load: hand it to the desktop app when this browser asked for that. The page stays open behind
- *  it (the browser hands the link over), so a missing app costs nothing but the browser's prompt. Only the app shell
- *  calls this: a room you can't open is the access page (src/index.ts), never sent to the app, so the app's "ask to
- *  join in the browser" can't bounce back. */
+ *  it (the browser hands the link over), so a missing app costs nothing but the browser's prompt. Only a link that
+ *  was opened (`navigation` "navigate"): the tab left behind reloading (F5, a new build, a restored session) must not
+ *  pull the app forward again. Only the app shell calls this: a room you can't open is the access page
+ *  (src/index.ts), never sent to the app, so the app's "ask to join in the browser" can't bounce back. */
 export function openInDesktop(
-  win: { location: { href: string }; navigator: { userAgent: string } },
+  win: {
+    location: { href: string };
+    navigator: { userAgent: string; maxTouchPoints?: number };
+    navigation: string | undefined;
+  },
   storage: Prefs,
 ) {
-  if (!opensInDesktop(storage) || !hasDesktopApp(win.navigator.userAgent))
+  if (
+    win.navigation !== "navigate" ||
+    !opensInDesktop(storage) ||
+    !hasDesktopApp(win.navigator.userAgent, win.navigator.maxTouchPoints)
+  )
     return;
   const href = desktopHref(win.location.href);
   if (href) win.location.href = href;

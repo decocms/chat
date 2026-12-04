@@ -70,7 +70,10 @@
     home = (key: Parameters<typeof homeText>[1]) =>
       homeText(en ? "en" : "pt", key);
   // Room links in the desktop app (download/desktopLink.ts): per browser, where the app exists.
-  const desktopApp = hasDesktopApp(navigator.userAgent);
+  const desktopApp = hasDesktopApp(
+    navigator.userAgent,
+    navigator.maxTouchPoints,
+  );
   let inDesktop = $state(opensInDesktop(browserPrefs()));
   let active = true;
   onDestroy(() => {
