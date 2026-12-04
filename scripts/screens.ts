@@ -6137,14 +6137,16 @@ async function dmUnreadScreens(
 
 /**
  * "Sent via" (--sent-via, shared/sentVia.ts): the app a message was sent from, after its time ("· via Decochat for
- * iOS"), like "Twitter for iPhone". The test email turns "Mostrar de onde envio minhas mensagens" on, sends a message
- * from the web composer (web), posts one with `sent_via: "ios"` (as the iOS app does), and its test agent posts through
- * the CLI (x-deco-chat-cli) with its model ("via Decochat CLI · Claude Opus 5.5"). Then the setting goes off and, once
- * the room's copy of it is old (src/book.ts SENT_VIA_TTL_MS, 30 s), one more message from the composer has no label.
- * The setting goes on again, and it saves the room and Settings › Account with the row on, at 1440 px (Portuguese) and
- * 390 px (English), light and dark. At the end the setting is off again, as for a new person. The run fails if a label
- * is missing, has other text or is cut, if it is not next to the time at 1440 px or on its own line under the name at
- * 390 px (without the dot), if the message sent with the setting off has one, or if the row is missing or off.
+ * iOS"), like "Twitter for iPhone". "Mostrar de onde envio minhas mensagens" is on by default: first a new test person
+ * opens Settings › Account at 1440 px (Portuguese), and its users row and its switch must be on. Then the test email
+ * (setting on) sends a message from the web composer (web), posts one with `sent_via: "ios"` (as the iOS app does), and
+ * its test agent posts through the CLI (x-deco-chat-cli) with its model ("via Decochat CLI · Claude Opus 5.5"). Then
+ * the setting goes off and, once the room's copy of it is old (src/book.ts SENT_VIA_TTL_MS, 30 s), one more message
+ * from the composer has no label. The setting goes on again, and it saves the room and Settings › Account with the row
+ * on, at 1440 px (Portuguese) and 390 px (English), light and dark. At the end the setting is on, the default. The run
+ * fails if the new person's row or switch is off, if a label is missing, has other text or is cut, if it is not next
+ * to the time at 1440 px or on its own line under the name at 390 px (without the dot), if the message sent with the
+ * setting off has one, or if the row is missing or off.
  */
 async function sentViaScreens(
   browser: import("playwright").Browser,
@@ -6167,6 +6169,49 @@ async function sentViaScreens(
     if ((await post("/api/me/message-via", { on })).on !== on)
       throw new Error(`sent-via: the setting did not save ${on}`);
   };
+  const title = (lang: "pt" | "en") =>
+    lang === "en"
+      ? "Show where I send messages from"
+      : "Mostrar de onde envio minhas mensagens";
+  // A new person, who never touched the setting: their users row is made with it on, and Settings shows it on.
+  const fresh = `nova-${Date.now().toString(36)}@example.test`;
+  const freshContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await freshContext.addCookies([{ name: "dev_as", value: fresh, url: base }]);
+  // No first-run dialog over the page (web/features/onboarding).
+  await freshContext.addInitScript(() =>
+    localStorage.setItem("vb.obDone", "1"),
+  );
+  try {
+    const page = await freshContext.newPage();
+    await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
+    const row = page.locator("[data-message-via-setting]");
+    await row.waitFor({ timeout: 10000 });
+    await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(400);
+    if (!(await row.textContent())?.includes(title("pt")))
+      throw new Error(`sent-via new person: the row has no "${title("pt")}"`);
+    if (
+      (await row.locator('[role="switch"]').getAttribute("aria-checked")) !==
+      "true"
+    )
+      throw new Error("sent-via new person: the setting's row is not on");
+    await page.screenshot({ path: join(out, "sent-via-settings-new-1440.png") });
+    shots.push("sent-via-settings-new-1440.png");
+    const stored = (
+      JSON.parse(
+        await $`bunx wrangler d1 execute chat --local --json --command ${`SELECT show_message_via AS v FROM users WHERE email = '${fresh}'`}`.text(),
+      ) as { results: { v: number | null }[] }[]
+    )[0]?.results[0]?.v;
+    if (stored !== 1)
+      throw new Error(
+        `sent-via new person: users.show_message_via is ${stored}, not 1`,
+      );
+  } finally {
+    await freshContext.close();
+  }
   try {
     await setVia(true);
     // The deco-chat CLI says its version; the oldest one that the room tools take is enough here.
@@ -6272,13 +6317,9 @@ async function sentViaScreens(
         await row.waitFor({ timeout: 10000 });
         await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
         await page.waitForTimeout(400);
-        const title =
-          lang === "en"
-            ? "Show where I send messages from"
-            : "Mostrar de onde envio minhas mensagens";
-        if (!(await row.textContent())?.includes(title))
+        if (!(await row.textContent())?.includes(title(lang)))
           throw new Error(
-            `sent-via ${tag}: the setting's row has no "${title}"`,
+            `sent-via ${tag}: the setting's row has no "${title(lang)}"`,
           );
         if (
           (await row
@@ -6293,7 +6334,7 @@ async function sentViaScreens(
         await context.close();
       }
   } finally {
-    // Off by default: the next runs (and their agents' messages) start without labels.
-    await setVia(false);
+    // On by default: the test email ends as a new person starts.
+    await setVia(true);
   }
 }

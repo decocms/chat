@@ -3888,12 +3888,12 @@ describe("chat", () => {
     expect(saved).toEqual([false]);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
-  test("Mostrar de onde envio minhas mensagens: off by default, in Portuguese and English, saves the switch", async () => {
+  test("Mostrar de onde envio minhas mensagens: in Portuguese and English, saves the switch", async () => {
     const target = window.document.createElement("div");
     window.document.body.append(target);
     const saved: boolean[] = [];
     const view = mountView("messageVia", target, {
-      on: false,
+      on: true,
       lang: "pt",
       save: async (on: boolean) => (saved.push(on), on),
     });
@@ -3904,17 +3904,17 @@ describe("chat", () => {
     expect(row.textContent).toContain("Mostrar de onde envio minhas mensagens");
     expect(row.textContent).toContain("via Decochat for iOS");
     const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
     toggle.click();
     await tick();
     flushSync();
-    expect(saved).toEqual([true]);
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(saved).toEqual([false]);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
     const english = window.document.createElement("div");
     window.document.body.append(english);
     active.push(
       mountView("messageVia", english, {
-        on: true,
+        on: false,
         lang: "en",
         save: async (on: boolean) => on,
       }),
@@ -9123,6 +9123,17 @@ describe("account", () => {
     await h.settle();
     flushSync();
     expect(document.body.textContent).not.toContain("Private A");
+  });
+  test("Mostrar de onde envio minhas mensagens is on by default: a me without show_message_via shows the switch on", async () => {
+    // The fixture's me (home-fixtures) has no show_message_via: an older cache, or a server before the field.
+    await account();
+    expect(
+      document
+        .querySelector(
+          '[data-account] [data-message-via-setting] [role="switch"]',
+        )
+        ?.getAttribute("aria-checked"),
+    ).toBe("true");
   });
   test("unsupported device lock is explicit, never invokes a prompt and has an accessible label", async () => {
     await account();

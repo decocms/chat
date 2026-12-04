@@ -1,8 +1,8 @@
 // "Sent via" (like "Twitter for iPhone"): the app a message was sent from, shown next to its time ("14:21 · via
-// Decochat for iOS"). Each person turns it on in Settings › Account (users.show_message_via, off by default). The room
-// stores it (messages.sent_via) only when its author has it on: with it off, and on every older message, there is
-// none. A person's clients send it (`sent_via` on the `msg` command and on POST /api/books/:id/post); for an agent the
-// server picks it (agentSentVia), with its person's setting. Browser-safe: no imports.
+// Decochat for iOS"). It is on by default; each person can turn it off in Settings › Account (users.show_message_via).
+// The room stores it (messages.sent_via) only when its author has it on: with it off, and on every older message,
+// there is none. A person's clients send it (`sent_via` on the `msg` command and on POST /api/books/:id/post); for an
+// agent the server picks it (agentSentVia), with its person's setting. Browser-safe: no imports.
 
 export const SENT_VIA = [
   "web",

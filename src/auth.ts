@@ -279,7 +279,7 @@ auth.get("/studio/callback", async (c) => {
   c.executionCtx.waitUntil(track(c.env, "login", { user: email, dims: { method: "studio" } }));
   const name = (who.name || "").trim().slice(0, 60);
   if (name)
-    await c.env.DB.prepare(`INSERT INTO users (email, created_at, name, uid) VALUES (?, ?, ?, lower(hex(randomblob(13)))) ON CONFLICT(email) DO UPDATE SET name = COALESCE(users.name, excluded.name)`)
+    await c.env.DB.prepare(`INSERT INTO users (email, created_at, name, uid, show_message_via) VALUES (?, ?, ?, lower(hex(randomblob(13))), 1) ON CONFLICT(email) DO UPDATE SET name = COALESCE(users.name, excluded.name)`)
       .bind(email, Date.now(), name)
       .run()
       .catch(() => {});

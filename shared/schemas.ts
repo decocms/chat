@@ -981,7 +981,7 @@ export const MeData = z.object({
   /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. Off unless turned on. */
   auto_approve: z.optional(z.boolean()),
   /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
-   *  they were sent from (messages.sent_via). Off unless turned on. Absent from older caches. */
+   *  they were sent from (messages.sent_via). On unless turned off. Absent from older caches (= on). */
   show_message_via: z.optional(z.boolean()),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),

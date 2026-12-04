@@ -3591,7 +3591,8 @@ export class Book extends DurableObject<Env> {
       .catch(() => undefined);
     // D1 did not answer: nothing is stored, and the next message reads again.
     if (row === undefined) return null;
-    const on = row?.show_message_via === 1;
+    // On unless turned off (0): a person with no row yet, or NULL, shows it.
+    const on = row?.show_message_via !== 0;
     if (this.showsVia.size > 1000) this.showsVia.clear();
     this.showsVia.set(email, { on, at: now });
     return on ? app : null;
