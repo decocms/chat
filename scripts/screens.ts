@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2340,6 +2340,7 @@ try {
   }
   if (flag("forward")) await forwardScreens(browser, shots);
   if (flag("search")) await searchScreens(browser, shots);
+  if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -2983,6 +2984,115 @@ async function forwardScreens(
   await phone.locator("[data-forward-copy]").tap();
   await copied(phone, false);
   await shot(phone, "forward-copied-390.png");
+}
+
+/**
+ * A pasted link in the search dialog (--searchlink). At 1440 px (Portuguese): a link to a thread of a room in your
+ * list, the thread after Enter, a link without the scheme to a room that is not in your list, and a link to another
+ * site (a text search, as before). At 390 px (English): the link to the thread. The run fails if the link is not the
+ * one selected row, if the empty text or the "some rooms" line shows with it, if Enter reloads the page or opens
+ * another place, or if the other site's link gets a row.
+ */
+async function searchLinkScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const create = async (title: string) => {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    if (!made.ok) throw new Error(`create room: ${made.status}`);
+    return ((await made.json()) as { id: string }).id;
+  };
+  const room = await create("Projeto Aurora"),
+    other = await create("Sala de apoio"),
+    thread = "e0000001",
+    link = `https://chat.decocms.com/b/${room}?t=${thread}`;
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  /** Opens the dialog and types `text`. */
+  const type = async (page: Page, text: string) => {
+    const field = page.locator("[data-search] [role=combobox]");
+    if (!(await field.isVisible())) await page.keyboard.press("Control+KeyK");
+    await field.waitFor();
+    await field.fill(text);
+    await page.waitForTimeout(900);
+  };
+  /** The link is the one row, selected, with `label` in it, and no empty text or "some rooms" line. */
+  const oneRow = async (page: Page, label: string, how: string) => {
+    const rows = page.locator("[data-search] [role=option]");
+    if ((await rows.count()) !== 1)
+      throw new Error(`${how}: ${await rows.count()} rows, not 1`);
+    if ((await rows.first().getAttribute("aria-selected")) !== "true")
+      throw new Error(`${how}: the link's row is not selected`);
+    const text = (await rows.first().textContent()) ?? "";
+    if (!text.includes(label))
+      throw new Error(`${how}: the row reads "${text.trim()}"`);
+    if (await page.locator("[data-search] #room-results p").count())
+      throw new Error(`${how}: an empty or error line shows with the link`);
+  };
+
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const desk = await context.newPage();
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(desk, room, [
+    { t: "epic", title: "Preparar a demo de sexta", id: thread },
+  ]);
+  // Let the page save its copy of the room with the new thread: a copy from before the thread opens main.
+  await desk.getByText("Preparar a demo de sexta").first().waitFor();
+  await desk.waitForTimeout(2500);
+  await desk.goto(`${base}/b/${other}`, { waitUntil: "networkidle" });
+  await type(desk, link);
+  await oneRow(desk, "Projeto Aurora", "a link to a thread");
+  await shot(desk, "searchlink-thread-1440.png");
+  // Enter goes there inside the app: a reload would lose this mark.
+  await desk.evaluate(() => {
+    (window as unknown as { kept?: true }).kept = true;
+  });
+  await desk.keyboard.press("Enter");
+  await desk.waitForURL(`${base}/b/${room}?t=${thread}`);
+  await desk
+    .locator("[data-thread-title]", { hasText: "Preparar a demo de sexta" })
+    .first()
+    .waitFor();
+  if (!(await desk.evaluate(() => (window as unknown as { kept?: true }).kept)))
+    throw new Error("Enter on the link reloaded the page");
+  if (await desk.locator("[data-search]").isVisible())
+    throw new Error("the search dialog stayed open after Enter");
+  await shot(desk, "searchlink-thread-opened-1440.png");
+  await type(desk, "chat.decocms.com/b/abc123def456#m7");
+  await oneRow(desk, "/b/abc123def456#m7", "a link to a room not in your list");
+  await shot(desk, "searchlink-other-room-1440.png");
+  await type(desk, "https://example.com/b/abc123def456");
+  await desk
+    .locator("[data-search] #room-results p", {
+      hasText: "Nada nas conversas.",
+    })
+    .waitFor();
+  if (await desk.locator("[data-search] [role=option]").count())
+    throw new Error("a link to another site got a row");
+  await shot(desk, "searchlink-other-site-1440.png");
+  await context.close();
+
+  const mobile = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "en-US",
+  });
+  const phone = await mobile.newPage();
+  await phone.goto(`${base}/b/${other}`, { waitUntil: "networkidle" });
+  await type(phone, link);
+  await oneRow(phone, "Open this link", "a link to a thread at 390 px");
+  await shot(phone, "searchlink-thread-390.png");
+  await mobile.close();
 }
 
 /**
