@@ -196,7 +196,7 @@ test("the app update runs setup.sh from a file: a failed download fails", () => 
   expect(setupCommand("https://chat.decocms.com/")).toContain("'https://chat.decocms.com/setup.sh'");
 });
 
-// The menu's check without a click (checkEvery): now, then every 4 h, with fake timers.
+// The menu's check without a click (checkEvery): now, then every hour, with fake timers.
 const fakeTimers = () => {
   const t = { fn: undefined as (() => void) | undefined, ms: 0, cleared: false, unref: false };
   const timers = {
@@ -207,14 +207,14 @@ const fakeTimers = () => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-test("checkEvery: checks at once and every 4 h, on an unref'd timer, until stopped", async () => {
+test("checkEvery: checks at once and every hour, on an unref'd timer, until stopped", async () => {
   const { t, timers } = fakeTimers();
   let runs = 0;
   const stop = checkEvery(async () => { runs++; }, () => {}, undefined, timers);
   await settle();
   expect(runs).toBe(1);
   expect(t.ms).toBe(UPDATE_CHECK_EVERY);
-  expect(UPDATE_CHECK_EVERY).toBe(4 * 60 * 60_000);
+  expect(UPDATE_CHECK_EVERY).toBe(60 * 60_000);
   expect(t.unref).toBe(true);
   t.fn!();
   await settle();

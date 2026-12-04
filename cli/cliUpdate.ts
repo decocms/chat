@@ -139,8 +139,9 @@ export function installCommand(origin: string): string {
   return `f=$(mktemp) && curl -fsSL '${url.replace(/'/g, "")}' -o "$f" && sh "$f"; c=$?; rm -f "$f"; exit $c`;
 }
 
-/** How often the menu checks for a newer version without a click. /api/tray/latest has a 5-minute edge cache. */
-export const UPDATE_CHECK_EVERY = 4 * 60 * 60_000;
+/** How often the menu checks for a newer version without a click: every hour (Dex, 2026-12-04; was 4 h). Cheap: one
+ *  GET of /api/tray/latest, which has a 5-minute edge cache. */
+export const UPDATE_CHECK_EVERY = 60 * 60_000;
 
 /**
  * Runs `check` now and then each `every` ms, until the returned function stops it. A check that throws is given to

@@ -119,8 +119,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.59" */
-const VERSION = "1.10.59";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.60" */
+const VERSION = "1.10.60";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -4181,7 +4181,7 @@ async function menuCore(): Promise<void> {
       .filter(Boolean)
       .join(" · ");
     // As macOS apps do (Sparkle): "Procurar atualizações"; a click checks, then "Instalar atualização · <version>"
-    // or "Atualizado" (Gimenes #5640). A check without a click (quietCheck, every 4 h) shows only the Install line. The version line already names the
+    // or "Atualizado" (Gimenes #5640). A check without a click (quietCheck, every hour) shows only the Install line. The version line already names the
     // version that runs: "Atualizado" adds only a version it does not show, the CLI after a CLI update (#6073).
     const version = appVersion ? `deco.chat ${appVersion}` : `CLI ${VERSION}`;
     const waiting = deco.state === "updating" ? "" : onDisk();
@@ -4374,7 +4374,7 @@ async function menuCore(): Promise<void> {
   }
   draw();
   const timer = setInterval(() => draw(), 15_000);
-  // Without a click too (Thales, 2026-12-02): on start and every 4 h, the same scan as "Procurar atualizações". It only
+  // Without a click too (Thales, 2026-12-02): on start and every hour, the same scan as "Procurar atualizações". It only
   // shows a newer version ("Instalar atualização · <version>"), it installs nothing. It does not show "Procurando…" or
   // "Atualizado", and it leaves a click's check, an update and a failed line alone. A read that fails changes nothing:
   // the next tick reads again (an empty read keeps the version read before).
