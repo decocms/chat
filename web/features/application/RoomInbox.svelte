@@ -27,6 +27,7 @@
     roomInboxModel,
     inboxTopic,
     inboxPreview,
+    inboxToDo,
     type RoomInboxMessage,
   } from "./roomInboxModel";
   /**
@@ -66,7 +67,7 @@
     /** An open thread of yours (a wait e<epic>): its state. */
     open?: ThreadWait;
   };
-  type Filter = "all" | Kind;
+  type Filter = "all" | "todo" | Kind;
   const model = $derived(
     roomInboxModel(
       $inbox.data,
@@ -154,9 +155,12 @@
   const forYou = (row: Item) =>
     row.kind !== "task" &&
     (row.kind !== "thread" || !!row.open?.ready || !!row.open?.stale);
+  /** "Pra fazer" (roomInboxModel.ts inboxToDo): its number is only on its chip, never on the tray. */
+  const toDo = inboxToDo;
   const counts = $derived.by(() => {
     const value: Record<Filter, number> = {
       all: 0,
+      todo: 0,
       ask: 0,
       claude: 0,
       mention: 0,
@@ -167,11 +171,13 @@
     for (const row of items) {
       value[row.kind]++;
       if (forYou(row)) value.all++;
+      if (toDo(row)) value.todo++;
     }
     return value;
   });
   const chips: { filter: Filter; label: string }[] = [
     { filter: "all", label: "Tudo" },
+    { filter: "todo", label: "Pra fazer" },
     { filter: "ask", label: "Pedidos" },
     { filter: "review", label: "Revisões" },
     { filter: "claude", label: "Seu Claude" },
@@ -181,7 +187,13 @@
   ];
   const shown = $derived(
     items
-      .filter((row) => (filter === "all" ? forYou(row) : row.kind === filter))
+      .filter((row) =>
+        filter === "all"
+          ? forYou(row)
+          : filter === "todo"
+            ? toDo(row)
+            : row.kind === filter,
+      )
       .sort((left, right) => right.ts - left.ts),
   );
   // In "All rooms", one group per room (in the order of its newest item).
@@ -349,9 +361,13 @@
   }
   function resolve(rows: Item[]) {
     if (!current()) return;
-    // A thread's row resolves every ask in it.
+    // A thread's row resolves every ask in it; "Feito" on a task in review or your Claude's question, its one wait.
     const waits = rows.flatMap((row) =>
-      row.kind === "ask" ? (row.message?.waits ?? []) : [],
+      row.kind === "ask"
+        ? (row.message?.waits ?? [])
+        : (row.kind === "review" || row.kind === "claude") && row.wait
+          ? [row.wait]
+          : [],
     );
     if (!waits.length) return;
     const index = order.findIndex((row) => row.key === cursor);
@@ -662,9 +678,9 @@
                               : "link-external-01"}
                             size={15}
                           /></IconButton
-                        >{#if row.kind === "ask" && row.wait}<IconButton
+                        >{#if (row.kind === "ask" || row.kind === "review" || row.kind === "claude") && row.wait}<IconButton
                             data-inbox-resolve
-                            label={t("Resolver")}
+                            label={t(row.kind === "ask" ? "Resolver" : "Feito")}
                             size="icon-sm"
                             tooltipSide="bottom"
                             onclick={(event) => {

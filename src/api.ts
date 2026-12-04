@@ -823,7 +823,8 @@ export const api = roomPosts
     await reviewsDismissed(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     if (!item.ref.startsWith("d")) svc.waitCleared(item.book_id, item.ref);
-    svc.track("wait_resolved", { book: item.book_id });
+    // kind: t, a, b are "Pra fazer"'s ✓ Feito (RoomInbox), m/r/d the other rows'.
+    svc.track("wait_resolved", { book: item.book_id, kind: item.ref[0] });
     return c.json(ok, 200);
   })
   // "Resolve all" in the Inbox: many asks in one request, each scoped to the signed-in person.

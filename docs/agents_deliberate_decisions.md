@@ -4827,3 +4827,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The meaning of `/api/me` `counts` changes for the native clients (see the pull request).
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · notif-unread-3 · "Pra fazer" is a chip of the Inbox
+
+- Agent: Claude Opus 5.5
+- Context: The plan (PR 3) asked for a "Pra fazer" list in the Inbox with no number on the tray: a task in review (`t`), a question of your Claude (`a`, `b`) and a thread of yours that is ready or called about (`e`). It also said that the composer's "Marcar a thread como feita?" goes (D2).
+- Decision:
+  - "Pra fazer" is a chip after "Tudo" in the existing Inbox (`RoomInbox.svelte`), with its count inside the chip like the other chips. The rule is one function, `inboxToDo` in `roomInboxModel.ts`. No new list, route or store.
+  - A task in review and a question of your Claude get "✓ Feito" in the row: the same `resolveLater` as "Resolver" (with Desfazer). A thread keeps "Marcar como feita".
+  - The composer does not show the mark-done request any more. The now unused code in `ComposerAsk.svelte` goes in the cleanup pull request.
+  - `track()`: the browser has no event path (see the entries above), so the server's `wait_resolved` event gets `kind` (the ref's letter). "✓ Feito" on `t`, `a` or `b` is the use of "Pra fazer".
+- Other options: A separate page for "Pra fazer" (more UI). A number on the tray for it (the plan says no).
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open

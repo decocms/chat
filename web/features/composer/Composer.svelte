@@ -5,16 +5,7 @@
   import ComposerForm from "./ComposerForm.svelte";
   import ComposerAsk from "./ComposerAsk.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import {
-    askView,
-    composerAsks,
-    dismissMarkDone,
-    markDoneDismissed,
-    markDoneKey,
-    offersMarkDone,
-    pendingAgentQuestion,
-    threadLaunched,
-  } from "./asks";
+  import { askView, composerAsks } from "./asks";
   import { doneTitle, firstDone, type DoneWait } from "../waits/doneAction";
   import { BADGE_ICON, type BadgeKind } from "../waits/badge";
   let props: ComposerProps = $props();
@@ -42,25 +33,8 @@
             !$unsent.some((item) => item.replyId === ask.id),
         ),
   );
-  // A delivered thread, still open, with no question waiting: the composer asks to mark it done (variant E, 6th case).
-  // "Ainda não" stops it for this thread in this tab; "Marcar feito" drops it at once (the room's update confirms).
-  // It opens expanded only when an agent's launch (shipped: true) is the thread's last word (threadLaunched); otherwise it starts
-  // collapsed as the pill over the composer (Gimenes, thread 3fc92ba9). An agent's question still waiting hides it.
-  const launched = $derived(threadLaunched(props.room, props.thread));
-  const doneKey = $derived(markDoneKey(props.room, props.thread));
-  let dismissed = $state<string[]>([]),
-    marked = $state<string[]>([]);
-  const markDone = $derived(
-    !props.hidden &&
-      !asks.length &&
-      !marked.includes(doneKey) &&
-      !dismissed.includes(doneKey) &&
-      !markDoneDismissed(doneKey) &&
-      !pendingAgentQuestion(props.room, props.thread) &&
-      (launched || offersMarkDone(props.room, props.thread))
-      ? props.thread
-      : undefined,
-  );
+  // A delivered thread no longer asks to be marked done here: an open thread of yours (e) is in the Inbox's "Pra
+  // fazer" only (Gimenes, 04/12, D2).
   // The thread's other waits on you (b, m, t, r: waits/doneAction.ts) are the same bar, with their own actions. One
   // resolved here leaves at once; ✓ Feito waits UNDO_MS for Desfazer before it reaches the server.
   const UNDO_MS = 5000;
@@ -110,21 +84,17 @@
   }
   // Leaving the thread sends what Desfazer still held.
   onDestroy(settleUndo);
-  const holding = $derived(!!asks.length || !!waitHere || !!markDone);
+  const holding = $derived(!!asks.length || !!waitHere);
   let chatIn = $state(""),
     opened = $state("");
-  /** The mark-done request without high confidence: collapsed to the pill until a click opens it. */
-  const folded = $derived(
-    !asks.length &&
-      (!!waitHere || (!!markDone && !launched)) &&
-      opened !== scope,
-  );
+  /** A wait of the thread: collapsed to the pill until a click opens it. */
+  const folded = $derived(!asks.length && !!waitHere && opened !== scope);
   const chatting = $derived(chatIn === scope || folded);
   /** The question that the composer answers now (its draft replies to it), if any. */
   let answering = $state<number | null>(null);
   $effect(() => {
     if (!holding && chatIn) chatIn = "";
-    if (!markDone && !waitHere && opened) opened = "";
+    if (!waitHere && opened) opened = "";
     if (!chatting && answering !== null) answering = null;
   });
   // The draft leaves the question when its reply goes: you send the answer (it leaves the box at once, and the
@@ -171,14 +141,8 @@
 
 {#key props.drafts}{#key scope}{#if holding}<ComposerAsk
         {asks}
-        {markDone}
         {waits}
         onresolve={resolved}
-        onmarked={() => (marked = [...marked, doneKey])}
-        ondismiss={() => {
-          dismissMarkDone(doneKey);
-          dismissed = [...dismissed, doneKey];
-        }}
         room={props.room}
         vb={props.vb}
         request={props.request}

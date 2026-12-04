@@ -7,6 +7,7 @@ import {
   openedFocus,
   pruneResolved,
   roomInboxModel,
+  inboxToDo,
 } from "../web/features/application/roomInboxModel";
 import {
   homeInboxCleared,
@@ -323,4 +324,17 @@ test("an open item keeps the message it opened on while its thread's row moves t
   for (const next of [12, 15, undefined]) anchor = openedFocus(anchor, next);
   expect(anchor).toBe(10);
   expect(openedFocus(undefined, undefined)).toBeUndefined();
+});
+
+test("Pra fazer: a task in review, your Claude's question, a thread of yours ready or called about; never what is unread", () => {
+  expect(inboxToDo({ kind: "review" })).toBe(true);
+  expect(inboxToDo({ kind: "claude" })).toBe(true);
+  expect(inboxToDo({ kind: "thread", open: { ready: true } })).toBe(true);
+  expect(inboxToDo({ kind: "thread", open: { stale: true } })).toBe(true);
+  // A quiet open thread of yours stays in "Suas threads"; asks, mentions and tasks are not actions here.
+  expect(inboxToDo({ kind: "thread", open: {} })).toBe(false);
+  for (const kind of ["ask", "mention", "task"])
+    expect(inboxToDo({ kind })).toBe(false);
+  // Its number is never the tray's: the tray counts only what is unread for you (u).
+  expect(inboxCount([wait("t1"), wait("a2"), wait("b3")])).toBe(0);
 });

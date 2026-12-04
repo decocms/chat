@@ -277,6 +277,7 @@ const EN: Readonly<Record<string, string>> = {
   "Novidade numa conversa sua": "News in a conversation of yours",
   "Novidade em {n} conversas suas": "News in {n} conversations of yours",
   "Mensagens novas": "New messages",
+  "Pra fazer": "To do",
   "Não lida pra você": "Unread, for you",
   "1 conversa não lida pra você": "1 conversation unread for you",
   "{n} conversas não lidas pra você": "{n} conversations unread for you",
