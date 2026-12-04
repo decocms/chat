@@ -5,7 +5,7 @@
  *  - not set or empty: everyone;
  *  - `off`: nobody (the kill switch: the app goes back to the room socket /ws/:id);
  *  - emails, comma-separated: only these people (anything else, as `on`, is nobody). */
-export type FlagEnv = { DATAFLOW_WSME?: string };
+export type FlagEnv = { DATAFLOW_WSME?: string; NATIVE_CALLS?: string };
 
 /** Who has the data flow. `on` is false only when nobody has it: callers then skip all the work. */
 export type Dataflow = { on: boolean; has(email: string): boolean };
@@ -37,9 +37,34 @@ export function dataflowPeople(env: FlagEnv): Dataflow {
 export function dataflowOn(env: FlagEnv, email: string) {
   return dataflowPeople(env).has(email);
 }
+
+/** Calls in the native desktop app (decocms/chat-desktop, phase 1). Off by default. The Worker var `NATIVE_CALLS`:
+ *  - not set, empty or `off`: nobody (the default);
+ *  - `on`: everyone;
+ *  - emails, comma-separated: only these people (anything else is nobody). */
+let calls: { raw: string | undefined; has: (email: string) => boolean } | null = null;
+/** Built once per value of the var. */
+export function callsPeople(env: FlagEnv): (email: string) => boolean {
+  if (calls && calls.raw === env.NATIVE_CALLS) return calls.has;
+  const raw = env.NATIVE_CALLS?.trim().toLowerCase() ?? "";
+  let has: (email: string) => boolean = NOBODY.has;
+  if (raw === "on") has = EVERYONE.has;
+  else if (raw && raw !== "off") {
+    const set = new Set(
+      raw
+        .split(",")
+        .map((x) => x.trim())
+        .filter((x) => x.includes("@")),
+    );
+    if (set.size) has = (email) => set.has(email.trim().toLowerCase());
+  }
+  calls = { raw: env.NATIVE_CALLS, has };
+  return has;
+}
 /** The flags the app reads from /api/me. */
 export function flagsFor(env: FlagEnv, email: string) {
   return {
     ...(dataflowOn(env, email) ? { dataflow: "wsme" as const } : {}),
+    ...(callsPeople(env)(email) ? { calls: true as const } : {}),
   };
 }

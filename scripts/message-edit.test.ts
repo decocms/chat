@@ -1068,6 +1068,33 @@ test("data flow flag: everyone by default, off for all, or a list", async () => 
   expect(dataflowOn({ DATAFLOW_WSME: "a@x.test, junk" }, "junk")).toBe(false);
 });
 
+test("calls flag (NATIVE_CALLS): nobody by default, on for all, or a list", async () => {
+  const { flagsFor } = await import("../src/flags");
+  const calls = (NATIVE_CALLS: string | undefined, email: string) =>
+    flagsFor({ NATIVE_CALLS }, email).calls === true;
+  // Not set, empty or off: nobody, and no `calls` key at all.
+  expect("calls" in flagsFor({}, "anyone@example.test")).toBe(false);
+  expect(calls(undefined, "anyone@example.test")).toBe(false);
+  expect(calls(" ", "anyone@example.test")).toBe(false);
+  expect(calls("off", "anyone@example.test")).toBe(false);
+  expect(calls("OFF", "anyone@example.test")).toBe(false);
+  // on: everyone.
+  expect(calls("on", "anyone@example.test")).toBe(true);
+  expect(calls(" On ", "other@example.test")).toBe(true);
+  // A list: only those, case-insensitive and trimmed.
+  expect(calls("a@x.test, B@x.test", "b@x.test")).toBe(true);
+  expect(calls("a@x.test, B@x.test", " A@X.test")).toBe(true);
+  expect(calls("a@x.test", "c@x.test")).toBe(false);
+  expect(calls("a@x.test, junk", "junk")).toBe(false);
+  // Anything else: nobody.
+  expect(calls("yes", "anyone@example.test")).toBe(false);
+  expect(calls("junk, more", "junk")).toBe(false);
+  // The data flow does not move with it.
+  expect(flagsFor({ NATIVE_CALLS: "on" }, "a@x.test")).toEqual({ dataflow: "wsme", calls: true });
+  expect(flagsFor({ NATIVE_CALLS: "on", DATAFLOW_WSME: "off" }, "a@x.test")).toEqual({ calls: true });
+  expect(flagsFor({ DATAFLOW_WSME: "a@x.test" }, "a@x.test")).toEqual({ dataflow: "wsme" });
+});
+
 test("room.here: opened only on the open (services writes opened_at and pokes /api/me then), not on a heartbeat", () => {
   const { book } = fixture();
   const open = (here = true): boolean => book.roomHere("abcdef", other, "main", here).opened;

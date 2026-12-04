@@ -976,10 +976,12 @@ export type MeData = z.infer<typeof MeData>;
 /** v = the app shell's version (a new deploy makes open tabs reload); cached = served from the Person DO. */
 export const MeResult = z.extend(MeData, {
   v: z.string(),
-  /** Your feature flags, decided by the server (src/flags.ts). dataflow "wsme": the ws-me data flow. */
+  /** Your feature flags, decided by the server (src/flags.ts). dataflow "wsme": the ws-me data flow. calls true: the
+   *  native desktop app may join calls (phase 1, decocms/chat-desktop). */
   flags: z.optional(
     z.object({
       dataflow: z.optional(z.literal("wsme")),
+      calls: z.optional(z.literal(true)),
     }),
   ),
   cached: z.optional(z.literal(true)),
