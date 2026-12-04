@@ -51,6 +51,7 @@ globalThis.fetch = Object.assign(
   realFetch,
 );
 
+// agent, run: the author is the person's own agent (its @name), and the agent posts right before it in the thread.
 // agents: the @names of the author's own agents in the room (src/agentNames.ts, roles, sandboxes), as src/router.ts
 // reads them for to_own_agent. A D1 case has none: its row does not keep them.
 // seats, reply_agent, thread_owner, to: an address case (the "to" part): the author's agents in the room, the agent
@@ -85,6 +86,10 @@ type Case = {
   /** The agents its stored refs address (refs plan, item 7), when they differ from what the text resolves to now: a
    *  rename or a removed agent since it was posted. Absent = resolved from the text (the author's seats only). */
   at_ids?: string[];
+  /** The author is an agent with this @name: the person's own (`own`), or another person's. */
+  agent?: string;
+  /** The agent posts right before it in the thread, back to the last message of a person (the loop limit). */
+  run?: number;
 };
 const args = process.argv.slice(2),
   min = Number(args[args.indexOf("--min") + 1]) || 0;
@@ -229,7 +234,8 @@ for (const c of cases) {
   const fixed = rule(
     {
       author,
-      agent: false,
+      agent: !!c.agent,
+      agents_before: c.run ?? 0,
       tag: null,
       for_who: null,
       mentions_you:
@@ -315,7 +321,8 @@ for (const c of cases) {
       : undefined);
   const base = address(
     {
-      from: c.own ? "human" : "other",
+      from: c.own ? (c.agent ? "own_agent" : "human") : "other",
+      agent_name: c.agent ?? null,
       at: addressHandles(c.text),
       // The person's @handle: their agents are @-named as `owner-<agent>` (main's address ignores it).
       owner: "owner",

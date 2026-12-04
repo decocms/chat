@@ -130,6 +130,11 @@ test("localRead: after the cursor, in order; another person's private ask and it
       msg(4, { author: OTHER, reply_to: 2, text: "Aprovar" }),
       msg(5, { author: ME, kind: "agent", deleted: 9, text: "" }),
       msg(6, { tag: "reminder", for_who: ME, author: "ai" }),
+      // Your human's agent counts as your human; another person's agent, speech in a call and the router's answer do not.
+      msg(7, { author: ME, kind: "agent" }),
+      msg(8, { author: OTHER, kind: "agent" }),
+      msg(9, { author: ME, kind: "transcript" }),
+      msg(10, { author: ME, kind: "agent", via: "roteador · Jev" }),
     ]) as unknown as Room),
     id: ROOM,
     typing: {},
@@ -137,10 +142,14 @@ test("localRead: after the cursor, in order; another person's private ask and it
   const read = localRead(room, 1, { from: 0, syncedAt: 1 });
   expect(read.messages.map((m) => [m.id, m.from_your_human, !!m.deleted])).toEqual([
     [3, true, false],
-    [5, false, true],
+    [5, true, true],
     [6, true, false],
+    [7, true, false],
+    [8, false, false],
+    [9, false, false],
+    [10, false, false],
   ]);
-  expect(read.last_id).toBe(6);
+  expect(read.last_id).toBe(10);
 });
 
 test("shadowDiff: the same read is same; missing, extra and field differences are counted by name only", () => {

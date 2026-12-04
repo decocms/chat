@@ -155,8 +155,43 @@ test("one agent's post that @names another agent of the same person wakes that a
   expect(await f.listen("bugmachine")).toBe(true);
   expect(await f.listen("claude")).toBe(false);
   expect(await f.listen("codex")).toBe(false);
-  expect(f.db.query(`SELECT 1 FROM router_log`).all()).toEqual([]);
+  // The rule decides it, as for the person's own message (Gimenes #9195): no model.
+  expect(f.db.query(`SELECT arm, decision, to_names FROM router_log`).all()).toEqual([
+    { arm: "rule", decision: "wake", to_names: JSON.stringify(["bugmachine"]) },
+  ]);
   // Its own post naming itself does not wake it either.
   const self = fixture({ agent: true, text: "@me-claude done", addr: { from: "own_agent", at: ["me-claude"], reply_agent: null, thread_owner: null, agent_name: "claude", owner: "me" } });
   expect(await self.listen("claude")).toBe(false);
+});
+
+const ownAgent = (o: Record<string, unknown> = {}) => ({
+  agent: true,
+  text: "pronto, subi o PR",
+  addr: { from: "own_agent", at: [], reply_agent: null, thread_owner: null, agent_name: "claude", owner: "me", ...o },
+});
+
+test("one agent's reply to another agent of the same person wakes that agent; a reply to itself wakes none", async () => {
+  const f = fixture(ownAgent({ reply_agent: "bugmachine" }));
+  expect(await f.listen("bugmachine")).toBe(true);
+  expect(await f.listen("claude")).toBe(false);
+  expect(await f.listen("codex")).toBe(false);
+  const self = fixture(ownAgent({ reply_agent: "claude" }));
+  for (const name of AGENTS) expect(await self.listen(name)).toBe(false);
+});
+
+test("one agent's post that names and answers no agent wakes none, with no model and no row", async () => {
+  const f = fixture(ownAgent({ thread_owner: "bugmachine" }));
+  for (const name of AGENTS) expect(await f.listen(name)).toBe(false);
+  expect(f.db.query(`SELECT 1 FROM router_log`).all()).toEqual([]);
+});
+
+test("the 5th agent post in a row wakes no agent, and the router says why", async () => {
+  const f = fixture({ ...ownAgent({ at: ["me-bugmachine"] }), text: "@me-bugmachine roda o teste", agents_before: 4 });
+  for (const name of AGENTS) expect(await f.listen(name)).toBe(false);
+  expect(f.db.query(`SELECT arm, decision, why FROM router_log`).all()).toEqual([
+    { arm: "rule", decision: "ignore", why: "5 mensagens seguidas de agents; espera uma pessoa" },
+  ]);
+  // The 4th still wakes the agent it names.
+  const fourth = fixture({ ...ownAgent({ at: ["me-bugmachine"] }), text: "@me-bugmachine roda o teste", agents_before: 3 });
+  expect(await fourth.listen("bugmachine")).toBe(true);
 });

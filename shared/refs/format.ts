@@ -12,7 +12,7 @@ export const viaLabel = (via: string | null | undefined, owner: string) =>
 
 /** you_are's note (shared/agentRules.ts says the same): the server decides who a message is for, by agent id. */
 export const YOU_ARE_NOTE =
-  "Your name can change: read you_are again in each read_room. A message of your human is for you unless it has not_for_you: true; to_agent_ids lists the ids of the agents that get it, and yours is you_are.agent_id. Never decide by comparing @names in the text. to_agent lists the same agents by their current names: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by_id that is not your agent_id, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.";
+  "Your name can change: read you_are again in each read_room. A message of your human is for you unless it has not_for_you: true. A post of another of your human's agents is for you only when it mentions you or replies to you. to_agent_ids lists the ids of the agents that get it, and yours is you_are.agent_id. Never decide by comparing @names in the text. to_agent lists the same agents by their current names: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by_id that is not your agent_id, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.";
 
 /** read_room's `you_are` for an agent with a seat (src/agent.ts). No `primary` field (msg 7268, PR 3: there is no
  *  Primary). It was kept as `true` for older CLIs, but no CLI reads it and agents with an older plugin text took it as

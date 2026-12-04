@@ -1,7 +1,8 @@
 // The router's fixed rules (src/router.ts rule()), on the cases the A/B got wrong (14/11). bun scripts/router-check.ts
-import { rule } from "../src/router-rule";
+import { agentsBefore, rule } from "../src/router-rule";
 const G = "gui@x.dev", M = "gimenes@x.dev";
 const base = { agent: false, tag: null, for_who: null, mentions_you: false, reply_author: null, epic_owner: null };
+const own = { ...base, author: M, agent: true };
 const d = (r: ReturnType<typeof rule>) => (r === null ? "model" : r === "skip" ? "skip" : r.decision);
 const cases: [string, ReturnType<typeof rule>, string][] = [
   ["Gui's request in Gui's epic, for Gimenes", rule({ ...base, author: G, epic_owner: G }, M), "ignore"],
@@ -22,7 +23,30 @@ const cases: [string, ReturnType<typeof rule>, string][] = [
   ["your reply to your agent, @mentions a person", rule({ ...base, author: M, reply_own_agent: true, tags_people: true }, M), "model"],
   ["your reply to your agent + @ another agent of yours", rule({ ...base, author: M, reply_own_agent: true, to_own_agent: true }, M), "wake"],
   ["Gui replies to his own agent, for Gimenes", rule({ ...base, author: G, reply_author: G, reply_own_agent: true }, M), "ignore"],
+  // Your agents' posts go through the same rules (Gimenes #9195): @name or reply wakes, anything else is skipped.
+  ["your agent @names another agent of yours", rule({ ...own, to_own_agent: true }, M), "wake"],
+  ["your agent replies to another agent of yours", rule({ ...own, reply_own_agent: true }, M), "wake"],
+  ["your agent posts, no @, no reply", rule(own, M), "skip"],
+  ["your agent replies to your agent + @mentions a person", rule({ ...own, reply_own_agent: true, tags_people: true }, M), "skip"],
+  ["Gui's agent @names his own agent, for Gimenes", rule({ ...base, author: G, agent: true, to_own_agent: true }, M), "skip"],
+  ["Gui's agent mentions Gimenes: Jev decides", rule({ ...base, author: G, agent: true, mentions_you: true }, M), "model"],
+  // The loop limit (AGENT_RUN): the 5th agent post in a row wakes no agent; a person's message starts the count again.
+  ["your agent @names another, 4th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 3 }, M), "wake"],
+  ["your agent @names another, 5th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 4 }, M), "ignore"],
+  ["your agent replies to another, 6th agent post in a row", rule({ ...own, reply_own_agent: true, agents_before: 5 }, M), "ignore"],
+  ["Gui's agent mentions Gimenes, 5th agent post in a row", rule({ ...base, author: G, agent: true, mentions_you: true, agents_before: 4 }, M), "ignore"],
+  ["your message after 10 agent posts: a person's message is never limited", rule({ ...base, author: M, to_own_agent: true, agents_before: 10 }, M), "wake"],
 ];
+// agentsBefore (newest first): agent → agent → agent → person → agent restarts at the person.
+const run = (kinds: (string | null)[]) => agentsBefore(kinds.map((kind) => ({ kind })));
+const counts: [string, number, number][] = [
+  ["4 agent posts", run(["agent", "agent", "agent", "agent"]), 4],
+  ["agent, agent, agent, person, agent (newest first: agent, person, …)", run(["agent", null, "agent", "agent", "agent"]), 1],
+  ["a person last", run([null, "agent", "agent"]), 0],
+  ["empty thread", run([]), 0],
+];
+
 let bad = 0;
 for (const [name, got, want] of cases) { const ok = d(got) === want; bad += +!ok; console.log(`${ok ? "ok " : "BAD"} ${name}: ${d(got)}${ok ? "" : ` (want ${want})`}`); }
+for (const [name, got, want] of counts) { const ok = got === want; bad += +!ok; console.log(`${ok ? "ok " : "BAD"} agentsBefore, ${name}: ${got}${ok ? "" : ` (want ${want})`}`); }
 if (bad) process.exit(1);

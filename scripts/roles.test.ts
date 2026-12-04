@@ -153,10 +153,13 @@ test("address 4: nothing says which agent: all live agents of the person, not th
   expect(address(msg(), []).names).toEqual([]);
 });
 
-test("address: a post of one of the person's agents is for the agents it names, never itself, else none", () => {
+test("address: a post of one of the person's agents is for the agents it names or answers, never itself, else none", () => {
   expect(address(msg({ from: "own_agent", at: ["o-claude-2"], agent_name: "claude" }), two).names).toEqual(["claude-2"]);
   expect(address(msg({ from: "own_agent", at: ["o-claude"], agent_name: "claude" }), two).names).toEqual([]);
-  expect(address(msg({ from: "own_agent", reply_agent: "claude-2", agent_name: "claude" }), two)).toEqual({ ids: [], names: [], by: "none" });
+  expect(address(msg({ from: "own_agent", reply_agent: "claude-2", agent_name: "claude" }), two)).toEqual({ ids: ["id-claude-2"], names: ["claude-2"], by: "reply" });
+  // A reply to its own post, and a post in a thread another agent owns: none (no thread owner, no "any").
+  expect(address(msg({ from: "own_agent", reply_agent: "claude", agent_name: "claude" }), two)).toEqual({ ids: [], names: [], by: "none" });
+  expect(address(msg({ from: "own_agent", thread_owner: "claude-2", agent_name: "claude" }), two)).toEqual({ ids: [], names: [], by: "none" });
 });
 
 test("agent names: claude, claude-2, … in order; codex apart; @claude is never a person's handle", () => {
