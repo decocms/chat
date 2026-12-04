@@ -238,12 +238,12 @@ test("an edit resolves its refs again and sends them in msgEdit", async () => {
     await f.book.changeMessage(
       m.id,
       { email: ME, agent: false },
-      "na verdade @claude",
+      "na verdade @ana-claude",
     ),
   ).toEqual({ ok: true });
   const refs = {
     people: [],
-    agents: [{ agent_id: f.agentId(ME), start: 11, end: 18, addresses: true }],
+    agents: [{ agent_id: f.agentId(ME), start: 11, end: 22, addresses: true }],
     unresolved: [],
   };
   expect(JSON.parse(f.row(m.id).refs!)).toEqual(refs);
@@ -251,7 +251,7 @@ test("an edit resolves its refs again and sends them in msgEdit", async () => {
     {
       t: "msgEdit",
       id: m.id,
-      text: "na verdade @claude",
+      text: "na verdade @ana-claude",
       edited: expect.any(Number),
       refs,
     },
@@ -308,7 +308,7 @@ test("read_room: ids beside the names, and participants of the members only", as
     [ROOM],
   );
   const a = f.agentId(ME);
-  const m = f.book.addMessage("main", ME, "@claude faz isso");
+  const m = f.book.addMessage("main", ME, "@ana-claude faz isso");
   await f.settle();
   f.room.run(
     `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, 's_a', ?, 'claude', ?, ?)`,
@@ -324,7 +324,7 @@ test("read_room: ids beside the names, and participants of the members only", as
   expect(msg.claimed_by).toBe("@claude");
   expect(msg.claimed_by_id).toBe(a);
   expect(msg.refs?.agents).toEqual([
-    { agent_id: a, start: 0, end: 7, addresses: true },
+    { agent_id: a, start: 0, end: 11, addresses: true },
   ]);
   expect(Object.keys(out.participants.people).sort()).toEqual([ME, OTHER]);
   expect(out.participants.agents[f.agentId(OTHER)]).toEqual({

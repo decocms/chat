@@ -12,15 +12,13 @@ export type RichContext = {
   names?: Readonly<Record<string, string>>;
   fileLabel?: string;
   fileIndex?: RichFileReader;
-  /** The person who wrote the message: their `@claude` is their own agent (src/agentNames.ts), so it renders as a
-   *  chip of that agent. `agents` = the @names of their agents that the room knows. */
+  /** The person who wrote the message: its refs, and the agents its text names by full form. */
   author?: RichAuthor;
 };
 export type RichAuthor = {
   email: string;
   /** How the app names them ("Gimenes"), for "Gimenes's claude". */
   name: string;
-  agents?: readonly string[];
   /** What its @tags named when it was posted, by folded tag (refs plan, item 10): an agent under its current name
    *  and person, or a person. The chips read this first and fall back to the text. */
   /** The room's agents by full form (shared/refs/format.ts agentFullForms): a text with no refs still names another

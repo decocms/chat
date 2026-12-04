@@ -4650,5 +4650,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The legacy Inbox dialog (`Inbox.svelte`) had no way to open any more (`HomeProps.oninbox` had no caller), so it is removed with its AppShell wiring and its two DOM tests.
 - Other options: Keep the Home's own card. Keep the inline reply on the phone.
 - Risk: medium. The rows change look; please take screens of the desktop Home and the phone's `/?inbox`.
+
+### 2026-12-03 · refs-full-form-only · An agent is mentioned only by its full form, by everyone
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes: "Vamos de nome longo para todo mundo nos mentions". A bare `@claude` matched the author's agent (or any generic name) and confused people whose room has other people's claudes.
+- Decision:
+  - `@<handle>-<agent>` is the only way to mention an agent, for its own human too; the unambiguous old `<agent>-<handle>` still resolves. A bare `@claude` is no agent: in resolveRefs and acceptClientRefs, the router's @ step (by id, and by name for rows without refs: `AddrMsg.owner`), `to_own_agent`, read_room's `to_agent` for sandboxes, the composer's @ list and tint, and the chips' text fallback.
+  - Stored refs keep their chips. `to_agent`, `claimed_by` and `you_are.name` keep their bytes; `you_are.full_name` is the mention form.
+  - Reply and thread-owner wakes are unchanged. An owner's bare `@claude` now goes to whoever the message answers or owns the thread, else every live agent.
+- Other options: Keep the short name for its own human.
+- Risk: medium. Habits: people who type `@claude` reach all their agents, not one. The rules, SKILL.md and llms.txt say how to write it.
 - Undo: Revert the commit.
 - Status: open

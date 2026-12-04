@@ -1,6 +1,7 @@
 // HARD RULE (AGENTS.md, rule 14): a change here needs `bun scripts/router-bench.ts` before the pull request, with the
 // scores before and after in the pull request. A score must not go down. New behavior gets new bench cases.
 // The router's fixed rules (src/router.ts), apart so scripts/router-check.ts can run them without the Worker.
+import { agentFullName, agentOldFullName } from "../shared/refs/format";
 export type RuleMsg = {
   author: string;
   agent: boolean;
@@ -91,6 +92,9 @@ export type AddrMsg = {
   /** The agents its @tags address (messages.refs agents with addresses: unquoted, and the author is their human; refs
    *  plan, item 7). Absent or null = refs not written yet: the @ step reads `at` by name. */
   at_ids?: string[] | null;
+  /** The person's @handle (shared/refs/format.ts ownerHandle). Set: the @ step by name reads only the full forms
+   *  `<handle>-<agent>` (and the old `<agent>-<handle>`), never a bare short name. Absent (an older room): names. */
+  owner?: string;
 };
 /** by: the signal that decided. "at" = @name, "reply" = it answers that agent, "owner" = that agent owns the thread,
  *  "router" = the router (Jev) picked the agent of an ambiguous message (msg 7268, PR 5, src/router.ts gate), "any" =
@@ -126,10 +130,17 @@ export function address(m: AddrMsg, seats: AddrSeat[]): Address {
   if (m.from !== "other") {
     // By id when the message has refs and the seats carry their agent; else by @name, as before.
     const byId = m.at_ids != null && seats.every((s) => s.agent_id);
+    const tags = (name: string) =>
+      m.owner == null
+        ? [name]
+        : [agentFullName(name, m.owner), agentOldFullName(name, m.owner)];
     const named = byId
       ? seats.filter((s) => m.at_ids!.includes(s.agent_id!))
-      : seats.filter((s) => m.at.includes(s.name));
-    if (named.length || m.at.some((h) => m.handles?.includes(h)))
+      : seats.filter((s) => tags(s.name).some((t) => m.at.includes(t)));
+    if (
+      named.length ||
+      m.at.some((h) => m.handles?.some((n) => tags(n).includes(h)))
+    )
       return pick(
         named.filter((s) => s.on && !is(s, m.agent_id, m.agent_name ?? null)),
         "at",

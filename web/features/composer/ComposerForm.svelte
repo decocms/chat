@@ -9,17 +9,12 @@
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
   import { COMPOSER_FRAME } from "./shape";
-  import { AGENT_HANDLE } from "../../../shared/agentNames";
   import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
   import { onDestroy, onMount, untrack } from "svelte";
   import { get } from "svelte/store";
-  import {
-    agentFullName,
-    ownerHandle,
-    type RefPick,
-  } from "../../../shared/refs";
+  import type { RefPick } from "../../../shared/refs";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
@@ -649,17 +644,17 @@
     mention={(handle) =>
       knownMention(handle, room, vb.knownNames) ||
       invitePicks.has(handle.toLowerCase()) ||
-      AGENT_HANDLE.test(handle.toLowerCase()) ||
-      agents.some(
-        (agent) => agent.email === room.me && agent.name === handle,
-      ) ||
-      // Another person's agent by its full form, as the chat's chips read it (chat/model.ts mentionAuthor), and
-      // whatever the @ list picked here.
+      // An agent only by its full form, yours too (Gimenes: no short aliases), as the chat's chips read it
+      // (chat/model.ts mentionAuthor); your sandboxes have no seat in the roster, so the @ list's rows add theirs.
       Object.hasOwn(agentsByFull, foldHandle(handle)) ||
-      // Your own agent by short name, also one switched off here (the @ list offers only the ones on).
-      Object.hasOwn(
-        agentsByFull,
-        agentFullName(handle, ownerHandle(room.me, room.handles?.[room.me])),
+      mentionPicks(
+        `@${handle}`,
+        handle.length + 1,
+        room,
+        {},
+        agents,
+      )?.items.some(
+        (item) => item.agent && item.handle === foldHandle(handle),
       ) ||
       refPicks.some(
         (pick) =>
