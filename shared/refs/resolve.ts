@@ -1,6 +1,6 @@
 // Tokens to ids, given a room (refs plan, item 5): who a message mentions, stored in messages.refs. Pure, no I/O.
 import { mentionWho } from "../mention";
-import { agentFullName, agentOldFullName, ownerHandle } from "./format";
+import { agentTagOf } from "./format";
 import { parseRefs } from "./parse";
 import { mentionLinks } from "../inline/mention";
 
@@ -29,24 +29,9 @@ export type MessageRefs = {
 /** @room, @sala, @todos: everyone (src/mentionmail.ts ROOM_TAGS). */
 const ROOM_TAGS = new Set(["room", "sala", "todos"]);
 
-/** The old order, `<agent>-<handle>` (format.ts agentOldFullName), by key: only a key that one agent has and that is no
- *  agent's full form. A person's tag still wins over it. */
-function oldFullForms(ctx: RefCtx, full: ReadonlyMap<string, unknown>) {
-  const out = new Map<string, RefCtx["agents"][number] | null>();
-  for (const a of ctx.agents) {
-    const key = agentOldFullName(
-      a.name,
-      ownerHandle(a.owner, ctx.handles[a.owner]),
-    );
-    out.set(key, out.has(key) || full.has(key) ? null : a);
-  }
-  return out;
-}
-
 /** Who `text` mentions. `author`: the human the message is from (an agent's message is from its human). A token can
  *  hit a person and an agent at once, as today; a tie between people reaches no one (shared/mention.ts). An agent is
- *  named only by its full form (`@bruna-claude`), by everyone, its own human too: a bare `@claude` is no agent. The old order
- *  (`@claude-bruna`) still names it when it names nothing else. */
+ *  named only by its full form (`@bruna-claude`), by everyone, its own human too: a bare `@claude` is no agent. */
 export function resolveRefs(
   text: string,
   ctx: RefCtx,
@@ -59,12 +44,8 @@ export function resolveRefs(
     handles: ctx.handles,
   };
   const full = new Map(
-    ctx.agents.map((a) => [
-      agentFullName(a.name, ownerHandle(a.owner, ctx.handles[a.owner])),
-      a,
-    ]),
+    ctx.agents.map((a) => [agentTagOf(a.name, a.owner, ctx.handles), a]),
   );
-  const old = oldFullForms(ctx, full);
   for (const t of parseRefs(text)) {
     const span = { start: t.start, end: t.end };
     if (ROOM_TAGS.has(t.key)) {
@@ -73,9 +54,8 @@ export function resolveRefs(
     }
     const who = mentionWho(t.key, people);
     // A full form that is also a person's tag (an old collision, shared/refs/collide.ts): the person wins.
-    const byFull = who ? undefined : full.get(t.key);
     // Only the full form names an agent, for everyone, its own human too (Gimenes: no short aliases).
-    const agent = byFull ?? (who ? undefined : (old.get(t.key) ?? undefined));
+    const agent = who ? undefined : full.get(t.key);
     if (who) out.people.push({ email: who, ...span });
     if (agent)
       out.agents.push({
@@ -116,8 +96,7 @@ export type SentRefs = {
 
 /** The refs of `text`, with what the client picked where the text allows it (refs plan, item 6). A sent ref is kept
  *  only when its span is a token the grammar finds in the text, the person is a member whose tag that token can be
- *  (it settles a tie between people) and the agent has a live seat here, named by that token (its full form, or the
- *  unambiguous old order). Anything else is dropped and the text decides; `addresses` is always the server's. */
+ *  (it settles a tie between people) and the agent has a live seat here, named by that token (its full form). Anything else is dropped and the text decides; `addresses` is always the server's. */
 export function acceptClientRefs(
   text: string,
   sent: SentRefs | undefined,
@@ -144,18 +123,7 @@ export function acceptClientRefs(
     const t = tokens.get(`${a.start}:${a.end}`);
     const seat = t && ctx.agents.find((s) => s.agent_id === a.agent_id);
     if (!t || !seat) continue;
-    const full = agentFullName(
-      seat.name,
-      ownerHandle(seat.owner, ctx.handles[seat.owner]),
-    );
-    if (
-      t.key !== full &&
-      // The old order, when the text alone reads it as this agent too.
-      !resolveRefs(text.slice(t.start, t.end), ctx, author).agents.some(
-        (x) => x.agent_id === seat.agent_id,
-      )
-    )
-      continue;
+    if (t.key !== agentTagOf(seat.name, seat.owner, ctx.handles)) continue;
     out.agents = out.agents.filter((x) => x.start !== t.start);
     out.agents.push({
       agent_id: seat.agent_id,

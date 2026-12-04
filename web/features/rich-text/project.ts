@@ -66,7 +66,7 @@ function mentions(text: string, context: RichContext): RichNode[] {
       at = start + token.raw.length + 1;
       continue;
     }
-    // An agent only by its full form, `<handle>-<agent>` (or the unambiguous old order), anyone's, the author's own
+    // An agent only by its full form, `<handle>-<agent>`, anyone's, the author's own
     // too: a bare `@claude` is no agent (Gimenes). A person's tag wins, as on the server.
     const who = mentionTarget(token.raw, context);
     const full = who ? undefined : context.author?.fullForms?.[token.key];

@@ -78,7 +78,7 @@ test("drafts keep their picks; malformed picks are dropped", () => {
   expect(store.read("bad")?.picks).toEqual([pick]);
 });
 
-test("rosterAgents: full forms by agent id, the old order only when unambiguous; mentionAuthor reads the text's", () => {
+test("rosterAgents: full forms by agent id; mentionAuthor reads the text's", () => {
   const roster = [
     { email: "bruna@x", name: "claude", agent_id: "a_b" },
     { email: "x-ana@x", name: "claude", agent_id: "a_xa" },
@@ -90,8 +90,6 @@ test("rosterAgents: full forms by agent id, the old order only when unambiguous;
     "bruna-claude": "a_b",
     "x-ana-claude": "a_xa",
     "ana-claude-x": "a_an",
-    // Old order: unique for bruna; claude-x-ana is both x-ana's claude and ana's claude-x, so neither.
-    "claude-bruna": "a_b",
   });
   const author = mentionAuthor(
     {
@@ -103,11 +101,6 @@ test("rosterAgents: full forms by agent id, the old order only when unambiguous;
   );
   expect(author?.fullForms).toEqual({
     "bruna-claude": {
-      agent: "bruna-claude",
-      email: "bruna@x",
-      ownerName: "bruna",
-    },
-    "claude-bruna": {
       agent: "bruna-claude",
       email: "bruna@x",
       ownerName: "bruna",

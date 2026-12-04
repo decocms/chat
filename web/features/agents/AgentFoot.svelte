@@ -19,11 +19,8 @@
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
   import AgentAddWizard from "./AgentAddWizard.svelte";
-  import {
-    AGENT_TILES,
-    agentMark as AGENT_MARK_OF,
-    agentProvider,
-  } from "../../lib/components/agent";
+  import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
+  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
   /**
@@ -203,8 +200,7 @@
   const lead = $derived(
     rows.find((row) => row.listening) ?? rows.find((row) => row.on) ?? null,
   );
-  const provider = $derived(agentProvider(lead?.kind));
-  const mark2 = $derived(AGENT_MARK_OF(provider));
+  const mark2 = $derived(AGENT_MARK_OF(lead?.kind));
   /** The row reads like yours under it: "Agent" (or "Agents"), and how it is under that. */
   const rowTitle = $derived(
     rows.length > 1 || live.length > 1
@@ -244,27 +240,24 @@
   });
 </script>
 
-{#snippet face()}<span
-    aria-hidden="true"
-    data-avatar="agent"
-    data-agent-kind={empty ? undefined : provider}
-    class={cn(
-      "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-sm",
-      empty
-        ? "border-[1.5px] border-dashed border-muted-foreground text-muted-foreground"
-        : AGENT_TILES[provider],
-    )}
-    ><span
-      class={foot === "working"
-        ? "inline-block animate-[spin_3s_linear_infinite] motion-reduce:animate-none"
-        : ""}>{mark2}</span
-    >{#if !empty}<span
+{#snippet face()}{#if empty}<span
+      aria-hidden="true"
+      data-avatar="agent"
+      class="flex size-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-dashed border-muted-foreground text-sm text-muted-foreground"
+      >{mark2}</span
+    >{:else}<span class="relative shrink-0"
+      ><AgentMark
+        via={lead?.kind}
+        spin={foot === "working"}
+        class="size-7 rounded-lg text-sm"
+      /><span
+        aria-hidden="true"
         class={cn(
           "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
           DOT[foot],
         )}
-      ></span>{/if}</span
-  ><span class={FOOT_TEXT}
+      ></span></span
+    >{/if}<span class={FOOT_TEXT}
     ><span data-foot-title class={FOOT_TITLE}>{rowTitle}</span><span
       data-foot-sub
       class={cn(

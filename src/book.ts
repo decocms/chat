@@ -166,8 +166,7 @@ import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
 import {
   addressTags,
-  agentFullName,
-  agentOldFullName,
+  agentTagOf,
   agentLabel,
   ownerHandle,
   parseRefs,
@@ -1925,9 +1924,7 @@ export class Book extends DurableObject<Env> {
     return (kind, id) => {
       if (kind !== "agent") return undefined;
       const s = seats.find((x) => x.agent_id === id);
-      return s
-        ? agentFullName(s.name, ownerHandle(s.email, handles[s.email]))
-        : undefined;
+      return s ? agentTagOf(s.name, s.email, handles) : undefined;
     };
   }
   async handles(): Promise<Record<string, string>> {
@@ -6330,7 +6327,7 @@ export class Book extends DurableObject<Env> {
     },
     handles: string[],
     /** The person's @handle (ownerHandle): their agents are @-named only as `<handle>-<agent>`. */
-    ownerTag?: string,
+    ownerTag: string,
   ): AddrMsg {
     const from =
       (m.author === email && !m.kind) ||
@@ -6385,7 +6382,7 @@ export class Book extends DurableObject<Env> {
       agent_id: from === "own_agent" ? (m.agent_id ?? null) : null,
       handles,
       at_ids: addressedIds(m.refs),
-      ...(ownerTag != null ? { owner: ownerTag } : {}),
+      owner: ownerTag,
     };
   }
   /** The person's agents that are not seats but have @names here: their sandboxes and the room's roles. */
@@ -6723,16 +6720,12 @@ export class Book extends DurableObject<Env> {
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) =>
       tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
-    // @<handle>-<sandbox name> in your human's message addresses that one agent (only its full form, or the old order:
-    // no short names); the others leave it alone.
-    const ownTag = ownerHandle(email, tagPeople.handles[email]);
+    // @<handle>-<sandbox name> in your human's message addresses that one agent (only its full form: no short
+    // names); the others leave it alone.
     const toAgents = (t: string) => {
       const tags = addressTags(t).map((m) => foldHandle(m));
       return to.agents.filter((n) =>
-        tags.some(
-          (h) =>
-            h === agentFullName(n, ownTag) || h === agentOldFullName(n, ownTag),
-        ),
+        tags.includes(agentTagOf(n, email, tagPeople.handles)),
       );
     };
     // Without an address (a sandbox): what @names another of the human's agents is not for it.
@@ -7044,10 +7037,7 @@ export class Book extends DurableObject<Env> {
               {
                 name: x.name,
                 owner: x.email,
-                full: agentFullName(
-                  x.name,
-                  ownerHandle(x.email, tagPeople.handles[x.email]),
-                ),
+                full: agentTagOf(x.name, x.email, tagPeople.handles),
               },
             ]),
         ),
@@ -7350,7 +7340,16 @@ export class Book extends DurableObject<Env> {
     // stats) still runs: the Claude is working.
     if (!silent) {
       if (choices && ASK_OPENER.test(text))
-        this.ctx.waitUntil(this.askWait(email, m.id, thread, text, m.choices));
+        this.ctx.waitUntil(
+          this.askWait(
+            email,
+            m.id,
+            thread,
+            text,
+            m.choices,
+            m.agent_kind ?? m.via ?? null,
+          ),
+        );
       // Anything else it says is for its human, like a mention (Gimenes #5427): a number on the room until they read it.
       else this.ctx.waitUntil(this.ownAgentWait(email, m));
     }
@@ -8037,6 +8036,8 @@ export class Book extends DurableObject<Env> {
     thread: string,
     text: string | null,
     choices: string | null = null,
+    /** The agent's kind (or its model, on an older client): the Inbox's tile. */
+    via: string | null = null,
   ) {
     const bookId = this.get("book_id");
     if (!bookId) return;
@@ -8071,7 +8072,7 @@ export class Book extends DurableObject<Env> {
         ? (this.epics().find((e) => e.id === thread)?.title ?? "")
         : "";
     await this.env.DB.prepare(
-      `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts, about) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?)`,
+      `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts, about, via) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
     )
       .bind(
         bookId,
@@ -8082,6 +8083,7 @@ export class Book extends DurableObject<Env> {
         text.split("\n").slice(0, 2).join(" ").slice(0, 300),
         Date.now(),
         choices,
+        via,
       )
       .run();
     await poke(this.env, [email], { t: "me" });
