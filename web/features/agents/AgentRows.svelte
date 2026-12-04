@@ -379,7 +379,7 @@
         {#if renaming === p.id}
           <form
             data-agent-rename={p.id}
-            class="flex items-center gap-1.5 py-1 pr-1 pl-1"
+            class="flex min-h-11 items-center gap-2.5 py-1 pr-1 pl-2.5"
             onsubmit={(event) => {
               event.preventDefault();
               void rename(p);

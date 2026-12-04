@@ -2,6 +2,7 @@ import { mount, unmount } from "svelte";
 import Gallery from "./Gallery.svelte";
 import RoomLayoutFixture from "./RoomLayoutFixture.svelte";
 import CallFixture from "./CallFixture.svelte";
+import AgentFootFixture from "./AgentFootFixture.svelte";
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");
@@ -10,7 +11,9 @@ export function mountGallery(target: Element) {
       ? RoomLayoutFixture
       : probe === "call"
         ? CallFixture
-        : Gallery,
+        : probe === "agent-foot"
+          ? AgentFootFixture
+          : Gallery,
     { target },
   );
   return () => unmount(instance);

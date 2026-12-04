@@ -426,6 +426,66 @@ try {
     "Initial mobile Chat must have positive usable height with real setup content and default closed sheets",
   );
 
+  // Your agents (Gimenes): every face one box in one column, vertically centred in its row, and the loading
+  // skeleton's face on the loaded face's exact pixels (no shift when the agents land).
+  await page.goto(`${base}${galleryPath}?probe=agent-foot`, {
+    waitUntil: "domcontentloaded",
+  });
+  const foot = page.locator("[data-agent-foot-probe]");
+  const faces = () =>
+    foot.evaluate((root) =>
+      [...root.querySelectorAll('[data-agent-foot] [data-avatar="agent"]')].map(
+        (face) => {
+          const box = face.getBoundingClientRect();
+          const row = face.closest(
+            "[data-agent-summary], [data-agent], [data-agent-sandbox], [data-agent-foot]",
+          )!;
+          const line = row.getBoundingClientRect();
+          return {
+            width: box.width,
+            height: box.height,
+            x: box.x,
+            centerY: box.y + box.height / 2,
+            rowCenterY: line.y + line.height / 2,
+            loading: !!face.closest('[data-agent-foot="loading"]'),
+          };
+        },
+      ),
+    );
+  const sameFaces = (list: Awaited<ReturnType<typeof faces>>) => {
+    const [first] = list;
+    assert(first, "Your agents shows a face");
+    for (const face of list) {
+      assert.equal(face.width, 32, JSON.stringify(list));
+      assert.equal(face.height, first.height, JSON.stringify(list));
+      assert(Math.abs(face.x - first.x) < 0.5, JSON.stringify(list));
+      assert(
+        Math.abs(face.centerY - face.rowCenterY) < 0.5,
+        JSON.stringify(list),
+      );
+    }
+    return first;
+  };
+  await expect(foot.locator('[data-agent-foot="loading"]')).toBeVisible();
+  const loadingFaces = await faces();
+  assert.equal(loadingFaces.length, 1);
+  const skeletonFace = sameFaces(loadingFaces);
+  await foot.getByRole("button", { name: "Load agents", exact: true }).click();
+  await expect(foot.locator("[data-agent-summary]")).toBeVisible();
+  const summaryFace = sameFaces(await faces());
+  for (const key of ["width", "height", "x", "centerY"] as const)
+    assert(
+      Math.abs(summaryFace[key] - skeletonFace[key]) < 0.5,
+      `skeleton face ${key} ${skeletonFace[key]} vs loaded ${summaryFace[key]}`,
+    );
+  await foot.locator("[data-agent-summary]").click();
+  await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  const loadedFaces = await faces();
+  assert.equal(loadedFaces.length, 5, JSON.stringify(loadedFaces));
+  sameFaces(loadedFaces);
+  report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
+  assert.deepEqual(errors, []);
+
   report.status = "passed";
 } catch (error) {
   report.status = interrupted ? "interrupted" : "failed";

@@ -9714,6 +9714,59 @@ test("denied agent metadata can recover through explicit read-only retry", async
   expect(owner.current()).toBe(true);
   expect(target.textContent).toContain("Recovered agent");
 }, 30_000);
+test("Seus agents: the summary face and every row face (on, off, working, cloud) are one box (FOOT_FACE)", async () => {
+  const { FOOT_FACE } = await import("../web/features/agents/footShape");
+  const row = (id: string, kind: "claude" | "codex", on: boolean) => ({
+    id,
+    name: id,
+    kind,
+    machine: "m1",
+    machine_name: "Mac",
+    managed: false,
+    online: true,
+    on,
+    listening: on,
+    working: id === "a1",
+  });
+  const owner = {
+    account: "me@test",
+    roomId: "room1",
+    current: () => true,
+    state: writable({
+      data: {
+        claude_on: true,
+        sandboxes: [],
+        agents: [],
+        machines: [],
+        mine: [row("a1", "claude", true), row("a2", "codex", false)],
+      },
+      now: 0,
+      askedAt: 0,
+      hasAgent: true,
+    }),
+  } as unknown as ComponentProps<
+    typeof import("../web/features/agents/AgentFoot.svelte").default
+  >["owner"];
+  const target = document.createElement("div");
+  document.body.append(target);
+  const view = mountView("agentFoot", target, {
+    owner,
+    lang: "en",
+    origin: "https://chat.decocms.com",
+    onopen: () => {},
+  });
+  active.push(view);
+  flushSync();
+  await tick();
+  (target.querySelector("[data-agent-summary]") as HTMLElement).click();
+  flushSync();
+  await tick();
+  const faces = [...target.querySelectorAll('[data-avatar="agent"]')];
+  expect(faces.length).toBeGreaterThanOrEqual(3);
+  for (const face of faces)
+    for (const c of FOOT_FACE.split(" "))
+      expect(face.classList.contains(c), face.outerHTML).toBe(true);
+});
 test("Seus agents with no agent yet: no accordion, one button (Conectar) that opens the wizard", async () => {
   const owner = {
     account: "me@test",
