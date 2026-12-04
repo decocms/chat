@@ -19,6 +19,7 @@ import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
+import { agentSentVia } from "../shared/sentVia";
 import { selfIn, type Self } from "./agentNames";
 import {
   AGENT_HEADER,
@@ -2841,6 +2842,8 @@ async function call(
           auto,
           a.shipped === true,
           self.id,
+          // Where it posts from (a sandbox, the CLI or another MCP client): shown when its person shows it.
+          agentSentVia(me),
         );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()), // raw-text: the hook's opener prefix of a tool's input

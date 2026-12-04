@@ -23,6 +23,11 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     invite: z.optional(
       z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
     ),
+    // The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
+    // author shows it (users.show_message_via).
+    sent_via: z.optional(z.string()),
+    // The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it.
+    via: z.optional(z.string()),
   }),
   z.object({ t: z.literal("files.get") }),
   z.object({

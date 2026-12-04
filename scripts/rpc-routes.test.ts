@@ -54,7 +54,12 @@ const conn = {
 
 function fixture(overrides: Partial<ApiServices> = {}) {
   const writes: { query: string; values: (string | number | null)[] }[] = [];
-  const posted: { room: string; text: string; thread: string }[] = [];
+  const posted: {
+    room: string;
+    text: string;
+    thread: string;
+    sentVia?: string;
+  }[] = [];
   const pages: Record<string, unknown>[] = [];
   const uploaded: { room: string; type: string; size: number; name: string }[] =
     [];
@@ -150,8 +155,13 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       pages.push({ link: room, ...query });
       return { kind: "private" };
     },
-    humanPost: async (room, text, thread) => {
-      posted.push({ room, text, thread });
+    humanPost: async (room, text, thread, _clientId, extra) => {
+      posted.push({
+        room,
+        text,
+        thread,
+        ...(extra?.sentVia ? { sentVia: extra.sentVia } : {}),
+      });
       return text.trim()
         ? { ok: true, id: 42, thread }
         : { ok: false, error: "empty" };
@@ -419,6 +429,10 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     setProfilePublic: async (on) => ({ handle: "test", public: on }),
     setReadReceipts: async (on) => ({ on }),
     setAutoApprove: async (on) => ({ on }),
+    setMessageVia: async (on) => {
+      saved.push({ table: "message_via", value: String(on) });
+      return { on };
+    },
     setHandle: async (handle) =>
       handle === "taken" ? { error: "taken" as const } : { handle },
     routerStats: async (room) => {
@@ -514,6 +528,38 @@ test("post validates HTTP input and preserves success and business-error respons
   expect(f.posted).toEqual([
     { room: "room", text: "hello", thread: "epic" },
     { room: "room", text: " ", thread: "main" },
+  ]);
+});
+
+test("post: the app it was sent from goes to the room checked; Android Auto's via: car is android-auto", async () => {
+  const f = fixture();
+  for (const body of [
+    { text: "a", sent_via: "ios" },
+    { text: "b", via: "car" },
+    { text: "c", sent_via: "fax" },
+    { text: "d" },
+  ])
+    expect((await f.json("/api/books/room/post", body)).status).toBe(200);
+  expect(f.posted.map((p) => p.sentVia)).toEqual([
+    "ios",
+    "android-auto",
+    undefined,
+    undefined,
+  ]);
+});
+
+test("POST /api/me/message-via: { on } as auto-approve, saved and answered; another body is a 400", async () => {
+  const f = fixture();
+  const on = await f.json("/api/me/message-via", { on: true });
+  expect(on.status).toBe(200);
+  expect(await on.json()).toEqual({ on: true });
+  const off = await f.json("/api/me/message-via", { on: false });
+  expect(await off.json()).toEqual({ on: false });
+  for (const body of [{}, { on: "yes" }, { show_message_via: true }])
+    expect((await f.json("/api/me/message-via", body)).status).toBe(400);
+  expect(f.saved.filter((s) => s.table === "message_via")).toEqual([
+    { table: "message_via", value: "true" },
+    { table: "message_via", value: "false" },
   ]);
 });
 

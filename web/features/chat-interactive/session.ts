@@ -13,6 +13,7 @@ import {
 import { answers, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { createAction, type Phase } from "../optimistic";
+import { sentViaHere } from "../pwa/platform";
 export type InteractiveState = { phase: Phase; error: string };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
 type Operation = {
@@ -166,6 +167,7 @@ export function createInteractiveSession(
           reply_to: messageId,
           // One click = one answer: the room returns the first one if this send repeats.
           client_id: crypto.randomUUID(),
+          sent_via: sentViaHere(),
         },
         { kind: "reply" },
         request,

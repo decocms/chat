@@ -32,6 +32,11 @@ export const PostMessageBody = z.object({
       multi: z.optional(z.boolean()),
     }),
   ),
+  /** The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
+   *  author shows it (users.show_message_via). */
+  sent_via: z.optional(z.string()),
+  /** The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it. */
+  via: z.optional(z.string()),
 });
 export type PostMessageBody = z.infer<typeof PostMessageBody>;
 
@@ -969,6 +974,9 @@ export const MeData = z.object({
   read_receipts: z.optional(z.boolean()),
   /** "Aprovar tudo" (Settings → Account): every permission of your agents is approved by the server. Off unless turned on. */
   auto_approve: z.optional(z.boolean()),
+  /** "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', store the app
+   *  they were sent from (messages.sent_via). Off unless turned on. Absent from older caches. */
+  show_message_via: z.optional(z.boolean()),
   /** How many DMs you archived: the DM list links to the Archive when there is one. Absent from older caches. */
   archived_dms: z.optional(z.number()),
 });
@@ -1467,6 +1475,10 @@ export const ReadReceiptsBody = z.object({ on: z.boolean() });
 export const AutoApproveBody = z.object({ on: z.boolean() });
 export const AutoApproveResult = z.object({ on: z.boolean() });
 export type AutoApproveResult = z.infer<typeof AutoApproveResult>;
+/** POST /api/me/message-via: show where you send your messages from (shared/sentVia.ts), the same body as auto-approve. */
+export const MessageViaBody = z.object({ on: z.boolean() });
+export const MessageViaResult = z.object({ on: z.boolean() });
+export type MessageViaResult = z.infer<typeof MessageViaResult>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });
 export type ReadReceiptsResult = z.infer<typeof ReadReceiptsResult>;
 export const ProfileSettingsResult = z.object({

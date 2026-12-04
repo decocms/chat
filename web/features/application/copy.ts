@@ -1479,6 +1479,12 @@ const EN: Readonly<Record<string, string>> = {
     "Not confirmed yet. Review the current state before trying again.",
   "Conferi o estado atual": "I reviewed the current state",
   "Fechar e ver a home": "Close and see the home",
+  // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
+  "via {app}": "via {app}",
+  "Mostrar de onde envio minhas mensagens": "Show where I send messages from",
+  "Suas mensagens novas mostram o app, como “via Decochat for iOS”.":
+    "Your new messages show the app, like “via Decochat for iOS”.",
+  "Não deu para salvar. Tente de novo.": "Could not save. Try again.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

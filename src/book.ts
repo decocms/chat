@@ -122,6 +122,7 @@ import {
   type Ring,
 } from "../shared/room";
 import { isMarkDone } from "../shared/epicStatus";
+import { humanSentVia, type SentVia } from "../shared/sentVia";
 import {
   unreadLine,
   unreadWaitRef,
@@ -163,6 +164,8 @@ class Refused {
 const REPEAT_WINDOW_MS = 10_000;
 /** How many of the thread's newest rows that fallback looks at: a bounded scan, not the whole thread. */
 const REPEAT_SCAN_ROWS = 50;
+/** How long a room keeps an author's "show where I send from" (Book.sentViaFor) before it reads D1 again. */
+export const SENT_VIA_TTL_MS = 30_000;
 /** How recent an agent's "doing" ack must be to count as the request of a thread it opens without from_message_id. */
 const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
@@ -596,6 +599,8 @@ export class Book extends DurableObject<Env> {
       // "Unread for you" (pingUnread): the id of the message (or the thread's newest, for a task or a question that
       // arrived) that made the conversation unread for this person; NULL = read. -1 = moved from unread_waits.
       ["thread_reads", "ping_id INTEGER"],
+      // The app a message was sent from (shared/sentVia.ts), only when its author shows it. Written once, at the insert.
+      ["messages", "sent_via TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -3499,6 +3504,34 @@ export class Book extends DurableObject<Env> {
     );
   }
 
+  /** Who shows where they send from (users.show_message_via), per author, for SENT_VIA_TTL_MS: one D1 read per author
+   *  and room in that time, not one per message. The setting's change pokes only the person's apps, so a room can keep
+   *  the old value until the entry is old. */
+  private showsVia = new Map<string, { on: boolean; at: number }>();
+  /** The app to store on a message of `email` (a person, or one of their agents: the person's setting): the app that
+   *  the client said, when they show it, else null. No client app: no read. */
+  async sentViaFor(
+    email: string,
+    app: SentVia | null | undefined,
+  ): Promise<SentVia | null> {
+    if (!app) return null;
+    const now = Date.now();
+    const kept = this.showsVia.get(email);
+    if (kept && now - kept.at < SENT_VIA_TTL_MS) return kept.on ? app : null;
+    const row = await this.env.DB.prepare(
+      `SELECT show_message_via FROM users WHERE email = ?`,
+    )
+      .bind(email)
+      .first<{ show_message_via: number | null }>()
+      .catch(() => undefined);
+    // D1 did not answer: nothing is stored, and the next message reads again.
+    if (row === undefined) return null;
+    const on = row?.show_message_via === 1;
+    if (this.showsVia.size > 1000) this.showsVia.clear();
+    this.showsVia.set(email, { on, at: now });
+    return on ? app : null;
+  }
+
   // ---- mutations (shared by humans over WS and by AI tools) ----
   addMessage(
     thread: string,
@@ -3522,6 +3555,8 @@ export class Book extends DurableObject<Env> {
       shipped?: boolean;
       /** The agent (`a_` id) that wrote it (refs plan, item 5). */
       agentId?: string;
+      /** The app it was sent from, already checked against its author's setting (sentViaFor). */
+      sentVia?: SentVia | null;
     } = {},
   ): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
@@ -3549,7 +3584,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3569,6 +3604,7 @@ export class Book extends DurableObject<Env> {
         extra.agentKind ?? null,
         extra.shipped ? 1 : null,
         extra.agentId ?? null,
+        extra.sentVia ?? null,
       )
       .one().id as number;
     const m: Msg = {
@@ -3593,6 +3629,7 @@ export class Book extends DurableObject<Env> {
       ...(extra.agentName ? { agent_name: extra.agentName } : {}),
       ...(extra.agentKind ? { agent_kind: extra.agentKind } : {}),
       ...(extra.shipped ? { shipped: true } : {}),
+      ...(extra.sentVia ? { sent_via: extra.sentVia } : {}),
     };
     // quiet: @vibe's routine lines (done/reopened, nudges, the issue feed): drawn in the thread, but no unread dot,
     // no listener wake, no chime and no mention e-mail; the morning/evening catch-up carries them.
@@ -7596,10 +7633,14 @@ export class Book extends DurableObject<Env> {
     autoApproved = false,
     shipped = false,
     agentId?: string,
+    /** The app the agent posts from (shared/sentVia.ts agentSentVia): kept only when its person shows it. */
+    sentVia?: SentVia,
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
     const text = await this.linkText(clipText(raw.trim(), MESSAGE_TEXT_LIMIT));
+    // Read before the repeat checks, so no wait comes between them and the insert.
+    const app = await this.sentViaFor(email, sentVia);
     // "Aprovar tudo" already approved this permission ask (src/agent.ts post): it is stored closed "auto" and quiet, a
     // record only. No wait, no user center row, no push, no chime (Gimenes, thread 5295eb60).
     const silent = autoApproved && !!choices && isPermissionAsk(text);
@@ -7709,6 +7750,7 @@ export class Book extends DurableObject<Env> {
       agentKind: agentKind?.slice(0, 20) || undefined,
       shipped: (shipped && done) || undefined,
       agentId: agentId || undefined,
+      sentVia: app,
     });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
@@ -8967,12 +9009,16 @@ export class Book extends DurableObject<Env> {
       routed?: boolean;
       files?: string[];
       poll?: { question: string; options: string[]; multi?: boolean };
+      /** The app it was sent from (shared/sentVia.ts): kept only when the author shows it (sentViaFor). */
+      sentVia?: SentVia | null;
     },
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
     const clientId = send?.clientId;
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
     const text = await this.linkText(clipText(raw.trim(), MESSAGE_TEXT_LIMIT));
+    // Read before the repeat check, so no wait comes between it and the insert.
+    const sentVia = await this.sentViaFor(email, send?.sentVia);
     // Files must already be this room's (uploaded here by a member); a poll needs a question and two options.
     const ids = (send?.files ?? []).slice(0, MESSAGE_FILE_LIMIT);
     const files = ids.length
@@ -9025,6 +9071,7 @@ export class Book extends DurableObject<Env> {
         ? this.addMessage(thread, email, text, {
             files,
             clientId,
+            sentVia,
           })
         : null;
     const polled = poll
@@ -10340,6 +10387,11 @@ export class Book extends DurableObject<Env> {
         const text = await this.linkText(
           clipText(String(m.text ?? "").trim(), MESSAGE_TEXT_LIMIT),
         );
+        // Read before the repeat check, so no wait comes between it and the insert.
+        const sentVia = await this.sentViaFor(
+          email,
+          humanSentVia(m.sent_via, m.via),
+        );
         const thread = this.knownThread(String(m.thread)) ? m.thread : null;
         const ids = Array.isArray(m.files)
           ? m.files.map(String).slice(0, MESSAGE_FILE_LIMIT)
@@ -10372,6 +10424,7 @@ export class Book extends DurableObject<Env> {
           files,
           replyTo,
           clientId: m.client_id,
+          sentVia,
         });
         // The file open beside the chat when they wrote (Gui #2408): "isso aqui" means that page, so their Claude
         // gets it with the message (read_room viewing).

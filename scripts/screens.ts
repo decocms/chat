@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--drafts] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--drafts] [--sent-via] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { $ } from "bun";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 import { dmId } from "../src/dm";
+import { MIN_CLI } from "../src/minCli";
 import { switchOn } from "./test-mcp";
 
 const base = process.env.SCREENS_ORIGIN ?? "http://127.0.0.1:8797";
@@ -2362,6 +2363,7 @@ try {
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
+  if (flag("sent-via")) await sentViaScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -4056,8 +4058,13 @@ async function topbarScreens(
  * as answered, and their Claude waited forever). The test agent connects with OAuth as the dev email (like
  * scripts/agent-check.ts). The run fails if the line does not show, if the click alone answers, or if the typed answer
  * does not reach permission_wait. 1440 px (Portuguese) and 390 px (English). */
-/** A test agent of `email` (OAuth as that person, then an MCP session): returns its tool call. */
-async function connectTestAgent(email: string, clientName: string) {
+/** A test agent of `email` (OAuth as that person, then an MCP session): returns its tool call. `headers` go on each
+ *  MCP call, as a client's own headers (x-deco-chat-cli: the deco-chat CLI). */
+async function connectTestAgent(
+  email: string,
+  clientName: string,
+  headers: Record<string, string> = {},
+) {
   const redirect = "http://127.0.0.1:9/cb";
   const b64 = (b: ArrayBuffer | Uint8Array) =>
     Buffer.from(b instanceof Uint8Array ? b : new Uint8Array(b)).toString(
@@ -4133,6 +4140,7 @@ async function connectTestAgent(email: string, clientName: string) {
     const r = await fetch(`${base}/mcp`, {
       method: "POST",
       headers: {
+        ...headers,
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
         ...(session ? { "mcp-session-id": session } : {}),
@@ -6125,4 +6133,167 @@ async function dmUnreadScreens(
   if (!count) throw new Error("dmunread: the rail's DM has no red number");
   if (dot && !flag("before"))
     throw new Error("dmunread: the DM row still has the left dot");
+}
+
+/**
+ * "Sent via" (--sent-via, shared/sentVia.ts): the app a message was sent from, after its time ("· via Decochat for
+ * iOS"), like "Twitter for iPhone". The test email turns "Mostrar de onde envio minhas mensagens" on, sends a message
+ * from the web composer (web), posts one with `sent_via: "ios"` (as the iOS app does), and its test agent posts through
+ * the CLI (x-deco-chat-cli) with its model ("via Decochat CLI · Claude Opus 5.5"). Then the setting goes off and, once
+ * the room's copy of it is old (src/book.ts SENT_VIA_TTL_MS, 30 s), one more message from the composer has no label.
+ * The setting goes on again, and it saves the room and Settings › Account with the row on, at 1440 px (Portuguese) and
+ * 390 px (English), light and dark. At the end the setting is off again, as for a new person. The run fails if a label
+ * is missing, has other text or is cut, if it is not next to the time at 1440 px or on its own line under the name at
+ * 390 px (without the dot), if the message sent with the setting off has one, or if the row is missing or off.
+ */
+async function sentViaScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok)
+      throw new Error(`sent-via: ${path} answered ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  const setVia = async (on: boolean) => {
+    if ((await post("/api/me/message-via", { on })).on !== on)
+      throw new Error(`sent-via: the setting did not save ${on}`);
+  };
+  try {
+    await setVia(true);
+    // The deco-chat CLI says its version; the oldest one that the room tools take is enough here.
+    const agent = await connectTestAgent(email, "Claude Code (test)", {
+      "x-deco-chat-cli": MIN_CLI,
+    });
+    const { room_id } = (await agent("create_room", {
+      title: "De onde veio",
+    })) as { room_id: string };
+    await agent.switchOn(room_id);
+    const model = "Claude Opus 5.5";
+    const writer = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+    });
+    await writer.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    // The agent's posts come between the test email's, so each message starts a group and has its own name line.
+    const messages: [text: string, label: string | null][] = [
+      ["Mandei esta do computador.", "via Decochat for Web"],
+      ["Li. Rodo os testes e volto.", `via Decochat CLI · ${model}`],
+      ["E esta do celular, a caminho.", "via Decochat for iOS"],
+      ["Os testes passaram.", `via Decochat CLI · ${model}`],
+      ["Desliguei a opção: esta vai sem o app.", null],
+    ];
+    await send(writer, messages[0][0]);
+    await agent("post", { room_id, text: messages[1][0], model });
+    await post(`/api/books/${room_id}/post`, {
+      text: messages[2][0],
+      thread: "main",
+      sent_via: "ios",
+    });
+    await agent("post", { room_id, text: messages[3][0], model });
+    await setVia(false);
+    // The room reads the setting again only when its copy is 30 s old (src/book.ts SENT_VIA_TTL_MS).
+    await writer.waitForTimeout(31_000);
+    await send(writer, messages[4][0]);
+    await writer.close();
+    await setVia(true);
+    for (const [width, lang] of [
+      [1440, "pt"],
+      [390, "en"],
+    ] as const)
+      for (const scheme of ["light", "dark"] as const) {
+        const phone = width < 500;
+        const context = await browser.newContext({
+          viewport: { width, height: phone ? 844 : 900 },
+          locale: lang === "en" ? "en-US" : "pt-BR",
+          colorScheme: scheme,
+          ...(phone ? { isMobile: true, hasTouch: true } : {}),
+        });
+        const page = await context.newPage();
+        const tag = `${scheme}-${width}`;
+        await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+        await page
+          .locator("[data-chat-message]", { hasText: messages[4][0] })
+          .waitFor({ timeout: 10000 });
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, `sent-via-room-${tag}.png`) });
+        shots.push(`sent-via-room-${tag}.png`);
+        for (const [text, label] of messages) {
+          const message = page.locator("[data-chat-message]", {
+            hasText: text,
+          });
+          const via = message.locator("[data-sent-via]");
+          if (label === null) {
+            if (await via.count())
+              throw new Error(
+                `sent-via ${tag}: "${text}" was sent with the setting off and has a label`,
+              );
+            continue;
+          }
+          if ((await via.count()) !== 1)
+            throw new Error(`sent-via ${tag}: "${text}" has no label`);
+          // What shows: "· via …" next to the time; on the phone, the line under the name, without the dot.
+          const shown = await via.evaluate((node) => ({
+            text: (node as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+            cut: node.scrollWidth > node.clientWidth,
+          }));
+          const wanted = phone ? label : `· ${label}`;
+          if (shown.text !== wanted || shown.cut)
+            throw new Error(
+              `sent-via ${tag}: "${text}" shows "${shown.text}"${shown.cut ? " (cut)" : ""}, not "${wanted}"`,
+            );
+          const [time, box] = await Promise.all([
+            message.locator("[data-message-head] time").first().boundingBox(),
+            via.boundingBox(),
+          ]);
+          const placed =
+            !!time &&
+            !!box &&
+            (phone
+              ? box.y >= time.y + time.height - 2
+              : Math.abs(time.y + time.height / 2 - (box.y + box.height / 2)) <=
+                2);
+          if (!placed)
+            throw new Error(
+              `sent-via ${tag}: the label of "${text}" is not ${phone ? "under the name" : "next to the time"}`,
+            );
+        }
+        await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
+        const row = page.locator("[data-message-via-setting]");
+        await row.waitFor({ timeout: 10000 });
+        await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
+        await page.waitForTimeout(400);
+        const title =
+          lang === "en"
+            ? "Show where I send messages from"
+            : "Mostrar de onde envio minhas mensagens";
+        if (!(await row.textContent())?.includes(title))
+          throw new Error(
+            `sent-via ${tag}: the setting's row has no "${title}"`,
+          );
+        if (
+          (await row
+            .locator('[role="switch"]')
+            .getAttribute("aria-checked")) !== "true"
+        )
+          throw new Error(`sent-via ${tag}: the setting's row is not on`);
+        await page.screenshot({
+          path: join(out, `sent-via-settings-${tag}.png`),
+        });
+        shots.push(`sent-via-settings-${tag}.png`);
+        await context.close();
+      }
+  } finally {
+    // Off by default: the next runs (and their agents' messages) start without labels.
+    await setVia(false);
+  }
 }

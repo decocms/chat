@@ -1,6 +1,7 @@
 import { client } from "../../lib/client/api";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { mediaType } from "../composer/model";
+import { sentViaHere } from "../pwa/platform";
 import {
   AgentGrantsResult,
   InboxResult,
@@ -108,6 +109,8 @@ export function createHomeApi(fetcher?: FetchLike) {
         ...(extra.routed ? { routed: true } : {}),
         ...(extra.files?.length ? { files: extra.files } : {}),
         ...(extra.poll ? { poll: extra.poll } : {}),
+        // The app it is sent from: the room keeps it only when you show it (shared/sentVia.ts).
+        sent_via: sentViaHere(),
       }),
     /** One file into a room, as the room's composer uploads it (POST /api/books/:id/files). */
     upload: (id: string, file: File, signal?: AbortSignal) =>

@@ -3888,6 +3888,41 @@ describe("chat", () => {
     expect(saved).toEqual([false]);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
+  test("Mostrar de onde envio minhas mensagens: off by default, in Portuguese and English, saves the switch", async () => {
+    const target = window.document.createElement("div");
+    window.document.body.append(target);
+    const saved: boolean[] = [];
+    const view = mountView("messageVia", target, {
+      on: false,
+      lang: "pt",
+      save: async (on: boolean) => (saved.push(on), on),
+    });
+    active.push(view);
+    const row = target.querySelector<HTMLElement>(
+      "[data-message-via-setting]",
+    )!;
+    expect(row.textContent).toContain("Mostrar de onde envio minhas mensagens");
+    expect(row.textContent).toContain("via Decochat for iOS");
+    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    toggle.click();
+    await tick();
+    flushSync();
+    expect(saved).toEqual([true]);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    const english = window.document.createElement("div");
+    window.document.body.append(english);
+    active.push(
+      mountView("messageVia", english, {
+        on: true,
+        lang: "en",
+        save: async (on: boolean) => on,
+      }),
+    );
+    expect(
+      english.querySelector("[data-message-via-setting]")?.textContent,
+    ).toContain("Show where I send messages from");
+  });
   test("people and agents share one seen stack: no badge on a person, not yourself, names in the tooltip", async () => {
     const person = (id: number, author: string, text: string) => ({
       ...message(id, text),
@@ -4315,6 +4350,46 @@ describe("chat", () => {
     expect(target.querySelector("#m3 [data-choices]") !== null).toBe(true);
     expect(target.querySelector("#m3 [data-vote]") !== null).toBe(true);
     expect(target.querySelectorAll("#m2 [data-thread-card]")).toHaveLength(2);
+  });
+  test("the app a message was sent from shows after its time; an agent's model joins it; none without it", () => {
+    const person = {
+      ...message(1, "oi"),
+      author: "ana@test",
+      kind: null,
+      sent_via: "ios",
+    };
+    const agent = {
+      ...message(2, "feito"),
+      via: "Claude Opus 5.5",
+      agent_name: "claude-3",
+      agent_kind: "claude",
+      sent_via: "cli",
+    };
+    // An older agent message: its name above is the model, so the line does not say it again.
+    const older = {
+      ...message(3, "antigo"),
+      author: "bia@test",
+      via: "Claude Opus 5.5",
+      sent_via: "mcp",
+    };
+    const plain = { ...message(4, "sem app"), author: "caio@test", kind: null };
+    const unknown = {
+      ...message(5, "outro app"),
+      author: "dani@test",
+      kind: null,
+      sent_via: "fax",
+    };
+    const { target } = renderChat({
+      ...fixture(),
+      messages: [person, agent, older, plain, unknown],
+    });
+    const line = (id: number) =>
+      target.querySelector(`#m${id} [data-sent-via]`)?.textContent ?? null;
+    expect(line(1)).toBe("· via Decochat for iOS");
+    expect(line(2)).toBe("· via Decochat CLI · Claude Opus 5.5");
+    expect(line(3)).toBe("· via Decochat MCP");
+    expect(line(4)).toBeNull();
+    expect(line(5)).toBeNull();
   });
   test("an agent's message and its ack lines show the agent as the room's list does: its @name and its kind's mark (Gimenes #6546)", () => {
     // agent_kind wins over the model: a Claude agent that reported a GPT model is still Claude's mark.
