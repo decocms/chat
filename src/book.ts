@@ -6008,7 +6008,13 @@ export class Book extends DurableObject<Env> {
     const bookId = this.get("book_id");
     if (!bookId || m.thread === "main" || m.for_who) return;
     if (m.tag === "issue" || m.tag === "call") return;
-    const epic = this.epics().find((e) => e.id === m.thread);
+    // One row, not epics(): this runs on every thread message.
+    const epic = this.sql
+      .exec<{ title: string; done: number | null }>(
+        `SELECT title, done FROM epics WHERE id = ?`,
+        m.thread,
+      )
+      .toArray()[0];
     if (!epic || epic.done) return;
     const rows = this.sql
       .exec<{
