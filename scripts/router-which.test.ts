@@ -5,7 +5,7 @@
 // server here (src/decision-provider.ts), never the real one.
 import { afterAll, expect, test } from "bun:test";
 import { address, choices, picked, type AddrSeat } from "../src/router-rule";
-import { PICK_NO, PICK_YES, whichOf, type AgentChoice } from "../src/router-jev";
+import { lastAgentOwner, lastSpeaker, peopleTagged, PICK_NO, PICK_YES, recentLine, whichOf, type AgentChoice } from "../src/router-jev";
 
 const seat = (name: string, o: Partial<AddrSeat> = {}): AddrSeat => ({ id: `id-${name}`, name, on: true, online: true, role: null, ...o });
 const human = { from: "human" as const, at: [] as string[], reply_agent: null, thread_owner: null, owner: "o" };
@@ -105,4 +105,24 @@ test("the @ step by name reads only the person's full forms; a bare short name i
   // A sandbox (not a seat here) by its full form is addressed too, and none of the seats gets it.
   expect(address({ ...msg, at: ["ana-sb"], handles: ["sb"] }, seats)).toMatchObject({ names: [], by: "at" });
   expect(address({ ...msg, at: ["sb"], handles: ["sb"] }, seats)).toMatchObject({ by: "any" });
+});
+
+// `recent` is one line per message (src/book.ts routerInput, recentLine): a newline in an agent's message must not
+// start a line that reads as a person ("O chip em si está certo: …" read as a person, #9157).
+test("lastSpeaker reads a multi-line agent message as the agent's", () => {
+  const recent = [
+    recentLine("Gimenes", false, "o chip do agent mostra o nome errado"),
+    recentLine("Gimenes", true, "**Diagnóstico**\n\nO chip em si está certo: link com id → nome atual"),
+  ].join("\n");
+  expect(recent.split("\n")).toHaveLength(2);
+  expect(lastSpeaker(recent)).toEqual({ who: "Gimenes", agent: true });
+  expect(lastAgentOwner(recent)).toBe("Gimenes");
+  // Without one line per message, the last physical line reads as a person: the bug.
+  expect(lastSpeaker("Gimenes (Claude): **Diagnóstico**\nO chip em si está certo: link")).toEqual({ who: "O chip em si está certo", agent: false });
+});
+
+test("peopleTagged: the @people a message is said to, less the author and a cc", () => {
+  expect(peopleTagged("Ana Souza", "@bruno olha isso")).toEqual(["bruno"]);
+  expect(peopleTagged("Ana Souza", "corrige o login, cc @bruno")).toEqual([]);
+  expect(peopleTagged("Ana Souza", "@ana lembrete pra mim")).toEqual([]);
 });

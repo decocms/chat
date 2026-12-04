@@ -35,6 +35,19 @@ export function taggedOthers(name: string, text: string) {
 /** The @handles that a "cc" copies in ("cc @ana", "cc: @ana @bruno"): people copied, not people spoken to. */
 export const copiedIn = (text: string) => copiedTags(text);
 
+/** The people a message is said to: its @handles other than the author's (taggedOthers), less the ones a "cc" only
+ *  copies in. own() and the router's rule for a reply to your agent (src/router-rule.ts) read the same list. */
+export function peopleTagged(name: string, text: string) {
+  const cc = copiedIn(text);
+  return taggedOthers(name, text).filter((t) => !cc.has(t));
+}
+
+/** One message of `recent` (src/book.ts routerInput) as one line, "Name: text" or "Name (Claude): text": a newline
+ *  inside the text would start a line that lastSpeaker and lastAgentOwner read as another speaker ("O chip em si está
+ *  certo: …" read as a person, #9157). */
+export const recentLine = (who: string, agent: boolean, text: string) =>
+  `${who}${agent ? " (Claude)" : ""}: ${text.replace(/\s*\n\s*/g, " ")}`;
+
 /** In `recent` ("Name: text" or "Name (Claude): text" lines), the person whose agent wrote last, if any. */
 export function lastAgentOwner(recent: string) {
   let owner = "";
@@ -66,7 +79,7 @@ export async function own(env: Env, name: string, memory: string, m: JevMsg): Pr
   const first = (s: string) => s.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
   // A "cc @person" copies that person in (D1 router_feedback, 2026-11-28): it is not a sign that the message is for them.
   const cc = copiedIn(m.text), tagged = taggedOthers(name, m.text); // raw-text: JevMsg comes flat from Book.routerInput
-  const others = tagged.filter((t) => !cc.has(t)), copied = tagged.filter((t) => cc.has(t));
+  const others = peopleTagged(name, m.text), copied = tagged.filter((t) => cc.has(t)); // raw-text: JevMsg comes flat from Book.routerInput
   const lastAgent = lastAgentOwner(m.recent), before = lastSpeaker(m.recent);
   const otherAgent = !!lastAgent && first(lastAgent) !== first(name);
   const answering = !!before && !before.agent && first(before.who) !== first(name) && before.who !== "@vibe";

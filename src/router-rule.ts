@@ -12,6 +12,10 @@ export type RuleMsg = {
   epic_owner: string | null;
   /** Your message calls one of your agents by its @name (src/agentNames.ts, a role or a sandbox). */
   to_own_agent?: boolean;
+  /** Your message replies to a message of one of your agents (src/book.ts addrInput reply_agent). */
+  reply_own_agent?: boolean;
+  /** Your message @mentions a person, not only in a "cc" (src/router-jev.ts peopleTagged). */
+  tags_people?: boolean;
 };
 /** Decisions that need no model: whose message it is, and what it answers. null = ask the arm. */
 export function rule(
@@ -29,14 +33,24 @@ export function rule(
   // on 13/11 a request of Gui's was missed when the router could ignore his messages.
   // Calling one of your agents by name (@claude-2, @reviewer) is the override when Jev gets it wrong (Gimenes #5440,
   // #5547): it wakes, with no model. Which of your agents acts is shared/roles.ts wakes.
-  if (m.author === email)
-    return m.to_own_agent
-      ? {
-          arm: "rule",
-          decision: "wake",
-          why: "você chamou o seu agent pelo nome",
-        }
-      : null;
+  // A reply to one of your agents' messages is said to that agent: it wakes too, with no model (Gimenes, Dec 2026:
+  // Jev read short replies as talk to people and the agent "parou"). A reply that also @mentions a person stays with
+  // Jev (own(), line 0.5): "@pedro olha o que meu agent fez" is for Pedro. Which agent gets it is address().
+  if (m.author === email) {
+    if (m.to_own_agent)
+      return {
+        arm: "rule",
+        decision: "wake",
+        why: "você chamou o seu agent pelo nome",
+      };
+    if (m.reply_own_agent && !m.tags_people)
+      return {
+        arm: "rule",
+        decision: "wake",
+        why: "você respondeu ao seu agent",
+      };
+    return null;
+  }
   // Another person's message that doesn't mention you is for whoever it answers or whoever owns the epic. Jev read
   // Gui's requests to his own Claude as work for Gimenes's (for_them 0.75), and Haiku answered one in Gimenes's name
   // (#2250, 14/11). No model needed to see who it's addressed to.
