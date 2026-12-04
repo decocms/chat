@@ -29,6 +29,7 @@
     size = "row",
     surface = "sidebar",
     dotOnPhone = false,
+    tooltip = true,
     class: className = "",
   }: {
     input: StateBadgeInput;
@@ -40,6 +41,8 @@
     surface?: "sidebar" | "background";
     /** The room's phone drawer (Gimenes #8556): unread is a dot there, not a number. */
     dotOnPhone?: boolean;
+    /** Off where the parent row already shows these lines in its own tooltip (InboxRow, Gimenes #8905). */
+    tooltip?: boolean;
     class?: string;
   } = $props();
   const t = $derived(copy ?? createApplicationCopy(lang));
@@ -80,7 +83,7 @@
 {#if model?.kind === "wait" || model?.kind === "unread"}<span
     role="img"
     aria-label={label}
-    title={tip || undefined}
+    title={(tooltip && tip) || undefined}
     data-state-badge={model.kind === "wait" ? (model.top ?? "wait") : "unread"}
     data-tier={model.tier}
     data-count={model.kind === "wait" ? model.count : undefined}
@@ -110,7 +113,7 @@
     ></span>{/if}{:else if model?.kind === "news"}<span
     role="img"
     aria-label={label}
-    title={tip || undefined}
+    title={(tooltip && tip) || undefined}
     data-state-badge="news"
     class={cn(
       "inline-block size-2 shrink-0 rounded-full bg-muted-foreground",
@@ -120,7 +123,7 @@
   ></span>{:else if model?.kind === "own"}<span
     role="img"
     aria-label={label}
-    title={tip || undefined}
+    title={(tooltip && tip) || undefined}
     data-state-badge="own"
     data-stale={model.stale || undefined}
     class={cn(
