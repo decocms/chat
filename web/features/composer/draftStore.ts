@@ -22,6 +22,8 @@ export type DraftStore = {
     },
   ): void;
   remove(key: string): void;
+  /** Every stored draft with its key (the list of a room's unsent drafts, composer/drafts.ts `unsent`). */
+  all(): { key: string; draft: StoredDraft }[];
   /** Removes every stored draft (sign-out). */
   clear(): void;
 };
@@ -104,6 +106,17 @@ export function storageDrafts(
       try {
         storage?.removeItem(PREFIX + key);
       } catch {}
+    },
+    all() {
+      const out: { key: string; draft: StoredDraft }[] = [];
+      for (const k of keys()) {
+        let draft: StoredDraft | undefined;
+        try {
+          draft = parse(storage?.getItem(k) ?? null);
+        } catch {}
+        if (draft) out.push({ key: k.slice(PREFIX.length), draft });
+      }
+      return out;
     },
     clear() {
       for (const k of keys())

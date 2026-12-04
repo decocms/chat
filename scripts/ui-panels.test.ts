@@ -5363,6 +5363,39 @@ describe("stable sidebar integration", () => {
     flushSync();
     expect(name.getAttribute("aria-current")).toBe("page");
   });
+  test("an unsent draft marks its thread's row and the room's name as it is typed, not the open thread, and leaves with the text", async () => {
+    const room = fixture();
+    const drafts = createComposerDrafts();
+    const id = room.epics[0]!.id;
+    const scope = { account: room.me, roomId: room.id, thread: id };
+    const h = sidebar(room, { thread: "main", drafts });
+    const settle = async () => {
+      await tick();
+      flushSync();
+    };
+    const row = () =>
+      h.target.querySelector(`[data-inbox-row="${id}"] [data-inbox-draft]`);
+    const main = () => h.target.querySelector("[data-main-draft]");
+    expect(row()).toBeNull();
+    drafts.entry(scope).edit("meio pensamento");
+    drafts.entry({ ...scope, thread: "main" }).edit("na principal");
+    await settle();
+    expect(row()?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Rascunho: meio pensamento",
+    );
+    // The main thread is open: its composer shows the draft, the room's name does not.
+    expect(main()).toBeNull();
+    h.view.update({ ...h.props, thread: id });
+    await settle();
+    expect(row()).toBeNull();
+    expect(main()?.getAttribute("aria-label")).toBe("Rascunho não enviado");
+    expect(main()?.closest("button[data-room-home]")).not.toBeNull();
+    drafts.entry({ ...scope, thread: "main" }).edit("  ");
+    await settle();
+    expect(main()).toBeNull();
+    h.destroy();
+    drafts.dispose();
+  });
   test("the threads list has no Nova thread and no title form: a thread starts from a message (Gimenes #4286)", () => {
     const rendered = sidebar(fixture());
     expect(rendered.target.querySelector("[data-new-epic]")).toBeNull();

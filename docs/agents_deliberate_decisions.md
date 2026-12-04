@@ -4768,3 +4768,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. On a Mac with the system shortcut "Switch to Desktop N" turned on (off by default), macOS takes ⌃ with a digit and the second binding does nothing. The menu of the deco.chat app (decocms/chat-desktop) was not checked for ⌘ with a digit.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · feat/sidebar-draft-indicator · An unsent draft marks its thread's row
+
+- Agent: Claude Fable 5.2
+- Context: The request: a thread in the sidebar with a draft written in its composer but not sent turns orange or yellow and shows an icon, so that a person finds their place. It did not say what the row shows, what a draft is, or what the open thread and the main thread do.
+- Decision:
+  - The row shows the draft in place of the last message, as WhatsApp does: the `pencil-01` icon and "Rascunho: <text>" ("Draft:"). Only the pencil and the label have the warning color. The title, the time, the badge and the progress bar do not change. The warning color is also the color of a stale thread's ring and of a status bar, but those are a ring and a bar: the pencil and the word are what say "draft". The row has no new background.
+  - A draft is typed text (not only spaces), an app's quote, or a file in the composer. A reply with no text is not a draft. A draft with no text shows the name of its first quote or file.
+  - The row of the open thread does not show its draft. Its composer is on screen with the text, and the row would change on each key.
+  - The main thread has no row. On a computer the room's name is its entry, so the name shows the pencil (with the label "Rascunho não enviado") when the main thread has a draft and is not open. The phone's drawer has no entry for the main thread, so it shows nothing there. The narrow rail and the DM list show nothing.
+  - A draft does not change the order of the rows or the "Pra você" chip.
+  - The source is the composer's own draft store (`createComposerDrafts`, `localStorage`), with one new read: `unsent(account, room)`. An open composer answers for its thread, and the browser's copy answers for the others, so the marks are right after a reload. The sidebar reads it again on the store's `changes`. There is no second store and no server change.
+  - `inbox.ts` did not change: the row gets the draft from `InboxList` as a prop.
+  - No new `track()` event: the mark is a state of an existing row, not a new surface.
+- Other options: Tint the whole row (it reads as a selected or hovered row, and as the stale color). Add the pencil next to the badge and keep the last message (the line has no space at 256 px, and the draft text is what helps a person find their place). Mark the open thread too. Sort the threads with a draft first (another pull request changes the order). Keep the drafts on the server for all devices (not asked).
+- Risk: low. A draft typed in another tab of the same browser shows after the next change of a draft in this tab or a reload, because the store sends no event between tabs. Files are kept only in memory, so a draft with only files is not marked after a reload.
+- Undo: Revert the commit.
+- Status: open
