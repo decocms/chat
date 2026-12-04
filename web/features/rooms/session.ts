@@ -241,10 +241,11 @@ export function createRoomsSession(
         },
       );
     },
-    /** ✓ on a wait of yours (m a message, r an answer, b your agent stuck): /api/waits/resolve, hidden at once. */
+    /** ✓ on a wait of yours (m a message, r an answer, b your agent stuck, u a thread's news): /api/waits/resolve,
+     *  hidden at once. */
     resolve(bookId: string, ref: string) {
       if (
-        !/^[mrb]/.test(ref) ||
+        !/^[mrbu]/.test(ref) ||
         !get(personal.state).me?.waits.some(
           (wait) => wait.book_id === bookId && wait.ref === ref,
         )

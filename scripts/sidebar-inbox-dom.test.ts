@@ -564,7 +564,7 @@ test("skeletons match their real rows pixel for pixel: the same height-affecting
   target.remove();
 });
 
-test("phone drawer (Gimenes #8556): no search in the chip bar and no message counts; desktop keeps both", () => {
+test("phone drawer (Gimenes #8556): no search in the chip bar and no message counts; desktop keeps the search", () => {
   const view = render(
     baseRoom({
       at: 1,
@@ -599,13 +599,12 @@ test("phone drawer (Gimenes #8556): no search in the chip bar and no message cou
   for (const chip of view.target.querySelectorAll("[data-inbox-chip]"))
     expect(/\d/.test(chip.textContent ?? "")).toBe(false);
   expect(view.target.querySelector("[data-inbox-pins]") ?? true).toBeTruthy();
-  // An unread row: the count is desktop only; the phone gets a grey dot without a number (StateBadge).
-  const badge = view.target.querySelector('[data-state-badge="unread"]')!;
-  expect(badge.textContent?.trim()).toMatch(/^\d+$/);
-  expect(classes(badge).has("max-md:hidden")).toBe(true);
-  const dot = view.target.querySelector('[data-state-badge-phone="unread"]')!;
-  expect(classes(dot).has("md:hidden")).toBe(true);
+  // An unread row that is not for you: a small dot, no number, on the phone and the desktop (Gimenes: the room's
+  // number is the sum of its threads; a thread for you gets its number from its news, a u wait).
+  expect(view.target.querySelector('[data-state-badge="unread"]')).toBeNull();
+  const dot = view.target.querySelector('[data-state-badge="news"]')!;
   expect(dot.textContent).toBe("");
+  expect(classes(dot).has("bg-muted-foreground")).toBe(true);
   view.done();
 });
 

@@ -134,3 +134,39 @@ test("the server's SQL counts like needsYou, over every wait, with no cap", asyn
   expect(counts.r1).toEqual({ e1: 3, main: 1 });
   expect(totalNeedsYou(counts)).toBe(74);
 });
+
+// A thread's news (u<thread>, shared/threadForYou.ts, Gimenes): 1 per thread, and opening the thread reads it with its
+// m and r, so it counts 1 together with them, on the app and on the server.
+test("a thread's news (u) counts 1, together with its m and r; the server's SQL agrees", async () => {
+  expect(needsYou([w("ue1", "e1")])).toBe(1);
+  expect(needsYou([w("ue1", "e1"), w("m3", "e1"), w("r4", "e1")])).toBe(1);
+  expect(needsYou([w("ue1", "e1"), w("t3", "e1")])).toBe(2);
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT);
+    CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
+    CREATE TABLE books (id TEXT, title TEXT);
+    INSERT INTO books VALUES ('r1', 'r1'); INSERT INTO members VALUES ('r1', 'voce@example.com', NULL);`);
+  const listed = [
+    w("ue1", "e1"),
+    w("m3", "e1"),
+    w("ue2", "e2"),
+    w("ue3", "e3"),
+    w("t5", "e3"),
+  ];
+  for (const wait of listed)
+    db.query(
+      `INSERT INTO waits (book_id, ref, email, thread, author, text, ts) VALUES (?, ?, 'voce@example.com', ?, ?, ?, ?)`,
+    ).run(
+      wait.book_id,
+      wait.ref,
+      wait.thread,
+      wait.author,
+      wait.text,
+      Date.now(),
+    );
+  const counts = await waitCountsFor(d1(db), "voce@example.com");
+  expect(counts).toEqual(needsYouCounts(listed));
+  expect(counts).toEqual({ r1: { e1: 1, e2: 1, e3: 2 } });
+  // The room's number is the sum of its threads.
+  expect(roomNeedsYou(counts, "r1")).toBe(4);
+});

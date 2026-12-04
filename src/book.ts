@@ -114,6 +114,7 @@ import {
   type Ring,
 } from "../shared/room";
 import { isMarkDone } from "../shared/epicStatus";
+import { unreadWaitRef, unreadWaitTargets } from "../shared/threadForYou";
 import { STALE_THREAD_MS, threadWaitText } from "../shared/threadWait";
 import {
   notificationFrom,
@@ -508,6 +509,7 @@ export class Book extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS routed (msg_id INTEGER PRIMARY KEY, thread TEXT, author TEXT, text TEXT);
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
+      CREATE TABLE IF NOT EXISTS unread_waits (email TEXT, thread TEXT, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS latency_seen (msg_id INTEGER, email TEXT, stage TEXT, PRIMARY KEY (msg_id, email, stage));
       CREATE TABLE IF NOT EXISTS claims (msg_id INTEGER PRIMARY KEY, agent TEXT, email TEXT, name TEXT, ts INTEGER);
     `);
@@ -991,6 +993,11 @@ export class Book extends DurableObject<Env> {
     );
     this.set("review_dismissed", JSON.stringify(dismissed));
     const gone = epics.filter((e) => e.done).map((e) => e.id);
+    // A done thread's news goes with its other waits (the D1 delete below).
+    this.sql.exec(
+      `DELETE FROM unread_waits WHERE thread IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(gone),
+    );
     const DB = this.env.DB;
     this.ctx.waitUntil(
       DB.batch([
@@ -2176,6 +2183,10 @@ export class Book extends DurableObject<Env> {
         // No wake plan read the room (roles, no seats, an error): the refs are written on their own.
         if (m.refs == null)
           this.storeRefs(m.id, m.text ?? "", m.author, m.mentions);
+        // The thread's news (u) is written before the pokes, so the /api/me they bring already counts it.
+        await this.unreadWaits(m, members).catch((e) =>
+          console.error("unread waits", String(e)),
+        );
         const groups = new Map<string, { to?: string[]; emails: string[] }>();
         const held: [string, Extract<WakePlan, { hold: true }>][] = [];
         for (const e of members) {
@@ -5925,6 +5936,32 @@ export class Book extends DurableObject<Env> {
       thread,
       id,
     );
+    // Reading the thread reads its news (u<thread>). The room's own copy says if there is one, so a heartbeat costs no
+    // D1 write.
+    if (
+      this.sql
+        .exec(
+          `DELETE FROM unread_waits WHERE email = ? AND thread = ? RETURNING email`,
+          email,
+          thread,
+        )
+        .toArray().length
+    )
+      this.ctx.waitUntil(
+        this.clearUnreadWait(email, thread).catch((e) =>
+          console.error("unread wait read", String(e)),
+        ),
+      );
+  }
+  async clearUnreadWait(email: string, thread: string) {
+    const bookId = this.get("book_id");
+    if (!bookId) return;
+    const r = await this.env.DB.prepare(
+      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ?`,
+    )
+      .bind(bookId, email, unreadWaitRef(thread))
+      .run();
+    if (r.meta.changes) await poke(this.env, [email], { t: "me" });
   }
   /** The thread a person's tab shows (/ws ?t=, then "thread.open"). Kept on the socket, so it outlives hibernation. */
   socketThread(ws: WebSocket): string | null {
@@ -5942,18 +5979,115 @@ export class Book extends DurableObject<Env> {
   }
   /** A message went into `thread`: everyone whose tab shows that thread saw it, and so did its author. */
   readInThread(thread: string, id: number, author: string | null) {
-    const here = [
+    for (const email of new Set([
+      ...this.threadViewers(thread),
+      ...(author ? [author] : []),
+    ]))
+      this.readThread(email, thread, id);
+  }
+  /** Who looks at `thread` now: a tab that shows it (not a peek from the Inbox). */
+  threadViewers(thread: string): string[] {
+    return [
       ...this.sockets()
         .filter(
           (ws) => !this.isPeekSocket(ws) && this.socketThread(ws) === thread,
         )
-        .map((ws) => this.ctx.getTags(ws)[0]),
+        .map((ws) => this.ctx.getTags(ws)[0]!),
       ...Object.entries(this.httpHere())
         .filter(([, v]) => v.thread === thread && !v.peek)
         .map(([e]) => e),
     ];
-    for (const email of new Set([...here, ...(author ? [author] : [])]))
-      this.readThread(email, thread, id);
+  }
+  /** A message went into a thread: everyone it is for (shared/threadForYou.ts: they wrote there, were mentioned, their
+   *  agent wrote or reacted there, or something waits on them there) gets the thread's news, one u<thread> wait per
+   *  thread and person (Gimenes: "novidade numa conversa sua"), with the newest message as its text. Not its author,
+   *  not who looks at the thread now, not in main (only its mentions count) nor a done thread. Reading the thread
+   *  clears it (readThread), and so does done (epicsChanged). One D1 statement per message, which also adds the people
+   *  with a wait in the thread (the rule's `need`). */
+  async unreadWaits(m: Parameters<Book["addrInput"]>[1], members: string[]) {
+    const bookId = this.get("book_id");
+    if (!bookId || m.thread === "main" || m.for_who) return;
+    if (m.tag === "issue" || m.tag === "call") return;
+    const epic = this.epics().find((e) => e.id === m.thread);
+    if (!epic || epic.done) return;
+    const rows = this.sql
+      .exec<{
+        id: number;
+        author: string;
+        kind: string | null;
+        reactions: string | null;
+        refs: string | null;
+        card: string | null;
+      }>(
+        `SELECT id, author, kind, reactions, refs, card FROM messages WHERE thread = ? AND deleted IS NULL AND private_to IS NULL AND id <= ?`,
+        m.thread,
+        m.id,
+      )
+      .toArray();
+    const self = rows.find((r) => r.id === m.id);
+    // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads).
+    if (!self || self.card) return;
+    const json = <T>(text: string | null): T | null => {
+      try {
+        return text ? (JSON.parse(text) as T) : null;
+      } catch {
+        return null;
+      }
+    };
+    const refsOfNew =
+      m.refs != null
+        ? typeof m.refs === "string"
+          ? json<MessageRefs>(m.refs)
+          : m.refs
+        : parseRefs(m.text ?? "").length
+          ? await this.refsOf(m.text ?? "", m.author, m.mentions).catch(
+              () => null,
+            )
+          : null;
+    const lines = rows.map((r) => ({
+      author: r.author,
+      kind: r.kind,
+      reactions: json<Record<string, string[]>>(r.reactions),
+      mentions: (
+        (r.id === m.id ? refsOfNew : json<MessageRefs>(r.refs))?.people ?? []
+      ).map((p) => p.email),
+    }));
+    const seen = new Set(this.threadViewers(m.thread));
+    const allowed = members.filter((e) => e !== m.author && !seen.has(e));
+    if (!allowed.length) return;
+    const to = unreadWaitTargets({
+      thread: m.thread,
+      done: false,
+      author: m.author,
+      people: allowed,
+      lines,
+    });
+    const r = await this.env.DB.prepare(
+      `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts)
+       SELECT ?1, ?2, email, ?3, ?4, ?5, ?6, ?7 FROM (
+         SELECT value AS email FROM json_each(?8)
+         UNION SELECT email FROM waits WHERE book_id = ?1 AND thread = ?3 AND ref NOT LIKE 'u%'
+       ) WHERE email IN (SELECT value FROM json_each(?9))
+       RETURNING email`,
+    )
+      .bind(
+        bookId,
+        unreadWaitRef(m.thread),
+        m.thread,
+        epic.title,
+        m.author,
+        (m.text ?? "").slice(0, 280),
+        m.ts,
+        JSON.stringify(to),
+        JSON.stringify(allowed),
+      )
+      .all<{ email: string }>();
+    for (const { email } of r.results)
+      this.sql.exec(
+        `INSERT OR IGNORE INTO unread_waits (email, thread) VALUES (?, ?)`,
+        email,
+        m.thread,
+      );
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
    *  Claude's. A person seen here for the first time starts with none. */

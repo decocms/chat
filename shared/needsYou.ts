@@ -1,9 +1,11 @@
 // "Precisa de você": the one number the tray, a room's tile, a folder and a thread show, from the waits (D1 `waits`,
 // MeWait). Browser-safe. It counts per action, not per item: one reply in a thread answers its asks and mentions (m),
-// the answers to your requests (r) and its ready-to-close (an urgent e) together (src/book.ts answeredHere), so they
-// count 1 together; each task in review (t) and each question of your Claude (a, b) needs its own action and counts 1.
+// the answers to your requests (r) and its ready-to-close (an urgent e) together (src/book.ts answeredHere), and
+// opening it reads its news (u: new messages in a thread that is for you, shared/threadForYou.ts), so they count 1
+// together; each task in review (t) and each question of your Claude (a, b) needs its own action and counts 1.
 // A quiet thread of yours (e, neither ready nor stale: shared/threadWait.ts) never counts, else the number never goes
-// to zero. A room = the sum of its threads; the tray = the sum of the rooms. Unread messages are not counted here.
+// to zero. A room = the sum of its threads; the tray = the sum of the rooms. Other unread messages are not counted
+// here (a thread that is not for you shows only a dot).
 // The server sends the same numbers for every wait, with no cap (src/rooms.ts waitCountsFor, NEEDS_YOU_SQL).
 import { isThreadWait, urgentThreadWait } from "./threadWait";
 
@@ -17,11 +19,11 @@ export type NeedsYouWait = {
 /** How many actions waits on you, per room, per thread: {room: {thread: n}}. Threads with 0 are left out. */
 export type NeedsYouCounts = Record<string, Record<string, number>>;
 
-/** A wait that counts at all: every m/r/t/a/b, and a thread wait only when it is urgent. */
+/** A wait that counts at all: every m/r/u/t/a/b, and a thread wait only when it is urgent. */
 const counts = (wait: Pick<NeedsYouWait, "ref" | "text" | "author">) =>
-  isThreadWait(wait) ? urgentThreadWait(wait) : /^[mrtab]/.test(wait.ref);
+  isThreadWait(wait) ? urgentThreadWait(wait) : /^[mrutab]/.test(wait.ref);
 
-/** The waits of one thread as one number: m + r + an urgent e count 1 together, each t, a and b counts 1. */
+/** The waits of one thread as one number: m + r + u + an urgent e count 1 together, each t, a and b counts 1. */
 export function needsYou(
   waits: readonly Pick<NeedsYouWait, "ref" | "text" | "author">[],
 ) {

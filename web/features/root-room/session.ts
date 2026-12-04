@@ -12,6 +12,8 @@ import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
+import { optimisticWaits } from "../waits/optimistic";
+import { unreadWaitRef } from "../../../shared/threadForYou";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
@@ -444,8 +446,18 @@ export function createRootRoomSession(options: {
         room: current.room && readThread(current.room, thread),
       }));
       // The Book reads the thread for this tab, and what arrives in it while it shows (a suggestion is no thread).
-      if (before.thread !== thread && !thread.startsWith("pre:"))
+      // Its news (u<thread>, src/book.ts readThread) goes at once, before /api/me says so.
+      if (before.thread !== thread && !thread.startsWith("pre:")) {
         before.connection?.send({ t: "thread.open", thread });
+        const roomId = before.roomId;
+        if (roomId)
+          optimisticWaits
+            .hide(
+              (wait) =>
+                wait.book_id === roomId && wait.ref === unreadWaitRef(thread),
+            )
+            .settle("ok");
+      }
     },
     send(command: RoomCommand): boolean {
       if (!active) return false;
