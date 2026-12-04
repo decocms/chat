@@ -57,6 +57,7 @@ import { caughtMessage } from "./providerMetadata";
 import { LEGACY_DEFAULT_TITLE } from "./legacy";
 import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
+import { messageThreadTitle } from "../shared/messageThreadTitle";
 import {
   FIX_THREAD_OWNERS_SQL,
   THREAD_OWNER_TRIGGERS_SQL,
@@ -5641,10 +5642,7 @@ export class Book extends DurableObject<Env> {
     )
       return;
     const line = flatText(text).replace(/\s+/g, " ").trim(),
-      cut =
-        line.length > 70
-          ? `${line.slice(0, 70).replace(/\s+\S*$/, "")}…`
-          : line;
+      cut = cutTitle(line);
     const id = this.createEpic(
       cut,
       [{ title: this.en ? "Answer in the doc" : "Responder no doc" }],
@@ -5665,6 +5663,7 @@ export class Book extends DurableObject<Env> {
     );
     this.setDoc(`# ${cut}\n`, "tasks", undefined, id); // an answer's doc starts empty: the answer goes here, not a plan template (pushed to open tabs)
     this.epicsChanged();
+    this.nameThreadLater(id, cut, msgId);
     await this.wakeAt(Date.now() + ANSWER_NUDGE_MS);
     await this.agentOpenDoc(bookId, email, id);
   }
@@ -8089,22 +8088,42 @@ export class Book extends DurableObject<Env> {
     this.set(`auto:${id}`, "1");
     this.sql.exec(`UPDATE epics SET status = 'doing' WHERE id = ?`, id);
     this.epicsChanged();
+    this.nameThreadLater(id, cut, msgId, `auto:${id}`);
+    return id;
+  }
+  /** After the caller returns, the model names thread `id`, made from message `msgId` with the cut text `cut`
+   *  (nameWorkThread): the ack's thread, "Abrir thread" on a message, the answer_thread router action. */
+  nameThreadLater(id: string, cut: string, msgId: number, guard?: string) {
+    const m = this.sql
+      .exec<{ text: string; reply_to: number | null }>(
+        `SELECT text, reply_to FROM messages WHERE id = ?`,
+        msgId,
+      )
+      .toArray()[0];
+    if (!m) return;
+    const line = flatText(m.text).replace(/\s+/g, " ").trim();
     // Read as nobody: a private message (a Claude's ⏸/❓ for this person) must not reach a title every member sees.
     const quote = m.reply_to
       ? this.quotes([m.reply_to], (e) => e, "").get(m.reply_to)?.text // raw-text: Book.quotes returns it flat
       : undefined;
     this.ctx.waitUntil(
-      this.nameWorkThread(id, cut, line, quote).catch((e) =>
+      this.nameWorkThread(id, cut, line, quote, guard).catch((e) =>
         console.error("thread title", String(e)),
       ),
     );
-    return id;
   }
-  /** The model's title for a thread an ack opened (workThread). Only while the thread still has the cut text and no
-   *  start_thread took it (auto:<id>): a title an agent or a person gave always wins. Null or a timeout: the cut text stays. */
-  async nameWorkThread(id: string, cut: string, text: string, quote?: string) {
+  /** The model's title for a thread made from a message. Only while the thread still has the cut text and, for an
+   *  ack's thread, no start_thread took it (`guard` = auto:<id>): a title an agent or a person gave always wins. Null
+   *  or a timeout: the cut text stays. */
+  async nameWorkThread(
+    id: string,
+    cut: string,
+    text: string,
+    quote?: string,
+    guard?: string,
+  ) {
     const title = await this.suggestThreadTitle(text, quote);
-    if (!title || title === cut || this.get(`auto:${id}`) !== "1") return;
+    if (!title || title === cut || (guard && this.get(guard) !== "1")) return;
     if (
       this.sql
         .exec<{ title: string }>(`SELECT title FROM epics WHERE id = ?`, id)
@@ -10377,11 +10396,22 @@ export class Book extends DurableObject<Env> {
         // One thread per message (Gimenes #5068): the app offers "Abrir thread" then; this is a race with someone else.
         if (from !== undefined && this.epicsFrom(from).length)
           return new Refused("this message already has a thread");
-        this.createEpic(title, [], [], "", m.id, {
+        const id = this.createEpic(title, [], [], "", m.id, {
           from,
           by: { author: email },
           text: title,
         });
+        // "Abrir thread" on a message titles it with the message's cut start (messageThreadTitle): the model names it.
+        if (from !== undefined) {
+          const text = this.sql
+            .exec<{ text: string }>(
+              `SELECT text FROM messages WHERE id = ?`,
+              from,
+            )
+            .toArray()[0]?.text; // raw-text: compared with the app's title, made from the same stored text
+          if (text && title === messageThreadTitle(text))
+            this.nameThreadLater(id, title, from);
+        }
         this.ctx.waitUntil(
           track(this.env, "thread_create", {
             user: email,
