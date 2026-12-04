@@ -63,6 +63,7 @@ import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
+import type { Room } from "../../../shared/room";
 
 export type ApplicationPwa = Pick<
   PwaService,
@@ -865,6 +866,22 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             peek: true,
           })
         : legacyRoom(connectionOptions);
+    },
+    /** The saved copy (IndexedDB, the same rows as the open room's) of a room the peek shows: it draws first, the peek
+     *  resumes from it, and what the peek reads is saved back, as the open room does. Nothing is kept in memory here,
+     *  and nothing without IndexedDB (a private window) or for another account. */
+    peekReplica: {
+      load(roomId: string): Promise<Room | null> {
+        const account = get(personal.state).me?.email;
+        return account && options.roomCache
+          ? options.roomCache.load(account, roomId)
+          : Promise.resolve(null);
+      },
+      save(room: Room) {
+        const account = get(personal.state).me?.email;
+        if (account && room.me === account && isRoomMember(room))
+          options.roomCache?.save(account, room);
+      },
     },
     syncAgents,
     refreshRoomAgents,

@@ -27,6 +27,7 @@
   import { threadTitle } from "../room-sidebar/model";
   import { roomIcon, type RoomSummary } from "../home/model";
   import { reduceRoom } from "../../app/roomStore";
+  import { resumeOf } from "../../../shared/replica/sync";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type { Attachment, Room, RoomEvent } from "../../../shared/room";
   import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
@@ -45,7 +46,8 @@
    * "Abrir" on an app or a file does the same. Esc or ✕ comes back. It is the
    * room itself, over a connection of its own (services.peekRoom: the data
    * flow's room.get and live events, as a look that is not a read; reduced by
-   * reduceRoom), and the room's file viewer (FileViewer, embedded), so nothing
+   * reduceRoom; it draws the room's saved copy first, resumes from it and
+   * saves what it reads back there, services.peekReplica), and the room's file viewer (FileViewer, embedded), so nothing
    * here is a copy.
    */
   let {
@@ -80,7 +82,8 @@
     t = untrack(() => services.t),
     locale = untrack(() => services.locale),
     lang = untrack(() => (services.language === "en" ? "en" : "pt")),
-    personal = untrack(() => services.personal.state);
+    personal = untrack(() => services.personal.state),
+    replica = untrack(() => services.peekReplica);
 
   let room = $state.raw<Room | null>(null),
     phase = $state<"loading" | "live" | "gone">("loading"),
@@ -93,9 +96,15 @@
   // The room and thread this look is for. Over the data flow no socket opens: the url only names them. When the data
   // flow is off it is the deprecated room socket.
   const socketUrl = (code: string) => {
+    // The room this look has (its saved copy, or a read before a reconnect) resumes from the room's change log.
+    const resume = resumeOf(room);
     const url = new URL(
       // peek=1: looking at an item from the Inbox is not reading the room (Book.isPeekSocket, room.here peek).
-      `/ws/${encodeURIComponent(roomId)}?t=${encodeURIComponent(selected)}&peek=1${code ? `&rc=${encodeURIComponent(code)}` : ""}`,
+      `/ws/${encodeURIComponent(roomId)}?t=${encodeURIComponent(selected)}&peek=1${code ? `&rc=${encodeURIComponent(code)}` : ""}${
+        resume
+          ? `&since=${resume.since}&at=${resume.at}${resume.eh ? `&eh=${encodeURIComponent(resume.eh)}` : ""}&rev=${resume.rev}`
+          : ""
+      }`,
       location.href,
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -130,6 +139,9 @@
     const next = reduceRoom(room, event, roomId);
     if (!next) return;
     room = next;
+    // What lasts goes to the room's saved copy, as the open room does (typing, streaming and presence do not).
+    if (event.t !== "typing" && event.t !== "delta" && event.t !== "online")
+      replica.save(next);
     if (event.t === "state") {
       phase = "live";
       if (!asked) {
@@ -146,13 +158,31 @@
     url: socketUrl,
     onEvent: receive,
     onRemoved: () => {
-      if (active) phase = "gone";
+      if (!active) return;
+      // No longer yours: its saved copy is not drawn either.
+      room = null;
+      phase = "gone";
     },
     onUnavailable: () => {
       if (active) phase = "gone";
     },
   });
-  onMount(() => connection.start());
+  // The room's saved copy draws first and the look resumes from it; the read waits at most 300 ms, as the open room's.
+  onMount(() => {
+    let started = false;
+    const start = () => {
+      if (started || !active) return;
+      started = true;
+      connection.start();
+    };
+    const timer = setTimeout(start, 300);
+    void replica.load(roomId).then((saved) => {
+      clearTimeout(timer);
+      if (saved && !started && active && !room) room = saved;
+      start();
+    });
+    return () => clearTimeout(timer);
+  });
   // The room's own file viewer, embedded: the same reads, versions and media as the room's side pane.
   const side = createSideFileSession(
     createFileViewer({
