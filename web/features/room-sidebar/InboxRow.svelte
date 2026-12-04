@@ -13,7 +13,11 @@
   } from "../app-navigation/roomMenuTrigger";
   import type { InboxPreviewWho } from "./inbox";
   import StateBadge from "../waits/StateBadge.svelte";
-  import type { BadgeCopy, StateBadgeInput } from "../waits/badge";
+  import {
+    badgeTip,
+    type BadgeCopy,
+    type StateBadgeInput,
+  } from "../waits/badge";
   let {
     href,
     selected = false,
@@ -73,6 +77,15 @@
     [key: `data-${string}`]: string | undefined;
   } = $props();
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  // One tooltip per row (Gimenes #8905): the badge's lines join the row's tooltip, and the badge drops its own.
+  const lines = $derived.by(() => {
+    if (!tip?.length) return tip;
+    const extra = [
+      ...(badge ? badgeTip(badge, t) : []),
+      ...(count ? [count.label] : []),
+    ].filter((l) => !tip.includes(l));
+    return [...tip, ...extra];
+  });
   const ROW =
     "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
 </script>
@@ -92,7 +105,7 @@
           data-inbox-count
           role="img"
           aria-label={count.label}
-          title={count.label}
+          title={tip?.length ? undefined : count.label}
           class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground tabular-nums"
           >{count.n > 99 ? "99+" : count.n}</span
         >{/if}
@@ -128,6 +141,7 @@
       {#if badge}<StateBadge
           input={badge}
           {t}
+          tooltip={!tip?.length}
           dotOnPhone={phoneDot}
         />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
         >{/if}
@@ -193,7 +207,7 @@
       side="right"
       sideOffset={6}
       class="flex max-w-64 flex-col gap-0.5 text-left text-balance"
-      >{#each tip as line, index (index)}<span
+      >{#each lines ?? [] as line, index (index)}<span
           class={index ? "font-normal opacity-80" : "font-semibold"}
           >{line}</span
         >{/each}</TooltipContent
