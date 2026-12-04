@@ -223,9 +223,22 @@ What a person sees when the recording fails:
 | The recorder does not start (no answer, or all its containers are in use)             | The thread gets "O gravador não iniciou: esta call não está sendo gravada."                          |
 | A recorded room's call has no recorder for 45 seconds                                 | The call shows "Esta call não está sendo gravada".                                                   |
 | The recorder leaves a call that goes on (Grain's 3 hours for one file, or it stopped) | The chat asks for a new recorder, 5 times at most for one call. The 3 hours give one more recording. |
-| The conversion or the upload fails                                                    | The thread gets "A gravação da call falhou."                                                         |
+| The conversion or the upload fails                                                    | The thread gets "A gravação da call falhou." and the recorder's reason.                              |
 
-What the recorder had before it stopped is lost: the file goes to Grain only at the end. Only the live transcript lines that it already sent stay in the thread. Grain's summary does not run by itself on an upload: a person clicks "Run Intelligence" there.
+If Grain refuses our transcript (a 400 on the upload), the recorder sends the file again without it: Grain then transcribes it and names nobody. The recording is not lost for a bad segment.
+
+When the work fails after the call was recorded, the container saves the file before it stops (`saveFiles`, `recorder/container/main.ts`): the recorder Worker (`POST /save`) writes it, in parts of 50 MB, with the transcript lines (`lines.json`), to the `chat-files` bucket under `call-recovery/<room>/<time>/`. The message in the thread names that folder ("salvo em ..."). To recover, join the parts and upload them to Grain by hand:
+
+```sh
+cd recorder
+P=call-recovery/<room>/<time>
+for n in $(bunx wrangler r2 object list chat-files --prefix $P/ --remote 2>/dev/null | grep -o "$P/call\.[a-z0-9]*\.part[0-9]*" | sort); do bunx wrangler r2 object get chat-files/$n --remote --file /tmp/$(basename $n); done
+cat /tmp/call.*.part* > /tmp/call.mp4   # or call.webm: convert it with the ffmpeg command in main.ts
+```
+
+Delete the folder when the recording is safe. The recorder does not clean it.
+
+What the recorder had before it stopped (a crash, not a failure that it can report) is lost: the file goes to Grain only at the end. Only the live transcript lines that it already sent stay in the thread. Grain's summary does not run by itself on an upload: a person clicks "Run Intelligence" there.
 
 ### Noise suppression
 
