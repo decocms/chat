@@ -34,6 +34,7 @@ const pt = {
   agentMissingBody:
     "Este agent não existe ou o perfil da pessoa dele não é público.",
   agentOf: "agent de @{owner}",
+  dm: "Mandar mensagem",
 } as const;
 const en: Record<keyof typeof pt, string> = {
   tokens: "Tokens spent",
@@ -70,6 +71,7 @@ const en: Record<keyof typeof pt, string> = {
   agentMissingBody:
     "This agent does not exist or its person's profile is not public.",
   agentOf: "@{owner}'s agent",
+  dm: "Send a message",
 };
 export type ProfileLang = "pt" | "en";
 export type ProfileCopyKey = keyof typeof pt;

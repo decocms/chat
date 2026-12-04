@@ -8,19 +8,35 @@
   import type { Snippet } from "svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
+  import Button from "../../lib/studio/Button.svelte";
   import { fetchProfile } from "./api";
-  import type { ProfileLang } from "./copy";
+  import { profileText, type ProfileLang } from "./copy";
   import ProfileCard from "./ProfileCard.svelte";
 
-  /** A name (a message's author, a mention chip) that shows the person's card when a mouse rests on it: the same card
-   *  and popover as a click on their avatar (PersonCard), for an agent its person's. The name keeps its own click (a
-   *  mention opens the DM) and its layout: the wrapper is an inline span, the card floats in a portal. Only a mouse
-   *  opens it (never touch or pen); it takes no focus, and Escape or leaving closes it. */
+  /** A person (or an agent: its person) wherever the app shows one: an avatar, a message's author name, a mention
+   *  chip. The one place their two gestures live (Gimenes #8901): a mouse resting on it opens their card (after a
+   *  delay; leaving or Escape closes it), a click goes to your DM with them (`ondm`). Touch has no hover, so a tap
+   *  opens the card, which carries a "Send a message" button. Enter does what a click does. The wrapper is an inline
+   *  span with no box of its own (no layout shift); the card floats in a portal and takes no focus. With no `ondm`
+   *  (no DM here) a click opens the card too. */
   let {
     email,
     lang,
+    ondm,
+    label,
+    class: className = "",
     children,
-  }: { email: string; lang?: ProfileLang; children: Snippet } = $props();
+  }: {
+    email: string;
+    lang?: ProfileLang;
+    /** Your DM with them (an agent's: its person's). */
+    ondm?: (email: string) => void;
+    /** The control's name for a screen reader (an avatar has no text of its own). */
+    label?: string;
+    /** For a box (an avatar): `inline-flex` keeps it the avatar's size. A name or a chip passes none. */
+    class?: string;
+    children: Snippet;
+  } = $props();
   const language = $derived<ProfileLang>(
     lang ??
       (typeof document !== "undefined" &&
@@ -31,6 +47,8 @@
   let open = $state(false);
   let anchor = $state<HTMLElement | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The pointer of the gesture in progress: a click from a mouse goes to the DM, one from touch or pen opens the card.
+  let pointer = "mouse";
   const soon = (value: boolean, ms: number) => {
     clearTimeout(timer);
     timer = setTimeout(() => (open = value), ms);
@@ -41,16 +59,44 @@
   const leave = (event: PointerEvent) => {
     if (event.pointerType === "mouse") soon(false, HOVER_CLOSE_MS);
   };
+  const dm = () => {
+    clearTimeout(timer);
+    open = false;
+    ondm?.(email);
+  };
+  function click(event: MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearTimeout(timer);
+    if (pointer !== "mouse" || !ondm) open = !open;
+    else dm();
+    pointer = "mouse";
+  }
   $effect(() => () => clearTimeout(timer));
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions (a mouse-only extra: the name keeps its own role and click) -->
 <span
   bind:this={anchor}
   data-hover-card={email}
+  role="button"
+  tabindex="0"
+  aria-label={label}
+  aria-haspopup="dialog"
+  aria-expanded={open}
+  class={["cursor-pointer", className]}
   onpointerenter={enter}
   onpointerleave={leave}
-  onpointerdown={() => clearTimeout(timer)}>{@render children()}</span
+  onpointerdown={(event) => {
+    pointer = event.pointerType || "mouse";
+    clearTimeout(timer);
+  }}
+  onclick={click}
+  onkeydown={(event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    if (ondm) dm();
+    else open = !open;
+  }}>{@render children()}</span
 ><Popover bind:open
   >{#if open}<PopoverContent
       customAnchor={anchor}
@@ -73,5 +119,11 @@
             profile={p}
             lang={language}
           />{/if}{/await}
+      {#if ondm}<Button
+          data-hover-card-dm={email}
+          size="sm"
+          class="mt-2 w-full"
+          onclick={dm}>{profileText(language, "dm")}</Button
+        >{/if}
     </PopoverContent>{/if}</Popover
 >
