@@ -1,6 +1,6 @@
 // How read_room shows text to an agent: other people's text fenced as data, and a reply with the message it answers
 // on top. In its own file so a test can import it (src/book.ts needs the Workers runtime).
-import { flatText } from "../shared/inline/flatten";
+import { flatText, type Names } from "../shared/inline/flatten";
 
 /** Text written by someone other than the reader's human, fenced so the model can't mistake it for its human or the
  * system. A closing tag inside the text is defused, so a message can't end the fence early (Nov 2026: a member asked
@@ -13,10 +13,12 @@ export const untrusted = (from: string, text: string) =>
 export const withQuote = (
   q: { id: number; from: string; text: string } | undefined,
   text: string,
+  /** The current names of ids (src/book.ts namesNow): a link in the quote reads as who it is now. */
+  names?: Names | null,
 ) =>
   q
     ? ((t) =>
         `↩ in reply to #m${q.id}:\n${untrusted(q.from, t.replace(/\s+/g, " ").slice(0, 300) + (t.length > 300 ? "…" : ""))}\n\n${text}`)(
-        flatText(q.text),
+        flatText(q.text, names),
       )
     : text;

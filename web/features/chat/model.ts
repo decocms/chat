@@ -7,6 +7,11 @@ import {
   type RefAgents,
 } from "../../../shared/refs";
 import { mentionLinks } from "../../../shared/inline/mention";
+import {
+  flatText,
+  relabelLinks,
+  type Names,
+} from "../../../shared/inline/flatten";
 import { lineById } from "../../../shared/replica/privacy";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
@@ -703,4 +708,32 @@ export function rosterAgents(
 export const copiedText = (
   message: Pick<ChatMessage, "text" | "refs">,
   vb: Pick<ChatBridge, "agentsById">,
-) => canonicalText(message.text ?? "", message.refs, vb.agentsById ?? {});
+) =>
+  relabelLinks(
+    canonicalText(message.text ?? "", message.refs, vb.agentsById ?? {}),
+    bridgeNames(vb),
+    typeof location !== "undefined" ? location.href : undefined,
+  );
+/** The current name of an id the app knows (an agent's full form, from the roster by id): what a snippet, a quote or
+ *  a copy shows for a mention link, never its stored label. */
+export const bridgeNames =
+  (vb: Pick<ChatBridge, "agentsById">): Names =>
+  (kind, id) =>
+    kind === "agent" ? vb.agentsById?.[id]?.full : undefined;
+/** A reply's quote line: the replied message's start as plain words, each link under its current name. */
+export const quoteSnippet = (
+  quote: ChatMessage,
+  vb: Pick<ChatBridge, "agentsById">,
+  poll?: string,
+) =>
+  messageSnippet(
+    {
+      ...quote,
+      text: flatText(
+        copiedText(quote, vb),
+        bridgeNames(vb),
+        typeof location !== "undefined" ? location.href : undefined,
+      ),
+    },
+    poll,
+  );

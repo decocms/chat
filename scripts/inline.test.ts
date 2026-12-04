@@ -282,3 +282,30 @@ test("flatSpans: refs spans of the stored text land on the flat text", () => {
     { start: 3, end: 5 },
   ]);
 });
+
+// Gimenes (thread c9941b41): a quote, a snippet, a copy and last_text show the current name, never the stored label.
+test("relabelLinks, namesOfCtx and withQuote read each link under its current name", async () => {
+  const { relabelLinks, flatText } = await import("../shared/inline/flatten");
+  const { namesOfCtx } = await import("../shared/inline/link");
+  const { withQuote } = await import("../src/replyQuote");
+  const A = "https://chat.decocms.com/a/a_1";
+  const names = namesOfCtx({
+    members: ["ana@x.com"],
+    names: {},
+    handles: { "ana@x.com": "ana" },
+    uids: {},
+    // A removed agent still has its name by id.
+    agents: [
+      { agent_id: "a_1", owner: "ana@x.com", name: "revisor", gone: true },
+    ],
+  });
+  const stored = `oi [@ana-claude](${A}) e [@x](https://chat.decocms.com/a/a_9)`;
+  expect(relabelLinks(stored, names)).toBe(
+    `oi [@ana-revisor](${A}) e [@x](https://chat.decocms.com/a/a_9)`,
+  );
+  expect(flatText(stored, names)).toBe("oi @ana-revisor e @x");
+  expect(relabelLinks("sem link", names)).toBe("sem link");
+  expect(
+    withQuote({ id: 1, from: "Ana", text: stored }, "ok", names),
+  ).toContain("oi @ana-revisor e @x");
+});

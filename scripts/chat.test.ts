@@ -823,3 +823,18 @@ test("the roster: every person's agents from their room rows and the sandboxes, 
     { email: "b@test", name: "vm" },
   ]);
 });
+
+// Gimenes (thread c9941b41): the reply quote's snippet and a copy show the agent's current name by id.
+test("a reply snippet and a copy show a link under the agent's current name, with or without refs", async () => {
+  const { copiedText, quoteSnippet } =
+    await import("../web/features/chat/model");
+  const A = "https://chat.decocms.com/a/a_1";
+  const vb = {
+    agentsById: {
+      a_1: { name: "revisor", email: "ana@x.com", full: "ana-revisor" },
+    },
+  };
+  const quote = { ...message(1), text: `**olha** [@ana-claude](${A}) ok` };
+  expect(copiedText(quote, vb)).toBe(`**olha** [@ana-revisor](${A}) ok`);
+  expect(quoteSnippet(quote, vb)).toBe("olha @ana-revisor ok");
+});

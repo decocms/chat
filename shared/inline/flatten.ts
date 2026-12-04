@@ -131,3 +131,22 @@ export function flatSpans<T extends { start: number; end: number }>(
       : { ...s, start: at(s.start), end: at(s.end) };
   });
 }
+
+/** `text` with each mention link's label set to the current name (`[@<name>](<url>)`, the URL as written): a copy or a
+ *  quote that keeps the links shows who they are now. A link to an unknown id keeps its label. */
+export function relabelLinks(
+  text: string,
+  names?: Names | null,
+  origin?: string,
+): string {
+  if (!names || !text.includes("[@")) return text;
+  let out = "",
+    at = 0;
+  for (const l of mentionLinks(text, origin)) {
+    const name = names(l.kind, l.id);
+    out += text.slice(at, l.start);
+    out += name ? `[@${name}](${l.url})` : text.slice(l.start, l.end);
+    at = l.end;
+  }
+  return out + text.slice(at);
+}
