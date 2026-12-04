@@ -390,6 +390,8 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
         ts: number;
       }>()
   ).results;
+/** The waits on you, newest first, capped at 60. A thread's news (u<thread>, shared/threadForYou.ts) comes after the
+ *  rest, so many busy threads never push an ask or a task past the cap. */
 export const waitsFor = async (
   db: D1Database,
   email: string,
@@ -402,7 +404,7 @@ export const waitsFor = async (
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
          LEFT JOIN users u ON u.email = w.author
          WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
-           AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) ORDER BY w.ts DESC LIMIT 60`,
+           AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60`,
       )
       .bind(email, bookId ?? null, Date.now() - 15 * 60e3) // a hook question lives ≤630s; a row it left behind (killed) expires
       .all<{
@@ -421,10 +423,10 @@ export const waitsFor = async (
   ).results;
 
 /** "Precisa de você" per room, per thread (shared/needsYou.ts), over every wait waitsFor would list, with no cap: the
- *  tray, the tiles and the threads add up even past waitsFor's 60 rows. m, r and an urgent e count 1 together per
+ *  tray, the tiles and the threads add up even past waitsFor's 60 rows. m, r, u and an urgent e count 1 together per
  *  thread; each t, a and b counts 1. Same filters as waitsFor (quiet threads and stale hook questions are out). */
 export const NEEDS_YOU_SQL = `SELECT w.book_id, coalesce(w.thread, 'main') AS thread,
-    max(substr(w.ref, 1, 1) IN ('m', 'r', 'e')) + sum(substr(w.ref, 1, 1) IN ('t', 'a', 'b')) AS n
+    max(substr(w.ref, 1, 1) IN ('m', 'r', 'u', 'e')) + sum(substr(w.ref, 1, 1) IN ('t', 'a', 'b')) AS n
   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
   WHERE w.email = ?1 AND m.archived_at IS NULL AND NOT (w.ref LIKE 'a%' AND w.ts < ?2) AND NOT (${QUIET_THREAD_SQL})
   GROUP BY w.book_id, coalesce(w.thread, 'main')`;

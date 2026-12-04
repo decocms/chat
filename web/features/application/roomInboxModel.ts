@@ -2,7 +2,7 @@ import type { Room } from "../../../shared/room";
 import type { InboxResult } from "../../../shared/schemas";
 import type { Wait, InboxMention, InboxTask } from "../../app/types";
 export type RoomInboxMessage = {
-  /** reply = an answer to what you sent from the Home's ask box (wait r<msg>). */
+  /** reply = an answer to what you sent from the Home's ask box (wait r<msg>), or a thread's news (u<thread>). */
   kind: "ask" | "claude" | "mention" | "reply";
   key: string;
   book: string;
@@ -62,9 +62,10 @@ export function roomInboxModel(
   );
   const rows: RoomInboxMessage[] = [
     ...asks.filter(shown).map((wait) => ({
+      // A thread's news (u) is part of its conversation, like an answer: the thread's one row.
       kind: wait.ref.startsWith("m")
         ? ("ask" as const)
-        : wait.ref.startsWith("r")
+        : /^[ru]/.test(wait.ref)
           ? ("reply" as const)
           : ("claude" as const),
       key: `w:${wait.book_id}:${wait.ref}`,

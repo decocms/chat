@@ -8,6 +8,7 @@ import type { Env } from "./index";
 import { unsubscribeUrl } from "./mentionmail";
 import { waitsFor } from "./rooms";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
+import { isUnreadWait } from "../shared/threadForYou";
 import { track } from "./track";
 import { DIGEST_MENTIONS_SQL } from "./digestItems";
 
@@ -59,7 +60,8 @@ export async function sendDigests(env: Env, now = Date.now(), only?: string) {
         .bind(p.email)
         .all<Item>()
     ).results;
-    const waits = await waitsFor(db, p.email);
+    // A thread's news (u) is no e-mail of its own: the room says it, and every message would make one.
+    const waits = (await waitsFor(db, p.email)).filter((w) => !isUnreadWait(w));
     // Something new since the last catch-up (a held-back mention, or a wait that appeared since): else stay quiet.
     if (!items.length && !waits.some((w) => w.ts > last)) continue;
     const lang = p.lang === "en" ? "en" : "pt";

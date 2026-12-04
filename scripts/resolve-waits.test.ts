@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { resolveStatements } from "../src/resolveWaits";
+import { ResolveWaitBody } from "../shared/schemas";
 import { dismissReviews, reviewWaits } from "../src/reviewWaits";
 
 // Valls, 2/12: "muita mensagem volta pra cá". What a ✓ in the Inbox deletes, run on the real tables.
@@ -107,4 +108,19 @@ test("a task in review you cleared is not written again by the board's next chan
   expect(
     reviewWaits(review, later.dismissed).rows.map((row) => row.task),
   ).toEqual(["k1", "k3"]);
+});
+
+test("✓ on a thread's row also takes the thread's news (u); a u alone resolves by its ref", () => {
+  const d = db();
+  d.wait("m3", "T1");
+  d.wait("uT1", "T1");
+  d.wait("uT2", "T2");
+  d.wait("uT1", "T1", "other@x");
+  d.run("me@x", { book_id: "room", ref: "m3", thread: "T1" });
+  expect(d.left().waits).toEqual(["uT1:other@x", "uT2:me@x"]);
+  d.run("me@x", { book_id: "room", ref: "uT2" });
+  expect(d.left().waits).toEqual(["uT1:other@x"]);
+  expect(
+    ResolveWaitBody.safeParse({ book_id: "room", ref: "uT2" }).success,
+  ).toBe(true);
 });

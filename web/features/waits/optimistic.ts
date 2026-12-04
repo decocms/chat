@@ -51,12 +51,13 @@ export const answers =
       (wait.ref.startsWith("r") && wait.thread === thread) ||
       readyToClose(wait, thread));
 /** What your reply in `thread` (to `replyId`, if any) answers on the server (src/book.ts answeredHere): the replied
- *  message's ask, the asks and routed replies of the thread, and the thread's ready-to-close. */
+ *  message's ask, the asks and routed replies of the thread, its news (u: writing there reads it, readInThread), and
+ *  the thread's ready-to-close. */
 export const answeredBy =
   (roomId: string, thread: string, replyId: number | undefined) =>
   (wait: Wait) =>
     wait.book_id === roomId &&
     ((replyId !== undefined &&
       (wait.ref === `m${replyId}` || wait.ref === `a${replyId}`)) ||
-      (wait.thread === thread && /^[mr]/.test(wait.ref)) ||
+      (wait.thread === thread && /^[mru]/.test(wait.ref)) ||
       readyToClose(wait, thread));

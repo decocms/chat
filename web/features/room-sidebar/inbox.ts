@@ -4,6 +4,12 @@
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
 import { mentionTags } from "../../../shared/refs";
 import { epicStatus } from "./model";
+import {
+  forYou,
+  mine,
+  myAgentReacted,
+  myAgents,
+} from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
 
 export type InboxFilter = "you" | "all" | "done";
@@ -59,13 +65,8 @@ export function mentionsMe(text: string, me: string, handle?: string) {
 }
 const isAgent = (message: Pick<Message, "kind" | "author">) =>
   message.kind === "agent" || message.author === "ai";
-/** I wrote it (a person's message), or my agent did. */
-export const mine = (message: Pick<Message, "kind" | "author">, me: string) =>
-  message.author === me && !isAgent(message);
-export const myAgents = (
-  message: Pick<Message, "kind" | "author">,
-  me: string,
-) => message.author === me && isAgent(message);
+// The For-you rule is shared with the server's u<thread> wait (shared/threadForYou.ts).
+export { forYou, mine, myAgents };
 
 /** Tasks done / total; no tasks = the bar is full. */
 export function inboxProgress(epic: Pick<Epic, "tasks">) {
@@ -74,18 +75,6 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
     (task) => task.done || task.status === "done",
   ).length;
   return { done, total, width: total ? done / total : 1 };
-}
-/** The For-you rule. Done threads are only in Done. */
-export function forYou(row: {
-  done: boolean;
-  wrote: boolean;
-  mentioned: boolean;
-  agentWrote: boolean;
-  need: boolean;
-}) {
-  return (
-    !row.done && (row.wrote || row.mentioned || row.agentWrote || row.need)
-  );
 }
 /** Needs me (and not done) pinned on top, then the latest interaction first. */
 export function inboxOrder(
@@ -126,12 +115,7 @@ export function inboxRows(
       if (mine(message, me)) wrote = true;
       else if (myAgents(message, me)) agentWrote = true;
       else if (mentionsMe(message.text, me, handle)) mentioned = true;
-      if (
-        Object.values(message.reactions ?? {}).some((who) =>
-          who.includes(`${me}#agent`),
-        )
-      )
-        agentWrote = true;
+      if (myAgentReacted(message, me)) agentWrote = true;
       if (message.author !== me && message.id > read && unreadIds.has(epic.id))
         unread++;
     }
