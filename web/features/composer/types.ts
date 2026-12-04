@@ -6,6 +6,7 @@ import type { ComposerVoicePort } from "./voiceTypes";
 import type { FireCaptureFactory } from "./fireAudio";
 import type { SpeechFactory } from "./speech";
 import type { ComposerDrafts } from "./drafts";
+import type { DoneWait } from "../waits/doneAction";
 export type ComposerUpload = (
   input: { name: string; type: string; body: File },
   signal: AbortSignal,
@@ -55,6 +56,10 @@ export type ComposerProps = {
   voice?: ComposerVoicePort;
   /** Called in the send gesture, before the send. The room uses it to ask for notifications on the first send. */
   onsend?: () => void;
+  /** This thread's waits on you (MeWait: b, m, t, r), for the bar over the composer (waits/doneAction.ts). */
+  waits?: readonly (DoneWait & { ts?: number })[];
+  /** ✓ Feito / ✓ Ciente on one of them: resolves the wait on the server (/api/waits/resolve); false = refused. */
+  resolveWait?: (ref: string) => Promise<boolean | undefined> | undefined;
 };
 /** A passage that an app put next to the draft (the content-os reader, for example). It shows as a chip above
  *  the field, and its `text` goes before the typed text when the message is sent. */

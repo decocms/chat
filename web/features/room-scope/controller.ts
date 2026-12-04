@@ -1455,6 +1455,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 agentsByFull: roster.agentsByFull,
                 rooms: mentionRooms(me()?.books ?? []),
                 colleagues: mentionColleagues(me()),
+                // This thread's waits on you: the bar over the composer (waits/doneAction.ts).
+                waits: waits.filter(
+                  (wait) =>
+                    wait.book_id === scope.roomId &&
+                    wait.thread === thread &&
+                    /^[bmtr]/.test(wait.ref),
+                ),
+                resolveWait: (ref) =>
+                  owned()
+                    ? services.rooms.resolve(scope.roomId, ref)
+                    : undefined,
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, thread);
                 },

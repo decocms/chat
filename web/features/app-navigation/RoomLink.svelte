@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import type { Snippet } from "svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { NavRowVariant } from "../../lib/components/navRow";
@@ -44,8 +45,8 @@
     dm?: DmEntry;
     selfLabel?: string;
     seen: number;
-    /** What waits on you here (shared/needsYou.ts roomNeedsYou). */
-    waiting: number;
+    /** What waits on you here (waits/model.ts needsYouHere). */
+    waiting: NeedsYouHere;
     now: number;
     lang: HomeLanguage;
     selected?: boolean;
@@ -74,7 +75,7 @@
           label: `${title} · ${homeText(lang, online ? "online" : "offline")}`,
         },
   );
-  // The phone's chat list draws unread as WhatsApp does, at the row's end (ChatRowEnd), not on the avatar.
+  // The phone's chat list draws its StateBadge (waits and unread) as WhatsApp does, at the row's end (ChatRowEnd), not on the avatar.
   // A DM row has no left dot either: a DM with news already shows its red number in the rail (RailDm), two signals for one (Gimenes).
   // The sidebar's rows are small (like a room's epics); the phone's lists keep the big avatar, its home's the biggest.
   const AVATAR = {
@@ -85,7 +86,7 @@
   const meta = $derived(
     line ??
       (status
-        ? (roomStatus(room, seen, waiting, now, lang)[0] ?? note)
+        ? (roomStatus(room, seen, waiting.count, now, lang)[0] ?? note)
         : // A DM shows the other person's email: names and photos can be anyone's (Gui #7256).
           dm && !dm.self && dm.name !== dm.email
           ? dm.email
@@ -97,7 +98,7 @@
   href={targetHref({ roomId: room.id })}
   label={title}
   {meta}
-  urgent={status && waiting > 0}
+  urgent={status && waiting.count > 0}
   {selected}
   {faded}
   {variant}
@@ -115,7 +116,7 @@
       surface={variant === "sidebar" ? "sidebar" : "background"}
       unread={selected || dm || variant === "chats" ? null : unread(room, seen)}
       busy={(room.busy_until ?? 0) > now}
-      {waiting}
+      waiting={variant === "chats" ? undefined : waiting}
       call={callText(room, lang) || null}
     />{/snippet}
 </RoomRow>

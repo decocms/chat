@@ -4471,7 +4471,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
-
 ### 2026-12-02 · fix/codex-listener-persistence · Codex listeners persist across rooms
 
 - Agent: GPT-6.2
@@ -4623,5 +4622,33 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The web @ list shows every other person's live agent (the room's roster) by its full form, found by the person's handle and name and by the agent's name; a pick sends its id in `mentions`.
 - Other options: Keep the old order. Accept both orders without the ambiguity rule.
 - Risk: low. The D1 audit gives the same counts in both orders (347 rooms, 1273 seats: 4 rooms with clashes, 0 person clashes, 9 agent clashes).
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-03 · notif/3-state-badge · Glyphs are icons; tile and phone details
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved one `StateBadge` (variant A of the badge mock): a pill with a glyph (b `!`, a `?`, m `@`, t `✓`, r `↩`), red for b/a, purple for m/t/r, grey for unread, a ring for e. The mock draws the glyphs as text, and some details were not in it.
+- Decision:
+  - The glyphs are sprite icons (rule 13): b `alert-circle` (pulses), a `help-circle` (added from Untitled UI, the same path as the package), m `at-sign`, t `check`, r `reverse-left`. A new component, because no existing one draws a state with a glyph and a tier colour (`Count` is one red number).
+  - The number is the per-action count of `shared/needsYou.ts` (the same as the tray), shown when it is more than 1. On a tile (16px) the pill shows the number, or the glyph when it is 1; a tile shows no unread and no ring.
+  - The phone's chat list shows the badge at the row's end (`ChatRowEnd`), not on the avatar. The room's phone drawer keeps a dot for unread, now grey.
+  - An @mention with no wait is no longer its own `@` badge: the row shows its unread number. A held @mention on the Home's phone list counts as `m`.
+- Other options: Text glyphs. Show the badge on the phone's avatar too.
+- Risk: low. Visual only.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-03 · notif/7-inbox-rows · The Inbox rows are the room sidebar's; the old dialog goes
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved "the Inbox is a virtual room": its list uses the room sidebar's `InboxRow`, the phone opens the full thread (no inline reply), and the open item shows the whole thread. Some details were not given.
+- Decision:
+  - Desktop (`HomeDesk`) and phone (`RoomInbox`) rows render `InboxRow`: the place (thread or room) as the title, "who: text" as the preview, the time, and one `StateBadge` from the row's waits (a mention with no wait shows `@`). The rows' own controls stay beside it: ✓ (Ciente/Concluir) on the desktop, select / Responder / open / resolve on the phone. A task's ✓ moved from the avatar to that button (a button cannot sit inside the row's button).
+  - On the phone, Responder and `r` open the thread in its room, as a click does. `inbox.reply` and `inbox.react` had no other caller and are gone.
+  - `TaskWorkspace` shows the whole thread (no ±10 cut, no "Ver a conversa inteira na sala" line); older pages load on scroll as in the room.
+  - The legacy Inbox dialog (`Inbox.svelte`) had no way to open any more (`HomeProps.oninbox` had no caller), so it is removed with its AppShell wiring and its two DOM tests.
+- Other options: Keep the Home's own card. Keep the inline reply on the phone.
+- Risk: medium. The rows change look; please take screens of the desktop Home and the phone's `/?inbox`.
 - Undo: Revert the commit.
 - Status: open

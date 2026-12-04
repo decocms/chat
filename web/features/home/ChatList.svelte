@@ -12,7 +12,7 @@
   import { homeText, type HomeLanguage } from "./copy";
   import { byImportance } from "./deskHand";
   import ChatRowEnd from "./ChatRowEnd.svelte";
-  import { countsOf, roomNeedsYou } from "../waits/model";
+  import { needsYouHere } from "../waits/model";
   import {
     chatList,
     claudeWait,
@@ -67,7 +67,6 @@
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
   const rows = $derived(chatList(me));
   const byRoom = $derived(waitsByRoom(me.waits));
-  const counts = $derived(countsOf(me));
   const waits = $derived(byImportance(me.waits));
   let expanded = $state(false);
   const pinned = $derived(expanded ? waits : waits.slice(0, PINNED));
@@ -111,7 +110,7 @@
                 />{/snippet}
               {#snippet trailing()}<ChatRowEnd
                   time={ago(wait.ts)}
-                  mention={asksYou(wait)}
+                  badge={{ waits: [wait] }}
                   {lang}
                 />{/snippet}
             </RoomRow>
@@ -142,7 +141,7 @@
           {dm}
           selfLabel={homeText(lang, "you")}
           seen={seen[room.id] ?? 0}
-          waiting={roomNeedsYou(counts, room.id)}
+          waiting={needsYouHere(me, room.id)}
           {now}
           {lang}
           variant="chats"
@@ -152,10 +151,19 @@
               : lastLine(room, me, lang, dm) || homeText(lang, "noMessages"))}
           {onnavigate}
         >
-          {#snippet trailing()}<ChatRowEnd
+          {#snippet trailing()}{@const here = needsYouHere(
+              me,
+              room.id,
+            )}<ChatRowEnd
               time={room.updated_at ? ago(room.updated_at) : null}
-              unread={unreadCount(room, seen[room.id] ?? 0)}
-              mention={mentionsYou(room.id)}
+              badge={{
+                waits:
+                  here.waits.length || !mentionsYou(room.id)
+                    ? here.waits
+                    : [{ ref: "m", text: "", author: "" }],
+                count: here.count,
+                unread: unreadCount(room, seen[room.id] ?? 0),
+              }}
               {lang}
             />{/snippet}
         </RoomLink>

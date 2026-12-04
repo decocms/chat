@@ -129,6 +129,7 @@ The client changes the replica only with room events, in the same way as the red
 4. **Catch-up.** Keep the newest `seq` that you applied, for each account. Reconnect with `/realtime?since=<seq>`. Drop an event whose `seq` is not newer. On `{ "t": "resync" }`, read each open room again (step 1); a saved room resumes when it opens. When the app comes back to the foreground, ask `events.since`.
 5. **Save.** After a durable event, call `save` (it batches).
 6. **Prune.** When the list of your rooms comes (`/api/me`), call `keep(account, yourRoomIds)`. When you leave a room or are removed, call `drop(roomId)`. At sign-out or a refused session, call `clear()`.
+7. **A look is the same.** A room that the client shows without opening it (the browser's Home shows the open Inbox item's thread: `TaskWorkspace`, `peekRoom`) follows the same steps: it draws the saved room first, resumes from it, and saves what it reads. It does not mark the room read (`room.here` with `peek`). It keeps no other room in memory.
 
 ## The CLI hub
 

@@ -8,11 +8,12 @@
   import { createApplicationCopy } from "../application/copy";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { roomIcon, type RoomSummary } from "../home/model";
-  import type { NeedsYouCounts } from "../waits/model";
+  import type { MeResult } from "../../../shared/schemas";
+  import { countsOf, needsYouHere, NOTHING_HERE } from "../waits/model";
+  import StateBadge from "../waits/StateBadge.svelte";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
   import CallBadge from "../rooms/CallBadge.svelte";
   import { RAIL_COUNT_AT } from "../rooms/railBadges";
-  import WaitBadge from "../waits/WaitBadge.svelte";
   import RailPill from "./RailPill.svelte";
   import { folderSignals, type RailFolder } from "./railFolders";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
@@ -31,7 +32,7 @@
     open,
     lang,
     seen,
-    counts,
+    me,
     selected = false,
     target = false,
     ontoggle,
@@ -43,8 +44,8 @@
     open: boolean;
     lang: HomeLanguage;
     seen: Readonly<Record<string, number>>;
-    /** What waits on you, per room and thread (waits/model.ts countsOf). */
-    counts: NeedsYouCounts;
+    /** Your waits and their counts (/api/me): the folder's StateBadge sums its rooms. */
+    me: Pick<MeResult, "waits" | "counts"> | null;
     /** The open room is in this folder: a closed folder shows the current bar. */
     selected?: boolean;
     /** A dragged room is over it: let go to put it in. */
@@ -56,7 +57,15 @@
   } = $props();
   const t = $derived(createApplicationCopy(lang));
   const name = $derived(folder.name || t("Pasta"));
-  const signals = $derived(folderSignals(rooms, seen, counts));
+  const signals = $derived(folderSignals(rooms, seen, countsOf(me)));
+  const waiting = $derived(
+    me
+      ? needsYouHere(
+          me,
+          rooms.map((room) => room.id),
+        )
+      : NOTHING_HERE,
+  );
   const pill = $derived(
     open ? "idle" : selected ? "selected" : (signals.unread ?? "idle"),
   );
@@ -126,11 +135,10 @@
                     size="3xs"
                   />{/each}</span
               >{/if}
-            {#if !open}<WaitBadge
-                solid
-                count={signals.count}
-                label={(n) => homeText(lang, "waiting", { n })}
-                rail
+            {#if !open}<StateBadge
+                input={waiting}
+                {lang}
+                size="tray"
                 class={RAIL_COUNT_AT}
               />{/if}
             {#if !open && call}<CallBadge label={call} corner="top" />{/if}

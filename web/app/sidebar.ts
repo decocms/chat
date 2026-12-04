@@ -15,7 +15,7 @@ export type SidebarBridge = {
   epicBusy: (epic: Epic) => string | null;
   waitsIn: (
     thread: string,
-  ) => readonly import("../features/waits/model").WaitReference[];
+  ) => readonly import("../features/waits/badge").BadgeWait[];
   /** What waits on you in a thread of this room, as one number (shared/needsYou.ts threadNeedsYou). */
   needsYouIn: (thread: string) => number;
   /** Everything waiting on you in this room (the Inbox's "this room" count). */

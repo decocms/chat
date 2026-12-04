@@ -13,6 +13,16 @@
   import AskInput from "./AskInput.svelte";
   import { answerText, askChoices, askView } from "./asks";
   import { COMPOSER_BOX, COMPOSER_FRAME } from "./shape";
+  import {
+    doneActions,
+    doneTitle,
+    firstDone,
+    type DoneAction,
+    type DoneWait,
+  } from "../waits/doneAction";
+  import { BADGE_ICON, type BadgeKind } from "../waits/badge";
+  const BADGE_ICON_OF = (ref: string) =>
+    BADGE_ICON[(ref[0] ?? "m") as BadgeKind] ?? BADGE_ICON.m;
 
   /**
    * "The composer becomes the request" (PO, Dec 2026, variant E, like Claude Code's question): your Claude's questions
@@ -23,6 +33,8 @@
    * "Revisar" shows every answer before "Enviar tudo". One question alone is sent at once (no confirmation, #718).
    * With no question waiting, `markDone` (a delivered thread, still open) asks to mark the thread done with the same
    * keys: 1 / Enter "Marcar feito" (the status pill's `epic.status`), 2 "Ainda não", 3 / Esc the composer.
+   * With no question of your Claude, the thread's other waits on you (`waits`: b, m, t, r) come first, the highest
+   * one, with its actions from waits/doneAction.ts: Responder / ✓ Feito (m, b), ✓ Ciente (r), Aprovar / Devolver (t).
    */
   let {
     asks,
@@ -37,6 +49,8 @@
     markDone,
     onmarked,
     ondismiss,
+    waits = [],
+    onresolve,
   }: {
     asks: readonly Message[];
     room: Room;
@@ -58,6 +72,11 @@
     onmarked?: () => void;
     /** "Ainda não": the composer does not ask again in this thread. */
     ondismiss?: () => void;
+    /** The thread's waits on you that the bar handles (b, m, t, r: waits/doneAction.ts), yours alone. */
+    waits?: readonly DoneWait[];
+    /** A wait is done: "undo" (✓ Feito, with Desfazer), "now" (✓ Ciente), "done" (the room already took the command
+     *  that clears it: Aprovar, Devolver). */
+    onresolve?: (wait: DoneWait, how: "undo" | "now" | "done") => void;
   } = $props();
   const uid = $props.id();
   let root = $state<HTMLElement | null>(null);
@@ -74,8 +93,20 @@
     active = false;
   });
   const open = $derived(asks);
-  /** The mark-done request: a delivered thread and no question of your Claude waiting. */
-  const doneMode = $derived(!open.length && !!markDone);
+  /** The thread's highest wait on you, with no question of your Claude waiting (b › m › t › r). */
+  const waitNow = $derived(
+    open.length ? undefined : firstDone(waits, ["b", "m", "t", "r"]),
+  );
+  /** Its actions; "Outra coisa…" last when none of them hands over to the composer. */
+  const waitActions = $derived.by((): DoneAction[] => {
+    if (!waitNow) return [];
+    const list = doneActions(waitNow);
+    return list.some((action) => action.effect.kind === "compose")
+      ? list
+      : [...list, { label: "Outra coisa…", effect: { kind: "compose" } }];
+  });
+  /** The mark-done request: a delivered thread and no question of your Claude, nor other wait, waiting. */
+  const doneMode = $derived(!open.length && !waitNow && !!markDone);
   const slider = $derived(open.length > 1);
   const reviewing = $derived(slider && currentId === "review");
   const current = $derived(
@@ -92,7 +123,13 @@
       : { about: view?.body ?? "", input: { kind: "none" as const } },
   );
   /** The options and "Outra coisa…" last. */
-  const count = $derived(doneMode ? 3 : (choices?.options.length ?? 0) + 1);
+  const count = $derived(
+    waitNow
+      ? waitActions.length
+      : doneMode
+        ? 3
+        : (choices?.options.length ?? 0) + 1,
+  );
   const answeredAll = $derived(open.every((ask) => ask.id in answers));
   const someAnswered = $derived(open.some((ask) => ask.id in answers));
   // A question answered elsewhere (the terminal, the user center) leaves the slider with its kept answer.
@@ -125,15 +162,17 @@
     );
   };
   const labelOf = (index: number) =>
-    doneMode
-      ? index === 0
-        ? vb.t("Marcar feito")
-        : index === 1
-          ? vb.t("Ainda não")
-          : vb.t("Outra coisa…")
-      : index < (choices?.options.length ?? 0)
-        ? optionLabel(choices?.options[index] ?? "")
-        : vb.t("Outra coisa…");
+    waitNow
+      ? vb.t(waitActions[index]?.label ?? "")
+      : doneMode
+        ? index === 0
+          ? vb.t("Marcar feito")
+          : index === 1
+            ? vb.t("Ainda não")
+            : vb.t("Outra coisa…")
+        : index < (choices?.options.length ?? 0)
+          ? optionLabel(choices?.options[index] ?? "")
+          : vb.t("Outra coisa…");
   /** The options of a permission or a plan come from the hook in Portuguese ("Aprovar", "Negar"); the answer stays. */
   const optionLabel = (option: string) =>
     option === "Aprovar"
@@ -279,7 +318,45 @@
     }
     onmarked?.();
   }
+  /** One action of the thread's wait (waits/doneAction.ts). */
+  async function runWait(wait: DoneWait, action: DoneAction) {
+    const effect = action.effect;
+    if (effect.kind === "compose") {
+      // Responder: a reply to the message that waits (m, b), else a message in the thread; sending it resolves it.
+      const id = Number(wait.ref.slice(1));
+      const message = /^[mb]/.test(wait.ref)
+        ? room.messages.find((item) => item.id === id && !item.deleted)
+        : undefined;
+      ontype(message);
+      return;
+    }
+    if (effect.kind === "resolve") {
+      onresolve?.(wait, effect.undo ? "undo" : "now");
+      return;
+    }
+    if (effect.kind !== "command") return;
+    sending = true;
+    failed = "";
+    const result = await request(effect.command).catch((error: unknown) => ({
+      ok: false as const,
+      error: error instanceof Error ? error.message : "failed",
+    }));
+    if (!active) return;
+    sending = false;
+    if (!result.ok) {
+      failed = vb.t("Não deu pra enviar. Tente de novo.");
+      return;
+    }
+    onresolve?.(wait, "done");
+  }
   function choose(index: number) {
+    if (waitNow) {
+      const action = waitActions[index];
+      if (sending || !action) return;
+      focusAt = index;
+      void runWait(waitNow, action);
+      return;
+    }
     if (doneMode) {
       if (sending || index < 0 || index >= count) return;
       focusAt = index;
@@ -313,7 +390,7 @@
    *  multi-select come along); in Revisar or on "Marcar feito", it is a normal message. */
   function typeHere() {
     if (sending) return;
-    const ask = doneMode || reviewing ? undefined : current;
+    const ask = waitNow || doneMode || reviewing ? undefined : current;
     const prefill =
       ask && choices?.multi
         ? answerText(choices, picked[ask.id] ?? [], "")
@@ -436,9 +513,11 @@
   bind:this={root}
   hidden={away}
   data-composer-ask
-  aria-label={doneMode
-    ? vb.t("Marcar a thread como feita")
-    : vb.t("Pedido do seu Claude")}
+  aria-label={waitNow
+    ? vb.t(doneTitle(waitNow))
+    : doneMode
+      ? vb.t("Marcar a thread como feita")
+      : vb.t("Pedido do seu Claude")}
   class={cn(
     "relative flex shrink-0 flex-col bg-background font-sans text-sm text-foreground",
     COMPOSER_FRAME,
@@ -491,7 +570,49 @@
         >
       </div>{/if}
 
-    {#if doneMode}<div
+    {#if waitNow}<div
+        data-ask-wait={waitNow.ref}
+        role="group"
+        aria-labelledby="{uid}-title"
+        class="flex min-w-0 flex-col gap-3"
+      >
+        <div class="flex min-w-0 items-start gap-2">
+          <span
+            aria-hidden="true"
+            class={cn(
+              "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-background",
+              waitNow.ref.startsWith("b")
+                ? "text-destructive"
+                : "text-brand-purple-text",
+            )}><Icon icon={BADGE_ICON_OF(waitNow.ref)} size={14} /></span
+          >
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p id="{uid}-title" class="m-0 font-medium leading-6">
+              {vb.t(doneTitle(waitNow))}
+            </p>
+            {#if waitNow.text}<p
+                class="m-0 line-clamp-3 break-words text-muted-foreground"
+              >
+                {waitNow.text}
+              </p>{/if}
+          </div>
+        </div>
+        <div data-ask-options class="flex min-w-0 flex-col gap-1">
+          {#each waitActions as action, index (action.label)}{@render option(
+              index,
+              undefined,
+              false,
+              !action.primary && action.effect.kind !== "compose",
+              false,
+            )}{/each}
+        </div>
+        <small
+          aria-hidden="true"
+          class="hidden text-xs text-muted-foreground md:block"
+          >{vb.t("1–9 escolhe · Enter confirma · Esc escreve")}</small
+        >
+      </div>
+    {:else if doneMode}<div
         data-ask-mark-done={markDone}
         role="group"
         aria-labelledby="{uid}-title"

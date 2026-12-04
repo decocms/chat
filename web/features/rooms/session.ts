@@ -241,9 +241,10 @@ export function createRoomsSession(
         },
       );
     },
+    /** ✓ on a wait of yours (m a message, r an answer, b your agent stuck): /api/waits/resolve, hidden at once. */
     resolve(bookId: string, ref: string) {
       if (
-        !ref.startsWith("m") ||
+        !/^[mrb]/.test(ref) ||
         !get(personal.state).me?.waits.some(
           (wait) => wait.book_id === bookId && wait.ref === ref,
         )

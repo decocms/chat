@@ -14,7 +14,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
   import { cn } from "../../lib/studio/utils";
-  import WaitBadge from "../waits/WaitBadge.svelte";
+  import StateBadge from "../waits/StateBadge.svelte";
   import Count from "../../lib/components/Count.svelte";
   import AgentPresenceRows from "./AgentPresenceRows.svelte";
   import MutationStatus from "./MutationStatus.svelte";
@@ -216,10 +216,13 @@
             value={(done / epic.tasks.length) * 100}
             aria-label={vb.t("Tarefas")}
             class="h-1 w-7"
-          />{/if}<WaitBadge
-          solid
-          count={vb.needsYouIn(epic.id)}
-          label={(n) => vb.t("{n} coisas esperando você", { n })}
+          />{/if}<StateBadge
+          input={{
+            waits: vb.waitsIn(epic.id),
+            count: vb.needsYouIn(epic.id),
+          }}
+          t={vb.t}
+          size="tray"
           class="absolute -top-1 -right-1"
         /></Button
       >
@@ -285,9 +288,9 @@
           >
             {room.book.title}
           </h2>
-          <WaitBadge
-            count={vb.needsYouIn("main")}
-            label={(n) => vb.t("{n} coisas esperando você", { n })}
+          <StateBadge
+            input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
+            t={vb.t}
           />
         </button></SidebarHeader
       >{/if}
@@ -352,9 +355,9 @@
               class={cn("min-w-0 truncate", mainUnread && "font-bold")}
               >{room.book.title}</span
             >{/if}
-          <WaitBadge
-            count={vb.needsYouIn("main")}
-            label={(n) => vb.t("{n} coisas esperando você", { n })}
+          <StateBadge
+            input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
+            t={vb.t}
           />
         </button>
         <IconButton

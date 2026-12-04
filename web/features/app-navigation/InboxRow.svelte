@@ -1,17 +1,19 @@
 <script lang="ts">
-  import Count from "../../lib/components/Count.svelte";
+  import StateBadge from "../waits/StateBadge.svelte";
+  import type { NeedsYouHere } from "../waits/model";
   import Icon from "../../lib/studio/Icon.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import RoomRow from "./RoomRow.svelte";
   /** Your Inbox for all rooms as a row under Home, with how many things wait on you. */
   let {
     selected,
-    waits,
+    waiting,
     lang,
     oninbox,
   }: {
     selected: boolean;
-    waits: number;
+    /** Everything that waits on you (waits/model.ts needsYouHere): the tray's StateBadge. */
+    waiting: NeedsYouHere;
     lang: HomeLanguage;
     oninbox: () => void;
   } = $props();
@@ -28,8 +30,5 @@
       size={16}
       class="shrink-0 text-muted-foreground"
     />{/snippet}
-  {#snippet trailing()}{#if waits}<Count
-        value={waits}
-        label={homeText(lang, "waiting", { n: waits })}
-      />{/if}{/snippet}
+  {#snippet trailing()}<StateBadge input={waiting} {lang} />{/snippet}
 </RoomRow>
