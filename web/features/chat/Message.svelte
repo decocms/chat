@@ -56,6 +56,7 @@
   import { classify } from "../optimistic";
   import { swipeMessage } from "./swipe";
   import PersonCard from "../profile/PersonCard.svelte";
+  import HoverCard from "../profile/HoverCard.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import { forwardSelection, startForward } from "../forward/selection";
   import { forwardable } from "../forward/model";
@@ -523,15 +524,20 @@
           data-message-head
           class="-mb-0.5 flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted-foreground max-md:text-sm"
         >
-          <span
-            class={[
-              // The name is as big as the message under it; only the weight differs.
-              "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6",
-              m.kind === "agent"
-                ? AGENT_NAMES[agentProvider(agentVia(m))]
-                : "text-foreground",
-            ]}>{author(m)}</span
-          ><!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
+          {#snippet name()}<span
+              data-message-author
+              class={[
+                // The name is as big as the message under it; only the weight differs.
+                "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6",
+                m.kind === "agent"
+                  ? AGENT_NAMES[agentProvider(agentVia(m))]
+                  : "text-foreground",
+              ]}>{author(m)}</span
+            >{/snippet}{#if m.author === "ai"}{@render name()}{:else}<!-- Resting the mouse on the name shows the same card as a click on the avatar (Gimenes). --><HoverCard
+              email={m.author}
+              lang={vb.locale?.startsWith("en") ? "en" : "pt"}
+              >{@render name()}</HoverCard
+            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge

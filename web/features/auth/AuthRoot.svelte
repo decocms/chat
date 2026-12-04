@@ -9,6 +9,7 @@
   import ConnectionErrorPage from "./ConnectionErrorPage.svelte";
   import CliDonePage from "./CliDonePage.svelte";
   import ProfilePage from "../profile/ProfilePage.svelte";
+  import AgentPage from "../profile/AgentPage.svelte";
   import DownloadPage from "../download/DownloadPage.svelte";
   import { fileTargetFromURL } from "../file-viewer/model";
   let {
@@ -65,6 +66,10 @@
       >{/if}
   {:else if metadata.page === "profile"}<ProfilePage
       handle={decodeURIComponent(url.pathname.split("/")[2] ?? "")}
+      lang={metadata.lang}
+    />
+  {:else if metadata.page === "agent"}<AgentPage
+      id={decodeURIComponent(url.pathname.split("/")[2] ?? "")}
       lang={metadata.lang}
     />
   {:else if metadata.page === "download"}<DownloadPage

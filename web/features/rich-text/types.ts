@@ -32,6 +32,10 @@ export type RichAuthor = {
       { agent: string; email: string; ownerName: string } | { email: string }
     >
   >;
+  /** The agents its mention links name, by id (mentions-as-links): `agent` is the current full form. */
+  agents?: Readonly<
+    Record<string, { agent: string; email: string; ownerName: string }>
+  >;
 };
 export type RichFileReference = {
   roomId: string;

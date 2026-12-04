@@ -6,6 +6,7 @@
   import { hasMissingFileReference } from "./fileIndex";
   import { agentMentionLabel } from "./links";
   import AppLinkChip from "./AppLinkChip.svelte";
+  import HoverCard from "../profile/HoverCard.svelte";
   import CodeBlock from "./CodeBlock.svelte";
   import type { Room } from "../../../shared/room";
   let {
@@ -174,23 +175,25 @@
         : "rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"}
       {#if node.who !== "ai" && actions.openPerson}
         {@const person = node.who}
-        <!-- A person's mention opens your DM with them (Gimenes #5298). -->
-        <span
-          data-rich-mention={person}
-          title={person}
-          role="link"
-          tabindex="0"
-          onclick={(event: MouseEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            actions.openPerson?.(person);
-          }}
-          onkeydown={(event: KeyboardEvent) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            actions.openPerson?.(person);
-          }}
-          class={[tone, "cursor-pointer hover:underline"]}>{node.text}</span
+        <!-- A person's mention opens your DM with them (Gimenes #5298); resting the mouse on it shows their card. -->
+        <HoverCard email={person}
+          ><span
+            data-rich-mention={person}
+            title={person}
+            role="link"
+            tabindex="0"
+            onclick={(event: MouseEvent) => {
+              event.preventDefault();
+              event.stopPropagation();
+              actions.openPerson?.(person);
+            }}
+            onkeydown={(event: KeyboardEvent) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              actions.openPerson?.(person);
+            }}
+            class={[tone, "cursor-pointer hover:underline"]}>{node.text}</span
+          ></HoverCard
         >
       {:else}<span
           data-rich-mention={node.who}
@@ -199,12 +202,14 @@
         >{/if}
     {:else if node.kind === "agent-mention"}<!-- A person's @claude is their agent: "@claude" to them,
            "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). -->
-      <span
-        data-rich-agent-mention={node.name}
-        data-agent-owner={node.owner}
-        title={node.text}
-        class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"
-        >{agentMentionLabel(node, t)}</span
+      <HoverCard email={node.owner}
+        ><span
+          data-rich-agent-mention={node.name}
+          data-agent-owner={node.owner}
+          title={node.text}
+          class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"
+          >{agentMentionLabel(node, t)}</span
+        ></HoverCard
       >
     {:else if node.kind === "link"}
       {#if node.namespace !== HTML_NS}<svelte:element

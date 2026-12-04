@@ -791,3 +791,40 @@ test("#e<epic id> of a thread of the room is a link to that thread; an unknown i
   );
   session.dispose();
 });
+test("mention links: a known agent or person is a chip under the current name, in bold and quotes too; code and unknown ids are not", () => {
+  const A = "https://chat.decocms.com/a/a_1",
+    P = "https://chat.decocms.com/u/0123456789abcdef0123456789";
+  const ctx: RichContext = {
+    ...context,
+    room: {
+      ...context.room,
+      handles: { "other@test.com": "outro" },
+      uids: { "other@test.com": "0123456789abcdef0123456789" },
+    },
+    author: {
+      email: "other@test.com",
+      name: "Outro",
+      agents: {
+        a_1: {
+          agent: "outro-claude",
+          email: "other@test.com",
+          ownerName: "Outro",
+        },
+      },
+    },
+  };
+  for (const mode of ["markdown", "human"] as const) {
+    const nodes = walk(
+      richText(
+        `**veja [@velho](${A})**\n\n> [@x](${P}) disse\n\n\`[@c](${A})\` [@g](https://chat.decocms.com/a/a_2)`,
+        mode,
+        ctx,
+      ),
+    );
+    const chips = nodes
+      .filter((n) => n.kind === "agent-mention" || n.kind === "mention")
+      .map((n) => (n as { text: string }).text);
+    expect(chips).toEqual(["@outro-claude", "@outro"]);
+    expect(text(nodes)).not.toContain("@velho");
+  }
+});

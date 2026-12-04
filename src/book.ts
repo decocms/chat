@@ -400,6 +400,9 @@ type WakePlan =
       seats: Awaited<ReturnType<typeof roomSeats>>;
     };
 const ORIGIN_TEXT_MAX = 1200;
+/** uid → email, from email → uid. */
+const invert = (m: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(m).map(([k, v]) => [v, k]));
 /** An agent's view of a reply: "↩ in reply to <who> #<id>: "<start of it>"" on top of the reply's own text. */
 /** Text written by someone other than the reader's human, fenced so the model can't mistake it for its human or the
  * system. A closing tag inside the text is defused, so a message can't end the fence early (Nov 2026: a member asked
@@ -1922,14 +1925,18 @@ export class Book extends DurableObject<Env> {
       .catch(() => null);
     return ownerHandle(email, row?.handle);
   }
-  /** The current name of a mention link's id (shared/inline/flatten.ts Names): a seated agent's full form. A person
-   *  link reads as its label until users.uid is in the roster (PR 1b). */
+  /** The current name of a mention link's id (shared/inline/flatten.ts Names): a seated agent's full form, a member's
+   *  @handle by uid. */
   seatNames(
     seats: readonly { agent_id: string; email: string; name: string }[],
     handles: Readonly<Record<string, string>>,
+    uids: Readonly<Record<string, string>> = {},
   ): Names {
     return (kind, id) => {
-      if (kind !== "agent") return undefined;
+      if (kind === "person") {
+        const email = Object.keys(uids).find((e) => uids[e] === id);
+        return email ? handles[email] : undefined;
+      }
       const s = seats.find((x) => x.agent_id === id);
       return s ? agentTagOf(s.name, s.email, handles) : undefined;
     };
@@ -1947,6 +1954,19 @@ export class Book extends DurableObject<Env> {
       out[x.email] =
         x.handle ?? (await ensureHandle(this.env.DB, x.email, x.name, null));
     return out;
+  }
+  /** email → users.uid for this room's members (a person mention link's id, shared/inline/urls.ts). {} before the
+   *  column exists. */
+  async uids(): Promise<Record<string, string>> {
+    const id = this.get("book_id");
+    if (!id) return {};
+    const r = await this.env.DB.prepare(
+      `SELECT m.email, u.uid FROM members m JOIN users u ON u.email = m.email WHERE m.book_id = ? AND u.uid IS NOT NULL`,
+    )
+      .bind(id)
+      .all<{ email: string; uid: string }>()
+      .catch(() => ({ results: [] as { email: string; uid: string }[] }));
+    return Object.fromEntries(r.results.map((x) => [x.email, x.uid]));
   }
   /** email → avatar version for this room's members who set a picture. */
   async avatars(): Promise<Record<string, number>> {
@@ -2321,6 +2341,9 @@ export class Book extends DurableObject<Env> {
               m.mentions,
               {
                 members,
+                uids: invert(
+                  mentionLinks(m.text ?? "").length ? await this.uids() : {},
+                ),
                 names: Object.fromEntries(
                   users.results.flatMap((u) =>
                     u.name ? [[u.email, u.name]] : [],
@@ -2460,6 +2483,7 @@ export class Book extends DurableObject<Env> {
       requests: await this.requests(),
       names: await this.names(),
       handles: await this.handles(),
+      uids: await this.uids(),
       avatars: await this.avatars(),
     });
     this.broadcast({ t: "online", online: this.online() });
@@ -3338,11 +3362,12 @@ export class Book extends DurableObject<Env> {
     if (!parseRefs(text).length && !mentionLinks(text).length)
       return { people: [], agents: [], unresolved: [] };
     const book = this.get("book_id") ?? "";
-    const [members, names, handles, seats] = await Promise.all([
+    const [members, names, handles, seats, uids] = await Promise.all([
       this.members(),
       this.names(),
       this.handles(),
       book ? roomSeats(this.env.DB, book) : Promise.resolve([]),
+      mentionLinks(text).length ? this.uids() : Promise.resolve({}),
     ]);
     return acceptClientRefs(
       text,
@@ -3351,6 +3376,7 @@ export class Book extends DurableObject<Env> {
         members,
         names,
         handles,
+        uids: invert(uids),
         agents: seats.map((s) => ({
           agent_id: s.agent_id,
           owner: s.email,
@@ -6857,7 +6883,11 @@ export class Book extends DurableObject<Env> {
     // The room's live seats, read once: the address of each message and participants (refs plan, item 6).
     const seatsNow = await roomSeats(this.env.DB, bookId);
     // Each mention link reads as `@<current name>` (shared/inline/flatten.ts): the agent's full form by id.
-    const flatNames = this.seatNames(seatsNow, tagPeople.handles);
+    const flatNames = this.seatNames(
+      seatsNow,
+      tagPeople.handles,
+      await this.uids(),
+    );
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) =>
       tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
@@ -9863,7 +9893,7 @@ export class Book extends DurableObject<Env> {
   async roomSnapshot(email: string, bookId: string, q: URLSearchParams) {
     this.trackSize(bookId);
     // The D1 reads in parallel (each is a round trip): opening a room waited on six of them in a row.
-    const [book, people, requests, names, avatars, handles] = await Promise.all(
+    const [book, people, requests, names, avatars, handles, uids] = await Promise.all(
       [
         this.env.DB.prepare(
           `SELECT title, folder, summary, owner, dm FROM books WHERE id = ?`,
@@ -9875,6 +9905,7 @@ export class Book extends DurableObject<Env> {
         this.names(),
         this.avatars(),
         this.handles(),
+        this.uids(),
       ],
     );
     const { dm, ...meta } = book ?? {
@@ -9978,6 +10009,7 @@ export class Book extends DurableObject<Env> {
       requests,
       names,
       handles,
+      uids,
       avatars,
       online: this.online(),
       // Present only where calls are set up: the app draws the call button from it.

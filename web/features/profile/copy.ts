@@ -30,6 +30,10 @@ const pt = {
   how: "Os números vêm dos seus Claudes: tokens que a CLI lê do Claude Code, mensagens, deploys (🚀) e limites batidos.",
   join: "Entrar no deco.chat",
   loading: "Carregando…",
+  agentMissing: "Agent não encontrado",
+  agentMissingBody:
+    "Este agent não existe ou o perfil da pessoa dele não é público.",
+  agentOf: "agent de @{owner}",
 } as const;
 const en: Record<keyof typeof pt, string> = {
   tokens: "Tokens spent",
@@ -62,6 +66,10 @@ const en: Record<keyof typeof pt, string> = {
   how: "The numbers come from your Claudes: tokens the CLI reads from Claude Code, messages, deploys (🚀) and limits hit.",
   join: "Join deco.chat",
   loading: "Loading…",
+  agentMissing: "Agent not found",
+  agentMissingBody:
+    "This agent does not exist or its person's profile is not public.",
+  agentOf: "@{owner}'s agent",
 };
 export type ProfileLang = "pt" | "en";
 export type ProfileCopyKey = keyof typeof pt;

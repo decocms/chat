@@ -18,6 +18,8 @@
 //  g  one avatar per kind (Gimenes): the same Claude agent shows the same tile (data-agent-kind="claude", the shared
 //     AgentMark) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
 //     Codex agent shows "codex" in all three
+//  i  a link to an agent ([@label](/a/<id>)) is a chip under its current full form, after a rename too
+//  j  hovering an author's name opens their card (the avatar's), with no layout shift; Escape closes it
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -469,6 +471,48 @@ try {
     }
     await ana2.screenshot({ path: `${output}/g.png` });
     return kinds;
+  });
+
+  // Mentions as links (PR 1b): a link to an agent is a chip under its current full form; the stored label never shows,
+  // and a rename shows at once.
+  await run("i-link-chip-current-name", async () => {
+    await post(ana, `/api/books/${room}/post`, {
+      text: `linkcase [@old-label](${base}/a/${agent}) veja`,
+      client_id: `chips-i-${Date.now()}`,
+    });
+    await open(ana, room);
+    const row = ana
+      .locator("[data-message-row]")
+      .filter({ hasText: "linkcase" })
+      .last();
+    const linked = row.locator("[data-rich-agent-mention]");
+    await expect(linked).toHaveText(`@${anaTag}-revisor`);
+    await expect(row).not.toContainText("old-label");
+    d1(`UPDATE room_agents SET name = 'auditor' WHERE id = 'ra_${agent}'`);
+    await open(ana, room);
+    await expect(
+      ana
+        .locator("[data-message-row]")
+        .filter({ hasText: "linkcase" })
+        .last()
+        .locator("[data-rich-agent-mention]"),
+    ).toHaveText(`@${anaTag}-auditor`);
+    await ana.screenshot({ path: `${output}/i.png` });
+  });
+
+  // Resting the mouse on an author's name opens the same card as the avatar (Gimenes); Escape closes it.
+  await run("j-hover-card-on-author-name", async () => {
+    await open(ana, room);
+    const name = ana.locator("[data-message-author]").last();
+    const box = await name.boundingBox();
+    await name.hover();
+    const card = ana.locator("[data-hover-card-content]");
+    await expect(card).toBeVisible();
+    // No layout shift: the name did not move.
+    expect(await name.boundingBox()).toEqual(box);
+    await ana.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await ana.screenshot({ path: `${output}/j.png` });
   });
 } finally {
   await writeFile(

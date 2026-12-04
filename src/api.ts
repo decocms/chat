@@ -85,6 +85,7 @@ import {
   AgentLimits,
   type AgentsResult,
   type ProfileResult,
+  type AgentResult,
   type AppRelease,
   ProfileSettingsBody,
   ReadReceiptsBody,
@@ -540,6 +541,8 @@ export interface AuthServices {
   roomAccess(roomId: string): Promise<AccessContext>;
   /** A profile by handle (anyone, when public) or by email (someone you share a room with); null = not yours to see. */
   profile(who: string): Promise<ProfileResult | null>;
+  /** An agent by id, with its person's handle (only when that person's profile is the viewer's to see); null = 404. */
+  agent(id: string): Promise<AgentResult | null>;
   /** The newest deco.chat app release (src/trayLatest.ts, edge cached), for the download page; null = GitHub did not answer. */
   appLatest(): Promise<AppRelease | null>;
 }
@@ -2655,6 +2658,13 @@ export const authApi = new Hono<AuthCtx>()
     const p = await c.get("auth").profile(c.req.param("who"));
     return p
       ? c.json(p satisfies ProfileResult, 200)
+      : c.json({ error: "not found" } satisfies ErrorBody, 404);
+  })
+  // An agent's page and card (/a/:id): 404 when there is none or its person's profile is not the viewer's to see.
+  .get("/auth/agent/:id", async (c) => {
+    const a = await c.get("auth").agent(c.req.param("id"));
+    return a
+      ? c.json(a satisfies AgentResult, 200)
       : c.json({ error: "not found" } satisfies ErrorBody, 404);
   })
   // The download page (/download): the newest app release. Public, like /api/tray/latest, which setup.sh reads.

@@ -113,6 +113,8 @@ export const RoomEventSchemas = {
     names: z.optional(z.record(str, str)),
     /** email → @handle (shared/mention.ts) */
     handles: z.optional(z.record(str, str)),
+    /** email → users.uid (a person mention link's id) */
+    uids: z.optional(z.record(str, str)),
     avatars: z.optional(z.record(str, num)),
   }),
   files: event("files", { files: z.array(AttachmentSchema) }),

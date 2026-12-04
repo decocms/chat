@@ -292,6 +292,8 @@ export const RoomSnapshotSchema = z.object({
   names: opt(z.record(str, str)),
   /** email → @handle: what a mention picked from the list inserts (shared/mention.ts). */
   handles: opt(z.record(str, str)),
+  /** email → users.uid: a person mention link (`/u/<uid>`) names the member with it. */
+  uids: opt(z.record(str, str)),
   avatars: opt(z.record(str, num)),
   pending: opt(strings),
   /** Invited and not in (src/rooms.ts invites): waiting for their yes, then the ones who said no. Not members. */

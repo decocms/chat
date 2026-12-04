@@ -6,6 +6,7 @@ import {
   refTags,
   type RefAgents,
 } from "../../../shared/refs";
+import { mentionLinks } from "../../../shared/inline/mention";
 import { lineById } from "../../../shared/replica/privacy";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
@@ -602,7 +603,7 @@ export function messageAuthor(
 export function mentionAuthor(
   message: Pick<ChatMessage, "author" | "kind"> &
     Partial<Pick<ChatMessage, "text" | "refs">>,
-  vb: Pick<ChatBridge, "name" | "agentsById" | "agentsByFull">,
+  vb: Pick<ChatBridge, "name" | "agentsById" | "agentsByFull" | "pageUrl">,
 ): RichAuthor | undefined {
   if (message.author === "ai") return undefined;
   // Who its @tags named when it was posted (refs plan, item 10): the chips read this first, then the text.
@@ -628,10 +629,23 @@ export function mentionAuthor(
         }),
       )
     : {};
+  // The agents its mention links name, by id (only those): a chip under the current full form, never the label.
+  const agents = Object.fromEntries(
+    // Links to this app as served here count too (a dev or preview origin), as the renderer reads them.
+    mentionLinks(
+      message.text ?? "",
+      vb.pageUrl ??
+        (typeof location !== "undefined" ? location.href : undefined),
+    ).flatMap((l) => {
+      const s = l.kind === "agent" && seat(l.id);
+      return s ? [[l.id, s]] : [];
+    }),
+  );
   return {
     email: message.author,
     name: vb.name(message.author),
     ...(Object.keys(fullForms).length ? { fullForms } : {}),
+    ...(Object.keys(agents).length ? { agents } : {}),
     ...(tags
       ? {
           refs: Object.fromEntries(

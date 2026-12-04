@@ -68,6 +68,7 @@ test("the consent page's sign-out form returns to the login with its next", asyn
             title: null,
             email: null,
           }),
+          agent: async () => null,
           profile: async () => null,
           appLatest: async () => null,
         }),
@@ -100,6 +101,7 @@ function authFixture(over: Partial<AuthServices> = {}) {
         ? { state: "ask", title: "Room", email: "a@x.dev" }
         : { state: "missing", title: null, email: null },
     profile: async () => null,
+    agent: async () => null,
     appLatest: async () => null,
     ...over,
   };
