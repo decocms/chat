@@ -16,8 +16,8 @@
   /**
    * The one state badge of the app (waits/badge.ts): a thread's row, a DM, a room's tile, a folder, the tray. One
    * pill with the glyph of the highest state (b › a › m › t › r › unread › e) and the number of actions that wait on
-   * you when it is more than 1. Red only when someone is stopped on you (b, a); purple for what is for you (m, t, r);
-   * grey for unread; a hollow ring for a thread of yours (orange once it stood still for 3 days). The glyph and the
+   * you when it is more than 1. Always red (Gimenes #8854); the tier only picks the pulse and the
+   * label; a hollow ring for a thread of yours (orange once it stood still for 3 days). The glyph and the
    * label always say the state: colour is never the only sign. `tray`: 16px, on a tile (ringed in the surface colour,
    * no unread: the tile's own dot says it); `row`: 18px.
    */
@@ -62,8 +62,9 @@
   } as const;
   const TIER = {
     block: "bg-destructive text-destructive-foreground",
-    you: "bg-brand-purple-text text-background",
-    news: "bg-sidebar-accent text-foreground",
+    // Every notification number is red, on the phone and the desktop (Gimenes #8854).
+    you: "bg-destructive text-destructive-foreground",
+    news: "bg-destructive text-destructive-foreground",
   } as const;
   const ring = $derived(
     size === "tray"
