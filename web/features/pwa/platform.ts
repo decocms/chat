@@ -1,3 +1,4 @@
+import type { SentVia } from "../../../shared/sentVia";
 export type InstallEvent = Event & {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -21,6 +22,15 @@ export function platform() {
           navigator.userAgent,
         )),
   };
+}
+/** The app this page sends a message from (shared/sentVia.ts): the installed web app (display-mode standalone), else
+ *  the web. The desktop app is native (decocms/chat-desktop), not this page: it sends its own. */
+export function sentViaHere(): Extract<SentVia, "pwa" | "web"> {
+  try {
+    return platform().standalone ? "pwa" : "web";
+  } catch {
+    return "web"; // no navigator or matchMedia (a test, a worker)
+  }
 }
 export function installEvent(event: Event): event is InstallEvent {
   return (

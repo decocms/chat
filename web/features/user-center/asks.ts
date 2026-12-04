@@ -2,6 +2,7 @@ import type { MeWait } from "../../../shared/schemas";
 import type { z } from "zod";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { client } from "../../lib/client/api";
+import { sentViaHere } from "../pwa/platform";
 import { choicesOf } from "../chat-interactive/eligibility";
 import { readablePermissionText } from "../chat-interactive/permissionInput";
 
@@ -62,6 +63,7 @@ export function answerAsk(
       files: [],
       reply_to: id,
       client_id: crypto.randomUUID(),
+      sent_via: sentViaHere(),
     },
     fetcher ? { fetcher } : {},
   );

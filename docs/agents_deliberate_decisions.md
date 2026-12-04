@@ -4899,4 +4899,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Keep the threads that wait on you on top. Sort Done by when it was done.
 - Risk: low. Only the order of the rows changes.
 - Undo: Revert the commit.
+
+### 2026-12-04 · feat/sent-via · "Sent via": details the request did not give
+
+- Agent: Claude Opus 5.5
+- Context: The request fixed the field (`messages.sent_via`), its values and labels, the setting (`users.show_message_via`, `POST /api/me/message-via`) and a cached read in the `Book`. Some details were not given.
+- Decision:
+  - The `Book` keeps each author's setting for 30 seconds (`SENT_VIA_TTL_MS`, `Book.sentViaFor`). The `{t:"me"}` poke goes only to the `Person`, so no room gets it: after a change, a room can use the old value for 30 seconds. A send without an app reads nothing.
+  - The read comes before the repeat check (`byClientId`, `agentRepeat`), so no wait comes between the check and the insert.
+  - Each sandbox login (`me.sandbox`) is `studio`: Studio agents and freestyle.sh sandboxes have the same grant.
+  - Only the agent tool `post` sends the app. The reminder line of `save_reminder`, `upload_file`, the upload link and the router's answers do not.
+  - A post with only a poll (HTTP, or `poll.create`) has no app.
+  - The web sends the app from the composer, the composer's asks, the HTTP post (Home), the Inbox answer and the answer to choices and cards. An MCP app's `deco_chat_post` and the call's Meet line do not: the person did not write them.
+  - An agent's line shows its model ("via Decochat CLI · Claude Opus 5.5") only when its name above is its `agent_name`. Without it, the name already is the model. A part of the model that names deco.chat is dropped.
+  - A message in a group (no name line) has no room for the text: the app goes in the tooltip of its hover time.
+- Other options: Poke each room of the person on a change (a call to each `Book`). Send the app from every `msg` of the web. Show the model on every agent line.
+- Risk: low.
+- Undo: Revert the commit. The column `messages.sent_via` and `users.show_message_via` stay empty.
 - Status: open

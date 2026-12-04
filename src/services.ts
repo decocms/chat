@@ -233,7 +233,7 @@ export async function meFor(
       }>(),
     db
       .prepare(
-        `SELECT name, avatar, lang, read_receipts, auto_approve, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
+        `SELECT name, avatar, lang, read_receipts, auto_approve, show_message_via, (${ARCHIVED_DMS_SQL}) AS archived_dms FROM users WHERE email = ?1`,
       )
       .bind(email)
       .first<Record<string, unknown>>(),
@@ -321,6 +321,7 @@ export async function meFor(
     folders: keep("folders", MeFolder, folders),
     read_receipts: me?.read_receipts !== 0,
     auto_approve: me?.auto_approve === 1,
+    show_message_via: me?.show_message_via === 1,
     archived_dms: Number(me?.archived_dms ?? 0),
     counts,
     waits: keep(
@@ -961,6 +962,16 @@ export function services(
       await env.DB.prepare(`UPDATE users SET auto_approve = ? WHERE email = ?`)
         .bind(on ? 1 : 0, email)
         .run();
+      ctx.waitUntil(poke(env, [email], { t: "me" }));
+      return { on };
+    },
+    setMessageVia: async (on) => {
+      await env.DB.prepare(
+        `UPDATE users SET show_message_via = ? WHERE email = ?`,
+      )
+        .bind(on ? 1 : 0, email)
+        .run();
+      // The rooms read it when you post, kept for SENT_VIA_TTL_MS (src/book.ts sentViaFor): no poke reaches them.
       ctx.waitUntil(poke(env, [email], { t: "me" }));
       return { on };
     },

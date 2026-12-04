@@ -45,6 +45,7 @@ import {
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
+import { humanSentVia, type SentVia } from "../shared/sentVia";
 import { ARCHIVED_SQL } from "./archived";
 import { resolvedReads, resolveStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
@@ -91,6 +92,8 @@ import {
   ReadReceiptsBody,
   AutoApproveBody,
   AutoApproveResult,
+  MessageViaBody,
+  MessageViaResult,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
@@ -229,6 +232,8 @@ export interface ApiServices {
       routed?: boolean;
       files?: string[];
       poll?: PostMessageBody["poll"];
+      /** The app it was sent from (shared/sentVia.ts); the room keeps it only when you show it. */
+      sentVia?: SentVia | null;
     },
   ): Promise<PostMessageResult>;
   /** One page of a thread (GET /api/books/:id/messages). The route checks membership first. */
@@ -502,6 +507,8 @@ export interface ApiServices {
   setReadReceipts(on: boolean): Promise<ReadReceiptsResult>;
   /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
+  /** "Mostrar de onde envio minhas mensagens" for your account (shared/sentVia.ts), on or off. */
+  setMessageVia(on: boolean): Promise<MessageViaResult>;
   /** Change your @handle (unique); "taken" when someone has it. */
   setHandle(
     handle: string,
@@ -637,12 +644,13 @@ const roomPosts = new Hono<ApiCtx>()
           } satisfies PostMessageResult,
           403,
         );
-      const { text, thread, client_id, routed, files, poll } =
+      const { text, thread, client_id, routed, files, poll, sent_via, via } =
         c.req.valid("json");
       const out = await svc.humanPost(id, text, thread || "main", client_id, {
         routed,
         files,
         poll,
+        sentVia: humanSentVia(sent_via, via),
       });
       if (!out.ok)
         return c.json(
@@ -2416,6 +2424,17 @@ export const meApi = connectionsApi
     svc.track(on ? "auto_approve_on" : "auto_approve_off", {});
     return c.json(
       (await svc.setAutoApprove(on)) satisfies AutoApproveResult,
+      200,
+    );
+  })
+  // "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', keep the app
+  // they were sent from, shown as "· via Decochat for iOS" next to their time (shared/sentVia.ts). Off by default.
+  .post("/api/me/message-via", body(MessageViaBody), async (c) => {
+    const svc = c.get("svc"),
+      on = c.req.valid("json").on;
+    svc.track(on ? "message_via_on" : "message_via_off", {});
+    return c.json(
+      (await svc.setMessageVia(on)) satisfies MessageViaResult,
       200,
     );
   })

@@ -33,6 +33,7 @@
     type MessageFooter as Footer,
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
+  import { sentViaText } from "../../../shared/sentVia";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import {
@@ -263,6 +264,15 @@
   const timestamp = $derived(
     vb.dateTime?.(m.ts) ?? new Date(m.ts).toLocaleString(),
   );
+  // "· via Decochat for iOS" after the time, when the message has its app (its author showed it when it was sent: the
+  // setting now does not hide it). An agent's model joins it when the name above does not already show it.
+  const sentVia = $derived.by(() => {
+    const app = sentViaText(
+      m.sent_via,
+      m.kind === "agent" && m.agent_name ? m.via : null,
+    );
+    return app ? vb.t("via {app}", { app }) : null;
+  });
   const group = $derived(m.group || [m]);
   // Only emoji (1–3), nothing attached: drawn big, like Slack's and WhatsApp's. Sized from the first paint, so it never
   // shifts: one emoji well above the body, two or three a step smaller (text-2xl/xl; phones, whose body is bigger, a step up).
@@ -509,8 +519,8 @@
               email={m.author}
               version={vb.avatarVersion(m.author)}
             /></HoverCard
-          >{/if}{:else}<time
-          title={timestamp}
+          >{/if}{:else}<!-- No room for the app in this column: it goes in the time's tooltip. --><time
+          title={sentVia ? `${timestamp} · ${sentVia}` : timestamp}
           class="-mx-3 block text-center text-xs leading-6 whitespace-nowrap text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           >{vb.hhmm(m.ts)}</time
         >{/if}
@@ -560,7 +570,9 @@
               class="ml-1 text-[0.625rem] text-muted-foreground select-none"
               >{chatZone(m.ts)}</span
             ></time
-          >
+          >{#if sentVia}<span data-sent-via class="-ml-1 select-none"
+              >· {sentVia}</span
+            >{/if}
         </div>{/if}
       {#if kind === "regular"}
         {#if m.deleted}<p

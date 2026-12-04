@@ -351,6 +351,8 @@ const ALTERS = [
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
+  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): 1 = on.
+  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 0`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,

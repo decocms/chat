@@ -486,6 +486,28 @@ test("typed HTTP client rejects malformed successful data and preserves HTTP err
   await expect(refused.archived()).rejects.toThrow("forbidden");
 });
 
+test("a Home post says the app it is sent from (shared/sentVia.ts): the web, or the installed app", async () => {
+  const bodies: unknown[] = [];
+  const api = createHomeApi(async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ ok: true, id: 1, thread: "main" });
+  });
+  await api.post("aaaaaa", "oi", "main", "9b2f8c1e-0d5a-4c7b");
+  const media = Reflect.get(globalThis, "matchMedia");
+  Reflect.set(globalThis, "matchMedia", (query: string) => ({
+    matches: query === "(display-mode: standalone)",
+  }));
+  try {
+    await api.post("aaaaaa", "oi de novo", "main", "4e5d6c7b-8a9f-4012");
+  } finally {
+    Reflect.set(globalThis, "matchMedia", media);
+  }
+  expect(bodies).toMatchObject([
+    { text: "oi", sent_via: "web" },
+    { text: "oi de novo", sent_via: "pwa" },
+  ]);
+});
+
 test("restore waits for canonical Archived absence and exposes bounded explicit recovery", async () => {
   const timer = manualClock();
   let archived = true,

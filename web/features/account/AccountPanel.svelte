@@ -12,6 +12,7 @@
   import ProfileSettings from "../profile/ProfileSettings.svelte";
   import ReadReceiptsSetting from "./ReadReceiptsSetting.svelte";
   import AutoApproveSetting from "./AutoApproveSetting.svelte";
+  import MessageViaSetting from "./MessageViaSetting.svelte";
   import ThemeIcon from "../app-navigation/ThemeIcon.svelte";
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
@@ -445,6 +446,10 @@
                   />{/key}
                 {#key $view.me.email}<AutoApproveSetting
                     on={$view.me.auto_approve === true}
+                    lang={en ? "en" : "pt"}
+                  />{/key}
+                {#key $view.me.email}<MessageViaSetting
+                    on={$view.me.show_message_via === true}
                     lang={en ? "en" : "pt"}
                   />{/key}
                 <div class={rowClass}>

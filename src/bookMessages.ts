@@ -10,6 +10,7 @@ import {
 } from "../shared/room";
 import { cardOf, type Card } from "../shared/card";
 import type { MessageRefs } from "../shared/refs";
+import { sentViaOf } from "../shared/sentVia";
 import { record } from "../shared/validation";
 import type { StoredIssue } from "./bookStored";
 const ignore: StoredIssue = () => {};
@@ -217,6 +218,8 @@ export function storedMessageRows(
         typeof row.agent_id === "string" && row.agent_id
           ? row.agent_id
           : undefined,
+      // Only when set: a null on every message is bytes on every room open.
+      sent_via: sentViaOf(row.sent_via) ?? undefined,
     });
     if (
       !base.success ||

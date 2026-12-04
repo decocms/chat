@@ -196,6 +196,9 @@ export const MessageSchema = z.object({
   // message, or none: the text decides.
   agent_id: opt(str),
   refs: opt(MessageRefsSchema),
+  // The app it was sent from (shared/sentVia.ts SENT_VIA: "ios", "cli"…), stored only when its author shows it
+  // (users.show_message_via). Not `via`, which is an agent's model. Absent = none: an older message, or the setting off.
+  sent_via: maybe(str),
 });
 export type Message = z.infer<typeof MessageSchema>;
 /** An earlier version of a message (message_edits), which only the room owner gets. */
