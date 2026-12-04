@@ -10,6 +10,7 @@ import {
 } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
+import { isUnreadWait } from "../shared/threadForYou";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
 // JSON-RPC over POST like the admin MCP. Auth is the OAuth token checked by workers-oauth-provider,
 // whose props carry the person's email. Every room call re-checks membership in D1.
@@ -2169,8 +2170,9 @@ async function call(
     case "pending": {
       const id = a.room_id || me.room ? await room() : undefined;
       const on = await onRooms(db, me.email, me.agent);
-      const rows = (await waitsFor(db, me.email, id)).filter((w) =>
-        on.has(w.book_id),
+      // A thread's news (u) is for the person's eyes, not their agent's queue.
+      const rows = (await waitsFor(db, me.email, id)).filter(
+        (w) => on.has(w.book_id) && !isUnreadWait(w),
       );
       return {
         you_act_for: me.email,

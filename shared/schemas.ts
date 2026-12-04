@@ -105,8 +105,9 @@ export const PushUnsubscribeBody = z.object({
 });
 export const ResolveWaitBody = z.object({
   book_id: z.string().check(z.minLength(1)),
-  /** A wait (m, a, b, r a message; t a task in review) or, as d<message id>, a held @mention (digest_items). */
-  ref: z.string().check(z.regex(/^(?:[mabrd]\d+|t[\w-]+)$/)),
+  /** A wait (m, a, b, r a message; t a task in review; u a thread's news) or, as d<message id>, a held @mention
+   *  (digest_items). */
+  ref: z.string().check(z.regex(/^(?:[mabrd]\d+|[tu][\w-]+)$/)),
   /** The Inbox's row is the whole thread (one row per thread): with a message ref (m, r, d), what is older in that
    *  thread goes too, also what the app never loaded (the waits list is capped), so it cannot surface next. */
   thread: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),

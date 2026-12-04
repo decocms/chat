@@ -4676,3 +4676,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A message from those hours that has no refs and names `@claude-bruna` now reads as text.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · feat/wait-u-unread · A thread's news is a `u<thread>` wait; details Gimenes did not give
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes decided that new messages in a thread that is "for you" are a new wait kind `u` (1 for each thread, red, cleared on read), that the other threads show only a dot, and that the main thread counts only mentions. Some details were not given.
+- Decision:
+  - `u` counts together with `m`, `r` and an urgent `e` of the same thread (one action, opening or replying, clears them all), so a thread with an ask and news is 1, not 2.
+  - The server keeps a copy of who has a `u` in the Book (`unread_waits`), so `readThread` (also every `room.here` heartbeat) writes to D1 only when there is a `u` to clear.
+  - The rule's "something waits on you" is read in the same D1 statement as the upsert (the people with any other wait in the thread). A mention is read from `messages.refs` (the new message's refs when they are not stored yet). A message that is a card, an issue or call line, private, or for one person makes no `u`.
+  - `u` waits come after the other waits in the capped `waits` list (60 rows), are not in the digest e-mail nor the MCP `pending` list, and are not a card on the Home desk. In the Inbox they join the thread's row like an answer (`reply`).
+  - The glyph is `message-circle-01`. The dot of a thread that is not for you is `bg-muted-foreground` (it is not a number).
+- Other options: Count `u` as its own action (+1). Read who has a wait in a separate query. Show `u` rows as their own Inbox cards.
+- Risk: medium. One more D1 statement for each thread message (one batched upsert for all its readers).
+- Undo: Revert the commit. Old `u` rows can be deleted with `DELETE FROM waits WHERE ref LIKE 'u%'`.
+- Status: open

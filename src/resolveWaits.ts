@@ -6,11 +6,11 @@ export type ResolveItem = { book_id: string; ref: string; thread?: string };
 
 /** What a ✓ deletes (POST /api/waits/resolve and resolve-many).
  *
- *  - A wait (m, a, b, r, t) is deleted by its ref; a held @mention (d<msg>) leaves digest_items.
+ *  - A wait (m, a, b, r, t, u) is deleted by its ref; a held @mention (d<msg>) leaves digest_items.
  *  - An ask (m<msg>) also takes its held @mention: the Inbox hides a mention while the message has a wait, so a mention
  *    left behind came back as a new row once the wait was gone (Valls, 2/12).
  *  - With `thread` (the Inbox's row is the whole thread), a message ref also takes every older ask, answer and held
- *    @mention of that thread: the waits list is capped (rooms.ts waitsFor, 60 rows), so the app never had the older
+ *    @mention of that thread, and its news (u<thread>): the waits list is capped (rooms.ts waitsFor, 60 rows), so the app never had the older
  *    ones, and they surfaced as the thread's row again after it was resolved. */
 export function resolveStatements(email: string, item: ResolveItem): ResolveStatement[] {
   const kind = item.ref[0];
@@ -18,7 +18,7 @@ export function resolveStatements(email: string, item: ResolveItem): ResolveStat
   if (item.thread && Number.isSafeInteger(id) && (kind === "m" || kind === "r" || kind === "d"))
     return [
       {
-        query: `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref = ? OR ((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?))`,
+        query: `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref = ? OR ref = 'u' || thread OR ((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?))`,
         binds: [item.book_id, email, item.thread, item.ref, id],
       },
       {

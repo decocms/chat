@@ -1,8 +1,10 @@
-// The one state badge (web/features/waits/badge.ts): the glyph of the highest state (b › a › m › t › r › unread › e),
+// The one state badge (web/features/waits/badge.ts): the glyph of the highest state (b › a › m › t › r › u › unread › e),
 // the number of actions when more than 1, red only for b and a, purple for m, t and r, grey for unread, a hollow ring
 // for a thread of yours (orange once stale). A pt-BR tooltip line per state and a screen-reader label.
 import { expect, test } from "bun:test";
 import {
+  BADGE_ICON,
+  BADGE_ORDER,
   badgeLabel,
   badgeTip,
   stateBadge,
@@ -88,4 +90,42 @@ test("a tooltip line per state and a label for a screen reader, in the app's lan
     "Waiting on you: agent question",
   );
   expect(badgeTip({ own: true }, pt)).toEqual(["Thread sua, aberta"]);
+});
+
+// A thread's news (u, Gimenes): a thread that is for you shows a red pill with a message glyph, after r and before
+// plain unread; a thread that is not for you shows only a small dot, never a number.
+test("u: the news of a thread of yours, after r, before unread; other news is a dot", () => {
+  expect(stateBadge({ waits: [w("ue1")], unread: 3 })).toEqual({
+    kind: "wait",
+    top: "u",
+    tier: "you",
+    count: 1,
+    pulse: false,
+  });
+  expect(stateBadge({ waits: [w("ue1"), w("r2")] })).toMatchObject({
+    top: "r",
+    count: 1,
+  });
+  expect(stateBadge({ waits: [w("ue1"), w("t2")] })).toMatchObject({
+    top: "t",
+    count: 2,
+  });
+  expect(BADGE_ICON.u).toBe("message-circle-01");
+  expect(BADGE_ORDER.indexOf("u")).toBe(BADGE_ORDER.indexOf("r") + 1);
+  expect(stateBadge({ news: true })).toEqual({ kind: "news" });
+  expect(stateBadge({ waits: [w("ue1")], news: true })).toMatchObject({
+    kind: "wait",
+  });
+  expect(stateBadge({ news: true, own: true })).toEqual({ kind: "news" });
+  expect(badgeTip({ waits: [w("ue1")] }, pt)).toEqual([
+    "Novidade numa conversa sua",
+  ]);
+  expect(badgeLabel({ waits: [w("ue1")] }, pt)).toBe(
+    "Espera você: novidade numa conversa sua",
+  );
+  expect(badgeTip({ waits: [w("ue1"), w("ue2")] }, en)).toEqual([
+    "News in 2 conversations of yours",
+  ]);
+  expect(badgeTip({ news: true }, pt)).toEqual(["Mensagens novas"]);
+  expect(badgeLabel({ news: true }, en)).toBe("new messages");
 });

@@ -1,4 +1,5 @@
 import { claudeWait, type Wait } from "./model";
+import { isUnreadWait } from "../../../shared/threadForYou";
 
 /**
  * The desk home's hand of cards, from the Studio prototype. The waits stand as
@@ -14,7 +15,10 @@ import { claudeWait, type Wait } from "./model";
 export function byImportance(waits: readonly Wait[]): Wait[] {
   const rank = (wait: Wait) =>
     claudeWait(wait) ? 0 : /^[te]/.test(wait.ref) ? 2 : 1;
-  return [...waits].sort((a, b) => rank(a) - rank(b) || b.ts - a.ts);
+  // A thread's news (u) is no card: the thread's row and the room's number say it.
+  return waits
+    .filter((wait) => !isUnreadWait(wait))
+    .sort((a, b) => rank(a) - rank(b) || b.ts - a.ts);
 }
 
 /** How many cards the fan shows: odd, at most seven. */

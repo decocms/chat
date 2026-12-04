@@ -15,9 +15,10 @@
   } from "./badge";
   /**
    * The one state badge of the app (waits/badge.ts): a thread's row, a DM, a room's tile, a folder, the tray. One
-   * pill with the glyph of the highest state (b › a › m › t › r › unread › e) and the number of actions that wait on
-   * you when it is more than 1. Always red (Gimenes #8854); the tier only picks the pulse and the
-   * label; a hollow ring for a thread of yours (orange once it stood still for 3 days). The glyph and the
+   * pill with the glyph of the highest state (b › a › m › t › r › u › unread › news › e) and the number of actions
+   * that wait on you when it is more than 1. Always red (Gimenes #8854); the tier only picks the pulse and the
+   * label; news in a thread that is not for you is a small dot, no number; a hollow ring for a thread of yours
+   * (orange once it stood still for 3 days). The glyph and the
    * label always say the state: colour is never the only sign. `tray`: 16px, on a tile (ringed in the surface colour,
    * no unread: the tile's own dot says it); `row`: 18px.
    */
@@ -49,6 +50,7 @@
           // A tile shows only what waits on you: no unread (its own dot says it), no ring for a thread of yours.
           waits: input.waits?.filter((wait) => !wait.ref.startsWith("e")),
           unread: null,
+          news: false,
           own: false,
         }
       : input,
@@ -105,7 +107,17 @@
       aria-label={label}
       data-state-badge-phone="unread"
       class="size-2 shrink-0 rounded-full bg-muted-foreground md:hidden"
-    ></span>{/if}{:else if model?.kind === "own"}<span
+    ></span>{/if}{:else if model?.kind === "news"}<span
+    role="img"
+    aria-label={label}
+    title={tip || undefined}
+    data-state-badge="news"
+    class={cn(
+      "inline-block size-2 shrink-0 rounded-full bg-muted-foreground",
+      size === "row" && "m-[5px]",
+      className,
+    )}
+  ></span>{:else if model?.kind === "own"}<span
     role="img"
     aria-label={label}
     title={tip || undefined}
