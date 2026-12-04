@@ -30,7 +30,7 @@
     load?: () => Promise<AppRelease | null>;
     detect?: () => Promise<DownloadPlatform>;
   } = $props();
-  /** Where the app is released (decocms/chat-desktop since Dec 2026; up to 1.10.44 it was decocms/chat's tray-v). */
+  /** Where the app is released (decocms/chat-desktop since Dec 2026; up to 1.10.59 it was decocms/chat's tray-v). */
   const RELEASES = "https://github.com/decocms/chat-desktop/releases";
   /** This release's page, in the repo its files come from. */
   const releasePage = (r: AppRelease) =>

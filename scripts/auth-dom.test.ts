@@ -651,7 +651,7 @@ test("download page: both .dmg files on a Mac of unknown chip, the GitHub page w
       ?.href,
   ).toBe(`${base}/deco.chat-windows-x86_64.msi`);
   expect(ok.textContent).toContain("Open Anyway");
-  // The version links to its release, in the repo its files come from (decocms/chat for tray-v, up to 1.10.41).
+  // The version links to its release, in the repo its files come from (decocms/chat for tray-v, up to 1.10.59).
   expect(
     [...ok.querySelectorAll<HTMLAnchorElement>("a")].find((a) =>
       a.textContent?.includes("1.10.15"),

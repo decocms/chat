@@ -120,8 +120,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.59" */
-const VERSION = "1.10.59";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.60" */
+const VERSION = "1.10.60";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -2981,7 +2981,7 @@ async function npmLatest(pkg: string): Promise<string> {
     return "";
   }
 }
-/** The newest release of the deco.chat app (decocms/chat-desktop; tray-v* here up to 1.10.4x), as "x.y.z", or "". The server reads it (src/trayLatest.ts, cached):
+/** The newest release of the deco.chat app (decocms/chat-desktop; tray-v* here up to 1.10.59), as "x.y.z", or "". The server reads it (src/trayLatest.ts, cached):
  *  GitHub's API allows 60 requests an hour to an address with no token, and a Mac that ran out read no release. */
 async function trayLatest(origin: string): Promise<string> {
   try {

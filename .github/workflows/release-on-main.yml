@@ -3,7 +3,7 @@
 # ships raise the version, so a merge with a new version releases it.
 # The deco.chat app (window + menu bar) is not released here since Dec 2026: decocms/chat-desktop releases it itself
 # (its .github/workflows/release.yml, GitHub releases v<version> there), with the CLI that this workflow puts on npm.
-# The old release-tray.yml (tray-v<version>, up to 1.10.44) is gone; /api/tray/latest reads both repos.
+# The old release-tray.yml (tray-v<version>, up to 1.10.59) is gone; /api/tray/latest reads both repos.
 # No bot and no secret: GITHUB_TOKEN makes the tag, but a tag that GITHUB_TOKEN pushes starts no workflow, so this
 # starts publish-cli.yml with workflow_dispatch on the tag (GitHub allows that with `actions: write`). The run is then
 # the workflow's own file on the tag ref: npm Trusted Publishing trusts publish-cli.yml, and its tag check passes.

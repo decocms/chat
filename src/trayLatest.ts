@@ -3,19 +3,19 @@
 // release, and setup.sh said "no release of the app yet" and did not update the app (Gimenes, Dec 2026).
 //
 // Each repo deploys itself (Dex, Dec 2026): the app (window + menu bar) is released by decocms/chat-desktop, as the
-// GitHub release v<version> (its .github/workflows/release.yml). Up to 1.10.44 this repo built it, as tray-v<version>.
+// GitHub release v<version> (its .github/workflows/release.yml). Up to 1.10.59 this repo built it, as tray-v<version>.
 // The Worker reads, for both repos at the same time, two pages of github.com that are not the API: the release that
 // GitHub marks "Latest" (/releases/latest redirects to its tag), then that release's SHA256SUMS.txt (both workflows
 // upload every file with it in one `gh release create`, so that file means the release is complete). It answers the
 // newer of the two, with the links of that repo's files. So the installed apps (1.10.41 and older read only `version`;
 // setup.sh reads the link of its file) move from this repo's releases to chat-desktop's without a reinstall, and a
-// chat-desktop release that is not complete yet (or its retired v0.x app) never wins over tray-v1.10.44.
+// chat-desktop release that is not complete yet (or its retired v0.x app) never wins over tray-v1.10.59.
 // The answer is cached at the edge for 5 minutes.
 import { AppRelease } from "../shared/schemas";
 
 /** Where the app is released now: tags v<version>. */
 export const APP_REPO = "decocms/chat-desktop";
-/** Where it was released up to 1.10.44: tags tray-v<version>. Read as long as installed apps may be older than its
+/** Where it was released up to 1.10.59: tags tray-v<version>. Read as long as installed apps may be older than its
  *  newest release (harmless after: chat-desktop's version is higher). */
 export const OLD_APP_REPO = "decocms/chat";
 

@@ -23,7 +23,7 @@ export const PLUGIN_HEADER_MIN = "1.10.3";
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
 /** The header a CLI sends when it is the deco.chat app's own copy (a compiled binary inside the app, cli/deco-chat.ts
- *  APP_HEADER, from 1.10.45): its value is the app's version, or "1" when the CLI cannot tell it. */
+ *  APP_HEADER, from 1.10.60): its value is the app's version, or "1" when the CLI cannot tell it. */
 export const APP_HEADER = "x-deco-chat-app";
 
 /** True when the request comes from the CLI inside the deco.chat app. That CLI updates only with the app (Dec 2026:
@@ -34,7 +34,7 @@ export const runsInApp = (headers: Headers) => headers.has(APP_HEADER);
 /** The hint for one agent MCP request, or null: no CLI header (a direct MCP client), or nothing is behind `latest`.
  *  `appCli`: for the app's own CLI (`runsInApp`), the CLI version inside the newest app release (/api/tray/latest's
  *  `cli`); null or undefined when it is unknown, and then the app's CLI is never told to update (an app with a newer
- *  CLI may not exist yet). A CLI without the app header (npm, bun, install.sh, an app before 1.10.45) is compared with
+ *  CLI may not exist yet). A CLI without the app header (npm, bun, install.sh, an app before 1.10.60) is compared with
  *  `latest`, as before. */
 export function updateHint(headers: Headers, latest: string = RELEASE, appCli?: string | null): UpdateHint | null {
   const cli = cliClient(headers);

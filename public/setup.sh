@@ -12,7 +12,7 @@
 set -e
 ORIGIN="${DECO_CHAT_ORIGIN:-${VIBEBOOK_ORIGIN:-https://chat.decocms.com}}"
 # The repo of the app's releases when the server gives no link for a file (it always does since Dec 2026: the app is
-# released by decocms/chat-desktop, v<version>; up to 1.10.44 by this repo, tray-v<version>). The server's link wins:
+# released by decocms/chat-desktop, v<version>; up to 1.10.59 by this repo, tray-v<version>). The server's link wins:
 # only it knows which repo has that tag.
 TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-}}"
 LOCAL="$HOME/.local/bin"
