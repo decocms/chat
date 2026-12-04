@@ -31,7 +31,10 @@ import {
   createArchivedSession,
 } from "../web/features/home/session";
 import { createRoomsSession } from "../web/features/rooms/session";
-import { createSearchSession } from "../web/features/app-navigation/search";
+import {
+  createSearchSession,
+  linkTarget,
+} from "../web/features/app-navigation/search";
 import {
   createApplicationRouter,
   applicationRoute,
@@ -952,6 +955,82 @@ test("account revision clears Archived cache and fences late restore before page
   expect(get(archive.state).pending).toBe(null);
   expect(get(archive.state).error).toBe("");
   archive.dispose();
+  personal.dispose();
+});
+test("search: a pasted link to this app parses with the router, on the app's origins only", () => {
+  const page = "http://127.0.0.1:8797";
+  expect(
+    linkTarget(" https://chat.decocms.com/b/bbbbbb?t=epic-1 ", page),
+  ).toEqual({ roomId: "bbbbbb", thread: "epic-1", document: false });
+  expect(linkTarget("chat.decocms.com/b/bbbbbb", page)).toMatchObject({
+    roomId: "bbbbbb",
+    thread: "main",
+  });
+  expect(linkTarget("127.0.0.1:8797/b/bbbbbb#m12", page)).toMatchObject({
+    roomId: "bbbbbb",
+    messageId: 12,
+  });
+  expect(
+    linkTarget("http://127.0.0.1:8797/b/bbbbbb?t=epic-1#doc", page),
+  ).toMatchObject({ roomId: "bbbbbb", thread: "epic-1", document: true });
+  for (const other of [
+    "https://example.com/b/bbbbbb",
+    "https://chat.decocms.com/settings",
+    "https://chat.decocms.com/",
+    "see https://chat.decocms.com/b/bbbbbb",
+    "bbbbbb",
+    "/b/bbbbbb",
+    "",
+  ])
+    expect(linkTarget(other, page)).toBe(null);
+});
+test("search: a pasted link is the one result, Enter opens it in the app and no room is searched", async () => {
+  const timer = manualClock(),
+    searched: string[] = [],
+    personal = createPersonalSession(
+      homeApi({
+        search: async (query) => {
+          searched.push(query);
+          return { rooms: 1, epics: [], messages: [], failed: 1 };
+        },
+      }),
+      { clock: timer.clock },
+    );
+  await personal.refresh();
+  const navigate: unknown[] = [],
+    search = createSearchSession(
+      personal,
+      (t) => navigate.push(t),
+      timer.clock,
+      () => "http://127.0.0.1:8797",
+    );
+  search.open();
+  // A room that is not in your list: the link still opens.
+  search.edit("https://chat.decocms.com/b/bbbbbb?t=epic-1");
+  timer.advance(250);
+  await settle();
+  expect(searched).toEqual([]);
+  expect(get(search.state)).toMatchObject({
+    loading: false,
+    result: null,
+    error: "",
+    selected: 0,
+  });
+  expect(search.targets()).toMatchObject([
+    { roomId: "bbbbbb", thread: "epic-1" },
+  ]);
+  search.activate();
+  expect(navigate).toMatchObject([{ roomId: "bbbbbb", thread: "epic-1" }]);
+  expect(get(search.state).open).toBe(false);
+  // Another site's URL is a text search, as before.
+  search.open();
+  search.edit("https://example.com/b/bbbbbb");
+  expect(get(search.state).loading).toBe(true);
+  timer.advance(250);
+  await settle();
+  expect(searched).toEqual(["https://example.com/b/bbbbbb"]);
+  expect(search.targets()).toEqual([]);
+  search.dispose();
   personal.dispose();
 });
 test("account revision closes create and search owners without relying on host callback", async () => {

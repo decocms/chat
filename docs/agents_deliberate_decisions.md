@@ -4707,3 +4707,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. One more D1 statement for each thread message (one batched upsert for all its readers).
 - Undo: Revert the commit. Old `u` rows can be deleted with `DELETE FROM waits WHERE ref LIKE 'u%'`.
 - Status: open
+
+### 2026-12-04 · feat/search-open-pasted-link · A pasted room link is the search's one result
+
+- Agent: Claude Fable 5.2
+- Context: A link to a room or a thread of deco.chat, pasted in the search dialog (Cmd+K), was searched as text and showed "Nada nas conversas." The request was to open the place. It did not say what the row shows, what the other results do, or where the link is read.
+- Decision:
+  - A query that is only a link to a room of this app (on `APP_ORIGINS` or on the page's origin, with or without `https://`) gives one row, "Link", selected. Enter opens it with the same `navigate` as the other rows. The rooms are not searched for that text, so the empty text and the "some rooms" line do not show.
+  - The link is read by the code that exists: `appLink` (`shared/inline/urls.ts`) says that the origin and the path are a room of the app, and `applicationRoute` (the router) reads the thread, the message, the file, the doc and the app. `shared/inline/urls.ts` did not change: it is in the CLI bundle, and a change there needs a version bump.
+  - The row shows the room's name when the room is in your list, and the thread's title only when one of your waits has it. No request is made for a title. A room that is not in your list shows "Abrir este link" and the path, and still opens: the room's own access flow answers.
+  - No new `track()` event: the row is a result of the search dialog, not a new surface.
+- Other options: Show the link's row above the text results (the text search of a URL finds nothing and can show the error line). Ask the server for the room and thread titles (a new request for each paste). Accept a path without a host, `/b/<id>` (not asked).
+- Risk: low. Text that is exactly a link to a room is no longer searched as text.
+- Undo: Revert the commit.
+- Status: open

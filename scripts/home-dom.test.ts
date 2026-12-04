@@ -1407,6 +1407,33 @@ test("account switch while navigation code loads drops private intent and cannot
   );
 });
 
+test("search: a pasted link to a room is one selected row, with no empty text, and a link to an unknown room too", async () => {
+  const { controller, trigger, code } = await pendingNavigation();
+  controller.openSearch(trigger);
+  code.resolve(NavigationDialogs);
+  await flush();
+  await waitForView(document, '[role="combobox"]');
+  const options = () => [
+    ...document.querySelectorAll<HTMLAnchorElement>('[role="option"]'),
+  ];
+  controller.search.edit("https://chat.decocms.com/b/aaaaaa?t=epic-1");
+  await flush();
+  expect(options().map((option) => option.getAttribute("href"))).toEqual([
+    "/b/aaaaaa?t=epic-1",
+  ]);
+  expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(options()[0]!.textContent).toContain("Room");
+  const results = document.querySelector("#room-results")!;
+  expect(results.querySelector('[role="status"]')).toBeNull();
+  expect(results.querySelector("p")).toBeNull();
+  controller.search.edit("chat.decocms.com/b/zzzzzz#m7");
+  await flush();
+  expect(options().map((option) => option.getAttribute("href"))).toEqual([
+    "/b/zzzzzz#m7",
+  ]);
+  expect(options()[0]!.textContent).toContain("/b/zzzzzz#m7");
+  expect(results.querySelector("p")).toBeNull();
+});
 test("a right-click on a rail room opens its menu at the pointer; a tint and Archive go through it", async () => {
   const tints: unknown[] = [];
   const { h, controller, code } = await pendingNavigation({

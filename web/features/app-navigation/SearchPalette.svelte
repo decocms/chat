@@ -48,14 +48,40 @@
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
   type Row = {
     key: string;
-    group: "rooms" | "dms" | "epics" | "messages";
+    group: "link" | "rooms" | "dms" | "epics" | "messages";
     target: RoomTarget;
     title: string;
     detail: string;
     room?: MeResult["books"][number];
     person?: { email: string; version?: number | null };
   };
-  const rows = $derived<Row[]>([
+  /** A pasted link to a room of this app: its one row, named by what this device knows about the place. */
+  function linkRow(target: RoomTarget): Row {
+    const room = me?.books.find((book) => book.id === target.roomId),
+      dm = room?.dm ? dmEntry(me, room.id) : undefined,
+      topic =
+        target.thread && target.thread !== "main"
+          ? me?.waits.find(
+              (wait) =>
+                wait.book_id === target.roomId && wait.thread === target.thread,
+            )?.topic
+          : undefined;
+    return {
+      key: "link:" + targetHref(target),
+      group: "link",
+      target,
+      title: dm
+        ? dm.self
+          ? text("you")
+          : dm.name
+        : (room?.title ?? text("searchOpenLink")),
+      detail: topic || (room ? text("searchOpenLink") : targetHref(target)),
+      room,
+      person: dm ? { email: dm.email, version: dm.version } : undefined,
+    };
+  }
+  const link = $derived(search.link($view.query));
+  const found = $derived<Row[]>([
     ...searchRooms(me?.books ?? [], $view.query).map((room): Row => {
       const dm = room.dm ? dmEntry(me, room.id) : undefined;
       return {
@@ -88,18 +114,22 @@
       detail: message.room + (message.topic ? " › " + message.topic : ""),
     })),
   ]);
+  // The same rows, in the same order, as the session's targets.
+  const rows = $derived(link ? [linkRow(link)] : found);
   const groups = $derived(
-    (["rooms", "dms", "epics", "messages"] as const)
+    (["link", "rooms", "dms", "epics", "messages"] as const)
       .map((group) => ({
         group,
         label: text(
-          group === "rooms"
-            ? "searchRooms"
-            : group === "dms"
-              ? "searchDms"
-              : group === "epics"
-                ? "epics"
-                : "conversations",
+          group === "link"
+            ? "searchLink"
+            : group === "rooms"
+              ? "searchRooms"
+              : group === "dms"
+                ? "searchDms"
+                : group === "epics"
+                  ? "epics"
+                  : "conversations",
         ),
         rows: rows
           .map((row, index) => ({ row, index }))
@@ -288,9 +318,11 @@
                 />{:else}<span
                   class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
                   ><Icon
-                    icon={row.group === "epics"
-                      ? "target-04"
-                      : "message-circle-01"}
+                    icon={row.group === "link"
+                      ? "link-01"
+                      : row.group === "epics"
+                        ? "target-04"
+                        : "message-circle-01"}
                     class="size-4"
                   /></span
                 >{/if}

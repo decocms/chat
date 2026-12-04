@@ -9,10 +9,32 @@ import {
   type RoomTarget,
 } from "../home/model";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
+import { APP_ORIGINS, appLink } from "../../../shared/inline/urls";
+import { applicationRoute } from "./router";
+/** A pasted link to a room of this app (on its origins or on the page's `origin`, with or without the scheme), as the
+ *  place the router opens for it. null for other text: that is a search. */
+export function linkTarget(query: string, origin: string): RoomTarget | null {
+  const text = query.trim();
+  if (!text || /\s/.test(text)) return null;
+  const hrefs = /^https?:\/\//i.test(text)
+    ? [text]
+    : [`${origin.split("//")[0]}//${text}`, `https://${text}`];
+  for (const href of hrefs) {
+    if (!URL.canParse(href)) continue;
+    const url = new URL(href);
+    // appLink says whose the link is (origin and room path); the router reads the rest (thread, message, file, doc, app).
+    if (!appLink(url.origin + url.pathname, origin)) continue;
+    const route = applicationRoute(url.href);
+    if (route.kind === "room") return route.target;
+  }
+  return null;
+}
 export function createSearchSession(
   personal: PersonalSession,
   navigate: (target: RoomTarget) => void,
   clock: AuthClock = authClock,
+  /** The page's origin: a link on it is the app's too (a preview, local development). */
+  origin: () => string = () => globalThis.location?.origin ?? APP_ORIGINS[0]!,
 ) {
   const state = writable({
     open: false,
@@ -45,9 +67,13 @@ export function createSearchSession(
       error: "",
     });
   });
+  const link = (query = get(state).query) => linkTarget(query, origin());
   const targets = () => {
     const s = get(state),
-      me = get(personal.state).me;
+      me = get(personal.state).me,
+      pasted = link(s.query);
+    // A pasted link is the one row: the room may not be in your list, and its text is not searched.
+    if (pasted) return [pasted];
     return [
       ...searchRooms(me?.books ?? [], s.query).map((room) => ({
         roomId: room.id,
@@ -59,6 +85,7 @@ export function createSearchSession(
   return {
     state,
     targets,
+    link,
     open() {
       if (!active) return;
       cancel();
@@ -81,16 +108,17 @@ export function createSearchSession(
     edit(query: string) {
       if (!active || !get(state).open) return;
       cancel();
+      const submitted = query.trim(),
+        searches = submitted.length >= 2 && !link(query);
       state.update((s) => ({
         ...s,
         query,
         selected: 0,
         result: null,
-        loading: query.trim().length >= 2,
+        loading: searches,
         error: "",
       }));
-      const submitted = query.trim();
-      if (submitted.length < 2) return;
+      if (!searches) return;
       timer = clock.schedule(() => {
         timer = null;
         void owner.run(
