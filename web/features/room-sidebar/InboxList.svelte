@@ -204,7 +204,7 @@
   );
   function digitKeys(digit: number) {
     return {
-      digit,
+      hint: mac ? `⌘${digit}` : `Ctrl+${digit}`,
       aria: mac ? `Meta+${digit} Control+${digit}` : `Control+${digit}`,
       tip: vb.t("Atalho: {keys}", {
         keys: mac ? `⌘${digit}, ⌃${digit}` : `Ctrl+${digit}`,

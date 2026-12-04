@@ -4786,3 +4786,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A draft typed in another tab of the same browser shows after the next change of a draft in this tab or a reload, because the store sends no event between tabs. Files are kept only in memory, so a draft with only files is not marked after a reload.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · fix/sidebar-digit-hint-hover · The inbox row's digit hint shows only on hover
+
+- Agent: Claude Fable 5.2
+- Context: The owner's feedback on the digits of the room's inbox: the keys are good, but the rows must not get permanent UI. At most, a row shows the Command key and its number while the pointer is on it. This entry replaces the "The digit always shows" item of the entry `2026-12-04 · feat/sidebar-thread-digit-shortcuts`. The feedback did not say where the hint goes, how it is written outside a Mac, or what keyboard focus does.
+- Decision:
+  - The hint stays on the corner of the avatar, in a box out of the flow (`absolute`, `pointer-events-none`). It is `opacity-0` at rest and `group-hover/row:opacity-100`, with no transition. Thus the row does not move and the time and the badge are not covered.
+  - The text is the modifier and the digit: "⌘3" on a Mac and "Ctrl+3" elsewhere, as the search's "⌘K" and "Ctrl+K" (`shortcut.ts`). The ⌘ is the key's character in a `kbd`, as there, not an icon of the sprite.
+  - Keyboard focus on a row does not show the hint. The hint is not a control, and the row's tooltip (it opens on focus too) has the line with the keys.
+  - An open row menu does not show the hint by itself, although the row has the hover background then. Only the pointer on the row shows it.
+  - A touch screen shows no hint: Tailwind applies `hover` only where the device can hover, and the hint is `max-md:hidden`.
+  - The keys, the tooltip's line and `aria-keyshortcuts` do not change.
+- Other options: Remove the hint and keep only the tooltip's line (the feedback permits a hint on hover, and it teaches the keys faster than a tooltip with a delay). Show the hint while the modifier is down (it blinks on each ⌘C). Put the hint at the end of the title line (it covers or moves the time).
+- Risk: low. Outside a Mac, "Ctrl+3" is wider than the old digit and covers more of the avatar while the pointer is on the row.
+- Undo: Revert the commit.
+- Status: open

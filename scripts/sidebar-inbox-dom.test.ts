@@ -757,6 +757,10 @@ test("the pin button slides Fixados open and shut in CSS (grid rows 0fr ↔ 1fr,
   localStorage.removeItem("vb:inboxPins:slide");
 });
 
+// The hint's keys as this computer writes them: "⌘3" on a Mac, "Ctrl+3" elsewhere.
+const hintKeys = (digit: number) =>
+  `${/mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl+"}${digit}`;
+
 test("digits: the first 8 rows as drawn carry 1 to 8, and the modifier with a digit opens that row, per chip", () => {
   const epics = Array.from({ length: 24 }, (_, i) => ({
     id: `e${i}`,
@@ -827,7 +831,7 @@ test("digits: the first 8 rows as drawn carry 1 to 8, and the modifier with a di
     seen.push(rows.slice(0, 8));
     expect(rows.length).toBeGreaterThanOrEqual(8);
     expect(digits()).toEqual(
-      rows.slice(0, 8).map((id, index) => [id, String(index + 1)]),
+      rows.slice(0, 8).map((id, index) => [id, hintKeys(index + 1)]),
     );
     opened.length = 0;
     const event = press({ code: "Digit3", key: "3", ctrlKey: true });
@@ -836,8 +840,14 @@ test("digits: the first 8 rows as drawn carry 1 to 8, and the modifier with a di
   }
   // The three chips do not show the same first rows: the digit follows the chip.
   expect(new Set(seen.map((rows) => rows.join())).size).toBe(3);
-  // The hint is quiet, hidden on a phone and from a screen reader; the row says its keys.
+  // The hint shows only while the pointer is on its row (not at rest, not on keyboard focus), in a box out of the
+  // flow, so the row does not move. It is hidden on a phone and from a screen reader; the row says its keys.
   const hint = target.querySelector("[data-inbox-digit]")!;
+  expect(classes(hint).has("opacity-0")).toBe(true);
+  expect(classes(hint).has("group-hover/row:opacity-100")).toBe(true);
+  expect([...classes(hint)].filter((c) => /focus/.test(c))).toEqual([]);
+  expect(classes(hint).has("absolute")).toBe(true);
+  expect(classes(hint).has("pointer-events-none")).toBe(true);
   expect(classes(hint).has("max-md:hidden")).toBe(true);
   expect(hint.getAttribute("aria-hidden")).toBe("true");
   expect(
@@ -903,7 +913,7 @@ test("digits: fewer than 8 rows number only those rows, and a digit past the las
     [...target.querySelectorAll("[data-inbox-digit]")].map(
       (el) => el.textContent,
     ),
-  ).toEqual(["1", "2"]);
+  ).toEqual([hintKeys(1), hintKeys(2)]);
   const event = new KeyboardEvent("keydown", {
     code: "Digit5",
     ctrlKey: true,
