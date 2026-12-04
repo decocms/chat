@@ -1,7 +1,6 @@
 // Pure owners/protocol fixtures. These assertions do not represent Worker or browser acceptance.
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
-import { waitCount } from "../web/features/waits/model";
 import { tabTitle } from "../web/features/notifications/title";
 import { avatarKey, avatarUrl } from "../shared/avatar";
 import { dmPeer, roomAvatarVersion } from "../web/features/room-scope/model";
@@ -1188,16 +1187,6 @@ test("Edit room on a room that is not open opens it, then its dialog (Gimenes #6
   personal.dispose();
 });
 
-test("a room's number counts the messages that ask you, not work: tasks and Claude's questions stay in the Inbox", () => {
-  expect(waitCount([{ ref: "t1" }, { ref: "t2" }])).toBe(0);
-  expect(
-    waitCount([{ ref: "m1" }, { ref: "a2" }, { ref: "b3" }, { ref: "t4" }]),
-  ).toBe(1);
-  // Reading the message (or replying) removes the ask; the task stays, without a number on the room.
-  expect(waitCount([{ ref: "t4" }])).toBe(0);
-  expect(waitCount([])).toBe(0);
-});
-
 test("a room's tooltip lists the three signals in their order, then the cloud sandbox that has no mark", () => {
   const room = {
     id: "r1",
@@ -1207,15 +1196,7 @@ test("a room's tooltip lists the three signals in their order, then the cloud sa
     busy_until: 2_000,
     sandboxes_running: 1,
   } as never;
-  expect(
-    roomStatus(
-      room,
-      0,
-      [{ ref: "m1" }, { ref: "m2" }, { ref: "t3" }],
-      1_000,
-      "en",
-    ),
-  ).toEqual([
+  expect(roomStatus(room, 0, 2, 1_000, "en")).toEqual([
     "2 waiting for you",
     "new messages from people",
     "an agent is working here",
@@ -1225,7 +1206,7 @@ test("a room's tooltip lists the three signals in their order, then the cloud sa
     roomStatus(
       { ...(room as object), last_human_id: 3 } as never,
       0,
-      [],
+      0,
       3_000,
       "pt",
     ),

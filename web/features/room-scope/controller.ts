@@ -1,3 +1,4 @@
+import { countsOf, threadNeedsYou } from "../waits/model";
 import { rosterAgents } from "../chat/model";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
@@ -1266,6 +1267,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               (wait) => wait.book_id === value.id && wait.thread === target,
             ),
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
+          needsYouIn: (target: string) =>
+            threadNeedsYou(countsOf(me()), value.id, target),
           notice: (text: string) => {
             if (current()) showNotice(text, 2500);
           },

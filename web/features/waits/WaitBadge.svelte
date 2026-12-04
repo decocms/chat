@@ -1,18 +1,18 @@
 <script lang="ts">
   import Count from "../../lib/components/Count.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { waitCount, type WaitReference } from "./model";
   import { RAIL_COUNT } from "../rooms/railBadges";
-  /** What waits on you here, as one red number: asks, your Claude's questions and your tasks in review. */
+  /** What waits on you here, as one red number (shared/needsYou.ts: per action, so it adds up across threads, rooms
+   *  and the tray). */
   let {
-    waits,
+    count,
     label,
     solid = false,
     surface = "sidebar",
     rail = false,
     class: className = "",
   }: {
-    waits: readonly WaitReference[];
+    count: number;
     label: (count: number) => string;
     /** Ringed in the surface colour, for sitting on top of an avatar tile. */
     solid?: boolean;
@@ -22,7 +22,6 @@
     rail?: boolean;
     class?: string;
   } = $props();
-  const count = $derived(waitCount(waits));
   const ring = $derived(
     surface === "sidebar" ? "ring-2 ring-sidebar" : "ring-2 ring-background",
   );

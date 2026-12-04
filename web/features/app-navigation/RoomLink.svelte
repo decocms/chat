@@ -3,7 +3,6 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { NavRowVariant } from "../../lib/components/navRow";
   import type { AvatarSize } from "../../lib/studio/avatar";
-  import { waitCount, type WaitReference } from "../waits/model";
   import { homeText, type HomeLanguage } from "../home/copy";
   import {
     callText,
@@ -27,7 +26,7 @@
     dm,
     selfLabel = "",
     seen,
-    waits,
+    waiting,
     now,
     lang,
     selected = false,
@@ -45,7 +44,8 @@
     dm?: DmEntry;
     selfLabel?: string;
     seen: number;
-    waits: readonly WaitReference[];
+    /** What waits on you here (shared/needsYou.ts roomNeedsYou). */
+    waiting: number;
     now: number;
     lang: HomeLanguage;
     selected?: boolean;
@@ -85,7 +85,7 @@
   const meta = $derived(
     line ??
       (status
-        ? (roomStatus(room, seen, waits, now, lang)[0] ?? note)
+        ? (roomStatus(room, seen, waiting, now, lang)[0] ?? note)
         : // A DM shows the other person's email: names and photos can be anyone's (Gui #7256).
           dm && !dm.self && dm.name !== dm.email
           ? dm.email
@@ -97,7 +97,7 @@
   href={targetHref({ roomId: room.id })}
   label={title}
   {meta}
-  urgent={status && waitCount(waits) > 0}
+  urgent={status && waiting > 0}
   {selected}
   {faded}
   {variant}
@@ -115,7 +115,7 @@
       surface={variant === "sidebar" ? "sidebar" : "background"}
       unread={selected || dm || variant === "chats" ? null : unread(room, seen)}
       busy={(room.busy_until ?? 0) > now}
-      {waits}
+      {waiting}
       call={callText(room, lang) || null}
     />{/snippet}
 </RoomRow>

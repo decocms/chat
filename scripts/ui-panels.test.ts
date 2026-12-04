@@ -876,7 +876,7 @@ describe("room panels", () => {
             room,
             dm: isDm ? dm : undefined,
             seen: 0,
-            waits: [{ ref: "m1" }],
+            waiting: 1,
             now: 0,
             lang: "en",
             onnavigate: () => {},
@@ -973,7 +973,7 @@ describe("room panels", () => {
             last_agent_id: 0,
             read_id: 0,
           } as never,
-          waits: [{ ref: "m1" }, { ref: "t2" }],
+          waiting: 1,
           lang: "en",
           now: 0,
           onnavigate: () => {},
@@ -5191,6 +5191,7 @@ describe("stable sidebar integration", () => {
         ...vb,
         epicBusy: () => null,
         waitsIn: () => [],
+        needsYouIn: () => 0,
       },
       ...extra,
     };
@@ -5325,6 +5326,7 @@ describe("stable sidebar integration", () => {
         ...vb,
         epicBusy: () => null,
         waitsIn: (id: string) => (id === "main" ? [{ ref: "m1" }] : []),
+        needsYouIn: (id: string) => (id === "main" ? 1 : 0),
         waitsInRoom: () => [],
       },
     });
@@ -6261,6 +6263,7 @@ describe("stable sidebar integration", () => {
         ...vb,
         epicBusy: () => null,
         waitsIn: () => [],
+        needsYouIn: () => 0,
         notice: (text) => notices.push(text),
       },
     });
@@ -8393,6 +8396,7 @@ describe("room sidebar header and suggestion ownership", () => {
     ago: vb.ago,
     epicBusy: () => null,
     waitsIn: () => [],
+    needsYouIn: () => 0,
   };
   async function closed(role: string) {
     for (
@@ -8747,6 +8751,7 @@ describe("collapsed sidebar and typed presence", () => {
         ago: vb.ago,
         epicBusy: () => null,
         waitsIn: () => [],
+        needsYouIn: () => 0,
       },
       presence: {
         // Your rows under you are your agents in the room's list (shared/callable.ts).
