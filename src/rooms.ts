@@ -419,6 +419,28 @@ export const waitsFor = async (
       }>()
   ).results;
 
+/** "Precisa de você" per room, per thread (shared/needsYou.ts), over every wait waitsFor would list, with no cap: the
+ *  tray, the tiles and the threads add up even past waitsFor's 60 rows. m, r and an urgent e count 1 together per
+ *  thread; each t, a and b counts 1. Same filters as waitsFor (quiet threads and stale hook questions are out). */
+export const NEEDS_YOU_SQL = `SELECT w.book_id, coalesce(w.thread, 'main') AS thread,
+    max(substr(w.ref, 1, 1) IN ('m', 'r', 'e')) + sum(substr(w.ref, 1, 1) IN ('t', 'a', 'b')) AS n
+  FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
+  WHERE w.email = ?1 AND m.archived_at IS NULL AND NOT (w.ref LIKE 'a%' AND w.ts < ?2) AND NOT (${QUIET_THREAD_SQL})
+  GROUP BY w.book_id, coalesce(w.thread, 'main')`;
+export async function waitCountsFor(db: D1Database, email: string) {
+  const rows = (
+    await db
+      .prepare(NEEDS_YOU_SQL)
+      .bind(email, Date.now() - 15 * 60e3)
+      .all<{ book_id: string; thread: string; n: number }>()
+  ).results;
+  const out: Record<string, Record<string, number>> = {};
+  for (const row of rows)
+    if (Number(row.n) > 0)
+      (out[row.book_id] ??= {})[row.thread] = Number(row.n);
+  return out;
+}
+
 // Search across the person's rooms (⌘K and MCP search): the newest-opened 30 rooms, each asked in parallel
 // (Book.search), merged newest first. Worst case per call: 30 DO calls, no network or model call behind them.
 // ponytail: fan-out over rooms; a D1 index of messages if people get hundreds of rooms.
