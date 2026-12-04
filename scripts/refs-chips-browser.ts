@@ -228,31 +228,33 @@ try {
     await expect(field).toHaveValue(new RegExp(`^${handle} `));
     await field.pressSequentially("olha isso");
     await field.press("Enter");
-    // The room socket speaks JSON-RPC (shared/jsonRpc.ts encodeCall): the msg command is `method: "msg"`.
-    const sentMsg = () =>
-      frames
-        .map((f) => {
-          try {
-            const v = JSON.parse(f) as {
-              method?: string;
-              text?: string;
-              params?: { text?: string; mentions?: { agents?: unknown } };
-            };
-            // HTTP: the body is the command itself.
-            return v.method ? v : { method: "msg", params: v };
-          } catch {
-            return null;
-          }
-        })
-        .find(
-          (f) => f?.method === "msg" && f.params?.text?.includes("olha isso"),
-        );
+    // The msg command, wherever the frame nests it (JSON-RPC batches of room.command, or an HTTP body): the object
+    // whose text is the one sent.
+    type Sent = { text?: string; mentions?: { agents?: unknown } };
+    const find = (v: unknown): Sent | null => {
+      if (!v || typeof v !== "object") return null;
+      const text = (v as Sent).text;
+      if (typeof text === "string" && text.includes("olha isso")) return v;
+      for (const inner of Object.values(v)) {
+        const hit = find(inner);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const sentMsg = () => {
+      for (const f of frames)
+        try {
+          const hit = find(JSON.parse(f));
+          if (hit) return { params: hit };
+        } catch {}
+      return undefined;
+    };
     await bia.screenshot({ path: `${output}/d.png` });
     await expect
       .poll(
         () =>
           !!sentMsg() ||
-          `no msg; sent: ${frames.map((f) => f.slice(0, 60)).join(" | ")}`,
+          `no msg; sent: ${frames.map((f) => f.slice(0, 400)).join(" | ")}`,
       )
       .toBe(true);
     const frame = sentMsg()?.params;
