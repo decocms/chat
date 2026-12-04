@@ -1,6 +1,7 @@
 import type { DefaultTreeAdapterTypes as Tree } from "parse5";
 import { emojify } from "../../../shared/emoji";
 import { parseRefs } from "../../../shared/refs";
+import { chipOf } from "../../../shared/inline/nodes";
 import { FENCE_LINE, INLINE_MARK } from "../../../shared/inlineMarks";
 import {
   HTML_TAGS,
@@ -98,6 +99,39 @@ function mentions(text: string, context: RichContext): RichNode[] {
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
   return out;
 }
+/** The chip of an agent link (`/a/:id`) or a person link (`/u/:uid`) whose id the room knows, else null. */
+function linkChip(
+  href: string,
+  label: string,
+  context: RichContext,
+): RichNode | null {
+  const chip = chipOf(href, label, context.pageUrl);
+  if (!chip) return null;
+  if (chip.kind === "agent") {
+    const a = context.author?.agents?.[chip.id];
+    return a
+      ? {
+          kind: "agent-mention",
+          text: `@${a.agent}`,
+          name: a.agent,
+          owner: a.email,
+          ownerName: a.ownerName,
+          yours: a.email === context.room.me,
+        }
+      : null;
+  }
+  const uids = context.room.uids ?? {};
+  const who = Object.keys(uids).find((e) => uids[e] === chip.id);
+  const handle = who && context.room.handles?.[who];
+  return who && handle
+    ? {
+        kind: "mention",
+        text: `@${handle}`,
+        who,
+        mine: who === context.room.me,
+      }
+    : null;
+}
 /** `#e<epic id>` in a message (what start_thread returns as `link`): a link that opens that thread of the room. An id
  *  that the room does not have stays text. */
 const epicReference = /(^|[^\w#&/])#e([0-9a-f]{8})(?![\w-])/g;
@@ -185,6 +219,11 @@ function humanText(text: string, context: RichContext): RichNode[] {
       out.push(...humanLinks(text.slice(at, match.index), context));
     at = match.index + match[0].length;
     if (href !== undefined) {
+      const chip = linkChip(href, label!, context);
+      if (chip) {
+        out.push(chip);
+        continue;
+      }
       const target = linkTarget(href, label!, context);
       out.push(
         target
@@ -604,6 +643,16 @@ export function projectRichSource(
       );
       if (tag === "a") {
         const href = child.attrs.find((a) => a.name === "href")?.value;
+        // An agent or person link of a known id is a chip under its current name (shared/inline/nodes.ts); the link's
+        // own label is never shown for a known id. An unknown id stays a plain link.
+        const chip =
+          href !== undefined && !code
+            ? linkChip(href, visibleText(contents).trim(), context)
+            : null;
+        if (chip) {
+          out.push(chip);
+          continue;
+        }
         const target =
           href !== undefined
             ? linkTarget(href, visibleText(contents).trim(), context, ids)

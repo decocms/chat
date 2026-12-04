@@ -48,7 +48,7 @@ function fixture(grants: Grant[], pageSize = 100, failRevoke?: string) {
   };
   const app = new Hono<{ Bindings: Env } & AuthCtx>()
     .use("/auth/*", async (c, next) => {
-      c.set("auth", authServices(c, { roomAccess: async () => ({ state: "none" }) as never, profile: async () => null, appLatest: async () => null }));
+      c.set("auth", authServices(c, { roomAccess: async () => ({ state: "none" }) as never, profile: async () => null, agent: async () => null, appLatest: async () => null }));
       await next();
     })
     .route("/", authApi);

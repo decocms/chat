@@ -1,5 +1,5 @@
 import { authClient } from "../../lib/client/api";
-import { ProfileResult } from "../../../shared/schemas";
+import { AgentResult, ProfileResult } from "../../../shared/schemas";
 import type { FetchLike } from "../../app/transport";
 
 /** A profile by handle or (someone you share a room with) by email; null = not found or not yours to see. Cached per
@@ -24,6 +24,21 @@ export function fetchProfile(
     .catch(() => null);
   cache.set(who, { at: Date.now(), value });
   return value;
+}
+
+/** An agent by id (/a/:id, an agent's hover card), with its person's handle; null = not found or not yours to see. */
+export function fetchAgent(
+  id: string,
+  fetcher?: FetchLike,
+): Promise<AgentResult | null> {
+  return authClient("/", fetcher)
+    .auth.agent[":id"].$get({ param: { id } })
+    .then(async (r) => {
+      if (!r.ok) return null;
+      const a = AgentResult.safeParse(await r.json());
+      return a.success ? a.data : null;
+    })
+    .catch(() => null);
 }
 
 /** Drop a cached profile (after you change your own settings, so the next read is fresh). */

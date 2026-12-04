@@ -29,6 +29,9 @@ function contextKey(context: RichContext, files: string): string {
         email,
         context.room.names?.[email],
         context.names?.[email],
+        // A person link's chip reads the member's current @handle by uid.
+        context.room.handles?.[email],
+        context.room.uids?.[email],
       ]),
       files,
     ]) +

@@ -3,7 +3,7 @@
 // Who can see one: yourself, anyone who shares a room with you (the hover card), and anyone at all once you turn the
 // public page on (/u/<handle>).
 import { AGENT_HANDLE } from "../shared/agentNames";
-import { handleClashes } from "../shared/refs";
+import { agentFullName, handleClashes, ownerHandle } from "../shared/refs";
 import { namesRoomsOf } from "./refsNames";
 import {
   HANDLE_RE,
@@ -342,4 +342,71 @@ export async function avatarEmail(
     .bind(viewer, u.email)
     .first();
   return shares ? u.email : null;
+}
+
+/** A new users.uid in SQL: 13 random bytes as 26 lowercase hex (shared/inline/urls.ts UID_RE), set on insert. */
+export const USER_UID = "lower(hex(randomblob(13)))";
+
+/** Where /u/<uid> goes for `viewer`: the person's /u/<handle>, only when the viewer may see that profile (public, their
+ *  own, or someone they share a room with, as avatarEmail); null = 404. The uid never says whose it is otherwise. */
+export async function uidHandle(db: Db, viewer: string | null, uid: string) {
+  const u = await db
+    .prepare(
+      `SELECT email, name, handle, profile_public FROM users WHERE uid = ?`,
+    )
+    .bind(uid)
+    .first<{
+      email: string;
+      name: string | null;
+      handle: string | null;
+      profile_public: number | null;
+    }>();
+  if (!u) return null;
+  let ok = u.profile_public === 1 || viewer === u.email;
+  if (!ok && viewer)
+    ok = !!(await db
+      .prepare(
+        `SELECT 1 FROM members a JOIN members b ON a.book_id = b.book_id WHERE a.email = ? AND b.email = ? LIMIT 1`,
+      )
+      .bind(viewer, u.email)
+      .first());
+  return ok ? ensureHandle(db, u.email, u.name, u.handle) : null;
+}
+
+/** The agent behind /a/<id>: its live seat's name and kind, its person's handle and its full form. Only when the
+ *  viewer may see that person's profile (as uidHandle); null = 404. */
+export async function agentFor(db: Db, viewer: string | null, id: string) {
+  const a = await db
+    .prepare(
+      `SELECT ra.name, coalesce(e.kind, ra.kind) AS kind, ra.email, u.name AS uname, u.handle, u.profile_public
+         FROM room_agents ra JOIN agents e ON e.id = ra.agent_id LEFT JOIN users u ON u.email = ra.email
+        WHERE ra.agent_id = ? AND ra.removed_at IS NULL ORDER BY ra.on_ DESC LIMIT 1`,
+    )
+    .bind(id)
+    .first<{
+      name: string;
+      kind: string | null;
+      email: string;
+      uname: string | null;
+      handle: string | null;
+      profile_public: number | null;
+    }>();
+  if (!a) return null;
+  let ok = a.profile_public === 1 || viewer === a.email;
+  if (!ok && viewer)
+    ok = !!(await db
+      .prepare(
+        `SELECT 1 FROM members x JOIN members y ON x.book_id = y.book_id WHERE x.email = ? AND y.email = ? LIMIT 1`,
+      )
+      .bind(viewer, a.email)
+      .first());
+  if (!ok) return null;
+  const handle = await ensureHandle(db, a.email, a.uname, a.handle);
+  return {
+    id,
+    name: a.name,
+    full: agentFullName(a.name, ownerHandle(a.email, handle)),
+    kind: a.kind,
+    owner: handle,
+  };
 }

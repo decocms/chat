@@ -6,6 +6,7 @@ import {
   refTags,
   type RefAgents,
 } from "../../../shared/refs";
+import { mentionLinks } from "../../../shared/inline/mention";
 import { lineById } from "../../../shared/replica/privacy";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
@@ -628,10 +629,18 @@ export function mentionAuthor(
         }),
       )
     : {};
+  // The agents its mention links name, by id (only those): a chip under the current full form, never the label.
+  const agents = Object.fromEntries(
+    mentionLinks(message.text ?? "").flatMap((l) => {
+      const s = l.kind === "agent" && seat(l.id);
+      return s ? [[l.id, s]] : [];
+    }),
+  );
   return {
     email: message.author,
     name: vb.name(message.author),
     ...(Object.keys(fullForms).length ? { fullForms } : {}),
+    ...(Object.keys(agents).length ? { agents } : {}),
     ...(tags
       ? {
           refs: Object.fromEntries(

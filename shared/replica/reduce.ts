@@ -243,6 +243,7 @@ export function reduceRoom(
         requests: event.requests ?? s.requests,
         names: event.names ?? s.names,
         handles: event.handles ?? s.handles,
+        uids: event.uids ?? s.uids,
         avatars: event.avatars ?? s.avatars,
       };
     case "files":

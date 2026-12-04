@@ -40,7 +40,14 @@ import { sendDigests } from "./digest";
 
 import { jwks } from "./mcpauth";
 import { assetLinks } from "./androidLinks";
-import { avatarEmail, profileFor } from "./profile";
+import {
+  agentFor,
+  avatarEmail,
+  profileFor,
+  uidHandle,
+  USER_UID,
+} from "./profile";
+import { UID_RE } from "../shared/inline/urls";
 import {
   bookStub,
   createBook,
@@ -355,6 +362,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN last_agent_agent_id TEXT`,
   // A hook question of your agent (wait a<msg>): its kind, so the Inbox shows its tile (AgentMark via).
   `ALTER TABLE waits ADD COLUMN via TEXT`,
+  // A person's opaque id (mentions-as-links plan): 26 hex, the /u/:uid in a mention link. Never their email.
+  `ALTER TABLE users ADD COLUMN uid TEXT`,
 ];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => {
@@ -385,6 +394,16 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
   {
     k: ROOM_AGENTS_NAME_LIVE_KEY,
     run: (db) => ROOM_AGENTS_NAME_LIVE.map((q) => db.prepare(q)),
+  },
+  // users.uid for everyone already there (new users get one on insert, USER_UID), then its unique index.
+  {
+    k: "users_uid",
+    run: (db) => [
+      db.prepare(`UPDATE users SET uid = ${USER_UID} WHERE uid IS NULL`),
+      db.prepare(
+        `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
+      ),
+    ],
   },
 ];
 const runOnce = async (db: D1Database) => {
@@ -492,6 +511,7 @@ app.use("/auth/*", async (c, next) => {
     authServices(c, {
       roomAccess: async (id) => roomAccess(c.env.DB, id, await identify(c)),
       profile: async (who) => profileFor(c.env.DB, await identify(c), who),
+      agent: async (id) => agentFor(c.env.DB, await identify(c), id),
       appLatest: () => cachedTrayLatest(new URL(c.req.url).origin),
     }),
   );
@@ -704,13 +724,39 @@ app.get("/download", async (c) =>
     (await identify(c)) ?? undefined,
   ),
 );
-app.get("/u/:handle", async (c) =>
-  pageview(
+// /u/<uid> (a mention link, shared/inline/urls.ts) goes to the one profile page, /u/<handle>, when the viewer may see
+// it; 404 otherwise, the same as a missing one. A handle is never 26 hex (HANDLE_RE allows 24 characters).
+app.get("/u/:handle", async (c) => {
+  const x = c.req.param("handle");
+  if (UID_RE.test(x)) {
+    const handle = await uidHandle(c.env.DB, await identify(c), x);
+    return handle
+      ? c.redirect(`/u/${encodeURIComponent(handle)}`, 302)
+      : c.notFound();
+  }
+  return pageview(
     c,
     await authPage(c.env, c.req.raw, "profile"),
     (await identify(c)) ?? undefined,
-  ),
-);
+  );
+});
+// An agent's page (a mention link's /a/:id): its card and its person's. Not for search engines; the title says only
+// deco.chat (the page reads the agent with /auth/agent/:id, which decides who may see it).
+app.get("/a/:id", async (c) => {
+  const page = await authPage(c.env, c.req.raw, "agent");
+  const res = new HTMLRewriter()
+    .on("head", {
+      element: (el) => {
+        el.append(
+          `<meta name="robots" content="noindex, nofollow"><meta property="og:title" content="deco.chat"><meta property="og:type" content="profile">`,
+          { html: true },
+        );
+      },
+    })
+    .transform(page);
+  res.headers.set("x-robots-tag", "noindex, nofollow");
+  return pageview(c, res, (await identify(c)) ?? undefined);
+});
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.
 app.put("/api/upload/:token", async (c) => {
@@ -1005,7 +1051,7 @@ app.use("*", async (c, next) => {
     knownUsers.add(email);
     c.executionCtx.waitUntil(
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at) VALUES (?, ?)`,
+        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
       )
         .bind(email, Date.now())
         .run()

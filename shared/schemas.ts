@@ -1449,6 +1449,16 @@ export const ProfileResult = z.object({
   hits: z.array(z.object({ kind: z.string(), at: z.number() })),
 });
 export type ProfileResult = z.infer<typeof ProfileResult>;
+/** GET /auth/agent/:id (the /a/:id page and an agent's hover card): the agent and its person's handle, only when the
+ *  viewer may see that person's profile. `full` is how it is named, `@<handle>-<agent>`. */
+export const AgentResult = z.object({
+  id: z.string(),
+  name: z.string(),
+  full: z.string(),
+  kind: z.nullable(z.string()),
+  owner: z.string(),
+});
+export type AgentResult = z.infer<typeof AgentResult>;
 export const ProfileSettingsBody = z.object({ public: z.boolean() });
 /** POST /api/me/read-receipts: read receipts in your DMs, reciprocal (off hides yours and theirs). */
 export const ReadReceiptsBody = z.object({ on: z.boolean() });
