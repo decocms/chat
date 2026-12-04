@@ -979,3 +979,103 @@ test("the Inbox's peek reads and saves the room's saved copy, for the signed-in 
   expect((await h.services.peekReplica.load("aaaaaa"))?.id).toBe("aaaaaa");
   expect(loads).toEqual([`${account}/aaaaaa`]);
 });
+
+test("the places you had on screen: newest first, once each, ten kept, saved on the device per account", () => {
+  const saved = new Map<string, string>(),
+    storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+      removeItem: (key: string) => void saved.delete(key),
+    },
+    visits = createRoomVisits(storage);
+  visits.enter("a@test.com", "aaaaaa", "main", { room: "Room A" });
+  visits.enter("a@test.com", "aaaaaa", "e1", { room: "Room A", title: "E1" });
+  visits.enter("a@test.com", "bbbbbb", "main", { room: "Room B" });
+  // A suggestion's preview and the old call chat are not places.
+  visits.enter("a@test.com", "bbbbbb", "pre:0", { room: "Room B" });
+  visits.enter("a@test.com", "bbbbbb", "call", { room: "Room B" });
+  // The same thread of the room you left: `last` did not change, the place still goes to the top.
+  visits.enter("a@test.com", "aaaaaa", "e1", { room: "Room A", title: "E1" });
+  expect(visits.places("a@test.com")).toEqual([
+    { roomId: "aaaaaa", thread: "e1", room: "Room A", title: "E1" },
+    { roomId: "bbbbbb", thread: "main", room: "Room B", title: "" },
+    { roomId: "aaaaaa", thread: "main", room: "Room A", title: "" },
+  ]);
+  // A reload reads them; another account has its own.
+  const reloaded = createRoomVisits(storage);
+  expect(reloaded.places("a@test.com")).toEqual(visits.places("a@test.com"));
+  expect(reloaded.places("b@test.com")).toEqual([]);
+  for (let i = 0; i < 12; i++)
+    visits.enter("a@test.com", "cccccc", `t${i}`, { room: "Room C" });
+  expect(visits.places("a@test.com")).toHaveLength(10);
+  expect(visits.places("a@test.com")[0]).toMatchObject({ thread: "t11" });
+  expect(createRoomVisits(storage).places("a@test.com")).toHaveLength(10);
+  // Storage that is off or holds something else: the list is empty or lasts for the tab.
+  saved.set("vb.places.c@test.com", '{"not":"a list"}');
+  expect(createRoomVisits(storage).places("c@test.com")).toEqual([]);
+  const blocked = createRoomVisits({
+    getItem() {
+      throw new Error("blocked");
+    },
+    setItem() {
+      throw new Error("blocked");
+    },
+  });
+  blocked.enter("a@test.com", "aaaaaa", "main", { room: "Room A" });
+  expect(blocked.places("a@test.com")).toHaveLength(1);
+  // Sign-out: the titles go from the device.
+  visits.forgetPlaces();
+  expect(visits.places("a@test.com")).toEqual([]);
+  expect(saved.has("vb.places.a@test.com")).toBe(false);
+  // Also for an account whose list this tab did not read yet.
+  saved.set("vb.places.d@test.com", "[]");
+  createRoomVisits(storage).forgetPlaces("d@test.com");
+  expect(saved.has("vb.places.d@test.com")).toBe(false);
+});
+
+test("search's recent places leave out the place on screen, so open and Enter goes back and forth between two", async () => {
+  const h = fixture("http://vb.test/b/aaaaaa");
+  h.services.start();
+  await settle();
+  await h.services.personal.refresh();
+  const email = get(h.services.personal.state).me!.email,
+    search = h.services.navigation.search;
+  const load = (id: string) => {
+    const room = { ...canonical(id, email) };
+    if (id === "aaaaaa") room.epics = [{ id: "e1", title: "E1", tasks: [] }];
+    h.connections.at(-1)!.callbacks.onEvent(event(room));
+    h.services.attachRoom(h.services.roomScope()!, adapter().owner);
+  };
+  const recent = () => {
+    search.open();
+    return get(search.state).recent;
+  };
+  load("aaaaaa");
+  // First use: only the place on screen is known, so nothing is listed.
+  expect(recent()).toEqual([]);
+  search.close();
+  h.services.actions.selectThread("e1");
+  expect(recent()).toEqual([
+    { roomId: "aaaaaa", thread: "main", room: "aaaaaa", title: "" },
+  ]);
+  search.close();
+  h.services.actions.navigate({ roomId: "bbbbbb" });
+  load("bbbbbb");
+  for (const [place, href] of [
+    [{ roomId: "aaaaaa", thread: "e1", title: "E1" }, "/b/aaaaaa?t=e1"],
+    [{ roomId: "bbbbbb", thread: "main" }, "/b/bbbbbb"],
+    [{ roomId: "aaaaaa", thread: "e1" }, "/b/aaaaaa?t=e1"],
+    [{ roomId: "bbbbbb", thread: "main" }, "/b/bbbbbb"],
+  ] as const) {
+    expect(recent()[0]).toMatchObject(place);
+    expect(get(search.state).selected).toBe(0);
+    search.activate();
+    const url = new URL(h.history.at(-1)!);
+    expect(url.pathname + url.search).toBe(href);
+    load(place.roomId);
+  }
+  // On the home no place is on screen: the last one is first.
+  h.services.actions.home();
+  expect(recent()[0]).toMatchObject({ roomId: "bbbbbb", thread: "main" });
+  h.services.dispose();
+});

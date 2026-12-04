@@ -48,7 +48,7 @@
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
   type Row = {
     key: string;
-    group: "link" | "rooms" | "dms" | "epics" | "messages";
+    group: "link" | "recent" | "rooms" | "dms" | "epics" | "messages";
     target: RoomTarget;
     title: string;
     detail: string;
@@ -76,6 +76,30 @@
           : dm.name
         : (room?.title ?? text("searchOpenLink")),
       detail: topic || (room ? text("searchOpenLink") : targetHref(target)),
+      room,
+      person: dm ? { email: dm.email, version: dm.version } : undefined,
+    };
+  }
+  /** A place you had on screen: the room's name as you know it now, and the thread's as it was when you were there. */
+  function recentRow(place: (typeof $view.recent)[number]): Row {
+    const dm = dmEntry(me, place.roomId),
+      room = me?.books.find((book) => book.id === place.roomId) ?? dm?.room,
+      target = { roomId: place.roomId, thread: place.thread };
+    return {
+      key: "recent:" + targetHref(target),
+      group: "recent",
+      target,
+      title: dm
+        ? dm.self
+          ? text("you")
+          : dm.name
+        : room?.title || place.room || "deco.chat",
+      detail:
+        place.thread === "main"
+          ? dm
+            ? ""
+            : text("main")
+          : place.title || text("searchThread"),
       room,
       person: dm ? { email: dm.email, version: dm.version } : undefined,
     };
@@ -115,21 +139,27 @@
     })),
   ]);
   // The same rows, in the same order, as the session's targets.
-  const rows = $derived(link ? [linkRow(link)] : found);
+  const rows = $derived(
+    link
+      ? [linkRow(link)]
+      : [...($view.query.trim() ? [] : $view.recent.map(recentRow)), ...found],
+  );
   const groups = $derived(
-    (["link", "rooms", "dms", "epics", "messages"] as const)
+    (["link", "recent", "rooms", "dms", "epics", "messages"] as const)
       .map((group) => ({
         group,
         label: text(
           group === "link"
             ? "searchLink"
-            : group === "rooms"
-              ? "searchRooms"
-              : group === "dms"
-                ? "searchDms"
-                : group === "epics"
-                  ? "epics"
-                  : "conversations",
+            : group === "recent"
+              ? "searchRecent"
+              : group === "rooms"
+                ? "searchRooms"
+                : group === "dms"
+                  ? "searchDms"
+                  : group === "epics"
+                    ? "epics"
+                    : "conversations",
         ),
         rows: rows
           .map((row, index) => ({ row, index }))

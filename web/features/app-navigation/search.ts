@@ -11,6 +11,9 @@ import {
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { APP_ORIGINS, appLink } from "../../../shared/inline/urls";
 import { applicationRoute } from "./router";
+import type { RecentPlace } from "../navigation/recent";
+/** How many recent places the dialog lists before anything is typed. */
+export const RECENT_PLACES = 3;
 /** A pasted link to a room of this app (on its origins or on the page's `origin`, with or without the scheme), as the
  *  place the router opens for it. null for other text: that is a search. */
 export function linkTarget(query: string, origin: string): RoomTarget | null {
@@ -35,11 +38,15 @@ export function createSearchSession(
   clock: AuthClock = authClock,
   /** The page's origin: a link on it is the app's too (a preview, local development). */
   origin: () => string = () => globalThis.location?.origin ?? APP_ORIGINS[0]!,
+  /** The places you had on screen last, newest first, without the one on screen now. */
+  recent: () => readonly RecentPlace[] = () => [],
 ) {
   const state = writable({
     open: false,
     query: "",
     selected: 0,
+    /** The recent places, as they were when the dialog opened: they show while nothing is typed. */
+    recent: [] as readonly RecentPlace[],
     result: null as SearchResult | null,
     loading: false,
     error: "",
@@ -62,19 +69,23 @@ export function createSearchSession(
       open: false,
       query: "",
       selected: 0,
+      recent: [],
       result: null,
       loading: false,
       error: "",
     });
   });
   const link = (query = get(state).query) => linkTarget(query, origin());
-  const targets = () => {
+  const targets = (): RoomTarget[] => {
     const s = get(state),
       me = get(personal.state).me,
       pasted = link(s.query);
     // A pasted link is the one row: the room may not be in your list, and its text is not searched.
     if (pasted) return [pasted];
     return [
+      ...(s.query.trim() ? [] : s.recent).map(
+        ({ roomId, thread }): RoomTarget => ({ roomId, thread }),
+      ),
       ...searchRooms(me?.books ?? [], s.query).map((room) => ({
         roomId: room.id,
       })),
@@ -95,6 +106,7 @@ export function createSearchSession(
         open: true,
         query: "",
         selected: 0,
+        recent: recent().slice(0, RECENT_PLACES),
         result: null,
         loading: false,
         error: "",

@@ -21,6 +21,7 @@ import {
 import { createOpenFolders } from "./openFolders";
 import { createNewRoomSession } from "../home/session";
 import { createSearchSession } from "./search";
+import type { RecentPlace } from "../navigation/recent";
 import { authClock, type AuthClock } from "../auth/owner";
 import { corporateDomain } from "../../../shared/dm";
 import type {
@@ -49,6 +50,9 @@ export type AppNavigationCallbacks = {
   joinOrg?: (room: string) => Promise<void>;
   /** You looked at the company rooms: the ones opened up to `until` are no longer new (POST /api/org/rooms/seen). */
   seeOrgRooms?: (until: number) => Promise<void>;
+  /** The places (a thread of a room or of a DM) you had on screen last on this device, newest first, without the one
+   *  on screen now: the search dialog lists them before anything is typed. */
+  recentPlaces?: () => readonly RecentPlace[];
   /** Whether you run the deco.chat menu bar app on a computer (GET /api/me/app). */
   meApp?: (signal: AbortSignal) => Promise<MeAppResult>;
 };
@@ -82,7 +86,13 @@ export function createAppNavigationSession(
     folderSettings: null as string | null,
   });
   const creator = createNewRoomSession(personal, callbacks.navigate, clock),
-    search = createSearchSession(personal, callbacks.navigate, clock);
+    search = createSearchSession(
+      personal,
+      callbacks.navigate,
+      clock,
+      undefined,
+      callbacks.recentPlaces,
+    );
   let trigger: HTMLElement | null = null,
     active = true,
     path = "",
