@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
@@ -22,7 +23,7 @@
     lang,
     now,
     seen = 0,
-    waiting = 0,
+    waiting = NOTHING_HERE,
     selected = false,
     onnavigate,
     onmenu,
@@ -31,8 +32,8 @@
     lang: HomeLanguage;
     now: number;
     seen?: number;
-    /** What waits on you here (shared/needsYou.ts roomNeedsYou). */
-    waiting?: number;
+    /** What waits on you here (waits/model.ts needsYouHere). */
+    waiting?: NeedsYouHere;
     selected?: boolean;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
@@ -43,7 +44,7 @@
   const pill = $derived(selected ? "selected" : (news ?? "idle"));
   const title = $derived(room.title ?? "deco.chat");
   const busy = $derived((room.busy_until ?? 0) > now);
-  const details = $derived(roomStatus(room, seen, waiting, now, lang));
+  const details = $derived(roomStatus(room, seen, waiting.count, now, lang));
   const icon = $derived(roomIcon(room));
   const call = $derived(callText(room, lang) || null);
 </script>

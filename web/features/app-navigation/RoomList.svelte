@@ -1,9 +1,6 @@
 <script lang="ts">
-  import {
-    roomNeedsYou,
-    totalNeedsYou,
-    type NeedsYouCounts,
-  } from "../waits/model";
+  import type { MeResult } from "../../../shared/schemas";
+  import { needsYouHere } from "../waits/model";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import {
     orderedRooms,
@@ -22,7 +19,7 @@
   let {
     rooms,
     dms = [],
-    counts,
+    me,
     seen,
     now,
     current = null,
@@ -32,8 +29,8 @@
   }: {
     rooms: readonly RoomSummary[];
     dms?: readonly DmEntry[];
-    /** What waits on you, per room and thread (waits/model.ts countsOf). */
-    counts: NeedsYouCounts;
+    /** Your waits and their counts (/api/me): each room's StateBadge. */
+    me: Pick<MeResult, "waits" | "counts">;
     seen: Record<string, number>;
     now: number;
     /** The open room's id; null on Home. */
@@ -50,7 +47,7 @@
       {dm}
       selfLabel={homeText(lang, "you")}
       seen={seen[room.id] ?? 0}
-      waiting={roomNeedsYou(counts, room.id)}
+      waiting={needsYouHere(me, room.id)}
       {now}
       {lang}
       variant="list"
@@ -65,7 +62,7 @@
       <HomeRow
         variant="list"
         selected={!current}
-        waits={totalNeedsYou(counts)}
+        waiting={needsYouHere(me)}
         {lang}
         {onhome}
       />

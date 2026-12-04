@@ -246,6 +246,8 @@
 
 {#snippet face()}<span
     aria-hidden="true"
+    data-avatar="agent"
+    data-agent-kind={empty ? undefined : provider}
     class={cn(
       "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-sm",
       empty

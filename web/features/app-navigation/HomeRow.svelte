@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Count from "../../lib/components/Count.svelte";
+  import StateBadge from "../waits/StateBadge.svelte";
+  import type { NeedsYouHere } from "../waits/model";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { NavRowVariant } from "../../lib/components/navRow";
   import { homeText, type HomeLanguage } from "../home/copy";
@@ -7,13 +8,14 @@
   /** Home ("Início") as a row, with how many things wait on you. */
   let {
     selected,
-    waits,
+    waiting,
     lang,
     variant = "sidebar",
     onhome,
   }: {
     selected: boolean;
-    waits: number;
+    /** Everything that waits on you (waits/model.ts needsYouHere): the tray's StateBadge. */
+    waiting: NeedsYouHere;
     lang: HomeLanguage;
     variant?: NavRowVariant;
     onhome: () => void;
@@ -36,8 +38,5 @@
         class="grid size-9 shrink-0 place-items-center rounded-[0.6875rem] bg-muted"
         ><Icon icon="home-02" /></span
       >{/if}{/snippet}
-  {#snippet trailing()}{#if waits}<Count
-        value={waits}
-        label={homeText(lang, "waiting", { n: waits })}
-      />{/if}{/snippet}
+  {#snippet trailing()}<StateBadge input={waiting} {lang} />{/snippet}
 </RoomRow>

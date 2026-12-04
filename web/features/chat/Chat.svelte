@@ -424,6 +424,7 @@
             {#each [...new Set(workers.map( (w) => agentProvider(w.kind || w.who) ))].slice(0, 3) as provider (provider)}<span
                 aria-hidden="true"
                 data-avatar="agent"
+                data-agent-kind={provider}
                 class="grid size-8 place-items-center rounded-[0.625rem] bg-current/15 text-base leading-none"
                 >{agentMark(provider)}</span
               >{/each}

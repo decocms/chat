@@ -1,13 +1,10 @@
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
-  import {
-    AGENT_TILES,
-    agentMark,
-    type AgentProvider,
-  } from "../../lib/components/agent";
+  import AgentMark from "../../lib/components/AgentMark.svelte";
   import type { AgentKind } from "../../../shared/agentKinds";
-  /** An agent's tile by its kind (its provider's color and mark), or a cloud or computer icon. */
+  /** An agent's tile by its kind (the shared AgentMark, so it matches the chat and the @ list), or a cloud or
+   *  computer icon. */
   let {
     kind,
     size = "md",
@@ -17,31 +14,24 @@
     size?: "sm" | "md";
     dim?: boolean;
   } = $props();
-  const TILE: Record<AgentKind, AgentProvider | null> = {
-    claude: "claude",
-    codex: "codex",
-    agy: "gemini",
-    opencode: null,
-  };
-  const provider = $derived(
-    kind === "cloud" || kind === "computer" ? null : TILE[kind],
-  );
 </script>
 
-<span
-  aria-hidden="true"
-  class={cn(
-    "flex shrink-0 items-center justify-center",
-    size === "md" ? "size-8 rounded-lg text-sm" : "size-6 rounded-md text-xs",
-    provider ? AGENT_TILES[provider] : "bg-muted text-foreground",
-    dim && "opacity-50",
-  )}
-  >{#if provider}{agentMark(provider)}{:else}<Icon
-      icon={kind === "cloud"
-        ? "cloud-01"
-        : kind === "computer"
-          ? "app-laptop"
-          : "monitor-01"}
+{#if kind === "cloud" || kind === "computer"}<span
+    aria-hidden="true"
+    class={cn(
+      "flex shrink-0 items-center justify-center bg-muted text-foreground",
+      size === "md" ? "size-8 rounded-lg text-sm" : "size-6 rounded-md text-xs",
+      dim && "opacity-50",
+    )}
+    ><Icon
+      icon={kind === "cloud" ? "cloud-01" : "app-laptop"}
       class={size === "md" ? "size-4" : "size-3.5"}
-    />{/if}</span
->
+    /></span
+  >{:else}<AgentMark
+    via={kind}
+    size={size === "md" ? "sm" : "xs"}
+    class={cn(
+      size === "md" ? "rounded-lg text-sm" : "rounded-md text-xs",
+      dim && "opacity-50",
+    )}
+  />{/if}

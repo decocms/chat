@@ -11,7 +11,9 @@
     roomMenuTrigger,
     type OpenRoomMenu,
   } from "../app-navigation/roomMenuTrigger";
-  import type { InboxPreviewWho, InboxSignal } from "./inbox";
+  import type { InboxPreviewWho } from "./inbox";
+  import StateBadge from "../waits/StateBadge.svelte";
+  import type { BadgeCopy, StateBadgeInput } from "../waits/badge";
   let {
     href,
     selected = false,
@@ -22,7 +24,8 @@
     done = false,
     preview = null,
     pending = false,
-    signal = null,
+    badge = null,
+    t,
     phoneDot = false,
     progress,
     tip,
@@ -47,14 +50,17 @@
     preview?: { text: string; who: InboxPreviewWho } | null;
     /** The preview is still loading. */
     pending?: boolean;
-    signal?: InboxSignal;
-    /** The room's phone drawer (Gimenes #8556): no message counts there; an unread row shows a red dot instead. */
+    /** The row's one state badge (waits/badge.ts): what waits on you, else unread, else a thread of yours. */
+    badge?: StateBadgeInput | null;
+    /** The app's copy, for the badge's label and tooltip. */
+    t: BadgeCopy;
+    /** The room's phone drawer (Gimenes #8556): no message counts there; an unread row shows a dot instead. */
     phoneDot?: boolean;
     /** A thread's progress, 0..1, and its status text color (epicStatusLooks). */
     progress?: { value: number; color: string };
     /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
     tip?: string[];
-    labels: { you: string; need: string; mention: string };
+    labels: { you: string };
     avatar: Snippet;
     onopen: (event: MouseEvent) => void;
     /** A thread: a right-click, a long press or Shift+F10 on the row opens its menu (roomMenuTrigger). */
@@ -64,9 +70,6 @@
     [key: `data-${string}`]: string | undefined;
   } = $props();
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-  /** The @ and the unread count are one badge: the notification red (as the count was), white text, same size. */
-  const BADGE =
-    "flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums";
   const ROW =
     "group/row relative flex w-full min-w-0 cursor-pointer gap-2.5 border-0 bg-transparent px-3 py-2.5 text-left font-sans text-sidebar-foreground no-underline outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:content-[''] hover:before:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring max-md:py-3";
 </script>
@@ -110,26 +113,11 @@
               >{" "}
             {/if}{oneLine(preview.text)}{/if}</span
         >{/if}
-      {#if signal?.kind === "need"}<span
-          data-inbox-signal="need"
-          title={labels.need}
-          class="size-2 shrink-0 rounded-full bg-warning"
-        ></span>{:else if signal?.kind === "mention"}<span
-          data-inbox-signal="mention"
-          title={labels.mention}
-          class={BADGE}>@</span
-        >{:else if signal?.kind === "unread"}<span
-          data-inbox-signal="unread"
-          class={cn(BADGE, phoneDot && "max-md:hidden")}
-          >{signal.n > 99 ? "99+" : signal.n}</span
-        >{#if phoneDot}<span
-            data-inbox-signal-phone="unread"
-            class="size-2 shrink-0 rounded-full bg-destructive md:hidden"
-          ></span>{/if}{:else if signal?.kind === "dot"}<span
-          data-inbox-signal="dot"
-          class="size-2 shrink-0 rounded-full bg-destructive"
-        ></span>{/if}{#if done}<span class="text-xs text-muted-foreground"
-          >✓</span
+      {#if badge}<StateBadge
+          input={badge}
+          {t}
+          dotOnPhone={phoneDot}
+        />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
         >{/if}
     </span>
     {#if progress}<!-- The progress, a thin bar under the preview in the status color. A native value: no inline styles here. -->

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "../../lib/studio/Icon.svelte";
+  import { NOTHING_HERE } from "../waits/model";
   import type { IconName } from "../../lib/studio/icons";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import {
@@ -45,7 +46,7 @@
     </h2></SidebarHeader
   >
   <ul class="m-0 flex min-h-0 list-none flex-col gap-0.5 overflow-y-auto p-0">
-    <li><HomeRow selected={false} waits={0} {lang} {onhome} /></li>
+    <li><HomeRow selected={false} waiting={NOTHING_HERE} {lang} {onhome} /></li>
     {#each SETTINGS_SECTIONS as id (id)}<li>
         <RoomRow
           href={`#${id}`}

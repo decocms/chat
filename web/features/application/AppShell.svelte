@@ -26,18 +26,10 @@
   import AskRow from "../user-center/AskRow.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import DeviceLockScreen from "../account/DeviceLockScreen.svelte";
-  import Snapshot from "../../lib/components/Snapshot.svelte";
-  import Dialog from "../../lib/studio/Dialog.svelte";
-  import DialogContent from "../../lib/studio/DialogContent.svelte";
-  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
-  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import { createDeferredModule } from "../deferred-view/module";
-  import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
   import type { HomeBridge } from "../home/types";
-  import { roomAvatarVersion } from "../room-scope/model";
-  import { roomLabel } from "../home/model";
   import { MediaQuery } from "svelte/reactivity";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import IncomingCall from "../call/IncomingCall.svelte";
@@ -86,13 +78,6 @@
   }
   const inbox = untrack(() => createApplicationInbox(services)),
     inboxView = inbox.state;
-  const openInbox = (trigger?: HTMLElement) =>
-    inbox.open(
-      trigger ??
-        (document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : undefined),
-    );
   let active = true,
     theme = $state<ApplicationTheme>(untrack(() => effects.theme()));
   const current = () => active && services.active();
@@ -124,13 +109,6 @@
       ),
     ),
     accountModuleView = accountModule.state;
-  const inboxModule = untrack(() =>
-      createDeferredModule(
-        () => import("./Inbox.svelte").then((module) => module.default),
-        { current },
-      ),
-    ),
-    inboxModuleView = inboxModule.state;
   const homeInboxModule = untrack(() =>
       createDeferredModule(
         () => import("./HomeInbox.svelte").then((module) => module.default),
@@ -141,7 +119,6 @@
   const Home = $derived($homeModuleView.component),
     Archived = $derived($archivedModuleView.component),
     AccountSettings = $derived($accountModuleView.component),
-    Inbox = $derived($inboxModuleView.component),
     HomeInbox = $derived($homeInboxModuleView.component);
   // `/?inbox`, and `/` on a desktop: the home shows your Inbox for all rooms
   // (HomeInbox; Gimenes #3967). On a desktop, only someone with no rooms yet
@@ -177,8 +154,6 @@
       else if ($application.route.kind === "home") void homeModule.ensure();
       if ($application.route.kind === "archived") void archivedModule.ensure();
       if ($application.route.kind === "settings") void accountModule.ensure();
-      if ($inboxView.binding && !$inboxView.binding.roomScope && !pageInbox)
-        void inboxModule.ensure();
     }
   });
   // The settings page owns the account session while it's open (a page now, not a sheet).
@@ -239,14 +214,6 @@
   const language = (value: "pt" | "en") => {
     if (current() && value !== services.language) effects.setLanguage(value);
   };
-  const displayName = (email: string) =>
-    $room.room?.names?.[email] ||
-    ($personal.me?.email === email
-      ? $personal.me.name
-      : $personal.me?.friends.find((friend) => friend.email === email)?.name) ||
-    email.split("@")[0]!;
-  const avatar = (email: string) =>
-    roomAvatarVersion($room.room, $personal.me, email);
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -269,9 +236,6 @@
     },
     onroommenu: (id, trigger, point) => {
       if (current()) services.navigation.openMenu(id, trigger, point);
-    },
-    oninbox: (trigger) => {
-      if (current()) openInbox(trigger);
     },
     inbox,
     onsearch: () => {
@@ -319,7 +283,6 @@
     homeModule.dispose();
     archivedModule.dispose();
     accountModule.dispose();
-    inboxModule.dispose();
     homeInboxModule.dispose();
     inbox.dispose();
     services.dispose();
@@ -530,75 +493,6 @@
           {@render roomSnippet({ services })}
         </div>{/if}
     </div>
-    {#if $inboxView.binding && !$inboxView.binding.roomScope && !pageInbox}{#key $inboxView.binding}<Snapshot
-          value={$inboxView.binding}
-        >
-          {#snippet children(binding)}
-            {#if Inbox}<Inbox
-                waits={$inboxView.data.waits}
-                mentions={$inboxView.data.mentions}
-                tasks={$inboxView.data.tasks}
-                loading={$inboxView.phase === "loading"}
-                readError={$inboxView.error !== null}
-                current={() => inbox.owns(binding)}
-                onretry={() => inbox.refresh(binding)}
-                onmention={(mention) => inbox.openMention(binding, mention)}
-                ontask={(task) => inbox.openTask(binding, task)}
-                vb={{ t: services.t, ago }}
-                {displayName}
-                avatarVersion={avatar}
-                roomLabel={(roomId, title) =>
-                  roomLabel($personal.me, roomId, title, services.language)}
-                onclose={() => inbox.close(binding)}
-                onresolve={(wait) => inbox.resolve(binding, wait)}
-                onopen={(wait, event) => {
-                  if (
-                    event.button !== 0 ||
-                    event.ctrlKey ||
-                    event.metaKey ||
-                    event.shiftKey ||
-                    event.altKey
-                  )
-                    return;
-                  event.preventDefault();
-                  if (
-                    event.currentTarget instanceof Element &&
-                    event.currentTarget.isConnected
-                  )
-                    inbox.openWait(binding, wait);
-                }}
-              />{:else}<Dialog
-                open
-                onOpenChange={(open) => {
-                  if (!open && !Inbox && current()) inbox.close(binding);
-                }}
-              >
-                <DialogContent
-                  class="font-sans text-sm text-foreground"
-                  closeLabel={services.t("Fechar")}
-                  preventScroll={false}
-                  preventBodyPointerEvents={false}
-                  preventOverflowTextSelection={false}
-                >
-                  <DialogHeader>
-                    <DialogTitle class="pr-8 font-sans"
-                      >{services.t("Caixa de entrada")}</DialogTitle
-                    >
-                  </DialogHeader><DeferredViewStatus
-                    phase={$inboxModuleView.phase}
-                    lang={services.language}
-                    label={services.language === "en"
-                      ? "Inbox"
-                      : "Caixa de entrada"}
-                    retry={() => {
-                      void inboxModule.retry();
-                    }}
-                    current={() => current() && inbox.owns(binding)}
-                  />
-                </DialogContent>
-              </Dialog>{/if}
-          {/snippet}
-        </Snapshot>{/key}{/if}
   {/if}
   <IncomingCall
     current={$room.roomId ?? null}

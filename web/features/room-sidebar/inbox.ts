@@ -4,15 +4,9 @@
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
 import { mentionTags } from "../../../shared/refs";
 import { epicStatus } from "./model";
+import type { BadgeWait, StateBadgeInput } from "../waits/badge";
 
 export type InboxFilter = "you" | "all" | "done";
-export type InboxSignal =
-  | { kind: "need" }
-  | { kind: "mention" }
-  | { kind: "unread"; n: number }
-  /** Only an agent wrote since you read (a DM). */
-  | { kind: "dot" }
-  | null;
 export type InboxRow = {
   epic: Epic;
   status: Exclude<EpicStatus, "dismissed">;
@@ -34,7 +28,6 @@ export type InboxRow = {
   /** Last interaction: the thread's last message, else its `last`, else when it was made. */
   at: number;
   progress: { done: number; total: number; width: number };
-  signal: InboxSignal;
   /** Messages the thread has that the app has not loaded (0 when one is loaded): the preview says how many. */
   unloaded: number;
   /** Why it is for you (empty: it isn't), in this order. */
@@ -81,19 +74,6 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
     (task) => task.done || task.status === "done",
   ).length;
   return { done, total, width: total ? done / total : 1 };
-}
-/** One signal at the end of the row: needs you > @ > unread. A done thread shows none. */
-export function inboxSignal(row: {
-  done: boolean;
-  need: boolean;
-  mentioned: boolean;
-  unread: number;
-}): InboxSignal {
-  if (row.done) return null;
-  if (row.need) return { kind: "need" };
-  if (row.mentioned) return { kind: "mention" };
-  if (row.unread > 0) return { kind: "unread", n: row.unread };
-  return null;
 }
 /** The For-you rule. Done threads are only in Done. */
 export function forYou(row: {
@@ -195,7 +175,6 @@ export function inboxRows(
     };
     return {
       ...row,
-      signal: inboxSignal(row),
       // Its messages are not loaded (a done thread, or one the room open did not send): the row shows what the epic
       // has and how many replies, never a skeleton that waits for a fetch that may never come.
       unloaded: last ? 0 : (room.counts?.[epic.id] ?? 0),
@@ -223,7 +202,7 @@ export function shortAgo(ts: number, now: number, en = false) {
   if (min < 2880) return en ? "yesterday" : "ontem";
   return `${Math.round(min / 1440)} d`;
 }
-/** A DM's row (DmNav): who wrote last and its one signal, from the room's summary in /api/me. */
+/** A DM's row (DmNav): who wrote last and its one badge, from the room's summary in /api/me. */
 export function dmInbox(
   room: {
     last_by?: string | null;
@@ -234,7 +213,7 @@ export function dmInbox(
   },
   me: string,
   _peerName: string,
-  waits: readonly { ref: string }[],
+  here: { count: number; waits: readonly BadgeWait[] },
   unread: number | "dot" | null,
 ) {
   const text = room.last_text ?? "";
@@ -249,16 +228,17 @@ export function dmInbox(
           ? { kind: "you" }
           : // A DM's other person is implied: their line is the text alone.
             null;
-  const signal: InboxSignal = waits.some((wait) => wait.ref.startsWith("m"))
-    ? { kind: "mention" }
-    : waits.length
-      ? { kind: "need" }
-      : unread === "dot"
-        ? { kind: "dot" }
-        : unread
-          ? { kind: "unread", n: unread }
-          : null;
-  return { preview: text ? { text, who } : null, signal };
+  // Its one StateBadge (waits/badge.ts): what waits on you in it, else its unread.
+  const badge: StateBadgeInput = {
+    waits: here.waits,
+    count: here.count,
+    unread,
+  };
+  return {
+    preview: text ? { text, who } : null,
+    badge,
+    strong: here.count > 0 || here.waits.length > 0 || !!unread,
+  };
 }
 export type InboxPreviewWho =
   | { kind: "you" }

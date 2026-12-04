@@ -27,7 +27,6 @@ export type HomeBridge = {
     point?: { x: number; y: number },
   ) => void;
   onsearch: () => void;
-  oninbox?: (trigger?: HTMLElement) => void;
   /** The application's Inbox, held open by the page on a phone's `/`: its tabs are the list's chips. */
   inbox?: ApplicationInbox;
   /** Answers a room invite: the phone's home shows invites over its list. */
