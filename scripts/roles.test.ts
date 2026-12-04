@@ -95,8 +95,9 @@ test("a planner of the same human @executor wakes the executor; another person's
 });
 
 test("names: no Primary; each agent wakes only for the messages whose address has it", () => {
-  const first = (to: string[]) => ({ name: "claude", to });
-  const second = (to: string[]) => ({ name: "claude-2", to });
+  // `me` and `to` are agent ids (a rename does not change them); the names here are only readable ids.
+  const first = (to: string[]) => ({ me: "claude", to });
+  const second = (to: string[]) => ({ me: "claude-2", to });
   // Ambiguous: the address has both, both wake.
   expect(wakes({ mine: true, text: "sobe a #481" }, null, [], first(["claude", "claude-2"]))).toBe(true);
   expect(wakes({ mine: true, text: "sobe a #481" }, null, [], second(["claude", "claude-2"]))).toBe(true);

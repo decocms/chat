@@ -67,8 +67,9 @@ const agentIn = (db: AdminDb, email: string, book: string, id: string) =>
     .bind(id, email, book)
     .first<{ row_id: string; name: string; kind: string | null }>();
 
-/** Rename one of your agents in the room: the name must be free for you there. Its process keeps running and reads the
- *  new name at its next call (read_room's you_are). Also while it runs or its machine is offline. */
+/** Rename one of your agents in the room: the name must be free for you there. Its process keeps running; the route
+ *  wakes its listen, which says it was renamed, and its next read_room has the new name and `you_are.renamed_from`
+ *  (Gimenes #9182). Also while it runs or its machine is offline. */
 export async function renameAgent(db: AdminDb, email: string, book: string, id: string, raw: string): Promise<{ ok: true; name: string } | AdminError> {
   const name = raw.trim().toLowerCase().replace(/^@/, "");
   if (!AGENT_NAME.test(name)) return nameError;

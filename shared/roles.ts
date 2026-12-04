@@ -88,18 +88,20 @@ export function forRole(stored: string, role: Role): boolean {
 
 /** Does this new message wake this agent? `mine` = written by the agent's own human (or a reminder for them);
  *  `ownAgent` = written by another agent of the same human (a planner sending commands to an executor, Gui #3672),
- *  never another person's agents. With `self` (msg 7268, PR 3), `to` is the message's address: the @names of the
- *  human's agents that get it (src/router-rule.ts address). There is no Primary: an agent wakes when it is in `to`.
+ *  never another person's agents. With `self` (msg 7268, PR 3), `to` is the message's address: the agent ids of the
+ *  human's agents that get it (src/router-rule.ts address), and `me` this agent's id. Ids, not @names: a rename must
+ *  not stop the agent's own messages from waking it (Gimenes #9182). There is no Primary: an agent wakes when it is in
+ *  `to`.
  *  A role agent also wakes for its side's messages that are for its role. Without `self` (a sandbox, or an agent
  *  alone in the room): every message, except its side's messages that @address one of the room's roles. */
 export function wakes(
   msg: { mine: boolean; ownAgent?: boolean; text: string },
   myRole: Role | null,
   roles: Role[],
-  self?: { name: string; to: string[] },
+  self?: { me: string; to: string[] },
 ): boolean {
   const own = msg.mine || !!msg.ownAgent;
-  const toMe = !!self && self.to.includes(self.name);
+  const toMe = !!self && self.to.includes(self.me);
   if (myRole) return (own && forRole(msg.text, myRole)) || toMe; // raw-text: forRole reads it flat
   if (self) return toMe;
   if (!own) return true;

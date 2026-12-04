@@ -95,3 +95,19 @@ export async function selfIn(db: D1Database, me: SelfMe, book: string, now = Dat
     others: [...new Set(others)].filter((n) => n !== a.name),
   };
 }
+
+/** A session's last read of a room (agent_reads, by connection): its cursor and the agent's @name it saw then. */
+export const lastRead = (db: D1Database, conn: string, book: string) =>
+  db
+    .prepare(`SELECT last_id, name_seen FROM agent_reads WHERE agent = ? AND book_id = ?`)
+    .bind(conn, book)
+    .first<{ last_id: number; name_seen: string | null }>();
+
+/** read_room moves the session's cursor and keeps the name it read (null: not linked, the last one stays). */
+export const READ_UPSERT = `INSERT INTO agent_reads (agent, book_id, email, last_id, delivered_id, name_seen) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(agent, book_id) DO UPDATE SET last_id = max(last_id, excluded.last_id), delivered_id = max(coalesce(delivered_id, 0), excluded.delivered_id), name_seen = coalesce(excluded.name_seen, name_seen)`;
+
+/** Renamed since the session's last read (Gimenes #9182): the old @name, once; read_room's you_are and the listen say
+ *  so. A session that never read the room (no name seen) has nothing to be told. */
+export const renamedSince = (seen: string | null | undefined, name: string | null | undefined) =>
+  seen && name && seen !== name ? seen : undefined;

@@ -664,3 +664,83 @@ test("links: the router reads a message and its thread flat (same prompt as the 
   expect(last.recent).toContain("antes @bruna-claude");
   expect(JSON.stringify(input)).not.toContain("chat.decocms.com/a/");
 });
+
+// ---- a renamed agent still knows its own messages (Gimenes #9182, thread fcbe53e7) ----
+
+test("rename: the address, the claim and the wake go by agent id; to_agent and claimed_by say the current name", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  // Another live agent of the same person, to check that "not for you" still works.
+  f.db.run(
+    `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('rc', ?, ?, 'a_rc', 'codex', 'codex', 1)`,
+    [ME, ROOM],
+  );
+  const log = (id: number, seat: string, name: string) =>
+    f.db.run(
+      `INSERT INTO router_log (book_id, msg_id, email, decision, to_ids, to_names, to_by) VALUES (?, ?, ?, 'wake', ?, ?, 'at')`,
+      [ROOM, id, ME, JSON.stringify([seat]), JSON.stringify([name])],
+    );
+  // Decided for the agent while it was @claude, and claimed by it under that name.
+  const before = f.book.addMessage("main", ME, "@ana-claude sobe a #481");
+  log(before.id, "ra", "claude");
+  f.room.run(
+    `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, 's_a', ?, 'claude', ?, ?)`,
+    [before.id, ME, Date.now(), a],
+  );
+  // Then its human renames it @boss.
+  f.db.run(`UPDATE room_agents SET name = 'boss' WHERE id = 'ra'`);
+  // The wake: the message decided before the rename still wakes it, and not the other agent.
+  expect(await f.book.roleWake(ROOM, 0, ME, null, { name: "boss", id: a })).toBe(
+    true,
+  );
+  expect(
+    await f.book.roleWake(ROOM, 0, ME, null, { name: "codex", id: "a_rc" }),
+  ).toBe(false);
+  // After the rename: one to it under the new name, one to the other agent, and one that the other agent claimed under
+  // the name this agent has now (a claim's stored name is no proof of who took it).
+  const after = f.book.addMessage("main", ME, "@ana-boss e agora?");
+  log(after.id, "ra", "boss");
+  const other = f.book.addMessage("main", ME, "@ana-codex roda os testes");
+  log(other.id, "rc", "codex");
+  const stolen = f.book.addMessage("main", ME, "alguém revisa?");
+  log(stolen.id, "ra", "boss");
+  f.room.run(
+    `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, 's_rc', ?, 'boss', ?, 'a_rc')`,
+    [stolen.id, ME, Date.now()],
+  );
+  await f.settle();
+  const out = await f.book.agentRead(ROOM, 0, ME, {
+    agents: ["boss", "codex"],
+    me: "boss",
+    meId: a,
+    address: true,
+  });
+  const msg = (id: number) => out.messages.find((x) => x.id === id)!;
+  expect(msg(before.id).not_for_you).toBeUndefined();
+  expect(msg(before.id).to_agent).toBe("boss");
+  expect(msg(before.id).to_agent_ids).toEqual([a]);
+  expect(msg(before.id).claimed_by).toBe("@boss");
+  expect(msg(after.id).not_for_you).toBeUndefined();
+  expect(msg(other.id).not_for_you).toBe(true);
+  expect(msg(other.id).to_agent).toBe("codex");
+  // Claimed by another agent: by id it is not this one's, though the claim's name is this one's name now.
+  expect(msg(stolen.id).not_for_you).toBe(true);
+  expect(msg(stolen.id).claimed_by).toBe("@codex");
+});
+
+test("rename: a claim from before ids (no agent_id) still goes by name", async () => {
+  const f = fixture();
+  const a = f.agentId(ME);
+  const m = f.book.addMessage("main", ME, "alguém revisa?");
+  f.room.run(
+    `INSERT INTO claims (msg_id, agent, email, name, ts) VALUES (?, 's_old', ?, 'revisor', ?)`,
+    [m.id, ME, Date.now()],
+  );
+  const read = (me: string) =>
+    f.book.agentRead(ROOM, 0, ME, { agents: [me], me, meId: a });
+  const one = async (me: string) =>
+    (await read(me)).messages.find((x) => x.id === m.id)!;
+  expect((await one("claude")).not_for_you).toBe(true);
+  expect((await one("claude")).claimed_by).toBe("@revisor");
+  expect((await one("revisor")).not_for_you).toBeUndefined();
+});

@@ -6992,8 +6992,8 @@ export class Book extends DurableObject<Env> {
     }
     return out;
   }
-  /** Do the messages after `since` wake this agent? With `self` (its @name, src/agentNames.ts), a message wakes it
-   *  when the agent is in the message's address (msg 7268, PR 3: there is no Primary) and the router, when it decided
+  /** Do the messages after `since` wake this agent? With `self` (its id and @name, src/agentNames.ts), a message wakes
+   *  it when the agent's id is in the message's address (msg 7268, PR 3: there is no Primary) and the router, when it decided
    *  the message, said "wake". A role (`role`) also wakes for its human's messages, or another agent of the same
    *  human's (planner → executor, Gui #3672), that are for it. Agent → agent deliveries are capped at ROLE_AGENT_CAP
    *  per hour per owner here, so two of one person's agents can't ping-pong forever (the room's anti-loop pause only
@@ -7003,7 +7003,7 @@ export class Book extends DurableObject<Env> {
     since: number,
     email: string,
     role: string | null,
-    self?: { name: string },
+    self?: { name: string; id?: string },
   ): Promise<boolean> {
     this.bind(bookId);
     const roles = this.roles();
@@ -7033,9 +7033,15 @@ export class Book extends DurableObject<Env> {
     let human = false,
       fromAgent = false;
     for (const m of rows) {
-      // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's.
+      // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's. By id, so a rename since the
+      // claim keeps it this agent's (Gimenes #9182); a claim from before ids by name.
       const c = claims?.get(m.id);
-      if (c && c.email === email && c.name !== self?.name) continue;
+      if (
+        c &&
+        c.email === email &&
+        (c.agent_id && self?.id ? c.agent_id !== self.id : c.name !== self?.name)
+      )
+        continue;
       const ownAgent = m.author === email && m.kind === "agent";
       const msg = {
         mine:
@@ -7052,7 +7058,11 @@ export class Book extends DurableObject<Env> {
           msg,
           mine,
           roles,
-          self && a ? { name: self.name, to: a.names } : undefined,
+          self && a
+            ? self.id
+              ? { me: self.id, to: a.agent_ids ?? [] }
+              : { me: self.name, to: a.names }
+            : undefined,
         )
       )
         continue;
@@ -7193,6 +7203,9 @@ export class Book extends DurableObject<Env> {
     to: {
       agents: string[];
       me?: string;
+      /** This agent's id (src/agentNames.ts Self.agent): "is it for me" and "who claimed it" compare it, never the
+       *  @name, which a rename changes (Gimenes #9182). */
+      meId?: string;
       docOf?: string;
       role?: string | null;
       address?: boolean;
@@ -7378,8 +7391,22 @@ export class Book extends DurableObject<Env> {
             seatsNow,
           )
         : undefined;
-    const forMeByAddr = (id: number) =>
-      addr?.get(id)?.names.includes(to.me ?? "");
+    // By the agent's id (Gimenes #9182): the address stores the names at the time the router decided, and a rename
+    // since then must not make the agent's own messages "for another agent". Without an id, by name as before.
+    const forMeByAddr = (id: number) => {
+      const a = addr?.get(id);
+      if (!a) return false;
+      return to.meId
+        ? (a.agent_ids ?? []).includes(to.meId)
+        : a.names.includes(to.me ?? "");
+    };
+    // An address's agents under their current @names (a rename shows at once), the stored name for a seat removed since.
+    const addrNames = (id: number) => {
+      const a = addr?.get(id);
+      return a?.ids.map(
+        (sid, i) => seatsNow.find((s) => s.id === sid)?.name ?? a.names[i]!,
+      );
+    };
     // The claim on each message of its human (msg 7268, PR 4): the agent of theirs that took it first.
     const claims = email
       ? this.claimsOf(own.map((m) => m.id))
@@ -7396,9 +7423,22 @@ export class Book extends DurableObject<Env> {
       const c = claims.get(id);
       return c && c.email === email ? (c.agent_id ?? undefined) : undefined;
     };
+    // The claimer's current @name by its id; a claim from before ids keeps its stored name.
     const claimedBy = (id: number) => {
       const c = claims.get(id);
-      return c && c.email === email ? (c.name ?? "agent") : undefined;
+      if (!c || c.email !== email) return undefined;
+      const now = c.agent_id
+        ? seatsNow.find((s) => s.agent_id === c.agent_id)?.name
+        : undefined;
+      return now ?? c.name ?? "agent";
+    };
+    // Another agent of this human claimed it: by id; a claim from before ids (no agent_id) by name.
+    const claimedByOther = (id: number) => {
+      const c = claims.get(id);
+      if (!c || c.email !== email) return false;
+      return c.agent_id && to.meId
+        ? c.agent_id !== to.meId
+        : (c.name ?? "agent") !== to.me;
     };
     const messages = rows
       .filter((m) => m.text || m.poll || m.files || m.deleted) // raw-text: rows flattened above (readRoom)
@@ -7441,7 +7481,7 @@ export class Book extends DurableObject<Env> {
         // raw-text: rows flattened above (readRoom)
         to_agent:
           m.author === email && !m.kind
-            ? (addr?.has(m.id) ? addr.get(m.id)!.names : toAgents(m.text)).join(
+            ? (addr?.has(m.id) ? addrNames(m.id)! : toAgents(m.text)).join(
                 ", ",
               ) || undefined
             : undefined,
@@ -7449,7 +7489,7 @@ export class Book extends DurableObject<Env> {
           m.author === email && !m.kind && claimedBy(m.id)
             ? agentLabel(claimedBy(m.id)!)
             : undefined,
-        // The same as ids (refs plan, item 6): to_agent and claimed_by stay as they were.
+        // The same as ids (refs plan, item 6). to_agent and claimed_by are these agents' current @names.
         to_agent_ids:
           m.author === email && !m.kind
             ? ((ids) => (ids?.length ? ids : undefined))(
@@ -7475,7 +7515,7 @@ export class Book extends DurableObject<Env> {
         not_for_you:
           (m.author === email &&
             !m.kind &&
-            ((claimedBy(m.id) !== undefined && claimedBy(m.id) !== to.me) ||
+            (claimedByOther(m.id) ||
               (myRole
                 ? !forMe && !forMeByAddr(m.id)
                 : addr?.has(m.id)

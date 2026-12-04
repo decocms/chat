@@ -4993,3 +4993,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. If the Book has not read the room yet, a quote or last_text shows the stored label, as before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · agent-rename-aware · A renamed agent is told once, by session
+
+- Agent: Claude Opus 5.5
+- Context: After a rename (`claude-2` to `claude`), an agent kept its old name from its context and left its own messages to "the other agent". The server also compared names: messages decided or claimed before the rename became `not_for_you` (Gimenes #9182, deco.chat room f94aedb83899, thread fcbe53e7). Gimenes approved the fix with the recommended options; he did not say where to keep the last name that an agent saw.
+- Decision:
+  - `read_room` (`not_for_you`, `claimed_by`) and the listen wake (`roleWake`, `shared/roles.ts` `wakes`) compare agent ids, not names. A claim from before ids (no `agent_id`) still goes by name. `to_agent` and `claimed_by` show the current names of those ids.
+  - The last name that a session saw is a new column, `agent_reads.name_seen` (one `ALTER`, per connection and room). `read_room` gives `you_are.renamed_from` and a note when it differs from the current name, then writes the current name. `wait_for_messages` in one room returns a `renamed_from` entry (with `new_messages: 0`, so an older CLI still says the room) until that read. The rename route also calls `pokeListeners`.
+  - A session that never read the room has no `name_seen`, so it gets no notice (a new session has no old name in its context).
+- Other options: Use `agent_names` (it has every name, but no "seen" mark). Keep the mark in the Book's meta (the listen check would need a call to the Durable Object on each wait). A column on `room_agents` (one mark for each agent: a new session would be told about a rename it never saw).
+- Risk: low. A failed `ALTER` makes `read_room` fail; the `ALTER` is the same kind as the others in `src/index.ts`.
+- Undo: Revert the commit. The column can stay.
+- Status: open

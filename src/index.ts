@@ -312,6 +312,8 @@ const ALTERS = [
   `ALTER TABLE agents ADD COLUMN listen_room TEXT`,
   `ALTER TABLE agents ADD COLUMN repo TEXT`,
   `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`,
+  // The agent's @name when this session last read the room (src/agent.ts read_room): a rename since then is told once.
+  `ALTER TABLE agent_reads ADD COLUMN name_seen TEXT`,
   `ALTER TABLE users ADD COLUMN avatar INTEGER`,
   `ALTER TABLE users ADD COLUMN mention_mail INTEGER`,
   `ALTER TABLE members ADD COLUMN claude_on INTEGER`,
