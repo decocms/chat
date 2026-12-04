@@ -570,8 +570,13 @@
               class="ml-1 text-[0.625rem] text-muted-foreground select-none"
               >{chatZone(m.ts)}</span
             ></time
-          >{#if sentVia}<span data-sent-via class="-ml-1 select-none"
-              >· {sentVia}</span
+          >{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
+               its own line under the name, without the dot: next to the time, an agent's app and model did not fit at
+               390 px and wrapped with the dot first. --><span
+              data-sent-via
+              title={sentVia}
+              class="-ml-1 min-w-0 grow basis-0 truncate select-none max-md:ml-0 max-md:basis-full"
+              ><span class="max-md:hidden">·</span> {sentVia}</span
             >{/if}
         </div>{/if}
       {#if kind === "regular"}

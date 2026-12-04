@@ -4913,7 +4913,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The web sends the app from the composer, the composer's asks, the HTTP post (Home), the Inbox answer and the answer to choices and cards. An MCP app's `deco_chat_post` and the call's Meet line do not: the person did not write them.
   - An agent's line shows its model ("via Decochat CLI · Claude Opus 5.5") only when its name above is its `agent_name`. Without it, the name already is the model. A part of the model that names deco.chat is dropped.
   - A message in a group (no name line) has no room for the text: the app goes in the tooltip of its hover time.
-- Other options: Poke each room of the person on a change (a call to each `Book`). Send the app from every `msg` of the web. Show the model on every agent line.
+  - On a phone (below `md`), the app is its own line under the name and the time, without the dot. Next to the time, an agent's line (app and model) did not fit at 390 px and wrapped under the name with its dot first. On a computer the app stays next to the time, and a line that is too short cuts it with "…" (its tooltip has all of it).
+- Other options: Poke each room of the person on a change (a call to each `Book`). Send the app from every `msg` of the web. Show the model on every agent line. Cut the line on a phone too (an agent's line showed only "via Decoch…").
 - Risk: low.
 - Undo: Revert the commit. The column `messages.sent_via` and `users.show_message_via` stay empty.
 - Status: open
