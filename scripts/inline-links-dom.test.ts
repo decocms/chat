@@ -87,8 +87,6 @@ plugin({
 });
 const { flushSync, tick } = await import("svelte");
 const { mountView } = await import("./ui-panel-mount");
-const { HOVER_OPEN_MS } =
-  await import("../web/features/profile/HoverCard.svelte");
 
 const UID = "0123456789abcdef0123456789";
 const AGENT = "a_00000000000000000000000000000001";
@@ -243,95 +241,134 @@ test("an unknown id stays a plain link", async () => {
   expect(h.target.querySelector("[data-chat-message='1'] a")).not.toBeNull();
 });
 
-test("hovering an author name opens their card after a delay, with no layout change; touch never; Escape closes", async () => {
-  const h = render(room([message(1, "oi")]), vb("claude"));
-  await settle();
-  const wrap = h.target
-    .querySelector("[data-message-author]")!
-    .closest("[data-hover-card='you@test']")!;
-  expect(wrap.querySelector("[data-message-author]")?.textContent).toBe("You");
-  // The wrapper is a bare inline span: no box of its own.
-  expect(wrap.tagName).toBe("SPAN");
-  expect(wrap.getAttribute("class")).toBe("cursor-pointer");
-  const card = () => document.querySelector("[data-hover-card-content]");
-  wrap.dispatchEvent(
-    new PointerEvent("pointerenter", { pointerType: "touch" }),
+// Gimenes (thread 01699c39): an avatar, an author name and a mention chip do one thing, for a person and for an agent,
+// with a mouse or a finger: a click (a tap) opens their card. A hover opens nothing. A person's card has "Send a
+// message"; an agent's is its own card, with no message button.
+const hover = (node: Element, type = "mouse") => {
+  node.dispatchEvent(new PointerEvent("pointerenter", { pointerType: type }));
+  node.dispatchEvent(
+    new PointerEvent("pointerover", { pointerType: type, bubbles: true }),
   );
-  await Bun.sleep(HOVER_OPEN_MS + 50);
-  await settle();
-  expect(card()).toBeNull();
-  wrap.dispatchEvent(
-    new PointerEvent("pointerenter", { pointerType: "mouse" }),
-  );
-  await settle();
-  expect(card()).toBeNull(); // not at once
-  await Bun.sleep(HOVER_OPEN_MS + 50);
-  await settle();
-  expect(card()).not.toBeNull();
-  document.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-  );
-  await settle();
-  await Bun.sleep(50);
-  await settle();
-  expect(card()).toBeNull();
-});
-
-// Gimenes #8901: an avatar, an author name and a mention chip do the same: the mouse resting opens the card, a click
-// goes to the DM; a tap (touch) opens the card, whose button goes to the DM.
-const pointer = (node: Element, type: string) =>
+  node.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+};
+const click = (node: Element, type = "mouse") => {
   node.dispatchEvent(
     new PointerEvent("pointerdown", { pointerType: type, bubbles: true }),
   );
-const click = (node: Element) =>
   node.dispatchEvent(
     new MouseEvent("click", { bubbles: true, cancelable: true }),
   );
+};
+const card = () => document.querySelector("[data-card-content]");
+const agentMessage = (id: number, text: string): Message => ({
+  ...message(id, text),
+  kind: "agent",
+  via: "claude-opus-4-5",
+  agent_name: "claude",
+  agent_kind: "claude",
+});
 
-test("a click with the mouse on an avatar, a name or a mention goes to the DM, with no card", async () => {
+test("hovering an avatar, a name or a mention opens nothing, ever; the wrapper has no box of its own", async () => {
   const text = `oi [@x](${personUrl(UID)}) e [@y](${agentUrl(AGENT)})`;
   const h = render(room([message(1, text)]), vb("claude"));
   await settle();
-  const wraps = [
-    h.target.querySelector("[data-message-avatar] [data-hover-card]")!,
-    h.target
-      .querySelector("[data-message-author]")!
-      .closest("[data-hover-card]")!,
-    h.target
-      .querySelector("[data-rich-mention]")!
-      .closest("[data-hover-card]")!,
-    h.target
-      .querySelector("[data-rich-agent-mention]")!
-      .closest("[data-hover-card]")!,
-  ];
-  for (const w of wraps) {
-    pointer(w, "mouse");
-    click(w);
-  }
+  const wrap = h.target
+    .querySelector("[data-message-author]")!
+    .closest("[data-card-trigger='you@test']")!;
+  expect(wrap.querySelector("[data-message-author]")?.textContent).toBe("You");
+  expect(wrap.tagName).toBe("SPAN");
+  expect(wrap.getAttribute("class")).toBe("cursor-pointer");
+  for (const w of h.target.querySelectorAll("[data-card-trigger]")) hover(w);
+  await Bun.sleep(600);
   await settle();
-  // The agent's DM is with its person.
-  expect(dms).toEqual(["you@test", "you@test", "you@test", "you@test"]);
-  expect(document.querySelector("[data-hover-card-content]")).toBeNull();
+  expect(card()).toBeNull();
+  // A mention chip only underlines under the mouse (CSS).
+  expect(
+    h.target.querySelector("[data-rich-mention]")!.getAttribute("class"),
+  ).toContain("hover:underline");
+  expect(
+    h.target.querySelector("[data-rich-agent-mention]")!.getAttribute("class"),
+  ).toContain("hover:underline");
 });
 
-test("a tap (touch) on an avatar opens the card, and its button goes to the DM; Enter goes to the DM", async () => {
+test("a click or a tap on an avatar, a name or a mention opens the card, never the DM; Escape closes it", async () => {
+  const text = `oi [@x](${personUrl(UID)})`;
+  const h = render(room([message(1, text)]), vb("claude"));
+  await settle();
+  const wraps = [
+    h.target.querySelector("[data-message-avatar] [data-card-trigger]")!,
+    h.target
+      .querySelector("[data-message-author]")!
+      .closest("[data-card-trigger]")!,
+    h.target
+      .querySelector("[data-rich-mention]")!
+      .closest("[data-card-trigger]")!,
+  ];
+  for (const type of ["mouse", "touch"])
+    for (const w of wraps) {
+      expect(w.getAttribute("role")).toBe("button");
+      click(w, type);
+      await settle();
+      expect(card()?.getAttribute("data-card-content")).toBe("you@test");
+      expect(w.getAttribute("aria-expanded")).toBe("true");
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      await settle();
+      await Bun.sleep(50);
+      await settle();
+      expect(card()).toBeNull();
+    }
+  expect(dms).toEqual([]);
+});
+
+test("a person's card has the DM button; Enter opens the card too", async () => {
   const h = render(room([message(1, "oi")]), vb("claude"));
   await settle();
   const avatar = h.target.querySelector(
-    "[data-message-avatar] [data-hover-card]",
+    "[data-message-avatar] [data-card-trigger]",
   )!;
-  expect(avatar.getAttribute("role")).toBe("button");
-  pointer(avatar, "touch");
-  click(avatar);
+  avatar.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+  );
   await settle();
   expect(dms).toEqual([]);
-  const button = document.querySelector<HTMLElement>("[data-hover-card-dm]");
+  const button = document.querySelector<HTMLElement>("[data-card-dm]");
   expect(button).not.toBeNull();
   button!.click();
   await settle();
   expect(dms).toEqual(["you@test"]);
-  avatar.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-  );
-  expect(dms).toEqual(["you@test", "you@test"]);
+});
+
+test("an agent's avatar, name and mention open the agent's own card: its full name, no DM button", async () => {
+  const text = `oi [@y](${agentUrl(AGENT)})`;
+  const h = render(room([agentMessage(1, text)]), vb("claude"));
+  await settle();
+  const wraps = [
+    h.target.querySelector("[data-message-avatar] [data-card-trigger]")!,
+    h.target
+      .querySelector("[data-message-author]")!
+      .closest("[data-card-trigger]")!,
+    h.target
+      .querySelector("[data-rich-agent-mention]")!
+      .closest("[data-card-trigger]")!,
+  ];
+  for (const w of wraps) {
+    expect(w.getAttribute("data-card-trigger")).toBe("you@test/claude");
+    click(w);
+    await settle();
+    const agentCard = document.querySelector("[data-agent-card='claude']");
+    expect(agentCard).not.toBeNull();
+    expect(
+      agentCard!.querySelector("[data-agent-full]")?.textContent?.trim(),
+    ).toBe("@you-claude");
+    expect(document.querySelector("[data-card-dm]")).toBeNull();
+    expect(
+      document.querySelector("[data-agent-card-owner='you@test']"),
+    ).not.toBeNull();
+    click(w);
+    await settle();
+    expect(card()).toBeNull();
+  }
+  expect(dms).toEqual([]);
 });

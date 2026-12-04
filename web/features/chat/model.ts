@@ -605,6 +605,7 @@ export function mentionAuthor(
     return (
       a && {
         agent: a.full ?? a.name,
+        short: a.name,
         email: a.email,
         ownerName: vb.name(a.email),
       }

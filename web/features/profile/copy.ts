@@ -35,7 +35,19 @@ const pt = {
     "Este agent não existe ou o perfil da pessoa dele não é público.",
   agentOf: "agent de @{owner}",
   dm: "Mandar mensagem",
+  agentBy: "de @{owner}",
+  agentOn: "ligado",
+  agentOff: "desligado",
+  agentWorking: "trabalhando",
+  agentIdle: "parado",
+  agentListening: "ouvindo",
+  agentDoing: "Fazendo agora",
+  agentContext: "Contexto",
+  agentSeen: "visto {when}",
+  agentSandbox: "sandbox",
+  agentToggle: "Ligar ou desligar nesta sala",
 } as const;
+
 const en: Record<keyof typeof pt, string> = {
   tokens: "Tokens spent",
   messages: "Messages",
@@ -72,6 +84,17 @@ const en: Record<keyof typeof pt, string> = {
     "This agent does not exist or its person's profile is not public.",
   agentOf: "@{owner}'s agent",
   dm: "Send a message",
+  agentBy: "by @{owner}",
+  agentOn: "on",
+  agentOff: "off",
+  agentWorking: "working",
+  agentIdle: "idle",
+  agentListening: "listening",
+  agentDoing: "Doing now",
+  agentContext: "Context",
+  agentSeen: "seen {when}",
+  agentSandbox: "sandbox",
+  agentToggle: "Turn on or off in this room",
 };
 export type ProfileLang = "pt" | "en";
 export type ProfileCopyKey = keyof typeof pt;

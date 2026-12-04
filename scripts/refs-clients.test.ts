@@ -89,6 +89,7 @@ test("rosterAgents: full forms by agent id; mentionAuthor reads the text's", () 
   expect(author?.fullForms).toEqual({
     "bruna-claude": {
       agent: "bruna-claude",
+      short: "claude",
       email: "bruna@x",
       ownerName: "bruna",
     },

@@ -56,7 +56,7 @@
   import { startedThread } from "./threadUndo";
   import { classify } from "../optimistic";
   import { swipeMessage } from "./swipe";
-  import HoverCard from "../profile/HoverCard.svelte";
+  import CardPopover from "../profile/CardPopover.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import { forwardSelection, startForward } from "../forward/selection";
   import { forwardable } from "../forward/model";
@@ -332,6 +332,12 @@
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
   const author = (message: ChatMessage) => messageAuthor(message, vb);
+  /** An agent's message opens the agent's own card (older messages, with no @name, their person's). */
+  const agentCard = $derived(
+    m.kind === "agent" && m.agent_name
+      ? { name: m.agent_name, kind: agentVia(m) }
+      : undefined,
+  );
   // A person's message: their `@claude` is their own agent, a chip that names it as messageAuthor does.
   const speaker = $derived(mentionAuthor(m, vb));
   const day = (ts: number) =>
@@ -487,8 +493,9 @@
             size="base"
             class="text-base"
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
-          <HoverCard
+          <CardPopover
             email={m.author}
+            agent={agentCard}
             lang={vb.locale?.startsWith("en") ? "en" : "pt"}
             ondm={actions.openPerson}
             label={author(m)}
@@ -506,8 +513,8 @@
                 version={vb.avatarVersion(m.author)}
                 class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
               />
-            </div></HoverCard
-          >{:else}<HoverCard
+            </div></CardPopover
+          >{:else}<CardPopover
             email={m.author}
             lang={vb.locale?.startsWith("en") ? "en" : "pt"}
             ondm={actions.openPerson}
@@ -518,7 +525,7 @@
               data-avatar="person"
               email={m.author}
               version={vb.avatarVersion(m.author)}
-            /></HoverCard
+            /></CardPopover
           >{/if}{:else}<!-- No room for the app in this column: it goes in the time's tooltip. --><time
           title={sentVia ? `${timestamp} · ${sentVia}` : timestamp}
           class="-mx-3 block text-center text-xs leading-6 whitespace-nowrap text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -548,10 +555,11 @@
                   ? AGENT_NAMES[agentProvider(agentVia(m))]
                   : "text-foreground",
               ]}>{author(m)}</span
-            >{/snippet}{#if m.author === "ai"}{@render name()}{:else}<!-- Resting the mouse on the name shows the same card as a click on the avatar (Gimenes). --><HoverCard
+            >{/snippet}{#if m.author === "ai"}{@render name()}{:else}<!-- A click on the name opens the same card as one on the avatar (Gimenes). --><CardPopover
               email={m.author}
+              agent={agentCard}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
-              ondm={actions.openPerson}>{@render name()}</HoverCard
+              ondm={actions.openPerson}>{@render name()}</CardPopover
             >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"

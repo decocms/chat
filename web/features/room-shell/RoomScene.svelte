@@ -3,6 +3,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { provideRichFileIndex } from "../rich-text/fileContext";
+  import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
   import type { RoomResources } from "../application/roomResources";
@@ -266,6 +267,33 @@
       /\s+/,
     )[0] ?? "";
   provideRichFileIndex(owner.richFiles);
+  // Every agent card in this room reads the room's own roster, presence and acks (no request of its own).
+  provideAgentRoom({
+    get me() {
+      return get(owner.state)?.sidebar.room.me;
+    },
+    live(email, name) {
+      const v = get(owner.state);
+      return v
+        ? agentLive(
+            {
+              presence: v.sidebar.presence,
+              acks: v.sidebar.room.acks,
+              messages: v.sidebar.room.messages,
+              me: v.sidebar.room.me,
+              now: Date.now(),
+            },
+            email,
+            name,
+          )
+        : null;
+    },
+    open: (msg, thread) =>
+      get(owner.state)?.chat?.actions.navigate(msg, thread),
+    toggle: (agent, on) =>
+      void get(owner.state)?.trigger?.owner.delivery({ agent }, on),
+    ago: (ts) => get(owner.state)?.sidebar.vb.ago(ts) ?? "",
+  });
   function back(expectedThread: string) {
     const value = get(owner.state);
     if (!current() || !value || value.header.thread !== expectedThread) return;

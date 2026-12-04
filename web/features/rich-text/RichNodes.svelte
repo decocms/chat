@@ -6,7 +6,7 @@
   import { hasMissingFileReference } from "./fileIndex";
   import { agentMentionLabel, messageHint } from "./links";
   import AppLinkChip from "./AppLinkChip.svelte";
-  import HoverCard from "../profile/HoverCard.svelte";
+  import CardPopover from "../profile/CardPopover.svelte";
   import CodeBlock from "./CodeBlock.svelte";
   import type { Room } from "../../../shared/room";
   let {
@@ -173,32 +173,34 @@
       {@const tone = node.mine
         ? "rounded-sm bg-brand-purple/25 px-1 font-semibold text-brand-purple-text"
         : "rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"}
-      {#if node.who !== "ai" && actions.openPerson}
+      {#if node.who !== "ai"}
         {@const person = node.who}
-        <!-- A person's mention: a click opens your DM with them (Gimenes #5298), the mouse resting on it their card
-             (HoverCard: the same two gestures as their avatar, Gimenes #8901). -->
-        <HoverCard email={person} ondm={actions.openPerson}
+        <!-- A person's mention: a click opens their card (with "Send a message"), as their avatar does; the mouse
+             resting on it only underlines it (Gimenes, thread 01699c39). -->
+        <CardPopover email={person} ondm={actions.openPerson}
           ><span
             data-rich-mention={person}
             title={person}
             class={[tone, "hover:underline"]}>{node.text}</span
-          ></HoverCard
+          ></CardPopover
         >
-      {:else}<span
-          data-rich-mention={node.who}
-          title={node.who === "ai" ? "@vibe" : node.who}
-          class={tone}>{node.text}</span
+      {:else}<span data-rich-mention={node.who} title="@vibe" class={tone}
+          >{node.text}</span
         >{/if}
     {:else if node.kind === "agent-mention"}<!-- A person's @claude is their agent: "@claude" to them,
-           "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). -->
-      <HoverCard email={node.owner} ondm={actions.openPerson}
+           "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). A click opens the
+           agent's own card. -->
+      <CardPopover
+        email={node.owner}
+        agent={{ name: node.short ?? node.name }}
+        ondm={actions.openPerson}
         ><span
           data-rich-agent-mention={node.name}
           data-agent-owner={node.owner}
           title={node.text}
-          class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"
+          class="rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text hover:underline"
           >{agentMentionLabel(node, t)}</span
-        ></HoverCard
+        ></CardPopover
       >
     {:else if node.kind === "link"}
       {#if node.namespace !== HTML_NS}<svelte:element
