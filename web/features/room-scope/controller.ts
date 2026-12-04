@@ -1225,6 +1225,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         const metadata = agent ? get(agent.state) : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
+        // The roster's agents by id and by full form: the chat's chips and the composer's tint read the same maps.
+        const roster = rosterAgents(data?.roster, value.handles);
         const status = agentStatus(
           agentPresence(data ?? null, value.me, Date.now()),
           metadata ? metadata.hasAgent : null,
@@ -1374,7 +1376,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     ...(data ? callableOf(data, scope.account) : []),
                   ]),
                   // Once per roster, never per message (refs plan, item 10): by id, and by full form.
-                  ...rosterAgents(data?.roster, value.handles),
+                  ...roster,
                 },
                 actions,
                 onloadolder: () => {
@@ -1450,6 +1452,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                       ),
                     ]
                   : [],
+                agentsByFull: roster.agentsByFull,
                 rooms: mentionRooms(me()?.books ?? []),
                 colleagues: mentionColleagues(me()),
                 navigate: (id) => {

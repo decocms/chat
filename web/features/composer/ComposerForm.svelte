@@ -10,11 +10,16 @@
   import { roomHasThread } from "../../../shared/call";
   import { COMPOSER_FRAME } from "./shape";
   import { AGENT_HANDLE } from "../../../shared/agentNames";
+  import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
   import { onDestroy, onMount, untrack } from "svelte";
   import { get } from "svelte/store";
-  import type { RefPick } from "../../../shared/refs";
+  import {
+    agentFullName,
+    ownerHandle,
+    type RefPick,
+  } from "../../../shared/refs";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
@@ -56,6 +61,7 @@
     upload,
     navigate,
     agents = [],
+    agentsByFull = {},
     rooms = [],
     colleagues = [],
     hidden = false,
@@ -644,7 +650,22 @@
       knownMention(handle, room, vb.knownNames) ||
       invitePicks.has(handle.toLowerCase()) ||
       AGENT_HANDLE.test(handle.toLowerCase()) ||
-      agents.some((agent) => agent.email === room.me && agent.name === handle)}
+      agents.some(
+        (agent) => agent.email === room.me && agent.name === handle,
+      ) ||
+      // Another person's agent by its full form, as the chat's chips read it (chat/model.ts mentionAuthor), and
+      // whatever the @ list picked here.
+      Object.hasOwn(agentsByFull, foldHandle(handle)) ||
+      // Your own agent by short name, also one switched off here (the @ list offers only the ones on).
+      Object.hasOwn(
+        agentsByFull,
+        agentFullName(handle, ownerHandle(room.me, room.handles?.[room.me])),
+      ) ||
+      refPicks.some(
+        (pick) =>
+          pick.kind === "agent" &&
+          $draft.text.slice(pick.start + 1, pick.end) === handle,
+      )}
     links={(text) =>
       roomLinks(text, rooms, room, window.location.href, {
         read: (link) => {
