@@ -4918,3 +4918,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit. The column `messages.sent_via` and `users.show_message_via` stay empty.
 - Status: open
+
+### 2026-12-04 · fix-foryou-mentions · "Pra você" reads every message of a thread, from the room open
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (#9090): threads where he was mentioned were not in "Pra você". A room open sends only the newest 5 messages of each thread that is not open (`roomWindow`). The app found "for you" (you wrote, you were mentioned, your agent wrote or reacted) only in the messages that it holds, so an older mention or line of yours was not there. The thread `a8cdeb28` mentions him in #6292 and #6445, and his agent wrote #6253; newer messages came after them.
+- Decision:
+  - The room open's state has `forYou`: for each open thread that is for you from all its messages, why (`wrote`, `mentioned`, `agent`). `Book.forYouThreads` reads it; SQL keeps only the lines that can count.
+  - One reading of a thread's lines (`threadReasons` and `mentionedIn` in `shared/threadForYou.ts`) for the sidebar's rows, `forYouThreads` and the u wait (`unreadWaitTargets`).
+  - The app joins `forYou` with what its loaded messages say. A new message after the open still counts from the messages, as before.
+- Other options: Send more messages of each thread (a bigger room open). Make only the u wait count (a thread that you already read would leave "Pra você", which is not the rule).
+- Risk: low. One more SQL read for each room open, on the messages of open threads only.
+- Undo: Revert the commit.
+- Status: open

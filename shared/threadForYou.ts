@@ -2,6 +2,7 @@
 // the server's u<thread> wait (src/book.ts unreadWaits), "unread for you" (Gimenes): an open thread where you wrote,
 // where you were mentioned, where your agent wrote or reacted, or where something waits on you; in a room's main, a
 // mention, a DM or your agent's message. Browser-safe.
+import { mentionTags } from "./refs";
 
 /** A thread's message as the rule reads it. */
 export type ThreadLine = {
@@ -50,6 +51,48 @@ export function unreadLine(
     (!message.for_who || message.for_who === me) &&
     (!message.private_to || message.private_to === me)
   );
+}
+
+/** Does this text @mention me (my @handle, or my email's local part)? Only for a message stored before refs. */
+export function mentionsMe(text: string, me: string, handle?: string) {
+  const names = new Set(
+    [handle, me.split("@")[0]].filter(Boolean).map((x) => x!.toLowerCase()),
+  );
+  for (const tag of mentionTags(text))
+    if (names.has(tag.toLowerCase())) return true;
+  return false;
+}
+/** Does this message mention me? Who its refs name (as the server resolved them), or, for an older message with no
+ *  refs, its @tags. */
+export const mentionedIn = (
+  message: {
+    text?: string | null;
+    refs?: { people: readonly { email: string }[] } | null;
+  },
+  me: string,
+  handle?: string,
+) =>
+  message.refs
+    ? message.refs.people.some((person) => person.email === me)
+    : mentionsMe(message.text ?? "", me, handle); // raw-text: only its @tags are read (stored text, as the room's)
+
+/** Why a thread is for `me`, from its lines (each with the emails it mentions): I wrote there, I was mentioned there,
+ *  my agent wrote or reacted there. One reading for the sidebar's rows, the room open's `forYou` list and the u wait.
+ *  My own agent mentioning me is not a mention. */
+export function threadReasons(
+  lines: Iterable<ThreadLine & { mentions?: readonly string[] }>,
+  me: string,
+) {
+  let wrote = false,
+    agentWrote = false,
+    mentioned = false;
+  for (const line of lines) {
+    if (mine(line, me)) wrote = true;
+    else if (myAgents(line, me)) agentWrote = true;
+    else if (line.mentions?.includes(me)) mentioned = true;
+    if (myAgentReacted(line, me)) agentWrote = true;
+  }
+  return { wrote, mentioned, agentWrote };
 }
 
 /** The For-you rule. Done threads are never for you (they are only in Done). */
@@ -102,16 +145,10 @@ export function unreadWaitTargets(input: {
         !!last.mentions?.includes(me) ||
         (!!input.dm && !byAgent && last.author !== "ai")
       );
-    let wrote = false,
-      agentWrote = false,
-      mentioned = false;
-    for (const line of input.lines) {
-      if (mine(line, me)) wrote = true;
-      else if (myAgents(line, me) || myAgentReacted(line, me))
-        agentWrote = true;
-      if (line.mentions?.includes(me)) mentioned = true;
-      if (wrote) break;
-    }
-    return forYou({ done: false, wrote, mentioned, agentWrote, need: false });
+    return forYou({
+      ...threadReasons(input.lines, me),
+      done: false,
+      need: false,
+    });
   });
 }

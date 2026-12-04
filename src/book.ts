@@ -124,6 +124,8 @@ import {
 import { isMarkDone } from "../shared/epicStatus";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
 import {
+  mentionedIn,
+  threadReasons,
   unreadLine,
   unreadWaitRef,
   unreadWaitTargets,
@@ -1417,6 +1419,69 @@ export class Book extends DurableObject<Env> {
       countsAt: rows.at(-1)?.id ?? 0,
       full: Object.keys(counts).filter((t) => (sent[t] ?? 0) >= counts[t]),
     };
+  }
+  /** The open threads that are for `email` from all their messages (shared/threadForYou.ts threadReasons), with why.
+   *  A room open sends only each thread's newest 5 (roomWindow), so a mention or a line of yours older than those was
+   *  missing from the sidebar's "Pra você" (Gimenes #9090). SQL keeps only the lines that can count: yours, your agent's
+   *  reaction, refs that name you, or an older message (no refs) with an @. */
+  forYouThreads(email: string, handle?: string) {
+    const rows = this.sql
+      .exec<{
+        thread: string;
+        author: string;
+        kind: string | null;
+        reactions: string | null;
+        refs: string | null;
+        text: string | null;
+      }>(
+        // raw-text: only an older message's @tags are read (mentionsMe), never shown
+        `SELECT thread, author, kind, reactions, refs, CASE WHEN refs IS NULL THEN text END AS text FROM messages
+         WHERE thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0) AND deleted IS NULL AND ${VISIBLE_SQL()}
+           AND (author = ? OR instr(reactions, ?) > 0 OR instr(refs, ?) > 0 OR (refs IS NULL AND instr(text, '@') > 0))`,
+        email,
+        email,
+        `${email}#agent`,
+        JSON.stringify(email),
+      )
+      .toArray();
+    const json = <T>(text: string | null): T | null => {
+      try {
+        return text ? (JSON.parse(text) as T) : null;
+      } catch {
+        return null;
+      }
+    };
+    const byThread = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const list = byThread.get(row.thread);
+      if (list) list.push(row);
+      else byThread.set(row.thread, [row]);
+    }
+    const out: Record<string, ("wrote" | "mentioned" | "agent")[]> = {};
+    for (const [thread, list] of byThread) {
+      const why = threadReasons(
+        list.map((row) => ({
+          author: row.author,
+          kind: row.kind,
+          reactions: json<Record<string, string[]>>(row.reactions),
+          mentions: mentionedIn(
+            { text: row.text, refs: json<MessageRefs>(row.refs) }, // raw-text: only its @tags are read
+            email,
+            handle,
+          )
+            ? [email]
+            : [],
+        })),
+        email,
+      );
+      const reasons = [
+        ...(why.wrote ? (["wrote"] as const) : []),
+        ...(why.mentioned ? (["mentioned"] as const) : []),
+        ...(why.agentWrote ? (["agent"] as const) : []),
+      ];
+      if (reasons.length) out[thread] = reasons;
+    }
+    return out;
   }
   /** Decisions and approvals, oldest first: what the room agreed and who said yes. */
   decisions() {
@@ -10244,6 +10309,7 @@ export class Book extends DurableObject<Env> {
       suggestions: this.suggestions(),
       briefs: this.briefsFor(email),
       unread: this.unreadThreads(email, open),
+      forYou: this.forYouThreads(email, handles[email]),
       members: people.members,
       invited: people.invited,
       pending: people.pending,

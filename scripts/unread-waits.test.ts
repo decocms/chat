@@ -559,3 +559,44 @@ test("your agent's question pushes once, when it makes the conversation unread; 
   await f.settle();
   expect(sent).toEqual([`voce:${t}`]);
 });
+
+test("the room open's forYou reads every message of an open thread, not only the newest 5 it sends (Gimenes #9090)", async () => {
+  const f = fixture();
+  const mention = await f.thread("Celular");
+  await f.say(mention, ana, "@voce olha isso");
+  const wrote = await f.thread("Deploy");
+  await f.say(wrote, voce, "Vou cuidar.");
+  const agent = await f.thread("Agent");
+  await f.say(agent, voce, "Olhei o código.", { kind: "agent" });
+  const reacted = await f.thread("Reação");
+  const m = await f.say(reacted, ana, "Pronto.");
+  f.book.react(m.id, `${voce}#agent`, "👍");
+  const other = await f.thread("Outro");
+  await f.say(other, ana, "@bia olha");
+  // An older message, stored before refs: its @tag by handle.
+  const old = await f.thread("Antigo");
+  const o = await f.say(old, ana, "@voce antes dos refs");
+  f.room.query(`UPDATE messages SET refs = NULL WHERE id = ?`).run(o.id);
+  const done = await f.thread("Feito");
+  await f.say(done, ana, "@voce feito");
+  f.room.query(`UPDATE epics SET done = 1 WHERE id = ?`).run(done);
+  for (const t of [mention, wrote, agent, reacted, other, old])
+    for (let i = 0; i < 6; i++) f.book.addMessage(t, carla, `mais ${i}`, {});
+  await f.settle();
+  const win = f.book.roomWindow(mention, voce);
+  // The window holds none of the lines that make these threads yours (the newest 5 of each, 60 of the open one).
+  expect(
+    win.messages.some(
+      (x) =>
+        x.thread !== mention && (x.author === voce || x.text.includes("@voce")),
+    ),
+  ).toBe(false);
+  expect(f.book.forYouThreads(voce, "voce")).toEqual({
+    [mention]: ["mentioned"],
+    [wrote]: ["wrote"],
+    [agent]: ["agent"],
+    [reacted]: ["agent"],
+    [old]: ["mentioned"],
+  });
+  expect(f.book.forYouThreads(bia, "bia")).toEqual({ [other]: ["mentioned"] });
+});
