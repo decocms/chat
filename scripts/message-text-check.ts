@@ -36,6 +36,34 @@ export function violations(files: { path: string; text: string }[]) {
   return out;
 }
 
+/** The display and agent-facing reads that must show each mention link under its current name (Gimenes, thread
+ *  c9941b41): the quote, last_text, search, read_room and the web's snippet and copy. Each listed call passes a names
+ *  resolver (namesNow, roomNames, flatNames, names, bridgeNames). Push and e-mail keep the name at send time. */
+export const DISPLAY: { path: string; has: string }[] = [
+  { path: "src/replyQuote.ts", has: "flatText(q.text" },
+  { path: "src/book.ts", has: "text: flatChars(q.text, 400" },
+  { path: "src/book.ts", has: "flatChars(rest.text, 500" },
+  { path: "src/book.ts", has: "flatText(fields.last?.text ?? null" },
+  { path: "src/book.ts", has: 'const text = flatText(m.text ?? ""' },
+  { path: "src/book.ts", has: "text: flatText(m.text, flatNames" },
+  { path: "web/features/chat/model.ts", has: "copiedText(quote, vb)," },
+];
+const NAMED = /namesNow\(\)|roomNames\(\)|flatNames|\bnames\b|bridgeNames\(/;
+export function displayViolations(files: { path: string; text: string }[]) {
+  return DISPLAY.flatMap((d) => {
+    const lines = files.find((f) => f.path === d.path)?.text.split("\n") ?? [];
+    const i = lines.findIndex((l) => l.includes(d.has));
+    if (i < 0)
+      return [`${d.path}: no line has "${d.has}" (moved? update DISPLAY)`];
+    // The call may wrap: its line and the next two.
+    return NAMED.test(lines.slice(i, i + 3).join(" "))
+      ? []
+      : [
+          `${d.path}:${i + 1}: shows a link's stored label, not the current name`,
+        ];
+  });
+}
+
 function walk(
   dir: string,
   root: string,
@@ -55,7 +83,15 @@ function walk(
 if (import.meta.main) {
   const root = join(import.meta.dir, "..");
   const files = ROOTS.flatMap((r) => walk(join(root, r), root, []));
-  const bad = violations(files);
+  const bad = [
+    ...violations(files),
+    ...displayViolations(
+      DISPLAY.map((d) => ({
+        path: d.path,
+        text: readFileSync(join(root, d.path), "utf8"),
+      })),
+    ),
+  ];
   if (bad.length) {
     console.error(
       `Message text read without shared/inline/flatten.ts (wrap it in flatText, or add a "raw-text: <why>" comment):\n${bad.join("\n")}`,

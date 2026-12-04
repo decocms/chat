@@ -273,6 +273,7 @@ import {
   searchableText,
   type Names,
   type LinkCtx,
+  namesOfCtx,
 } from "../shared/inline";
 import {
   ASK_OPENER,
@@ -2211,7 +2212,7 @@ export class Book extends DurableObject<Env> {
         out.set(q.id, {
           id: q.id,
           from: who(q.author),
-          text: flatChars(q.text, 400),
+          text: flatChars(q.text, 400, this.namesNow()),
           files: q.files,
         });
     }
@@ -2244,7 +2245,11 @@ export class Book extends DurableObject<Env> {
           : undefined;
         return {
           ...rest,
-          text: withQuote(q, flatChars(rest.text, 500)),
+          text: withQuote(
+            q,
+            flatChars(rest.text, 500, this.namesNow()),
+            this.namesNow(),
+          ),
           from_your_human: true,
           ...(q ? { reply_to, reply_quote: q } : {}),
         };
@@ -3565,6 +3570,18 @@ export class Book extends DurableObject<Env> {
       console.error("linkText", String(e));
       return text;
     }
+  }
+  /** The current name of each id the room knows (agents with removed ones and sandboxes: full forms; people: handles),
+   *  from the room as last read (linkContext): what a quote, a snippet, last_text, search and read_room show for a
+   *  mention link, never its stored label. None read yet: undefined (labels). */
+  namesNow(): Names | undefined {
+    const cache = this.linkCache;
+    if (!cache || cache.book !== (this.get("book_id") ?? "")) return undefined;
+    return namesOfCtx(cache.ctx);
+  }
+  /** namesNow, read fresh. */
+  async roomNames(): Promise<Names> {
+    return namesOfCtx(await this.linkContext());
   }
   /** Reads the room for linkNow before a write that has an @ (a writer with no linkText of its own). */
   async warmLinks(text: string | null | undefined) {
@@ -6045,7 +6062,7 @@ export class Book extends DurableObject<Env> {
         fields.agent ?? null,
         id,
         fields.last?.by ?? null,
-        flatText(fields.last?.text ?? null),
+        flatText(fields.last?.text ?? null, this.namesNow()),
         fields.last?.agent ? 1 : 0,
         fields.last?.agent ? (fields.last.name ?? null) : null,
         fields.last?.agent ? (fields.last.agentId ?? null) : null,
@@ -7210,7 +7227,8 @@ export class Book extends DurableObject<Env> {
     const seatsNow = await roomSeats(this.env.DB, bookId);
     // Each mention link reads as `@<current name>` (shared/inline/flatten.ts): the agent's full form by id.
     const roomUids = await this.uids();
-    const flatNames = this.seatNames(seatsNow, tagPeople.handles, roomUids);
+    // Every agent the room knows (removed ones and sandboxes too), people by uid: the current names.
+    const flatNames = await this.roomNames();
     // A message with links and no stored refs (every new one since PR 2): its refs from the links, read here by id.
     const refCtx = {
       ...tagPeople,
@@ -9901,6 +9919,8 @@ export class Book extends DurableObject<Env> {
     viewer = "",
     filter: { from?: string; before?: number } = {},
   ) {
+    // Snippets read each link under its current name (namesNow): the room read fresh first.
+    await this.linkContext().catch(() => {});
     const out = this.search(bookId, q, limit, viewer, filter);
     const agents = out.messages.filter((m) => m.by_agent).map((m) => m.id);
     if (!agents.length) return out;
@@ -9990,7 +10010,7 @@ export class Book extends DurableObject<Env> {
       .slice(0, limit + 1);
     const more = rows.length > limit;
     const messages = rows.slice(0, limit).map((m) => {
-      const text = flatText(m.text ?? ""),
+      const text = flatText(m.text ?? "", this.namesNow()),
         low = text.toLowerCase(),
         at = terms.length ? Math.max(0, low.indexOf(terms[0]) - 60) : 0;
       const files = storedFileRefs(m.files, (kind) =>

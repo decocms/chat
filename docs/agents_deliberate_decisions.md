@@ -4983,3 +4983,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. If the Book has not read the room yet when a writer with no linkText posts, that message stays plain (the next read fixes later posts, and the backfill job fixes old ones).
 - Undo: Revert the commit. The table can stay.
 - Status: open
+
+### 2026-12-04 · fix/display-current-names · Text that shows a mention reads it under the current name
+
+- Agent: Claude Opus 5.5
+- Context: A mention link's label is the name at the time it was posted. The readers that turned a link into plain words or kept it as markdown without the room's names showed that label after a rename (Gimenes, deco.chat room f94aedb83899, thread c9941b41).
+- Decision: The reply quote (`quotes`, `withQuote`, `humanSince`), `books.last_text`, search snippets and read_room read each link through the room's names by id (`Book.namesNow`/`roomNames`, from the room as linkText last read it; removed and sandbox agents included). On the web, the reply snippet and a copy go through `copiedText`, which sets each link's label to the roster's current full form (`relabelLinks`). `scripts/message-text-check.ts` fails when one of these reads loses its names (`DISPLAY`). Push and e-mail keep the name at send time.
+- Other options: Rewrite the stored labels on rename (every room's messages, and replicas that already hold them).
+- Risk: low. If the Book has not read the room yet, a quote or last_text shows the stored label, as before.
+- Undo: Revert the commit.
+- Status: open

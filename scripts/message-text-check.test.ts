@@ -1,6 +1,6 @@
 // scripts/message-text-check.ts: a read of message text goes through shared/inline/flatten.ts or says why not.
 import { expect, test } from "bun:test";
-import { violations } from "./message-text-check";
+import { DISPLAY, displayViolations, violations } from "./message-text-check";
 
 const check = (path: string, text: string) => violations([{ path, text }]);
 
@@ -35,4 +35,17 @@ test("an annotation more than 8 lines up does not count", () => {
   expect(
     check("src/x.ts", `// raw-text: far\n${"x;\n".repeat(9)}const a = m.text;`),
   ).toHaveLength(1);
+});
+
+test("a display read passes the current names: a bare flatText there fails, a moved line is reported", () => {
+  const files = (bare?: (typeof DISPLAY)[number]) =>
+    [...new Set(DISPLAY.map((x) => x.path))].map((path) => ({
+      path,
+      text: DISPLAY.filter((x) => x.path === path)
+        .map((x) => (x === bare ? `${x.has})\n\n\n` : `${x.has}, names)\n\n\n`))
+        .join(""),
+    }));
+  expect(displayViolations(files())).toEqual([]);
+  expect(displayViolations(files(DISPLAY[1]))).toHaveLength(1);
+  expect(displayViolations([])).toHaveLength(DISPLAY.length);
 });

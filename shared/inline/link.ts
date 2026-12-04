@@ -4,6 +4,7 @@ import { mentionWho } from "../mention";
 import { agentTagOf, ownerHandle } from "../refs/format";
 import { parseRefs } from "../refs/parse";
 import { link, mentionLinks } from "./mention";
+import type { Names } from "./flatten";
 
 /** The room as linkText reads it: its members (names, handles, uids) and its seated agents. */
 export type LinkCtx = {
@@ -115,4 +116,21 @@ export function linkText(text: string, ctx: LinkCtx): string {
     at = e.end;
   }
   return out + text.slice(at);
+}
+
+/** The current name of each id in a room as linkText reads it (shared/inline/flatten.ts Names): an agent's full form
+ *  (removed and sandbox agents too), a member's handle. */
+export function namesOfCtx(ctx: LinkCtx): Names {
+  const agents = new Map(ctx.agents.map((a) => [a.agent_id, a]));
+  const emailOf = new Map(
+    Object.entries(ctx.uids).map(([email, uid]) => [uid, email]),
+  );
+  return (kind, id) => {
+    if (kind === "agent") {
+      const a = agents.get(id);
+      return a ? agentTagOf(a.name, a.owner, ctx.handles) : undefined;
+    }
+    const email = emailOf.get(id);
+    return email ? ownerHandle(email, ctx.handles[email]) : undefined;
+  };
 }

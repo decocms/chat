@@ -24,8 +24,7 @@
     messageKind,
     messageAuthor,
     mentionAuthor,
-    copiedText,
-    messageSnippet,
+    quoteSnippet,
     newThreadId,
     reminderParts,
     deployParts,
@@ -147,7 +146,7 @@
     const id = newThreadId();
     const title =
       threadTitle(m.text ?? "") ||
-      threadTitle(messageSnippet(m, vb.t("votação"))) ||
+      threadTitle(quoteSnippet(m, vb, vb.t("votação"))) ||
       vb.t("Thread");
     // Optimistic (root-room/session.ts): the room draws the thread as soon as the request goes, so it opens now, not
     // after the server's answer. A refused create takes it away again and brings you back to this message
@@ -465,10 +464,7 @@
               : "text-foreground/80",
           ]}>@{author(quote)}</span
         ><span class="min-w-0 truncate group-hover/quote:text-foreground"
-          >{messageSnippet(
-            { ...quote, text: copiedText(quote, vb) },
-            vb.t("votação"),
-          )}</span
+          >{quoteSnippet(quote, vb, vb.t("votação"))}</span
         >{:else}<span class="truncate italic">{vb.t("mensagem anterior")}</span
         >{/if}
     </button>{/if}
