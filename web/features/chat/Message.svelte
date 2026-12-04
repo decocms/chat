@@ -55,7 +55,6 @@
   import { startedThread } from "./threadUndo";
   import { classify } from "../optimistic";
   import { swipeMessage } from "./swipe";
-  import PersonCard from "../profile/PersonCard.svelte";
   import HoverCard from "../profile/HoverCard.svelte";
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import { forwardSelection, startForward } from "../forward/selection";
@@ -478,9 +477,12 @@
             size="base"
             class="text-base"
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
-          <PersonCard
+          <HoverCard
             email={m.author}
             lang={vb.locale?.startsWith("en") ? "en" : "pt"}
+            ondm={actions.openPerson}
+            label={author(m)}
+            class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
             ><div class="relative size-10" title={author(m)}>
               <AgentMark
                 via={agentVia(m)}
@@ -494,16 +496,19 @@
                 version={vb.avatarVersion(m.author)}
                 class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
               />
-            </div></PersonCard
-          >{:else}<PersonCard
+            </div></HoverCard
+          >{:else}<HoverCard
             email={m.author}
             lang={vb.locale?.startsWith("en") ? "en" : "pt"}
+            ondm={actions.openPerson}
+            label={author(m)}
+            class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
             ><PersonAvatar
               size="base"
               data-avatar="person"
               email={m.author}
               version={vb.avatarVersion(m.author)}
-            /></PersonCard
+            /></HoverCard
           >{/if}{:else}<time
           title={timestamp}
           class="-mx-3 block text-center text-xs leading-6 whitespace-nowrap text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -536,7 +541,7 @@
             >{/snippet}{#if m.author === "ai"}{@render name()}{:else}<!-- Resting the mouse on the name shows the same card as a click on the avatar (Gimenes). --><HoverCard
               email={m.author}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
-              >{@render name()}</HoverCard
+              ondm={actions.openPerson}>{@render name()}</HoverCard
             >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"

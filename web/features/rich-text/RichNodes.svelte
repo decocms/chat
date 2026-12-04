@@ -175,24 +175,13 @@
         : "rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"}
       {#if node.who !== "ai" && actions.openPerson}
         {@const person = node.who}
-        <!-- A person's mention opens your DM with them (Gimenes #5298); resting the mouse on it shows their card. -->
-        <HoverCard email={person}
+        <!-- A person's mention: a click opens your DM with them (Gimenes #5298), the mouse resting on it their card
+             (HoverCard: the same two gestures as their avatar, Gimenes #8901). -->
+        <HoverCard email={person} ondm={actions.openPerson}
           ><span
             data-rich-mention={person}
             title={person}
-            role="link"
-            tabindex="0"
-            onclick={(event: MouseEvent) => {
-              event.preventDefault();
-              event.stopPropagation();
-              actions.openPerson?.(person);
-            }}
-            onkeydown={(event: KeyboardEvent) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              actions.openPerson?.(person);
-            }}
-            class={[tone, "cursor-pointer hover:underline"]}>{node.text}</span
+            class={[tone, "hover:underline"]}>{node.text}</span
           ></HoverCard
         >
       {:else}<span
@@ -202,7 +191,7 @@
         >{/if}
     {:else if node.kind === "agent-mention"}<!-- A person's @claude is their agent: "@claude" to them,
            "Gimenes's claude" to everyone else (the name messageAuthor signs its messages with). -->
-      <HoverCard email={node.owner}
+      <HoverCard email={node.owner} ondm={actions.openPerson}
         ><span
           data-rich-agent-mention={node.name}
           data-agent-owner={node.owner}

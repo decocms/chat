@@ -22,6 +22,7 @@
 //     that message shows the @name and keeps the chip
 //  l  copy gives text/plain with the @name and text/markdown with the link; pasting that markdown brings the chip back
 //  m  the Home's composer (an Inbox item open in its workspace) offers the room's agents in its @ list
+//  n  an avatar: the mouse resting on it opens the person's card, a click opens the DM with them (as a name, a mention)
 //  i  a link to an agent ([@label](/a/<id>)) is a chip under its current full form, after a rename too
 //  j  hovering an author's name opens their card (the avatar's), with no layout shift; Escape closes it
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
@@ -615,6 +616,40 @@ try {
     await bia.screenshot({ path: `${output}/m.png` });
     await bia.keyboard.press("Escape");
     await field.fill("");
+  });
+
+  // Gimenes #8901: an avatar does what a name and a mention do: the mouse resting on it opens the card, a click goes to
+  // the DM with that person.
+  await run("n-avatar-hover-card-click-dm", async () => {
+    const bia = await person("bia-chips@example.com");
+    // Bia speaks first, so Ana's line starts a run and shows her avatar.
+    await post(bia, `/api/books/${room}/post`, {
+      text: "n-antes",
+      client_id: `chips-n0-${Date.now()}`,
+    });
+    const said = JSON.parse(
+      await post(ana, `/api/books/${room}/post`, {
+        text: "ncase oi",
+        client_id: `chips-n-${Date.now()}`,
+      }),
+    ) as { ok: boolean };
+    assert(said.ok, "post");
+    await open(bia, room);
+    const avatar = bia
+      .locator("[data-message-row]")
+      .filter({ hasText: "ncase" })
+      .last()
+      .locator(`[data-message-avatar] [data-hover-card="${email}"]`);
+    await expect(avatar).toBeVisible();
+    await avatar.hover();
+    const card = bia.locator(`[data-hover-card-content="${email}"]`);
+    await expect(card).toBeVisible();
+    await bia.screenshot({ path: `${output}/n-card.png` });
+    await bia.mouse.move(0, 0);
+    await expect(card).toHaveCount(0);
+    await avatar.click();
+    await expect(bia).toHaveURL(/\/b\/dm[0-9a-f]{20}/);
+    await bia.screenshot({ path: `${output}/n-dm.png` });
   });
 
   await run("i-link-chip-current-name", async () => {
