@@ -64,8 +64,9 @@ async function encrypt(payload: Bytes, sub: Sub): Promise<Bytes> {
 type Sub = { endpoint: string; p256dh: string; auth: string };
 /** `book`, `thread` and `msg`: the message the push is about (room id, thread id, message id). The Android app
  *  (src/fcm.ts) opens it; the web push payload carries them too and the service worker ignores them. */
-/** What a push is about (the FCM `kind`): the Android app draws a conversation only for message, mention and ask. */
-export type PushKind = "message" | "mention" | "ask" | "agent_wait" | "call" | "test";
+/** What a push is about (the FCM `kind`): the Android app draws a conversation only for message, mention and ask.
+ *  working: your agent started on what you said in voice mode (Book.workingPush), silent, only to caps "voice". */
+export type PushKind = "message" | "mention" | "ask" | "agent_wait" | "call" | "test" | "working";
 /** One push. Web push sends only the first seven fields (the service worker reads title, body, url and tag; the
  *  payload has a 4 KB limit); the rest is for the Android app's conversation view and car (src/fcm.ts fcmMessage). */
 export type Push = {
@@ -79,7 +80,7 @@ export type Push = {
   kind?: PushKind;
   /** When the message was written (epoch ms). */
   ts?: number;
-  /** Short plain text to read aloud (src/speech.ts). */
+  /** Short plain text to read aloud: the agent's own `speech` when it sent one, else a cut of the text (src/speech.ts). */
   speech?: string;
   /** The room's name (a DM: the other person's name) and the thread's ("" for the main thread). */
   room_title?: string;

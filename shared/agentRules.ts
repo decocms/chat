@@ -153,6 +153,7 @@ export const AGENT_RULES = {
     "- Use `html` only for a visual that a card cannot draw (a custom interactive view).",
     '- Use a room app for a tool that people use more than one time in the room (a poll, a board, a daily report): `upload_file` as `apps/<name>.html`, then `app_open` with `connection_id: "room"`.',
     "- Use plain text for all other posts. Write like a person in a group chat: short, in the language of the room. Mention people with @name (first name).",
+    '- When the message that you answer has `via: "voice"` or `via: "car"` in `read_room`, the reply will be read aloud: add `speech` to the `post`. `speech` is at most 300 characters of plain sentences (no Markdown, code, tables or links) that say the result first. `text` stays the full answer.',
   ),
 
   "links-and-replies": lines(

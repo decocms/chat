@@ -162,6 +162,10 @@ export const MessageSchema = z.object({
   // An agent's post that says the thread's work was launched (merged and deployed) or its goal fully delivered
   // (`shipped: true`, pt "lançado"). Only this opens the mark-done request expanded; `done: true` alone does not.
   shipped: opt(z.boolean()),
+  // An agent's spoken summary of its post (`post` speech, at most SPEECH_MAX = 300 characters of plain text, no
+  // Markdown, code or links): what a voice reads aloud instead of `text` (voice mode, the car). Absent = none; a client
+  // that reads aloud then cuts `text` itself.
+  speech: opt(str),
   reply_to: maybe(num),
   // The thread of the message it answers, only when that is another thread: a click on the quote opens it there
   // even when the quoted message isn't loaded (it may be weeks back, or in a thread the room open didn't send).

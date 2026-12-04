@@ -32,13 +32,14 @@ export const PostMessageBody = z.object({
       multi: z.optional(z.boolean()),
     }),
   ),
-  /** Where it was written. "car": dictated in the car (Android Auto), maybe reworded by the voice assistant; the agents
-   *  that read it see `via: "car"` and answer short. Another value is ignored (a newer app, an older server). */
+  /** Where it was written. "car": dictated in the car (Android Auto), maybe reworded by the voice assistant. "voice":
+   *  said in the app's voice mode (speech to text). The agents that read it see `via` and a note: the reply is read
+   *  aloud, so they answer short and send `speech`. Another value is ignored (a newer app, an older server). */
   via: z.optional(z.string().check(z.maxLength(20))),
 });
 export type PostMessageBody = z.infer<typeof PostMessageBody>;
 /** The origins of a message that the room keeps (PostMessageBody.via). */
-export const POST_ORIGINS = ["car"] as const;
+export const POST_ORIGINS = ["car", "voice"] as const;
 export type PostOrigin = (typeof POST_ORIGINS)[number];
 export const postOrigin = (via: string | undefined): PostOrigin | undefined =>
   POST_ORIGINS.find((o) => o === via);
@@ -104,8 +105,10 @@ export const PushTestBody = z.object({
 /** What an app build says it can do (POST /api/push/fcm/subscribe `caps`, kept in fcm_tokens.caps):
  *  - `conversation`: it draws your own agent's replies (kind message) as a conversation. Only these devices get them.
  *  - `silent`: it honors `silent: "1"` (add to the conversation, no new sound). Only these devices get a silent push.
+ *  - `voice`: it has a voice mode. When your agent starts (ack doing) on a message you said in voice mode (via
+ *    "voice"), these devices get a silent push of kind `working`, so a voice session in the background knows.
  *  An older build sends none, so it gets exactly the pushes it got before. */
-export const FCM_CAPS = ["conversation", "silent"] as const;
+export const FCM_CAPS = ["conversation", "silent", "voice"] as const;
 export type FcmCap = (typeof FCM_CAPS)[number];
 /** The known caps of a subscribe, as stored ("conversation,silent"); null when none. */
 export const storedCaps = (caps: readonly string[] | undefined) => {
@@ -115,8 +118,8 @@ export const storedCaps = (caps: readonly string[] | undefined) => {
 export const FcmSubscribeBody = z.object({
   token: FcmToken,
   platform: z.optional(z.literal("android")),
-  /** What this app build can do with a push (FCM_CAPS): "conversation" (your agent's replies, kind message)
-   *  and "silent" (silent: "1"). Unknown values are ignored; no caps = the pushes of an older build. */
+  /** What this app build can do with a push (FCM_CAPS): "conversation" (your agent's replies, kind message),
+   *  "silent" (silent: "1") and "voice" (kind working). Unknown values are ignored; no caps = the pushes of an older build. */
   caps: z.optional(
     z.array(z.string().check(z.maxLength(32))).check(z.maxLength(16)),
   ),

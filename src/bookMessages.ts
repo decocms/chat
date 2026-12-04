@@ -186,6 +186,9 @@ export function storedMessageRows(
           ? row.agent_kind
           : undefined,
       shipped: row.shipped === 1 || row.shipped === true ? true : undefined,
+      // Null on every message without one (and on every older one): absent, not a null on each message.
+      speech:
+        typeof row.speech === "string" && row.speech ? row.speech : undefined,
     });
     if (
       !base.success ||

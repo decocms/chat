@@ -85,6 +85,7 @@ import { UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
 import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
 import { overCap } from "./mcpCap";
+import { SPEECH_MAX } from "./speech";
 import { addOrgDomain, listOrgDomains, orgDomain, removeOrgDomain, verifyOrgDomain } from "./orgDomains";
 import { agentLabel, youAre } from "../shared/refs";
 
@@ -551,6 +552,10 @@ export const TOOLS = [
           type: "boolean",
           description:
             "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; the room then asks your human to mark the thread done. Not for an opened PR, an answer or a partial result",
+        },
+        speech: {
+          type: "string",
+          description: `optional: what a voice says for this message, read aloud instead of text (voice mode, the car): at most ${SPEECH_MAX} characters, plain sentences in the room's language, no Markdown, code, tables or links; the result first. Send it when the message you answer has via "voice" or "car" in read_room (the reply will be read aloud). text stays the full answer. Without it, the app reads a mechanical cut of text. Markdown, code or links in it are taken out and a longer one is cut at a sentence end`,
         },
         model: {
           type: "string",
@@ -2623,6 +2628,7 @@ async function call(
         self.kind,
         auto,
         a.shipped === true,
+        typeof a.speech === "string" ? a.speech : undefined,
       );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()),

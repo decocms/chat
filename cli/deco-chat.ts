@@ -1799,6 +1799,9 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
   deco-chat describe <tool>      a tool's arguments
   deco-chat call <tool> ['{json}' | -d @file | -d @-]
                                  run a tool; room_id, repo and model are filled in from this folder
+  deco-chat call post '{"text":"..","speech":".."}'
+                                 a message that came by voice (read_room via "voice" or "car") is answered aloud:
+                                 add speech, at most 300 characters of plain sentences (no Markdown, code or links)
   deco-chat listen [--room <id>] wait until the room has messages you haven't read, print them, exit
   deco-chat listen --take @name  take your agent name in this room from another session of yours (it stops listening)
   deco-chat connect <mcp url> [--scope me|room] [--title ..]

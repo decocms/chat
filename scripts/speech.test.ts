@@ -1,7 +1,12 @@
 // src/speech.ts: the push's `speech` field, the text that Android Auto reads aloud. No Markdown marks, a code block is
 // one word, a link is its text, and it is cut at a sentence end within SPEECH_MAX characters.
 import { expect, test } from "bun:test";
-import { cutAtSentence, SPEECH_MAX, toSpeech } from "../src/speech";
+import {
+  agentSpeech,
+  cutAtSentence,
+  SPEECH_MAX,
+  toSpeech,
+} from "../src/speech";
 
 test("the Markdown marks go and the words stay", () => {
   expect(
@@ -70,4 +75,25 @@ test("a text with no sentence end early enough is cut at a word, with an ellipsi
   expect(cutAtSentence("Um. Dois três quatro cinco seis.", 20)).toBe(
     "Um. Dois três…",
   );
+});
+
+test("an agent's own speech stays as written when it is plain, and is never refused", () => {
+  expect(agentSpeech("Pronto: o PR passou no CI e está em revisão.")).toBe(
+    "Pronto: o PR passou no CI e está em revisão.",
+  );
+  // Anything that slips in goes: marks and the link's URL as in toSpeech, and a code block entirely.
+  expect(
+    agentSpeech(
+      "**Feito.** Veja [o PR](https://github.com/decocms/chat/pull/1).\n```sh\nbun test\n```",
+    ),
+  ).toBe("Feito. Veja o PR.");
+  expect(agentSpeech("Abri em https://chat.decocms.com/b/abc?x=1 agora.")).toBe(
+    "Abri em chat.decocms.com agora.",
+  );
+  // A longer one is cut at a sentence end within SPEECH_MAX.
+  const long = agentSpeech("Uma frase curta e clara. ".repeat(40))!;
+  expect(long.length).toBeLessThanOrEqual(SPEECH_MAX);
+  expect(long.endsWith(".")).toBe(true);
+  for (const none of [undefined, null, 3, "", "   ", "```\n```"])
+    expect(agentSpeech(none)).toBeUndefined();
 });

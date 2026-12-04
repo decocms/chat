@@ -887,11 +887,11 @@ test("the Android app registers its FCM token for the signed-in person, also bef
     (
       await capable.json("/api/push/fcm/subscribe", {
         token,
-        caps: ["silent", "voice", "conversation"],
+        caps: ["silent", "voice", "hologram", "conversation"],
       })
     ).status,
   ).toBe(200);
-  expect(capable.writes[0]!.values[4]).toBe("conversation,silent");
+  expect(capable.writes[0]!.values[4]).toBe("conversation,silent,voice");
   for (const caps of ["conversation", [1], Array(17).fill("silent")])
     expect(
       (await capable.json("/api/push/fcm/subscribe", { token, caps })).status,
@@ -975,9 +975,9 @@ test("room and wait mutations validate inputs and scope writes to the signed-in 
   ]);
 });
 
-test("post keeps where it was written: via car is kept, another via is ignored", async () => {
+test("post keeps where it was written: via car and voice are kept, another via is ignored", async () => {
   const f = fixture();
-  for (const via of ["car", "watch", undefined])
+  for (const via of ["car", "voice", "watch", undefined])
     expect(
       (await f.json("/api/books/room/post", { text: "oi", via })).status,
     ).toBe(200);
@@ -986,6 +986,7 @@ test("post keeps where it was written: via car is kept, another via is ignored",
   ).toBe(400);
   expect(f.posted).toEqual([
     { room: "room", text: "oi", thread: "main", origin: "car" },
+    { room: "room", text: "oi", thread: "main", origin: "voice" },
     { room: "room", text: "oi", thread: "main" },
     { room: "room", text: "oi", thread: "main" },
   ]);
