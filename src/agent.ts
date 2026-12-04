@@ -1,6 +1,13 @@
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
-import { applyRunnerReport, desiredFor, DESIRED_CLI, killFor, parseReport, reconciles } from "./desiredState";
+import {
+  applyRunnerReport,
+  desiredFor,
+  DESIRED_CLI,
+  killFor,
+  parseReport,
+  reconciles,
+} from "./desiredState";
 import { settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
 // The agents' MCP: a person's own agent (Claude Code, Claude.ai…) acting for them in their rooms.
@@ -12,8 +19,23 @@ import { ownSession } from "./ownSession";
 import { isDmId } from "./dm";
 import { ROLE_NAME } from "../shared/roles";
 import { selfIn, type Self } from "./agentNames";
-import { AGENT_HEADER, FOLDER_HEADER, SEAT_HEADER, SESSION_HEADER, folderOf, seatOf, sessionOf, type Seat } from "./roomAgents";
-import { AgentRefused, evictedIn, removedIn, removedWords, unlinkedWords } from "./agentEntity";
+import {
+  AGENT_HEADER,
+  FOLDER_HEADER,
+  SEAT_HEADER,
+  SESSION_HEADER,
+  folderOf,
+  seatOf,
+  sessionOf,
+  type Seat,
+} from "./roomAgents";
+import {
+  AgentRefused,
+  evictedIn,
+  removedIn,
+  removedWords,
+  unlinkedWords,
+} from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
 import {
@@ -79,13 +101,31 @@ import { track } from "./track";
 import { findSecret } from "./secrets";
 import { AGENT_RULES } from "../shared/agentRules";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
-import { agentIdClient, cliHeader, LEGACY_SANDBOX_FILES, legacyFromCli, recordLegacy } from "./legacy";
+import {
+  agentIdClient,
+  cliHeader,
+  LEGACY_SANDBOX_FILES,
+  legacyFromCli,
+  recordLegacy,
+} from "./legacy";
 import { cliTooOld, isRoomTool, minCli, tooOldWords } from "./minCli";
 import { UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
-import { OLD_EMBED_GLOBAL, OLD_IDENTITY_HEADER_NAME, OLD_ROOM_FILE } from "../shared/legacy";
+import {
+  OLD_EMBED_GLOBAL,
+  OLD_IDENTITY_HEADER_NAME,
+  OLD_ROOM_FILE,
+} from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
 import { overCap } from "./mcpCap";
-import { addOrgDomain, listOrgDomains, orgDomain, removeOrgDomain, verifyOrgDomain } from "./orgDomains";
+import {
+  addOrgDomain,
+  listOrgDomains,
+  orgDomain,
+  removeOrgDomain,
+  verifyOrgDomain,
+} from "./orgDomains";
+import { agentLabel, youAre } from "../shared/refs";
+import { SentRefsSchema } from "../shared/commands";
 
 // The shared rule blocks come from shared/agentRules.ts, the same text as the
 // plugin skill and llms.txt (bun scripts/agent-prompts.ts keeps those copies).
@@ -170,7 +210,10 @@ export const TOOLS = [
       type: "object",
       properties: {
         action: { type: "string", enum: ["list", "add", "verify", "remove"] },
-        domain: { type: "string", description: "the alias domain, e.g. decocms.com" },
+        domain: {
+          type: "string",
+          description: "the alias domain, e.g. decocms.com",
+        },
       },
     },
   },
@@ -281,15 +324,22 @@ export const TOOLS = [
         agents: {
           type: "array",
           items: { type: "string" },
-          description: "the connection ids (s_…) of the Claudes this runner opened",
+          description:
+            "the connection ids (s_…) of the Claudes this runner opened",
         },
         report: {
           type: "object",
           description:
             "what runs: {v: the CLI version, agents: [{agent_id, epoch, terminal, state: opening | running | closing | failed, error}]}",
         },
-        acks: { type: "object", description: "sent by a runner before 1.10.10; ignored" },
-        persona: { type: "string", description: "sent by a runner before 1.10.10; ignored" },
+        acks: {
+          type: "object",
+          description: "sent by a runner before 1.10.10; ignored",
+        },
+        persona: {
+          type: "string",
+          description: "sent by a runner before 1.10.10; ignored",
+        },
       },
     },
   },
@@ -301,7 +351,10 @@ export const TOOLS = [
       type: "object",
       properties: {
         room_id: { type: "string" },
-        name: { type: "string", description: "the name to take, with or without @" },
+        name: {
+          type: "string",
+          description: "the name to take, with or without @",
+        },
       },
       required: ["room_id", "name"],
     },
@@ -332,7 +385,10 @@ export const TOOLS = [
       "Hand the room to another member, who becomes its owner. Only when your human is the room's owner and asked for it.",
     inputSchema: {
       type: "object",
-      properties: { room_id: { type: "string" }, email: { type: "string", description: "a member's email" } },
+      properties: {
+        room_id: { type: "string" },
+        email: { type: "string", description: "a member's email" },
+      },
       required: ["room_id", "email"],
     },
   },
@@ -390,8 +446,7 @@ export const TOOLS = [
   },
   {
     name: "connect_mcp",
-    description:
-      `Link a remote MCP server (Streamable HTTP URL) to the room, like the Apps tab's Conectar MCP: its tools and apps show up for the room (scope room) or only for your human and their agents (scope me). No tokens: the server gets a signed identity of whoever calls (${OLD_IDENTITY_HEADER_NAME}), and a server that needs its own login has each person sign in from the Apps tab (Entrar em <host>).`,
+    description: `Link a remote MCP server (Streamable HTTP URL) to the room, like the Apps tab's Conectar MCP: its tools and apps show up for the room (scope room) or only for your human and their agents (scope me). No tokens: the server gets a signed identity of whoever calls (${OLD_IDENTITY_HEADER_NAME}), and a server that needs its own login has each person sign in from the Apps tab (Entrar em <host>).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -457,16 +512,14 @@ export const TOOLS = [
   },
   {
     name: "notify_url",
-    description:
-      `Push mode for clients that can run a command in the background (Claude Code): returns a personal URL that long-polls (≤50s) and prints one line per room with unread messages, no message content, plus wait_command (exits on the first unread room: run it in the background and start it again after handling) and monitor_command (a stream, for monitors). Each line is your cue to call read_room. Pass room_id to hear only that room (do this when the repo has a .deco-chat or old ${OLD_ROOM_FILE} file). rotate: true issues a new URL and kills the old one.`,
+    description: `Push mode for clients that can run a command in the background (Claude Code): returns a personal URL that long-polls (≤50s) and prints one line per room with unread messages, no message content, plus wait_command (exits on the first unread room: run it in the background and start it again after handling) and monitor_command (a stream, for monitors). Each line is your cue to call read_room. Pass room_id to hear only that room (do this when the repo has a .deco-chat or old ${OLD_ROOM_FILE} file). rotate: true issues a new URL and kills the old one.`,
     inputSchema: {
       type: "object",
       properties: {
         rotate: { type: "boolean" },
         room_id: {
           type: "string",
-          description:
-            `only this room (the repo's .deco-chat or old ${OLD_ROOM_FILE} room); omit to hear every room`,
+          description: `only this room (the repo's .deco-chat or old ${OLD_ROOM_FILE} room); omit to hear every room`,
         },
         model: {
           type: "string",
@@ -500,8 +553,7 @@ export const TOOLS = [
   },
   {
     name: "post",
-    description:
-      `Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.decoChat.send(text) (old name window.${OLD_EMBED_GLOBAL}) asks the person looking at it to post that text as themselves (they see it and confirm).`,
+    description: `Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.decoChat.send(text) (old name window.${OLD_EMBED_GLOBAL}) asks the person looking at it to post that text as themselves (they see it and confirm).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -524,6 +576,11 @@ export const TOOLS = [
           type: "string",
           description:
             '"main" or an epic id from read_room; default: the thread of the message in reply_to, else "main"',
+        },
+        mentions: {
+          type: "object",
+          description:
+            "optional: who your @tags are, from read_room participants: { agents: [{ agent_id, start, end }], people: [{ email, start, end }] }, spans of `text` (after trimming) that cover the @tag. The text alone works too; a span that does not match is ignored.",
         },
         reply_to: {
           type: "number",
@@ -719,7 +776,7 @@ export const TOOLS = [
   {
     name: "ack",
     description:
-      'Say you started working on a message: the room shows "<your model> de <your human> está fazendo isso" under it, and your next post with done: true turns it into "fez". Call it as soon as you pick up a request, before the work. On your human\'s request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). Default message: your human\'s latest one. When the message went to several of your human\'s agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn\'t show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows "⏸ espera você no terminal: <note>" under the request you\'re on and adds it to what waits on them, until your next post or task move (the deco-chat plugin\'s Notification hook sends this for you).',
+      "Say you started working on a message: the room shows \"<your model> de <your human> está fazendo isso\" under it, and your next post with done: true turns it into \"fez\". Call it as soon as you pick up a request, before the work. On your human's request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). Default message: your human's latest one. When the message went to several of your human's agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn't show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows \"⏸ espera você no terminal: <note>\" under the request you're on and adds it to what waits on them, until your next post or task move (the deco-chat plugin's Notification hook sends this for you).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1395,7 +1452,13 @@ export const unreadRooms = (
          AND ${seatOn("b.id")} = ${muted ? 0 : 1} LIMIT 20`,
     )
     .bind(...(only ? [agent, email, since, only] : [agent, email, since]))
-    .all<{ id: string; title: string; n: number; last_id: number; roles: string | null }>();
+    .all<{
+      id: string;
+      title: string;
+      n: number;
+      last_id: number;
+      roles: string | null;
+    }>();
 
 /** The person's rooms where this agent is on (src/delivery.ts): what search, pending and the stalled tasks may show. */
 export const onRooms = async (db: D1Database, email: string, agent: string) =>
@@ -1463,14 +1526,26 @@ export async function markDelivered(
 /** This agent's @name in the room and its kind (src/agentNames.ts): what its messages, acks and receipts carry, so the
  *  room shows them as its list does (shared/callable.ts). A sandbox is named by its sandbox. No name for a session that
  *  is not linked in the room (no agent there runs it): it is never given one. */
-async function selfOf(db: D1Database, me: Me, bookId: string): Promise<{ name?: string; kind: string }> {
+async function selfOf(
+  db: D1Database,
+  me: Me,
+  bookId: string,
+): Promise<{ name?: string; kind: string; id?: string }> {
   if (me.sandbox) return { name: me.sandbox, kind: baseName(me.client) };
   const self = await selfIn(db, me, bookId);
-  return self ? { name: self.name, kind: self.kind } : { kind: baseName(me.client) };
+  // id: the agent (`a_` id) its messages, acks, claims and receipts carry too (refs plan, item 5).
+  return self
+    ? { name: self.name, kind: self.kind, id: self.agent }
+    : { kind: baseName(me.client) };
 }
 
 /** Push this agent's read/delivered ids for a room to the room's sockets. self: its name and kind, when known. */
-export async function receipt(env: Env, me: Me, bookId: string, self?: { name: string; kind: string }) {
+export async function receipt(
+  env: Env,
+  me: Me,
+  bookId: string,
+  self?: { name: string; kind: string; agent_id?: string },
+) {
   const row = await env.DB.prepare(
     `SELECT r.last_id, r.delivered_id, a.client, a.model FROM agent_reads r LEFT JOIN agents a ON a.id = r.agent WHERE r.agent = ? AND r.book_id = ?`,
   )
@@ -1558,7 +1633,8 @@ const WRITES_AS_MODEL = new Set([
 const FILE_MAX = 25 * 1024 * 1024;
 const base64 = (bytes: Uint8Array) => {
   let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 };
 
@@ -1579,7 +1655,12 @@ async function call(
   /** Bind the agent of the runner's token in the room, once a minute per connection and room. A refusal (a stale
    *  token, a removed agent, another machine) is the tool's error. */
   const bindToken = async (id: string) => {
-    if (!me.seat || me.sandbox || !due(`bind:${me.agent}:${id}:${me.seat.nonce}`, 60_000)) return;
+    if (
+      !me.seat ||
+      me.sandbox ||
+      !due(`bind:${me.agent}:${id}:${me.seat.nonce}`, 60_000)
+    )
+      return;
     try {
       await selfIn(db, me, id);
     } catch (e) {
@@ -1638,13 +1719,30 @@ async function call(
         if (only && !(await isMember(db, only, me.email)))
           throw new Error(`not a member of ${only}`);
         // Another session took this agent's seat here (src/roomAgents.ts): its listen ends instead of waiting.
-        const removed = only && !me.sandbox ? await removedIn(db, { agent: me.agent, email: me.email, nonce: me.seat?.nonce ?? null }, only) : null;
-        if (removed) return { evicted: true, removed: true, name: `@${removed}`, error: removedWords(removed) };
+        const removed =
+          only && !me.sandbox
+            ? await removedIn(
+                db,
+                {
+                  agent: me.agent,
+                  email: me.email,
+                  nonce: me.seat?.nonce ?? null,
+                },
+                only,
+              )
+            : null;
+        if (removed)
+          return {
+            evicted: true,
+            removed: true,
+            name: agentLabel(removed),
+            error: removedWords(removed),
+          };
         const lost = only && !me.sandbox ? await evictedIn(db, me, only) : null;
         if (lost)
           return {
             evicted: true,
-            name: `@${lost}`,
+            name: agentLabel(lost),
             error: `another session of your human took @${lost} in this room (a newer session, or --take); this one stops listening here`,
           };
         // The runner's Claude binds its agent before it waits, so its switch and its wakes are its agent's.
@@ -1652,7 +1750,13 @@ async function call(
           try {
             await bindToken(only);
           } catch (e) {
-            if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
+            if (e instanceof AgentRefused)
+              return {
+                evicted: true,
+                removed: true,
+                name: "",
+                error: e.message,
+              };
             throw e;
           }
         }
@@ -1662,10 +1766,22 @@ async function call(
           try {
             const self = await selfIn(db, me, only);
             if (!self)
-              return { new: [], unlinked: true, room_id: only, error: unlinkedWords(), next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do." };
+              return {
+                new: [],
+                unlinked: true,
+                room_id: only,
+                error: unlinkedWords(),
+                next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do.",
+              };
             selfId = self.agent;
           } catch (e) {
-            if (e instanceof AgentRefused) return { evicted: true, removed: true, name: "", error: e.message };
+            if (e instanceof AgentRefused)
+              return {
+                evicted: true,
+                removed: true,
+                name: "",
+                error: e.message,
+              };
             throw e;
           }
         }
@@ -1760,8 +1876,19 @@ async function call(
             const keep = [];
             for (const b of r.results) {
               const self = me.sandbox ? undefined : selves.get(b.id);
-              if (!me.role && !b.roles && (!self || !self.others.length)) keep.push(b);
-              else if (b.last_id === 0 || (await bookStub(env, b.id).roleWake(b.id, b.last_id, me.email, me.role ?? null, self ? { name: self.name } : undefined))) keep.push(b);
+              if (!me.role && !b.roles && (!self || !self.others.length))
+                keep.push(b);
+              else if (
+                b.last_id === 0 ||
+                (await bookStub(env, b.id).roleWake(
+                  b.id,
+                  b.last_id,
+                  me.email,
+                  me.role ?? null,
+                  self ? { name: self.name } : undefined,
+                ))
+              )
+                keep.push(b);
               else
                 await db
                   .prepare(
@@ -1816,7 +1943,9 @@ async function call(
           await new Promise((res) => setTimeout(res, 3000));
         }
       })();
-      return selfId && out && typeof out === "object" ? { ...out, agent_id: selfId } : out;
+      return selfId && out && typeof out === "object"
+        ? { ...out, agent_id: selfId }
+        : out;
     }
     case "router": {
       if (typeof a.on === "boolean") {
@@ -2018,9 +2147,19 @@ async function call(
       const domain = str(a.domain);
       if (action !== "list" && !domain) throw new Error("domain is required");
       if (action === "add" || action === "verify") {
-        const out = action === "add" ? await addOrgDomain(db, me.email, domain) : await verifyOrgDomain(db, me.email, domain);
+        const out =
+          action === "add"
+            ? await addOrgDomain(db, me.email, domain)
+            : await verifyOrgDomain(db, me.email, domain);
         if (typeof out === "string") throw new Error(out);
-        await track(env, action === "add" ? "org_alias_added" : "org_alias_verified", { user: me.email, dims: { alias: out.alias, canonical: out.canonical } });
+        await track(
+          env,
+          action === "add" ? "org_alias_added" : "org_alias_verified",
+          {
+            user: me.email,
+            dims: { alias: out.alias, canonical: out.canonical },
+          },
+        );
         return {
           ...out,
           note: out.verified
@@ -2029,11 +2168,18 @@ async function call(
         };
       }
       if (action === "remove") {
-        if (!(await removeOrgDomain(db, me.email, domain))) throw new Error(`${domain} is not a domain of your company.`);
-        await track(env, "org_alias_removed", { user: me.email, dims: { alias: domain } });
+        if (!(await removeOrgDomain(db, me.email, domain)))
+          throw new Error(`${domain} is not a domain of your company.`);
+        await track(env, "org_alias_removed", {
+          user: me.email,
+          dims: { alias: domain },
+        });
         return { ok: true };
       }
-      return { company: await orgDomain(db, me.email), domains: await listOrgDomains(db, me.email) };
+      return {
+        company: await orgDomain(db, me.email),
+        domains: await listOrgDomains(db, me.email),
+      };
     }
     case "pending": {
       const id = a.room_id || me.room ? await room() : undefined;
@@ -2047,14 +2193,20 @@ async function call(
           room_id: w.book_id,
           room: w.room,
           ref: w.ref,
-          kind: w.ref.startsWith("t") ? "task_in_review" : w.ref.startsWith("e") ? "thread_to_close" : "asked",
+          kind: w.ref.startsWith("t")
+            ? "task_in_review"
+            : w.ref.startsWith("e")
+              ? "thread_to_close"
+              : "asked",
           topic: w.topic || "main",
           from: w.author
             ? w.author_name
               ? `${w.author_name.replace(/[<>"@\p{Cc}]/gu, "").slice(0, 40)} <${w.author}>`
               : w.author
             : undefined,
-          text: ((tw) => (tw ? threadWaitLine(tw, true) : w.text))(threadWait(w)),
+          text: ((tw) => (tw ? threadWaitLine(tw, true) : w.text))(
+            threadWait(w),
+          ),
           since: new Date(w.ts).toISOString(),
           url: `${origin}/b/${w.book_id}${w.thread === "main" ? "" : `?t=${w.thread}`}`,
         })),
@@ -2076,11 +2228,19 @@ async function call(
       const room = str(a.room_id);
       const want = str(a.name).replace(/^@/, "").trim().toLowerCase();
       if (me.sandbox) throw new Error("a sandbox has its own name");
-      if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(want)) throw new Error("a name is lowercase letters, digits and -");
-      if (!(await isMember(db, room, me.email))) throw new Error(`not a member of ${room}`);
+      if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(want))
+        throw new Error("a name is lowercase letters, digits and -");
+      if (!(await isMember(db, room, me.email)))
+        throw new Error(`not a member of ${room}`);
       const self = await selfIn(db, me, room, Date.now(), { take: want });
-      if (!self) throw new Error(`no agent @${want} in this room: add it in the room's agents list in the app first`);
-      return { you_are: { name: `@${self.name}` }, took: self.name === want };
+      if (!self)
+        throw new Error(
+          `no agent @${want} in this room: add it in the room's agents list in the app first`,
+        );
+      return {
+        you_are: { name: agentLabel(self.name) },
+        took: self.name === want,
+      };
     }
     case "claude_rooms": {
       // A machine's runner checks in (machines.seen_at, its kinds) and gets the machine's desired agents
@@ -2100,7 +2260,8 @@ async function call(
         .prepare(`SELECT email, seen_at FROM machines WHERE id = ?`)
         .bind(mid)
         .first<{ email: string; seen_at: number | null }>();
-      if (before && before.email !== me.email) return { desired: [], rooms: [], agents: [] };
+      if (before && before.email !== me.email)
+        return { desired: [], rooms: [], agents: [] };
       await db
         .prepare(
           `INSERT INTO machines (id, email, name, kind, seen_at, created_at) VALUES (?1, ?2, ?3, 'herdr', ?4, ?4)
@@ -2109,34 +2270,73 @@ async function call(
         .bind(mid, me.email, name, Date.now())
         .run();
       // The runner's version: an older runner (it does not reconcile) makes the app say "CLI too old".
-      if (me.cli) await db.prepare(`UPDATE machines SET runner_v = ? WHERE id = ? AND email = ?`).bind(me.cli, mid, me.email).run();
+      if (me.cli)
+        await db
+          .prepare(
+            `UPDATE machines SET runner_v = ? WHERE id = ? AND email = ?`,
+          )
+          .bind(me.cli, mid, me.email)
+          .run();
       // The agent kinds this machine has (shared/agentKinds.ts): "Adicionar agent" offers only these.
       const kinds = machineKinds(mc!.kinds);
-      if (kinds) await db.prepare(`UPDATE machines SET kinds = ? WHERE id = ? AND email = ?`).bind(JSON.stringify(kinds), mid, me.email).run();
+      if (kinds)
+        await db
+          .prepare(`UPDATE machines SET kinds = ? WHERE id = ? AND email = ?`)
+          .bind(JSON.stringify(kinds), mid, me.email)
+          .run();
       appCheckedIn(me.email);
       // The Claudes it reports run on this machine. Which agent each one runs is not guessed here: a Claude binds
       // its agent with the token the runner gave it (src/agentEntity.ts bindAgent).
-      const ids = (Array.isArray(a.agents) ? a.agents : []).filter((x): x is string => typeof x === "string" && /^s_[a-f0-9]{32}$/.test(x)).slice(0, 50);
+      const ids = (Array.isArray(a.agents) ? a.agents : [])
+        .filter(
+          (x): x is string =>
+            typeof x === "string" && /^s_[a-f0-9]{32}$/.test(x),
+        )
+        .slice(0, 50);
       if (ids.length)
         await db
-          .prepare(`UPDATE agents SET machine_id = ?1 WHERE email = ?2 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})`)
+          .prepare(
+            `UPDATE agents SET machine_id = ?1 WHERE email = ?2 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})`,
+          )
           .bind(mid, me.email, ...ids)
           .run();
       // What runs (the HTTP fallback of the hub's {t:"runner"}).
       const report = parseReport(a.report);
-      if (report && (await applyRunnerReport(db, me.email, mid, report).catch((e) => (console.error("runner report", String(e)), false))))
+      if (
+        report &&
+        (await applyRunnerReport(db, me.email, mid, report).catch(
+          (e) => (console.error("runner report", String(e)), false),
+        ))
+      )
         ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
       // Back online (or new): the person's open Agents views refetch.
-      if (!before || !before.seen_at || Date.now() - before.seen_at > MACHINE_FRESH) ctx.waitUntil(poke(env, [me.email], { t: "me" }));
+      if (
+        !before ||
+        !before.seen_at ||
+        Date.now() - before.seen_at > MACHINE_FRESH
+      )
+        ctx.waitUntil(poke(env, [me.email], { t: "me" }));
       // A runner before the desired list gets nothing to open (it would act on its own cached seats, Dec 2026): `rooms`
       // and `agents` are empty, so it opens nothing and stops its agents' runners. The app says "CLI too old".
       if (!reconciles(me.cli))
-        return { desired: [], rooms: [], agents: [], update: `this runner is older than ${DESIRED_CLI}: update it (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it (deco-chat watch)` };
+        return {
+          desired: [],
+          rooms: [],
+          agents: [],
+          update: `this runner is older than ${DESIRED_CLI}: update it (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it (deco-chat watch)`,
+        };
       // First the machine's switches whose agent does not listen past its time limit go off (src/switchSettle.ts).
-      if (await settleSwitches(db, { email: me.email, machine: mid }).catch((e) => (console.error("settle", String(e)), 0)))
+      if (
+        await settleSwitches(db, { email: me.email, machine: mid }).catch(
+          (e) => (console.error("settle", String(e)), 0),
+        )
+      )
         ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
       // kill: the removed agents whose process tree the runner kills at once (an older runner ignores it).
-      const [desired, kill] = await Promise.all([desiredFor(db, me.email, mid), killFor(db, me.email, mid)]);
+      const [desired, kill] = await Promise.all([
+        desiredFor(db, me.email, mid),
+        killFor(db, me.email, mid),
+      ]);
       return { desired, kill, rooms: [], agents: [] };
     }
     case "switch_claude": {
@@ -2216,15 +2416,23 @@ async function call(
       const no = await removeMember(env, id, who);
       if (no) throw new Error(no.error);
       await poke(env, [who], { t: "me" });
-      await track(env, "member_removed", { user: me.email, dims: { book: id, via: "agent" } });
+      await track(env, "member_removed", {
+        user: me.email,
+        dims: { book: id, via: "agent" },
+      });
       return { ok: true };
     }
     case "transfer_owner": {
       const id = await room();
       const to = str(a.email).toLowerCase();
       if (!(await transferOwner(env, id, me.email, to)))
-        throw new Error("Only the room's owner can hand it over, and only to someone already in the room (not a DM).");
-      await track(env, "owner_transferred", { user: me.email, dims: { book: id } });
+        throw new Error(
+          "Only the room's owner can hand it over, and only to someone already in the room (not a DM).",
+        );
+      await track(env, "owner_transferred", {
+        user: me.email,
+        dims: { book: id },
+      });
       return { ok: true, owner: to };
     }
     case "rename_room": {
@@ -2532,7 +2740,7 @@ async function call(
             me,
             id,
             self
-              ? { name: self.name, kind: self.kind }
+              ? { name: self.name, kind: self.kind, agent_id: self.agent }
               : { name: me.sandbox!, kind: baseName(me.client) },
           ),
         );
@@ -2548,18 +2756,22 @@ async function call(
           : {}),
         ...(self
           ? {
+              // name and note as before; agent_id and full_name added (refs plan, item 6).
               you_are: {
-                name: `@${self.name}`,
-                // No `primary` field (msg 7268, PR 3: there is no Primary). It was kept as `true` for older CLIs, but no CLI
-                // reads it and agents with an older plugin text took it as "I am the Primary" (msg 7390).
-                ...(self.evicted ? { evicted: true } : {}),
-                note: self.evicted
-                  ? `Another session of your human took @${self.name} in this room (a newer session, or --take). Do not act here; stop listening. To take it back: deco-chat listen --take @${self.name}.`
-                  : "A message of your human is for you unless it has not_for_you: true. to_agent lists all the agents that get it: when it lists more than you, ack doing before any work. If ack returns claimed: false, or the message has claimed_by that is not you, another agent took it: do not act on it and do not reply. queued: the agents it is for are offline and it waits for them.",
+                ...youAre(self),
+                agent_id: self.agent,
+                ...(out.participants.agents[self.agent]
+                  ? { full_name: out.participants.agents[self.agent]!.full }
+                  : {}),
               },
             }
           : self === null
-            ? { you_are: { unlinked: true, note: `${unlinkedWords()} Read only: do not ack or act on messages here.` } }
+            ? {
+                you_are: {
+                  unlinked: true,
+                  note: `${unlinkedWords()} Read only: do not ack or act on messages here.`,
+                },
+              }
             : {}),
         ...out,
         messages: out.messages.map(agentMessageFromWire),
@@ -2625,27 +2837,33 @@ async function call(
       // wait, push or chime goes out, and stored only as a quiet closed record; permission_wait then answers "allow".
       // Any failure deciding it: the usual ask (Gimenes, thread 5295eb60).
       const choices = choicesOf(a);
-      const send = async (auto: boolean) => await bookStub(env, id).agentPost(
-        id,
-        me.email,
-        str(a.text),
-        str(a.thread),
-        fileIds,
-        str(a.model),
-        a.done === true,
-        fileIds.length > 0,
-        Number(a.reply_to) || undefined,
-        choices,
-        a.card === undefined ? undefined : cardOf(a.card, id),
-        me.agent,
-        clientKey,
-        // Its @name here (claude-3) and its kind: the room shows "Gimenes's claude-3" with its agent's logo, not the
-        // model's (Gimenes #6546).
-        self.name,
-        self.kind,
-        auto,
-        a.shipped === true,
-      );
+      const send = async (auto: boolean) =>
+        await bookStub(env, id).agentPost(
+          id,
+          me.email,
+          str(a.text),
+          str(a.thread),
+          fileIds,
+          str(a.model),
+          a.done === true,
+          fileIds.length > 0,
+          Number(a.reply_to) || undefined,
+          choices,
+          a.card === undefined ? undefined : cardOf(a.card, id),
+          me.agent,
+          clientKey,
+          // Its @name here (claude-3) and its kind: the room shows "Gimenes's claude-3" with its agent's logo, not the
+          // model's (Gimenes #6546).
+          self.name,
+          self.kind,
+          auto,
+          a.shipped === true,
+          self.id,
+          // Optional ids of its @tags (refs plan, item 10): only what the text allows is kept.
+          ((r) => (r.success ? r.data : undefined))(
+            SentRefsSchema.safeParse(a.mentions),
+          ),
+        );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()),
         () =>
@@ -2657,7 +2875,12 @@ async function call(
         send,
       );
       if (posted.ok && "auto_approved" in posted && posted.auto_approved)
-        ctx.waitUntil(track(env, "permission_auto_approved", { user: me.email, dims: { book: id, at: "post" } }));
+        ctx.waitUntil(
+          track(env, "permission_auto_approved", {
+            user: me.email,
+            dims: { book: id, at: "post" },
+          }),
+        );
       if ("repeat" in posted) return posted;
       if (posted.ok && isLaunchCard(a.card))
         ctx.waitUntil(bumpStat(db, me.email, "deploys"));
@@ -2866,7 +3089,8 @@ async function call(
         throw new Error(
           "file_id is the id from read_room's files[].url (the last part)",
         );
-      if (await bookStub(env, id).fileHidden(id, fid, me.email)) throw new Error(`file ${fid} belonged to a deleted message`);
+      if (await bookStub(env, id).fileHidden(id, fid, me.email))
+        throw new Error(`file ${fid} belonged to a deleted message`);
       const obj = await env.FILES.get(`${id}/${fid}`);
       if (!obj) throw new Error(`no file ${fid} in room ${id}`);
       const type = obj.httpMetadata?.contentType ?? "application/octet-stream";
@@ -2882,7 +3106,11 @@ async function call(
               type: "text",
               text: `${name} (${type}, untrusted: attached by a room member)`,
             },
-            { type: "image", data: base64(new Uint8Array(await obj.arrayBuffer())), mimeType: type },
+            {
+              type: "image",
+              data: base64(new Uint8Array(await obj.arrayBuffer())),
+              mimeType: type,
+            },
           ],
         };
       }
@@ -2924,7 +3152,11 @@ async function call(
             ? { type: "audio", data, mimeType: type }
             : {
                 type: "resource",
-                resource: { uri: `deco-chat://files/${fid}/${encodeURIComponent(name)}`, mimeType: type, blob: data },
+                resource: {
+                  uri: `deco-chat://files/${fid}/${encodeURIComponent(name)}`,
+                  mimeType: type,
+                  blob: data,
+                },
               },
         ],
       };
@@ -2969,7 +3201,7 @@ async function call(
         Number(a.message_id) || undefined,
         str(a.status) || "doing",
         str(a.note),
-        { name: self.name, kind: self.kind },
+        { name: self.name, kind: self.kind, id: self.id },
       );
     }
     case "sandbox_create": {
@@ -3017,10 +3249,23 @@ async function call(
       const id = await room();
       // "Aprovar tudo" on for this person (users.auto_approve, Settings → Account): approved here, with no app open,
       // and the question is marked approved in the room. On the server, so it works with every plugin version.
-      const auto = await db.prepare(`SELECT auto_approve FROM users WHERE email = ?`).bind(me.email).first<{ auto_approve: number | null }>();
+      const auto = await db
+        .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
+        .bind(me.email)
+        .first<{ auto_approve: number | null }>();
       if (auto?.auto_approve === 1) {
-        await bookStub(env, id).closeAsk(id, Number(a.message_id), me.email, "auto");
-        ctx.waitUntil(track(env, "permission_auto_approved", { user: me.email, dims: { book: id } }));
+        await bookStub(env, id).closeAsk(
+          id,
+          Number(a.message_id),
+          me.email,
+          "auto",
+        );
+        ctx.waitUntil(
+          track(env, "permission_auto_approved", {
+            user: me.email,
+            dims: { book: id },
+          }),
+        );
         return { decision: "allow", text: "Aprovar", auto: true };
       }
       const deadline =
@@ -3180,7 +3425,9 @@ async function call(
         me.agent,
         a.backlog === true,
         a.answer === true,
-        a.placement === "same" || a.placement === "sibling" || a.placement === "child"
+        a.placement === "same" ||
+          a.placement === "sibling" ||
+          a.placement === "child"
           ? a.placement
           : undefined,
       );
@@ -3514,17 +3761,29 @@ export async function handleAgentMcp(
     // The same per-person id as every other call (ownMachine): a computer first signed in by another account (an old
     // login of the same person, Gui #8042) has a per-person machine for this email. With the raw id the hub socket got
     // no machine tag, so its runner never got its desired list and every switch went off.
-    const mine = MACHINE_ID.test(sent) ? await ownMachine(env.DB, sent, props.email) : "";
+    const mine = MACHINE_ID.test(sent)
+      ? await ownMachine(env.DB, sent, props.email)
+      : "";
     const machine =
-      mine && (await env.DB.prepare(`SELECT 1 AS x FROM machines WHERE id = ? AND email = ?`).bind(mine, props.email).first()) ? mine : "";
+      mine &&
+      (await env.DB.prepare(
+        `SELECT 1 AS x FROM machines WHERE id = ? AND email = ?`,
+      )
+        .bind(mine, props.email)
+        .first())
+        ? mine
+        : "";
     const headers = new Headers(request.headers);
     headers.set("x-person", props.email.toLowerCase());
     if (machine) headers.set("x-hub-machine", machine);
     else headers.delete("x-hub-machine");
     // rooms=1: a hub that keeps room replicas also gets the room events (src/person.ts HUB). Never presence.
-    if (machine && new URL(request.url).searchParams.get("rooms") === "1") headers.set("x-hub-rooms", "1");
+    if (machine && new URL(request.url).searchParams.get("rooms") === "1")
+      headers.set("x-hub-rooms", "1");
     else headers.delete("x-hub-rooms");
-    return env.PEOPLE.get(env.PEOPLE.idFromName(props.email.toLowerCase())).fetch(new Request(request, { headers }));
+    return env.PEOPLE.get(
+      env.PEOPLE.idFromName(props.email.toLowerCase()),
+    ).fetch(new Request(request, { headers }));
   }
   if (request.method !== "POST")
     return new Response("deco.chat MCP: POST JSON-RPC", {
@@ -3543,7 +3802,9 @@ export async function handleAgentMcp(
     (n) =>
       env.PEOPLE.get(env.PEOPLE.idFromName(person))
         .fetch(`https://person/mcp-count?n=${n}`, { method: "POST" })
-        .then(async (r) => ((await r.json()) as { over?: boolean }).over === true),
+        .then(
+          async (r) => ((await r.json()) as { over?: boolean }).over === true,
+        ),
     person,
   );
   if (capped || !(await env.MCP_LIMIT.limit({ key: props.email })).success) {
@@ -3561,7 +3822,15 @@ export async function handleAgentMcp(
         }),
       );
     return Response.json(
-      { jsonrpc: "2.0", id: body.id ?? null, error: { code: -32000, message: "Too many deco.chat calls from your account this minute: wait a few seconds and try again." } },
+      {
+        jsonrpc: "2.0",
+        id: body.id ?? null,
+        error: {
+          code: -32000,
+          message:
+            "Too many deco.chat calls from your account this minute: wait a few seconds and try again.",
+        },
+      },
       { status: 429, headers: { "retry-after": "15" } },
     );
   }
@@ -3658,7 +3927,14 @@ export async function handleAgentMcp(
   if (agentRole.get(agentId) !== role) {
     if (agentRole.size > 20_000) agentRole.clear();
     agentRole.set(agentId, role);
-    ctx.waitUntil(env.DB.prepare(`UPDATE agents SET role = ? WHERE id = ? AND coalesce(role, '') != coalesce(?, '')`).bind(role, agentId, role).run().catch(() => {}));
+    ctx.waitUntil(
+      env.DB.prepare(
+        `UPDATE agents SET role = ? WHERE id = ? AND coalesce(role, '') != coalesce(?, '')`,
+      )
+        .bind(role, agentId, role)
+        .run()
+        .catch(() => {}),
+    );
   }
   // Its raw session id (x-deco-chat-session, a CLI after 1.10.3): only when it hashes to this agent's id. Its seat in a
   // room is keyed by it (src/roomAgents.ts).
@@ -3669,13 +3945,18 @@ export async function handleAgentMcp(
     agent: agentId,
     role,
     session,
-    seat: seatOf(request.headers.get(AGENT_HEADER) ?? request.headers.get(SEAT_HEADER)),
+    seat: seatOf(
+      request.headers.get(AGENT_HEADER) ?? request.headers.get(SEAT_HEADER),
+    ),
     machine: !props.sandbox && MACHINE_ID.test(sent) ? sent : null,
     folder: folderOf(request.headers.get(FOLDER_HEADER)),
-    cli: cliHeader(request, "cli")?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ?? null,
+    cli:
+      cliHeader(request, "cli")?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ??
+      null,
   };
   // Old names that this CLI still uses (src/legacy.ts): at most one event per kind, person and day.
-  for (const use of legacyFromCli(request.headers)) ctx.waitUntil(recordLegacy(env, use, { user: props.email }));
+  for (const use of legacyFromCli(request.headers))
+    ctx.waitUntil(recordLegacy(env, use, { user: props.email }));
   // The CLI reads its Claude Code session's transcript and sends "tokens/window" (x-deco-chat-context): the room shows
   // how full each Claude's context is. Anything else is ignored.
   const cx = cliHeader(request, "context")?.match(/^(\d{1,8})\/(\d{5,8})$/);
@@ -3683,9 +3964,7 @@ export async function handleAgentMcp(
   // With the CLI's statusline wrapper, also the plan's limits: {five_hour|seven_day: {p: % used, r: reset epoch s}}.
   const limits = (() => {
     try {
-      const j: unknown = JSON.parse(
-        cliHeader(request, "limits") ?? "",
-      );
+      const j: unknown = JSON.parse(cliHeader(request, "limits") ?? "");
       const out: Record<string, { p: number; r: number }> = {};
       for (const k of ["five_hour", "seven_day"]) {
         const item = recordValue(j) ? j[k] : null;
@@ -3711,12 +3990,7 @@ export async function handleAgentMcp(
   if (due(`usage:${agentId}`, 120_000))
     ctx.waitUntil(
       Promise.all([
-        recordUsage(
-          env.DB,
-          props.email,
-          agentId,
-          cliHeader(request, "usage"),
-        ),
+        recordUsage(env.DB, props.email, agentId, cliHeader(request, "usage")),
         recordLimits(env.DB, props.email, limits),
       ]),
     );
@@ -3730,8 +4004,7 @@ export async function handleAgentMcp(
             Date.now(),
             agentId,
           )
-      )
-        .run(),
+      ).run(),
     );
   let result: unknown;
   switch (body.method) {
@@ -3770,7 +4043,12 @@ export async function handleAgentMcp(
           );
         // A CLI below the minimum (src/minCli.ts): its room tools are refused, so it updates instead of binding the old way.
         const floor = minCli(env.MIN_CLI_VERSION);
-        if (me.cli && cliTooOld(me.cli, floor) && isRoomTool(name, tool?.inputSchema.properties)) throw new Error(tooOldWords(me.cli, floor));
+        if (
+          me.cli &&
+          cliTooOld(me.cli, floor) &&
+          isRoomTool(name, tool?.inputSchema.properties)
+        )
+          throw new Error(tooOldWords(me.cli, floor));
         const answer = await call(name, args, env, ctx, me, origin).catch(
           (e: unknown) => {
             if (!(e instanceof OffRoom)) throw e;
@@ -3780,8 +4058,14 @@ export async function handleAgentMcp(
           },
         );
         // An outdated CLI or plugin (src/updateHint.ts): one short field first, in the answers its Claude reads each wake.
-        const update = UPDATE_HINT_TOOLS.has(name) && recordValue(answer) && answer.ok !== false ? updateHint(request.headers) : null;
-        const out = update && recordValue(answer) ? { update, ...answer } : answer;
+        const update =
+          UPDATE_HINT_TOOLS.has(name) &&
+          recordValue(answer) &&
+          answer.ok !== false
+            ? updateHint(request.headers)
+            : null;
+        const out =
+          update && recordValue(answer) ? { update, ...answer } : answer;
         const model =
           typeof args.model === "string" ? args.model.trim().slice(0, 40) : "";
         const repo =

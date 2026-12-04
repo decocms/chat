@@ -8,6 +8,7 @@
 import { baseName } from "../shared/agentNames";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { NEW_NONCE_SQL } from "./desiredState";
+import { LIVE_SEAT } from "./liveSeat";
 
 /** The part of D1 that the switches use (their tests run them without the Workers types). */
 type Stmt = { bind(...values: unknown[]): Stmt; first<T = unknown>(): Promise<T | null>; all<T = unknown>(): Promise<{ results: T[] }>; run(): Promise<{ meta: { changes: number } }> };
@@ -22,9 +23,9 @@ export async function ensureSeat(
 ): Promise<string | null> {
   const mine = () =>
     s.agent
-      ? db.prepare(`SELECT ra.id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND e.conn_id = ?`).bind(s.book, s.agent)
+      ? db.prepare(`SELECT ra.id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND e.conn_id = ? AND ${LIVE_SEAT("ra")}`).bind(s.book, s.agent)
       : db
-          .prepare(`SELECT ra.id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND ra.email = ? AND ra.machine_id IS ? AND ra.kind = ? AND coalesce(e.managed, 0) = ?`)
+          .prepare(`SELECT ra.id FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.book_id = ? AND ra.email = ? AND ra.machine_id IS ? AND ra.kind = ? AND coalesce(e.managed, 0) = ? AND ${LIVE_SEAT("ra")}`)
           .bind(s.book, s.email, s.machine, s.kind, s.managed ? 1 : 0);
   const had = await mine().first<{ id: string }>();
   if (had) return had.id;
@@ -49,7 +50,8 @@ export async function ensureSeat(
 async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, now = Date.now()): Promise<number> {
   // On: only an agent that a runner opens, or one opened by hand whose session lives (owner, msg 7481: "o switch on só
   // funciona para managed"). A session opened by hand that is down cannot be turned on: it is reopened in its terminal.
-  const where = on ? `(${where0}) AND agent_id IN (SELECT id FROM agents WHERE ${CAN_TURN_ON})` : where0;
+  const live = `(${where0}) AND ${LIVE_SEAT()}`;
+  const where = on ? `${live} AND agent_id IN (SELECT id FROM agents WHERE ${CAN_TURN_ON})` : live;
   const turned = on
     ? (await db.prepare(`SELECT agent_id FROM room_agents WHERE (${where}) AND on_ = 0`).bind(1, now, ...binds).all<{ agent_id: string }>()).results.map((r) => r.agent_id)
     : [];
@@ -89,7 +91,7 @@ export const seatSwitch = {
     const where = `agent_id = ?3 AND email = ?4 AND book_id = ?5 AND coalesce(kind, '') != 'sandbox'`;
     if ((await flip(db, where, [agent, email, book], on)) > 0) return true;
     if (!on) return false;
-    const mine = await db.prepare(`SELECT 1 AS x FROM room_agents WHERE agent_id = ? AND email = ? AND book_id = ?`).bind(agent, email, book).first();
+    const mine = await db.prepare(`SELECT 1 AS x FROM room_agents WHERE agent_id = ? AND email = ? AND book_id = ? AND ${LIVE_SEAT()}`).bind(agent, email, book).first();
     return mine ? "down" : false;
   },
   /** A computer (or a sandbox, `sb_<id>`) of the person in the room: every agent on it. On with none: a new agent of
@@ -112,7 +114,7 @@ export const seatSwitch = {
     // ensureSeat would find it and say it worked.
     if (!n && on) {
       const down = await db
-        .prepare(`SELECT 1 AS x FROM room_agents WHERE book_id = ? AND email = ? AND agent_id IN (SELECT id FROM agents WHERE conn_id = ? AND NOT (${CAN_TURN_ON}))`)
+        .prepare(`SELECT 1 AS x FROM room_agents WHERE book_id = ? AND email = ? AND ${LIVE_SEAT()} AND agent_id IN (SELECT id FROM agents WHERE conn_id = ? AND NOT (${CAN_TURN_ON}))`)
         .bind(book, email, agent)
         .first();
       if (down) return "down";

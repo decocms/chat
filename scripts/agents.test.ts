@@ -939,9 +939,28 @@ test("the @ list has every agent you call here: sandboxes, the runner's agents a
   } as unknown as Parameters<typeof callableAgents>[0];
   expect(callableAgents(data, "me@x.com")).toEqual([
     { name: "nuvem", email: "me@x.com", sandbox: true, kind: "claude" },
-    { name: "claude", email: "me@x.com", sandbox: false, kind: "claude" },
-    { name: "codex", email: "me@x.com", sandbox: false, kind: "codex" },
-    { name: "claude-3", email: "me@x.com", sandbox: false, kind: "claude" },
+    // An agent carries its id: a pick from the @ list sends it (refs plan, item 10).
+    {
+      name: "claude",
+      email: "me@x.com",
+      sandbox: false,
+      kind: "claude",
+      agent_id: "a1",
+    },
+    {
+      name: "codex",
+      email: "me@x.com",
+      sandbox: false,
+      kind: "codex",
+      agent_id: "a2",
+    },
+    {
+      name: "claude-3",
+      email: "me@x.com",
+      sandbox: false,
+      kind: "claude",
+      agent_id: "a3",
+    },
   ]);
 });
 

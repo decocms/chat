@@ -1,5 +1,8 @@
+import { countsOf, threadNeedsYou } from "../waits/model";
+import { rosterAgents } from "../chat/model";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
+import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type { Attachment, Room, RoomEvent } from "../../../shared/room";
 import type { RoomCommand, CommandOutcome } from "../../../shared/commands";
@@ -175,8 +178,22 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   });
   const failed = (): Promise<CommandOutcome> =>
     Promise.resolve({ ok: false, error: "disconnected" });
-  const request = (command: RoomCommand) =>
-    current() ? services.rootRoom.request(command) : failed();
+  function request(command: RoomCommand) {
+    if (!current()) return failed();
+    const answer = services.rootRoom.request(command);
+    // A new thread opens before its create is answered (root-room/session.ts): a refused create takes it away, so the
+    // tab that still shows it goes back to the message it came from.
+    const id = command.t === "epic" ? command.id : undefined;
+    if (id)
+      void answer.then((outcome) => {
+        if (classify(outcome) !== "refused" || !forThread(id)) return;
+        showNotice(t("Não deu pra criar a thread."));
+        if (command.t === "epic" && command.from !== undefined)
+          navigateMessage(command.from);
+        else pickThread("main");
+      });
+    return answer;
+  }
   const send = (command: RoomCommand) =>
     current() && services.rootRoom.send(command);
   const t = services.t,
@@ -1208,6 +1225,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         const metadata = agent ? get(agent.state) : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
+        // The roster's agents by id and by full form: the chat's chips and the composer's tint read the same maps.
+        const roster = rosterAgents(data?.roster, value.handles);
         const status = agentStatus(
           agentPresence(data ?? null, value.me, Date.now()),
           metadata ? metadata.hasAgent : null,
@@ -1250,6 +1269,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               (wait) => wait.book_id === value.id && wait.thread === target,
             ),
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
+          needsYouIn: (target: string) =>
+            threadNeedsYou(countsOf(me()), value.id, target),
           notice: (text: string) => {
             if (current()) showNotice(text, 2500);
           },
@@ -1354,6 +1375,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     ...(data?.agents ?? []),
                     ...(data ? callableOf(data, scope.account) : []),
                   ]),
+                  // Once per roster, never per message (refs plan, item 10): by id, and by full form.
+                  ...roster,
                 },
                 actions,
                 onloadolder: () => {
@@ -1420,7 +1443,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 },
                 // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
                 // Only the ones switched on: the same rows and the same switch as the agents list.
-                agents: data ? callableAgents(data, scope.account) : [],
+                // Then every other person's live agent in the room's roster, picked by its full form (refs plan).
+                agents: data
+                  ? [
+                      ...callableAgents(data, scope.account),
+                      ...(data.roster ?? []).filter(
+                        (r) => r.email !== scope.account && !!r.agent_id,
+                      ),
+                    ]
+                  : [],
+                agentsByFull: roster.agentsByFull,
                 rooms: mentionRooms(me()?.books ?? []),
                 colleagues: mentionColleagues(me()),
                 navigate: (id) => {

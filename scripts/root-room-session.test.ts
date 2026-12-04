@@ -565,3 +565,76 @@ test("a message in another thread marks it unread; the thread on screen stays re
   socket.callbacks.onEvent(msg(6, "main"));
   expect(h.owner.read().room?.unread).toEqual(["main"]);
 });
+
+test("a new thread shows and can be opened before its create is answered; the server's copy takes its place, and a message in it waits for the create", async () => {
+  const h = harness();
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  socket.callbacks.onEvent(snapshot(room()));
+  let answer!: (outcome: CommandOutcome) => void;
+  h.outcome(new Promise((resolve) => (answer = resolve)));
+  const created = h.owner.request({
+    t: "epic",
+    title: "Nova",
+    id: "abcdef12",
+  });
+  // Drawn at once: the app opens it now, not after the answer (which came after the epic only on the room socket).
+  expect(h.owner.read().room?.epics.map((epic) => epic.id)).toEqual([
+    "abcdef12",
+  ]);
+  h.owner.selectThread("abcdef12");
+  expect(h.owner.read().thread).toBe("abcdef12");
+  // A message typed in it goes only after the create (the room refuses an unknown thread).
+  const sent = h.owner.request({
+    t: "msg",
+    thread: "abcdef12",
+    text: "oi",
+    client_id: "c1",
+  } as never);
+  expect(
+    socket.commands.filter((c) => (c as { t: string }).t === "msg"),
+  ).toEqual([]);
+  // The server's epic lands (a patch whose order does not know the pending one yet is no resync).
+  socket.callbacks.onEvent({
+    t: "epicsPatch",
+    order: ["abcdef12"],
+    changed: [{ id: "abcdef12", title: "Nova", tasks: [], owner: "a@test" }],
+  });
+  expect(socket.resyncs).toBe(0);
+  expect(h.owner.read().room?.epics).toEqual([
+    { id: "abcdef12", title: "Nova", tasks: [], owner: "a@test" },
+  ]);
+  answer({ ok: true });
+  expect(await created).toEqual({ ok: true });
+  expect(await sent).toEqual({ ok: true });
+  expect(socket.commands).toContainEqual({
+    t: "thread.open",
+    thread: "abcdef12",
+  });
+  expect(
+    socket.commands.filter((c) => (c as { t: string }).t === "msg"),
+  ).toHaveLength(1);
+  expect(h.owner.read().room?.epics).toHaveLength(1);
+  h.owner.dispose();
+});
+
+test("a refused thread create takes the drawn thread away, and the room never reduced it", async () => {
+  const h = harness();
+  h.owner.open("aaaaaa");
+  const socket = h.sockets[0]!;
+  socket.callbacks.onEvent(snapshot(room()));
+  h.outcome(
+    Promise.resolve({ ok: false, error: "this message already has a thread" }),
+  );
+  const created = h.owner.request({ t: "epic", title: "Nova", id: "abcdef12" });
+  expect(h.owner.read().room?.epics).toHaveLength(1);
+  // Another event meanwhile reduces the server's copy, not the drawn one: it is still drawn over it.
+  socket.callbacks.onEvent({ t: "title", title: "Renamed" } as never);
+  expect(h.transitions.at(-1)?.previous?.epics).toEqual([]);
+  expect(await created).toEqual({
+    ok: false,
+    error: "this message already has a thread",
+  });
+  expect(h.owner.read().room?.epics).toEqual([]);
+  h.owner.dispose();
+});

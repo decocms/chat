@@ -75,8 +75,10 @@ assert(
   args.length === 0 ||
     (args.length === 2 &&
       args[0] === "--suite" &&
-      (args[1] === "application" || args[1] === "design-system")),
-  "Usage: bun scripts/application-ci.ts [--suite application|design-system]",
+      (args[1] === "application" ||
+        args[1] === "design-system" ||
+        args[1] === "composer-paste")),
+  "Usage: bun scripts/application-ci.ts [--suite application|design-system|composer-paste]",
 );
 const suite = args[1] ?? "application";
 
@@ -92,14 +94,14 @@ const root = resolve(import.meta.dirname, ".."),
         root,
         suite === "application"
           ? ".artifacts/application-browser/report"
-          : ".artifacts/design-system-browser/report",
+          : `.artifacts/${suite}-browser/report`,
       ),
   );
 const privateDirectory = resolve(
     root,
     suite === "application"
       ? ".artifacts/application-browser/private"
-      : ".artifacts/design-system-browser/private",
+      : `.artifacts/${suite}-browser/private`,
   ),
   devVars = resolve(root, ".dev.vars"),
   base = "http://127.0.0.1:8797";
@@ -270,29 +272,45 @@ try {
     throw Error("Real Worker readiness deadline");
   });
   const checks =
-    suite === "application"
+    suite === "composer-paste"
       ? [
           {
-            name: "integrated Application browser",
-            script: "scripts/application-browser.ts",
+            name: "composer paste and drop",
+            script: "scripts/composer-paste-browser.ts",
             args: [],
             output: reportDirectory,
           },
+          // Agent chips from ids (refs plan, item 10): after a rename, and for a message without refs.
+          {
+            name: "agent chips from refs",
+            script: "scripts/refs-chips-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "refs-chips"),
+          },
         ]
-      : [
-          {
-            name: "atomic gallery and Studio verification",
-            script: "scripts/design-system-browser.ts",
-            args: ["--gallery-only"],
-            output: resolve(reportDirectory, "gallery"),
-          },
-          {
-            name: "current RoomInbox verification",
-            script: "scripts/design-system-browser.ts",
-            args: ["--inbox-only"],
-            output: resolve(reportDirectory, "inbox"),
-          },
-        ];
+      : suite === "application"
+        ? [
+            {
+              name: "integrated Application browser",
+              script: "scripts/application-browser.ts",
+              args: [],
+              output: reportDirectory,
+            },
+          ]
+        : [
+            {
+              name: "atomic gallery and Studio verification",
+              script: "scripts/design-system-browser.ts",
+              args: ["--gallery-only"],
+              output: resolve(reportDirectory, "gallery"),
+            },
+            {
+              name: "current RoomInbox verification",
+              script: "scripts/design-system-browser.ts",
+              args: ["--inbox-only"],
+              output: resolve(reportDirectory, "inbox"),
+            },
+          ];
   let failed = false;
   for (const check of checks) {
     if (stopped) throw Error("Runner interrupted between browser phases");
@@ -306,6 +324,8 @@ try {
             ...process.env,
             TEST_BASE_URL: base,
             TEST_OUTPUT_DIR: check.output,
+            // The Worker's local state: a check may seed its D1 (scripts/refs-chips-browser.ts).
+            TEST_WORKER_STATE: resolve(privateDirectory, "worker-state"),
           },
         );
         const result = await awaitOwnedBrowserPhase({
@@ -317,7 +337,7 @@ try {
         assert.equal(result, 0, "Browser gate failed");
       });
     } catch (error) {
-      if (suite === "application" || stopped) throw error;
+      if (suite !== "design-system" || stopped) throw error;
       failed = true;
     }
   }

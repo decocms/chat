@@ -450,6 +450,17 @@ async function post(
   assert(result.ok, "Actual message refused");
   return result.id;
 }
+/** A thread's row in the room sidebar's inbox (InboxList, GA in #863; the old EpicTree's [data-epic-thread] is gone).
+ *  "Pra você" may hide a thread that does not wait on you: then "Todas" shows every thread. */
+export async function openSidebarThread(page: Page, thread: string) {
+  const row = page.locator(`[data-inbox-row="${thread}"]`).first();
+  if (!(await row.isVisible()))
+    await page
+      .locator("[data-sidebar-inbox]")
+      .getByRole("tab", { name: /^(All|Todas)$/ })
+      .click();
+  await row.click();
+}
 export async function openIntegratedSidebar(page: Page) {
   const layout = page.locator("[data-room-layout]");
   await expect(layout).toBeVisible();
@@ -699,7 +710,7 @@ try {
       const composer = a.locator("[data-composer] #input");
       await composer.fill(`Root draft ${token}`);
       await openIntegratedSidebar(a);
-      await a.locator(`[data-epic-thread="${epic}"]`).click();
+      await openSidebarThread(a, epic);
       await expectThread(a, roomA, epic);
       await expect(composer).toHaveValue("");
       await composer.fill(`Thread draft ${token}`);
@@ -724,7 +735,7 @@ try {
       await expect(a.locator("[data-room-layout]")).toBeVisible();
       await expect(composer).toHaveValue(`Root draft ${token}`);
       await openIntegratedSidebar(a);
-      await a.locator(`[data-epic-thread="${epic}"]`).click();
+      await openSidebarThread(a, epic);
       await expectThread(a, roomA, epic);
       await expect(composer).toHaveValue(`Thread draft ${token}`);
       await a.goBack();
@@ -1088,7 +1099,7 @@ try {
     async () => {
       await a.setViewportSize({ width: 390, height: 900 });
       await openIntegratedSidebar(a);
-      await a.locator(`[data-epic-thread="${epic}"]`).click();
+      await openSidebarThread(a, epic);
       await expectThread(a, roomA, epic);
       await expect(a.locator("[data-composer] #input")).toHaveValue(
         `Thread draft ${token}`,
@@ -1192,7 +1203,7 @@ try {
         await expect(a.locator("[data-composer] #input")).toBeVisible();
         if (thread) {
           await openIntegratedSidebar(a);
-          await a.locator('[data-epic-thread="' + thread + '"]').click();
+          await openSidebarThread(a, thread);
           await expectThread(a, id, thread);
         }
       },

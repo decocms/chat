@@ -64,8 +64,10 @@ import {
 } from "./threadOwner";
 import {
   CHANGED_SINCE_REV_SQL,
-  CHANGES_SQL,
+  CHANGES_V2_DROP,
   CURRENT_REV_SQL,
+  changesSql,
+  loggedColumns,
   MESSAGES_SINCE_REV_SQL,
   changedSince,
   validRev,
@@ -163,6 +165,19 @@ import { z } from "zod";
 import type { Env } from "./index";
 import { foldHandle, mentionWho } from "../shared/mention";
 import {
+  addressTags,
+  agentFullName,
+  agentLabel,
+  ownerHandle,
+  parseRefs,
+  acceptClientRefs,
+  addressedIds,
+  viaLabel,
+  type MessageRefs,
+  type SentRefs,
+  addressHandles,
+} from "../shared/refs";
+import {
   MAIL_DAY_MAX,
   MAIL_DELAY_MS,
   MAIL_GAP_MS,
@@ -232,13 +247,7 @@ import {
   privateOwner,
   recipients,
 } from "./privateAsk";
-import {
-  forRole,
-  handlesOf,
-  parseRole,
-  wakes,
-  type Role,
-} from "../shared/roles";
+import { forRole, parseRole, wakes, type Role } from "../shared/roles";
 import {
   address,
   wakeSet,
@@ -247,7 +256,12 @@ import {
   type Address,
 } from "./router-rule";
 import { decideMessage, type Routed } from "./router";
-import { roomSeats, seatsOf } from "./roomAgents";
+import {
+  agentNamesById,
+  refsEvidence,
+  roomSeats,
+  seatIdsOf,
+} from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -362,6 +376,11 @@ const AGENT_READ_MAX = 60;
 /** Post-time router decisions per person and room each minute (Book.routeBudget). */
 const ROUTE_PER_MIN = 8;
 /** One member's wake for a new message (Book.wakePlan). */
+/** The refs backfill's meta keys (refs plan, item 9): done, the last message id done, and how many posts got an id. */
+const REFS_BACKFILL_DONE = "refs_backfill_done",
+  REFS_BACKFILL_AT = "refs_backfill_at",
+  REFS_BACKFILL_FILLED = "refs_backfill_filled";
+export const REFS_BACKFILL_BATCH = 500;
 type WakePlan =
   | { to: string[] }
   | {
@@ -546,6 +565,14 @@ export class Book extends DurableObject<Env> {
       ["decisions", "agent_kind TEXT"],
       ["epics", "owner_set INTEGER"],
       ["messages", "shipped INTEGER"],
+      // Ids for agent and person references (refs plan, item 5): the agent (`a_` id) that wrote, acked, claimed or read,
+      // and who a message mentions (shared/refs/resolve.ts MessageRefs, JSON). Written, not read yet. Their UPDATE does
+      // not bump rev (src/bookChanges.ts UNLOGGED_COLUMNS).
+      ["messages", "agent_id TEXT"],
+      ["messages", "refs TEXT"],
+      ["acks", "agent_id TEXT"],
+      ["claims", "agent_id TEXT"],
+      ["receipts", "agent_id TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -554,8 +581,27 @@ export class Book extends DurableObject<Env> {
     this.migrateEpicStatus();
     this.requireThreadOrigin();
     this.requireThreadOwner();
-    // The change log (src/bookChanges.ts): after the ALTERs, as its triggers name those columns' tables.
-    this.sql.exec(CHANGES_SQL);
+    this.sql.exec(
+      `CREATE INDEX IF NOT EXISTS acks_agent_id ON acks (msg_id, agent_id)`,
+    );
+    // The change log (src/bookChanges.ts): after the ALTERs, as its triggers name those columns' tables. The update
+    // triggers of messages and acks log every column but the id columns (UPDATE OF, by exclusion, from the tables as
+    // they are). When that list changes (meta changes_v2), the old triggers are dropped first: IF NOT EXISTS keeps them.
+    const columns = (table: string) =>
+      this.sql
+        .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+        .toArray()
+        .map((c) => c.name);
+    const logged = {
+      messages: loggedColumns(columns("messages")),
+      acks: loggedColumns(columns("acks")),
+    };
+    const loggedKey = JSON.stringify(logged);
+    if (this.get("changes_v2") !== loggedKey) {
+      this.sql.exec(CHANGES_V2_DROP);
+      this.sql.exec(changesSql(logged));
+      this.set("changes_v2", loggedKey);
+    } else this.sql.exec(changesSql(logged));
     // Hook questions and their answers from before private_to: their human's alone too (src/privateAsk.ts).
     if (this.get("private_asks_v1") !== "1") {
       for (const q of BACKFILL_SQL) this.sql.exec(q);
@@ -2116,6 +2162,9 @@ export class Book extends DurableObject<Env> {
               ),
             )
           : new Map<string, WakePlan>();
+        // No wake plan read the room (roles, no seats, an error): the refs are written on their own.
+        if (m.refs == null)
+          this.storeRefs(m.id, m.text ?? "", m.author, m.mentions);
         const groups = new Map<string, { to?: string[]; emails: string[] }>();
         const held: [string, Extract<WakePlan, { hold: true }>][] = [];
         for (const e of members) {
@@ -2194,17 +2243,59 @@ export class Book extends DurableObject<Env> {
     if (this.roles().length) return out;
     const seats = await roomSeats(this.env.DB, bookId);
     if (!seats.length) return out;
-    const [sbx, off] = await Promise.all([
+    // The members' users rows also give the names and handles its refs resolve with (refs plan, item 7): a message
+    // with a mention costs no D1 read more than one without.
+    const [sbx, users] = await Promise.all([
       this.env.DB.prepare(`SELECT email, name FROM sandboxes WHERE book_id = ?`)
         .bind(bookId)
         .all<{ email: string; name: string }>(),
       this.env.DB.prepare(
-        `SELECT email FROM users WHERE router = 0 AND email IN (SELECT value FROM json_each(?))`,
+        `SELECT email, name, handle, router FROM users WHERE email IN (SELECT value FROM json_each(?))`,
       )
         .bind(JSON.stringify(members))
-        .all<{ email: string }>(),
+        .all<{
+          email: string;
+          name: string | null;
+          handle: string | null;
+          router: number | null;
+        }>(),
     ]);
-    const routerOff = new Set(off.results.map((r) => r.email));
+    const routerOff = new Set(
+      users.results.filter((r) => r.router === 0).map((r) => r.email),
+    );
+    if (m.refs == null) {
+      const refs = parseRefs(m.text ?? "").length
+        ? acceptClientRefs(
+            m.text ?? "",
+            m.mentions,
+            {
+              members,
+              names: Object.fromEntries(
+                users.results.flatMap((u) =>
+                  u.name ? [[u.email, u.name]] : [],
+                ),
+              ),
+              handles: Object.fromEntries(
+                users.results.flatMap((u) =>
+                  u.handle ? [[u.email, u.handle]] : [],
+                ),
+              ),
+              agents: seats.map((x) => ({
+                agent_id: x.agent_id,
+                owner: x.email,
+                name: x.name,
+              })),
+            },
+            m.author,
+          )
+        : { people: [], agents: [], unresolved: [] };
+      this.sql.exec(
+        `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
+        JSON.stringify(refs),
+        m.id,
+      );
+      m.refs = refs;
+    }
     for (const email of members) {
       const mine = seats.filter((s) => s.email === email);
       if (!mine.length || mine.some((s) => s.role)) continue;
@@ -3175,6 +3266,55 @@ export class Book extends DurableObject<Env> {
     );
   }
 
+  /** Who `text` by `author` mentions, as ids (shared/refs/resolve.ts), from the room's members and live seats. Reads D1
+   *  only when the text has an @tag. */
+  async refsOf(
+    text: string,
+    author: string,
+    sent?: SentRefs,
+  ): Promise<MessageRefs> {
+    if (!parseRefs(text).length)
+      return { people: [], agents: [], unresolved: [] };
+    const book = this.get("book_id") ?? "";
+    const [members, names, handles, seats] = await Promise.all([
+      this.members(),
+      this.names(),
+      this.handles(),
+      book ? roomSeats(this.env.DB, book) : Promise.resolve([]),
+    ]);
+    return acceptClientRefs(
+      text,
+      sent,
+      {
+        members,
+        names,
+        handles,
+        agents: seats.map((s) => ({
+          agent_id: s.agent_id,
+          owner: s.email,
+          name: s.name,
+        })),
+      },
+      author,
+    );
+  }
+  /** A new message's refs (refs plan, item 5): written after the insert, as an UPDATE of refs only, which does not bump
+   *  rev (src/bookChanges.ts UNLOGGED_COLUMNS). Only while it has none: an edit that came first wins. Written, not read
+   *  yet. */
+  storeRefs(id: number, text: string, author: string, sent?: SentRefs) {
+    this.ctx.waitUntil(
+      this.refsOf(text, author, sent)
+        .then((refs) => {
+          this.sql.exec(
+            `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
+            JSON.stringify(refs),
+            id,
+          );
+        })
+        .catch((e) => console.error("refs", String(e))),
+    );
+  }
+
   // ---- mutations (shared by humans over WS and by AI tools) ----
   addMessage(
     thread: string,
@@ -3195,6 +3335,10 @@ export class Book extends DurableObject<Env> {
       agentName?: string;
       agentKind?: string;
       shipped?: boolean;
+      /** The agent (`a_` id) that wrote it (refs plan, item 5). */
+      agentId?: string;
+      /** Who the client picked for its @tags (refs plan, item 6). */
+      mentions?: SentRefs;
     } = {},
   ): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
@@ -3222,7 +3366,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3241,8 +3385,13 @@ export class Book extends DurableObject<Env> {
         extra.agentName ?? null,
         extra.agentKind ?? null,
         extra.shipped ? 1 : null,
+        extra.agentId ?? null,
       )
       .one().id as number;
+    // A message that pokes the room gets its refs from the wake plan's reads (pokeMessage, refs plan item 7: no D1
+    // read of its own); a quiet or private one here.
+    if (extra.quiet || privateTo)
+      this.storeRefs(id, text, author, extra.mentions);
     const m: Msg = {
       id,
       thread,
@@ -3288,6 +3437,7 @@ export class Book extends DurableObject<Env> {
           text: previewText(text, extra.card, files),
           agent: extra.kind === "agent",
           name: extra.kind === "agent" ? (extra.agentName ?? null) : null,
+          agentId: extra.kind === "agent" ? (extra.agentId ?? null) : null,
         };
     if (!extra.quiet && !privateTo)
       this.ctx.waitUntil(
@@ -3307,8 +3457,15 @@ export class Book extends DurableObject<Env> {
             reply_to: replyTo,
             agent_name: extra.agentName ?? null,
             ts,
+            ...(extra.mentions ? { mentions: extra.mentions } : {}),
           },
-        }).then(() => this.readOnPost(author, byPerson, id)),
+        })
+          .catch((e) => {
+            // No poke, no wake plan: the refs are written on their own.
+            this.storeRefs(id, text, author, extra.mentions);
+            throw e;
+          })
+          .then(() => this.readOnPost(author, byPerson, id)),
       );
     if (!extra.quiet && !privateTo)
       this.readInThread(thread, id, byPerson ? author : null);
@@ -3367,11 +3524,7 @@ export class Book extends DurableObject<Env> {
     if (!bookId) return;
     const agents = await studioAgentsIn(this.env, bookId, m.author);
     if (!agents.length) return;
-    const named = new Set(
-      [...m.text.matchAll(/(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu)].map((x) =>
-        foldHandle(x[1]),
-      ),
-    );
+    const named = new Set(addressTags(m.text).map((x) => foldHandle(x)));
     const origin = publicOrigin(this.env);
     const book = await this.env.DB.prepare(
       `SELECT title FROM books WHERE id = ?`,
@@ -3723,7 +3876,7 @@ export class Book extends DurableObject<Env> {
           r.author === "ai"
             ? "@vibe"
             : r.kind === "agent"
-              ? `${r.via || "Claude"} de ${names[r.author] ?? r.author.split("@")[0]}`
+              ? viaLabel(r.via, names[r.author] ?? r.author.split("@")[0])
               : (names[r.author] ?? r.author.split("@")[0]);
         await db.batch(
           later.map((r) =>
@@ -3859,7 +4012,7 @@ export class Book extends DurableObject<Env> {
       r.kind === "agent"
         ? lang === "en"
           ? `${nm(r.author as string)}'s ${r.via || "Claude"}`
-          : `${r.via || "Claude"} de ${nm(r.author as string)}`
+          : viaLabel(r.via as string | null, nm(r.author as string))
         : nm(r.author as string);
     const recent = this.messages(thread, 14, to).filter((x) => x.text);
     const facts: MailFacts = {
@@ -3875,7 +4028,7 @@ export class Book extends DurableObject<Env> {
       context: recent
         .map(
           (x) =>
-            `${x.kind === "agent" ? `${x.via || "Claude"} de ${nm(x.author)}` : nm(x.author)}: ${x.text.slice(0, 400)}`,
+            `${x.kind === "agent" ? viaLabel(x.via, nm(x.author)) : nm(x.author)}: ${x.text.slice(0, 400)}`,
         )
         .join("\n"),
       people: [...new Set(recent.map((x) => nm(x.author)).concat(toName))],
@@ -4903,6 +5056,7 @@ export class Book extends DurableObject<Env> {
     id: number,
     by: { email: string; agent: boolean },
     text: string | null,
+    mentions?: SentRefs,
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     const row = this.sql
       .exec<{
@@ -4912,8 +5066,9 @@ export class Book extends DurableObject<Env> {
         files: string | null;
         card: string | null;
         deleted: number | null;
+        private_to: string | null;
       }>(
-        `SELECT author, kind, text, files, card, deleted FROM messages WHERE id = ?`,
+        `SELECT author, kind, text, files, card, deleted, private_to FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -4978,6 +5133,10 @@ export class Book extends DurableObject<Env> {
         error: `blocked: looks like a secret (${secret}). Never post secrets in a room; send them through a secure channel.`,
       };
     if (text === row.text) return { ok: true };
+    // The edited text is resolved again (refs plan, item 5); its mentions are not re-woken (the plan's risk note).
+    const refs = await this.refsOf(text, row.author, mentions).catch(
+      () => null,
+    );
     this.sql.exec(
       `INSERT INTO message_edits (msg_id, kind, text, by, ts) VALUES (?, 'edit', ?, ?, ?)`,
       id,
@@ -4986,12 +5145,22 @@ export class Book extends DurableObject<Env> {
       now,
     );
     this.sql.exec(
-      `UPDATE messages SET text = ?, edited = ? WHERE id = ?`,
+      `UPDATE messages SET text = ?, edited = ?, refs = ? WHERE id = ?`,
       text,
       now,
+      refs ? JSON.stringify(refs) : null,
       id,
     );
-    this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
+    this.broadcastAbout(id, {
+      t: "msgEdit",
+      id,
+      text,
+      edited: now,
+      // A private one's people stay out of what is sent (refs plan, revision 10); the stored refs keep them.
+      ...(refs
+        ? { refs: row.private_to ? { ...refs, people: [] } : refs }
+        : {}),
+    });
     return { ok: true };
   }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
@@ -5611,7 +5780,13 @@ export class Book extends DurableObject<Env> {
       lastId?: number;
       human?: number;
       agent?: number;
-      last?: { by: string; text: string; agent: boolean; name?: string | null };
+      last?: {
+        by: string;
+        text: string;
+        agent: boolean;
+        name?: string | null;
+        agentId?: string | null;
+      };
       msg?: Parameters<Book["addrInput"]>[1];
     } = {},
   ) {
@@ -5625,6 +5800,7 @@ export class Book extends DurableObject<Env> {
          last_text = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?10 ELSE last_text END,
          last_agent = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?11 ELSE last_agent END,
          last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
+         last_agent_agent_id = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?13 ELSE last_agent_agent_id END,
          last_msg_id = max(coalesce(last_msg_id, 0), coalesce(?5, 0)),
          last_human_id = max(coalesce(last_human_id, 0), coalesce(?6, 0)), last_agent_id = max(coalesce(last_agent_id, 0), coalesce(?7, 0)) WHERE id = ?8`,
     )
@@ -5641,6 +5817,7 @@ export class Book extends DurableObject<Env> {
         fields.last?.text ?? null,
         fields.last?.agent ? 1 : 0,
         fields.last?.agent ? (fields.last.name ?? null) : null,
+        fields.last?.agent ? (fields.last.agentId ?? null) : null,
       )
       .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
@@ -5653,11 +5830,23 @@ export class Book extends DurableObject<Env> {
   async lastAgentName(bookId: string): Promise<string | null> {
     this.bind(bookId);
     const r = this.sql
-      .exec<{ kind: string | null; agent_name: string | null }>(
-        `SELECT kind, agent_name FROM messages WHERE for_who IS NULL AND private_to IS NULL ORDER BY id DESC LIMIT 1`,
+      .exec<{
+        kind: string | null;
+        agent_name: string | null;
+        agent_id: string | null;
+      }>(
+        `SELECT kind, agent_name, agent_id FROM messages WHERE for_who IS NULL AND private_to IS NULL ORDER BY id DESC LIMIT 1`,
       )
       .toArray()[0];
-    const name = r?.kind === "agent" ? r.agent_name : null;
+    // Through its agent id (refs plan, item 8), the stored name for a row from before ids.
+    const name =
+      r?.kind === "agent"
+        ? ((r.agent_id
+            ? (await agentNamesById(this.env.DB, bookId, [r.agent_id])).get(
+                r.agent_id,
+              )
+            : undefined) ?? r.agent_name)
+        : null;
     if (name)
       await this.env.DB.prepare(
         `UPDATE books SET last_agent_name = ?1 WHERE id = ?2 AND last_agent = 1 AND last_agent_name IS NULL`,
@@ -5808,6 +5997,206 @@ export class Book extends DurableObject<Env> {
   // ---- agents (MCP, called over RPC by the Worker after it checked membership) ----
   bind(bookId: string) {
     if (!this.get("book_id")) this.set("book_id", bookId);
+    // The ids of rows from before them (refs plan, item 9): started lazily, then chained by the alarm.
+    if (!this.backfillAsked && this.get(REFS_BACKFILL_DONE) !== "1") {
+      this.backfillAsked = true;
+      this.ctx.waitUntil(this.wakeAt(Date.now() + 5_000).catch(() => {}));
+    }
+  }
+  private backfillAsked = false;
+  /** One batch of the refs backfill (refs plan, item 9): REFS_BACKFILL_BATCH messages after the cursor get the agent
+   *  id of the agent that wrote them, and their acks and claims theirs, from evidence only: the connection id the row
+   *  keeps (a post's client_id `<conn>:<id>`, an ack's or claim's agent) that maps to exactly one agent seat of this
+   *  room (agents.id, conn_id or prev_conn_id; removed seats too). No names. A message with no refs gets its tokens
+   *  as unresolved: today's room is not the one it was written in. Only agent_id and refs are written (no rev,
+   *  src/bookChanges.ts UNLOGGED_COLUMNS). Idempotent (only NULLs are filled) and resumable (meta cursor). true =
+   *  more to do. */
+  async backfillRefs(): Promise<boolean> {
+    if (this.get(REFS_BACKFILL_DONE) === "1") return false;
+    const book = this.get("book_id");
+    if (!book) return false;
+    const from = Number(this.get(REFS_BACKFILL_AT) ?? 0);
+    const msgs = this.sql
+      .exec<{
+        id: number;
+        kind: string | null;
+        client_id: string | null;
+        agent_id: string | null;
+        refs: string | null;
+        text: string | null;
+        author: string;
+      }>(
+        `SELECT id, kind, client_id, agent_id, refs, text, author FROM messages WHERE id > ? ORDER BY id LIMIT ?`,
+        from,
+        REFS_BACKFILL_BATCH,
+      )
+      .toArray();
+    const ids = msgs.map((m) => m.id);
+    const acks = ids.length
+      ? this.sql
+          .exec<{ msg_id: number; agent: string; email: string }>(
+            `SELECT msg_id, agent, email FROM acks WHERE agent_id IS NULL AND msg_id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify(ids),
+          )
+          .toArray()
+      : [];
+    const claims = ids.length
+      ? this.sql
+          .exec<{ msg_id: number; agent: string; email: string }>(
+            `SELECT msg_id, agent, email FROM claims WHERE agent_id IS NULL AND msg_id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify(ids),
+          )
+          .toArray()
+      : [];
+    // Receipts are one row per connection: all of them with the first batch.
+    const receipts = !from
+      ? this.sql
+          .exec<{ agent: string; email: string }>(
+            `SELECT agent, email FROM receipts WHERE agent_id IS NULL`,
+          )
+          .toArray()
+      : [];
+    const posts = msgs.flatMap((m) =>
+      m.kind === "agent" && !m.agent_id && m.client_id?.includes(":")
+        ? [{ id: m.id, conn: m.client_id.split(":")[0]!, email: m.author }]
+        : [],
+    );
+    const conns = [
+      ...new Set(
+        [...posts, ...acks, ...claims, ...receipts].map((x) =>
+          "conn" in x ? x.conn : x.agent,
+        ),
+      ),
+    ];
+    const seats = await refsEvidence(this.env.DB, book, conns);
+    // Exactly one seat of that person for that connection, or nothing.
+    const one = (conn: string, email: string) => {
+      const hit = [
+        ...new Set(
+          seats
+            .filter((x) => x.conn === conn && x.email === email)
+            .map((x) => x.agent_id),
+        ),
+      ];
+      return hit.length === 1 ? hit[0]! : null;
+    };
+    let n = 0;
+    for (const p of posts) {
+      const id = one(p.conn, p.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE messages SET agent_id = ? WHERE id = ? AND agent_id IS NULL`,
+          id,
+          p.id,
+        ).rowsWritten;
+    }
+    for (const a of acks) {
+      const id = one(a.agent, a.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE acks SET agent_id = ? WHERE msg_id = ? AND agent = ? AND agent_id IS NULL`,
+          id,
+          a.msg_id,
+          a.agent,
+        ).rowsWritten;
+    }
+    for (const c of claims) {
+      const id = one(c.agent, c.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE claims SET agent_id = ? WHERE msg_id = ? AND agent_id IS NULL`,
+          id,
+          c.msg_id,
+        ).rowsWritten;
+    }
+    for (const r of receipts) {
+      const id = one(r.agent, r.email);
+      if (id)
+        n += this.sql.exec(
+          `UPDATE receipts SET agent_id = ? WHERE agent = ? AND agent_id IS NULL`,
+          id,
+          r.agent,
+        ).rowsWritten;
+    }
+    for (const m of msgs)
+      if (m.refs == null) {
+        const tokens = parseRefs(m.text ?? "");
+        this.sql.exec(
+          `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
+          JSON.stringify({
+            people: [],
+            agents: [],
+            unresolved: tokens.map((t) => ({
+              raw: t.raw,
+              start: t.start,
+              end: t.end,
+            })),
+          }),
+          m.id,
+        );
+      }
+    const filled = Number(this.get(REFS_BACKFILL_FILLED) ?? 0) + n;
+    this.set(REFS_BACKFILL_FILLED, String(filled));
+    if (msgs.length === REFS_BACKFILL_BATCH) {
+      this.set(REFS_BACKFILL_AT, String(msgs[msgs.length - 1]!.id));
+      return true;
+    }
+    // Done: the D1 rows that point at this room's messages, then the metric.
+    await this.backfillD1(book).catch((e) =>
+      console.error("refs backfill d1", String(e)),
+    );
+    this.set(REFS_BACKFILL_DONE, "1");
+    const agentPosts = this.sql
+      .exec<{ n: number; with_id: number }>(
+        `SELECT count(*) AS n, count(agent_id) AS with_id FROM messages WHERE kind = 'agent'`,
+      )
+      .one();
+    this.ctx.waitUntil(
+      track(this.env, "refs_backfill", {
+        dims: {
+          book,
+          agent_posts: String(agentPosts.n),
+          with_id: String(agentPosts.with_id),
+          filled: String(filled),
+        },
+      }).catch(() => {}),
+    );
+    return false;
+  }
+  /** router_feedback, router_cases and books.last_agent_agent_id from this room's messages' agent ids (refs plan, item
+   *  9): only where the message is an agent's and its id is known. */
+  private async backfillD1(book: string) {
+    const known = this.sql
+      .exec<{ id: number; agent_id: string }>(
+        `SELECT id, agent_id FROM messages WHERE kind = 'agent' AND agent_id IS NOT NULL`,
+      )
+      .toArray();
+    const last = this.sql
+      .exec<{ agent_id: string | null; kind: string | null }>(
+        `SELECT agent_id, kind FROM messages WHERE for_who IS NULL AND private_to IS NULL ORDER BY id DESC LIMIT 1`,
+      )
+      .toArray()[0];
+    const db = this.env.DB;
+    const pairs = JSON.stringify(known.map((k) => [k.id, k.agent_id]));
+    const set = (table: string) =>
+      db
+        .prepare(
+          `UPDATE ${table} SET agent_id = (SELECT json_extract(p.value, '$[1]') FROM json_each(?2) p WHERE json_extract(p.value, '$[0]') = ${table}.msg_id)
+           WHERE book_id = ?1 AND agent_id IS NULL AND msg_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?2))`,
+        )
+        .bind(book, pairs);
+    await db.batch([
+      ...(known.length ? [set("router_feedback"), set("router_cases")] : []),
+      ...(last?.kind === "agent" && last.agent_id
+        ? [
+            db
+              .prepare(
+                `UPDATE books SET last_agent_agent_id = ?2 WHERE id = ?1 AND last_agent = 1 AND last_agent_agent_id IS NULL`,
+              )
+              .bind(book, last.agent_id),
+          ]
+        : []),
+    ]);
   }
   /** The room's language = its owner's (users.lang), for what @vibe writes here: notes, nudges, suggestions. */
   get en() {
@@ -5870,7 +6259,13 @@ export class Book extends DurableObject<Env> {
       text: string | null;
       reply_to: number | null;
       agent_name: string | null;
+      /** The agent that wrote it (refs plan, items 5 and 8). */
+      agent_id?: string | null;
       ts: number;
+      /** messages.refs (JSON or parsed): the @ step by id (refs plan, item 7). */
+      refs?: MessageRefs | string | null;
+      /** A new message's client picks (refs plan, item 6), for wakePlan's refs. */
+      mentions?: SentRefs;
     },
     handles: string[],
   ): AddrMsg {
@@ -5887,8 +6282,9 @@ export class Book extends DurableObject<Env> {
             author: string;
             kind: string | null;
             agent_name: string | null;
+            agent_id: string | null;
           }>(
-            `SELECT author, kind, agent_name FROM messages WHERE id = ?`,
+            `SELECT author, kind, agent_name, agent_id FROM messages WHERE id = ?`,
             m.reply_to,
           )
           .toArray()[0]
@@ -5897,29 +6293,35 @@ export class Book extends DurableObject<Env> {
       m.thread === "main" || m.thread === CALL_THREAD
         ? undefined
         : this.sql
-            .exec<{ name: string }>(
-              `SELECT name FROM (
-                 SELECT agent_name AS name, ts FROM messages WHERE thread = ?1 AND author = ?2 AND kind = 'agent' AND agent_name IS NOT NULL AND id < ?3
+            .exec<{ name: string | null; agent_id: string | null }>(
+              `SELECT name, agent_id FROM (
+                 SELECT agent_name AS name, agent_id, ts FROM messages WHERE thread = ?1 AND author = ?2 AND kind = 'agent' AND (agent_id IS NOT NULL OR agent_name IS NOT NULL) AND id < ?3
                  UNION ALL
-                 SELECT a.name, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
-                 WHERE x.thread = ?1 AND a.email = ?2 AND a.name IS NOT NULL AND a.status IN ('doing', 'done', 'blocked') AND a.ts < ?4
+                 SELECT a.name, a.agent_id, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
+                 WHERE x.thread = ?1 AND a.email = ?2 AND (a.agent_id IS NOT NULL OR a.name IS NOT NULL) AND a.status IN ('doing', 'done', 'blocked') AND a.ts < ?4
                ) ORDER BY ts DESC LIMIT 1`,
               m.thread,
               email,
               m.id,
               m.ts,
             )
-            .toArray()[0]?.name;
+            .toArray()[0];
+    const replyAgent =
+      replied && replied.author === email && replied.kind === "agent"
+        ? replied
+        : null;
     return {
       from,
-      at: handlesOf(m.text ?? ""),
-      reply_agent:
-        replied && replied.author === email && replied.kind === "agent"
-          ? replied.agent_name
-          : null,
-      thread_owner: owner ?? null,
+      at: addressHandles(m.text ?? ""),
+      reply_agent: replyAgent?.agent_name ?? null,
+      thread_owner: owner?.name ?? null,
       agent_name: from === "own_agent" ? m.agent_name : null,
+      // The same by agent id (refs plan, item 8): address() matches these first; a row from before ids has none.
+      reply_agent_id: replyAgent?.agent_id ?? null,
+      thread_owner_id: owner?.agent_id ?? null,
+      agent_id: from === "own_agent" ? (m.agent_id ?? null) : null,
       handles,
+      at_ids: addressedIds(m.refs),
     };
   }
   /** The person's agents that are not seats but have @names here: their sandboxes and the room's roles. */
@@ -5935,10 +6337,10 @@ export class Book extends DurableObject<Env> {
     const rows = this.sql
       .exec<{ name: string; thread: string; ts: number }>(
         `SELECT name, thread, max(ts) AS ts FROM (
-           SELECT agent_name AS name, thread, ts FROM messages WHERE author = ?1 AND kind = 'agent' AND agent_name IS NOT NULL AND ts > ?2
+           SELECT coalesce(agent_id, agent_name) AS name, thread, ts FROM messages WHERE author = ?1 AND kind = 'agent' AND (agent_id IS NOT NULL OR agent_name IS NOT NULL) AND ts > ?2
            UNION ALL
-           SELECT a.name, x.thread, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
-           WHERE a.email = ?1 AND a.name IS NOT NULL AND a.status IN ('doing', 'done', 'blocked') AND a.ts > ?2
+           SELECT coalesce(a.agent_id, a.name), x.thread, a.ts FROM acks a JOIN messages x ON x.id = a.msg_id
+           WHERE a.email = ?1 AND (a.agent_id IS NOT NULL OR a.name IS NOT NULL) AND a.status IN ('doing', 'done', 'blocked') AND a.ts > ?2
          ) WHERE thread != 'main' AND thread != ?3 GROUP BY name, thread ORDER BY ts DESC LIMIT 60`,
         email,
         now - 7 * 86400_000,
@@ -5976,10 +6378,11 @@ export class Book extends DurableObject<Env> {
     bookId: string,
     email: string,
     rows: Parameters<Book["addrInput"]>[1][],
+    room?: Awaited<ReturnType<typeof roomSeats>>,
   ) {
     const out = new Map<
       number,
-      Address & { decided?: string; offline?: string[] }
+      Address & { decided?: string; offline?: string[]; agent_ids?: string[] }
     >();
     if (!rows.length) return out;
     const ids = rows.map((m) => m.id);
@@ -5996,7 +6399,9 @@ export class Book extends DurableObject<Env> {
           to_by: string | null;
         }>()
     ).results;
-    const seats = await seatsOf(this.env.DB, email, bookId);
+    const seats = room
+      ? room.filter((x) => x.email === email)
+      : await seatIdsOf(this.env.DB, email, bookId);
     const handles = await this.ownHandles(bookId, email);
     const list = (j: string | null) => {
       try {
@@ -6018,8 +6423,13 @@ export class Book extends DurableObject<Env> {
           ? { ids, names, by: (r.to_by ?? "any") as Address["by"] }
           : address(this.addrInput(email, m, handles), seats);
       const off = offline(a.ids);
+      // The seats' agent ids (refs plan, item 6): a seat removed since has none.
+      const agentIds = a.ids.flatMap((id) =>
+        seats.filter((x) => x.id === id).map((x) => x.agent_id),
+      );
       out.set(m.id, {
         ...a,
+        agent_ids: agentIds,
         ...(off.length ? { offline: off } : {}),
         ...(r ? { decided: r.decision } : {}),
       });
@@ -6058,7 +6468,7 @@ export class Book extends DurableObject<Env> {
         agent_name: string | null;
         ts: number;
       }>(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
         since,
       )
       .toArray();
@@ -6132,7 +6542,7 @@ export class Book extends DurableObject<Env> {
     const epics = this.epics().filter((e) => !(Number(e.done) > 0));
     const rows = this.sql
       .exec(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
         since,
       )
       .toArray();
@@ -6185,7 +6595,7 @@ export class Book extends DurableObject<Env> {
         // What its address needs (src/router-rule.ts address): the router stores the address with its decision.
         addr: this.addrInput(
           email,
-          m as Parameters<Book["addrInput"]>[1],
+          m as unknown as Parameters<Book["addrInput"]>[1],
           handles,
         ),
       };
@@ -6239,14 +6649,16 @@ export class Book extends DurableObject<Env> {
       handles: await this.handles(),
     };
     const mine = { has: (tag: string) => mentionWho(tag, tagPeople) === email };
+    // The room's live seats, read once: the address of each message and participants (refs plan, item 6).
+    const seatsNow = await roomSeats(this.env.DB, bookId);
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) =>
       tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
     // @<sandbox name> in your human's message addresses that one agent; the others leave it alone.
     const toAgents = (t: string) => [
       ...new Set(
-        [...t.matchAll(/(?:^|[\s(])@([\p{L}\p{N}._-]+)/gu)]
-          .map((m) => foldHandle(m[1]))
+        addressTags(t)
+          .map((m) => foldHandle(m))
           .filter((h) => to.agents.includes(h)),
       ),
     ];
@@ -6332,8 +6744,11 @@ export class Book extends DurableObject<Env> {
               text: m.text ?? null,
               reply_to: m.reply_to ?? null,
               agent_name: m.agent_name ?? null,
+              agent_id: m.agent_id ?? null,
               ts: m.ts,
+              refs: m.refs ?? null,
             })),
+            seatsNow,
           )
         : undefined;
     const forMeByAddr = (id: number) =>
@@ -6343,8 +6758,17 @@ export class Book extends DurableObject<Env> {
       ? this.claimsOf(own.map((m) => m.id))
       : new Map<
           number,
-          { agent: string; email: string; name: string | null }
+          {
+            agent: string;
+            email: string;
+            name: string | null;
+            agent_id: string | null;
+          }
         >();
+    const claimedById = (id: number) => {
+      const c = claims.get(id);
+      return c && c.email === email ? (c.agent_id ?? undefined) : undefined;
+    };
     const claimedBy = (id: number) => {
       const c = claims.get(id);
       return c && c.email === email ? (c.name ?? "agent") : undefined;
@@ -6393,14 +6817,29 @@ export class Book extends DurableObject<Env> {
             : undefined,
         claimed_by:
           m.author === email && !m.kind && claimedBy(m.id)
-            ? `@${claimedBy(m.id)}`
+            ? agentLabel(claimedBy(m.id)!)
             : undefined,
+        // The same as ids (refs plan, item 6): to_agent and claimed_by stay as they were.
+        to_agent_ids:
+          m.author === email && !m.kind
+            ? ((ids) => (ids?.length ? ids : undefined))(
+                addr?.has(m.id)
+                  ? addr.get(m.id)!.agent_ids
+                  : m.refs?.agents
+                      .filter((a) => a.addresses)
+                      .map((a) => a.agent_id),
+              )
+            : undefined,
+        claimed_by_id:
+          m.author === email && !m.kind ? claimedById(m.id) : undefined,
+        agent_id: m.agent_id || undefined,
+        refs: m.refs,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
         queued:
           m.author === email && !m.kind && addr?.get(m.id)?.offline?.length
             ? `${addr
                 .get(m.id)!
-                .offline!.map((n) => `@${n}`)
+                .offline!.map((n) => agentLabel(n))
                 .join(", ")} offline: queued until it is back`
             : undefined,
         not_for_you:
@@ -6510,6 +6949,34 @@ export class Book extends DurableObject<Env> {
       members: tagPeople.members.map((e) =>
         tagPeople.handles[e] ? `${who(e)} @${tagPeople.handles[e]}` : who(e),
       ),
+      // Who the ids in refs, to_agent_ids and claimed_by_id are (refs plan, item 6): the members and their agents'
+      // live seats. Someone who left is not here.
+      participants: {
+        people: Object.fromEntries(
+          tagPeople.members.map((e) => [
+            e,
+            {
+              ...(tagPeople.handles[e] ? { handle: tagPeople.handles[e] } : {}),
+              ...(names[e] ? { name: who(e).replace(/ <[^>]*>$/, "") } : {}),
+            },
+          ]),
+        ),
+        agents: Object.fromEntries(
+          seatsNow
+            .filter((x) => tagPeople.members.includes(x.email))
+            .map((x) => [
+              x.agent_id,
+              {
+                name: x.name,
+                owner: x.email,
+                full: agentFullName(
+                  x.name,
+                  ownerHandle(x.email, tagPeople.handles[x.email]),
+                ),
+              },
+            ]),
+        ),
+      },
       how_to_mention:
         "To mention a person, write their @handle from members (e.g. @valls), not their first name: first names can repeat and then reach no one.",
       doc: cutDoc(
@@ -6669,6 +7136,9 @@ export class Book extends DurableObject<Env> {
     agentKind?: string,
     autoApproved = false,
     shipped = false,
+    agentId?: string,
+    /** Who its @tags are (refs plan, item 10): checked against the text (acceptClientRefs). */
+    mentions?: SentRefs,
   ) {
     this.bind(bookId);
     const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
@@ -6779,6 +7249,8 @@ export class Book extends DurableObject<Env> {
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
       agentKind: agentKind?.slice(0, 20) || undefined,
       shipped: (shipped && done) || undefined,
+      agentId: agentId || undefined,
+      mentions,
     });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
@@ -6966,10 +7438,12 @@ export class Book extends DurableObject<Env> {
    *  several of their agents. */
   claimOf(id: number) {
     return this.sql
-      .exec<{ agent: string; email: string; name: string | null }>(
-        `SELECT agent, email, name FROM claims WHERE msg_id = ?`,
-        id,
-      )
+      .exec<{
+        agent: string;
+        email: string;
+        name: string | null;
+        agent_id: string | null;
+      }>(`SELECT agent, email, name, agent_id FROM claims WHERE msg_id = ?`, id)
       .toArray()[0];
   }
   /** The claims of these messages, by message id. */
@@ -6977,7 +7451,12 @@ export class Book extends DurableObject<Env> {
     if (!ids.length)
       return new Map<
         number,
-        { agent: string; email: string; name: string | null }
+        {
+          agent: string;
+          email: string;
+          name: string | null;
+          agent_id: string | null;
+        }
       >();
     const rows = this.sql
       .exec<{
@@ -6985,8 +7464,9 @@ export class Book extends DurableObject<Env> {
         agent: string;
         email: string;
         name: string | null;
+        agent_id: string | null;
       }>(
-        `SELECT msg_id, agent, email, name FROM claims WHERE msg_id IN (SELECT value FROM json_each(?))`,
+        `SELECT msg_id, agent, email, name, agent_id FROM claims WHERE msg_id IN (SELECT value FROM json_each(?))`,
         JSON.stringify(ids),
       )
       .toArray();
@@ -7003,7 +7483,7 @@ export class Book extends DurableObject<Env> {
     msgId?: number,
     status = "doing",
     rawNote = "",
-    self?: { name: string; kind: string },
+    self?: { name: string; kind: string; id?: string },
   ) {
     this.bind(bookId);
     let shared = false;
@@ -7028,9 +7508,11 @@ export class Book extends DurableObject<Env> {
               text: string | null;
               reply_to: number | null;
               agent_name: string | null;
+              agent_id: string | null;
               ts: number;
+              refs: string | null;
             }>(
-              `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, ts FROM messages WHERE id = ?`,
+              `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id = ?`,
               id,
             )
             .toArray()[0]
@@ -7064,7 +7546,7 @@ export class Book extends DurableObject<Env> {
     msgId?: number,
     status = "doing",
     rawNote = "",
-    self?: { name: string; kind: string },
+    self?: { name: string; kind: string; id?: string },
     shared = false,
   ) {
     this.bind(bookId);
@@ -7144,29 +7626,45 @@ export class Book extends DurableObject<Env> {
     // write no ack, so the room shows only the owner under the message, and the thread's owner (addrInput) is it.
     if (shared && status === "doing")
       this.sql.exec(
-        `INSERT INTO claims (msg_id, agent, email, name, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        `INSERT INTO claims (msg_id, agent, email, name, ts, agent_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
         id,
         agent,
         email,
         name,
         Date.now(),
+        self?.id ?? null,
       );
     const claim = this.claimOf(id as number);
     const own = claim?.email === email;
-    // The same seat (its @name) with a new session (/clear, a reconnect) still owns its claim.
-    if (own && claim.agent !== agent && !(name && claim.name === name))
+    // The same seat with a new session (/clear, a reconnect) still owns its claim: by agent id, or by @name on a row
+    // written before ids (refs plan, item 8).
+    const sameSeat =
+      self?.id && claim?.agent_id
+        ? claim.agent_id === self.id
+        : !!name && claim?.name === name;
+    if (own && claim.agent !== agent && !sameSeat)
       return {
         ok: true,
         message_id: id,
         claimed: false,
-        by: `@${claim.name ?? "agent"}`,
-        how: `@${claim.name ?? "another agent"} of your human took this message first. Do not act on it and do not reply to it.`,
+        by: agentLabel(claim.name ?? "agent"),
+        how: `${agentLabel(claim.name ?? "another agent")} of your human took this message first. Do not act on it and do not reply to it.`,
       };
     const claimed = own ? { claimed: true } : {};
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two
     // agents of one person have two names, so their acks stay side by side (before, the same model label erased the
     // other's).
-    if (name)
+    // By agent id, or by @name on a row written before ids (refs plan, item 8): a renamed seat is still the same one.
+    if (self?.id)
+      this.sql.exec(
+        `DELETE FROM acks WHERE msg_id = ? AND email = ? AND (agent_id = ? OR (agent_id IS NULL AND name = ?)) AND agent != ?`,
+        id,
+        email,
+        self.id,
+        name,
+        agent,
+      );
+    else if (name)
       this.sql.exec(
         `DELETE FROM acks WHERE msg_id = ? AND email = ? AND name = ? AND agent != ?`,
         id,
@@ -7175,10 +7673,10 @@ export class Book extends DurableObject<Env> {
         agent,
       );
     this.sql.exec(
-      `INSERT INTO acks (msg_id, agent, email, who, status, note, ts, name, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+      `INSERT INTO acks (msg_id, agent, email, who, status, note, ts, name, kind, agent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
          coalesce(?8, (SELECT name FROM acks WHERE agent = ?2 AND name IS NOT NULL ORDER BY ts DESC LIMIT 1)),
-         coalesce(?9, (SELECT kind FROM acks WHERE agent = ?2 AND kind IS NOT NULL ORDER BY ts DESC LIMIT 1)))
-       ON CONFLICT DO UPDATE SET status = excluded.status, note = excluded.note, who = excluded.who, ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind)`,
+         coalesce(?9, (SELECT kind FROM acks WHERE agent = ?2 AND kind IS NOT NULL ORDER BY ts DESC LIMIT 1)), ?10)
+       ON CONFLICT DO UPDATE SET status = excluded.status, note = excluded.note, who = excluded.who, ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind), agent_id = coalesce(excluded.agent_id, agent_id)`,
       id,
       agent,
       email,
@@ -7188,6 +7686,7 @@ export class Book extends DurableObject<Env> {
       Date.now(),
       name,
       self?.kind.slice(0, 20) || null,
+      self?.id ?? null,
     );
     this.pushAcks(`msg_id = ? AND agent = ?`, id, agent);
     if (status === "doing" || status === "done")
@@ -7611,6 +8110,8 @@ export class Book extends DurableObject<Env> {
     delivered: number;
     name?: string;
     kind?: string;
+    /** The agent (`a_` id), refs plan item 5. */
+    agent_id?: string;
   }) {
     const old = this.sql
       .exec<{
@@ -7634,8 +8135,8 @@ export class Book extends DurableObject<Env> {
       (!name || old.name === name) &&
       (!kind || old.kind === kind);
     this.sql.exec(
-      `INSERT INTO receipts (agent, email, who, read, delivered, ts, name, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(agent) DO UPDATE SET who = excluded.who, read = max(read, excluded.read), delivered = max(delivered, excluded.delivered), ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind)`,
+      `INSERT INTO receipts (agent, email, who, read, delivered, ts, name, kind, agent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(agent) DO UPDATE SET who = excluded.who, read = max(read, excluded.read), delivered = max(delivered, excluded.delivered), ts = excluded.ts, name = coalesce(excluded.name, name), kind = coalesce(excluded.kind, kind), agent_id = coalesce(excluded.agent_id, agent_id)`,
       r.agent,
       r.email,
       r.who.slice(0, 40),
@@ -7644,6 +8145,7 @@ export class Book extends DurableObject<Env> {
       Date.now(),
       name,
       kind,
+      r.agent_id ?? null,
     );
     // Every listener's wait/read lands here: push only when a ✓ moves (a busy room sent the same list 1000×/day), and
     // at most one push per ~2s per room (10 agents reading one message were 10 full lists to every tab: 118 MB in a day).
@@ -8010,6 +8512,7 @@ export class Book extends DurableObject<Env> {
       routed?: boolean;
       files?: string[];
       poll?: { question: string; options: string[]; multi?: boolean };
+      mentions?: SentRefs;
     },
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
@@ -8064,7 +8567,11 @@ export class Book extends DurableObject<Env> {
     // nor files, the poll's message carries the send's client_id, so a retry finds it.
     const said =
       text || files.length
-        ? this.addMessage(thread, email, text, { files, clientId })
+        ? this.addMessage(thread, email, text, {
+            files,
+            clientId,
+            mentions: send?.mentions,
+          })
         : null;
     const polled = poll
       ? this.createPoll(
@@ -8444,12 +8951,10 @@ export class Book extends DurableObject<Env> {
     // human for a thread from its own line; a backlog thread has none. createEpic sets it, in the same insert.
     const id = this.createEpic(
       t,
-      (tasks.length ? tasks : [t])
-        .slice(0, 12)
-        .map((title) => ({
-          title,
-          owner: backlog || answer ? undefined : email,
-        })),
+      (tasks.length ? tasks : [t]).slice(0, 12).map((title) => ({
+        title,
+        owner: backlog || answer ? undefined : email,
+      })),
       [email.toLowerCase()],
       why,
       undefined,
@@ -8764,6 +9269,37 @@ export class Book extends DurableObject<Env> {
   // `before`: messages older than that id (the next page). `more`: an older match exists.
   // ponytail: LIKE scan over the room's messages; FTS5 if a room's history makes it slow.
   // The call chat is only seen beside the call's stage: its messages are not search results.
+  /** search, with each agent message's name read by its agent id (refs plan, item 11): a renamed agent shows its
+   *  current name; a message without an id keeps the name it was posted with. */
+  async searchNamed(
+    bookId: string,
+    q: string,
+    limit = 8,
+    viewer = "",
+    filter: { from?: string; before?: number } = {},
+  ) {
+    const out = this.search(bookId, q, limit, viewer, filter);
+    const agents = out.messages.filter((m) => m.by_agent).map((m) => m.id);
+    if (!agents.length) return out;
+    const ids = new Map(
+      this.sql
+        .exec<{ id: number; agent_id: string | null }>(
+          `SELECT id, agent_id FROM messages WHERE id IN (SELECT value FROM json_each(?))`,
+          JSON.stringify(agents),
+        )
+        .toArray()
+        .filter((r) => r.agent_id)
+        .map((r) => [r.id, r.agent_id as string]),
+    );
+    const names = await agentNamesById(this.env.DB, bookId, [...ids.values()]);
+    return {
+      ...out,
+      messages: out.messages.map((m) => {
+        const name = names.get(ids.get(m.id) ?? "");
+        return name ? { ...m, agent_name: name } : m;
+      }),
+    };
+  }
   search(
     bookId: string,
     q: string,
@@ -9373,6 +9909,7 @@ export class Book extends DurableObject<Env> {
           files,
           replyTo,
           clientId: m.client_id,
+          mentions: m.mentions,
         });
         // The file open beside the chat when they wrote (Gui #2408): "isso aqui" means that page, so their Claude
         // gets it with the message (read_room viewing).
@@ -9603,6 +10140,7 @@ export class Book extends DurableObject<Env> {
           Number(m.id),
           { email, agent: false },
           m.t === "msg.edit" ? m.text : null,
+          m.t === "msg.edit" ? m.mentions : undefined,
         );
         if (!r.ok) return new Refused(r.error);
         this.ctx.waitUntil(
@@ -10174,6 +10712,10 @@ export class Book extends DurableObject<Env> {
   }
 
   async alarm() {
+    // The refs backfill, one batch per alarm, chained while there is more (refs plan, item 9).
+    await this.backfillRefs()
+      .then((more) => (more ? this.wakeAt(Date.now() + 1_000) : undefined))
+      .catch((e) => console.error("refs backfill", String(e)));
     this.ringTimeout();
     this.dropGhosts();
     await this.refreshLang().catch(() => {});

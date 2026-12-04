@@ -143,6 +143,17 @@ export const FilesPatchSchema = z.object({
   removed: strings,
 });
 export type FilesPatch = z.infer<typeof FilesPatchSchema>;
+/** Who a message mentions (shared/refs/resolve.ts MessageRefs): ids and spans in its text. */
+const span = { start: z.number(), end: z.number() };
+export const MessageRefsSchema = z.object({
+  people: z.array(z.object({ email: z.string(), ...span })),
+  agents: z.array(
+    z.object({ agent_id: z.string(), ...span, addresses: z.boolean() }),
+  ),
+  room: z.optional(z.literal(true)),
+  unresolved: z.array(z.object({ raw: z.string(), ...span })),
+});
+
 export const MessageSchema = z.object({
   id: num,
   thread: str,
@@ -181,6 +192,10 @@ export const MessageSchema = z.object({
   // When it was last edited / deleted (Gui #4276). A deleted message keeps its place with no text, files or card.
   edited: maybe(num),
   deleted: maybe(num),
+  // The agent (`a_` id) that posted it, and who it mentions as ids (refs plan, items 5 and 6). Absent = an older
+  // message, or none: the text decides.
+  agent_id: opt(str),
+  refs: opt(MessageRefsSchema),
 });
 export type Message = z.infer<typeof MessageSchema>;
 /** An earlier version of a message (message_edits), which only the room owner gets. */

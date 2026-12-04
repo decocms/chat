@@ -5,7 +5,6 @@
 // (Gimenes #5427): a number until you read it; other people's Claudes make none for you.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
-import { waitCount } from "../web/features/waits/model";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -19,6 +18,9 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
+/** The messages that wait on you (m<id>): reading them clears them. */
+const messageWaits = (refs: string[]) =>
+  refs.filter((ref) => ref.startsWith("m")).length;
 const voce = "voce@example.com",
   other = "other@example.com";
 
@@ -129,15 +131,15 @@ test("reading past a mention clears it; a task in review and Claude's questions 
   const f = fixture();
   for (const ref of ["m5", "m12", "t7", "a20", "b21"]) f.wait(ref);
   f.wait("m5", other);
-  expect(waitCount(f.refs().map((ref) => ({ ref })))).toBe(2); // the room's red number: the two mentions
+  expect(messageWaits(f.refs())).toBe(2); // the room's red number: the two mentions
   await f.book.markRead([voce], 10);
   expect(f.refs()).toEqual(["a20", "b21", "m12", "t7"]); // m5 read; m12 is after the read point
   expect(f.refs(other)).toEqual(["m5"]); // someone else's read point did not move
   expect(f.poked).toEqual([voce]);
-  expect(waitCount(f.refs().map((ref) => ({ ref })))).toBe(1);
+  expect(messageWaits(f.refs())).toBe(1);
   await f.book.markRead([voce], 12);
   expect(f.refs()).toEqual(["a20", "b21", "t7"]); // only work is left: the Inbox, no number on the room
-  expect(waitCount(f.refs().map((ref) => ({ ref })))).toBe(0);
+  expect(messageWaits(f.refs())).toBe(0);
 });
 
 test("reading a held-back mention takes it out of the Inbox and the digest", async () => {
@@ -177,11 +179,11 @@ test("your own Claude's reply is a number for you until you read it", async () =
   await settle();
   expect(f.refs()).toEqual([`m${r.id}`]);
   expect(f.refs(other)).toEqual([]); // nobody else's number: it is your Claude talking to you
-  expect(waitCount(f.refs().map((ref) => ({ ref })))).toBe(1);
+  expect(messageWaits(f.refs())).toBe(1);
   expect(f.poked).toContain(voce);
   await f.book.markRead([voce], r.id); // you opened the room
   expect(f.refs()).toEqual([]);
-  expect(waitCount(f.refs().map((ref) => ({ ref })))).toBe(0);
+  expect(messageWaits(f.refs())).toBe(0);
 });
 
 test("no number when you have the room open, or already read past it", async () => {
@@ -236,7 +238,7 @@ test("your Claude's question with buttons stays an a<id> in the Inbox, not a sec
 test("a person's @mention still makes a number for whoever is not looking, cleared on read", async () => {
   const f = fixture();
   f.wait("m40"); // the router's wait for the mention, after the message
-  expect(waitCount(f.refs().map((ref) => ({ ref })))).toBe(1);
+  expect(messageWaits(f.refs())).toBe(1);
   await f.book.markRead([other], 40); // the author's read point moves, not yours
   expect(f.refs()).toEqual(["m40"]);
   await f.book.markRead([voce], 40);
@@ -275,10 +277,13 @@ test("answering from the Home Inbox reads your post but keeps the room's other a
 test("your reply in your thread clears its ready-to-close; an agent's post there does not (Gimenes)", async () => {
   const f = fixture();
   quiet(f);
-  const db = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env.DB;
+  const db = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env
+    .DB;
   const close = (text: string) =>
     db
-      .prepare(`INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'eT1', ?, 'T1', 'x', '', ?, 1)`)
+      .prepare(
+        `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'eT1', ?, 'T1', 'x', '', ?, 1)`,
+      )
       .bind(voce, text)
       .run();
   await close("review|2/2");
@@ -298,9 +303,12 @@ test("your reply in your thread clears its ready-to-close; an agent's post there
 test("your reaction in your thread clears its ready-to-close; an agent's reaction does not (Gimenes)", async () => {
   const f = fixture();
   quiet(f);
-  const db = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env.DB;
+  const db = (f.book as unknown as { env: { DB: ReturnType<typeof d1> } }).env
+    .DB;
   await db
-    .prepare(`INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'eT1', ?, 'T1', 'x', '', 'review|2/2', 1)`)
+    .prepare(
+      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'eT1', ?, 'T1', 'x', '', 'review|2/2', 1)`,
+    )
     .bind(voce)
     .run();
   const m = f.book.addMessage("T1", other, "Entregue.", { kind: "agent" });

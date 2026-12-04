@@ -1,5 +1,6 @@
 import type { DefaultTreeAdapterTypes as Tree } from "parse5";
 import { emojify } from "../../../shared/emoji";
+import { parseRefs } from "../../../shared/refs";
 import { FENCE_LINE, INLINE_MARK } from "../../../shared/inlineMarks";
 import {
   HTML_TAGS,
@@ -45,14 +46,54 @@ function visibleText(nodes: readonly RichNode[]): string {
 function mentions(text: string, context: RichContext): RichNode[] {
   const out: RichNode[] = [];
   let at = 0;
-  for (const match of text.matchAll(/(^|[\s(])@([\p{L}\p{N}._-]+)/gu)) {
-    const start = match.index + match[1].length;
+  for (const token of parseRefs(text)) {
+    const start = token.start;
+    // Its refs first (refs plan, item 10): an agent chip under its current name (a rename shows), or the person.
+    const ref = context.author?.refs?.[token.key];
+    if (ref) {
+      if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+      out.push(
+        "agent" in ref
+          ? {
+              kind: "agent-mention",
+              text: `@${ref.agent}`,
+              name: ref.agent,
+              owner: ref.email,
+              ownerName: ref.ownerName,
+              yours: ref.email === context.room.me,
+            }
+          : {
+              kind: "mention",
+              text: `@${context.room.handles?.[ref.email] || token.raw}`,
+              who: ref.email,
+              mine: ref.email === context.room.me,
+            },
+      );
+      at = start + token.raw.length + 1;
+      continue;
+    }
     // The author's own agent (`@claude` in Gimenes's message is Gimenes's claude). An agent's name (`claude`) is never
     // a person's, so it wins over a member whose first name is Claude; another known name (`reviewer`) comes after
     // the people.
-    const named = agentMentionTarget(match[2], context.author);
-    const who = named?.generic ? null : mentionTarget(match[2], context);
+    const named = agentMentionTarget(token.raw, context.author);
+    const who = named?.generic ? null : mentionTarget(token.raw, context);
     const agent = who ? null : named;
+    // Another person's agent by its full form (no refs yet, or none): a person's tag still wins, as on the server.
+    const full =
+      who || agent ? undefined : context.author?.fullForms?.[token.key];
+    if (full) {
+      if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
+      out.push({
+        kind: "agent-mention",
+        text: `@${full.agent}`,
+        name: full.agent,
+        owner: full.email,
+        ownerName: full.ownerName,
+        yours: full.email === context.room.me,
+      });
+      at = start + token.raw.length + 1;
+      continue;
+    }
     if (!who && !agent) continue;
     if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
     if (agent && context.author) {
@@ -71,11 +112,11 @@ function mentions(text: string, context: RichContext): RichNode[] {
     const current = who === "ai" ? null : context.room.handles?.[who!];
     out.push({
       kind: "mention",
-      text: `@${current || match[2]}`,
+      text: `@${current || token.raw}`,
       who: who!,
       mine: who === context.room.me,
     });
-    at = start + match[2].length + 1;
+    at = start + token.raw.length + 1;
   }
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
   return out;

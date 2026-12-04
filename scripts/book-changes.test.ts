@@ -5,7 +5,10 @@ import { expect, test } from "bun:test";
 import {
   CHANGED_SINCE_REV_SQL,
   CHANGES_SQL,
+  CHANGES_V2_DROP,
   CURRENT_REV_SQL,
+  changesSql,
+  loggedColumns,
   changedSince,
   MESSAGES_SINCE_REV_SQL,
   validRev,
@@ -205,4 +208,50 @@ test("validRev takes a whole number up to the room's newest rev", () => {
   expect(validRev("-1", 5)).toBeNull();
   expect(validRev("2.5", 5)).toBeNull();
   expect(validRev("x", 5)).toBeNull();
+});
+
+// Refs plan, item 5: the update triggers of messages and acks log every column but the id columns (UPDATE OF, by
+// exclusion), so writing agent_id or refs (at post, or a backfill) never bumps rev.
+test("UPDATE OF by exclusion: agent_id and refs do not bump rev; every other column does", () => {
+  const db = new Database(":memory:");
+  db.exec(TABLES);
+  db.exec(
+    `ALTER TABLE messages ADD COLUMN agent_id TEXT; ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE acks ADD COLUMN agent_id TEXT;`,
+  );
+  // An older boot made the plain triggers: the guard drops them before the new form (src/book.ts changes_v2).
+  db.exec(CHANGES_SQL);
+  const cols = (t: string) =>
+    (db.query(`PRAGMA table_info(${t})`).all() as { name: string }[]).map(
+      (c) => c.name,
+    );
+  const of = {
+    messages: loggedColumns(cols("messages")),
+    acks: loggedColumns(cols("acks")),
+  };
+  expect(of.messages).not.toContain("refs");
+  expect(of.acks).not.toContain("agent_id");
+  db.exec(CHANGES_V2_DROP);
+  db.exec(changesSql(of));
+  db.exec(changesSql(of));
+  const rev = () => (db.query(CURRENT_REV_SQL).get() as { rev: number }).rev;
+  db.run(
+    `INSERT INTO messages (thread, author, text, ts) VALUES ('main', 'a', 'oi @b', 1)`,
+  );
+  db.run(`INSERT INTO acks (msg_id, agent, status) VALUES (1, 's_1', 'doing')`);
+  const r0 = rev();
+  db.run(`UPDATE messages SET agent_id = 'a_1', refs = '{}' WHERE id = 1`);
+  db.run(`UPDATE acks SET agent_id = 'a_1' WHERE msg_id = 1`);
+  expect(rev()).toBe(r0);
+  for (const [table, where] of [
+    ["messages", "id = 1"],
+    ["acks", "msg_id = 1"],
+  ] as const)
+    for (const c of of[table]) {
+      if (c === "id" || c === "msg_id" || c === "agent") continue; // the keys: an UPDATE of one moves the row
+      const before = rev();
+      db.run(
+        `UPDATE ${table} SET ${c} = coalesce(${c}, 0) || 'x' WHERE ${where}`,
+      );
+      expect([table, c, rev() > before]).toEqual([table, c, true]);
+    }
 });

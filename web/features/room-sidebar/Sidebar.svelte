@@ -218,7 +218,7 @@
             class="h-1 w-7"
           />{/if}<WaitBadge
           solid
-          waits={vb.waitsIn(epic.id)}
+          count={vb.needsYouIn(epic.id)}
           label={(n) => vb.t("{n} coisas esperando você", { n })}
           class="absolute -top-1 -right-1"
         /></Button
@@ -286,7 +286,7 @@
             {room.book.title}
           </h2>
           <WaitBadge
-            waits={vb.waitsIn("main")}
+            count={vb.needsYouIn("main")}
             label={(n) => vb.t("{n} coisas esperando você", { n })}
           />
         </button></SidebarHeader
@@ -353,7 +353,7 @@
               >{room.book.title}</span
             >{/if}
           <WaitBadge
-            waits={vb.waitsIn("main")}
+            count={vb.needsYouIn("main")}
             label={(n) => vb.t("{n} coisas esperando você", { n })}
           />
         </button>

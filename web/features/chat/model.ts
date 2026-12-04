@@ -1,3 +1,12 @@
+import {
+  agentFullForms,
+  agentFullName,
+  canonicalText,
+  ownerHandle,
+  parseRefs,
+  refTags,
+  type RefAgents,
+} from "../../../shared/refs";
 import { lineById } from "../../../shared/replica/privacy";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
@@ -17,6 +26,9 @@ export const prettyModel = (value: string) =>
     (_, family: string, a: string, b: string) =>
       `Claude ${family[0].toUpperCase()}${family.slice(1)} ${a}.${b}`,
   );
+/** An agent message's name in its row (messageAuthor): its @name, else the model of an older message. */
+const agentLabel = (m: ChatMessage) =>
+  m.kind === "agent" ? m.agent_name || m.via || null : null;
 /** The message is drawn as a follow-up of the previous one (no avatar, no name). A reply always starts its own group:
  *  the "seen" merge (messageFooters) uses this same rule, or a run of agent replies, each with its own name, lost the
  *  row under each one and the groups sat glued together. */
@@ -29,6 +41,8 @@ export const continues = (
   previous.author === current.author &&
   (previous.kind || null) === (current.kind || null) &&
   (previous.tag || null) === (current.tag || null) &&
+  // Two agents of one person (@lek, @averdrian) share the author: each keeps its own name.
+  agentLabel(previous) === agentLabel(current) &&
   current.ts - previous.ts < 5 * 60_000 &&
   !previous.poll &&
   !current.poll;
@@ -588,15 +602,90 @@ export function messageAuthor(
  *  agent's message is its person's too: its `@bugmachine` is that person's agent (Gimenes, Dec 2026: an agent's
  *  mentions showed as plain text). Undefined for @vibe's. */
 export function mentionAuthor(
-  message: Pick<ChatMessage, "author" | "kind">,
-  vb: Pick<ChatBridge, "name" | "agentNames">,
+  message: Pick<ChatMessage, "author" | "kind"> &
+    Partial<Pick<ChatMessage, "text" | "refs">>,
+  vb: Pick<ChatBridge, "name" | "agentNames" | "agentsById" | "agentsByFull">,
 ): RichAuthor | undefined {
   if (message.author === "ai") return undefined;
+  // Who its @tags named when it was posted (refs plan, item 10): the chips read this first, then the text.
+  const tags = refTags(message.text ?? "", message.refs);
+  const seat = (id: string) => {
+    const a = vb.agentsById?.[id];
+    return a && { agent: a.name, email: a.email, ownerName: vb.name(a.email) };
+  };
+  // The full forms the text names (only those, not the whole roster): read when a tag has no ref.
+  const fullForms = vb.agentsByFull
+    ? Object.fromEntries(
+        parseRefs(message.text ?? "").flatMap((t) => {
+          const id = vb.agentsByFull![t.key];
+          const s = id && seat(id);
+          return s ? [[t.key, s]] : [];
+        }),
+      )
+    : {};
   return {
     email: message.author,
     name: vb.name(message.author),
     agents: vb.agentNames?.[message.author],
+    ...(Object.keys(fullForms).length ? { fullForms } : {}),
+    ...(tags
+      ? {
+          refs: Object.fromEntries(
+            Object.entries(tags).flatMap(([tag, to]) => {
+              if ("email" in to) return [[tag, { email: to.email }]];
+              const seat = vb.agentsById?.[to.agent_id];
+              return seat
+                ? [
+                    [
+                      tag,
+                      {
+                        agent: seat.name,
+                        email: seat.email,
+                        ownerName: vb.name(seat.email),
+                      },
+                    ],
+                  ]
+                : [];
+            }),
+          ),
+        }
+      : {}),
   };
+}
+/** The room's agents by id, from its roster (refs plan, item 10): computed once per roster. */
+export function agentsByIdOf(
+  roster:
+    readonly { email: string; name: string; agent_id?: string }[] | undefined,
+  handles: Readonly<Record<string, string>> = {},
+): RefAgents {
+  return Object.fromEntries(
+    (roster ?? []).flatMap((r) =>
+      r.agent_id
+        ? [
+            [
+              r.agent_id,
+              {
+                name: r.name,
+                email: r.email,
+                full: agentFullName(
+                  r.name,
+                  ownerHandle(r.email, handles[r.email]),
+                ),
+              },
+            ],
+          ]
+        : [],
+    ),
+  );
+}
+
+/** The roster's agents by id and by full form (ChatBridge agentsById, agentsByFull). */
+export function rosterAgents(
+  roster: Parameters<typeof agentsByIdOf>[0],
+  handles: Readonly<Record<string, string>> = {},
+) {
+  const agentsById = agentsByIdOf(roster, handles);
+  return { agentsById, agentsByFull: agentFullForms(agentsById) };
 }
 
 /** email → the @names of that person's agents that this room knows: the agents in its presence (each with its name
@@ -616,3 +705,10 @@ export function roomAgentNames(
     if (message.kind === "agent") add(message.author, message.agent_name);
   return out;
 }
+
+/** A message's text as a copy or a quote gives it (refs plan, item 10): its @tags canonical (an agent's full form under
+ *  its current name). The stored text never changes. */
+export const copiedText = (
+  message: Pick<ChatMessage, "text" | "refs">,
+  vb: Pick<ChatBridge, "agentsById">,
+) => canonicalText(message.text ?? "", message.refs, vb.agentsById ?? {});

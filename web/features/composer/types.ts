@@ -19,6 +19,8 @@ export type ComposerAgent = Pick<
   sandbox?: boolean;
   /** Its kind (claude, codex…): the mark the @ list shows. */
   kind?: string;
+  /** Its `a_` id (refs plan, item 10); a sandbox has none. */
+  agent_id?: string;
 };
 /** Someone of your company email domain (/api/me people): `@` offers them with "Convidar" when not in the room. */
 export type ComposerColleague = Readonly<{
@@ -40,6 +42,9 @@ export type ComposerProps = {
   upload: ComposerUpload;
   navigate: (id: number) => void;
   agents?: readonly ComposerAgent[];
+  /** The room's agents by full form (shared/refs agentFullForms, from the roster): `@<handle>-<agent>` and the old
+   *  order are tinted as the chat's chips are. */
+  agentsByFull?: Readonly<Record<string, string>>;
   /** The rooms `#` suggests. */
   rooms?: readonly ComposerRoom[];
   /** People of your company domain: `@` offers the ones not in the room after its members. */

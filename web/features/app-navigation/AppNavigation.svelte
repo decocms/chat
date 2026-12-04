@@ -42,11 +42,10 @@
     unreadDms,
     dmIds,
     roomsOnly,
-    waitsByRoom,
     roomRailTint,
   } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import { inboxCount } from "../waits/model";
+  import { countsOf, roomNeedsYou, totalNeedsYou } from "../waits/model";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
@@ -151,7 +150,7 @@
   });
   const focusBack = () => controller.returnFocus(homeButton);
   // Neighbours of one colour stand as a group on a tinted backdrop; everything else stands alone.
-  const waitsIn = $derived(waitsByRoom($personal.me?.waits ?? []));
+  const counts = $derived(countsOf($personal.me));
   // Your rail: rooms and your folders (railFolders.ts). A change shows at
   // once; the saved rail takes over when it arrives (or after the save gives
   // up, 10 s). While a tile is dragged, the rail shows where it would go in
@@ -322,7 +321,7 @@
     unreadDms($personal.me, $personal.seen, $nav.roomId ?? null),
   );
   // Desktop: your Inbox for all rooms sits under the logo while something waits on you (Gimenes #3837).
-  const waiting = $derived(inboxCount($personal.me?.waits ?? []));
+  const waiting = $derived(totalNeedsYou(counts));
   // The home cube turns while an agent works in any of your rooms: the rooms' busy_until, the same
   // signal as each room tile's turning ✻ (personal's clock ticks `now` when the earliest one ends).
   const working = $derived(
@@ -450,7 +449,7 @@
                 now={$personal.now}
                 selected={$nav.roomId === tile.entry.room.id}
                 seen={$personal.seen[tile.entry.room.id] ?? 0}
-                waits={waitsIn.get(tile.entry.room.id) ?? []}
+                waiting={roomNeedsYou(counts, tile.entry.room.id)}
                 onnavigate={controller.callbacks.navigate}
                 onmenu={controller.openMenu}
               />
@@ -461,7 +460,7 @@
               {open}
               {lang}
               seen={$personal.seen}
-              waits={$personal.me?.waits ?? []}
+              {counts}
               selected={tile.entry.rooms.some(
                 (room) => room.id === $nav.roomId,
               )}
@@ -486,7 +485,7 @@
                     now={$personal.now}
                     selected={$nav.roomId === room.id}
                     seen={$personal.seen[room.id] ?? 0}
-                    waits={waitsIn.get(room.id) ?? []}
+                    waiting={roomNeedsYou(counts, room.id)}
                     onnavigate={controller.callbacks.navigate}
                     onmenu={controller.openMenu}
                   />
@@ -550,7 +549,7 @@
       bind:open={switcher}
       rooms={roomsOnly($personal.me.books)}
       dms={talkedDms}
-      waits={$personal.me.waits}
+      {counts}
       seen={$personal.seen}
       now={$personal.now}
       current={$nav.roomId ?? null}

@@ -1,9 +1,12 @@
 <script lang="ts">
-  import type { WaitReference } from "../waits/model";
+  import {
+    roomNeedsYou,
+    totalNeedsYou,
+    type NeedsYouCounts,
+  } from "../waits/model";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import {
     orderedRooms,
-    waitsByRoom,
     type DmEntry,
     type RoomSummary,
     type RoomTarget,
@@ -19,7 +22,7 @@
   let {
     rooms,
     dms = [],
-    waits,
+    counts,
     seen,
     now,
     current = null,
@@ -29,7 +32,8 @@
   }: {
     rooms: readonly RoomSummary[];
     dms?: readonly DmEntry[];
-    waits: readonly (WaitReference & { book_id: string })[];
+    /** What waits on you, per room and thread (waits/model.ts countsOf). */
+    counts: NeedsYouCounts;
     seen: Record<string, number>;
     now: number;
     /** The open room's id; null on Home. */
@@ -38,7 +42,6 @@
     onhome: () => void;
     onnavigate: (target: RoomTarget) => void;
   } = $props();
-  const byRoom = $derived(waitsByRoom(waits));
 </script>
 
 {#snippet link(room: RoomSummary, dm?: DmEntry)}<li>
@@ -47,7 +50,7 @@
       {dm}
       selfLabel={homeText(lang, "you")}
       seen={seen[room.id] ?? 0}
-      waits={byRoom.get(room.id) ?? []}
+      waiting={roomNeedsYou(counts, room.id)}
       {now}
       {lang}
       variant="list"
@@ -62,7 +65,7 @@
       <HomeRow
         variant="list"
         selected={!current}
-        waits={waits.length}
+        waits={totalNeedsYou(counts)}
         {lang}
         {onhome}
       />

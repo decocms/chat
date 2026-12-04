@@ -1,6 +1,14 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { mountAppDocumentFiles, isAppDocumentNavigation } from "./appDocumentFile";
-import { authApi, uploadsApi, type ApiServices, type AuthServices } from "./api";
+import {
+  mountAppDocumentFiles,
+  isAppDocumentNavigation,
+} from "./appDocumentFile";
+import {
+  authApi,
+  uploadsApi,
+  type ApiServices,
+  type AuthServices,
+} from "./api";
 import { CROSS_SITE, UNAUTHENTICATED } from "../shared/schemas";
 import { services } from "./services";
 import { agentRpcEmail } from "./agentGrant";
@@ -12,7 +20,14 @@ import { ensureAgent, markDelivered, openMade, unreadRooms } from "./agent";
 import { roomAccess, roomMeta } from "./access";
 import { openDm } from "./dm";
 import { authPage, connectionSignedOutPage } from "./auth-page";
-import { auth, authServices, EMAIL_RE, identify, startSession, safeEqual } from "./auth";
+import {
+  auth,
+  authServices,
+  EMAIL_RE,
+  identify,
+  startSession,
+  safeEqual,
+} from "./auth";
 import type { Book } from "./book";
 import { connect, providerFor } from "./connect";
 import { handleMcp, isAdminMcp } from "./mcp";
@@ -26,7 +41,23 @@ import { sendDigests } from "./digest";
 import { jwks } from "./mcpauth";
 import { assetLinks } from "./androidLinks";
 import { avatarEmail, profileFor } from "./profile";
-import { bookStub, createBook, setRoomIcon, docRoomName, docRoomStub, FILE_TYPES, fileHeaders, inviteMember, isMember, maxBytes, searchRooms, sizeError, TYPES_ERROR, storeFile, waitsFor } from "./rooms";
+import {
+  bookStub,
+  createBook,
+  setRoomIcon,
+  docRoomName,
+  docRoomStub,
+  FILE_TYPES,
+  fileHeaders,
+  inviteMember,
+  isMember,
+  maxBytes,
+  searchRooms,
+  sizeError,
+  TYPES_ERROR,
+  storeFile,
+  waitsFor,
+} from "./rooms";
 import { requestContext, track } from "./track";
 import { recordOldRoute } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
@@ -37,7 +68,16 @@ import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
-import { AGENTS_CONN_INDEX, AGENTS_CONN_INDEX_KEY, ROOM_AGENTS_ALTERS, ROOM_AGENTS_REBUILD, ROOM_AGENTS_REBUILD_KEY, ROOM_AGENTS_SCHEMA } from "./roomAgents";
+import {
+  AGENTS_CONN_INDEX,
+  AGENTS_CONN_INDEX_KEY,
+  ROOM_AGENTS_ALTERS,
+  ROOM_AGENTS_REBUILD,
+  ROOM_AGENTS_REBUILD_KEY,
+  ROOM_AGENTS_NAME_LIVE,
+  ROOM_AGENTS_NAME_LIVE_KEY,
+  ROOM_AGENTS_SCHEMA_EARLY,
+} from "./roomAgents";
 import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
@@ -125,7 +165,15 @@ export type Env = {
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
-export type Ctx = { Bindings: Env; Variables: { email: string; svc: ApiServices; auth: AuthServices; agentRpc?: boolean } };
+export type Ctx = {
+  Bindings: Env;
+  Variables: {
+    email: string;
+    svc: ApiServices;
+    auth: AuthServices;
+    agentRpc?: boolean;
+  };
+};
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, created_at INTEGER)`,
@@ -218,7 +266,7 @@ const SCHEMA = [
   // The tables before room_agents (machine_rooms, agent_rooms, persona_rooms) were dropped (ROOM_AGENTS_REBUILD).
   // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. The
   // only source of truth for a person's agents in a room.
-  ...ROOM_AGENTS_SCHEMA,
+  ...ROOM_AGENTS_SCHEMA_EARLY,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
   // The Android app's FCM registration token per device (src/fcm.ts), like push_subs for web push. The device of the
   // last person who registered it.
@@ -233,9 +281,86 @@ const SCHEMA = [
 ];
 let schemaReady: Promise<unknown> | undefined;
 // Columns added after launch; ALTER fails harmlessly once they exist.
-const ALTERS = [`ALTER TABLE sandboxes ADD COLUMN provider TEXT`, `ALTER TABLE sandboxes ADD COLUMN target TEXT`, `ALTER TABLE sandboxes ADD COLUMN state TEXT`, `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`, `ALTER TABLE sandboxes ADD COLUMN rate REAL`, `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`, `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`, `ALTER TABLE users ADD COLUMN name TEXT`, `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`, `ALTER TABLE members ADD COLUMN archived_at INTEGER`, `ALTER TABLE books ADD COLUMN epics TEXT`, `ALTER TABLE books ADD COLUMN last_human_id INTEGER`, `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`, `ALTER TABLE agents ADD COLUMN listening_at INTEGER`, `ALTER TABLE agents ADD COLUMN listen_room TEXT`, `ALTER TABLE agents ADD COLUMN repo TEXT`, `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar INTEGER`, `ALTER TABLE users ADD COLUMN mention_mail INTEGER`, `ALTER TABLE members ADD COLUMN claude_on INTEGER`, `ALTER TABLE members ADD COLUMN position INTEGER`, `ALTER TABLE members ADD COLUMN tint TEXT`, `ALTER TABLE books ADD COLUMN icon INTEGER`, `ALTER TABLE books ADD COLUMN busy_until INTEGER`, `ALTER TABLE members ADD COLUMN opened_at INTEGER`, `ALTER TABLE users ADD COLUMN lang TEXT`, `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`, `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`, `ALTER TABLE users ADD COLUMN session_after INTEGER`, `ALTER TABLE users ADD COLUMN router INTEGER`, `ALTER TABLE members ADD COLUMN fire_at INTEGER`, `ALTER TABLE books ADD COLUMN dm TEXT`, `ALTER TABLE agents ADD COLUMN machine_id TEXT`, `ALTER TABLE agents ADD COLUMN role TEXT`, `ALTER TABLE books ADD COLUMN roles TEXT`, `ALTER TABLE friends ADD COLUMN msg TEXT`, `ALTER TABLE friends ADD COLUMN declined_at INTEGER`, `ALTER TABLE users ADD COLUMN avatar_src TEXT`, `ALTER TABLE users ADD COLUMN handle TEXT`, `ALTER TABLE users ADD COLUMN profile_public INTEGER`, `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`, `ALTER TABLE books ADD COLUMN last_by TEXT`, `ALTER TABLE books ADD COLUMN last_text TEXT`, `ALTER TABLE books ADD COLUMN last_agent INTEGER`, `ALTER TABLE waits ADD COLUMN about TEXT`, `ALTER TABLE books ADD COLUMN org TEXT`, `ALTER TABLE books ADD COLUMN org_by TEXT`, `CREATE INDEX IF NOT EXISTS books_org ON books (org)`, `ALTER TABLE books ADD COLUMN org_at INTEGER`, `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`, `ALTER TABLE machines ADD COLUMN kinds TEXT`, `ALTER TABLE machines ADD COLUMN runner_acks INTEGER`, `ALTER TABLE machines ADD COLUMN runner_v TEXT`, `ALTER TABLE agents ADD COLUMN persona_id TEXT`, `ALTER TABLE members ADD COLUMN rail_folder TEXT`, `ALTER TABLE books ADD COLUMN in_call TEXT`, `ALTER TABLE books ADD COLUMN guide TEXT`, `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`, `ALTER TABLE users ADD COLUMN read_receipts INTEGER`, `ALTER TABLE users ADD COLUMN auto_approve INTEGER`, ...AGENT_ENTITY_ALTERS, `ALTER TABLE router_log ADD COLUMN to_ids TEXT`, `ALTER TABLE router_log ADD COLUMN to_names TEXT`, `ALTER TABLE router_log ADD COLUMN to_by TEXT`, ...ROOM_AGENTS_ALTERS, `ALTER TABLE books ADD COLUMN last_agent_name TEXT`];
+const ALTERS = [
+  `ALTER TABLE sandboxes ADD COLUMN provider TEXT`,
+  `ALTER TABLE sandboxes ADD COLUMN target TEXT`,
+  `ALTER TABLE sandboxes ADD COLUMN state TEXT`,
+  `ALTER TABLE sandboxes ADD COLUMN run_s INTEGER`,
+  `ALTER TABLE sandboxes ADD COLUMN rate REAL`,
+  `ALTER TABLE sandboxes ADD COLUMN disk_rate REAL`,
+  `ALTER TABLE sandboxes ADD COLUMN checked_at INTEGER`,
+  `ALTER TABLE users ADD COLUMN name TEXT`,
+  `ALTER TABLE books ADD COLUMN last_msg_id INTEGER`,
+  `ALTER TABLE members ADD COLUMN archived_at INTEGER`,
+  `ALTER TABLE books ADD COLUMN epics TEXT`,
+  `ALTER TABLE books ADD COLUMN last_human_id INTEGER`,
+  `ALTER TABLE books ADD COLUMN last_agent_id INTEGER`,
+  `ALTER TABLE agents ADD COLUMN listening_at INTEGER`,
+  `ALTER TABLE agents ADD COLUMN listen_room TEXT`,
+  `ALTER TABLE agents ADD COLUMN repo TEXT`,
+  `ALTER TABLE agent_reads ADD COLUMN seen_at INTEGER`,
+  `ALTER TABLE users ADD COLUMN avatar INTEGER`,
+  `ALTER TABLE users ADD COLUMN mention_mail INTEGER`,
+  `ALTER TABLE members ADD COLUMN claude_on INTEGER`,
+  `ALTER TABLE members ADD COLUMN position INTEGER`,
+  `ALTER TABLE members ADD COLUMN tint TEXT`,
+  `ALTER TABLE books ADD COLUMN icon INTEGER`,
+  `ALTER TABLE books ADD COLUMN busy_until INTEGER`,
+  `ALTER TABLE members ADD COLUMN opened_at INTEGER`,
+  `ALTER TABLE users ADD COLUMN lang TEXT`,
+  `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`,
+  `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`,
+  `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`,
+  `ALTER TABLE agents ADD COLUMN ctx_limits TEXT`,
+  `ALTER TABLE users ADD COLUMN session_after INTEGER`,
+  `ALTER TABLE users ADD COLUMN router INTEGER`,
+  `ALTER TABLE members ADD COLUMN fire_at INTEGER`,
+  `ALTER TABLE books ADD COLUMN dm TEXT`,
+  `ALTER TABLE agents ADD COLUMN machine_id TEXT`,
+  `ALTER TABLE agents ADD COLUMN role TEXT`,
+  `ALTER TABLE books ADD COLUMN roles TEXT`,
+  `ALTER TABLE friends ADD COLUMN msg TEXT`,
+  `ALTER TABLE friends ADD COLUMN declined_at INTEGER`,
+  `ALTER TABLE users ADD COLUMN avatar_src TEXT`,
+  `ALTER TABLE users ADD COLUMN handle TEXT`,
+  `ALTER TABLE users ADD COLUMN profile_public INTEGER`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS users_handle ON users (handle)`,
+  `ALTER TABLE books ADD COLUMN last_by TEXT`,
+  `ALTER TABLE books ADD COLUMN last_text TEXT`,
+  `ALTER TABLE books ADD COLUMN last_agent INTEGER`,
+  `ALTER TABLE waits ADD COLUMN about TEXT`,
+  `ALTER TABLE books ADD COLUMN org TEXT`,
+  `ALTER TABLE books ADD COLUMN org_by TEXT`,
+  `CREATE INDEX IF NOT EXISTS books_org ON books (org)`,
+  `ALTER TABLE books ADD COLUMN org_at INTEGER`,
+  `ALTER TABLE users ADD COLUMN org_seen_at INTEGER`,
+  `ALTER TABLE machines ADD COLUMN kinds TEXT`,
+  `ALTER TABLE machines ADD COLUMN runner_acks INTEGER`,
+  `ALTER TABLE machines ADD COLUMN runner_v TEXT`,
+  `ALTER TABLE agents ADD COLUMN persona_id TEXT`,
+  `ALTER TABLE members ADD COLUMN rail_folder TEXT`,
+  `ALTER TABLE books ADD COLUMN in_call TEXT`,
+  `ALTER TABLE books ADD COLUMN guide TEXT`,
+  `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
+  `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
+  `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
+  ...AGENT_ENTITY_ALTERS,
+  `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
+  `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
+  `ALTER TABLE router_log ADD COLUMN to_by TEXT`,
+  ...ROOM_AGENTS_ALTERS,
+  `ALTER TABLE books ADD COLUMN last_agent_name TEXT`,
+  `ALTER TABLE router_feedback ADD COLUMN agent_id TEXT`,
+  `ALTER TABLE router_cases ADD COLUMN agent_id TEXT`,
+  `ALTER TABLE books ADD COLUMN last_agent_agent_id TEXT`,
+];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
-const schemaKey = (alters: string[]) => { let h = 0; for (const ch of [...SCHEMA, ...alters, ...ONCE.map((o) => o.k)].join(";")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0; return String(h); };
+const schemaKey = (alters: string[]) => {
+  let h = 0;
+  for (const ch of [...SCHEMA, ...alters, ...ONCE.map((o) => o.k)].join(";"))
+    h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  return String(h);
+};
 // Data migrations that run once (their schema_v row says done), after the schema. Each one and its row are one batch
 // (one D1 transaction). The migrations to room_agents and to the agent entity (agents_default_off, room_agents_backfill,
 // room_agents_switches, room_agents_one_per_persona, agents_entity) ran in production and were removed with the old
@@ -244,26 +369,78 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
   // After the ALTERs that add agents.conn_id.
   { k: AGENTS_CONN_INDEX_KEY, run: (db) => [db.prepare(AGENTS_CONN_INDEX)] },
   // Cleanup step 2 (owner approved the drop, Dec 1 2026): room_agents with its foreign key, and the old tables dropped.
-  { k: ROOM_AGENTS_REBUILD_KEY, run: (db) => ROOM_AGENTS_REBUILD.map((q) => db.prepare(q)) },
+  {
+    k: ROOM_AGENTS_REBUILD_KEY,
+    run: (db) => ROOM_AGENTS_REBUILD.map((q) => db.prepare(q)),
+  },
   // The agent row is the only entity (owner, Dec 2026): an agent of a runner group (room_agents.persona_id) becomes an
   // agent that its machine's runner opens (agents.managed), with its machine and kind on the agent row. After the ALTERs.
-  { k: AGENTS_MANAGED_KEY, run: (db) => AGENTS_MANAGED.map((q) => db.prepare(q)) },
+  {
+    k: AGENTS_MANAGED_KEY,
+    run: (db) => AGENTS_MANAGED.map((q) => db.prepare(q)),
+  },
+  // Soft delete (refs plan PR 4a): the name is unique among live seats only. After the ALTER that adds removed_at.
+  {
+    k: ROOM_AGENTS_NAME_LIVE_KEY,
+    run: (db) => ROOM_AGENTS_NAME_LIVE.map((q) => db.prepare(q)),
+  },
 ];
 const runOnce = async (db: D1Database) => {
   for (const o of ONCE) {
-    if (await db.prepare(`SELECT 1 AS x FROM schema_v WHERE k = ?`).bind(o.k).first()) continue;
-    await db.batch([...o.run(db), db.prepare(`INSERT OR IGNORE INTO schema_v (k, v) VALUES (?, 'done')`).bind(o.k)]);
+    if (
+      await db
+        .prepare(`SELECT 1 AS x FROM schema_v WHERE k = ?`)
+        .bind(o.k)
+        .first()
+    )
+      continue;
+    await db.batch([
+      ...o.run(db),
+      db
+        .prepare(`INSERT OR IGNORE INTO schema_v (k, v) VALUES (?, 'done')`)
+        .bind(o.k),
+    ]);
   }
 };
 export const ensureSchema = (db: D1Database) =>
-  (schemaReady ??= db.prepare(`SELECT v FROM schema_v WHERE k = 'main'`).first<{ v: string }>().catch(() => null).then((row) => row?.v === schemaKey(ALTERS) ? undefined : migrate(db)));
+  (schemaReady ??= db
+    .prepare(`SELECT v FROM schema_v WHERE k = 'main'`)
+    .first<{ v: string }>()
+    .catch(() => null)
+    .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db))));
 const migrate = (db: D1Database) =>
-  db.batch(SCHEMA.map((s) => db.prepare(s))).then(() =>
-    Promise.all(ALTERS.map((q) => db.prepare(q).run().catch(() => {}))),
-  ).then(() => db.prepare(`CREATE TABLE IF NOT EXISTS schema_v (k TEXT PRIMARY KEY, v TEXT)`).run())
+  db
+    .batch(SCHEMA.map((s) => db.prepare(s)))
+    .then(() =>
+      Promise.all(
+        ALTERS.map((q) =>
+          db
+            .prepare(q)
+            .run()
+            .catch(() => {}),
+        ),
+      ),
+    )
+    .then(() =>
+      db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS schema_v (k TEXT PRIMARY KEY, v TEXT)`,
+        )
+        .run(),
+    )
     // A data migration that fails does not stop the request: the schema stays unmarked, so the next cold isolate tries again.
-    .then(() => runOnce(db).then(() => db.prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`).bind(schemaKey(ALTERS)).run(), (e) => console.error("runOnce", String(e))));
-
+    .then(() =>
+      runOnce(db).then(
+        () =>
+          db
+            .prepare(
+              `INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`,
+            )
+            .bind(schemaKey(ALTERS))
+            .run(),
+        (e) => console.error("runOnce", String(e)),
+      ),
+    );
 
 const app = new Hono<Ctx>();
 const knownUsers = new Set<string>();
@@ -271,7 +448,12 @@ const knownUsers = new Set<string>();
 let tokensRetired: Promise<unknown> | undefined; // once per isolate: old pasted MCP tokens are dropped (retireTokens)
 app.use("*", async (c, next) => {
   await ensureSchema(c.env.DB);
-  c.executionCtx.waitUntil((tokensRetired ??= retireTokens(c.env).catch((e) => { tokensRetired = undefined; console.error("retireTokens", String(e)); })));
+  c.executionCtx.waitUntil(
+    (tokensRetired ??= retireTokens(c.env).catch((e) => {
+      tokensRetired = undefined;
+      console.error("retireTokens", String(e));
+    })),
+  );
   await next();
 });
 
@@ -280,12 +462,19 @@ app.use("*", async (c, next) => {
 //   cross-site, is refused: the session cookie is SameSite=Lax already, this is the second lock (also for /ws, /yjs).
 // - Pages that act with your session (the app, login, OAuth consent, mail links) can't be framed by anyone,
 //   so no site can overlay an invisible "Permitir" on the consent page (clickjacking).
-const NO_FRAME = /^\/($|archived|settings|login|b\/|u\/|authorize|auth\/|mail\/)/;
+const NO_FRAME =
+  /^\/($|archived|settings|login|b\/|u\/|authorize|auth\/|mail\/)/;
 app.use("*", async (c, next) => {
   const url = new URL(c.req.url);
   const origin = c.req.header("origin");
-  const writes = !["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.header("upgrade")?.toLowerCase() === "websocket";
-  if (writes && ((origin && origin !== url.origin) || c.req.header("sec-fetch-site") === "cross-site"))
+  const writes =
+    !["GET", "HEAD", "OPTIONS"].includes(c.req.method) ||
+    c.req.header("upgrade")?.toLowerCase() === "websocket";
+  if (
+    writes &&
+    ((origin && origin !== url.origin) ||
+      c.req.header("sec-fetch-site") === "cross-site")
+  )
     return c.json(CROSS_SITE, 403);
   await next();
   if (NO_FRAME.test(url.pathname) && c.res.status !== 101) {
@@ -295,7 +484,17 @@ app.use("*", async (c, next) => {
   }
 });
 
-app.use("/auth/*", async (c, next) => { c.set("auth", authServices(c, { roomAccess: async (id) => roomAccess(c.env.DB, id, await identify(c)), profile: async (who) => profileFor(c.env.DB, await identify(c), who), appLatest: () => cachedTrayLatest(new URL(c.req.url).origin) })); await next(); });
+app.use("/auth/*", async (c, next) => {
+  c.set(
+    "auth",
+    authServices(c, {
+      roomAccess: async (id) => roomAccess(c.env.DB, id, await identify(c)),
+      profile: async (who) => profileFor(c.env.DB, await identify(c), who),
+      appLatest: () => cachedTrayLatest(new URL(c.req.url).origin),
+    }),
+  );
+  await next();
+});
 app.route("/", authApi);
 app.route("/auth", auth);
 app.route("/", connect);
@@ -303,13 +502,25 @@ app.route("/", connect);
 // the second by the secret that the chat and the recorder Worker share.
 app.get("/api/calls/recorder/enter", async (c) => {
   const room = c.req.query("room") ?? "";
-  if (!(await recorderLinkValid(c.env, room, Number(c.req.query("exp")), c.req.query("sig") ?? ""))) return c.text("forbidden", 403);
+  if (
+    !(await recorderLinkValid(
+      c.env,
+      room,
+      Number(c.req.query("exp")),
+      c.req.query("sig") ?? "",
+    ))
+  )
+    return c.text("forbidden", 403);
   await startSession(c, recorderEmail(room));
   return c.redirect(`/b/${room}`);
 });
 app.post("/api/calls/recorded", async (c) => {
   const secret = c.env.RECORDER_SECRET;
-  if (!secret || !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)) return c.text("forbidden", 403);
+  if (
+    !secret ||
+    !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)
+  )
+    return c.text("forbidden", 403);
   const body = RecordedBody.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.text("bad request", 400);
   // The people of the call: the recorder shares the recording in Grain with them.
@@ -318,18 +529,35 @@ app.post("/api/calls/recorded", async (c) => {
 // The live transcript: each short part of the call, as it is said (Book.callTranscript).
 app.post("/api/calls/live", async (c) => {
   const secret = c.env.RECORDER_SECRET;
-  if (!secret || !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)) return c.text("forbidden", 403);
+  if (
+    !secret ||
+    !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)
+  )
+    return c.text("forbidden", 403);
   const body = LiveBody.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.text("bad request", 400);
   const book = bookStub(c.env, body.data.room);
-  if (body.data.notice) await book.callRecordNotice(body.data.room, body.data.notice);
-  return c.json({ posted: body.data.lines?.length ? await book.callTranscript(body.data.room, body.data.lines) : 0 });
+  if (body.data.notice)
+    await book.callRecordNotice(body.data.room, body.data.notice);
+  return c.json({
+    posted: body.data.lines?.length
+      ? await book.callTranscript(body.data.room, body.data.lines)
+      : 0,
+  });
 });
 
 // Page views are counted server-side (no client script, no cookie), off the response path.
-const pageview = async (c: Context<Ctx>, res: Response, user?: string | null) => {
+const pageview = async (
+  c: Context<Ctx>,
+  res: Response,
+  user?: string | null,
+) => {
   if (c.req.raw.method === "GET")
-    c.executionCtx.waitUntil(requestContext(c.env, c.req.raw, res).then((ctx) => track(c.env, "pageview", { ...ctx, user })));
+    c.executionCtx.waitUntil(
+      requestContext(c.env, c.req.raw, res).then((ctx) =>
+        track(c.env, "pageview", { ...ctx, user }),
+      ),
+    );
   return res;
 };
 
@@ -339,10 +567,23 @@ const pageview = async (c: Context<Ctx>, res: Response, user?: string | null) =>
 // The page carries its own version (the asset's etag) in <meta name="vb-v">, and /api/me says the current one: the
 // app shows "Nova versão" when they differ (an installed PWA keeps an old page around for days).
 const shell = async (c: { env: Env; req: { url: string; raw: Request } }) => {
-  const asset = await c.env.ASSETS.fetch(new Request(new URL("/", c.req.url), c.req.raw));
+  const asset = await c.env.ASSETS.fetch(
+    new Request(new URL("/", c.req.url), c.req.raw),
+  );
   const res = new Response(asset.body, asset);
   const v = res.headers.get("etag");
-  return res.status === 200 && v ? new HTMLRewriter().on("head", { element: (el) => { el.append(`<meta name="vb-v" content="${v.replace(/[^\w-]/g, "")}" />`, { html: true }); } }).transform(res) : res;
+  return res.status === 200 && v
+    ? new HTMLRewriter()
+        .on("head", {
+          element: (el) => {
+            el.append(
+              `<meta name="vb-v" content="${v.replace(/[^\w-]/g, "")}" />`,
+              { html: true },
+            );
+          },
+        })
+        .transform(res)
+    : res;
 };
 // Already signed in: /login goes straight to the app (or to ?next=, which the client keeps safe).
 // Studio is the only sign-in, so /login goes straight to it. The page shows only after a failed Studio round trip
@@ -351,7 +592,12 @@ app.get("/login", async (c) => {
   const next = c.req.query("next");
   if ((await identify(c)) && !next) return c.redirect("/");
   if (c.req.query("error") === undefined && c.req.query("out") === undefined)
-    return pageview(c, c.redirect(`/auth/studio/start${next ? `?next=${encodeURIComponent(next)}` : ""}`));
+    return pageview(
+      c,
+      c.redirect(
+        `/auth/studio/start${next ? `?next=${encodeURIComponent(next)}` : ""}`,
+      ),
+    );
   return pageview(c, await authPage(c.env, c.req.raw, "login"));
 });
 // The app is the home page (Nov 2026: the landing left this repo). Signed out: the login.
@@ -361,7 +607,9 @@ app.get("/", async (c) => {
 });
 app.get("/archived", async (c) => {
   const email = await identify(c);
-  return email ? pageview(c, await shell(c), email) : c.redirect(`/login?next=${encodeURIComponent("/archived")}`);
+  return email
+    ? pageview(c, await shell(c), email)
+    : c.redirect(`/login?next=${encodeURIComponent("/archived")}`);
 });
 // The guide (src/guide.ts, the ? on the rail): your own "deco.chat docs" room, brought up to this deploy's guide.
 app.get("/guide", async (c) => {
@@ -372,7 +620,9 @@ app.get("/guide", async (c) => {
 // Settings: your profile, agents, cloud agents, this device.
 app.get("/settings", async (c) => {
   const email = await identify(c);
-  return email ? pageview(c, await shell(c), email) : c.redirect(`/login?next=${encodeURIComponent("/settings")}`);
+  return email
+    ? pageview(c, await shell(c), email)
+    : c.redirect(`/login?next=${encodeURIComponent("/settings")}`);
 });
 // A room link: members get the app; anyone else (and link-preview bots) a page with the room's name and "Pedir
 // acesso". The title is readable by whoever holds the link, on purpose: that's what makes the shared card useful.
@@ -382,48 +632,166 @@ app.get("/b/*", async (c) => {
   const id = url.pathname.match(/^\/b\/([a-z0-9]{6,40})/)?.[1] ?? "";
   // Your DM with a friend (or your own) is made the first time either of you opens it (src/dm.ts).
   if (email) await openDm(c.env, id, email);
-  const { state, title, inviter } = await roomAccess(c.env.DB, id, email ?? null);
+  const { state, title, inviter } = await roomAccess(
+    c.env.DB,
+    id,
+    email ?? null,
+  );
   if (state === "member")
-    return pageview(c, new HTMLRewriter().on("title", { element: (el) => { el.replace(roomMeta(url.origin, id, title ?? ""), { html: true }); } }).transform(await shell(c)), email ?? undefined);
-  const autoAccess = url.searchParams.has("pedir") && (c.req.header("referer") ?? "").startsWith(`${url.origin}/`);
-  const page = await authPage(c.env, c.req.raw, "access", { autoAccess, status: state === "missing" ? 404 : 200 });
-  const res = page.status === 503 ? page : new HTMLRewriter().on("title", { element: (el) => { el.replace(roomMeta(url.origin, id, state === "missing" ? null : title), { html: true }); } }).transform(page);
+    return pageview(
+      c,
+      new HTMLRewriter()
+        .on("title", {
+          element: (el) => {
+            el.replace(roomMeta(url.origin, id, title ?? ""), { html: true });
+          },
+        })
+        .transform(await shell(c)),
+      email ?? undefined,
+    );
+  const autoAccess =
+    url.searchParams.has("pedir") &&
+    (c.req.header("referer") ?? "").startsWith(`${url.origin}/`);
+  const page = await authPage(c.env, c.req.raw, "access", {
+    autoAccess,
+    status: state === "missing" ? 404 : 200,
+  });
+  const res =
+    page.status === 503
+      ? page
+      : new HTMLRewriter()
+          .on("title", {
+            element: (el) => {
+              el.replace(
+                roomMeta(url.origin, id, state === "missing" ? null : title),
+                { html: true },
+              );
+            },
+          })
+          .transform(page);
   return pageview(c, res, email ?? undefined);
 });
 
 // A person's profile page (src/profile.ts): the same page for everyone; what it shows comes from /auth/profile/:who,
 // which decides who may see it. The avatar by handle, so the page never carries the email.
 app.get("/u/:handle/avatar", async (c) => {
-  const email = await avatarEmail(c.env.DB, await identify(c), c.req.param("handle"));
+  const email = await avatarEmail(
+    c.env.DB,
+    await identify(c),
+    c.req.param("handle"),
+  );
   if (!email) return c.notFound();
   const obj = await c.env.FILES.get(`avatars/${email}`);
-  return obj ? new Response(obj.body, { headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "public, max-age=300" } }) : c.notFound();
+  return obj
+    ? new Response(obj.body, {
+        headers: {
+          ...fileHeaders(
+            obj.httpMetadata?.contentType ?? "image/png",
+            "avatar",
+          ),
+          "cache-control": "public, max-age=300",
+        },
+      })
+    : c.notFound();
 });
 // The download page of the deco.chat app (web/features/download): public, the newest release from /auth/app.
-app.get("/download", async (c) => pageview(c, await authPage(c.env, c.req.raw, "download"), (await identify(c)) ?? undefined));
-app.get("/u/:handle", async (c) => pageview(c, await authPage(c.env, c.req.raw, "profile"), (await identify(c)) ?? undefined));
+app.get("/download", async (c) =>
+  pageview(
+    c,
+    await authPage(c.env, c.req.raw, "download"),
+    (await identify(c)) ?? undefined,
+  ),
+);
+app.get("/u/:handle", async (c) =>
+  pageview(
+    c,
+    await authPage(c.env, c.req.raw, "profile"),
+    (await identify(c)) ?? undefined,
+  ),
+);
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;
   const link = await db
-    .prepare(`UPDATE upload_links SET used = 1 WHERE token = ? AND used = 0 AND expires_at > ? RETURNING *`)
+    .prepare(
+      `UPDATE upload_links SET used = 1 WHERE token = ? AND used = 0 AND expires_at > ? RETURNING *`,
+    )
     .bind(c.req.param("token"), Date.now())
-    .first<{ email: string; agent: string; book_id: string; filename: string; type: string; message: string; thread: string; model: string }>();
-  if (!link) return c.json({ ok: false, error: "link unknown, used or expired: call upload_link again" }, 404);
-  if (!(await isMember(db, link.book_id, link.email))) return c.json({ ok: false, error: "not a member" }, 403);
-  if (!(await c.env.UPLOAD_LIMIT.limit({ key: link.email })).success) return c.json({ ok: false, error: "rate limited" }, 429);
+    .first<{
+      email: string;
+      agent: string;
+      book_id: string;
+      filename: string;
+      type: string;
+      message: string;
+      thread: string;
+      model: string;
+    }>();
+  if (!link)
+    return c.json(
+      {
+        ok: false,
+        error: "link unknown, used or expired: call upload_link again",
+      },
+      404,
+    );
+  if (!(await isMember(db, link.book_id, link.email)))
+    return c.json({ ok: false, error: "not a member" }, 403);
+  if (!(await c.env.UPLOAD_LIMIT.limit({ key: link.email })).success)
+    return c.json({ ok: false, error: "rate limited" }, 429);
   const body = await c.req.arrayBuffer();
   try {
-    const meta = await storeFile(c.env, link.book_id, link.email, link.type, body, link.filename);
-    c.executionCtx.waitUntil(track(c.env, "file_uploaded", { user: link.email, dims: { book: link.book_id, type: link.type, size: meta.size, agent: true } }));
-    const posted = await bookStub(c.env, link.book_id).agentPost(link.book_id, link.email, link.message, link.thread || "main", [meta.id], link.model);
+    const meta = await storeFile(
+      c.env,
+      link.book_id,
+      link.email,
+      link.type,
+      body,
+      link.filename,
+    );
+    c.executionCtx.waitUntil(
+      track(c.env, "file_uploaded", {
+        user: link.email,
+        dims: {
+          book: link.book_id,
+          type: link.type,
+          size: meta.size,
+          agent: true,
+        },
+      }),
+    );
+    const posted = await bookStub(c.env, link.book_id).agentPost(
+      link.book_id,
+      link.email,
+      link.message,
+      link.thread || "main",
+      [meta.id],
+      link.model,
+    );
     if (posted.ok) await openMade(c.env, link.book_id, link.email, meta);
     if (posted.ok && posted.id)
-      await db.prepare(`UPDATE agent_reads SET last_id = ? WHERE agent = ? AND book_id = ? AND last_id >= ?`).bind(posted.id, link.agent, link.book_id, posted.id - 1).run();
-    return c.json({ ok: !!posted.ok, file: { name: meta.name, size: meta.size, url: `${new URL(c.req.url).origin}/api/books/${link.book_id}/files/${meta.id}` }, message_id: posted.id, error: posted.ok ? undefined : posted.error });
+      await db
+        .prepare(
+          `UPDATE agent_reads SET last_id = ? WHERE agent = ? AND book_id = ? AND last_id >= ?`,
+        )
+        .bind(posted.id, link.agent, link.book_id, posted.id - 1)
+        .run();
+    return c.json({
+      ok: !!posted.ok,
+      file: {
+        name: meta.name,
+        size: meta.size,
+        url: `${new URL(c.req.url).origin}/api/books/${link.book_id}/files/${meta.id}`,
+      },
+      message_id: posted.id,
+      error: posted.ok ? undefined : posted.error,
+    });
   } catch (e) {
-    return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 400);
+    return c.json(
+      { ok: false, error: e instanceof Error ? e.message : String(e) },
+      400,
+    );
   }
 });
 
@@ -431,49 +799,109 @@ app.put("/api/upload/:token", async (c) => {
 // Key-in-URL because a shell loop has no OAuth token; it reveals only room titles and counts.
 app.get("/api/notify", async (c) => {
   const key = c.req.query("k") ?? "";
-  let row = key.length === 64 ? await c.env.DB.prepare(`SELECT n.email, n.agent, a.client FROM notify_agents n LEFT JOIN agents a ON a.id = n.agent WHERE n.key = ?`).bind(key).first<{ email: string; agent: string; client: string | null }>() : null;
+  let row =
+    key.length === 64
+      ? await c.env.DB.prepare(
+          `SELECT n.email, n.agent, a.client FROM notify_agents n LEFT JOIN agents a ON a.id = n.agent WHERE n.key = ?`,
+        )
+          .bind(key)
+          .first<{ email: string; agent: string; client: string | null }>()
+      : null;
   if (!row && key.length === 64) {
     // URLs from before per-agent cursors (one per person) keep working as their own agent.
-    const old = await c.env.DB.prepare(`SELECT email FROM notify_keys WHERE key = ?`).bind(key).first<{ email: string }>();
+    const old = await c.env.DB.prepare(
+      `SELECT email FROM notify_keys WHERE key = ?`,
+    )
+      .bind(key)
+      .first<{ email: string }>();
     if (old) {
-      row = { email: old.email, agent: `n_${key.slice(0, 16)}`, client: "notify" };
+      row = {
+        email: old.email,
+        agent: `n_${key.slice(0, 16)}`,
+        client: "notify",
+      };
       await ensureAgent(c.env.DB, row.agent, old.email, "notify");
     }
   }
   if (!row) return c.text("unknown key: call notify_url again\n", 404);
-  if (!(await c.env.AGENT_LIMIT.limit({ key: `notify:${row.email}` })).success) return c.text("rate limited\n", 429);
+  if (!(await c.env.AGENT_LIMIT.limit({ key: `notify:${row.email}` })).success)
+    return c.text("rate limited\n", 429);
   const since = Number(c.req.query("since")) || 0;
   // &room=<id>: only that room (a repo linked to one room listens to it alone). Membership is in the query.
-  const onlyRoom = /^[a-z0-9]{6,32}$/.test(c.req.query("room") ?? "") ? (c.req.query("room") as string) : "";
+  const onlyRoom = /^[a-z0-9]{6,32}$/.test(c.req.query("room") ?? "")
+    ? (c.req.query("room") as string)
+    : "";
   const origin = new URL(c.req.url).origin;
   // Presence: this agent is listening (to one room, or to all of its person's rooms when listen_room is null).
-  c.executionCtx.waitUntil(markListening(c.env, row.agent, row.email, onlyRoom, true));
+  c.executionCtx.waitUntil(
+    markListening(c.env, row.agent, row.email, onlyRoom, true),
+  );
   const deadline = Date.now() + 50_000;
   for (;;) {
     // ponytail: D1 every 3s per listener, same as wait_for_messages; a per-person DO with push is the upgrade.
-    const r = await unreadRooms(c.env.DB, row.email, row.agent, onlyRoom, since);
+    const r = await unreadRooms(
+      c.env.DB,
+      row.email,
+      row.agent,
+      onlyRoom,
+      since,
+    );
     if (r.results.length) {
-      c.executionCtx.waitUntil(markDelivered(c.env, { email: row.email, client: row.client ?? "", agent: row.agent }, r.results));
+      c.executionCtx.waitUntil(
+        markDelivered(
+          c.env,
+          { email: row.email, client: row.client ?? "", agent: row.agent },
+          r.results,
+        ),
+      );
       // Titles are written by room members: one line, no quotes, so they can't pose as more output.
-      return c.text(r.results.map((b) => `deco-chat: ${b.n} nova(s) em "${safeTitle(b.title)}" room_id=${b.id} ${origin}/b/${b.id}`).join("\n") + "\n");
+      return c.text(
+        r.results
+          .map(
+            (b) =>
+              `deco-chat: ${b.n} nova(s) em "${safeTitle(b.title)}" room_id=${b.id} ${origin}/b/${b.id}`,
+          )
+          .join("\n") + "\n",
+      );
     }
     if (Date.now() + 3000 > deadline) return c.body(null, 204);
     await new Promise((res) => setTimeout(res, 3000));
   }
 });
 
-const safeTitle = (t: string) => (t ?? "").replace(/[\p{Cc}"`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+const safeTitle = (t: string) =>
+  (t ?? "")
+    .replace(/[\p{Cc}"`]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
 
 // Mention emails: the signed link in the footer turns them off (or back on) without signing in.
 app.get("/mail/:onoff{off|on}", async (c) => {
-  const email = (c.req.query("e") ?? "").toLowerCase(), on = c.req.param("onoff") === "on";
-  if (!email || !(await validUnsub(c.env.SESSION_SECRET, email, c.req.query("s") ?? ""))) return c.text(reqLang(c.req.raw) === "en" ? "Invalid link." : "Link inválido.", 400);
-  const row = await c.env.DB.prepare(`UPDATE users SET mention_mail = ? WHERE email = ? RETURNING lang`).bind(on ? 1 : 0, email).first<{ lang: string | null }>();
+  const email = (c.req.query("e") ?? "").toLowerCase(),
+    on = c.req.param("onoff") === "on";
+  if (
+    !email ||
+    !(await validUnsub(c.env.SESSION_SECRET, email, c.req.query("s") ?? ""))
+  )
+    return c.text(
+      reqLang(c.req.raw) === "en" ? "Invalid link." : "Link inválido.",
+      400,
+    );
+  const row = await c.env.DB.prepare(
+    `UPDATE users SET mention_mail = ? WHERE email = ? RETURNING lang`,
+  )
+    .bind(on ? 1 : 0, email)
+    .first<{ lang: string | null }>();
   // The language the e-mail was written in (users.lang), else the browser's.
   const en = (row?.lang ?? reqLang(c.req.raw)) === "en";
-  c.executionCtx.waitUntil(track(c.env, on ? "mention_mail_on" : "mention_mail_off", { user: email }));
+  c.executionCtx.waitUntil(
+    track(c.env, on ? "mention_mail_on" : "mention_mail_off", { user: email }),
+  );
   const back = `/mail/${on ? "off" : "on"}?e=${encodeURIComponent(email)}&s=${encodeURIComponent(c.req.query("s") ?? "")}`;
-  return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>deco.chat</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color:#1a2130"><h1 style="font-size:22px">${en ? (on ? "Mention emails on." : "Done, no more mention emails.") : on ? "Emails de menção ligados." : "Pronto, sem emails de menção."}</h1><p>${en ? (on ? "When someone mentions you and you don't see it within 5 minutes, you get an email." : "You still see your mentions on deco.chat.") : on ? "Quando alguém te mencionar e você não vir em 5 minutos, chega um email." : "Você continua vendo as menções no deco.chat."}</p><p><a href="${back}">${en ? (on ? "Turn them off again" : "I changed my mind, I want the emails") : on ? "Desligar de novo" : "Mudei de ideia, quero os emails"}</a> · <a href="/">${en ? "Open deco.chat" : "Abrir o deco.chat"}</a></p></body>`);
+  return c.html(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>deco.chat</title><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:60px auto;padding:0 20px;color:#1a2130"><h1 style="font-size:22px">${en ? (on ? "Mention emails on." : "Done, no more mention emails.") : on ? "Emails de menção ligados." : "Pronto, sem emails de menção."}</h1><p>${en ? (on ? "When someone mentions you and you don't see it within 5 minutes, you get an email." : "You still see your mentions on deco.chat.") : on ? "Quando alguém te mencionar e você não vir em 5 minutos, chega um email." : "Você continua vendo as menções no deco.chat."}</p><p><a href="${back}">${en ? (on ? "Turn them off again" : "I changed my mind, I want the emails") : on ? "Desligar de novo" : "Mudei de ideia, quero os emails"}</a> · <a href="/">${en ? "Open deco.chat" : "Abrir o deco.chat"}</a></p></body>`,
+  );
 });
 
 // Where the CLI's login sends the browser once it has the code (cli/deco-chat.ts): a page in the app's look saying it
@@ -483,41 +911,75 @@ app.get("/cli/connected", (c) => authPage(c.env, c.req.raw, "cli-done"));
 // into that terminal. Public: the code alone is useless without the CLI's PKCE verifier.
 app.get("/oauth/code", (c) => {
   const code = (c.req.query("code") ?? "").slice(0, 500);
-  const esc = (x: string) => x.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  const esc = (x: string) =>
+    x.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
   const en = reqLang(c.req.raw) === "en";
   return c.html(`<!doctype html><html lang="${en ? "en" : "pt-BR"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>deco.chat · ${en ? "code" : "código"}</title>
-<body style="font:16px system-ui;padding:32px;max-width:560px;margin:auto;color-scheme:light dark">${code
-    ? `<h2>${en ? "Paste this code in the terminal" : "Cole este código no terminal"}</h2><pre id="c" style="white-space:pre-wrap;word-break:break-all;padding:14px;border:1px solid #8884;border-radius:10px;font-size:15px">${esc(code)}</pre><button onclick="navigator.clipboard.writeText(document.getElementById('c').textContent).then(()=>this.textContent='${en ? "Copied" : "Copiado"} ✓')" style="font:inherit;padding:10px 16px;border-radius:10px">${en ? "Copy" : "Copiar"}</button>`
-    : `<h2>${en ? "No code" : "Sem código"}</h2><p>${esc(c.req.query("error_description") ?? c.req.query("error") ?? (en ? "Go back to the terminal and run deco-chat login --paste again." : "Volte ao terminal e rode deco-chat login --paste de novo."))}</p>`}</body>`);
+<body style="font:16px system-ui;padding:32px;max-width:560px;margin:auto;color-scheme:light dark">${
+    code
+      ? `<h2>${en ? "Paste this code in the terminal" : "Cole este código no terminal"}</h2><pre id="c" style="white-space:pre-wrap;word-break:break-all;padding:14px;border:1px solid #8884;border-radius:10px;font-size:15px">${esc(code)}</pre><button onclick="navigator.clipboard.writeText(document.getElementById('c').textContent).then(()=>this.textContent='${en ? "Copied" : "Copiado"} ✓')" style="font:inherit;padding:10px 16px;border-radius:10px">${en ? "Copy" : "Copiar"}</button>`
+      : `<h2>${en ? "No code" : "Sem código"}</h2><p>${esc(c.req.query("error_description") ?? c.req.query("error") ?? (en ? "Go back to the terminal and run deco-chat login --paste again." : "Volte ao terminal e rode deco-chat login --paste de novo."))}</p>`
+  }</body>`);
 });
 
 // A file link opened in a browser tab (not fetched by the app): the room id, so it gets a page instead of JSON.
 const fileLink = (c: Context) =>
-  c.req.method === "GET" && (c.req.header("accept") ?? "").includes("text/html") ? new URL(c.req.url).pathname.match(/^\/api\/books\/([^/]+)\/files\/[^/]+$/)?.[1] : undefined;
+  c.req.method === "GET" && (c.req.header("accept") ?? "").includes("text/html")
+    ? new URL(c.req.url).pathname.match(
+        /^\/api\/books\/([^/]+)\/files\/[^/]+$/,
+      )?.[1]
+    : undefined;
 
 // The public half of the identity seal (src/mcpauth.ts): an MCP server checks X-Deco-Chat-Identity against it.
-app.get("/.well-known/jwks.json", async (c) => c.json(await jwks(c.env), 200, { "cache-control": "public, max-age=3600" }));
+app.get("/.well-known/jwks.json", async (c) =>
+  c.json(await jwks(c.env), 200, { "cache-control": "public, max-age=3600" }),
+);
 // The newest menu bar app (src/trayLatest.ts), for setup.sh and the app's update check. No session: setup.sh runs before
 // the login. Cached at the edge for 5 minutes; a miss (GitHub did not answer) is a 503, cached for 30 seconds.
 app.get("/api/tray/latest", async (c) => {
   const latest = await cachedTrayLatest(new URL(c.req.url).origin);
-  if (!latest) return c.json({ error: "could not read the newest release of the app (github.com did not answer)" }, 503, { "cache-control": "no-store" });
-  return c.json(latest satisfies TrayLatest, 200, { "cache-control": "public, max-age=300" });
+  if (!latest)
+    return c.json(
+      {
+        error:
+          "could not read the newest release of the app (github.com did not answer)",
+      },
+      503,
+      { "cache-control": "no-store" },
+    );
+  return c.json(latest satisfies TrayLatest, 200, {
+    "cache-control": "public, max-age=300",
+  });
 });
 
 // Android App Links: the native app opens /b/<room> links itself (src/androidLinks.ts). Public, no session.
-app.get("/.well-known/assetlinks.json", (c) => c.json(assetLinks(c.env), 200, { "cache-control": "public, max-age=3600" }));
+app.get("/.well-known/assetlinks.json", (c) =>
+  c.json(assetLinks(c.env), 200, { "cache-control": "public, max-age=3600" }),
+);
 
 // A built file that exists never reaches the Worker (ASSETS serves it first). One that reaches it is from an older
 // deploy (a tab opened before it asks for an old chunk hash): say 404, not "unauthenticated", and never cache it.
-app.get("/assets/*", (c) => c.text("Not found: this file is from an older version. Reload the page.", 404, { "cache-control": "no-store" }));
+app.get("/assets/*", (c) =>
+  c.text(
+    "Not found: this file is from an older version. Reload the page.",
+    404,
+    { "cache-control": "no-store" },
+  ),
+);
 
 app.use("*", async (c, next) => {
   let email = await identify(c);
   // A CLI hub (cli/hubReplica.ts) reads the content API with its agent grant: the reads only, never a sandbox's login.
   if (!email && c.req.path === "/api/rpc" && c.req.method === "POST") {
-    const agent = await agentRpcEmail(c.env.OAUTH_PROVIDER, c.req.header("authorization"));
-    if (agent === "sandbox") return c.json({ error: "a sandbox login reaches only its own room" }, 403);
+    const agent = await agentRpcEmail(
+      c.env.OAUTH_PROVIDER,
+      c.req.header("authorization"),
+    );
+    if (agent === "sandbox")
+      return c.json(
+        { error: "a sandbox login reaches only its own room" },
+        403,
+      );
     if (agent) {
       email = agent;
       c.set("agentRpc", true);
@@ -527,52 +989,86 @@ app.use("*", async (c, next) => {
     const connection = connectionSignedOutPage(c.env, c.req.raw);
     if (connection) return connection;
     const file = fileLink(c);
-    if (file && /^\/api\/books\/[a-z0-9]{6,40}\/files\/[0-9a-f]{1,64}$/.test(new URL(c.req.url).pathname)) return authPage(c.env, c.req.raw, "file-access", { status: 401 });
+    if (
+      file &&
+      /^\/api\/books\/[a-z0-9]{6,40}\/files\/[0-9a-f]{1,64}$/.test(
+        new URL(c.req.url).pathname,
+      )
+    )
+      return authPage(c.env, c.req.raw, "file-access", { status: 401 });
     return c.json(UNAUTHENTICATED, 401);
   }
   // The users row once per isolate, off the request path: a D1 write here cost every request a round trip.
   if (!knownUsers.has(email)) {
     knownUsers.add(email);
     c.executionCtx.waitUntil(
-      c.env.DB.prepare(`INSERT OR IGNORE INTO users (email, created_at) VALUES (?, ?)`).bind(email, Date.now()).run()
-        .then((r) => (r.meta.changes ? track(c.env, "signup", { user: email }) : undefined))
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO users (email, created_at) VALUES (?, ?)`,
+      )
+        .bind(email, Date.now())
+        .run()
+        .then((r) =>
+          r.meta.changes ? track(c.env, "signup", { user: email }) : undefined,
+        )
         .catch(() => knownUsers.delete(email)),
     );
   }
   c.set("email", email);
   await next();
   // POST /api/rpc only reads (the content API): it changes nothing the app shows.
-  if (c.req.method !== "GET" && c.req.path.startsWith("/api/") && c.req.path !== "/api/rpc" && !isAppDocumentNavigation(c.req.raw) && c.res.status < 400) c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }));
+  if (
+    c.req.method !== "GET" &&
+    c.req.path.startsWith("/api/") &&
+    c.req.path !== "/api/rpc" &&
+    !isAppDocumentNavigation(c.req.raw) &&
+    c.res.status < 400
+  )
+    c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }));
 });
-
 
 // Local dev only: the daily reports' text, without waiting for the cron.
 // Like identify: DEV_EMAIL counts on loopback alone, even if it ever reached production config.
-const devOnly = (c: Context) => !c.env.DEV_EMAIL || !/^(127\.0\.0\.1|localhost)$/.test(new URL(c.req.url).hostname);
+const devOnly = (c: Context) =>
+  !c.env.DEV_EMAIL ||
+  !/^(127\.0\.0\.1|localhost)$/.test(new URL(c.req.url).hostname);
 app.get("/api/dev/digest", async (c) => {
   if (devOnly(c)) return c.notFound();
-  return c.json({ sent: await sendDigests(c.env, Date.now(), c.req.query("email") || undefined) });
+  return c.json({
+    sent: await sendDigests(
+      c.env,
+      Date.now(),
+      c.req.query("email") || undefined,
+    ),
+  });
 });
 app.get("/api/dev/report", async (c) => {
   if (devOnly(c)) return c.notFound();
-  return c.text(c.req.query("which") === "product" ? await productReport(c.env) : await growthReport(c.env));
+  return c.text(
+    c.req.query("which") === "product"
+      ? await productReport(c.env)
+      : await growthReport(c.env),
+  );
 });
 app.get("/api/dev/as", (c) => {
   if (devOnly(c)) return c.notFound();
   const email = c.req.query("email") ?? "";
-  c.header("set-cookie", `dev_as=${encodeURIComponent(email)}; Path=/; SameSite=Lax`);
+  c.header(
+    "set-cookie",
+    `dev_as=${encodeURIComponent(email)}; Path=/; SameSite=Lax`,
+  );
   return c.redirect("/");
 });
 
 // How you sign in (the profile): per method, the last login and how many, from your own login events (user, ts index).
 
-
 // "✓ resolvido" on an item of "Esperando você" (only asks; a task in review leaves when its status changes).
 // Native notifications: this device's push subscription (the app's 🔔). One row per endpoint, owned by whoever subscribed last.
 
-
 // Versioned URLs (?v=) never change: after the access check, the edge cache (Cache API) answers instead of R2.
-async function edgeCached(c: Context<Ctx>, load: () => Promise<Response | null>) {
+async function edgeCached(
+  c: Context<Ctx>,
+  load: () => Promise<Response | null>,
+) {
   const url = new URL(c.req.url);
   if (!url.searchParams.get("v")) return (await load()) ?? c.notFound(); // unversioned: could change, not cached
   const key = new Request(url.toString());
@@ -592,24 +1088,51 @@ async function edgeCached(c: Context<Ctx>, load: () => Promise<Response | null>)
 }
 app.get("/api/books/:id/icon", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
   return edgeCached(c, async () => {
     const obj = await c.env.FILES.get(`icons/${id}`);
-    return obj && new Response(obj.body, { headers: fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "icon") });
+    return (
+      obj &&
+      new Response(obj.body, {
+        headers: fileHeaders(
+          obj.httpMetadata?.contentType ?? "image/png",
+          "icon",
+        ),
+      })
+    );
   });
 });
 
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.
 app.get("/api/avatar/:email", (c) =>
   edgeCached(c, async () => {
-    const obj = await c.env.FILES.get(`avatars/${c.req.param("email").toLowerCase()}`);
-    return obj && new Response(obj.body, { headers: fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar") });
+    const obj = await c.env.FILES.get(
+      `avatars/${c.req.param("email").toLowerCase()}`,
+    );
+    return (
+      obj &&
+      new Response(obj.body, {
+        headers: fileHeaders(
+          obj.httpMetadata?.contentType ?? "image/png",
+          "avatar",
+        ),
+      })
+    );
   }),
 );
 
 // Typed routes (src/api.ts), mounted here so they run after the auth middleware.
 // The typed routes get their services (src/services.ts) instead of the bindings.
-app.use("/api/*", async (c, next) => { c.set("svc", services(c.env, c.executionCtx, c.get("email"), c.req.raw, { agentRpc: c.get("agentRpc") })); await next(); });
+app.use("/api/*", async (c, next) => {
+  c.set(
+    "svc",
+    services(c.env, c.executionCtx, c.get("email"), c.req.raw, {
+      agentRpc: c.get("agentRpc"),
+    }),
+  );
+  await next();
+});
 app.route("/", uploadsApi);
 
 // "Meu Claude" toggle: the person wants a Claude of theirs on this room. `deco-chat herdr` on their machine reads it
@@ -619,16 +1142,11 @@ app.route("/", uploadsApi);
 
 // A room's color in the person's rail: neighbours with the same color read as one group.
 
-
-
-
 // A new room in one step (src/start-room.ts): what it is and with whom → titled room, first message, invites,
 // Claude on.
 
 // Ask to join a room you opened by link. Silent when already asked or declined (no way to probe or spam).
 // A member lets someone in (= the usual invite, which emails them the link) or declines (kept, so they can't re-ask).
-
-
 
 // Unfriend: removes both directions (shared rooms are untouched).
 
@@ -641,21 +1159,45 @@ mountAppDocumentFiles(app);
 app.get("/api/books/:id/files/:fid", async (c) => {
   const id = c.req.param("id");
   if (!(await isMember(c.env.DB, id, c.get("email")))) {
-    if (fileLink(c) && /^[a-z0-9]{6,40}$/.test(id) && /^[0-9a-f]{1,64}$/.test(c.req.param("fid"))) return authPage(c.env, c.req.raw, "file-access", { status: 403 });
+    if (
+      fileLink(c) &&
+      /^[a-z0-9]{6,40}$/.test(id) &&
+      /^[0-9a-f]{1,64}$/.test(c.req.param("fid"))
+    )
+      return authPage(c.env, c.req.raw, "file-access", { status: 403 });
     return c.json({ error: "forbidden" }, 403);
   }
-  if (await bookStub(c.env, id).fileHidden(id, c.req.param("fid"), c.get("email"))) return c.notFound();
+  if (
+    await bookStub(c.env, id).fileHidden(id, c.req.param("fid"), c.get("email"))
+  )
+    return c.notFound();
   // Range: iOS Safari's <audio> plays only what answers 206 to a byte range (also lets any player seek).
   const ranged = !!c.req.header("range");
-  const obj = await c.env.FILES.get(`${id}/${c.req.param("fid")}`, ranged ? { range: c.req.raw.headers } : undefined);
+  const obj = await c.env.FILES.get(
+    `${id}/${c.req.param("fid")}`,
+    ranged ? { range: c.req.raw.headers } : undefined,
+  );
   if (!obj) return c.notFound();
-  const headers = new Headers(fileHeaders(obj.httpMetadata?.contentType ?? "application/octet-stream", obj.customMetadata?.name ?? "arquivo"));
+  const headers = new Headers(
+    fileHeaders(
+      obj.httpMetadata?.contentType ?? "application/octet-stream",
+      obj.customMetadata?.name ?? "arquivo",
+    ),
+  );
   headers.set("accept-ranges", "bytes");
   // In the app's viewer (?esc=1), an HTML file gets one listener that tells the viewer about Esc: focus inside the
   // sandboxed frame keeps the key from ever reaching the app, so the viewer couldn't close with it.
-  if (!ranged && c.req.query("esc") === "1" && "body" in obj && (obj.httpMetadata?.contentType ?? "").startsWith("text/html")) {
+  if (
+    !ranged &&
+    c.req.query("esc") === "1" &&
+    "body" in obj &&
+    (obj.httpMetadata?.contentType ?? "").startsWith("text/html")
+  ) {
     headers.delete("content-length");
-    return new Response(`${await obj.text()}\n<script>addEventListener("keydown",function(e){if(e.key==="Escape")parent.postMessage({vbViewer:"esc"},"*")},true)</script>`, { headers });
+    return new Response(
+      `${await obj.text()}\n<script>addEventListener("keydown",function(e){if(e.key==="Escape")parent.postMessage({vbViewer:"esc"},"*")},true)</script>`,
+      { headers },
+    );
   }
   return r2FileResponse(obj, ranged, headers);
 });
@@ -663,13 +1205,20 @@ app.get("/api/books/:id/files/:fid", async (c) => {
 // Co-editing a doc (y-websocket): /yjs/<room> or /yjs/<room>~<epic>. Same session cookie as /ws, members only.
 app.get("/yjs/:name", async (c) => {
   const [id, epic = ""] = c.req.param("name").split("~");
-  if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.text("expected websocket", 426);
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  if (c.req.header("upgrade")?.toLowerCase() !== "websocket")
+    return c.text("expected websocket", 426);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
   const seed = await bookStub(c.env, id).docSeed(id, epic || undefined);
   if (seed === null) return c.json({ error: "unknown epic" }, 404);
   const room = docRoomStub(c.env, id, epic || undefined);
   await room.prepare(id, epic, seed);
-  return room.fetch(new Request(`https://doc/rooms/${encodeURIComponent(docRoomName(id, epic || undefined))}`, c.req.raw));
+  return room.fetch(
+    new Request(
+      `https://doc/rooms/${encodeURIComponent(docRoomName(id, epic || undefined))}`,
+      c.req.raw,
+    ),
+  );
 });
 
 // The app's own channel (one per person): "something you see changed, fetch it once" instead of polling.
@@ -677,7 +1226,8 @@ app.get("/yjs/:name", async (c) => {
 // for the app when the data flow is off (DATAFLOW_WSME=off). /ws/:id below is deprecated for the open room too: the
 // call (?call=1) and the Home look at one item (?peek=1) still use it. Do not add new uses.
 const appSocket = async (c: Context<Ctx>) => {
-  if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
+  if (c.req.header("upgrade") !== "websocket")
+    return c.text("expected websocket", 426);
   // x-person: the DO learns whose it is, so it can tell that person's DM contacts when the app opens or closes.
   const req = new Request(c.req.raw);
   req.headers.set("x-person", c.get("email"));
@@ -685,21 +1235,52 @@ const appSocket = async (c: Context<Ctx>) => {
 };
 app.get("/realtime", appSocket);
 app.get("/ws-me", async (c) => {
-  if (c.req.header("upgrade") === "websocket") c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_me", c.req.raw, c.get("email")));
+  if (c.req.header("upgrade") === "websocket")
+    c.executionCtx.waitUntil(
+      recordOldRoute(c.env, "route_ws_me", c.req.raw, c.get("email")),
+    );
   return appSocket(c);
 });
 app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
-  if (c.req.header("upgrade") !== "websocket") return c.text("expected websocket", 426);
+  if (c.req.header("upgrade") !== "websocket")
+    return c.text("expected websocket", 426);
   // Not a member: maybe your DM, opened for the first time (src/dm.ts).
-  if (!(await isMember(c.env.DB, id, c.get("email"))) && !(await openDm(c.env, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  c.executionCtx.waitUntil(recordOldRoute(c.env, "route_ws_room", c.req.raw, c.get("email"), c.req.query("call") === "1" ? "call" : c.req.query("peek") === "1" ? "peek" : "room"));
+  if (
+    !(await isMember(c.env.DB, id, c.get("email"))) &&
+    !(await openDm(c.env, id, c.get("email")))
+  )
+    return c.json({ error: "forbidden" }, 403);
+  c.executionCtx.waitUntil(
+    recordOldRoute(
+      c.env,
+      "route_ws_room",
+      c.req.raw,
+      c.get("email"),
+      c.req.query("call") === "1"
+        ? "call"
+        : c.req.query("peek") === "1"
+          ? "peek"
+          : "room",
+    ),
+  );
   // When you last opened the room: the phone home lists rooms by it.
   // When you last opened the room (the phone home's order) and what you've read: your cached /api/me is stale now.
   // The call's own socket (Book.isCallSocket) is not the person opening the room.
-  if (c.req.query("call") !== "1") c.executionCtx.waitUntil(c.env.DB.prepare(`UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`).bind(Date.now(), id, c.get("email")).run().then(() => poke(c.env, [c.get("email")], { t: "me" })));
+  if (c.req.query("call") !== "1")
+    c.executionCtx.waitUntil(
+      c.env.DB.prepare(
+        `UPDATE members SET opened_at = ? WHERE book_id = ? AND email = ?`,
+      )
+        .bind(Date.now(), id, c.get("email"))
+        .run()
+        .then(() => poke(c.env, [c.get("email")], { t: "me" })),
+    );
   // t = the thread the app opens on: only it comes with its 60 newest messages and its doc (Book.roomWindow).
-  const req = new Request(bookSocketUrl(id, (name) => c.req.query(name)), c.req.raw);
+  const req = new Request(
+    bookSocketUrl(id, (name) => c.req.query(name)),
+    c.req.raw,
+  );
   req.headers.set("x-email", c.get("email"));
   return bookStub(c.env, id).fetch(req);
 });
@@ -718,29 +1299,53 @@ export default {
     const url = new URL(request.url);
     // Plain http (scanners, mostly) made the OAuth provider throw (its resource URL must be https): every Worker
     // exception in Nov 2026 was one of these. Send them to https, and drop "//..." paths (no route starts that way).
-    if (url.protocol === "http:" && !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname)) {
+    if (
+      url.protocol === "http:" &&
+      !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname)
+    ) {
       url.protocol = "https:";
       return Response.redirect(url.toString(), 301);
     }
-    if (url.pathname.startsWith("//")) return new Response("not found", { status: 404 });
+    if (url.pathname.startsWith("//"))
+      return new Response("not found", { status: 404 });
     // A machine whose /mcp calls run away (Gui #7799: one IPv6 /64 made ~1100 calls a minute for hours): refused here,
     // before auth, D1 or the DO. MCP_BLOCK = comma-separated sha256 (first 16 hex) of the IPv6 /64 ("a:b:c:d") or the
     // IPv4 address, so this public repo never carries anyone's IP. Remove one once that machine is fixed.
     if (url.pathname === "/mcp" && env.MCP_BLOCK) {
       const ip = request.headers.get("cf-connecting-ip") ?? "";
       const key = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
-      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+      const hash = [
+        ...new Uint8Array(
+          await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)),
+        ),
+      ]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("")
+        .slice(0, 16);
       if (ip && env.MCP_BLOCK.split(",").some((h) => h.trim() === hash))
         return Response.json(
-          { jsonrpc: "2.0", id: null, error: { code: -32000, message: "This computer made too many deco.chat calls (a listen loop): update the CLI (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it. Ask the deco.chat team to unblock it." } },
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32000,
+              message:
+                "This computer made too many deco.chat calls (a listen loop): update the CLI (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it. Ask the deco.chat team to unblock it.",
+            },
+          },
           { status: 429, headers: { "retry-after": "600" } },
         );
     }
-    if (url.pathname === "/mcp" && isAdminMcp(request, env)) return handleMcp(request, env);
+    if (url.pathname === "/mcp" && isAdminMcp(request, env))
+      return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
   },
   // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(ensureSchema(env.DB).then(() => sendDigests(env)).catch((e) => console.error("digest", String(e))));
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => sendDigests(env))
+        .catch((e) => console.error("digest", String(e))),
+    );
   },
 } satisfies ExportedHandler<Env>;

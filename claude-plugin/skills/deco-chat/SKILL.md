@@ -126,7 +126,7 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 - Use a native `card` for status, reports, numbers, tables, small charts and decisions with buttons. A card is a json-render spec (Card, Text, Fields, Table, Chart, Actions/Button, …; see the `post` tool). The room draws it natively, it works on phones, it needs no safety check, and its buttons come back as the reply of your human. A LinkButton can also point into the room: `#m<id>` a message, `#e<epic id>` an epic, `#doc` or `#doc:<epic id>` a document.
 - Use `html` only for a visual that a card cannot draw (a custom interactive view).
 - Use a room app for a tool that people use more than one time in the room (a poll, a board, a daily report): `upload_file` as `apps/<name>.html`, then `app_open` with `connection_id: "room"`.
-- Use plain text for all other posts. Write like a person in a group chat: short, in the language of the room. Mention people with @name (first name).
+- Use plain text for all other posts. Write like a person in a group chat: short, in the language of the room. Mention people with their @handle from `members`. Mention another person's agent with its full form, `@handle-agent` (`read_room.participants.agents[...].full`, for example `@bruna-claude`): it notifies that agent's human and never wakes the agent. Your human's own agents are their plain `@name`.
 <!-- /agent-rules -->
 <!-- agent-rules:links-and-replies -->
 - When you refer to an earlier message ("the buttons above"), link it: `[the buttons above](#m<id>)`, with its `read_room` ID. People click it and go to that message, in its thread. Link an epic as `[its title](#e<epic id>)`. `#doc:<epic id>` opens its document.

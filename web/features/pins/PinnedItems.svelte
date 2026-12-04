@@ -1,4 +1,8 @@
 <script lang="ts">
+  import Dialog from "../../lib/studio/Dialog.svelte";
+  import DialogContent from "../../lib/studio/DialogContent.svelte";
+  import DialogHeader from "../../lib/studio/DialogHeader.svelte";
+  import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import { onDestroy, tick } from "svelte";
   import { ContextMenu } from "bits-ui";
   import type { Attachment, Room } from "../../../shared/room";
@@ -9,11 +13,9 @@
   import { studioType } from "../../lib/components/type";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
   import { cn } from "../../lib/studio/utils";
-  import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import LiveFrame from "./LiveFrame.svelte";
   import { readable, type Readable } from "svelte/store";
   import OrgAvatar from "../../lib/components/OrgAvatar.svelte";
@@ -280,11 +282,15 @@
   const openApp = $derived(activeApp ?? noApp);
   // Row: [kind icon] label / detail [marker]. The marker says what a click does:
   // "external" leaves deco.chat in a new tab, the chevron opens inside it.
+  // The inbox row's anatomy (room-sidebar/InboxRow.svelte, Gimenes #8691): the same box (px-3 py-2.5, gap-2.5), the
+  // icon in the thread avatar's column and size (size-8, a phone's size-10), a title line and a detail line, so the
+  // pins and the threads under them read as one list.
   const rowClass =
-    "flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border-0 bg-transparent px-2 font-sans text-sm text-inherit no-underline outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+    "group/pin relative z-[1] flex h-auto min-w-0 flex-1 items-center gap-2.5 rounded-none border-0 bg-transparent px-3 py-2.5 font-sans text-sm text-inherit no-underline outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-md:py-3";
   const kindClass =
-    "inline-grid size-5 shrink-0 place-items-center overflow-hidden rounded-md";
-  const markerClass = "size-3.5 shrink-0 text-muted-foreground";
+    "inline-grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted max-md:size-10";
+  const markerClass =
+    "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/pin:opacity-100 group-focus-visible/pin:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none";
   const rows = $derived(
     (room.pins ?? []).map((pin) => ({ pin, target: resolvePin(pin, room) })),
   );
@@ -397,10 +403,12 @@
 </script>
 
 {#snippet text(label: string, detail: string)}<span
-    class="flex min-w-0 flex-1 items-baseline gap-1.5 text-left"
+    class="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
     data-pin-text
-    ><span class="min-w-0 shrink truncate">{label}</span><span
-      class="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground"
+    ><span class="h-5 min-w-0 truncate text-[13px] leading-5 font-medium"
+      >{label}</span
+    ><span
+      class="h-[18px] min-w-0 truncate text-xs leading-[18px] font-normal text-muted-foreground"
       >{detail}</span
     ></span
   >{/snippet}
@@ -408,74 +416,106 @@
 <!-- In the sidebar it takes its full height: the whole sidebar scrolls, never a list inside it. -->
 <section
   class="shrink-0 space-y-0.5 bg-sidebar font-sans text-sm leading-5 text-sidebar-foreground outline-none"
-  aria-labelledby={`pins-title-${room.id}`}
+  aria-label={t("Fixados")}
   bind:this={sectionElement}
   tabindex="-1"
   data-pins
 >
-  <SectionHeader id={`pins-title-${room.id}`} title={t("Fixados")}>
-    {#snippet action()}{#if !$pinState.adding}<IconButton
-          label={t("Fixar um link")}
-          size="icon-xs"
-          tooltipSide="bottom"
-          bind:ref={addButton}
-          disabled={!live}
-          onclick={open}><Icon icon="plus" /></IconButton
-        >{/if}{/snippet}
-  </SectionHeader>
-
-  {#if $pinState.adding}
-    <form
-      class="space-y-3 rounded-lg bg-card p-3 shadow-edge"
-      onsubmit={submit}
-      aria-label={t("Fixar um link")}
+  <!-- Variant B with C's copy (Gimenes): no "Fixados" label, a compact add row on top at every count, its dashed
+       tile in the pin icon's column (24px tall) so its text lines up with the pin titles below. -->
+  <button
+    type="button"
+    data-pin-add
+    aria-label={t("Fixar um link")}
+    class="group/add relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 py-1.5 text-left font-sans text-muted-foreground outline-none before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:transition-colors before:duration-150 before:content-[''] hover:text-sidebar-foreground hover:before:bg-sidebar-accent/70 focus-visible:before:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:before:transition-none"
+    bind:this={addButton}
+    disabled={!live}
+    onclick={open}
+  >
+    <span
+      class="relative z-[1] inline-grid h-6 w-8 shrink-0 place-items-center rounded-lg border border-dashed border-border transition-colors duration-150 group-hover/add:border-solid group-hover/add:border-muted-foreground max-md:w-10 motion-reduce:transition-none"
+      ><Icon icon="plus" size={14} /></span
+    ><span class="relative z-[1] flex min-w-0 flex-1 flex-col"
+      ><span class="min-w-0 truncate text-[12.5px] leading-4 font-medium"
+        >{t("Fixar um link")}</span
+      ><span class="min-w-0 truncate text-xs leading-4 text-muted-foreground"
+        >{t("Fica aqui no topo da sala")}</span
+      ></span
     >
-      <div class="space-y-1.5">
-        <Label for={fieldId}>{t("Link pra fixar")}</Label>
-        <Input
-          id={fieldId}
-          name="url"
-          bind:ref={urlInput}
-          value={$pinState.draft.url}
-          onkeydown={escape}
-          oninput={(event) => updateDraft({ url: event.currentTarget.value })}
-          required
-          maxlength={2000}
-          autocomplete="url"
-          placeholder={t("Cole um link (site, repo, painel…)")}
-          disabled={!live}
-          aria-invalid={$pinState.issue?.kind === "invalid-link" || undefined}
-        />
-      </div>
-      <div class="space-y-1.5">
-        <Label for={`${fieldId}-title`}>{t("Nome (opcional)")}</Label>
-        <Input
-          id={`${fieldId}-title`}
-          name="title"
-          value={$pinState.draft.title}
-          onkeydown={escape}
-          oninput={(event) => updateDraft({ title: event.currentTarget.value })}
-          maxlength={80}
-          disabled={!live}
-        />
-      </div>
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!live}
-          onclick={close}
-          onkeydown={escape}>{t("Cancelar")}</Button
+  </button>
+
+  <!-- A link to pin: the app's Dialog (Gimenes #8699), modal, so a paste in it stays in it (the composer's paste
+       guard skips while a dialog is open). -->
+  {#if $pinState.adding}<Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && $pinState.adding) void close();
+      }}
+    >
+      <DialogContent
+        class="font-sans text-sm text-foreground"
+        closeLabel={t("Fechar")}
+        data-pin-dialog
+      >
+        <DialogHeader>
+          <DialogTitle class="font-sans">{t("Fixar um link")}</DialogTitle>
+        </DialogHeader>
+        <form
+          class="space-y-3"
+          data-pin-form
+          onsubmit={submit}
+          aria-label={t("Fixar um link")}
         >
-        <Button
-          type="submit"
-          size="sm"
-          disabled={!live || !!$pinState.pending}
-          onkeydown={escape}>{t("Fixar")}</Button
-        >
-      </div>
-    </form>
-  {/if}
+          <div class="space-y-1.5">
+            <Label for={fieldId}>{t("Link pra fixar")}</Label>
+            <Input
+              id={fieldId}
+              name="url"
+              bind:ref={urlInput}
+              value={$pinState.draft.url}
+              onkeydown={escape}
+              oninput={(event) =>
+                updateDraft({ url: event.currentTarget.value })}
+              required
+              maxlength={2000}
+              autocomplete="url"
+              placeholder={t("Cole um link (site, repo, painel…)")}
+              disabled={!live}
+              aria-invalid={$pinState.issue?.kind === "invalid-link" ||
+                undefined}
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label for={`${fieldId}-title`}>{t("Nome (opcional)")}</Label>
+            <Input
+              id={`${fieldId}-title`}
+              name="title"
+              value={$pinState.draft.title}
+              onkeydown={escape}
+              oninput={(event) =>
+                updateDraft({ title: event.currentTarget.value })}
+              maxlength={80}
+              disabled={!live}
+            />
+          </div>
+          <div class="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!live}
+              onclick={close}
+              onkeydown={escape}>{t("Cancelar")}</Button
+            >
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!live || !!$pinState.pending}
+              onkeydown={escape}>{t("Fixar")}</Button
+            >
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>{/if}
 
   {#if $pinState.pending}
     <p
@@ -526,16 +566,17 @@
   {/if}
   {#if rows.length}
     <span id={hintId} class="sr-only">{t("Shift+F10 abre mais ações")}</span>
-    <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+    <ul class="m-0 flex list-none flex-col p-0">
       {#each rows as { pin, target } (pin.id)}
         {@const selected =
           target.kind === "app" && samePinApp(target.app, $openApp)}
         <li
           class={cn(
-            "relative flex min-w-0 items-center rounded-lg bg-sidebar transition-colors duration-150 pointer-coarse:select-none [-webkit-touch-callout:none] hover:bg-sidebar-accent focus-within:bg-sidebar-accent",
+            // InboxRow's highlight: a rounded inset behind the row, never a full-width band.
+            "relative flex min-w-0 items-center pointer-coarse:select-none [-webkit-touch-callout:none] before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0.5 before:rounded-lg before:transition-colors before:duration-150 before:content-[''] hover:before:bg-sidebar-accent/70 focus-within:before:bg-sidebar-accent",
             selected &&
-              "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
-            menuPin === pin.id && "bg-sidebar-accent",
+              "text-sidebar-accent-foreground before:bg-sidebar-accent",
+            menuPin === pin.id && "before:bg-sidebar-accent",
           )}
           data-pin-id={pin.id}
           data-pin-kind={target.kind === "file-unloaded" ? "file" : target.kind}
@@ -579,7 +620,7 @@
                       data-pin-icon={target.github ? "github" : "globe"}
                       ><Icon
                         icon={target.github ? "git-branch-01" : "globe-02"}
-                        size={16}
+                        size={18}
                         class="text-muted-foreground"
                       /></span
                     >{@render text(target.label, target.detail)}<Icon
@@ -635,7 +676,7 @@
                         ><OrgAvatar
                           name={target.label}
                           size="2xs"
-                          class="size-5 rounded-md"
+                          class="size-full rounded-lg"
                         /></span
                       >{:else}<span class={kindClass} data-pin-icon="file"
                         ><Icon
@@ -720,19 +761,6 @@
         </li>
       {/each}
     </ul>
-  {:else if !$pinState.adding}
-    <button
-      type="button"
-      data-pin-empty
-      class="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-2 text-left font-sans text-sm leading-5 text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
-      disabled={!live}
-      onclick={open}
-    >
-      <span class="flex size-5 shrink-0 items-center justify-center"
-        ><Icon icon="pin-02" size={16} /></span
-      >
-      <span class="min-w-0 truncate">{t("Fixar site, repo ou app")}</span>
-    </button>
   {/if}
 </section>
 {#if liveTarget}<LiveFrame

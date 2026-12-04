@@ -5,9 +5,10 @@ import type {
   SearchResult,
 } from "../../../shared/schemas";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
-import { waitCount, waitText, type WaitReference } from "../waits/model";
+import { waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
+import { stripLeadingMention } from "../../../shared/refs";
 export type RoomSummary = MeResult["books"][number];
 export type Wait = MeResult["waits"][number];
 export type ArchivedRoom = ArchivedResult["books"][number];
@@ -184,12 +185,11 @@ export function waitsByRoom<W extends { book_id: string }>(
 export function roomStatus(
   room: RoomSummary,
   seen: number,
-  waits: readonly WaitReference[],
+  waiting: number,
   now: number,
   lang: HomeLanguage,
 ) {
-  const news = unread(room, seen),
-    waiting = waitCount(waits);
+  const news = unread(room, seen);
   return [
     callText(room, lang),
     waiting ? homeText(lang, "waiting", { n: waiting }) : "",
@@ -425,21 +425,26 @@ export const waitKind = (wait: Wait): WaitKind =>
  * @mention dropped, whitespace collapsed.
  */
 export function plainWaitText(value: string) {
-  return value
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(
-      /https?:\/\/(?:www\.)?([^\s/)]+)(\/[^\s)]*)?/g,
-      (_, host: string, path = "") =>
-        host +
-        (path.length > 24 ? path.slice(0, 23) + "…" : path === "/" ? "" : path),
-    )
-    .replace(/(\*\*|__|`+|~~)/g, "")
-    .replace(/^[\s>#*-]*(?:[⏸❓]️?\s*)?/u, "")
-    .replace(
-      /^(?:Seu Claude|Your Claude) (?:pede permissão|pergunta|quer seguir com este plano|asks? (?:for )?permission|asks|wants to go ahead with this plan):?\s*/iu,
-      "",
-    )
-    .replace(/^@[\p{L}\p{N}._-]+[,:]?\s+/u, "")
+  return stripLeadingMention(
+    value
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(
+        /https?:\/\/(?:www\.)?([^\s/)]+)(\/[^\s)]*)?/g,
+        (_, host: string, path = "") =>
+          host +
+          (path.length > 24
+            ? path.slice(0, 23) + "…"
+            : path === "/"
+              ? ""
+              : path),
+      )
+      .replace(/(\*\*|__|`+|~~)/g, "")
+      .replace(/^[\s>#*-]*(?:[⏸❓]️?\s*)?/u, "")
+      .replace(
+        /^(?:Seu Claude|Your Claude) (?:pede permissão|pergunta|quer seguir com este plano|asks? (?:for )?permission|asks|wants to go ahead with this plan):?\s*/iu,
+        "",
+      ),
+  )
     .replace(/\s+/g, " ")
     .trim();
 }
