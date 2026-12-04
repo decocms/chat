@@ -24,6 +24,33 @@ export const myAgentReacted = (line: ThreadLine, me: string) =>
     who.includes(`${me}#agent`),
   );
 
+/** A message that makes its conversation unread (bold) for `me`: not your own words, not a quiet line, a card (a
+ *  poll, an app's line), an issue or call line, a deleted one, a reminder for someone else or someone else's private
+ *  line. An agent's line counts, your own Claude's too. The one rule of the room (src/book.ts unreadThreads) and the
+ *  replica (shared/replica/reduce.ts). */
+export function unreadLine(
+  message: ThreadLine & {
+    quiet?: boolean | null;
+    for_who?: string | null;
+    card?: string | null;
+    tag?: string | null;
+    deleted?: number | null;
+    private_to?: string | null;
+  },
+  me: string,
+) {
+  if (message.author === me && !message.kind) return false;
+  return (
+    !message.quiet &&
+    !message.card &&
+    !message.deleted &&
+    message.tag !== "issue" &&
+    message.tag !== "call" &&
+    (!message.for_who || message.for_who === me) &&
+    (!message.private_to || message.private_to === me)
+  );
+}
+
 /** The For-you rule. Done threads are never for you (they are only in Done). */
 export function forYou(row: {
   done: boolean;

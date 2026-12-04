@@ -959,8 +959,9 @@ export const MeData = z.object({
   /** People you share a room with (the new-message search), most recent rooms first, ≤200. */
   people: z.array(MePerson),
   waits: z.array(MeWait),
-  /** "Precisa de você" per room, per thread ({room: {thread: n}}, shared/needsYou.ts), over all your waits: `waits`
-   *  is capped, these are not. Absent from a cache written before them: the app counts `waits` then. */
+  /** The red number per room, per conversation ({room: {thread: 1}}, shared/needsYou.ts): the conversations unread
+   *  for you (u waits), 1 each, since notification = unread (04/12; before, every m/r/u/t/a/b and an urgent e
+   *  counted). `waits` is capped, these are not. Absent from a cache written before them: the app counts `waits`. */
   counts: z.optional(z.record(z.string(), z.record(z.string(), z.number()))),
   /** Your folders on the rail (absent from a cache written before folders). */
   folders: z.optional(z.array(MeFolder)),

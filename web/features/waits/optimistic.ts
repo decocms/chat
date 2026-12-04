@@ -9,6 +9,8 @@ type Wait = MeResult["waits"][number];
  */
 const keyOf = (wait: Pick<Wait, "book_id" | "ref">) =>
   `${wait.book_id}/${wait.ref}`;
+/** A conversation read a moment ago (room, thread): its u wait, listed or not (the list has a cap, the counts not). */
+const unreadKey = (room: string, thread: string) => `${room}/u${thread}`;
 export function createOptimisticWaits(clock?: ClientClock) {
   const overlay = createOverlay<Set<string>>({ clock });
   let source: () => readonly Wait[] = () => [];
@@ -25,6 +27,24 @@ export function createOptimisticWaits(clock?: ClientClock) {
     hide(match: (wait: Wait) => boolean): Child {
       const keys = new Set(source().filter(match).map(keyOf));
       return keys.size ? overlay.add(keys) : { settle() {} };
+    },
+    /** The conversation (room, thread) is read now: its number goes at once, whether its u wait is in the capped
+     *  list or not, until /api/me comes back without it. */
+    hideUnread(room: string, thread: string): Child {
+      return overlay.add(new Set([unreadKey(room, thread)]));
+    },
+    /** The counts as drawn: the server's numbers without the conversations read a moment ago. */
+    applyCounts<C extends Record<string, Record<string, number>>>(
+      counts: C,
+    ): C {
+      const hidden = new Set(overlay.values().flatMap((keys) => [...keys]));
+      if (!hidden.size) return counts;
+      const out: Record<string, Record<string, number>> = {};
+      for (const [room, threads] of Object.entries(counts))
+        for (const [thread, n] of Object.entries(threads))
+          if (!hidden.has(unreadKey(room, thread)))
+            (out[room] ??= {})[thread] = n;
+      return out as C;
     },
     /** The waits as drawn: the server's copy without the hidden ones. */
     apply<T extends Pick<Wait, "book_id" | "ref">>(waits: readonly T[]): T[] {

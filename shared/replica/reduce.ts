@@ -2,6 +2,7 @@
 // and isomorphic: the browser (web/app/roomStore.ts, the ws-me data flow) and the CLI use the same rules, so a
 // replica built in either place is the same room. No Svelte, no DOM, no node: imports here.
 import type { Room, RoomEvent, Message, Ack, FilesPatch } from "../room";
+import { unreadLine } from "../threadForYou";
 
 /** The threads after a patch: the changed ones replace theirs, in the Book's order (an id not in it is gone).
  *  null when the order names a thread the room does not have. */
@@ -27,15 +28,9 @@ export function mergeFiles(
     ...(files ?? []).filter((f) => !out.has(f.id)),
   ].sort((a, b) => b.ts - a.ts);
 }
-/** A message that makes its thread unread for `me` (the same rule as Book.unreadThreads): not your own words, not a
- *  quiet line, not a reminder for someone else. An agent's line counts, your own Claude's too. */
-export function countsAsUnread(
-  message: Pick<Message, "author" | "kind" | "quiet" | "for_who">,
-  me: string,
-) {
-  if (message.author === me && !message.kind) return false;
-  return !message.quiet && (!message.for_who || message.for_who === me);
-}
+/** A message that makes its thread unread (bold) for `me`: the one rule of the room and the replica
+ *  (shared/threadForYou.ts unreadLine). */
+export const countsAsUnread = unreadLine;
 /** The room without `thread` among its unread ones: the thread is on screen. */
 export function readThread(room: Room, thread: string): Room {
   return room.unread?.includes(thread)

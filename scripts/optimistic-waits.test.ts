@@ -211,7 +211,9 @@ test("answeredBy mirrors answeredHere: a reply clears the thread's ready-to-clos
   expect(match(w("m4", "t1"))).toBe(true);
   expect(match(w("t9", "t1"))).toBe(false);
   expect(answeredBy("r1", "main", 7)(w("a7", "x"))).toBe(true);
-  expect(answeredBy("r2", "t1", undefined)(w("et1", "t1", "review|3/3"))).toBe(false);
+  expect(answeredBy("r2", "t1", undefined)(w("et1", "t1", "review|3/3"))).toBe(
+    false,
+  );
 });
 
 test("answers (a reaction) clears the thread's ready-to-close, like a reply", () => {
@@ -221,4 +223,20 @@ test("answers (a reaction) clears the thread's ready-to-close, like a reply", ()
   expect(answers("r1", 5, "t1")(w("et1", "t1", "doing|1/3"))).toBe(false);
   expect(answers("r1", 5, "t1")(w("et2", "t2", "review|3/3"))).toBe(false);
   expect(answers("r2", 5, "t1")(w("et1", "t1", "review|3/3"))).toBe(false);
+});
+
+test("opening a conversation hides its number at once, listed or not, until /api/me comes back without it", () => {
+  // The list is capped (60 rows, u last): the room's u for e9 is not in it, but its count is.
+  const h = harness([wait("r1", "ue1", "e1")]);
+  const counts = { r1: { e1: 1, e9: 1, main: 1 } };
+  const opened = h.overlay.hideUnread("r1", "e9");
+  expect(h.overlay.applyCounts(counts)).toEqual({ r1: { e1: 1, main: 1 } });
+  const listed = h.overlay.hideUnread("r1", "e1");
+  expect(h.shown()).toEqual([]); // its listed u goes too
+  expect(h.overlay.applyCounts(counts)).toEqual({ r1: { main: 1 } });
+  opened.settle("ok");
+  listed.settle("ok");
+  // The read that began after both answers confirms them: the server's own copy is drawn again.
+  h.overlay.sync(h.overlay.mark());
+  expect(h.overlay.applyCounts(counts)).toBe(counts);
 });

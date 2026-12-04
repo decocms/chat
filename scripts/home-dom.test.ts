@@ -2628,10 +2628,10 @@ async function folderRail(overrides: Parameters<typeof shellFixture>[0] = {}) {
         { id: "ffolder01", name: "Clientes", tint: "purple", position: 1 },
       ],
       waits: [
-        wait("bbbbbb", "m1"),
-        wait("cccccc", "m2"),
+        wait("bbbbbb", "umain"),
+        wait("cccccc", "umain"),
         wait("cccccc", "m3"),
-        wait("aaaaaa", "m4"),
+        wait("aaaaaa", "umain"),
       ],
     }),
   );
@@ -2658,8 +2658,8 @@ test("a closed folder on the rail: one tile with its rooms' mini icons, the sum 
   expect(
     folder().querySelectorAll("[data-rail-folder-icons] [data-room-mark]"),
   ).toHaveLength(3);
-  // The red number: what waits on you in its rooms (1 + 1: two asks in one thread are one reply, shared/needsYou.ts),
-  // not the room outside it.
+  // The red number: what is unread for you in its rooms (1 + 1: a mention is not in it, shared/needsYou.ts), not the
+  // room outside it.
   expect(tile().querySelector<HTMLElement>("[data-count]")?.dataset.count).toBe(
     "2",
   );
@@ -2803,7 +2803,7 @@ test("a call on in a room: the green speaker inside the tile's top right, the re
         }),
         room("bbbbbb", { position: 1 }),
       ],
-      waits: [wait("aaaaaa", "m1"), wait("bbbbbb", "m2")],
+      waits: [wait("aaaaaa", "umain"), wait("bbbbbb", "umain")],
     }),
   );
   await nav.h.services.personal.refresh();
@@ -2875,7 +2875,7 @@ test("a closed folder shows the green speaker when a call is on in any of its ro
         folders: [
           { id: "ffolder01", name: "Clientes", tint: null, position: 1 },
         ],
-        waits: [wait("bbbbbb", "m1")],
+        waits: [wait("bbbbbb", "umain")],
       }),
     );
     await nav.h.services.personal.refresh();

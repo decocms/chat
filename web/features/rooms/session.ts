@@ -170,6 +170,10 @@ export function createRoomsSession(
             optimisticWaits.hide(
               (wait) => wait.book_id === id && readClears(wait),
             ),
+            // Every conversation of the room that counts, listed or not (the waits list has a cap).
+            ...Object.keys(get(personal.state).me?.counts?.[id] ?? {}).map(
+              (thread) => optimisticWaits.hideUnread(id, thread),
+            ),
           ];
         },
       );

@@ -13,7 +13,6 @@ import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { optimisticWaits } from "../waits/optimistic";
-import { unreadWaitRef } from "../../../shared/threadForYou";
 
 export type RootConnection = ReturnType<typeof createRoomConnection>;
 export type RootRoomSnapshot = {
@@ -450,13 +449,7 @@ export function createRootRoomSession(options: {
       if (before.thread !== thread && !thread.startsWith("pre:")) {
         before.connection?.send({ t: "thread.open", thread });
         const roomId = before.roomId;
-        if (roomId)
-          optimisticWaits
-            .hide(
-              (wait) =>
-                wait.book_id === roomId && wait.ref === unreadWaitRef(thread),
-            )
-            .settle("ok");
+        if (roomId) optimisticWaits.hideUnread(roomId, thread).settle("ok");
       }
     },
     send(command: RoomCommand): boolean {

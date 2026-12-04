@@ -5,6 +5,7 @@
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { encodeCall } from "../shared/jsonRpc";
+import { countsAsUnread } from "../shared/replica/reduce";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -128,4 +129,28 @@ test("room.here's open reads the room (human_reads), as a socket's open did; a h
   f.book.roomHere("room01", voce, "main", true);
   const last = f.book.sql.exec(`SELECT max(id) AS id FROM messages`).one().id as number;
   expect(reads).toEqual([[[voce], last]]);
+});
+
+test("one bold rule for the room and the replica: a card, an issue or call line, a deleted one never counts", () => {
+  const f = fixture();
+  f.book.unreadThreads(voce, "main");
+  f.say("e1", other, "", {
+    card: {
+      root: "r",
+      elements: { r: { type: "Text", props: { text: "x" } } },
+    } as never,
+  });
+  f.say("e2", "ai", "call ended", { tag: "call" });
+  expect(f.book.unreadThreads(voce, "main")).toEqual([]);
+  const me = voce;
+  const base = { author: other, kind: null };
+  // The replica's rule is the same function (shared/threadForYou.ts unreadLine).
+  expect(countsAsUnread({ ...base }, me)).toBe(true);
+  expect(countsAsUnread({ ...base, card: "{}" }, me)).toBe(false);
+  expect(countsAsUnread({ ...base, tag: "issue" }, me)).toBe(false);
+  expect(countsAsUnread({ ...base, deleted: 1 }, me)).toBe(false);
+  expect(countsAsUnread({ ...base, quiet: true }, me)).toBe(false);
+  expect(countsAsUnread({ ...base, for_who: "x@y.z" }, me)).toBe(false);
+  expect(countsAsUnread({ author: me, kind: null }, me)).toBe(false);
+  expect(countsAsUnread({ author: me, kind: "agent" }, me)).toBe(true);
 });

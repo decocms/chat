@@ -115,7 +115,11 @@ import {
   type Ring,
 } from "../shared/room";
 import { isMarkDone } from "../shared/epicStatus";
-import { unreadWaitRef, unreadWaitTargets } from "../shared/threadForYou";
+import {
+  unreadLine,
+  unreadWaitRef,
+  unreadWaitTargets,
+} from "../shared/threadForYou";
 import { STALE_THREAD_MS, threadWaitText } from "../shared/threadWait";
 import {
   notificationFrom,
@@ -6316,19 +6320,24 @@ export class Book extends DurableObject<Env> {
     const threads = ["main", ...this.epics().map((e) => e.id)].filter(
       (t) => t !== open,
     );
-    return threads.filter(
-      (thread) =>
-        this.sql
-          .exec(
-            `SELECT 1 FROM messages WHERE thread = ? AND id > ? AND NOT (author = ? AND kind IS NULL) AND (private_to IS NULL OR private_to = ?) AND deleted IS NULL AND (for_who IS NULL OR for_who = ?) AND card IS NULL AND coalesce(tag, '') NOT IN ('issue', 'call') LIMIT 1`,
-            thread,
-            Math.max(start, reads.get(thread) ?? 0),
-            email,
-            email,
-            email,
-          )
-          .toArray().length > 0,
-    );
+    // The rule is the replica's (shared/threadForYou.ts unreadLine); the cursor stops at the first line that counts.
+    return threads.filter((thread) => {
+      for (const line of this.sql.exec<{
+        author: string;
+        kind: string | null;
+        for_who: string | null;
+        card: string | null;
+        tag: string | null;
+        deleted: number | null;
+        private_to: string | null;
+      }>(
+        `SELECT author, kind, for_who, card, tag, deleted, private_to FROM messages WHERE thread = ? AND id > ? ORDER BY id`,
+        thread,
+        Math.max(start, reads.get(thread) ?? 0),
+      ))
+        if (unreadLine(line, email)) return true;
+      return false;
+    });
   }
   /** Reading a message clears the notifications it made (PO #5172), like opening the thread and seeing it: what it
    *  asked of you (waits m<id>, a mention or your own agent's message) and the mention held back for the Inbox and the digest (digest_items). Work stays until

@@ -114,7 +114,13 @@ export function inboxRows(
     for (const message of messages) {
       if (mine(message, me)) wrote = true;
       else if (myAgents(message, me)) agentWrote = true;
-      else if (mentionsMe(message.text, me, handle)) mentioned = true;
+      // Who it mentions, as the server reads it (refs.people, src/book.ts unreadWaits); an older message has no refs.
+      else if (
+        message.refs
+          ? message.refs.people.some((person) => person.email === me)
+          : mentionsMe(message.text, me, handle)
+      )
+        mentioned = true;
       if (myAgentReacted(message, me)) agentWrote = true;
       if (message.author !== me && message.id > read && unreadIds.has(epic.id))
         unread++;

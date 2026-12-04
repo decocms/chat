@@ -655,12 +655,13 @@ test("phone drawer (Gimenes #8556): no search in the chip bar and no message cou
   for (const chip of view.target.querySelectorAll("[data-inbox-chip]"))
     expect(/\d/.test(chip.textContent ?? "")).toBe(false);
   expect(view.target.querySelector("[data-inbox-pins]") ?? true).toBeTruthy();
-  // An unread row that is not for you: a small dot, no number, on the phone and the desktop (Gimenes: the room's
-  // number is the sum of its threads; a thread for you gets its number from its news, a u wait).
-  expect(view.target.querySelector('[data-state-badge="unread"]')).toBeNull();
-  const dot = view.target.querySelector('[data-state-badge="news"]')!;
-  expect(dot.textContent).toBe("");
-  expect(classes(dot).has("bg-muted-foreground")).toBe(true);
+  // An unread row that is not for you is bold, with no badge, on the phone and the desktop (Gimenes, 04/12:
+  // notification = unread; a conversation for you gets its number from its u wait).
+  expect(view.target.querySelector("[data-state-badge]")).toBeNull();
+  const title = view.target.querySelector(
+    '[data-inbox-row="e1"] [data-inbox-title-line] span',
+  )!;
+  expect(classes(title).has("font-semibold")).toBe(true);
   view.done();
 });
 
