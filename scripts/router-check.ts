@@ -17,6 +17,11 @@ const cases: [string, ReturnType<typeof rule>, string][] = [
   ["you call @claude-2, your agent", rule({ ...base, author: M, to_own_agent: true }, M), "wake"],
   ["your message, no agent named", rule({ ...base, author: M, to_own_agent: false }, M), "model"],
   ["Gui calls @claude (his)", rule({ ...base, author: G, to_own_agent: true }, M), "model"],
+  // Your reply to one of your agents' messages wakes it with no model; one that also @mentions a person stays with Jev.
+  ["your reply to your agent, no @", rule({ ...base, author: M, reply_own_agent: true }, M), "wake"],
+  ["your reply to your agent, @mentions a person", rule({ ...base, author: M, reply_own_agent: true, tags_people: true }, M), "model"],
+  ["your reply to your agent + @ another agent of yours", rule({ ...base, author: M, reply_own_agent: true, to_own_agent: true }, M), "wake"],
+  ["Gui replies to his own agent, for Gimenes", rule({ ...base, author: G, reply_author: G, reply_own_agent: true }, M), "ignore"],
 ];
 let bad = 0;
 for (const [name, got, want] of cases) { const ok = d(got) === want; bad += +!ok; console.log(`${ok ? "ok " : "BAD"} ${name}: ${d(got)}${ok ? "" : ` (want ${want})`}`); }

@@ -291,6 +291,7 @@ import {
   type Address,
 } from "./router-rule";
 import { decideMessage, type Routed } from "./router";
+import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
 import {
   agentNamesById,
@@ -7064,9 +7065,13 @@ export class Book extends DurableObject<Env> {
         )
         .toArray()
         .reverse()
-        .map(
-          (x) =>
-            `${who(x.author)}${x.kind === "agent" ? " (Claude)" : ""}: ${flatChars(x.text, 300, flatNames)}`,
+        // One line per message (src/router-jev.ts recentLine): the router reads who spoke last line by line.
+        .map((x) =>
+          recentLine(
+            who(x.author),
+            x.kind === "agent",
+            flatChars(x.text, 300, flatNames),
+          ),
         )
         .join("\n");
       const epic = epics.find((e) => e.id === thread);

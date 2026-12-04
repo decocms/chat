@@ -210,6 +210,8 @@ const refsMod = (await import("../shared/refs").catch(() => ({}))) as Partial<
 const jevMod = (await import("../src/router-jev")) as Partial<
   typeof import("../src/router-jev")
 >;
+// A base from before the reply rule has no peopleTagged: its rule() does not read tags_people.
+const jevPeople = jevMod.peopleTagged;
 const toTally = { right: 0, n: 0 };
 let d1n = 0;
 for (const c of cases) {
@@ -235,6 +237,11 @@ for (const c of cases) {
       reply_author: null,
       epic_owner: null,
       to_own_agent,
+      // As src/router.ts decideMessage: your reply to one of your agents (reply_agent) wakes by the rule, unless it
+      // also @mentions a person. Main's rule() ignores these fields.
+      reply_own_agent: c.own && !!c.reply_agent,
+      tags_people:
+        c.own && !!jevPeople && jevPeople(c.name, c.text).length > 0,
     },
     me,
   );

@@ -11,7 +11,7 @@ import { RouterStats } from "../shared/schemas";
 import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
 import { addressHandles, agentFullName, ownerHandle } from "../shared/refs";
-import { jev, own, whichOf } from "./router-jev";
+import { jev, own, peopleTagged, whichOf } from "./router-jev";
 import { LIVE_SEAT } from "./liveSeat";
 
 /**
@@ -220,7 +220,13 @@ export async function decideMessage(
       })()
     : undefined;
   const fixed = rule(
-    { ...m, to_own_agent: !!names && at.some((h) => names.has(h)) },
+    {
+      ...m,
+      to_own_agent: !!names && at.some((h) => names.has(h)),
+      reply_own_agent: !!(m.addr?.reply_agent || m.addr?.reply_agent_id),
+      tags_people:
+        m.author === me.email && peopleTagged(input.name, m.text).length > 0, // raw-text: the router's message comes flat from Book.routerInput
+    },
     me.email,
   );
   if (fixed === "skip") return "skip";

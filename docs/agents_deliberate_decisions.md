@@ -4944,3 +4944,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A projection of the room on each draw, which allocates only the rows whose name changed.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · router-reply-own-agent · A reply to your agent wakes it by rule
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved the options A1, B1, C1 and D1 (a reply of yours to your agent wakes it by rule; a reply that also @mentions a person stays with Jev; no thread-owner rule; an offline agent with no `resumes` reroutes as before; `recent` is one line per message). He did not say how to pass the facts to `rule()` or where the line format lives.
+- Decision:
+  - `RuleMsg` gets two booleans that `decideMessage` fills: `reply_own_agent` (from `addr.reply_agent` or `addr.reply_agent_id`) and `tags_people` (`peopleTagged`, the same list that `own()` reads). `rule()` stays free of text parsing, as it is for `to_own_agent`.
+  - New `peopleTagged` and `recentLine` in `src/router-jev.ts`, next to `lastSpeaker` and `own()` that read them. `recentLine` collapses each newline (and the spaces around it) to one space. `src/book.ts` routerInput uses it, so the line format and its reader are in one file and the unit test covers both.
+- Other options: Pass the text and the name to `rule()` (it would parse text, and `scripts/router-check.ts` would need text for each case). Keep the line format inline in `src/book.ts` (the test could not use the same code).
+- Risk: low. A reply of yours to your agent now wakes it with no model. `recent` changes only for messages with newlines.
+- Undo: Revert the commit.
+- Status: open
