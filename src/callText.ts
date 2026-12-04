@@ -6,12 +6,12 @@ const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(
 export function transcriptMarkdown(title: string, lines: readonly CallLine[]) {
   const turns: CallLine[] = [];
   for (const line of lines) {
-    const text = line.text.trim(), last = turns.at(-1);
+    const text = line.text.trim(), last = turns.at(-1); // raw-text: a call transcript line, not a message
     if (!text) continue;
-    if (last && last.name === line.name) last.text += ` ${text}`;
+    if (last && last.name === line.name) last.text += ` ${text}`; // raw-text: a call transcript line, not a message
     else turns.push({ ...line, text });
   }
-  return `# ${title}\n\n${turns.map((turn) => `**${turn.name}** (${clock(turn.start)}): ${turn.text}`).join("\n\n")}\n`;
+  return `# ${title}\n\n${turns.map((turn) => `**${turn.name}** (${clock(turn.start)}): ${turn.text}`).join("\n\n")}\n`; // raw-text: a call transcript line, not a message
 }
 /** The file's name: calls sort by date in the room's files. */
 export const transcriptName = (now = Date.now()) => `call-${new Date(now).toISOString().slice(0, 16).replace(/[T:]/g, "-")}.md`;

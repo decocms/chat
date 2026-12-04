@@ -10,7 +10,7 @@ export type Decision = "ignore" | "answer" | "wake";
 export type JevMsg = { topic: string; recent: string; from: string; text: string };
 
 export async function jev(env: Env, name: string, memory: string, m: JevMsg) {
-  const r = await decide(env, { memory: memory.slice(0, 3000), thread: m.topic, recent: m.recent.slice(0, 1500), message: `${m.from}: ${m.text}`.slice(0, 1500) }, {
+  const r = await decide(env, { memory: memory.slice(0, 3000), thread: m.topic, recent: m.recent.slice(0, 1500), message: `${m.from}: ${m.text}`.slice(0, 1500) }, { // raw-text: JevMsg comes flat from Book.routerInput
     for_them: { type: "noul", instructions: `Is this message for ${name} or ${name}'s Claude: an instruction, question or request they should act on or answer (not an FYI, a thanks, or people talking among themselves)?` },
     work: { type: "noul", instructions: `Does it ask ${name}'s Claude for work that needs code, files, tools, deploys, an investigation or several steps?` },
     answerable: { type: "noul", instructions: "Can it be fully answered right now with facts that are in the memory (doc, epics, recent messages), without running anything?" },
@@ -65,7 +65,7 @@ export const ASKED_LINE = 0.75;
 export async function own(env: Env, name: string, memory: string, m: JevMsg): Promise<{ decision: Decision; why: string; cost: number }> {
   const first = (s: string) => s.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
   // A "cc @person" copies that person in (D1 router_feedback, 2026-11-28): it is not a sign that the message is for them.
-  const cc = copiedIn(m.text), tagged = taggedOthers(name, m.text);
+  const cc = copiedIn(m.text), tagged = taggedOthers(name, m.text); // raw-text: JevMsg comes flat from Book.routerInput
   const others = tagged.filter((t) => !cc.has(t)), copied = tagged.filter((t) => cc.has(t));
   const lastAgent = lastAgentOwner(m.recent), before = lastSpeaker(m.recent);
   const otherAgent = !!lastAgent && first(lastAgent) !== first(name);
@@ -79,7 +79,7 @@ export async function own(env: Env, name: string, memory: string, m: JevMsg): Pr
     answering ? `The line right before it is from ${before!.who}, another person: ${name} is likely answering them.` : "",
     askedBy ? `${before!.who} asked ${name} directly (@${first(name)}) just before: a short reply is ${name}'s answer to ${before!.who}, not a request to ${name}'s agent.` : "",
   ].filter(Boolean);
-  const r = await decide(env, { memory: memory.slice(0, 2000), thread: m.topic, recent: m.recent.slice(0, 1500), message: `${m.from}: ${m.text}`.slice(0, 1500), ...(signals.length ? { signals: signals.join(" ") } : {}) }, {
+  const r = await decide(env, { memory: memory.slice(0, 2000), thread: m.topic, recent: m.recent.slice(0, 1500), message: `${m.from}: ${m.text}`.slice(0, 1500), ...(signals.length ? { signals: signals.join(" ") } : {}) }, { // raw-text: JevMsg comes flat from Book.routerInput
     to_claude: { type: "noul", instructions: `${name} wrote this message. Is ${name} asking or telling their own AI agent (their Claude, Codex or any agent of theirs, maybe called by its name) something, or saying something it should act on or answer? Answer no only when ${name} is clearly talking to other people (answering a person, asking a person's opinion, @mentioning someone to ask them or to bring them in, chatting), or telling another person's agent to do something. A question to ${name}'s agent about another person or another person's agent ("o que o Codex da Ana está fazendo?") is for ${name}'s agent. A message that @mentions another person is for that person, unless it also asks ${name}'s agent to do something ("Claude, …", "pede pro Claude…", "consegue debugar…"). A "cc @person" only copies that person in: the request before it is still for ${name}'s agent. A bug report, an idea or a product suggestion that calls nobody ("deveríamos…", "seria bom…", "isso não funciona") is for ${name}'s agent. A short reaction ("gostei", "vamos", "ok", "boa") right after another person's agent spoke is for that agent.` },
   }).catch(() => null);
   const p = r?.answers.to_claude?.noul;
@@ -117,7 +117,7 @@ export async function whichOf(env: Env, name: string, memory: string, m: JevMsg,
       },
     ]),
   );
-  const r = await decide(env, { memory: memory.slice(0, 1500), thread: m.topic, recent: m.recent.slice(0, 1200), message: `${m.from}: ${m.text}`.slice(0, 1500), agents: list.slice(0, 1500) }, questions).catch(() => null);
+  const r = await decide(env, { memory: memory.slice(0, 1500), thread: m.topic, recent: m.recent.slice(0, 1200), message: `${m.from}: ${m.text}`.slice(0, 1500), agents: list.slice(0, 1500) }, questions).catch(() => null); // raw-text: JevMsg comes flat from Book.routerInput
   if (!r) return { to: "any", why: "qual agent: Jev falhou", cost: 0 };
   const p = agents.map((_, i) => r.answers[`a${i}`]?.noul ?? 0);
   const yes = agents.filter((_, i) => p[i]! >= PICK_YES);

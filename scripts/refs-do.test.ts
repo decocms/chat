@@ -565,3 +565,115 @@ test("backfill: ids from connection evidence only, unresolved refs, no rev, idem
   ).toEqual(before);
   expect(f.rev()).toBe(r0);
 });
+
+// ---- mentions as links, PR 1 (read side): nothing writes a link yet, every reader takes one ----
+const agentLink = (id: string, label: string) =>
+  `[@${label}](https://chat.decocms.com/a/${id})`;
+
+test("links: a mention link names its seated agent by id (a stale label too); quoted, it never addresses", async () => {
+  const f = fixture();
+  const mine = f.agentId(ME);
+  const text = `${agentLink(mine, "old-name")} faz isso\n> ${agentLink(mine, "x")} citado\n${agentLink("a_nobody", "ghost")}`;
+  const m = f.book.addMessage("main", ME, text);
+  await f.settle();
+  const refs = JSON.parse(f.row(m.id).refs!);
+  expect(refs.agents).toEqual([
+    {
+      agent_id: mine,
+      start: 0,
+      end: agentLink(mine, "old-name").length,
+      addresses: true,
+    },
+    expect.objectContaining({ agent_id: mine, addresses: false }),
+  ]);
+  // An id that is no seat here names no one.
+  expect(JSON.stringify(refs)).not.toContain("a_nobody");
+});
+
+test("links: read_room reads a link as the agent's current @name, and plain text as it is", async () => {
+  const f = fixture();
+  const other = f.agentId(OTHER);
+  const m = f.book.addMessage(
+    "main",
+    OTHER,
+    `oi ${agentLink(other, "stale")}, veja`,
+  );
+  const plain = f.book.addMessage("main", OTHER, "oi @bruna-claude, veja");
+  await f.settle();
+  const out = await f.book.agentRead(ROOM, 0, ME, {
+    agents: ["claude"],
+    me: "claude",
+  });
+  const text = (id: number) => out.messages.find((x) => x.id === id)!.text;
+  expect(text(m.id)).toContain("oi @bruna-claude, veja");
+  expect(text(m.id)).not.toContain("https://");
+  expect(text(m.id)).toBe(text(plain.id));
+});
+
+test("links: search ignores URLs and finds the label", async () => {
+  const f = fixture();
+  f.book.addMessage(
+    "main",
+    ME,
+    `pergunta pra ${agentLink(f.agentId(OTHER), "bruna-claude")}`,
+  );
+  expect(f.book.search(ROOM, "decocms", 8, ME).messages).toEqual([]);
+  const hit = f.book.search(ROOM, "bruna-claude", 8, ME).messages;
+  expect(hit).toHaveLength(1);
+  expect(hit[0]!.snippet).toBe("pergunta pra @bruna-claude");
+});
+
+test("an edit whose refs cannot be resolved keeps the old refs (never NULL)", async () => {
+  const f = fixture();
+  const m = f.book.addMessage("main", ME, "oi @bruna");
+  await f.settle();
+  const before = f.row(m.id).refs;
+  expect(JSON.parse(before!).people).toHaveLength(1);
+  Object.assign(f.book, {
+    broadcastAbout: () => {},
+    refsOf: async () => {
+      throw new Error("D1 down");
+    },
+  });
+  expect(
+    await f.book.changeMessage(m.id, { email: ME, agent: false }, "oi @bruna!"),
+  ).toEqual({ ok: true });
+  expect(f.row(m.id).refs).toBe(before);
+});
+
+test("the text limit counts the flat text: a link is never cut", async () => {
+  const f = fixture();
+  const link = agentLink(f.agentId(OTHER), "bruna-claude");
+  const out = (await f.book.humanPost(
+    ROOM,
+    ME,
+    `${"a".repeat(3980)} ${link}`,
+    "main",
+    false,
+  )) as { ok: true; id: number };
+  const text = (
+    f.room.query(`SELECT text FROM messages WHERE id = ?`).get(out.id) as {
+      text: string;
+    }
+  ).text;
+  // 3980 + 1 + "@bruna-claude" (13) = 3994 flat: the whole link stays, though the stored text is longer than 4000.
+  expect(text.endsWith(link)).toBe(true);
+  expect(text.length).toBeGreaterThan(4000);
+});
+
+test("links: the router reads a message and its thread flat (same prompt as the plain text)", async () => {
+  const f = fixture();
+  const other = f.agentId(OTHER);
+  f.book.addMessage("main", OTHER, `antes ${agentLink(other, "x")}`);
+  f.book.addMessage(
+    "main",
+    OTHER,
+    `pede pra ${agentLink(other, "stale")} revisar`,
+  );
+  await f.settle();
+  const input = await f.book.routerInput(ROOM, 0, ME);
+  const last = input.messages.at(-1)!;
+  expect(last.text).toBe("pede pra @stale revisar");
+  expect(last.recent).toContain("antes @x");
+  expect(JSON.stringify(input)).not.toContain("chat.decocms.com/a/");
+});

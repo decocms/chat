@@ -246,7 +246,7 @@ export async function appHtml(env: Env, c: Conn, tool: string, who: Who) {
   const r = await rpc(env, c, "resources/read", { uri }, who);
   const item: unknown = record(r) && Array.isArray(r.contents) ? r.contents[0] : null;
   if (!record(item)) throw new Error("o servidor não devolveu o HTML do app");
-  const html = typeof item.text === "string" ? item.text : typeof item.blob === "string" && item.blob ? new TextDecoder().decode(Uint8Array.from(atob(item.blob), (ch) => ch.charCodeAt(0))) : "";
+  const html = typeof item.text === "string" ? item.text : typeof item.blob === "string" && item.blob ? new TextDecoder().decode(Uint8Array.from(atob(item.blob), (ch) => ch.charCodeAt(0))) : ""; // raw-text: an MCP resource's text, not a message
   if (!html) throw new Error("HTML do app vazio");
   const csp = cspFor(item._meta).replace(/"/g, "");
   // Right after the doctype (or first): nothing in the page runs before the policy. Before the doctype = quirks mode.

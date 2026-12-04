@@ -3,6 +3,7 @@
 // `deco-chat listen --role <name>` is that role in the room; one without a role gets what its address gives it
 // (src/router-rule.ts address).
 import { addressHandles } from "./refs";
+import { flatText } from "./inline/flatten";
 
 export type Role = {
   name: string;
@@ -73,7 +74,8 @@ export function parseRole(md: string): Role | null {
 }
 
 /** Is this text for the role: `@<name>` (when mentions are on) or one of its keywords as a whole word. */
-export function forRole(text: string, role: Role): boolean {
+export function forRole(stored: string, role: Role): boolean {
+  const text = flatText(stored);
   if (role.mentions && addressHandles(text).includes(role.name)) return true;
   const t = fold(text);
   return role.keywords.some((k) =>
@@ -98,9 +100,9 @@ export function wakes(
 ): boolean {
   const own = msg.mine || !!msg.ownAgent;
   const toMe = !!self && self.to.includes(self.name);
-  if (myRole) return (own && forRole(msg.text, myRole)) || toMe;
+  if (myRole) return (own && forRole(msg.text, myRole)) || toMe; // raw-text: forRole reads it flat
   if (self) return toMe;
   if (!own) return true;
-  const at = addressHandles(msg.text);
+  const at = addressHandles(flatText(msg.text));
   return !roles.some((r) => at.includes(r.name));
 }

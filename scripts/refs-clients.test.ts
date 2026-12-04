@@ -100,6 +100,10 @@ test("rosterAgents: full forms by agent id; mentionAuthor reads the text's", () 
     { name: (e) => e.split("@")[0]!, agentsById, agentsByFull },
   );
   expect(author?.fullForms).toEqual({
-    "bruna-claude": { agent: "claude", email: "bruna@x", ownerName: "bruna" },
+    "bruna-claude": {
+      agent: "bruna-claude",
+      email: "bruna@x",
+      ownerName: "bruna",
+    },
   });
 });

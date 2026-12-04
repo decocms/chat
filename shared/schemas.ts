@@ -845,7 +845,7 @@ export const MeBook = z.object({
   /** The newest message, for the phone's list of rooms: its author (an email, or "ai" for @vibe), that person's name and its start. */
   last_by: z.optional(str),
   last_by_name: z.optional(str),
-  last_text: z.optional(str),
+  last_text: z.optional(str), // raw-text: the wire field (flattened when written)
   /** 1 = that person's agent wrote it. */
   last_agent: z.optional(num),
   /** That agent's @name in the room (claude-2, bugmachine) when an agent wrote it; absent on older rows. */

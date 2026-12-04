@@ -1,7 +1,7 @@
 import type { Attachment, Room } from "../../../shared/room";
 import type { ChatActions } from "../../app/chatTypes";
 import type { RichFileReader } from "./roomFiles";
-import type { AppLink } from "./appLinks";
+import type { AppLink } from "../../../shared/inline/urls";
 export type RichPolicy = "document" | "file-preview";
 export type RichMode = "human" | "markdown" | "inline";
 export type RichContext = {

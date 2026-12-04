@@ -47,5 +47,5 @@ export async function transcribeSpeech(
   run: (input: ReturnType<typeof whisperInput>) => Promise<unknown>,
 ) {
   const output = WhisperOutput.parse(await run(whisperInput(audio, query)));
-  return SttResult.parse({ ok: true, text: (output.text ?? "").trim() });
+  return SttResult.parse({ ok: true, text: (output.text ?? "").trim() }); // raw-text: a transcription, not a message
 }

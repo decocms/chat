@@ -8,7 +8,7 @@ import { LinkResolution } from "../../../shared/schemas";
 import { CALL_THREAD } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 import { messageById, visibleMessage } from "../chat/privacy";
-import { appLinkKey, type AppLink } from "./appLinks";
+import { appLinkKey, type AppLink } from "../../../shared/inline/urls";
 
 const PRIVATE: LinkResolution = { kind: "private" };
 const fallbackName = (email: string) =>

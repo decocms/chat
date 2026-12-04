@@ -2,6 +2,7 @@
 import { mentionWho } from "../mention";
 import { agentTagOf } from "./format";
 import { parseRefs } from "./parse";
+import { mentionLinks } from "../inline/mention";
 
 /** A room as resolve reads it: its members (names, handles) and its agents (live seats), by agent id. */
 export type RefCtx = {
@@ -9,6 +10,8 @@ export type RefCtx = {
   names: Readonly<Record<string, string>>;
   handles: Readonly<Record<string, string>>;
   agents: readonly { agent_id: string; owner: string; name: string }[];
+  /** users.uid → email, for person links (`/u/:uid`); without it a person link names no one. */
+  uids?: Readonly<Record<string, string>>;
 };
 export type MessageRefs = {
   people: { email: string; start: number; end: number }[];
@@ -62,6 +65,26 @@ export function resolveRefs(
       });
     if (!who && !agent) out.unresolved.push({ raw: t.raw, ...span });
   }
+  // Mention links (shared/inline/mention.ts, mentions-as-links plan §6): the id decides, never the label. Only a seated
+  // agent or a member counts; a link on a quote line can notify, never address.
+  for (const l of mentionLinks(text)) {
+    const span = { start: l.start, end: l.end };
+    if (l.kind === "agent") {
+      const seat = ctx.agents.find((a) => a.agent_id === l.id);
+      if (seat)
+        out.agents.push({
+          agent_id: seat.agent_id,
+          ...span,
+          addresses: !l.quoted && seat.owner === author,
+        });
+    } else {
+      const email = ctx.uids?.[l.id];
+      if (email && ctx.members.includes(email))
+        out.people.push({ email, ...span });
+    }
+  }
+  out.people.sort((x, y) => x.start - y.start);
+  out.agents.sort((x, y) => x.start - y.start);
   return out;
 }
 

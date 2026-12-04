@@ -32,7 +32,7 @@ export function threadWait(wait: {
   author: string;
 }): ThreadWait | null {
   if (!isThreadWait(wait)) return null;
-  const m = /^(todo|doing|review)\|(\d+)\/(\d+)$/.exec(wait.text);
+  const m = /^(todo|doing|review)\|(\d+)\/(\d+)$/.exec(wait.text); // raw-text: the review|… marker of a thread wait
   if (!m) return null;
   const status = m[1] as ThreadWaitStatus;
   return {

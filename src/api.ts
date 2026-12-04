@@ -1709,7 +1709,7 @@ export const homeApi = roomApi
   })
   .post("/api/books/start", body(TextBody), async (c) => {
     const svc = c.get("svc"),
-      text = (c.req.valid("json").text ?? "").trim();
+      text = (c.req.valid("json").text ?? "").trim(); // raw-text: a new room's first text, from the request (stored as sent)
     if (!text)
       return c.json(
         {
@@ -1727,7 +1727,7 @@ export const homeApi = roomApi
     const svc = c.get("svc");
     if (!svc.sameOrigin)
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
-    const text = (c.req.valid("json").text ?? "").trim();
+    const text = (c.req.valid("json").text ?? "").trim(); // raw-text: a Home message, from the request (stored as sent)
     if (!text)
       return c.json(
         {
@@ -2370,7 +2370,7 @@ export const connectionsApi = sandboxApi
         id,
         c.req.param("cid"),
         (b.tool ?? "").slice(0, 100),
-        (b.text ?? "").slice(0, 4000),
+        (b.text ?? "").slice(0, 4000), // raw-text: a connection's context text, not a message
       );
       return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
     },

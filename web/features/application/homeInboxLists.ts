@@ -2,7 +2,8 @@ import type { InboxResult, MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
 import type { InboxTask, Wait } from "../../app/types";
 import { choicesOf, type Choices } from "../chat-interactive/eligibility";
-import { mentionSegments } from "../composer/model";
+import { mentionTags } from "../../../shared/refs";
+import { flatText } from "../../../shared/inline/flatten";
 import {
   fold,
   roomLabel,
@@ -173,10 +174,10 @@ export function homeInboxLists({
   const foryou = homeInboxThreadRows(feed);
   // Menções: the held @mentions, and asks whose text @s you by name.
   const handles = homeInboxHandles(me);
+  // Only a real @tag of yours (the mention grammar: not inside a word, an email or code), read flat so a mention link
+  // counts by its name; never any @word.
   const atsMe = (text: string) =>
-    mentionSegments(text, () => true).some(
-      (part) => part.mention && handles.includes(fold(part.text.slice(1))),
-    );
+    mentionTags(flatText(text)).some((tag) => handles.includes(fold(tag)));
   const mentions = feed.filter(
     (card) =>
       card.kind === "mention" || (card.kind === "ask" && atsMe(card.text)),

@@ -5,6 +5,7 @@
 // the one the agent gets. Shadow mode logs what differs (ids and field names, never text).
 import type { Message, Room } from "../shared/room";
 import { privateForOther } from "../shared/replica/privacy";
+import { flatText } from "../shared/inline/flatten";
 
 /** The most messages one read gives (src/book.ts AGENT_READ_MAX), and a look back without a cursor (the newest 40). */
 export const LOCAL_READ_MAX = 60;
@@ -43,7 +44,7 @@ export type LocalRead = {
 
 /** Messages that read_room shows: what has text, a poll, files or was deleted. */
 const shown = (m: Message) =>
-  !!(m.text || m.poll || m.files?.length || m.deleted);
+  !!(m.text || m.poll || m.files?.length || m.deleted); // raw-text: only whether it has text
 
 /** The local read_room of `room` for its person after message `since` (0: the newest 40). */
 export function localRead(
@@ -80,7 +81,8 @@ export function localRead(
       ...(m.edited && !m.deleted ? { edited: true as const } : {}),
       ...(m.deleted ? { deleted: true as const } : {}),
       ...(m.reply_to ? { reply_to: m.reply_to } : {}),
-      text: m.deleted ? "" : m.text,
+      // As the server reads it (src/book.ts readRoom): each mention link as its @name.
+      text: m.deleted ? "" : flatText(m.text),
       ...(m.files?.length ? { files: m.files.map((f) => f.id) } : {}),
       ...(m.reactions && Object.keys(m.reactions).length
         ? { reactions: Object.keys(m.reactions).sort() }
@@ -188,7 +190,7 @@ export function shadowDiff(
     if (!!s.edited !== !!l.edited) field("edited");
     if ((s.reply_to ?? 0) !== (l.reply_to ?? 0)) field("reply_to");
     // The server wraps the text (untrusted_data, a reply's quote): the local text must be inside it.
-    if (!l.deleted && l.text && !(s.text ?? "").includes(l.text)) field("text");
+    if (!l.deleted && l.text && !(s.text ?? "").includes(l.text)) field("text"); // raw-text: both sides are flat (the server's read_room and flatText above)
     if ((s.files ?? []).map((f) => f.id).join() !== (l.files ?? []).join())
       field("files");
     if (

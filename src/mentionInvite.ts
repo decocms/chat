@@ -7,6 +7,7 @@ import { isDmId } from "../shared/dm";
 import { orgDomain } from "./orgDomains";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { mentioned } from "./mentionmail";
+import { flatText } from "../shared/inline/flatten";
 
 /** At most this many people join or are invited by one message. */
 export const MENTION_INVITE_MAX = 5;
@@ -67,7 +68,7 @@ export async function mentionInvites(
       ? { ...o.handles, [email]: user.handle }
       : o.handles;
     const hit = mentioned(
-      o.text,
+      flatText(o.text),
       [...o.members, email],
       { ...names },
       o.author,

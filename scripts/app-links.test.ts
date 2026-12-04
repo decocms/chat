@@ -1,7 +1,7 @@
-// Links to this app in a message become chips (web/features/rich-text/appLinks.ts): the production host and the page's
+// Links to this app in a message become chips (shared/inline/urls.ts): the production host and the page's
 // own origin count, in every form the app writes a room, thread or message link; every other link stays as it was.
 import { expect, test } from "bun:test";
-import { appLink, appLinkKey } from "../web/features/rich-text/appLinks";
+import { appLink, appLinkKey } from "../shared/inline/urls";
 import { richText } from "../web/features/rich-text/project";
 import { localLink } from "../web/features/rich-text/linkResolver";
 import type { Room } from "../shared/room";

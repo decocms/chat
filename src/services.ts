@@ -171,6 +171,7 @@ export async function meFor(
   ] = await Promise.all([
     db
       .prepare(
+        // raw-text: books.last_text, flattened when written (Book.touch)
         `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_agent, b.last_agent_name,
          (SELECT u.name FROM users u WHERE u.email = b.last_by) AS last_by_name,
@@ -330,7 +331,7 @@ export async function meFor(
         room: w.room ?? "",
         thread: w.thread ?? "main",
         author: w.author ?? "",
-        text: w.text ?? "",
+        text: w.text ?? "", // raw-text: waits.text, flattened when written
         ts: w.ts ?? 0,
       })),
     ),

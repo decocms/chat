@@ -5,7 +5,7 @@ import type {
   RichFileReference,
   RichNavigation,
 } from "../features/rich-text/types";
-import type { AppLink } from "../features/rich-text/appLinks";
+import type { AppLink } from "../../shared/inline/urls";
 import type { ForwardPort } from "../features/forward/types";
 import type { OutboxItem } from "../features/composer/outbox";
 import type { Readable } from "svelte/store";

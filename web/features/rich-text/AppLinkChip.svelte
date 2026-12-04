@@ -6,7 +6,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
-  import type { AppLink } from "./appLinks";
+  import type { AppLink } from "../../../shared/inline/urls";
   import { linkResolver } from "./linkResolver";
   /**
    * A link to this app drawn as one line in the text: where it goes (a message, a thread, a room, a DM), or

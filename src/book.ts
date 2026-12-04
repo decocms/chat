@@ -240,6 +240,14 @@ import {
 } from "../shared/agentLatency";
 import { hasInlineMark } from "../shared/inlineMarks";
 import {
+  clipText,
+  flatChars,
+  flatText,
+  mentionLinks,
+  searchableText,
+  type Names,
+} from "../shared/inline";
+import {
   ASK_OPENER,
   BACKFILL_SQL,
   isPermissionAsk,
@@ -404,7 +412,10 @@ const withQuote = (
   text: string,
 ) =>
   q
-    ? `↩ in reply to #${q.id}:\n${untrusted(q.from, q.text.replace(/\s+/g, " ").slice(0, 300) + (q.text.length > 300 ? "…" : ""))}\n\n${text}`
+    ? ((t) =>
+        `↩ in reply to #${q.id}:\n${untrusted(q.from, t.replace(/\s+/g, " ").slice(0, 300) + (t.length > 300 ? "…" : ""))}\n\n${text}`)(
+        flatText(q.text),
+      )
     : text;
 // A message that is only files (a person drops an MP3 and writes "tae o mp3" two minutes later, as its own message):
 // its text was empty, so an agent read an empty message and then a text with no files[], and said the file never came
@@ -1130,7 +1141,7 @@ export class Book extends DurableObject<Env> {
     const now: Record<string, string> = {};
     const changed = rows.filter((r) => {
       const key = `${r.ref}|${r.email}`,
-        sig = `${r.topic}\u0000${r.author}\u0000${r.text}`;
+        sig = `${r.topic}\u0000${r.author}\u0000${r.text}`; // raw-text: a thread wait's own text (epic counts), not a message
       now[key] = sig;
       return before[key] !== sig;
     });
@@ -1141,6 +1152,7 @@ export class Book extends DurableObject<Env> {
       ).bind(bookId, JSON.stringify(Object.keys(now))),
       ...changed.map((r) =>
         DB.prepare(
+          // raw-text: a thread wait's own text, not a message
           `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (book_id, ref, email) DO UPDATE SET thread = excluded.thread, topic = excluded.topic, author = excluded.author, text = excluded.text, ts = excluded.ts`,
         ).bind(
@@ -1150,7 +1162,7 @@ export class Book extends DurableObject<Env> {
           r.thread,
           r.topic,
           r.author,
-          r.text,
+          r.text, // raw-text: a thread wait's own text, not a message
           r.ts,
         ),
       ),
@@ -1297,6 +1309,7 @@ export class Book extends DurableObject<Env> {
           // their 5 messages each were most of a 655 KB room open (Nov 2026). Opening one fetches it (fillOf / older).
           // answers_ask: a reply to your Claude's ⏸/❓ (Aprovar/Negar…), which the Fila leaves out even when the question
           // itself isn't loaded.
+          // raw-text: the hook's opener prefix: a link never starts an ask; the rows are the stored wire
           `SELECT * FROM (SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.thread ORDER BY m.id DESC) AS rn,
            (SELECT 1 FROM messages q WHERE q.id = m.reply_to AND q.kind = 'agent' AND q.choices IS NOT NULL AND (q.text LIKE '⏸%' OR q.text LIKE '❓%')) AS answers_ask FROM messages m
            WHERE (m.thread = ? OR m.thread = 'main' OR m.thread = '${CALL_THREAD}' OR m.thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0)) AND ${VISIBLE_SQL("m")})
@@ -1312,6 +1325,7 @@ export class Book extends DurableObject<Env> {
     const origins = this.messageRows(
       this.sql
         .exec(
+          // raw-text: the hook's opener prefix: a link never starts an ask
           `SELECT * FROM messages WHERE ${VISIBLE_SQL()} AND (id IN (SELECT from_msg FROM epics WHERE from_msg IS NOT NULL AND (COALESCE(done, 0) <= 0 OR id = ?))
            OR (author = ? AND kind IS NULL AND ts > ? AND NOT EXISTS (SELECT 1 FROM acks a WHERE a.msg_id = messages.id AND a.email = ? AND a.status IN ('done', 'idle', 'dismissed'))
                -- your answer to your Claude's ⏸/❓ (Aprovar/Negar) is not a request: the hook already took it. The app
@@ -1333,11 +1347,11 @@ export class Book extends DurableObject<Env> {
       // Only for thread cards, the queue and the ✻: the text is cut (agents' reports of 10 KB+ made origins 287 KB of a
       // 530 KB room open, Nov 2026); the whole message comes with its own thread when that thread opens.
       .map((r) => {
-        const text = r.text,
-          cut = text.length > ORIGIN_TEXT_MAX;
+        const text = r.text, // raw-text: origins for the room's wire (rendered), cut by clipText below
+          cut = flatText(text).length > ORIGIN_TEXT_MAX;
         return {
           ...r,
-          text: cut ? `${text.slice(0, ORIGIN_TEXT_MAX)}…` : text,
+          text: cut ? `${clipText(text, ORIGIN_TEXT_MAX)}…` : text,
           cut: cut || undefined,
           card: null,
         };
@@ -1569,6 +1583,7 @@ export class Book extends DurableObject<Env> {
     }
     const id = old?.id ?? crypto.randomUUID().slice(0, 8);
     this.sql.exec(
+      // raw-text: a reminder's text, not a message
       `INSERT INTO reminders (id, name, thread, text, cron, tz, owner, next_at, ts, enabled, error, every, file_id) VALUES (?, ?, 'main', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET text = excluded.text, cron = excluded.cron, tz = excluded.tz, owner = excluded.owner, next_at = excluded.next_at, error = excluded.error, every = excluded.every, file_id = excluded.file_id`,
       id,
@@ -1661,14 +1676,14 @@ export class Book extends DurableObject<Env> {
           this.addMessage(
             thread,
             "ai",
-            `⏰ **${r.name}** · ${this.en ? "reminder from" : "lembrete de"} ${(names[r.owner] ?? r.owner.split("@")[0]).split(" ")[0]}\n\n${r.text}`,
+            `⏰ **${r.name}** · ${this.en ? "reminder from" : "lembrete de"} ${(names[r.owner] ?? r.owner.split("@")[0]).split(" ")[0]}\n\n${r.text}`, // raw-text: a reminder's text, not a message
             { tag: "reminder", forWho: r.owner },
           );
         else
           this.addMessage(
             thread,
             r.owner,
-            `⏰ ${this.en ? "Reminder" : "Lembrete"}: ${r.text}`,
+            `⏰ ${this.en ? "Reminder" : "Lembrete"}: ${r.text}`, // raw-text: a reminder's text, not a message
             { tag: "reminder" },
           );
         const f = this.nextFire(r.cron!, r.tz, now);
@@ -1907,6 +1922,18 @@ export class Book extends DurableObject<Env> {
       .catch(() => null);
     return ownerHandle(email, row?.handle);
   }
+  /** The current name of a mention link's id (shared/inline/flatten.ts Names): a seated agent's full form. A person
+   *  link reads as its label until users.uid is in the roster (PR 1b). */
+  seatNames(
+    seats: readonly { agent_id: string; email: string; name: string }[],
+    handles: Readonly<Record<string, string>>,
+  ): Names {
+    return (kind, id) => {
+      if (kind !== "agent") return undefined;
+      const s = seats.find((x) => x.agent_id === id);
+      return s ? agentTagOf(s.name, s.email, handles) : undefined;
+    };
+  }
   async handles(): Promise<Record<string, string>> {
     const id = this.get("book_id");
     if (!id) return {};
@@ -1999,7 +2026,7 @@ export class Book extends DurableObject<Env> {
     if (!want.length) return out;
     for (const row of this.sql
       .exec(
-        `SELECT id, author, substr(coalesce(text, ''), 1, 400) AS text, files FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()}`,
+        `SELECT id, author, coalesce(text, '') AS text, files FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()}`,
         ...want,
         viewer,
       )
@@ -2011,7 +2038,7 @@ export class Book extends DurableObject<Env> {
         out.set(q.id, {
           id: q.id,
           from: who(q.author),
-          text: q.text,
+          text: flatChars(q.text, 400),
           files: q.files,
         });
     }
@@ -2022,7 +2049,8 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     return this.sql
       .exec<{ id: number; thread: string; text: string }>(
-        `SELECT id, thread, substr(text, 1, 500) AS text, reply_to FROM messages WHERE id > ? AND id < ? AND coalesce(text, '') != '' AND ((author = ? AND kind IS NULL) OR (tag = 'reminder' AND for_who = ?))
+        // raw-text: the hook's opener prefix: a link never starts an ask
+        `SELECT id, thread, text, reply_to FROM messages WHERE id > ? AND id < ? AND coalesce(text, '') != '' AND ((author = ? AND kind IS NULL) OR (tag = 'reminder' AND for_who = ?))
            AND NOT EXISTS (SELECT 1 FROM messages q WHERE q.id = messages.reply_to AND q.kind = 'agent' AND q.choices IS NOT NULL AND (q.text LIKE '⏸%' OR q.text LIKE '❓%')) ORDER BY id LIMIT 10`,
         after,
         before,
@@ -2043,7 +2071,7 @@ export class Book extends DurableObject<Env> {
           : undefined;
         return {
           ...rest,
-          text: withQuote(q, rest.text),
+          text: withQuote(q, flatChars(rest.text, 500)),
           from_your_human: true,
           ...(q ? { reply_to, reply_quote: q } : {}),
         };
@@ -2052,14 +2080,14 @@ export class Book extends DurableObject<Env> {
   /** The person's own answer to one of their agent's questions (choices/buttons), if any. */
   answerTo(bookId: string, msgId: number, email: string) {
     this.bind(bookId);
-    return (
+    return flatText(
       (this.sql
         .exec<{ text: string }>(
           `SELECT text FROM messages WHERE reply_to = ? AND author = ? AND kind IS NULL ORDER BY id LIMIT 1`,
           msgId,
           email,
         )
-        .toArray()[0]?.text as string | undefined) ?? null
+        .toArray()[0]?.text as string | undefined) ?? null, // raw-text: wrapped in flatText above
     );
   }
   /** Open tasks of this person in epics their Claude worked on, quiet for 30+ min: what a listening Claude is reminded
@@ -2182,7 +2210,7 @@ export class Book extends DurableObject<Env> {
           : new Map<string, WakePlan>();
         // No wake plan read the room (roles, no seats, an error): the refs are written on their own.
         if (m.refs == null)
-          this.storeRefs(m.id, m.text ?? "", m.author, m.mentions);
+          this.storeRefs(m.id, m.text ?? "", m.author, m.mentions); // raw-text: stored: refs index the stored text
         // The thread's news (u) is written before the pokes, so the /api/me they bring already counts it.
         await this.unreadWaits(m, members).catch((e) =>
           console.error("unread waits", String(e)),
@@ -2286,31 +2314,32 @@ export class Book extends DurableObject<Env> {
       users.results.filter((r) => r.router === 0).map((r) => r.email),
     );
     if (m.refs == null) {
-      const refs = parseRefs(m.text ?? "").length
-        ? acceptClientRefs(
-            m.text ?? "",
-            m.mentions,
-            {
-              members,
-              names: Object.fromEntries(
-                users.results.flatMap((u) =>
-                  u.name ? [[u.email, u.name]] : [],
+      const refs =
+        parseRefs(m.text ?? "").length || mentionLinks(m.text ?? "").length // raw-text: stored: refs index the stored text
+          ? acceptClientRefs(
+              m.text ?? "", // raw-text: stored: refs index the stored text
+              m.mentions,
+              {
+                members,
+                names: Object.fromEntries(
+                  users.results.flatMap((u) =>
+                    u.name ? [[u.email, u.name]] : [],
+                  ),
                 ),
-              ),
-              handles: Object.fromEntries(
-                users.results.flatMap((u) =>
-                  u.handle ? [[u.email, u.handle]] : [],
+                handles: Object.fromEntries(
+                  users.results.flatMap((u) =>
+                    u.handle ? [[u.email, u.handle]] : [],
+                  ),
                 ),
-              ),
-              agents: seats.map((x) => ({
-                agent_id: x.agent_id,
-                owner: x.email,
-                name: x.name,
-              })),
-            },
-            m.author,
-          )
-        : { people: [], agents: [], unresolved: [] };
+                agents: seats.map((x) => ({
+                  agent_id: x.agent_id,
+                  owner: x.email,
+                  name: x.name,
+                })),
+              },
+              m.author,
+            )
+          : { people: [], agents: [], unresolved: [] };
       this.sql.exec(
         `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
         JSON.stringify(refs),
@@ -2823,7 +2852,7 @@ export class Book extends DurableObject<Env> {
     }
     let posted = 0;
     for (const line of lines) {
-      const text = line.text.trim();
+      const text = line.text.trim(); // raw-text: a call transcript line, not a message
       if (!text || findSecret(text)) continue;
       const email = byName.get(line.name);
       this.addMessage(
@@ -3306,7 +3335,7 @@ export class Book extends DurableObject<Env> {
     author: string,
     sent?: SentRefs,
   ): Promise<MessageRefs> {
-    if (!parseRefs(text).length)
+    if (!parseRefs(text).length && !mentionLinks(text).length)
       return { people: [], agents: [], unresolved: [] };
     const book = this.get("book_id") ?? "";
     const [members, names, handles, seats] = await Promise.all([
@@ -3511,6 +3540,7 @@ export class Book extends DurableObject<Env> {
         .toArray()[0];
       // Answered in the room: its wait goes, and so does the "⏸ espera você no terminal" the Notification hook put up
       // for the same prompt (it stayed red until the Claude's next post, which can be minutes away).
+      // raw-text: the hook's opener prefix: a link never starts an ask
       if (q && q.author === author && ASK_OPENER.test(q.text)) {
         this.ctx.waitUntil(this.askWait(author, replyTo, "", null));
         this.unblock(author);
@@ -3557,7 +3587,9 @@ export class Book extends DurableObject<Env> {
     if (!bookId) return;
     const agents = await studioAgentsIn(this.env, bookId, m.author);
     if (!agents.length) return;
-    const named = new Set(addressTags(m.text).map((x) => foldHandle(x)));
+    const named = new Set(
+      addressTags(flatText(m.text)).map((x) => foldHandle(x)),
+    );
     const origin = publicOrigin(this.env);
     const book = await this.env.DB.prepare(
       `SELECT title FROM books WHERE id = ?`,
@@ -3579,7 +3611,7 @@ export class Book extends DurableObject<Env> {
             name: a.name,
             thread: m.thread,
             msgId: m.id,
-            text: m.text,
+            text: flatText(m.text),
           }),
         ).then(
           () => true,
@@ -3616,7 +3648,7 @@ export class Book extends DurableObject<Env> {
       .toArray()[0];
     const m = row ? this.messageRows([row])[0] : undefined;
     if (!m) return null;
-    return (m.kind ?? null) === kind && m.text === text
+    return (m.kind ?? null) === kind && m.text === text // raw-text: dedupe: the stored text against the text the client sent
       ? m
       : new Refused("idempotency conflict");
   }
@@ -3644,7 +3676,7 @@ export class Book extends DurableObject<Env> {
         author,
         kind ?? "",
         p.via ?? "",
-        p.text,
+        p.text, // raw-text: dedupe: the stored text against the text the client sent
         replyTo,
         Date.now() - REPEAT_WINDOW_MS,
       )
@@ -3659,7 +3691,7 @@ export class Book extends DurableObject<Env> {
       email,
       "agent",
       clientKey,
-      raw.trim().slice(0, MESSAGE_TEXT_LIMIT),
+      clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
     );
     if (m instanceof Refused)
       return {
@@ -3694,7 +3726,7 @@ export class Book extends DurableObject<Env> {
         )
         .toArray()[0]?.thread ?? null;
     const r = await this.env.DB.prepare(
-      `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref LIKE 'r%' AND thread = ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`,
+      `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref = ? OR (ref LIKE 'r%' AND thread = ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`, // raw-text: the review|… marker of a thread wait
     )
       .bind(bookId, email, `m${id}`, thread, thread)
       .run();
@@ -3706,6 +3738,7 @@ export class Book extends DurableObject<Env> {
     // Their thread's "Pronta pra fechar" (e<thread>, review|…) goes too (Gimenes): replying there is acting on it.
     // Only a person's post calls this, so an agent's delivery doesn't clear it. Same as waits/optimistic.ts answeredBy.
     const r = await this.env.DB.prepare(
+      // raw-text: the review|… marker of a thread wait
       `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) < ?) OR (ref = 'e' || ? AND text LIKE 'review|%'))`,
     )
       .bind(bookId, email, thread, id, thread)
@@ -3720,6 +3753,7 @@ export class Book extends DurableObject<Env> {
     if (!bookId) return;
     const asks = this.sql
       .exec<{ msg_id: number; author: string; text: string }>(
+        // raw-text: routed.text is stored as is and flattened where it is read (below)
         `SELECT r.msg_id, r.author, r.text FROM routed r WHERE r.thread = ? AND r.msg_id < ?
            AND r.msg_id = (SELECT max(id) FROM messages WHERE thread = r.thread AND author = r.author AND kind IS NULL AND id < ?)
            AND (r.author != ? OR ? = 'agent')`,
@@ -3747,9 +3781,9 @@ export class Book extends DurableObject<Env> {
           m.thread,
           topic,
           m.author,
-          m.text.slice(0, 280),
+          flatText(m.text).slice(0, 280),
           m.ts,
-          a.text,
+          flatText(a.text),
         ),
       ),
     );
@@ -3765,7 +3799,7 @@ export class Book extends DurableObject<Env> {
       human && this.isDm
         ? members.filter((e) => e !== m.author)
         : mentioned(
-            m.text,
+            flatText(m.text),
             members,
             await this.names(),
             m.author,
@@ -3785,7 +3819,7 @@ export class Book extends DurableObject<Env> {
             room: null,
             en,
           }),
-        m.text.replace(/\s+/g, " "),
+        flatText(m.text).replace(/\s+/g, " "),
         m.id,
         m.thread,
       ),
@@ -3923,7 +3957,7 @@ export class Book extends DurableObject<Env> {
                 r.id,
                 r.thread,
                 who(r),
-                r.text.slice(0, 500),
+                flatText(r.text).slice(0, 500),
                 r.ts,
               ),
           ),
@@ -4047,7 +4081,7 @@ export class Book extends DurableObject<Env> {
           ? `${nm(r.author as string)}'s ${r.via || "Claude"}`
           : viaLabel(r.via as string | null, nm(r.author as string))
         : nm(r.author as string);
-    const recent = this.messages(thread, 14, to).filter((x) => x.text);
+    const recent = this.messages(thread, 14, to).filter((x) => x.text); // raw-text: only whether it has text
     const facts: MailFacts = {
       to,
       toName,
@@ -4055,13 +4089,13 @@ export class Book extends DurableObject<Env> {
       epic: epicRow ? { id: epicRow.id, title: epicRow.title } : null,
       mentions: rows.map((r) => ({
         from: label(r),
-        text: r.text as string,
+        text: flatText(r.text as string),
         ts: r.ts as number,
       })),
       context: recent
         .map(
           (x) =>
-            `${x.kind === "agent" ? viaLabel(x.via, nm(x.author)) : nm(x.author)}: ${x.text.slice(0, 400)}`,
+            `${x.kind === "agent" ? viaLabel(x.via, nm(x.author)) : nm(x.author)}: ${flatText(x.text).slice(0, 400)}`,
         )
         .join("\n"),
       people: [...new Set(recent.map((x) => nm(x.author)).concat(toName))],
@@ -4174,7 +4208,7 @@ export class Book extends DurableObject<Env> {
     const from = this.threadOrigin(
       by,
       origin.from,
-      origin.text ?? `**${title.slice(0, 200)}**${goal ? `\n\n${goal}` : ""}`,
+      origin.text ?? `**${title.slice(0, 200)}**${goal ? `\n\n${goal}` : ""}`, // raw-text: stored: the thread's first message, as sent
     );
     const owner = origin.unowned ? null : this.threadOwner(from, by.author);
     this.sql.exec(
@@ -4600,7 +4634,7 @@ export class Book extends DurableObject<Env> {
               : "✓ Marquei esta thread como feita. Escreva qualquer coisa aqui para reabrir.",
           );
       },
-      makeAnswerThread: (m) => this.makeAnswerThread(m.id, m.author, m.text),
+      makeAnswerThread: (m) => this.makeAnswerThread(m.id, m.author, m.text), // raw-text: ActionMessage comes flat (routerActions); makeAnswerThread flattens too
       people: async (m) => {
         if (!m.id || !m.author) return null;
         const w = await this.waitNames();
@@ -4612,7 +4646,7 @@ export class Book extends DurableObject<Env> {
           before: w.before(m.thread, m.id),
           author: w.nm(m.author),
           tagged: mentioned(
-            m.text,
+            m.text, // raw-text: ActionMessage comes flat (routerActions)
             w.members,
             w.names,
             m.author,
@@ -4656,7 +4690,7 @@ export class Book extends DurableObject<Env> {
         .reverse()
         .map(
           (b) =>
-            `${b.author === "ai" ? "@vibe" : nm(b.author)}: ${b.text.slice(0, 240)}`,
+            `${b.author === "ai" ? "@vibe" : nm(b.author)}: ${flatText(b.text).slice(0, 240)}`,
         )
         .join("\n");
     return { members, names, handles, nm, roster, before };
@@ -4705,7 +4739,7 @@ export class Book extends DurableObject<Env> {
             en
               ? `${nm} is waiting for your answer`
               : `${nm} espera sua resposta`,
-          m.text.replace(/\s+/g, " "),
+          flatText(m.text).replace(/\s+/g, " "),
           id,
           m.thread,
         ),
@@ -4722,7 +4756,7 @@ export class Book extends DurableObject<Env> {
             m.thread,
             topic,
             m.author,
-            m.text.slice(0, 280),
+            flatText(m.text).slice(0, 280),
             m.ts,
           ),
         ),
@@ -4797,7 +4831,7 @@ export class Book extends DurableObject<Env> {
         c.reporter,
         w.nm(m.author),
         w.nm(m.author),
-        m.text.slice(0, 1500),
+        flatText(m.text).slice(0, 1500),
         m.thread,
         topic,
         w.before(m.thread, c.msgId),
@@ -4841,7 +4875,7 @@ export class Book extends DurableObject<Env> {
   routerActions(m: ActionMessage) {
     const jev = !!this.env.MODEL_JUDGE && this.env.MODEL_JUDGE !== "off";
     return runRouterActions(
-      m,
+      { ...m, text: flatText(m.text) },
       this.actionRoom(),
       (state, questions) =>
         jev ? decide(this.env, state, questions) : Promise.resolve(null),
@@ -4979,7 +5013,7 @@ export class Book extends DurableObject<Env> {
           r.doc,
         )
         .toArray()[0];
-      if (prev?.text === text) continue;
+      if (prev?.text === text) continue; // raw-text: dedupe: the stored text against the text sent
       const msg =
         (this.sql.exec(`SELECT max(id) AS id FROM messages`).one().id as
           number | null) ?? 0;
@@ -5128,7 +5162,7 @@ export class Book extends DurableObject<Env> {
       this.sql.exec(
         `INSERT INTO message_edits (msg_id, kind, text, files, card, by, ts) VALUES (?, 'delete', ?, ?, ?, ?, ?)`,
         id,
-        row.text,
+        row.text, // raw-text: stored: message_edits keeps the old version as it was
         row.files,
         row.card,
         by.agent ? `${by.email}#agent` : by.email,
@@ -5156,7 +5190,7 @@ export class Book extends DurableObject<Env> {
     }
     if (!author)
       return { ok: false, error: "only its author can edit a message" };
-    text = text.trim().slice(0, MESSAGE_TEXT_LIMIT);
+    text = clipText(text.trim(), MESSAGE_TEXT_LIMIT);
     if (!text)
       return { ok: false, error: "empty message: to remove it, delete it" };
     const secret = findSecret(text);
@@ -5165,20 +5199,21 @@ export class Book extends DurableObject<Env> {
         ok: false,
         error: `blocked: looks like a secret (${secret}). Never post secrets in a room; send them through a secure channel.`,
       };
-    if (text === row.text) return { ok: true };
-    // The edited text is resolved again (refs plan, item 5); its mentions are not re-woken (the plan's risk note).
+    if (text === row.text) return { ok: true }; // raw-text: dedupe: the stored text against the edit
+    // The edited text is resolved again (refs plan, item 5); its mentions are not re-woken (the plan's risk note). When
+    // resolving fails the old refs stay (coalesce): NULL dropped every chip and wake of a message that only had a typo.
     const refs = await this.refsOf(text, row.author, mentions).catch(
       () => null,
     );
     this.sql.exec(
       `INSERT INTO message_edits (msg_id, kind, text, by, ts) VALUES (?, 'edit', ?, ?, ?)`,
       id,
-      row.text,
+      row.text, // raw-text: stored: message_edits keeps the old version as it was
       by.agent ? `${by.email}#agent` : by.email,
       now,
     );
     this.sql.exec(
-      `UPDATE messages SET text = ?, edited = ?, refs = ? WHERE id = ?`,
+      `UPDATE messages SET text = ?, edited = ?, refs = coalesce(?, refs) WHERE id = ?`,
       text,
       now,
       refs ? JSON.stringify(refs) : null,
@@ -5235,7 +5270,7 @@ export class Book extends DurableObject<Env> {
       .toArray()
       .map((v) => ({
         kind: v.kind === "delete" ? ("delete" as const) : ("edit" as const),
-        text: v.text ?? "",
+        text: v.text ?? "", // raw-text: stored: the owner's edit history, rendered as markdown
         files: v.files
           ? (JSON.parse(v.files) as (string | { name?: string })[]).map((f) =>
               typeof f === "string" ? f : (f.name ?? ""),
@@ -5587,7 +5622,7 @@ export class Book extends DurableObject<Env> {
         .length
     )
       return;
-    const line = text.replace(/\s+/g, " ").trim(),
+    const line = flatText(text).replace(/\s+/g, " ").trim(),
       cut =
         line.length > 70
           ? `${line.slice(0, 70).replace(/\s+\S*$/, "")}…`
@@ -5828,6 +5863,7 @@ export class Book extends DurableObject<Env> {
     // `last`: who wrote the newest message (an email, or "ai"; `agent` = that person's agent wrote it) and its start,
     // for the phone's list of rooms. Only when it is newer than the one there (two touches can land out of order).
     await this.env.DB.prepare(
+      // raw-text: flattened where bound (flatText below)
       `UPDATE books SET updated_at = ?1, title = COALESCE(?2, title), folder = COALESCE(?3, folder), summary = COALESCE(?4, summary),
          last_by = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?9 ELSE last_by END,
          last_text = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?10 ELSE last_text END,
@@ -5847,7 +5883,7 @@ export class Book extends DurableObject<Env> {
         fields.agent ?? null,
         id,
         fields.last?.by ?? null,
-        fields.last?.text ?? null,
+        flatText(fields.last?.text ?? null),
         fields.last?.agent ? 1 : 0,
         fields.last?.agent ? (fields.last.name ?? null) : null,
         fields.last?.agent ? (fields.last.agentId ?? null) : null,
@@ -6045,7 +6081,8 @@ export class Book extends DurableObject<Env> {
         ? typeof m.refs === "string"
           ? json<MessageRefs>(m.refs)
           : m.refs
-        : parseRefs(m.text ?? "").length
+        : // raw-text: stored: refs index the stored text
+          parseRefs(m.text ?? "").length || mentionLinks(m.text ?? "").length
           ? await this.refsOf(m.text ?? "", m.author, m.mentions).catch(
               () => null,
             )
@@ -6082,7 +6119,7 @@ export class Book extends DurableObject<Env> {
         m.thread,
         epic.title,
         m.author,
-        (m.text ?? "").slice(0, 280),
+        flatText(m.text ?? "").slice(0, 280),
         m.ts,
         JSON.stringify(to),
         JSON.stringify(allowed),
@@ -6282,7 +6319,7 @@ export class Book extends DurableObject<Env> {
     }
     for (const m of msgs)
       if (m.refs == null) {
-        const tokens = parseRefs(m.text ?? "");
+        const tokens = parseRefs(m.text ?? ""); // raw-text: stored: the refs backfill indexes the stored text
         this.sql.exec(
           `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
           JSON.stringify({
@@ -6476,7 +6513,7 @@ export class Book extends DurableObject<Env> {
         : null;
     return {
       from,
-      at: addressHandles(m.text ?? ""),
+      at: addressHandles(flatText(m.text ?? "")),
       reply_agent: replyAgent?.agent_name ?? null,
       thread_owner: owner?.name ?? null,
       agent_name: from === "own_agent" ? m.agent_name : null,
@@ -6652,7 +6689,7 @@ export class Book extends DurableObject<Env> {
           (m.author === email && !m.kind) ||
           (m.tag === "reminder" && m.for_who === email),
         ownAgent,
-        text: m.text ?? "",
+        text: m.text ?? "", // raw-text: wakes() reads it flat (shared/roles.ts)
       };
       const a = addr?.get(m.id);
       // The router decided it for this person and did not wake (src/router.ts gate): not a reason to wake here.
@@ -6718,7 +6755,7 @@ export class Book extends DurableObject<Env> {
       const thread = m.thread as string;
       const recent = this.sql
         .exec<{ author: string; kind: string | null; text: string }>(
-          `SELECT author, kind, substr(text, 1, 300) AS text FROM messages WHERE thread = ? AND id < ? AND coalesce(text, '') != '' AND ${PUBLIC_SQL()} ORDER BY id DESC LIMIT 6`,
+          `SELECT author, kind, text FROM messages WHERE thread = ? AND id < ? AND coalesce(text, '') != '' AND ${PUBLIC_SQL()} ORDER BY id DESC LIMIT 6`,
           thread,
           m.id,
         )
@@ -6726,7 +6763,7 @@ export class Book extends DurableObject<Env> {
         .reverse()
         .map(
           (x) =>
-            `${who(x.author)}${x.kind === "agent" ? " (Claude)" : ""}: ${x.text}`,
+            `${who(x.author)}${x.kind === "agent" ? " (Claude)" : ""}: ${flatChars(x.text, 300)}`,
         )
         .join("\n");
       const epic = epics.find((e) => e.id === thread);
@@ -6750,11 +6787,11 @@ export class Book extends DurableObject<Env> {
         agent: m.kind === "agent",
         tag: (m.tag as string | null) ?? null,
         for_who: (m.for_who as string | null) ?? null,
-        text: ((m.text as string | null) ?? "").slice(0, 1500),
+        text: flatText((m.text as string | null) ?? "").slice(0, 1500),
         mentions_you:
           m.author !== email &&
           mentionsMe(
-            (m.text as string | null) ?? "",
+            flatText((m.text as string | null) ?? ""),
             !m.kind && m.author !== "ai",
           ),
         recent,
@@ -6819,6 +6856,8 @@ export class Book extends DurableObject<Env> {
     const mine = { has: (tag: string) => mentionWho(tag, tagPeople) === email };
     // The room's live seats, read once: the address of each message and participants (refs plan, item 6).
     const seatsNow = await roomSeats(this.env.DB, bookId);
+    // Each mention link reads as `@<current name>` (shared/inline/flatten.ts): the agent's full form by id.
+    const flatNames = this.seatNames(seatsNow, tagPeople.handles);
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) =>
       tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
@@ -6886,8 +6925,8 @@ export class Book extends DurableObject<Env> {
             )
             .toArray()
             .reverse()
-      ).filter((m) => m.text || m.poll || m.files || m.deleted),
-    );
+      ).filter((m) => m.text || m.poll || m.files || m.deleted), // raw-text: only whether it has text; the rows are flattened just below
+    ).map((m) => ({ ...m, text: flatText(m.text, flatNames) }));
     // A reply carries what it answers (author + the start of its text): "@guilherme" alone, replying to a question,
     // read as an empty mention to the Claude (Nov 2026).
     const quoted = this.quotes(
@@ -6909,7 +6948,7 @@ export class Book extends DurableObject<Env> {
               kind: m.kind ?? null,
               tag: m.tag ?? null,
               for_who: m.for_who ?? null,
-              text: m.text ?? null,
+              text: m.text ?? null, // raw-text: rows flattened above (readRoom)
               reply_to: m.reply_to ?? null,
               agent_name: m.agent_name ?? null,
               agent_id: m.agent_id ?? null,
@@ -6942,7 +6981,7 @@ export class Book extends DurableObject<Env> {
       return c && c.email === email ? (c.name ?? "agent") : undefined;
     };
     const messages = rows
-      .filter((m) => m.text || m.poll || m.files || m.deleted)
+      .filter((m) => m.text || m.poll || m.files || m.deleted) // raw-text: rows flattened above (readRoom)
       .map((m) => {
         const human =
           !!email &&
@@ -6952,7 +6991,7 @@ export class Book extends DurableObject<Env> {
         const forMe =
           !!myRole &&
           (human || (m.author === email && m.kind === "agent")) &&
-          forRole(m.text ?? "", myRole);
+          forRole(m.text ?? "", myRole); // raw-text: rows flattened above (readRoom)
         return { m, mine: human || forMe, forMe };
       })
       .map(({ m, mine, forMe }) => ({
@@ -6967,7 +7006,7 @@ export class Book extends DurableObject<Env> {
         mentions_you:
           !!email &&
           m.author !== email &&
-          mentionsMe(m.text, !m.kind && m.author !== "ai"),
+          mentionsMe(m.text, !m.kind && m.author !== "ai"), // raw-text: rows flattened above (readRoom)
         // A reminder file's prompt, posted by @vibe, is the instruction of whoever saved the file.
         from_your_human: mine,
         reminder: m.tag === "reminder" || undefined,
@@ -6977,6 +7016,7 @@ export class Book extends DurableObject<Env> {
         // Only the current text: an edit's earlier versions and a deleted message's content are the room owner's.
         edited: (m.edited && !m.deleted) || undefined,
         deleted: m.deleted ? true : undefined,
+        // raw-text: rows flattened above (readRoom)
         to_agent:
           m.author === email && !m.kind
             ? (addr?.has(m.id) ? addr.get(m.id)!.names : toAgents(m.text)).join(
@@ -7018,7 +7058,7 @@ export class Book extends DurableObject<Env> {
                 ? !forMe && !forMeByAddr(m.id)
                 : addr?.has(m.id)
                   ? !forMeByAddr(m.id)
-                  : forOther(m.text)))) ||
+                  : forOther(m.text)))) || // raw-text: rows flattened above (readRoom)
           undefined,
         for_your_role: forMe || undefined,
         from_agent: m.kind === "agent" ? m.via || "agent" : undefined,
@@ -7049,7 +7089,7 @@ export class Book extends DurableObject<Env> {
             m.reply_to ? quoted.get(m.reply_to) : undefined,
             m.deleted
               ? "[message deleted]"
-              : m.text ||
+              : m.text || // raw-text: rows flattened above (readRoom)
                   (m.poll ? `[poll ${m.poll}]` : "") ||
                   attachedOnly(m.files),
           ),
@@ -7081,6 +7121,7 @@ export class Book extends DurableObject<Env> {
     const briefs = email
       ? this.sql
           .exec(
+            // raw-text: flattened in the map below
             `SELECT id, thread, ts FROM briefs WHERE email = ? AND answered_at IS NULL AND ts > ? ORDER BY id`,
             email,
             Date.now() - 2 * 864e5,
@@ -7186,6 +7227,7 @@ export class Book extends DurableObject<Env> {
         due: t.due,
       })),
       decisions: this.decisions().map((d) => ({
+        // raw-text: a decision's text, not a message
         text: d.text,
         who: d.who,
         kind: d.kind,
@@ -7203,6 +7245,7 @@ export class Book extends DurableObject<Env> {
       due_reminders: email
         ? this.sql
             .exec(
+              // raw-text: flattened in the map below
               `SELECT m.id, m.thread, m.text, m.ts FROM messages m WHERE m.tag = 'reminder' AND (m.author = ? OR m.for_who = ?) AND m.ts > ? AND NOT EXISTS (SELECT 1 FROM acks a WHERE a.msg_id = m.id AND a.status = 'done') ORDER BY m.id`,
               email,
               email,
@@ -7213,7 +7256,7 @@ export class Book extends DurableObject<Env> {
               message_id: m.id as number,
               thread: threadName(m.thread as string),
               epic_id: m.thread as string,
-              text: m.text as string,
+              text: flatText(m.text as string, flatNames),
               at: new Date(m.ts as number).toISOString(),
             }))
         : undefined,
@@ -7221,6 +7264,7 @@ export class Book extends DurableObject<Env> {
       unacked: email
         ? this.sql
             .exec(
+              // raw-text: the hook's opener prefix: a link never starts an ask; flattened in the filter and map below
               `SELECT m.id, m.thread, m.text, m.ts FROM messages m WHERE m.ts > ? AND coalesce(m.text, '') != '' AND ((m.author = ? AND m.kind IS NULL) OR (m.tag = 'reminder' AND m.for_who = ?))
                AND NOT EXISTS (SELECT 1 FROM acks a WHERE a.msg_id = m.id AND a.email = ?)
                AND NOT EXISTS (SELECT 1 FROM messages q WHERE q.id = m.reply_to AND q.text LIKE '⏸ Seu Claude pede permissão%') ORDER BY m.id DESC LIMIT 10`,
@@ -7231,12 +7275,12 @@ export class Book extends DurableObject<Env> {
             )
             .toArray()
             .reverse()
-            .filter((m) => !forOther(String(m.text ?? "")))
+            .filter((m) => !forOther(flatText(String(m.text ?? ""))))
             .map((m) => ({
               message_id: m.id as number,
               thread: threadName(m.thread as string),
               epic_id: m.thread as string,
-              text: String(m.text ?? "").slice(0, 300),
+              text: flatText(String(m.text ?? ""), flatNames).slice(0, 300),
               at: new Date(m.ts as number).toISOString(),
             }))
         : undefined,
@@ -7306,7 +7350,7 @@ export class Book extends DurableObject<Env> {
     mentions?: SentRefs,
   ) {
     this.bind(bookId);
-    const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
+    const text = clipText(raw.trim(), MESSAGE_TEXT_LIMIT);
     // "Aprovar tudo" already approved this permission ask (src/agent.ts post): it is stored closed "auto" and quiet, a
     // record only. No wait, no user center row, no push, no chime (Gimenes, thread 5295eb60).
     const silent = autoApproved && !!choices && isPermissionAsk(text);
@@ -7339,6 +7383,7 @@ export class Book extends DurableObject<Env> {
       const ep = r && this.epicsFrom(r.id, true)[0]?.id;
       const last = this.sql
         .exec<{ thread: string; ts: number }>(
+          // raw-text: the hook's opener prefix: a link never starts an ask
           `SELECT thread, ts FROM messages WHERE author = ? AND kind = 'agent' AND ts > ? AND text NOT LIKE '⏸ Seu Claude%' AND text NOT LIKE '❓ Seu Claude%' ORDER BY id DESC LIMIT 1`,
           email,
           Date.now() - 30 * 60_000,
@@ -7947,7 +7992,7 @@ export class Book extends DurableObject<Env> {
       this.epicsFrom(msgId).length
     )
       return;
-    const line = m.text.replace(/\s+/g, " ").trim(),
+    const line = flatText(m.text).replace(/\s+/g, " ").trim(),
       cut = cutTitle(line);
     if (!cut) return;
     const id = this.createEpic(
@@ -7963,7 +8008,7 @@ export class Book extends DurableObject<Env> {
     this.epicsChanged();
     // Read as nobody: a private message (a Claude's ⏸/❓ for this person) must not reach a title every member sees.
     const quote = m.reply_to
-      ? this.quotes([m.reply_to], (e) => e, "").get(m.reply_to)?.text
+      ? this.quotes([m.reply_to], (e) => e, "").get(m.reply_to)?.text // raw-text: Book.quotes returns it flat
       : undefined;
     this.ctx.waitUntil(
       this.nameWorkThread(id, cut, line, quote).catch((e) =>
@@ -8099,7 +8144,7 @@ export class Book extends DurableObject<Env> {
     m: Pick<Msg, "id" | "thread" | "text" | "ts">,
   ) {
     const bookId = this.get("book_id");
-    if (!bookId || !m.text.trim() || this.online().includes(email)) return;
+    if (!bookId || !m.text.trim() || this.online().includes(email)) return; // raw-text: only whether it has text; flattened where written
     const topic =
       m.thread === "main"
         ? ""
@@ -8115,7 +8160,7 @@ export class Book extends DurableObject<Env> {
         m.thread,
         topic,
         email,
-        m.text.slice(0, 280),
+        flatText(m.text).slice(0, 280),
         m.ts,
         email,
         bookId,
@@ -8694,7 +8739,7 @@ export class Book extends DurableObject<Env> {
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
     const clientId = send?.clientId;
-    const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
+    const text = clipText(raw.trim(), MESSAGE_TEXT_LIMIT);
     // Files must already be this room's (uploaded here by a member); a poll needs a question and two options.
     const ids = (send?.files ?? []).slice(0, MESSAGE_FILE_LIMIT);
     const files = ids.length
@@ -8835,7 +8880,7 @@ export class Book extends DurableObject<Env> {
     return this.addMessage(
       "main",
       by.author,
-      text.slice(0, MESSAGE_TEXT_LIMIT),
+      clipText(text, MESSAGE_TEXT_LIMIT),
       { kind: by.kind, via: by.via },
     ).id;
   }
@@ -9528,12 +9573,23 @@ export class Book extends DurableObject<Env> {
         ...(terms.length ? [...args, ...args] : []),
         ...(from ? [from] : []),
         ...(before ? [before] : []),
-        limit + 1,
+        terms.length ? limit * 4 + 1 : limit + 1,
       )
-      .toArray();
+      .toArray()
+      // A term is matched on the text as people read it: a link's URL (an origin, a uid) is no hit (search ignores
+      // URLs, shared/inline/flatten.ts searchableText); the files column as before.
+      .filter((m) => {
+        if (!terms.length) return true;
+        const t = searchableText(m.text ?? "").toLowerCase(),
+          f = (m.files ?? "").toLowerCase();
+        return (
+          terms.every((w) => t.includes(w)) || terms.every((w) => f.includes(w))
+        );
+      })
+      .slice(0, limit + 1);
     const more = rows.length > limit;
     const messages = rows.slice(0, limit).map((m) => {
-      const text = m.text ?? "",
+      const text = flatText(m.text ?? ""),
         low = text.toLowerCase(),
         at = terms.length ? Math.max(0, low.indexOf(terms[0]) - 60) : 0;
       const files = storedFileRefs(m.files, (kind) =>
@@ -10051,9 +10107,8 @@ export class Book extends DurableObject<Env> {
   ): Promise<unknown> {
     switch (m.t) {
       case "msg": {
-        const text = String(m.text ?? "")
-          .trim()
-          .slice(0, MESSAGE_TEXT_LIMIT);
+        // The limit counts the text as people read it (shared/inline/flatten.ts clipText): a link is never cut.
+        const text = clipText(String(m.text ?? "").trim(), MESSAGE_TEXT_LIMIT);
         const thread = this.knownThread(String(m.thread)) ? m.thread : null;
         const ids = Array.isArray(m.files)
           ? m.files.map(String).slice(0, MESSAGE_FILE_LIMIT)
@@ -10190,7 +10245,7 @@ export class Book extends DurableObject<Env> {
           t: "docVersion",
           id: v.id,
           epic: v.doc === "main" ? "" : v.doc,
-          text: v.text,
+          text: v.text, // raw-text: a doc version, not a message
           by: v.by,
           msg_id: v.msg_id,
           ts: v.ts,
@@ -10200,7 +10255,7 @@ export class Book extends DurableObject<Env> {
         const epic = m.epic ? String(m.epic) : undefined;
         if (epic && !this.epics().some((item) => item.id === epic))
           return new Refused("unknown epic");
-        return this.setDoc(String(m.text ?? ""), email, ws, epic);
+        return this.setDoc(String(m.text ?? ""), email, ws, epic); // raw-text: a doc, not a message
       }
       case "title":
         if (this.isDm) return new Refused("a DM keeps its name");
@@ -10316,7 +10371,7 @@ export class Book extends DurableObject<Env> {
         const r = await this.changeMessage(
           Number(m.id),
           { email, agent: false },
-          m.t === "msg.edit" ? m.text : null,
+          m.t === "msg.edit" ? m.text : null, // raw-text: the edit as the client sent it (stored)
           m.t === "msg.edit" ? m.mentions : undefined,
         );
         if (!r.ok) return new Refused(r.error);
@@ -10779,7 +10834,8 @@ export class Book extends DurableObject<Env> {
         `SELECT id, thread, author, text, kind, ts FROM messages WHERE id > ? AND (tag IS NULL OR tag <> 'fire') AND ${PUBLIC_SQL()} ORDER BY id LIMIT 20`,
         since,
       )
-      .toArray();
+      .toArray()
+      .map((m) => ({ ...m, text: flatText(m.text) }));
     if (!msgs.length) return;
     const w = await this.waitNames();
     const live = new Set<number>(JSON.parse(this.get("waits_live") ?? "[]"));
@@ -10800,7 +10856,7 @@ export class Book extends DurableObject<Env> {
       }
       if (
         m.author !== "ai" &&
-        m.text.trim() &&
+        m.text.trim() && // raw-text: msgs are flattened when read (findWaits)
         Date.now() - m.ts < 7 * 864e5 &&
         others.length
       ) {
@@ -10828,7 +10884,7 @@ export class Book extends DurableObject<Env> {
         open.forEach((x, i) => {
           q[`r${i}`] = {
             type: "noul",
-            instructions: `Esta mensagem responde ou resolve este pedido feito antes a ${w.nm(m.author)}: "${x.text.slice(0, 300)}"?`,
+            instructions: `Esta mensagem responde ou resolve este pedido feito antes a ${w.nm(m.author)}: "${flatText(x.text).slice(0, 300)}"?`,
           };
         });
         const topic =
@@ -10842,7 +10898,7 @@ export class Book extends DurableObject<Env> {
             assunto: topic || "sala principal",
             conversa_antes: w.before(m.thread, m.id) || "(início)",
             autor: `${w.nm(m.author)}${m.kind === "agent" ? " (pelo agent dele ou dela)" : ""}`,
-            mensagem: m.text.slice(0, 1500),
+            mensagem: m.text.slice(0, 1500), // raw-text: msgs are flattened when read (findWaits)
           },
           q,
         );
@@ -10852,7 +10908,7 @@ export class Book extends DurableObject<Env> {
         // A person who @mentions someone says who it is for: only the people tagged wait on it, not whoever Jev also
         // reads into it. An agent's message has no tags of its own.
         const tagged = person
-          ? mentioned(m.text, w.members, w.names, m.author, false, w.handles)
+          ? mentioned(m.text, w.members, w.names, m.author, false, w.handles) // raw-text: msgs are flattened when read (findWaits)
           : [];
         const asked = others.filter((e, i) =>
           tagged.length
@@ -10955,13 +11011,13 @@ export class Book extends DurableObject<Env> {
     const transcript = recent
       .map(
         (m) =>
-          `[${m.thread === "main" ? "principal" : m.thread}] ${m.author}: ${m.text}`,
+          `[${m.thread === "main" ? "principal" : m.thread}] ${m.author}: ${flatText(m.text)}`,
       )
       .join("\n");
     const doc = (this.get("doc") ?? "").slice(0, 4000);
     const used = folders.results.map((f) => String(f.folder));
     // What the answer is compared with (src/roomSummary.ts): the room's own words, without the authors' emails.
-    const source = `${doc}\n${recent.map((m) => m.text).join("\n")}`;
+    const source = `${doc}\n${recent.map((m) => flatText(m.text)).join("\n")}`;
     try {
       // One more call when the answer is a document or is in a script that the room does not use. Then no more.
       let output:

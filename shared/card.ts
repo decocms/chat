@@ -439,7 +439,7 @@ const CATALOG: Record<
   },
   Text: {
     props: (p) => {
-      const content = long(p.content ?? p.text, "Text.content");
+      const content = long(p.content ?? p.text, "Text.content"); // raw-text: a card's text block, not a message
       if (!content) throw new Error("Text needs content");
       const style = ["plain", "bold", "muted", "code"].includes(String(p.style))
         ? String(p.style)
