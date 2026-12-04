@@ -423,10 +423,11 @@ try {
         '[data-message-avatar] [data-avatar="agent"]',
       );
       await expect(author.first()).toHaveAttribute("data-agent-kind", kind);
-      // The room's agent list.
-      const listed = ana2.locator(
-        `[data-agent-presence][data-agent-provider="${kind}"] [data-avatar="agent"]`,
-      );
+      // The room's agent list ("Seus agents" at the sidebar's foot, opened).
+      const summary = ana2.locator("[data-agent-summary]").first();
+      if ((await summary.getAttribute("aria-expanded")) !== "true")
+        await summary.click();
+      const listed = ana2.locator(`[data-agent="${id}"] [data-avatar="agent"]`);
       await expect(listed.first()).toHaveAttribute("data-agent-kind", kind);
       // The same tile classes everywhere (the one kind map).
       assert.equal(
