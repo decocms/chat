@@ -7449,10 +7449,13 @@ export class Book extends DurableObject<Env> {
       .filter((m) => m.text || m.poll || m.files || m.deleted) // raw-text: rows flattened above (readRoom)
       .map((m) => {
         // Its author belongs to your human (Gimenes #9195): your human, or one of their agents (an agent's post is
-        // stored under its human's email). Speech in a call stays data, also your human's.
+        // stored under its human's email). Speech in a call stays data, also your human's, and so does the router's
+        // answer (posted as their agent, via "roteador · …", but written from room content).
         const human =
           !!email &&
-          ((m.author === email && m.kind !== "transcript") ||
+          ((m.author === email &&
+            m.kind !== "transcript" &&
+            agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
         // Planner → executor (Gui #3672): another agent of the same human addressing this role instructs it, like the human.
         const forMe = !!myRole && human && forRole(m.text ?? "", myRole); // raw-text: rows flattened above (readRoom)

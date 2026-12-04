@@ -7,6 +7,7 @@ import type { Message, Room } from "../shared/room";
 import { privateForOther } from "../shared/replica/privacy";
 import { flatText, type Names } from "../shared/inline/flatten";
 import { agentTagOf } from "../shared/refs/format";
+import { agentKindOf } from "../shared/agentLatency";
 
 /** The most messages one read gives (src/book.ts AGENT_READ_MAX), and a look back without a cursor (the newest 40). */
 export const LOCAL_READ_MAX = 60;
@@ -95,9 +96,12 @@ export function localRead(
       epic_id: m.thread,
       author: m.author,
       by_agent: m.kind === "agent",
-      // As the server reads it (src/book.ts agentRead): your human or one of their agents; speech in a call is data.
+      // As the server reads it (src/book.ts agentRead): your human or one of their agents; speech in a call and the
+      // router's answers are data.
       from_your_human:
-        (m.author === me && m.kind !== "transcript") ||
+        (m.author === me &&
+          m.kind !== "transcript" &&
+          agentKindOf(m.via ?? "") !== "router") ||
         (m.tag === "reminder" && m.for_who === me),
       ...(m.edited && !m.deleted ? { edited: true as const } : {}),
       ...(m.deleted ? { deleted: true as const } : {}),

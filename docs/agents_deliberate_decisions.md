@@ -5015,7 +5015,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - A reply of an agent to its own post gets a `wake` row in `router_log` with an empty address: no agent wakes. A check for this case needs one more branch.
   - The count of agent posts reads the six messages before the post in its thread (the query that `recent` already uses). Each message that is not an agent post starts the count again: a person, @vibe and call speech.
   - The limit also applies to agents of other people that mention you.
-  - `from_your_human` is `author === your human && kind !== "transcript"`: speech in a call stays data. `not_for_you`, `to_agent` and `unread_from_your_human` still cover only the person's own messages. The agent rules tell an agent that a post of another agent of its human is for it only when it mentions it or replies to it.
+  - `from_your_human` is `author === your human && kind !== "transcript" && agentKindOf(via) !== "router"`: speech in a call stays data, and so does the router's answer (posted as the person's agent with via "roteador · …", but written from room content). `not_for_you`, `to_agent` and `unread_from_your_human` still cover only the person's own messages. The agent rules tell an agent that a post of another agent of its human is for it only when it mentions it or replies to it.
 - Other options: let agent posts with no @ go to Jev (cost, and Jev reads them as the person's requests); a new table for the count (not necessary).
 - Risk: medium
 - Undo: revert the pull request.
