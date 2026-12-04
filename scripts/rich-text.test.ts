@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { richText } from "../web/features/rich-text/project";
 import { createRichSession } from "../web/features/rich-text/session";
-import { agentMentionLabel, safeUrl } from "../web/features/rich-text/links";
+import {
+  agentMentionLabel,
+  messageHint,
+  safeUrl,
+} from "../web/features/rich-text/links";
 import { createApplicationCopy } from "../web/features/application/copy";
 import {
   createFileChipIndex,
@@ -790,6 +794,117 @@ test("#e<epic id> of a thread of the room is a link to that thread; an unknown i
     1,
   );
   session.dispose();
+});
+const messageLinks = (nodes: readonly RichNode[]) =>
+  walk(nodes).flatMap((node) =>
+    node.kind === "link" && node.target.kind === "message"
+      ? [[node.target.id, text(node.children)]]
+      : [],
+  );
+test("a bare #m<id> is a link to that message; code, link text, a URL and a longer word stay text", () => {
+  const said = "veja #m8939, e (#m8939). Não: x#m8939 #m8939abc #m #m12-a";
+  for (const mode of ["human", "markdown", "inline"] as const) {
+    const nodes = richText(said, mode, context);
+    expect(messageLinks(nodes)).toEqual([
+      [8939, "#m8939"],
+      [8939, "#m8939"],
+    ]);
+    expect(text(nodes).trim()).toBe(said);
+  }
+  expect(
+    messageLinks(
+      richText(
+        "`#m8939` [ver #m8939](https://example.org) https://example.org/p#m8939\n\n```\n#m8939\n```",
+        "markdown",
+        context,
+      ),
+    ),
+  ).toEqual([]);
+  expect(
+    messageLinks(
+      richText("`#m8939` https://example.org/p#m8939 fim", "human", context),
+    ),
+  ).toEqual([]);
+  // The written link keeps its own words.
+  expect(
+    messageLinks(richText("[os botões](#m8939)", "markdown", context)),
+  ).toEqual([[8939, "os botões"]]);
+});
+test("a bare #<number> is never a message link: it is a pull request or an issue, also when a message has that id", () => {
+  const room = {
+    ...context.room,
+    epics: [{ id: "86f0a8a7", title: "Links de thread", tasks: [] }],
+    messages: [
+      {
+        id: 1324,
+        thread: "main",
+        author: "other@test.com",
+        ts: 1,
+        text: "the buttons",
+      },
+    ],
+  };
+  const inRoom = { ...context, room };
+  const said =
+    "o PR #1324 corrige #12, (#1324) e #1324. Issue #7; #0 #m #1324abc";
+  for (const mode of ["human", "markdown", "inline"] as const) {
+    const nodes = richText(said, mode, inRoom);
+    expect(walk(nodes).filter((node) => node.kind === "link")).toEqual([]);
+    expect(text(nodes).trim()).toBe(said);
+  }
+  for (const mode of ["human", "markdown", "inline"] as const)
+    expect(
+      walk(richText("#1324", mode, inRoom)).filter(
+        (node) => node.kind === "link",
+      ),
+    ).toEqual([]);
+  // Next to a real message link, the number stays text.
+  expect(messageLinks(richText("#1324 não é #m1324", "human", inRoom))).toEqual(
+    [[1324, "#m1324"]],
+  );
+});
+test("a message link's tooltip is the author and the start of the text, only for a loaded message", () => {
+  const long = "a".repeat(200);
+  const room = {
+    ...context.room,
+    names: { ...context.room.names, "other@test.com": "Bia Souza" },
+    messages: [
+      {
+        id: 5,
+        thread: "main",
+        author: "other@test.com",
+        ts: 1,
+        text: "the buttons\nabove   are new",
+      },
+      {
+        id: 6,
+        thread: "main",
+        author: "other@test.com",
+        kind: "agent",
+        agent_name: "claude-2",
+        ts: 2,
+        text: long,
+      },
+      { id: 7, thread: "main", author: "ai", ts: 3, text: "lembrete" },
+      {
+        id: 8,
+        thread: "main",
+        author: "other@test.com",
+        ts: 4,
+        text: "",
+        deleted: 5,
+      },
+    ],
+  };
+  const t = createApplicationCopy("en");
+  expect(messageHint(room, 5, t)).toBe("Bia Souza: the buttons above are new");
+  expect(messageHint(room, 6, t)).toBe(
+    `Bia Souza's claude-2: ${"a".repeat(120)}…`,
+  );
+  expect(messageHint(room, 7, t)).toBe("@vibe: lembrete");
+  expect(messageHint(room, 8, t)).toBeUndefined();
+  expect(messageHint(room, 99, t)).toBeUndefined();
+  expect(messageHint(null, 5, t)).toBeUndefined();
 });
 test("mention links: a known agent or person is a chip under the current name, in bold and quotes too; code and unknown ids are not", () => {
   const A = "https://chat.decocms.com/a/a_1",

@@ -146,9 +146,11 @@ const room = (messages: Message[]): Room => ({
 
 const active: { destroy(): void }[] = [];
 const dms: string[] = [];
+const navigated: number[] = [];
 afterEach(() => {
   for (const view of active.splice(0)) view.destroy();
   dms.length = 0;
+  navigated.length = 0;
   document.body.innerHTML = "";
 });
 async function settle() {
@@ -172,7 +174,7 @@ function render(r: Room, bridge: ChatBridge) {
       request: async (): Promise<CommandOutcome> => ({ ok: true }),
       draftReply: () => {},
       reply: () => {},
-      navigate: () => {},
+      navigate: (id: number) => void navigated.push(id),
       openFile: () => {},
       openPerson: (email: string) => void dms.push(email),
     },
@@ -202,6 +204,33 @@ test("a link to an agent is a chip under its current full form; after a rename, 
   h.update(vb("revisor"));
   await settle();
   expect(chip()?.textContent?.trim()).toBe("@you-revisor");
+});
+
+test("a bare #m<id> is a message link with the message's author and text as its tooltip; a bare #<number> is text", async () => {
+  const h = render(
+    room([
+      message(1, "the buttons above"),
+      message(2, "see #m1, PR #1 and #m99"),
+    ]),
+    vb("claude"),
+  );
+  await settle();
+  const links = [
+    ...h.target.querySelectorAll<HTMLAnchorElement>(
+      "[data-chat-message='2'] a[data-rich-link='message']",
+    ),
+  ];
+  expect(links.map((a) => a.textContent?.trim())).toEqual(["#m1", "#m99"]);
+  expect(links[0]!.getAttribute("title")).toBe("You: the buttons above");
+  // Not in the loaded room: still a link, with no tooltip.
+  expect(links[1]!.getAttribute("title")).toBeNull();
+  expect(h.target.querySelectorAll("[data-chat-message='2'] a")).toHaveLength(
+    2,
+  );
+  links[0]!.dispatchEvent(
+    new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }),
+  );
+  expect(navigated).toEqual([1]);
 });
 
 test("an unknown id stays a plain link", async () => {

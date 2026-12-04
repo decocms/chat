@@ -4,7 +4,7 @@
   import { HTML_NS } from "./allowlist";
   import Icon from "../../lib/studio/Icon.svelte";
   import { hasMissingFileReference } from "./fileIndex";
-  import { agentMentionLabel } from "./links";
+  import { agentMentionLabel, messageHint } from "./links";
   import AppLinkChip from "./AppLinkChip.svelte";
   import HoverCard from "../profile/HoverCard.svelte";
   import CodeBlock from "./CodeBlock.svelte";
@@ -237,7 +237,10 @@
             ? node.target.file.name
             : node.target.kind === "github"
               ? node.target.label || undefined
-              : node.title}
+              : (node.title ??
+                (node.target.kind === "message"
+                  ? messageHint(room, node.target.id, t)
+                  : undefined))}
           target={external(node) ? "_blank" : undefined}
           rel={external(node) ? "noopener noreferrer nofollow ugc" : undefined}
           onclick={(event) => open(event, node)}

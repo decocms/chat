@@ -1,9 +1,10 @@
 import { foldHandle, mentionWho } from "../../../shared/mention";
 import { decodeHTML } from "entities";
-import type { Attachment } from "../../../shared/room";
+import type { Attachment, Room } from "../../../shared/room";
 import type { LinkTarget, RichContext, RichNode } from "./types";
 import { collectRoomFiles, roomFileFingerprint } from "./roomFiles";
 import { appLink } from "../../../shared/inline/urls";
+import { flatText } from "../../../shared/inline/flatten";
 const protocols = new Set(
   "http: https: ftp: ftps: mailto: tel: callto: sms: cid: xmpp:".split(" "),
 );
@@ -125,6 +126,34 @@ export function linkTarget(
     };
   }
   return { kind: "url", href, external: true };
+}
+const HINT_TEXT_MAX = 120;
+/** The tooltip of a link to a message of the open room: who wrote it and the start of its text. Undefined when the
+ *  message is not in the loaded room (no request is made for it) or was deleted. */
+export function messageHint(
+  room: Pick<Room, "messages" | "names" | "handles"> | null | undefined,
+  id: number,
+  t: (text: string, vars?: Record<string, string | number>) => string,
+): string | undefined {
+  const message = room?.messages.find((m) => m.id === id);
+  if (!room || !message || message.deleted) return undefined;
+  const person =
+    room.names?.[message.author] ||
+    room.handles?.[message.author] ||
+    message.author.split("@")[0]!;
+  const who =
+    message.author === "ai"
+      ? "@vibe"
+      : message.kind === "agent"
+        ? t("{via} de {who}", {
+            via: message.agent_name || message.via || "agent",
+            who: person,
+          })
+        : person;
+  const said = (flatText(message.text) ?? "").replace(/\s+/g, " ").trim();
+  return said
+    ? `${who}: ${said.slice(0, HINT_TEXT_MAX)}${said.length > HINT_TEXT_MAX ? "…" : ""}`
+    : who;
 }
 export function mentionTarget(
   handle: string,
