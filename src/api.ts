@@ -1973,7 +1973,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
     // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
     // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
     svc.sqlAll(
-      `SELECT ra.email, ra.name, ra.agent_id FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
+      `SELECT ra.email, ra.name, ra.agent_id, ra.kind FROM room_agents ra JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")}`,
       id,
     ),
   ]);
