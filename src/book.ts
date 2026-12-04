@@ -6134,6 +6134,14 @@ export class Book extends DurableObject<Env> {
       if (r.meta.changes) await poke(this.env, [email], { t: "me" });
     });
   }
+  /** A ✓ on what is unread for you (the Inbox): the room reads that conversation for this person, then its u row is
+   *  gone from D1 (the answer waits for it, so the /api/me after it is right). */
+  async readThreadFor(bookId: string, email: string, thread: string) {
+    this.bind(bookId);
+    if (!this.knownThread(thread)) return;
+    this.readThread(email, thread);
+    await this.unreadQ;
+  }
   /** "Marcar como lida" on a room: every conversation is read for this person, and its u and m rows go. What waits on
    *  them to act (t, a, b, e) stays, in "Pra fazer". The Book is the one writer of the read state. */
   async markRoomRead(bookId: string, email: string) {

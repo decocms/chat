@@ -493,3 +493,16 @@ test("opening the room deletes the u rows the room has as read (a failed D1 dele
   await f.settle();
   expect(f.news()).toEqual([`voce:u${t}`]); // the stale one goes; the real one stays
 });
+
+test("a ✓ on what is unread for you reads it in the room: its next message is unread again", async () => {
+  const f = fixture();
+  const t = await f.thread("Inbox");
+  await f.say(t, voce, "Começo.");
+  await f.say(t, ana, "Primeira.");
+  expect(f.news()).toEqual([`voce:u${t}`]);
+  await f.book.readThreadFor("room01", voce, t);
+  expect(f.news()).toEqual([]);
+  expect(ping(f, voce, t)).toBeNull();
+  await f.say(t, ana, "Segunda.");
+  expect(f.news()).toEqual([`voce:u${t}`]);
+});

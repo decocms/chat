@@ -188,6 +188,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     pokeMe: async () => {},
     reviewsDismissed: async () => {},
     roomRead: async () => {},
+    threadRead: async () => {},
     waitCleared: () => {},
     vapidKey: "public-key",
     fcmOn: false,
@@ -975,7 +976,7 @@ test("a ✓ answers once /api/me's cache is stale, takes the thread's older mess
   expect(order).toEqual(["poked", "answered"]);
   expect(f.writes.map((write) => [write.query, write.values])).toEqual([
     [
-      "DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref = ? OR ref = 'u' || thread OR ((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?))",
+      "DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND (ref = ? OR ((ref LIKE 'm%' OR ref LIKE 'r%') AND CAST(substr(ref, 2) AS INTEGER) <= ?))",
       ["room", "test@example.com", "T1", "m7", 7],
     ],
     [

@@ -46,7 +46,7 @@ import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { ARCHIVED_SQL } from "./archived";
-import { resolveStatements } from "./resolveWaits";
+import { resolvedReads, resolveStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
 // index.ts mounts this app after its auth middleware.
@@ -275,6 +275,8 @@ export interface ApiServices {
   reviewsDismissed(roomId: string, taskIds: string[] | null): Promise<void>;
   /** "Marcar como lida" on a room: the room reads every conversation for you and clears their u and m waits. */
   roomRead(roomId: string): Promise<void>;
+  /** A ✓ on what is unread for you: the room reads that conversation for you (its u wait goes). */
+  threadRead(roomId: string, thread: string): Promise<void>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
   waitCleared(bookId: string, ref: string): void;
   vapidKey: string | null;
@@ -591,6 +593,16 @@ const reviewsDismissed = async (
     [...rooms].map(([room, ids]) => svc.reviewsDismissed(room, ids)),
   );
 };
+/** The conversations a ✓ read (src/resolveWaits.ts resolvedReads), read by their rooms. */
+const readResolved = (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string; thread?: string }[],
+) =>
+  Promise.all(
+    resolvedReads(items).map(({ book_id, thread }) =>
+      svc.threadRead(book_id, thread),
+    ),
+  );
 const sfuDown = (error: unknown) =>
   ({
     error: (error instanceof Error ? error.message : String(error)).slice(
@@ -807,6 +819,7 @@ export const api = roomPosts
     const item = c.req.valid("json"),
       svc = c.get("svc");
     await svc.sqlEach(resolveStatements(c.get("email"), item));
+    await readResolved(svc, [item]);
     await reviewsDismissed(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     if (!item.ref.startsWith("d")) svc.waitCleared(item.book_id, item.ref);
@@ -819,6 +832,7 @@ export const api = roomPosts
       svc = c.get("svc"),
       email = c.get("email");
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
+    await readResolved(svc, items);
     await reviewsDismissed(svc, items);
     await svc.pokeMe();
     svc.track("wait_resolved", { n: items.length, many: 1 });

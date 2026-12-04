@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { resolveStatements } from "../src/resolveWaits";
+import { resolvedReads, resolveStatements } from "../src/resolveWaits";
 import { ResolveWaitBody } from "../shared/schemas";
 import { dismissReviews, reviewWaits } from "../src/reviewWaits";
 
@@ -110,16 +110,26 @@ test("a task in review you cleared is not written again by the board's next chan
   ).toEqual(["k1", "k3"]);
 });
 
-test("✓ on a thread's row also takes the thread's news (u); a u alone resolves by its ref", () => {
+test("what is unread for you (u) is the room's to read: a ✓ reads that conversation there, no D1 delete here", () => {
   const d = db();
   d.wait("m3", "T1");
   d.wait("uT1", "T1");
   d.wait("uT2", "T2");
-  d.wait("uT1", "T1", "other@x");
   d.run("me@x", { book_id: "room", ref: "m3", thread: "T1" });
-  expect(d.left().waits).toEqual(["uT1:other@x", "uT2:me@x"]);
   d.run("me@x", { book_id: "room", ref: "uT2" });
-  expect(d.left().waits).toEqual(["uT1:other@x"]);
+  // Only the ask went: the u rows leave D1 when the room reads them (Book.readThreadFor).
+  expect(d.left().waits).toEqual(["uT1:me@x", "uT2:me@x"]);
+  expect(
+    resolvedReads([
+      { book_id: "room", ref: "m3", thread: "T1" },
+      { book_id: "room", ref: "uT2" },
+      { book_id: "room", ref: "uT1" },
+      { book_id: "room", ref: "t9" },
+    ]),
+  ).toEqual([
+    { book_id: "room", thread: "T1" },
+    { book_id: "room", thread: "T2" },
+  ]);
   expect(
     ResolveWaitBody.safeParse({ book_id: "room", ref: "uT2" }).success,
   ).toBe(true);
