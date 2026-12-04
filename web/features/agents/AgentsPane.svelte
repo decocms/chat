@@ -81,6 +81,7 @@
       <AgentMark
         size="xs"
         mark="✻"
+        tint={false}
         class={presence.live
           ? "text-sm font-normal text-success"
           : presence.on

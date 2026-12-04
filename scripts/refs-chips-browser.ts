@@ -12,6 +12,9 @@
 //     `<handle>-<agent>` and by the old `<agent>-<handle>`; live (sent while the page is open, before its refs are
 //     written) and with no refs at all
 //  f  the same forms are purple inside the composer while typing, before the send (ChatField's mention tint)
+//  g  one avatar per kind (Gimenes): the same Claude agent shows the same tile (data-agent-kind="claude", the shared
+//     AgentMark) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
+//     Codex agent shows "codex" in all three
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -229,6 +232,10 @@ try {
     await field.click();
     await field.pressSequentially("@revis");
     await expect(option).toBeVisible();
+    // Someone else's agent wears its kind's tile too, not a muted glyph.
+    await expect(
+      option.locator('[data-avatar="agent"]').first(),
+    ).toHaveAttribute("data-agent-kind", "claude");
     const handle = (await option.locator("b").first().textContent())!.trim();
     assert.match(handle, /^@[a-z0-9._-]+-revisor$/, `option: ${handle}`);
     assert(!handle.startsWith("@revisor-"), `old order: ${handle}`);
@@ -351,6 +358,86 @@ try {
     await tinted(bia, [`@${handle}-revisor`, `@revisor-${handle}`]);
     await bia.screenshot({ path: `${output}/f-other.png` });
     await tinted(ana, ["@revisor"]);
+  });
+  await run("g-one-avatar-per-kind", async () => {
+    const codex = `a_codex${Date.now().toString(36)}`;
+    d1(
+      `INSERT INTO agents (id, email, client, kind, state, created_at, seen_at) VALUES ('${codex}', '${email}', 'codex', 'codex', 'live', ${Date.now()}, ${Date.now()})`,
+    );
+    d1(
+      `INSERT INTO room_agents (id, email, book_id, agent_id, name, kind, on_) VALUES ('ra_${codex}', '${email}', '${room}', '${codex}', 'codex', 'codex', 1)`,
+    );
+    // Your own agent is in your @ list only while it is on here (callableAgents).
+    d1(`UPDATE room_agents SET on_ = 1 WHERE id = 'ra_${agent}'`);
+    // Each agent posts once, through the upload link an agent's MCP hands out (the one agent post a test can make
+    // without a machine): the message's via is the agent's client.
+    for (const [id, model] of [
+      [agent, "claude-code"],
+      [codex, "codex"],
+    ] as const) {
+      const token = `tok_${id}`;
+      d1(
+        `INSERT INTO upload_links (token, email, agent, book_id, filename, type, message, thread, model, expires_at) VALUES ('${token}', '${email}', '${id}', '${room}', 'nota-${model}.txt', 'text/plain', 'relatório ${model}', 'main', '${model}', ${Date.now() + 600_000})`,
+      );
+      const put = await ana.request.put(`${base}/api/upload/${token}`, {
+        data: `oi de ${model}`,
+        headers: { "content-type": "text/plain" },
+      });
+      assert(put.ok(), `upload ${model}: ${put.status()} ${await put.text()}`);
+    }
+    // A fresh page: the agents list is read on open, after the seats above switched on.
+    const ana2 = await person(email);
+    await open(ana2, room);
+    // Bia's @ list: Ana's agents by their full form `<handle>-<agent>` (found by Ana's handle), the rule every agent
+    // is listed by.
+    const bia = await person("bia-chips@example.com");
+    await open(bia, room);
+    const kinds: Record<string, unknown> = {};
+    for (const [id, kind, text, name] of [
+      [agent, "claude", "relatório claude-code", "ana-chips-revis"],
+      [codex, "codex", "relatório codex", "ana-chips-codex"],
+    ] as const) {
+      // The @ list.
+      const field = bia.locator("[data-composer] textarea").first();
+      await field.click();
+      await field.fill("");
+      await field.pressSequentially(`@${name}`);
+      await bia.waitForTimeout(800);
+      await bia.screenshot({ path: `${output}/g-${kind}-list.png` });
+      const option = bia.locator(
+        `[role="option"][data-mention-agent="${id}"] [data-avatar="agent"]`,
+      );
+      await expect(option.first()).toHaveAttribute("data-agent-kind", kind);
+      const tile = await option
+        .first()
+        .locator("[data-agent-tile]")
+        .getAttribute("class");
+      await field.fill("");
+      await bia.keyboard.press("Escape");
+      // The message's author, on Ana's page.
+      const message = ana2
+        .locator("[data-chat-row]")
+        .filter({ hasText: text })
+        .last();
+      const author = message.locator(
+        '[data-message-avatar] [data-avatar="agent"]',
+      );
+      await expect(author.first()).toHaveAttribute("data-agent-kind", kind);
+      // The room's agent list ("Seus agents" at the sidebar's foot, opened).
+      const summary = ana2.locator("[data-agent-summary]").first();
+      if ((await summary.getAttribute("aria-expanded")) !== "true")
+        await summary.click();
+      const listed = ana2.locator(`[data-agent="${id}"] [data-avatar="agent"]`);
+      await expect(listed.first()).toHaveAttribute("data-agent-kind", kind);
+      // The same tile classes everywhere (the one kind map).
+      assert.equal(
+        await author.first().locator("[data-agent-tile]").getAttribute("class"),
+        tile,
+      );
+      kinds[kind] = tile;
+    }
+    await ana2.screenshot({ path: `${output}/g.png` });
+    return kinds;
   });
 } finally {
   await writeFile(

@@ -739,6 +739,7 @@ test("the roster: every person's agents from their room rows and the sandboxes, 
         { email: "b@test", name: "claude" },
         { email: "a@test", name: "claude" },
         { email: "a@test", name: null },
+        { email: "a@test", name: "codex", agent_id: "a_x", kind: "codex" },
       ],
       [
         { email: "b@test", name: "vm" },
@@ -748,6 +749,8 @@ test("the roster: every person's agents from their room rows and the sandboxes, 
   ).toEqual([
     { email: "a@test", name: "claude" },
     { email: "b@test", name: "claude" },
+    // Its kind rides along: another person's Codex is the Codex tile in your @ list (Gimenes).
+    { email: "a@test", name: "codex", agent_id: "a_x", kind: "codex" },
     { email: "b@test", name: "vm" },
   ]);
 });
