@@ -167,6 +167,7 @@ import { foldHandle, mentionWho } from "../shared/mention";
 import {
   addressTags,
   agentFullName,
+  agentOldFullName,
   agentLabel,
   ownerHandle,
   parseRefs,
@@ -1889,6 +1890,17 @@ export class Book extends DurableObject<Env> {
     return Object.fromEntries(r.results.map((x) => [x.email, x.name]));
   }
   /** email → @handle for this room's members (made once from their name, unique app-wide; Settings › Profile). */
+  /** A person's @handle as their agents' full forms use it (shared/refs ownerHandle): users.handle, else their
+   *  email's local part (also when D1 can't be read). */
+  async ownerTag(email: string): Promise<string> {
+    const row = await this.env.DB.prepare(
+      `SELECT handle FROM users WHERE email = ?`,
+    )
+      .bind(email)
+      .first<{ handle: string | null }>()
+      .catch(() => null);
+    return ownerHandle(email, row?.handle);
+  }
   async handles(): Promise<Record<string, string>> {
     const id = this.get("book_id");
     if (!id) return {};
@@ -2302,7 +2314,18 @@ export class Book extends DurableObject<Env> {
       const handles = sbx.results
         .filter((x) => x.email === email)
         .map((x) => x.name);
-      const addr = address(this.addrInput(email, m, handles), mine);
+      const addr = address(
+        this.addrInput(
+          email,
+          m,
+          handles,
+          ownerHandle(
+            email,
+            users.results.find((u) => u.email === email)?.handle,
+          ),
+        ),
+        mine,
+      );
       const agentIds = (ids: string[]) =>
         mine.filter((s) => ids.includes(s.id)).map((s) => s.agent_id);
       const now = agentIds(addr.by === "at" ? addr.ids : []);
@@ -6268,6 +6291,8 @@ export class Book extends DurableObject<Env> {
       mentions?: SentRefs;
     },
     handles: string[],
+    /** The person's @handle (ownerHandle): their agents are @-named only as `<handle>-<agent>`. */
+    ownerTag?: string,
   ): AddrMsg {
     const from =
       (m.author === email && !m.kind) ||
@@ -6322,6 +6347,7 @@ export class Book extends DurableObject<Env> {
       agent_id: from === "own_agent" ? (m.agent_id ?? null) : null,
       handles,
       at_ids: addressedIds(m.refs),
+      ...(ownerTag != null ? { owner: ownerTag } : {}),
     };
   }
   /** The person's agents that are not seats but have @names here: their sandboxes and the room's roles. */
@@ -6403,6 +6429,7 @@ export class Book extends DurableObject<Env> {
       ? room.filter((x) => x.email === email)
       : await seatIdsOf(this.env.DB, email, bookId);
     const handles = await this.ownHandles(bookId, email);
+    const owner = await this.ownerTag(email);
     const list = (j: string | null) => {
       try {
         const v = JSON.parse(j ?? "");
@@ -6421,7 +6448,7 @@ export class Book extends DurableObject<Env> {
       const a: Address =
         r && ids && names
           ? { ids, names, by: (r.to_by ?? "any") as Address["by"] }
-          : address(this.addrInput(email, m, handles), seats);
+          : address(this.addrInput(email, m, handles, owner), seats);
       const off = offline(a.ids);
       // The seats' agent ids (refs plan, item 6): a seat removed since has none.
       const agentIds = a.ids.flatMap((id) =>
@@ -6547,6 +6574,7 @@ export class Book extends DurableObject<Env> {
       )
       .toArray();
     const handles = rows.length ? await this.ownHandles(bookId, email) : [];
+    const owner = await this.ownerTag(email);
     const messages = rows.map((m) => {
       const thread = m.thread as string;
       const recent = this.sql
@@ -6597,6 +6625,7 @@ export class Book extends DurableObject<Env> {
           email,
           m as unknown as Parameters<Book["addrInput"]>[1],
           handles,
+          owner,
         ),
       };
     });
@@ -6654,14 +6683,18 @@ export class Book extends DurableObject<Env> {
     // @room in a person's message (not an agent's or @vibe's) mentions everyone but its author.
     const mentionsMe = (t: string, human = false) =>
       tagsOf(t).some((h) => mine.has(h) || (human && ROOM_TAGS.has(h)));
-    // @<sandbox name> in your human's message addresses that one agent; the others leave it alone.
-    const toAgents = (t: string) => [
-      ...new Set(
-        addressTags(t)
-          .map((m) => foldHandle(m))
-          .filter((h) => to.agents.includes(h)),
-      ),
-    ];
+    // @<handle>-<sandbox name> in your human's message addresses that one agent (only its full form, or the old order:
+    // no short names); the others leave it alone.
+    const ownTag = ownerHandle(email, tagPeople.handles[email]);
+    const toAgents = (t: string) => {
+      const tags = addressTags(t).map((m) => foldHandle(m));
+      return to.agents.filter((n) =>
+        tags.some(
+          (h) =>
+            h === agentFullName(n, ownTag) || h === agentOldFullName(n, ownTag),
+        ),
+      );
+    };
     // Without an address (a sandbox): what @names another of the human's agents is not for it.
     const forOther = (t: string) => {
       const a = toAgents(t);

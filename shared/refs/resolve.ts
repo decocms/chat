@@ -42,7 +42,7 @@ function oldFullForms(ctx: RefCtx, full: ReadonlyMap<string, unknown>) {
 
 /** Who `text` mentions. `author`: the human the message is from (an agent's message is from its human). A token can
  *  hit a person and an agent at once, as today; a tie between people reaches no one (shared/mention.ts). An agent is
- *  named by its full form (`@bruna-claude`), or by its short name (`@claude`) only by its own human. The old order
+ *  named only by its full form (`@bruna-claude`), by everyone, its own human too: a bare `@claude` is no agent. The old order
  *  (`@claude-bruna`) still names it when it names nothing else. */
 export function resolveRefs(
   text: string,
@@ -71,10 +71,8 @@ export function resolveRefs(
     const who = mentionWho(t.key, people);
     // A full form that is also a person's tag (an old collision, shared/refs/collide.ts): the person wins.
     const byFull = who ? undefined : full.get(t.key);
-    const agent =
-      byFull ??
-      ctx.agents.find((a) => a.owner === author && a.name === t.key) ??
-      (who ? undefined : (old.get(t.key) ?? undefined));
+    // Only the full form names an agent, for everyone, its own human too (Gimenes: no short aliases).
+    const agent = byFull ?? (who ? undefined : (old.get(t.key) ?? undefined));
     if (who) out.people.push({ email: who, ...span });
     if (agent)
       out.agents.push({
@@ -95,8 +93,8 @@ export type SentRefs = {
 
 /** The refs of `text`, with what the client picked where the text allows it (refs plan, item 6). A sent ref is kept
  *  only when its span is a token the grammar finds in the text, the person is a member whose tag that token can be
- *  (it settles a tie between people) and the agent has a live seat here, named by that token (its full form, or its
- *  short name by its own human). Anything else is dropped and the text decides; `addresses` is always the server's. */
+ *  (it settles a tie between people) and the agent has a live seat here, named by that token (its full form, or the
+ *  unambiguous old order). Anything else is dropped and the text decides; `addresses` is always the server's. */
 export function acceptClientRefs(
   text: string,
   sent: SentRefs | undefined,
@@ -129,7 +127,6 @@ export function acceptClientRefs(
     );
     if (
       t.key !== full &&
-      !(seat.owner === author && t.key === seat.name) &&
       // The old order, when the text alone reads it as this agent too.
       !resolveRefs(text.slice(t.start, t.end), ctx, author).agents.some(
         (x) => x.agent_id === seat.agent_id,

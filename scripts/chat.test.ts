@@ -14,7 +14,6 @@ import {
   deployParts,
   messageKind,
   mentionAuthor,
-  roomAgentNames,
   threadFrom,
 } from "../web/features/chat/model";
 import { lineById } from "../shared/replica/privacy";
@@ -612,47 +611,24 @@ test("agent replies in a row are separate groups: each keeps its own seen row, s
   expect(footers.has(4)).toBe(false);
   expect(footers.get(5)?.passed.map((p) => p.ack.who)).toEqual(["Codex"]);
 });
-test("a person's message carries its author and their agents' names, for the chips of @claude", () => {
-  const names = roomAgentNames(
-    [
-      {
-        ...message(1),
-        author: "g@x.com",
-        kind: "agent",
-        agent_name: "claude-3",
-      },
-      {
-        ...message(2),
-        author: "g@x.com",
-        kind: "agent",
-        agent_name: "claude-3",
-      },
-      { ...message(3), author: "v@x.com", kind: null, agent_name: "nope" },
-    ],
-    [
-      { email: "g@x.com", name: "reviewer" },
-      { email: "v@x.com", name: null },
-      { email: "v@x.com", name: "codex" },
-    ],
-  );
-  expect(names).toEqual({
-    "g@x.com": ["reviewer", "claude-3"],
-    "v@x.com": ["codex"],
-  });
+test("a message's author for its chips: no short names, only the agents its text names by full form", () => {
   const vb = {
     name: (email: string) => email.split("@")[0]!,
-    agentNames: names,
+    agentsById: {
+      a_g: { name: "claude-3", email: "g@x.com", full: "g-claude-3" },
+    },
+    agentsByFull: { "g-claude-3": "a_g" },
   };
-  expect(mentionAuthor({ author: "g@x.com", kind: null }, vb)).toEqual({
-    email: "g@x.com",
-    name: "g",
-    agents: ["reviewer", "claude-3"],
-  });
-  // An agent's message mentions its person's agents the same way (its @claude-3 is a chip, not plain text).
-  expect(mentionAuthor({ author: "g@x.com", kind: "agent" }, vb)).toEqual({
-    email: "g@x.com",
-    name: "g",
-    agents: ["reviewer", "claude-3"],
+  // A bare @claude-3 names no agent, an agent's message (its person's) the same.
+  for (const kind of [null, "agent"] as const)
+    expect(
+      mentionAuthor({ author: "g@x.com", kind, text: "@claude-3 oi" }, vb),
+    ).toEqual({ email: "g@x.com", name: "g" });
+  expect(
+    mentionAuthor({ author: "g@x.com", kind: null, text: "@g-claude-3 oi" }, vb)
+      ?.fullForms,
+  ).toEqual({
+    "g-claude-3": { agent: "claude-3", email: "g@x.com", ownerName: "g" },
   });
   expect(mentionAuthor({ author: "ai", kind: null }, vb)).toBeUndefined();
 });

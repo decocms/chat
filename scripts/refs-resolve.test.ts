@@ -46,9 +46,13 @@ test("people: handle, then email, then first name; a tie reaches no one", () => 
   ).toEqual([]);
 });
 
-test("agents: own short form addresses; another's full form only notifies", () => {
-  expect(agents(resolveRefs("@claude sobe", ctx, ANA))).toEqual(["a_ana1"]);
-  expect(agents(resolveRefs("@claude sobe", ctx, BRUNA))).toEqual(["a_bru1"]);
+test("agents: only the full form; your own addresses, another's only notifies; a bare short name is no agent", () => {
+  expect(agents(resolveRefs("@ana-claude sobe", ctx, ANA))).toEqual(["a_ana1"]);
+  expect(agents(resolveRefs("@bruna-claude sobe", ctx, BRUNA))).toEqual([
+    "a_bru1",
+  ]);
+  for (const author of [ANA, BRUNA])
+    expect(agents(resolveRefs("@claude sobe", ctx, author))).toEqual([]);
   expect(
     agents(resolveRefs("@bruna-claude olha e @bruna-codex-2.", ctx, ANA)),
   ).toEqual(["a_bru1 (notify)", "a_bru2 (notify)"]);
@@ -56,7 +60,7 @@ test("agents: own short form addresses; another's full form only notifies", () =
     "a_bru1",
   ]);
   // A quote never addresses, even your own agent.
-  expect(agents(resolveRefs("> @claude falou\nok", ctx, ANA))).toEqual([
+  expect(agents(resolveRefs("> @ana-claude falou\nok", ctx, ANA))).toEqual([
     "a_ana1 (notify)",
   ]);
 });
@@ -178,10 +182,11 @@ test("acceptClientRefs: a pick settles a tie; forged, spanless, non-member and r
       ANA,
     ).people,
   ).toEqual([]);
-  // A forged agent id: another person's agent under my short name, or an id that is not seated here (removed).
+  // A forged agent id: another person's agent under my full form, a bare short name (even my own agent's), or an id
+  // that is not seated here (removed).
   const forged = acceptClientRefs(
-    "@claude sobe",
-    { agents: [{ agent_id: "a_bru1", start: 0, end: 7 }] },
+    "@ana-claude sobe",
+    { agents: [{ agent_id: "a_bru1", start: 0, end: 11 }] },
     ctx,
     ANA,
   );
@@ -190,7 +195,17 @@ test("acceptClientRefs: a pick settles a tie; forged, spanless, non-member and r
     agents(
       acceptClientRefs(
         "@claude sobe",
-        { agents: [{ agent_id: "a_gone", start: 0, end: 7 }] },
+        { agents: [{ agent_id: "a_ana1", start: 0, end: 7 }] },
+        ctx,
+        ANA,
+      ),
+    ),
+  ).toEqual([]);
+  expect(
+    agents(
+      acceptClientRefs(
+        "@ana-claude sobe",
+        { agents: [{ agent_id: "a_gone", start: 0, end: 11 }] },
         ctx,
         ANA,
       ),

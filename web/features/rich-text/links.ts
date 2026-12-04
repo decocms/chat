@@ -1,5 +1,4 @@
 import { foldHandle, mentionWho } from "../../../shared/mention";
-import { AGENT_HANDLE } from "../../../shared/agentNames";
 import { decodeHTML } from "entities";
 import type { Attachment } from "../../../shared/room";
 import type { LinkTarget, RichContext, RichNode } from "./types";
@@ -138,22 +137,6 @@ export function mentionTarget(
     names: { ...context.names, ...context.room.names },
     handles: context.room.handles,
   });
-}
-/** The agent an @tag in a person's message names, or null: one of the author's agents the room knows (`claude`, `codex-2`,
- *  `reviewer`). Names are per person, so it is
- *  always the author's agent (src/agentNames.ts). `tag` is what the mention covers: a trailing `.` or `-` stays text. */
-export function agentMentionTarget(
-  handle: string,
-  author: RichContext["author"],
-): { tag: string; name: string; generic: boolean } | null {
-  if (!author) return null;
-  const tag = handle.replace(/[._-]+$/, "");
-  const key = tag.toLowerCase();
-  if (!key) return null;
-  // Only an agent the author has: a short name never names another person's agent (Gimenes: `@claude` from someone
-  // with no claude here is no one's), as the server's resolveRefs reads it.
-  const known = author.agents?.find((name) => name.toLowerCase() === key);
-  return known ? { tag, name: known, generic: AGENT_HANDLE.test(key) } : null;
 }
 /** What an agent's chip reads: `@claude` to its owner, and to everyone else the name its messages are signed with
  *  (messageAuthor): "Gimenes's claude", "claude de Gimenes". */

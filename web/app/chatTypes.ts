@@ -36,8 +36,6 @@ export type ChatBridge = {
   t: (text: string, vars?: Record<string, string | number>) => string;
   name: (email: string) => string;
   knownNames?: Readonly<Record<string, string>>;
-  /** email → the @names of that person's agents that the room knows (roomAgentNames): their `@reviewer` is a chip. */
-  agentNames?: Readonly<Record<string, readonly string[]>>;
   /** The room's agents by id (its roster, refs plan item 10): a message's refs name them by this. */
   agentsById?: RefAgents;
   /** The same agents by full form (shared/refs/format.ts agentFullForms), once per roster. */

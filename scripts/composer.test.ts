@@ -174,7 +174,7 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
       { email: r.me, name: "sandbox" },
       { email: "you@test", name: "foreign" },
     ])?.items.map((item) => item.handle),
-  ).toEqual(["jose", "sandbox", "room"]);
+  ).toEqual(["jose", "me-sandbox", "room"]);
   expect(mentionPicks("@ro", 3, r)?.items.map((item) => item.handle)).toEqual([
     "room",
   ]);
@@ -187,8 +187,8 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
       ?.items.filter((item) => item.agent)
       .map((item) => [item.handle, item.kind]),
   ).toEqual([
-    ["claude", "claude"],
-    ["codex", "codex"],
+    ["me-claude", "claude"],
+    ["me-codex", "codex"],
   ]);
   // Another person's live agent by its full form, <handle>-<agent> (refs plan): found by the person's handle, name and
   // by the agent's name, with its id for `mentions`. Your own agents stay by short name.
@@ -207,7 +207,7 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
     mentionPicks("@", 1, withHandles, {}, roster)
       ?.items.filter((item) => item.agent)
       .map((item) => item.handle),
-  ).toEqual(["claude", "jose-claude"]);
+  ).toEqual(["me-claude", "jose-claude"]);
   expect(emojiPicks(":thumbsup:").some((item) => item.emoji === "👍")).toBe(
     true,
   );
@@ -431,7 +431,10 @@ test("partial sandbox metadata cannot throw or insert null handles", () => {
     { email: "me@test", name: "" },
     { email: "me@test", name: "sandbox" },
   ]);
-  expect(picks?.items.map((item) => item.handle)).toEqual(["sandbox", "room"]);
+  expect(picks?.items.map((item) => item.handle)).toEqual([
+    "me-sandbox",
+    "room",
+  ]);
 });
 
 test("origin-only private parents hide replies and invalidate selected reply without losing text", async () => {
@@ -1089,7 +1092,7 @@ test("⌘⇧K takes an address with no https://, and a paste needs https:// or w
   // A selected address is the URL, not the name: pasting over it is a normal paste.
   expect(linkEdit("www.decocms.com", 0, 15, "https://x.org")).toBeNull();
 });
-test("your Claudes in the room are picked by their @name, once each", () => {
+test("your Claudes in the room are picked by their full form @<you>-<name>, found by their name, once each", () => {
   const r = room();
   const picks = mentionPicks("@cla", 4, r, {}, [
     { email: r.me, name: "claude", sandbox: false },
@@ -1098,8 +1101,8 @@ test("your Claudes in the room are picked by their @name, once each", () => {
     { email: "you@test", name: "claude-3", sandbox: false },
   ]);
   expect(picks?.items.map((item) => [item.handle, item.label])).toEqual([
-    ["claude", "seu agent nesta sala"],
-    ["claude-2", "seu agent nesta sala"],
+    ["me-claude", "seu agent nesta sala"],
+    ["me-claude-2", "seu agent nesta sala"],
   ]);
 });
 

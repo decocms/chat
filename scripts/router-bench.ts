@@ -189,9 +189,12 @@ let d1n = 0;
 for (const c of cases) {
   const me = c.own ? "me@x" : "me@x",
     author = c.own ? "me@x" : "other@x";
-  // As src/router.ts gate(): your own message that @names one of your agents wakes by the rule.
+  // As src/router.ts gate(): your own message that @names one of your agents (by its full form, `@owner-<agent>`, when
+  // shared/refs has it) wakes by the rule.
+  const fullOf = (a: string) =>
+    refsMod.agentFullName ? refsMod.agentFullName(a, "owner") : a;
   const ownNames = new Set(
-    addressHandles((c.agents ?? []).map((a) => `@${a}`).join(" ")),
+    addressHandles((c.agents ?? []).map((a) => `@${fullOf(a)}`).join(" ")),
   );
   const to_own_agent =
     c.own && addressHandles(c.text).some((h) => ownNames.has(h));
@@ -281,6 +284,8 @@ for (const c of cases) {
     {
       from: c.own ? "human" : "other",
       at: addressHandles(c.text),
+      // The person's @handle: their agents are @-named as `owner-<agent>` (main's address ignores it).
+      owner: "owner",
       reply_agent: c.reply_agent ?? null,
       thread_owner: c.thread_owner ?? null,
       ...(atIds ? { at_ids: atIds } : {}),
