@@ -8,7 +8,6 @@ import { messageIdentity } from "../home/model";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
-import { createSendIds } from "../../lib/client/sendIds";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import type { RoomCommand } from "../../../shared/commands";
 import { pruneResolved, type InboxCleared } from "./roomInboxModel";
@@ -61,7 +60,6 @@ export function createApplicationInbox(
     });
   };
   // A reply that failed keeps its client_id: replying again with the same text is the same send.
-  const sends = createSendIds();
   /** What a ✓ clears: a wait, or a held @mention as d<message id> (the server's /api/waits/resolve). */
   type Cleared = InboxCleared;
   const waitsKey = (wait: Cleared) => `${wait.book_id}/${wait.ref}`;
@@ -537,33 +535,6 @@ export function createApplicationInbox(
       }));
     },
     flush,
-    /** Reply in the item's thread. A reply answers the asks before it there (the server clears them). */
-    async reply(
-      binding: InboxBinding,
-      item: { book: string; thread: string },
-      text: string,
-    ) {
-      const body = text.trim();
-      if (!owns(binding) || !body) return false;
-      try {
-        await services.personal.api.post(
-          item.book,
-          body,
-          item.thread,
-          sends.take(JSON.stringify([item.book, item.thread, body])),
-        );
-      } catch (error) {
-        if (error instanceof HomeFailure && error.status === 401)
-          services.actions.sessionLost();
-        return false;
-      }
-      sends.done(JSON.stringify([item.book, item.thread, body]));
-      if (!owns(binding)) return true;
-      services.personal.invalidate();
-      void services.personal.refresh();
-      void refresh(binding);
-      return true;
-    },
     /** The Home's task workspace changed something in a room: the server may have cleared items. */
     changed(binding: InboxBinding) {
       if (!owns(binding)) return;

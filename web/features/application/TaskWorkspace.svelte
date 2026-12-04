@@ -35,9 +35,9 @@
   import type { ComposerUpload } from "../composer/types";
   import type { BrowserApplicationServices } from "./browser";
   /**
-   * The Home as the place you work: the open Inbox item is its thread, cut to
-   * the stretch around the ask (EXCERPT messages before and after; "Ver a
-   * conversa inteira na sala" goes to the room), and the room's composer with
+   * The Home as the place you work: the open Inbox item is its whole thread,
+   * as the room draws it (older pages load on scroll; the item's message is
+   * scrolled to and marked), and the room's composer with
    * the same bar over it as in the room (ComposerAsk: the thread's waits on
    * you, waits/doneAction.ts). When the item is about a thing
    * (a file, a room app such as a presentation, the thread's doc: see
@@ -347,22 +347,6 @@
       !room.full?.includes(selected) &&
       list.length > 0,
   );
-  // The stretch around the ask: EXCERPT messages before and after it (with no asked message, the last 2×EXCERPT).
-  const EXCERPT = 10;
-  const range = $derived.by(() => {
-    const at = anchor ? list.findIndex((message) => message.id === anchor) : -1;
-    return at >= 0
-      ? {
-          from: Math.max(0, at - EXCERPT),
-          to: Math.min(list.length, at + EXCERPT + 1),
-        }
-      : { from: Math.max(0, list.length - EXCERPT * 2), to: list.length };
-  });
-  const excerpt = $derived(list.slice(range.from, range.to));
-  const cut = $derived({
-    before: range.from,
-    after: list.length - range.to,
-  });
   const doc = $derived(
     room ? (selected === "main" ? room.doc : room.docs?.[selected]) : undefined,
   );
@@ -545,19 +529,15 @@
                 </div>
               </div>{/each}
           </div>{/if}
-      {:else}{#if cut.before}<p
-            class="m-0 pt-3 text-center text-xs text-muted-foreground"
-          >
-            {t("{n} mensagens antes", { n: cut.before })}
-          </p>{/if}<Chat
+      {:else}<Chat
           {room}
           thread={selected}
-          list={excerpt}
-          more={false}
+          {list}
+          {more}
           vb={bridge}
           {actions}
           onloadolder={() => {
-            const first = excerpt[0]?.id;
+            const first = list[0]?.id;
             if (first)
               connection.send({
                 t: "older",
@@ -565,14 +545,7 @@
                 before: first,
               });
           }}
-        />{#if cut.after}<button
-            type="button"
-            class="block w-full cursor-pointer border-0 bg-transparent py-3 text-center font-sans text-xs text-muted-foreground hover:text-foreground"
-            onclick={onopen}
-            >{t("{n} mensagens depois", { n: cut.after })} · {t(
-              "Ver a conversa inteira na sala",
-            )}</button
-          >{/if}{/if}
+        />{/if}
     </div>
     {#if room && !full}<div data-task-answer class="shrink-0 pt-2">
         {#if artifacts.primary}<div

@@ -4471,7 +4471,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
-
 ### 2026-12-02 · fix/codex-listener-persistence · Codex listeners persist across rooms
 
 - Agent: GPT-6.2
@@ -4637,5 +4636,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - An @mention with no wait is no longer its own `@` badge: the row shows its unread number. A held @mention on the Home's phone list counts as `m`.
 - Other options: Text glyphs. Show the badge on the phone's avatar too.
 - Risk: low. Visual only.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-03 · notif/7-inbox-rows · The Inbox rows are the room sidebar's; the old dialog goes
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved "the Inbox is a virtual room": its list uses the room sidebar's `InboxRow`, the phone opens the full thread (no inline reply), and the open item shows the whole thread. Some details were not given.
+- Decision:
+  - Desktop (`HomeDesk`) and phone (`RoomInbox`) rows render `InboxRow`: the place (thread or room) as the title, "who: text" as the preview, the time, and one `StateBadge` from the row's waits (a mention with no wait shows `@`). The rows' own controls stay beside it: ✓ (Ciente/Concluir) on the desktop, select / Responder / open / resolve on the phone. A task's ✓ moved from the avatar to that button (a button cannot sit inside the row's button).
+  - On the phone, Responder and `r` open the thread in its room, as a click does. `inbox.reply` and `inbox.react` had no other caller and are gone.
+  - `TaskWorkspace` shows the whole thread (no ±10 cut, no "Ver a conversa inteira na sala" line); older pages load on scroll as in the room.
+  - The legacy Inbox dialog (`Inbox.svelte`) had no way to open any more (`HomeProps.oninbox` had no caller), so it is removed with its AppShell wiring and its two DOM tests.
+- Other options: Keep the Home's own card. Keep the inline reply on the phone.
+- Risk: medium. The rows change look; please take screens of the desktop Home and the phone's `/?inbox`.
 - Undo: Revert the commit.
 - Status: open

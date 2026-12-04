@@ -101,8 +101,6 @@ plugin({
 const { mount, unmount, flushSync, tick } = await import("svelte");
 const { default: Home } = await import("../web/features/home/HomePanel.svelte");
 const { default: NoticeHarness } = await import("./notice-harness.svelte");
-const { default: Inbox } =
-  await import("../web/features/application/Inbox.svelte");
 const { default: WaitList } =
   await import("../web/features/home/WaitList.svelte");
 const { default: AppNavigation } =
@@ -458,112 +456,7 @@ test("connected old creator controls cannot edit or submit a replacement opening
   expect(creates).toBe(1);
   expect(h.href()).toContain("/b/bbbbbb");
 });
-test("Inbox shows all three canonical sections, keeps retry explicit and rejects stale connected navigation", async () => {
-  let current = true,
-    retries = 0;
-  const mentions = [
-    {
-      book_id: "aaaaaa",
-      room: "Room",
-      msg_id: 7,
-      thread: "main",
-      author: "friend@test",
-      author_name: "Friend",
-      text: "Held mention",
-      ts: 1,
-    },
-  ];
-  const tasks = [
-    {
-      book_id: "aaaaaa",
-      room: "Room",
-      epic_id: "e",
-      epic: "Epic",
-      task_id: "t1",
-      title: "Open task",
-      status: "doing",
-      due: null,
-    },
-  ];
-  const opened: unknown[] = [];
-  const target = document.createElement("div");
-  document.body.append(target);
-  const component = flushSync(() =>
-    mount(Inbox, {
-      target,
-      props: {
-        waits: [
-          {
-            book_id: "aaaaaa",
-            room: "Room",
-            ref: "m1",
-            thread: "main",
-            topic: null,
-            author: "friend@test",
-            author_name: "Friend",
-            text: "Waiting question",
-            ts: 1,
-          },
-        ],
-        mentions,
-        tasks,
-        roomId: null,
-        vb: { t: (text: string) => text, ago: () => "now" },
-        readError: true,
-        current: () => current,
-        onretry: () => {
-          retries++;
-        },
-        onmention: (value: InboxMention) => opened.push(value),
-        ontask: (value: InboxTask) => opened.push(value),
-        onopen: () => {},
-        onresolve: () => {},
-        onclose: () => {},
-      },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(component);
-    }),
-  );
-  await flush();
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Esperando você",
-  );
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Te mencionaram",
-  );
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Suas tarefas",
-  );
-  const retry = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-  ].find((button) => button.textContent?.trim() === "Tentar de novo");
-  expect(retry).toBeDefined();
-  retry!.click();
-  expect(retries).toBe(1);
-  const links = [
-    ...document.querySelectorAll<HTMLAnchorElement>('[role="dialog"] a'),
-  ];
-  const mention = links.find((link) =>
-      link.textContent?.includes("Held mention"),
-    )!,
-    task = links.find((link) => link.textContent?.includes("Open task"))!;
-  expect(mention.href).toContain("#m7");
-  expect(task.href).toContain("t=e");
-  current = false;
-  mention.click();
-  task.click();
-  retry!.click();
-  expect(opened).toEqual([]);
-  expect(retries).toBe(1);
-  current = true;
-  mention.click();
-  task.click();
-  expect(opened).toEqual([mentions[0], tasks[0]]);
-});
-test("Home waits and the Inbox share one avatar language: people circles, agents and @vibe squares", async () => {
+test("Home waits use one avatar language: people circles, agents and @vibe squares", async () => {
   const wait = (ref: string, author: string, author_name: string) => ({
     book_id: "aaaaaa",
     room: "Room",
@@ -615,49 +508,8 @@ test("Home waits and the Inbox share one avatar language: people circles, agents
       home.remove();
     }),
   );
-  const box = document.createElement("div");
-  document.body.append(box);
-  const inbox = flushSync(() =>
-    mount(Inbox, {
-      target: box,
-      props: {
-        waits,
-        mentions: [
-          {
-            book_id: "aaaaaa",
-            room: "Room",
-            msg_id: 7,
-            thread: "main",
-            author: "ai",
-            author_name: "@vibe",
-            text: "vibe mention",
-            ts: 1,
-          },
-        ],
-        tasks: [],
-        roomId: null,
-        vb: { t: (text: string) => text, ago: () => "now" },
-        readError: false,
-        current: () => true,
-        onretry: () => {},
-        onmention: () => {},
-        ontask: () => {},
-        onopen: () => {},
-        onresolve: () => {},
-        onclose: () => {},
-      },
-    }),
-  );
-  cleanups.push(() =>
-    flushSync(() => {
-      void unmount(inbox);
-      box.remove();
-    }),
-  );
   await flush();
   expect(shapes(home)).toEqual(expected);
-  const dialog = document.querySelector('[role="dialog"]')!;
-  expect(shapes(dialog)).toEqual([...expected, ["vibe", ""]]);
 });
 test("global Inbox (/?inbox) rejects old connected account controls and closes on identity replacement", async () => {
   let resolves = 0;

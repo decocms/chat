@@ -16,16 +16,16 @@
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { mentionSegments } from "../composer/model";
   import HomeAsk from "../home/HomeAsk.svelte";
   import {
-    fold,
     personVersion,
     roomIcon,
     roomLabel,
     type RoomSummary,
   } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import type { StateBadgeInput } from "../waits/badge";
   import { threadWaitLabel } from "../waits/model";
   import TaskWorkspace from "./TaskWorkspace.svelte";
   import { paneFocus } from "../room-layout/focus";
@@ -35,7 +35,6 @@
   import {
     HOME_INBOX_TABS,
     homeInboxCleared,
-    homeInboxHandles,
     homeInboxLeave,
     homeInboxLists,
     homeInboxSaid,
@@ -44,7 +43,7 @@
     type HomeInboxCard,
     type HomeInboxTab,
   } from "./homeInboxLists";
-  import { inboxAsks, inboxPreview, roomInboxModel } from "./roomInboxModel";
+  import { inboxAsks, roomInboxModel } from "./roomInboxModel";
   /**
    * The desktop Home is where you work, always split: on the left the ask box
    * (what you type goes to the right room and thread) and the Inbox in four
@@ -103,8 +102,6 @@
   );
   const feed = $derived(lists.foryou),
     tasks = $derived(lists.tasks);
-  const handles = $derived(homeInboxHandles($personal.me));
-  const mine = (handle: string) => handles.includes(fold(handle));
   const order = $derived(lists[tab]);
   const tabs = HOME_INBOX_TABS;
   // New since your last visit: the visit before this one, kept in this browser only.
@@ -154,8 +151,43 @@
   // Your own Claude: a/b waits, and an answer posted by your agent (its author is you).
   const yourClaude = (card: Card) => homeInboxYourClaude(card, $personal.me);
   const name = (card: Card) => homeInboxWho(card, $personal.me, t);
-  const avatar = (email: string) => personVersion($personal.me, email);
+  const avatarOf = (email: string) => personVersion($personal.me, email);
   const said = homeInboxSaid;
+  // The row is the room sidebar's (InboxRow): the place on top, then who said what, WhatsApp style.
+  const preview = (card: Card) =>
+    card.kind === "thread"
+      ? { text: `${card.room} · ${card.where}`, who: null }
+      : card.kind === "task"
+        ? {
+            text: [card.room, card.where].filter(Boolean).join(" › "),
+            who: null,
+          }
+        : card.kind === "room"
+          ? {
+              text: card.news
+                ? card.news === 1
+                  ? t("1 nova")
+                  : t("{n} novas", { n: card.news })
+                : card.room,
+              who: null,
+            }
+          : {
+              text: said(card),
+              who: yourClaude(card)
+                ? { kind: "agent" as const, name: name(card) }
+                : { kind: "person" as const, name: name(card) },
+            };
+  // Its one state badge: the waits behind it (with the thread's folded ones); a mention without a wait is an @.
+  const badgeOf = (card: Card): StateBadgeInput | null => {
+    const waits = [card, ...(card.folded ?? [])].flatMap((item) =>
+      item.wait ? [item.wait] : [],
+    );
+    if (waits.length) return { waits };
+    if (card.kind === "room" && card.news) return { unread: card.news };
+    return card.message
+      ? { waits: [{ ref: "m", text: "", author: "" }] }
+      : null;
+  };
   const statusLabel = (status: string) =>
     status === "review"
       ? "revisar"
@@ -163,8 +195,6 @@
         ? "fazendo"
         : "a fazer";
   /** The text as the chat draws it: one line of Markdown-free text, @mentions as chips. */
-  const segments = (text: string) =>
-    mentionSegments(inboxPreview(text), () => true);
   /** Everything in the Inbox can leave it: what ✓ says on each. */
   const doneLabel = (card: Card) =>
     card.kind === "room"
@@ -711,37 +741,15 @@
       </p>{/if}
   </div>{/snippet}
 
-<!-- A message as the chat draws it: plain text with @mentions as the purple chip. -->
-{#snippet rich(
-  text: string,
-)}{#each segments(text) as part, index (index)}{#if part.mention}<span
-        data-rich-mention
-        class={mine(part.text.slice(1))
-          ? "rounded-sm bg-brand-purple/25 px-1 font-semibold text-brand-purple-text"
-          : "rounded-sm bg-brand-purple/12 px-1 font-medium text-brand-purple-text"}
-        >{part.text}</span
-      >{:else}{part.text}{/if}{/each}{/snippet}
-
 <!-- Who wrote it: a person, @vibe, your Claude, a task (in review or open), a room. -->
 {#snippet face(row: Card)}{#if row.kind === "thread"}<span
       class="grid size-7 shrink-0 place-items-center text-muted-foreground"
       ><Icon icon="message-circle-01" size={16} /></span
     >{:else if yourClaude(row)}<AgentMark
       class="text-xs"
-    />{:else if row.kind === "task"}<IconButton
-      data-inbox-resolve
-      label={t("Concluir")}
-      size="icon-xs"
-      tooltipSide="right"
-      class="group/done relative z-10 size-5 rounded-full text-muted-foreground hover:bg-transparent hover:text-foreground"
-      onclick={(event) => {
-        if (live(event)) done([row]);
-      }}
-      ><Icon icon="circle" size={18} class="group-hover/done:hidden" /><Icon
-        icon="check-circle"
-        size={18}
-        class="hidden group-hover/done:block"
-      /></IconButton
+    />{:else if row.kind === "task"}<span
+      class="grid size-7 shrink-0 place-items-center text-muted-foreground"
+      ><Icon icon="circle" size={18} /></span
     >{:else if row.kind === "review"}<span
       class="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
       ><Icon icon="check-circle" size={14} /></span
@@ -757,7 +765,7 @@
       data-avatar="person"
       size="xs"
       email={row.author}
-      version={avatar(row.author)}
+      version={avatarOf(row.author)}
     />{/if}{/snippet}
 
 <!-- One item in two lines (docs/design.md › Lists): who, where and when; then what, one line, as the chat
@@ -781,86 +789,47 @@
             data-fresh={fresh(row) || undefined}
             data-working={working?.key === row.key || undefined}
             aria-current={cursor === row.key || undefined}
-            class="group relative grid grid-cols-[28px_minmax(0,1fr)] gap-x-3 rounded-lg px-3 py-2.5 transition-colors duration-150 hover:bg-muted has-[[data-inbox-open]:focus-visible]:ring-2 has-[[data-inbox-open]:focus-visible]:ring-ring data-[working]:bg-secondary-hover"
+            class="group relative"
             onfocusin={() => {
               if (current()) cursor = row.key;
             }}
           >
-            <span class="flex h-5 items-center">{@render face(row)}</span>
-            <button
-              type="button"
-              data-inbox-open
-              class="grid min-w-0 cursor-pointer gap-0.5 border-0 bg-transparent p-0 text-left font-sans text-foreground outline-none after:absolute after:inset-0 after:rounded-lg after:content-['']"
-              onclick={(event) => {
+            <InboxRow
+              data-inbox-open=""
+              selected={working?.key === row.key}
+              title={row.kind === "task" || row.kind === "thread"
+                ? row.text
+                : row.where || row.room}
+              time={row.kind === "task"
+                ? row.task?.status && row.task.status !== "todo"
+                  ? t(statusLabel(row.task.status))
+                  : null
+                : row.kind === "thread" && row.open
+                  ? t(threadWaitLabel(row.open))
+                  : row.ts
+                    ? since(row.ts)
+                    : null}
+              strong={fresh(row)}
+              preview={preview(row)}
+              badge={badgeOf(row)}
+              {t}
+              labels={{ you: t("Você") }}
+              onopen={(event) => {
                 if (live(event)) open(row);
               }}
             >
-              <span class="flex h-5 min-w-0 items-baseline gap-1.5 text-sm">
-                <strong
-                  class={cn(
-                    "shrink-0 truncate font-medium",
-                    (row.kind === "task" || row.kind === "thread") &&
-                      "min-w-0 shrink",
-                  )}
-                  >{row.kind === "task" || row.kind === "thread"
-                    ? row.text
-                    : name(row)}</strong
-                >
-                {#if row.kind !== "task" && row.kind !== "thread"}<span
-                    class="min-w-0 truncate text-xs text-muted-foreground"
-                    >{row.kind === "room" && row.news
-                      ? row.news === 1
-                        ? t("1 nova")
-                        : t("{n} novas", { n: row.news })
-                      : row.where || row.room}</span
-                  >{/if}{#if (row.count ?? 1) > 1}<span
-                    data-inbox-count
-                    class="shrink-0 text-xs text-muted-foreground tabular-nums"
-                    >· {row.folded?.length
-                      ? t("{n} itens", { n: row.count ?? 1 })
-                      : t("{n} mensagens", { n: row.count ?? 1 })}</span
-                  >{/if}
-                <span
-                  class="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"
-                >
-                  {#if fresh(row)}<span
-                      data-home-fresh
-                      aria-label={t("Novo")}
-                      class="size-1.5 rounded-full bg-destructive"
-
-                    ></span>{/if}{#if row.kind === "task"}{#if row.task?.status && row.task.status !== "todo"}{t(
-                        statusLabel(row.task.status),
-                      )}{/if}{:else if row.kind === "thread" && row.open}{t(
-                      threadWaitLabel(row.open),
-                    )}{:else if row.ts}{since(row.ts)}{/if}
-                </span>
-              </span>
-              <span
-                data-home-card-text
-                class={cn(
-                  "line-clamp-1 leading-5 break-words text-muted-foreground",
-                  row.kind === "task" || row.kind === "thread"
-                    ? "text-xs"
-                    : "text-sm",
-                )}
-                >{#if row.kind === "thread"}{row.room} · {row.where}{:else if row.kind === "task"}{row.room}{#if row.where}<span
-                      class="px-1 text-subtle-foreground">›</span
-                    >{row.where}{/if}{#if row.task?.due}
-                    · {row.task.due}{/if}{:else}{@render rich(
-                    said(row),
-                  )}{/if}</span
-              >
-            </button>
-            {#if row.kind !== "task"}<IconButton
-                data-inbox-resolve
-                label={doneLabel(row)}
-                size="icon-xs"
-                tooltipSide="left"
-                class="absolute top-2 right-2 z-10 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-background [@media(hover:none)]:opacity-100"
-                onclick={(event) => {
-                  if (live(event)) done([row]);
-                }}><Icon icon="check" size={14} /></IconButton
-              >{/if}
+              {#snippet avatar()}{@render face(row)}{/snippet}
+            </InboxRow>
+            <IconButton
+              data-inbox-resolve
+              label={row.kind === "task" ? t("Concluir") : doneLabel(row)}
+              size="icon-xs"
+              tooltipSide="left"
+              class="absolute top-2 right-2 z-10 bg-sidebar text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-background [@media(hover:none)]:opacity-100"
+              onclick={(event) => {
+                if (live(event)) done([row]);
+              }}><Icon icon="check" size={14} /></IconButton
+            >
             {#if row.kind === "ask" && selected[row.key]}<span
                 data-inbox-selected
                 class="pointer-events-none absolute top-2.5 bottom-2.5 left-0 w-0.5 rounded-full bg-foreground"
