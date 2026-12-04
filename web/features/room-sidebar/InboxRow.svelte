@@ -122,7 +122,8 @@
             {:else if preview.who?.kind === "person"}<b
                 class="font-medium text-foreground">{preview.who.name}:</b
               >{" "}
-            {/if}{oneLine(preview.text)}{/if}</span
+            {/if}<span data-inbox-preview-text>{oneLine(preview.text)}</span
+            >{/if}</span
         >{/if}
       {#if badge}<StateBadge
           input={badge}
