@@ -100,53 +100,34 @@ export function mentionPicks(
       kind: undefined as string | undefined,
       invite: false,
       agent_id: undefined as string | undefined,
+      name: undefined as string | undefined,
     }));
-  for (const agent of agents)
-    if (
-      agent.email === room.me &&
-      typeof agent.name === "string" &&
-      agent.name.trim() &&
-      !people.some((p) => p.agent && p.handle === agent.name)
-    )
-      people.push({
-        email: agent.email,
-        handle: agent.name,
-        label:
-          agent.sandbox === false
-            ? "seu agent nesta sala"
-            : "seu agent no sandbox",
-        agent: true,
-        kind: agent.kind,
-        invite: false,
-        agent_id: agent.agent_id,
-      });
-  // Another person's agent by its full form, `@<handle>-<agent>` (refs plan): it notifies them and never wakes it. Found
-  // by the person's handle and name and by the agent's name.
-  for (const agent of agents)
-    if (
-      agent.email !== room.me &&
-      agent.agent_id &&
-      typeof agent.name === "string" &&
-      agent.name.trim() &&
-      !people.some((p) => p.agent_id === agent.agent_id)
-    ) {
-      const owner =
-        room.names?.[agent.email] ||
-        names[agent.email] ||
-        agent.email.split("@")[0];
-      people.push({
-        email: agent.email,
-        handle: agentFullName(
-          agent.name,
-          ownerHandle(agent.email, room.handles?.[agent.email]),
-        ),
-        label: `${owner} · ${agent.name}`,
-        agent: true,
-        kind: agent.kind,
-        invite: false,
-        agent_id: agent.agent_id,
-      });
-    }
+  // Every agent by its full form, `@<handle>-<agent>`, yours too (Gimenes: no short aliases). Another person's one
+  // (it needs its id) notifies them and never wakes it. Found by the person's handle and name and by the agent's name.
+  for (const agent of agents) {
+    const mine = agent.email === room.me;
+    if (typeof agent.name !== "string" || !agent.name.trim()) continue;
+    if (!mine && !agent.agent_id) continue;
+    const handle = agentFullName(
+      agent.name,
+      ownerHandle(agent.email, room.handles?.[agent.email]),
+    );
+    if (people.some((p) => p.agent && p.handle === handle)) continue;
+    people.push({
+      email: agent.email,
+      handle,
+      label: mine
+        ? agent.sandbox === false
+          ? "seu agent nesta sala"
+          : "seu agent no sandbox"
+        : `${room.names?.[agent.email] || names[agent.email] || agent.email.split("@")[0]} · ${agent.name}`,
+      agent: true,
+      kind: agent.kind,
+      invite: false,
+      agent_id: agent.agent_id,
+      name: agent.name,
+    });
+  }
   // @room calls everyone in the room (the server reads @sala/@todos the same way).
   people.push({
     email: "",
@@ -156,10 +137,17 @@ export function mentionPicks(
     kind: undefined,
     invite: false,
     agent_id: undefined,
+    name: undefined,
   });
-  const matches = (person: { handle: string; label: string; email: string }) =>
+  const matches = (person: {
+    handle: string;
+    label: string;
+    email: string;
+    name?: string;
+  }) =>
     !query ||
     person.handle.startsWith(query) ||
+    (!!person.name && fold(person.name).startsWith(query)) ||
     fold(person.label).includes(query) ||
     (!!person.email && fold(person.email).startsWith(query));
   const here = people.filter(matches);
@@ -186,6 +174,7 @@ export function mentionPicks(
               kind: undefined,
               invite: true,
               agent_id: undefined,
+              name: undefined,
             };
           })
           .filter(matches)

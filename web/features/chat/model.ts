@@ -598,13 +598,12 @@ export function messageAuthor(
       : vb.name(message.author);
 }
 
-/** Who wrote a message, for the chips of their agents in it (`@claude` is their own claude, src/agentNames.ts). An
- *  agent's message is its person's too: its `@bugmachine` is that person's agent (Gimenes, Dec 2026: an agent's
- *  mentions showed as plain text). Undefined for @vibe's. */
+/** Who wrote a message, for the chips in it: its refs, then the agents its text names by full form (an agent's message
+ *  is its person's too). Undefined for @vibe's. */
 export function mentionAuthor(
   message: Pick<ChatMessage, "author" | "kind"> &
     Partial<Pick<ChatMessage, "text" | "refs">>,
-  vb: Pick<ChatBridge, "name" | "agentNames" | "agentsById" | "agentsByFull">,
+  vb: Pick<ChatBridge, "name" | "agentsById" | "agentsByFull">,
 ): RichAuthor | undefined {
   if (message.author === "ai") return undefined;
   // Who its @tags named when it was posted (refs plan, item 10): the chips read this first, then the text.
@@ -626,7 +625,6 @@ export function mentionAuthor(
   return {
     email: message.author,
     name: vb.name(message.author),
-    agents: vb.agentNames?.[message.author],
     ...(Object.keys(fullForms).length ? { fullForms } : {}),
     ...(tags
       ? {
@@ -686,24 +684,6 @@ export function rosterAgents(
 ) {
   const agentsById = agentsByIdOf(roster, handles);
   return { agentsById, agentsByFull: agentFullForms(agentsById) };
-}
-
-/** email → the @names of that person's agents that this room knows: the agents in its presence (each with its name
- *  here), your callable names, and the names that agents signed their messages with (agent_name). */
-export function roomAgentNames(
-  messages: readonly Pick<ChatMessage, "author" | "kind" | "agent_name">[],
-  agents: readonly { email: string; name?: string | null }[] = [],
-): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  const add = (email: string, name: string | null | undefined) => {
-    if (!email || !name) return;
-    const names = (out[email] ??= []);
-    if (!names.includes(name)) names.push(name);
-  };
-  for (const agent of agents) add(agent.email, agent.name);
-  for (const message of messages)
-    if (message.kind === "agent") add(message.author, message.agent_name);
-  return out;
 }
 
 /** A message's text as a copy or a quote gives it (refs plan, item 10): its @tags canonical (an agent's full form under

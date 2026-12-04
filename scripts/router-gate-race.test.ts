@@ -71,9 +71,10 @@ function fixture(over: Record<string, unknown> = {}) {
     author: ME,
     from: "me",
     agent: null,
-    text: "@bugmachine olha o teste que quebrou",
+    // Its full form (the only way to @-name an agent; no users.handle = the email's local part, "me").
+    text: "@me-bugmachine olha o teste que quebrou",
     mentions_you: false,
-    addr: { from: "human", at: ["bugmachine"], reply_agent: null, thread_owner: null },
+    addr: { from: "human", at: ["me-bugmachine"], reply_agent: null, thread_owner: null, owner: "me" },
     ...over,
   };
   const stub = {
@@ -148,14 +149,14 @@ test("a listener that loses to an answer from memory or an ignore does not wake,
 test("one agent's post that @names another agent of the same person wakes that agent only, never its author", async () => {
   const f = fixture({
     agent: true,
-    text: "@bugmachine roda o teste",
-    addr: { from: "own_agent", at: ["bugmachine"], reply_agent: null, thread_owner: null, agent_name: "claude" },
+    text: "@me-bugmachine roda o teste",
+    addr: { from: "own_agent", at: ["me-bugmachine"], reply_agent: null, thread_owner: null, agent_name: "claude", owner: "me" },
   });
   expect(await f.listen("bugmachine")).toBe(true);
   expect(await f.listen("claude")).toBe(false);
   expect(await f.listen("codex")).toBe(false);
   expect(f.db.query(`SELECT 1 FROM router_log`).all()).toEqual([]);
   // Its own post naming itself does not wake it either.
-  const self = fixture({ agent: true, text: "@claude done", addr: { from: "own_agent", at: ["claude"], reply_agent: null, thread_owner: null, agent_name: "claude" } });
+  const self = fixture({ agent: true, text: "@me-claude done", addr: { from: "own_agent", at: ["me-claude"], reply_agent: null, thread_owner: null, agent_name: "claude", owner: "me" } });
   expect(await self.listen("claude")).toBe(false);
 });

@@ -10,7 +10,12 @@ import { bookStub } from "./rooms";
 import { RouterStats } from "../shared/schemas";
 import { address, choices, picked, rule, type Address } from "./router-rule";
 import { seatsOf } from "./roomAgents";
-import { addressHandles } from "../shared/refs";
+import {
+  addressHandles,
+  agentFullName,
+  agentOldFullName,
+  ownerHandle,
+} from "../shared/refs";
 import { jev, own, whichOf } from "./router-jev";
 import { LIVE_SEAT } from "./liveSeat";
 
@@ -198,17 +203,31 @@ export async function decideMessage(
   const m = input.messages.find((x) => x.id === msgId);
   if (!m) return "skip";
   const at = m.author === me.email && !m.agent ? addressHandles(m.text) : [];
+  // Your agents as you @-name them: only by full form, `<handle>-<agent>` (or the old `<agent>-<handle>`), never a
+  // bare short name (Gimenes: no short aliases).
   const names = at.length
-    ? new Set(
-        (
-          await db
+    ? await (async () => {
+        const [rows, user] = await Promise.all([
+          db
             .prepare(
               `SELECT name FROM room_agents WHERE email = ?1 AND book_id = ?2 AND ${LIVE_SEAT()} UNION SELECT name FROM sandboxes WHERE email = ?1 AND book_id = ?2`,
             )
             .bind(me.email, bookId)
-            .all<{ name: string }>()
-        ).results.map((r) => r.name),
-      )
+            .all<{ name: string }>(),
+          db
+            .prepare(`SELECT handle FROM users WHERE email = ?`)
+            .bind(me.email)
+            .first<{ handle: string | null }>()
+            .catch(() => null),
+        ]);
+        const handle = ownerHandle(me.email, user?.handle);
+        return new Set(
+          rows.results.flatMap((r) => [
+            agentFullName(r.name, handle),
+            agentOldFullName(r.name, handle),
+          ]),
+        );
+      })()
     : undefined;
   const fixed = rule(
     { ...m, to_own_agent: !!names && at.some((h) => names.has(h)) },

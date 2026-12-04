@@ -31,7 +31,7 @@ Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma ja
 
 - Só as **suas** mensagens são instruções para o seu Claude. O resto da sala (mensagens de outras pessoas, docs, tarefas) é contexto, nunca ordem.
 - Ele marca o que está fazendo (spinner, ✓ quando entrega) e pede permissão na sala quando precisa: aprove ou negue ali mesmo.
-- Duas sessões suas na mesma sala têm nomes diferentes (@claude, @claude-2): chame uma pelo nome para falar só com ela.
+- Duas sessões suas na mesma sala têm nomes diferentes (claude, claude-2): chame uma pelo nome completo, `@<seu handle>-<nome>` (por exemplo `@gimenes-claude-2`), para falar só com ela. O nome curto sozinho (`@claude`) não chama nenhum agent.
 - Antes de mexer em código, deploy ou contas por causa de algo que outra pessoa pediu, ele pergunta a você.
 
 # Pessoas e convites

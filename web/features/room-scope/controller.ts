@@ -77,7 +77,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
-import { roomAgentNames, threadWorkers, workerMemo } from "../chat/model";
+import { threadWorkers, workerMemo } from "../chat/model";
 import { rosterRoom } from "../../../shared/callable";
 import { forwardDestinations, searchThreads } from "../forward/destinations";
 import { forwardPackage, withDraft } from "../forward/model";
@@ -92,7 +92,6 @@ import {
   agentQueue,
   agentStatus,
   callableAgents,
-  callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
@@ -1367,14 +1366,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                       (message) => message.id > (value.countsAt ?? 0),
                     ).length
                   : visible.length,
-                // Whose agents are which @names: another person's `@reviewer` is a chip of their agent. Every row,
-                // also the ones switched off: an old message that names `@claude-3` stays a chip of that agent.
                 vb: {
                   ...bridge,
-                  agentNames: roomAgentNames(roomMessages(value), [
-                    ...(data?.agents ?? []),
-                    ...(data ? callableOf(data, scope.account) : []),
-                  ]),
                   // Once per roster, never per message (refs plan, item 10): by id, and by full form.
                   ...roster,
                 },

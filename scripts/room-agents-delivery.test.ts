@@ -181,7 +181,7 @@ test("the room finds the reply's agent and the thread's owner; main has no owner
   f.seat("claude");
   f.seat("claude-2");
   // @name.
-  expect(await f.to(f.post("main", ME, "@claude-2 sobe a #12"))).toMatchObject({
+  expect(await f.to(f.post("main", ME, "@me-claude-2 sobe a #12"))).toMatchObject({
     names: ["claude-2"],
     by: "at",
   });
@@ -255,7 +255,7 @@ test("listen (roleWake) wakes only the agents in the address, and not for a mess
   f.seat("claude");
   f.seat("claude-2");
   const before = f.post("main", ME, "antes");
-  const named = f.post("main", ME, "@claude-2 sobe a #12");
+  const named = f.post("main", ME, "@me-claude-2 sobe a #12");
   expect(
     await f.book.roleWake(ROOM, before, ME, null, { name: "claude" }),
   ).toBe(false);
@@ -304,7 +304,7 @@ test("read_room: to_agent is the address, not_for_you = the agent is not in it",
   f.db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2");
-  const named = f.post("main", ME, "@claude-2 sobe a #12");
+  const named = f.post("main", ME, "@me-claude-2 sobe a #12");
   const any = f.post("main", ME, "sobe a #13");
   const read = async (me: string) => {
     const out = await f.book.agentRead(ROOM, 0, ME, {
@@ -433,7 +433,7 @@ test("claim: a message for one agent, or for the agents it names, acks as before
   const f = fixture();
   f.seat("claude");
   f.seat("claude-2");
-  const named = f.post("t1", ME, "@claude @claude-2 cada um olha um PR");
+  const named = f.post("t1", ME, "@me-claude @me-claude-2 cada um olha um PR");
   const a = await f.book.agentAckClaim(
     ROOM,
     "s_claude",
@@ -461,7 +461,7 @@ test("claim: a message for one agent, or for the agents it names, acks as before
     ["claude", "doing"],
     ["claude-2", "doing"],
   ]);
-  const one = f.post("t1", ME, "@claude-2 sobe a #12");
+  const one = f.post("t1", ME, "@me-claude-2 sobe a #12");
   expect(
     await f.book.agentAckClaim(
       ROOM,
@@ -526,7 +526,7 @@ test("offline (msg 7268 2.4): @name to an offline agent waits in its queue, and 
   f.db.run(`INSERT INTO members VALUES (?, ?)`, [ROOM, ME]);
   f.seat("claude");
   f.seat("claude-2", { online: false });
-  const named = f.post("main", ME, "@claude-2 roda a migração");
+  const named = f.post("main", ME, "@me-claude-2 roda a migração");
   const any = f.post("main", ME, "sobe a #13");
   expect(await f.to(named)).toMatchObject({
     names: ["claude-2"],
@@ -657,7 +657,7 @@ test("wakePlan: router on holds with the mentions in now; router off: @name, rep
   const plan = async (id: number) =>
     await f.book.wakePlan(ROOM, row(id), [ME, OTHER]);
   // Router on (the default): the router decides; @claude-2 wakes at once (now), whatever the router says.
-  const named = await plan(f.post("main", ME, "@claude-2 sobe a #12"));
+  const named = await plan(f.post("main", ME, "@me-claude-2 sobe a #12"));
   expect(named.get(ME)).toMatchObject({ hold: true, now: ["a_idclaude2"] });
   expect(named.has(OTHER)).toBe(false);
   expect(
@@ -668,7 +668,7 @@ test("wakePlan: router on holds with the mentions in now; router off: @name, rep
   expect((await plan(said)).get(ME)).toEqual({ to: [] });
   // Router off: the address alone.
   f.db.run(`INSERT INTO users (email, router) VALUES (?, 0)`, [ME]);
-  expect((await plan(f.post("main", ME, "@claude-2 de novo"))).get(ME)).toEqual(
+  expect((await plan(f.post("main", ME, "@me-claude-2 de novo"))).get(ME)).toEqual(
     { to: ["a_idclaude2"] },
   );
   expect((await plan(f.post("main", ME, "sobe a #13"))).has(ME)).toBe(false);
@@ -680,7 +680,7 @@ test("wakePlan: router on holds with the mentions in now; router off: @name, rep
     "roles",
     JSON.stringify([{ name: "planner", file: "agents/planner.md" }]),
   );
-  expect((await plan(f.post("main", ME, "@claude-2 outra"))).size).toBe(0);
+  expect((await plan(f.post("main", ME, "@me-claude-2 outra"))).size).toBe(0);
 });
 
 test("routeOnce: one decision in flight per message and person, shared by every caller", () => {
@@ -719,13 +719,13 @@ test("router by id (refs plan, item 7): the @ step reads the refs; reply and own
   const plan = async (id: number) =>
     await f.book.wakePlan(ROOM, row(id), [ME, OTHER]);
   // The wake plan writes the refs from its own reads.
-  const mine = f.post("main", ME, "@claude-2 sobe a #12");
+  const mine = f.post("main", ME, "@me-claude-2 sobe a #12");
   expect((await plan(mine)).get(ME)).toMatchObject({
     hold: true,
     now: ["a_idclaude2"],
   });
   expect(JSON.parse((row(mine) as { refs: string }).refs).agents).toEqual([
-    { agent_id: "a_idclaude2", start: 0, end: 9, addresses: true },
+    { agent_id: "a_idclaude2", start: 0, end: 12, addresses: true },
   ]);
   // Another person's full form notifies, never wakes at the @ step.
   const full = f.post("main", OTHER, "@me-claude-2 olha isso");

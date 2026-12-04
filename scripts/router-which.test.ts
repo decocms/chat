@@ -94,3 +94,17 @@ test("whichOf: not sure, all of them, or Jev down = any", async () => {
   expect((await whichOf(env, "Ana", "", msg, agents.slice(0, 1))).to).toBe("any");
   expect(calls).toHaveLength(0);
 });
+
+test("the @ step by name reads only the person's full forms when it knows their handle; a bare short name is no agent", () => {
+  const seat = (name: string): AddrSeat => ({ id: `id-${name}`, name, on: true, online: true, role: null });
+  const seats = [seat("claude"), seat("claude-2")];
+  const msg = { from: "human" as const, reply_agent: null, thread_owner: null, owner: "ana" };
+  expect(address({ ...msg, at: ["ana-claude-2"] }, seats)).toMatchObject({ names: ["claude-2"], by: "at" });
+  // The old order, `<agent>-<handle>`, still names it.
+  expect(address({ ...msg, at: ["claude-2-ana"] }, seats)).toMatchObject({ names: ["claude-2"], by: "at" });
+  // A bare @claude-2 names no agent: every live one, as with no @.
+  expect(address({ ...msg, at: ["claude-2"] }, seats)).toMatchObject({ names: ["claude", "claude-2"], by: "any" });
+  // A sandbox (not a seat here) by its full form is addressed too, and none of the seats gets it.
+  expect(address({ ...msg, at: ["ana-sb"], handles: ["sb"] }, seats)).toMatchObject({ names: [], by: "at" });
+  expect(address({ ...msg, at: ["sb"], handles: ["sb"] }, seats)).toMatchObject({ by: "any" });
+});
