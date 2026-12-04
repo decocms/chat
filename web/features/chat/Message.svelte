@@ -196,8 +196,9 @@
     $pinnedToolbar?.room === room.id && $pinnedToolbar.id === m.id,
   );
   function pin(event: MouseEvent) {
-    // A touch has the long-press sheet, not the bar.
-    if ((event as PointerEvent).pointerType === "touch") return;
+    // A touch has the long-press sheet, not the bar; Enter/Space on a button (detail 0) has focus-visible.
+    if (event.detail === 0 || (event as PointerEvent).pointerType === "touch")
+      return;
     if (origin || outgoing || selecting || editing) return;
     showToolbar();
     pinnedToolbar.set({ room: room.id, id: m.id });
@@ -208,8 +209,13 @@
   }
   $effect(() => {
     if (!pinned) return;
+    // The bar's emoji picker and ⋯ menu render in a portal, outside the article: while one is open (its trigger in the
+    // bar says data-state=open), a press is taken as in it, as the desktop counts them part of the bar.
     const press = (event: PointerEvent) => {
-      if (!article?.contains(event.target as Node)) unpin();
+      if (article?.contains(event.target as Node)) return;
+      if (article?.querySelector('[data-message-toolbar] [data-state="open"]'))
+        return;
+      unpin();
     };
     // Capture: a bar button's tooltip takes Esc for itself. The click that pinned left focus in the message, and a key
     // makes it focus-visible (which shows the bar too), so Esc lets go of that as well.
