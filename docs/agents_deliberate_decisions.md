@@ -4821,7 +4821,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - The badge shows the number also when it is 1 (no glyph for 1). Its tooltip and label say "Não lida pra você" / "{n} conversas não lidas pra você". The grey dot, the ring of a thread of yours and the unread pill are gone: a row is bold through its own `strong`.
   - The "Pra você" chip reads a mention from `refs.people`, as the server does. A message without `refs` (older than refs) still reads its `@handle` text.
-  - The bold rule is one function, `unreadLine` in `shared/threadForYou.ts`, that the room and the replica both use. Because the replica is in the CLI bundle, the version goes up (1.10.61).
+  - The bold rule is one function, `unreadLine` in `shared/threadForYou.ts`, that the room and the replica both use. Because the replica is in the CLI bundle, the version goes up (1.10.63).
   - "Marcar como lida" on a room also hides, at once, every conversation of that room that has a number (from `counts`), not only the listed waits.
 - Other options: A glyph for 1 (the plan says no glyph). Keep the regex for mentions (it differs from the server's rule).
 - Risk: medium. The meaning of `/api/me` `counts` changes for the native clients (see the pull request).
