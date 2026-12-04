@@ -6293,7 +6293,10 @@ describe("stable sidebar integration", () => {
         "Copiar link da thread",
         "Marcar como feita",
       ]);
-      expect(menu.row.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
+      // The menu's key, then the digit of a first row (Control+1, and Meta+1 on a Mac).
+      expect(menu.row.getAttribute("aria-keyshortcuts")).toMatch(
+        /^Shift\+F10( Meta\+1)? Control\+1$/,
+      );
       menu.item("Copiar link da thread").click();
       await settleMenu();
       expect(copied).toEqual([`${window.location.origin}/b/r?t=e`]);
