@@ -404,36 +404,6 @@
     open(card);
     void tick().then(() => workspace?.focusComposer());
   }
-  // A choice of your Claude's question, "Aprovar" on a task in review: one command to the room.
-  let acting = $state<Record<string, boolean>>({});
-  async function choose(card: Card, value: string) {
-    if (!current() || !card.wait || acting[card.key]) return;
-    acting[card.key] = true;
-    const ok = await owner.answer(opening, card.wait, value);
-    if (!current()) return;
-    delete acting[card.key];
-    say(ok ? t("Resposta enviada") : t("Não deu pra enviar. Tente de novo."));
-  }
-  async function approve(card: Card) {
-    if (!current() || !card.wait || acting[card.key]) return;
-    acting[card.key] = true;
-    const ok = await owner.approve(opening, card.wait);
-    if (!current()) return;
-    delete acting[card.key];
-    say(ok ? t("Tarefa aprovada") : t("Não deu pra enviar. Tente de novo."));
-  }
-  async function reject(card: Card) {
-    if (!current() || !card.wait || acting[card.key]) return;
-    acting[card.key] = true;
-    const ok = await owner.reject(opening, card.wait);
-    if (!current()) return;
-    delete acting[card.key];
-    say(ok ? t("Tarefa devolvida") : t("Não deu pra enviar. Tente de novo."));
-  }
-  const buttons = (card: Card) =>
-    card.choices && !card.choices.multi && !card.choices.closed
-      ? card.choices.options
-      : [];
   function editable(target: EventTarget | null) {
     return (
       target instanceof HTMLElement &&
@@ -678,9 +648,6 @@
             else leaveFor(working.card);
           }}
           onclose={close}
-          itemActions={working.key.startsWith("x:") || gone
-            ? undefined
-            : itemActions}
         />{/key}
     {:else if !loading && !($inbox.error && !order.length)}{@render empty(
         order.length
@@ -906,42 +873,3 @@
 <!-- What the open item asks of you, above its composer: your task in review is approved or sent back,
      your Claude's question is answered with its buttons, an ask or a room is acknowledged (Ciente). The
      message itself is the composer under it. -->
-{#snippet itemActions()}{#if working}{@const row =
-      working.card}{@const choices = buttons(row)}
-    {#if row.kind === "review" && row.wait}<Button
-        data-home-approve
-        size="sm"
-        class="h-7 px-2.5 text-xs"
-        disabled={!!acting[row.key]}
-        onclick={(event) => {
-          if (live(event)) void approve(row);
-        }}><Icon icon="check" size={13} />{t("Aprovar")}</Button
-      ><Button
-        data-home-reject
-        size="sm"
-        variant="outline"
-        class="h-7 px-2.5 text-xs"
-        disabled={!!acting[row.key]}
-        onclick={(event) => {
-          if (live(event)) void reject(row);
-        }}>{t("Reprovar")}</Button
-      >{/if}
-    {#each choices as option, index (option)}<Button
-        data-home-choice={option}
-        size="sm"
-        variant={index ? "outline" : "default"}
-        class="h-7 max-w-full px-2.5 text-xs"
-        disabled={!!acting[row.key]}
-        onclick={(event) => {
-          if (live(event)) void choose(row, option);
-        }}><span class="truncate">{option}</span></Button
-      >{/each}
-    <Button
-      data-inbox-ack
-      size="sm"
-      variant="outline"
-      class="h-7 px-2.5 text-xs"
-      onclick={(event) => {
-        if (live(event)) done([row]);
-      }}><Icon icon="check" size={13} />{doneLabel(row)}</Button
-    >{/if}{/snippet}

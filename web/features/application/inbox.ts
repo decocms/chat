@@ -10,7 +10,6 @@ import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
 import { createSendIds } from "../../lib/client/sendIds";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
-import { choicesOf } from "../chat-interactive/eligibility";
 import type { RoomCommand } from "../../../shared/commands";
 import { pruneResolved, type InboxCleared } from "./roomInboxModel";
 export type InboxBinding = {
@@ -584,43 +583,6 @@ export function createApplicationInbox(
         return false;
       return command(binding, wait, { t: "react", id, emoji });
     },
-    /** A choice of your Claude's question (a<msg>), from the Home: your answer in its thread, as the room's buttons
-     *  send it (reply_to the question); the room clears the wait (src/book.ts addMessage). */
-    async answer(binding: InboxBinding, wait: Wait, value: string) {
-      const id = /^a\d+$/.test(wait.ref) ? Number(wait.ref.slice(1)) : NaN;
-      if (
-        !owns(binding) ||
-        !Number.isSafeInteger(id) ||
-        !choicesOf(wait.about)?.options.includes(value) ||
-        !get(state).data.waits.includes(wait) ||
-        !canonical(wait)
-      )
-        return false;
-      return command(binding, wait, {
-        t: "msg",
-        thread: wait.thread,
-        text: value,
-        files: [],
-        reply_to: id,
-        client_id: crypto.randomUUID(),
-      });
-    },
-    /** "Aprovar" on your task in review (t<task>): the task is done, as the board's status menu sets it; the room
-     *  drops the wait (src/book.ts epicsChanged). */
-    async approve(binding: InboxBinding, wait: Wait) {
-      if (
-        !owns(binding) ||
-        !/^t./.test(wait.ref) ||
-        !get(state).data.waits.includes(wait) ||
-        !canonical(wait)
-      )
-        return false;
-      return command(binding, wait, {
-        t: "task.status",
-        id: wait.ref.slice(1),
-        status: "done",
-      });
-    },
     /** ✓ on one of your open tasks (Tarefas): it is done, as the board's status menu sets it. */
     async completeTask(binding: InboxBinding, task: InboxTask) {
       if (!owns(binding) || !get(state).data.tasks.includes(task)) return false;
@@ -647,21 +609,6 @@ export function createApplicationInbox(
         t: "epic.done",
         id: wait.ref.slice(1),
         done: true,
-      });
-    },
-    /** "Reprovar" on your task in review: back to doing, as the board's status menu sets it; the wait goes too. */
-    async reject(binding: InboxBinding, wait: Wait) {
-      if (
-        !owns(binding) ||
-        !/^t./.test(wait.ref) ||
-        !get(state).data.waits.includes(wait) ||
-        !canonical(wait)
-      )
-        return false;
-      return command(binding, wait, {
-        t: "task.status",
-        id: wait.ref.slice(1),
-        status: "doing",
       });
     },
     async resolve(binding: InboxBinding, wait: Wait) {

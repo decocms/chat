@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -36,8 +36,9 @@
   /**
    * The Home as the place you work: the open Inbox item is its thread, cut to
    * the stretch around the ask (EXCERPT messages before and after; "Ver a
-   * conversa inteira na sala" goes to the room), with the item's own actions
-   * (`itemActions`) and the room's composer. When the item is about a thing
+   * conversa inteira na sala" goes to the room), and the room's composer with
+   * the same bar over it as in the room (ComposerAsk: the thread's waits on
+   * you, waits/doneAction.ts). When the item is about a thing
    * (a file, a room app such as a presentation, the thread's doc: see
    * itemArtifacts for the rule), a button opens it full screen, with what you
    * are answering and the thread's composer at its foot; the thread's own
@@ -58,7 +59,6 @@
     onchanged,
     onopen,
     onclose,
-    itemActions,
   }: {
     services: BrowserApplicationServices;
     drafts: ComposerDrafts;
@@ -74,8 +74,6 @@
     /** "Abrir na sala": leave the Home for the room, on this thread. */
     onopen: () => void;
     onclose: () => void;
-    /** What the open item asks of you, above the composer: Ciente, Aprovar / Reprovar, your Claude's choices. */
-    itemActions?: Snippet;
   } = $props();
   const roomId = untrack(() => book),
     selected = untrack(() => thread),
@@ -254,6 +252,20 @@
         ),
     };
   });
+  // The thread's waits on you: the same bar over the composer as in the room (waits/doneAction.ts).
+  const threadWaits = $derived(
+    ($personal.me?.waits ?? []).filter(
+      (wait) =>
+        wait.book_id === roomId &&
+        wait.thread === selected &&
+        /^[bmtr]/.test(wait.ref),
+    ),
+  );
+  const resolveWait = async (ref: string) => {
+    const ok = await services.rooms.resolve(roomId, ref);
+    if (ok && active) onchanged();
+    return ok;
+  };
   const entry = () => drafts.entry(scope());
   function replyTo(id: number, text?: string) {
     const target = room && roomMessages(room).find((m) => m.id === id);
@@ -533,7 +545,7 @@
           >{/if}{/if}
     </div>
     {#if room && !full}<div data-task-answer class="shrink-0 pt-2">
-        {#if itemActions || artifacts.primary}<div
+        {#if artifacts.primary}<div
             data-task-item-actions
             class="flex flex-wrap items-center gap-1.5 px-4 pb-1"
           >
@@ -546,7 +558,6 @@
                   >{t("Abrir {name}", { name: primary.name })}</span
                 ></Button
               >{/if}
-            {@render itemActions?.()}
           </div>{/if}
         <Composer
           {room}
@@ -556,6 +567,8 @@
           request={composerRequest}
           {upload}
           navigate={(id) => actions.navigate(id)}
+          waits={threadWaits}
+          {resolveWait}
         />
       </div>{/if}
   </div>
@@ -664,12 +677,6 @@
               >
               {askedMessage.text}
             </p>{/if}
-          {#if itemActions}<div
-              data-task-item-actions
-              class="flex flex-wrap items-center gap-1.5 px-4 pb-1"
-            >
-              {@render itemActions()}
-            </div>{/if}
           <Composer
             {room}
             thread={selected}
@@ -678,6 +685,8 @@
             request={composerRequest}
             {upload}
             navigate={(id) => actions.navigate(id)}
+            waits={threadWaits}
+            {resolveWait}
           />
         </div>
       </div>
