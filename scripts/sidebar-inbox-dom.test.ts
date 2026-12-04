@@ -101,12 +101,15 @@ const baseRoom = (over: Partial<Room>): Room =>
     typing: {},
     ...over,
   }) as Room;
-function render(room: Room) {
+function render(
+  room: Room,
+  over: { thread?: string; drafts?: ReadonlyMap<string, string> } = {},
+) {
   const target = document.createElement("div");
   document.body.append(target);
   const app = mount(InboxList, {
     target,
-    props: { room, thread: "main", vb, onopen: () => {} },
+    props: { room, thread: "main", vb, onopen: () => {}, ...over },
   });
   flushSync();
   return {
@@ -247,6 +250,59 @@ const chipKeys = (target: Element) =>
   [...target.querySelectorAll("[data-inbox-chip]")].map((el) =>
     el.getAttribute("data-inbox-chip"),
   );
+
+test("a thread with an unsent draft shows it on its preview line, with the pencil; the open thread does not", () => {
+  const room = baseRoom({
+    at: 1,
+    epics: [
+      epic("a", "Alpha"),
+      epic("b", "Beta"),
+      epic("c", "Gama"),
+    ] as Room["epics"],
+    messages: [
+      message(1, "a", "oi"),
+      message(2, "b", "tudo bem"),
+      message(3, "c", "até logo"),
+    ],
+  });
+  const ids = (target: Element) =>
+    [...target.querySelectorAll("[data-inbox-row]")].map((el) =>
+      el.getAttribute("data-inbox-row"),
+    );
+  const plain = render(room, { thread: "c" });
+  const order = ids(plain.target);
+  expect(plain.target.querySelector("[data-inbox-draft]")).toBeNull();
+  plain.done();
+  const view = render(room, {
+    thread: "c",
+    drafts: new Map([
+      ["a", "meio\n pensamento"],
+      ["c", "na thread aberta"],
+    ]),
+  });
+  // A draft does not move a row.
+  expect(ids(view.target)).toEqual(order);
+  const row = view.target.querySelector("[data-inbox-row=a]")!;
+  const draft = row.querySelector("[data-inbox-draft]")!;
+  expect(draft.textContent?.replace(/\s+/g, " ").trim()).toBe(
+    "Rascunho: meio pensamento",
+  );
+  expect(draft.querySelector("svg")).not.toBeNull();
+  expect(classes(draft.querySelector("b")).has("text-warning")).toBe(true);
+  // The draft takes the place of the last message's text; the time and the line's height stay.
+  expect(row.querySelector("[data-inbox-preview-text]")).toBeNull();
+  expect(row.textContent).toContain("5 min");
+  expect(
+    classes(row.querySelector("[data-inbox-preview-line]")).has("h-[18px]"),
+  ).toBe(true);
+  // A row without a draft, and the open thread's row (its composer is on screen), are as before.
+  for (const id of ["b", "c"]) {
+    const other = view.target.querySelector(`[data-inbox-row=${id}]`)!;
+    expect(other.querySelector("[data-inbox-draft]")).toBeNull();
+    expect(other.querySelector("[data-inbox-preview-text]")).not.toBeNull();
+  }
+  view.done();
+});
 
 test("v7: a new room shows only Todas and one muted line", () => {
   const view = render(baseRoom({ at: 1 }));

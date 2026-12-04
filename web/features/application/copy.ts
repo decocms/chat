@@ -105,6 +105,8 @@ const EN: Readonly<Record<string, string>> = {
   "Você não tem acesso a esta sala.": "You do not have access to this room.",
   "Rascunhos de conversas removidas": "Drafts from deleted threads",
   "Revisar rascunho": "Review draft",
+  Rascunho: "Draft",
+  "Rascunho não enviado": "Unsent draft",
   "Rascunho original": "Original draft",
   "Descartar rascunho": "Discard draft",
   "Não foi possível copiar. Selecione o texto abaixo e copie manualmente.":

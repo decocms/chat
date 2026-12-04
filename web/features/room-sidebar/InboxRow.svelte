@@ -2,6 +2,7 @@
   // One row of an inbox: a room's thread (InboxList) or a DM (DmNav). The thread passes its
   // progress and status tooltip; a DM is the simple variant, with neither.
   import type { Snippet } from "svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
@@ -28,6 +29,7 @@
     muted = false,
     done = false,
     preview = null,
+    draft = null,
     pending = false,
     badge = null,
     t,
@@ -56,6 +58,9 @@
     done?: boolean;
     /** Who wrote last, WhatsApp style: "✓✓ Você: …", "<agent mark> claude: …", "<b>Ana:</b> …", or the text alone. */
     preview?: { text: string; who: InboxPreviewWho } | null;
+    /** An unsent draft of this thread on this device, WhatsApp style: it takes the preview's place, as a pencil and
+     *  "Rascunho: …" with the label in the warning color. */
+    draft?: { label: string; text: string } | null;
     /** The preview is still loading. */
     pending?: boolean;
     /** The row's one state badge (waits/badge.ts): what waits on you, else unread, else a thread of yours. */
@@ -136,7 +141,14 @@
     >
       {#if pending}<Skeleton class="h-3 w-3/4" />{:else}<span
           class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-          >{#if preview}{#if preview.who?.kind === "you"}<span
+          >{#if draft}<span data-inbox-draft
+              ><Icon
+                icon="pencil-01"
+                size={12}
+                class="mr-1 inline-block align-[-2px] text-warning"
+              /><b class="font-medium text-warning">{draft.label}:</b
+              >{" "}{oneLine(draft.text)}</span
+            >{:else if preview}{#if preview.who?.kind === "you"}<span
                 class="mr-1 tracking-[-3px] text-muted-foreground"
                 aria-hidden="true">✓✓</span
               >{labels.you}:{" "}

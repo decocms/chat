@@ -41,6 +41,7 @@
     room,
     thread,
     vb,
+    drafts,
     onopen,
     search,
     onjump,
@@ -51,6 +52,8 @@
     room: Room;
     thread: string;
     vb: SidebarBridge;
+    /** The threads with an unsent draft on this device, each with its line (composer/drafts.ts `unsent`). */
+    drafts?: ReadonlyMap<string, string>;
     onopen: (id: string) => void;
     /** The room's message search, the one the top bar used (GET /api/books/:id/search): the inline results' history. */
     search?: (
@@ -571,6 +574,8 @@
             {@const youLast =
               !!row.last && row.last.author === room.me && !agent}
             {@const out = leaving.has(row.epic.id)}
+            {@const draft =
+              thread === row.epic.id ? undefined : drafts?.get(row.epic.id)}
             <div
               data-inbox-wrap={row.epic.id}
               data-leaving={out || undefined}
@@ -597,6 +602,9 @@
                   strong={!!row.unread}
                   muted={row.done}
                   done={row.done}
+                  draft={draft
+                    ? { label: vb.t("Rascunho"), text: draft }
+                    : null}
                   preview={row.last
                     ? {
                         text: row.last.text,

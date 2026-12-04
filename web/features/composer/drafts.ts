@@ -1,4 +1,4 @@
-import { flatLength } from "../../../shared/inline/flatten";
+import { flatLength, flatText } from "../../../shared/inline/flatten";
 import {
   MESSAGE_TEXT_LIMIT,
   MESSAGE_FILE_LIMIT,
@@ -150,6 +150,7 @@ const memoryOnly: DraftStore = {
   read: () => undefined,
   write: () => {},
   remove: () => {},
+  all: () => [],
   clear: () => {},
 };
 /** Account-owned drafts. A component attaches only a focus callback; it does not own canonical room data. The text
@@ -922,6 +923,49 @@ export function createComposerDrafts(
       outboxStore.write(id, []);
       changed();
       return true;
+    },
+    /** The threads of a room that hold an unsent draft on this device, each with the one line a list shows for it:
+     *  the typed text, else the name of its first quote or file. Only spaces, or a reply alone, is not a draft. A
+     *  composer that was opened (an entry) answers for its thread, with its files; the browser's copy answers for the
+     *  other threads (after a reload). `changes` tells when to read it again. */
+    unsent(account: string, roomId: string): Map<string, string> {
+      const out = new Map<string, string>();
+      const line = (
+        text: string,
+        quotes: readonly ComposerQuote[],
+        files: readonly PendingAttachment[] = [],
+      ) =>
+        flatText(text).replace(/\s+/g, " ").trim() ||
+        quotes[0]?.label ||
+        quotes[0]?.text ||
+        files[0]?.name ||
+        "";
+      const add = (thread: string, value: string) => {
+        if (value) out.set(thread, value);
+      };
+      for (const { key: id, draft } of store.all()) {
+        if (entries.has(id)) continue;
+        let scope: unknown;
+        try {
+          scope = JSON.parse(id);
+        } catch {
+          continue;
+        }
+        if (
+          Array.isArray(scope) &&
+          scope[0] === account &&
+          scope[1] === roomId &&
+          typeof scope[2] === "string"
+        )
+          add(scope[2], line(draft.text, draft.quotes));
+      }
+      for (const entry of entries.values()) {
+        if (entry.scope.account !== account || entry.scope.roomId !== roomId)
+          continue;
+        const s = get(entry.state);
+        add(entry.scope.thread, line(s.text, s.quotes, s.attachments));
+      }
+      return out;
     },
     entry(scope: ComposerScope) {
       const id = key(scope);

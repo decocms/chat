@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--drafts] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2344,6 +2344,7 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
+  if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
@@ -3704,6 +3705,178 @@ async function digitScreens(
     throw new Error("digits: the phone drawer shows a digit");
   await shot(phone, "digits-390.png");
   await phone.close();
+}
+
+/**
+ * The unsent drafts in the room's inbox (--drafts): at 1440 px in Portuguese, a thread with text in its composer shows
+ * the pencil and "Rascunho: …" on its row after you open another thread, the room's name shows the pencil for the
+ * main thread, and the open thread's row shows nothing. The marks stay after a reload (light and dark), and leave when
+ * the draft is sent or erased. At 390 px in English the drawer's row shows "Draft: …".
+ */
+async function draftScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const desk = await context.newPage();
+  const titles = [
+    "Revisar o fluxo de cadastro",
+    "Atualizar a página de preços",
+    "Preparar a demo de sexta",
+    "Escrever o guia de onboarding",
+  ];
+  const ids = titles.map((_, index) => `d10000${index + 1}0`);
+  const id = await threadRoom(
+    "Sala com rascunhos",
+    titles.map((title, index) => ({ id: ids[index]!, title })),
+    desk,
+    colleague,
+  );
+  await commands(
+    desk,
+    id,
+    ids.map((thread) => ({ t: "msg", thread, text: "Eu vejo isto hoje." })),
+  );
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(700, 450);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const opened = (page: Page, thread: string | null) =>
+    page.waitForFunction(
+      (t) => new URL(location.href).searchParams.get("t") === t,
+      thread,
+      { timeout: 5000 },
+    );
+  const row = (page: Page, thread: string) =>
+    page.locator(`[data-inbox-row="${thread}"]:visible`);
+  const draft = (page: Page, thread: string) =>
+    row(page, thread).locator("[data-inbox-draft]");
+  const type = async (page: Page, text: string) => {
+    const field = page.locator("[data-composer] textarea:visible").first();
+    await field.click();
+    await page.keyboard.type(text);
+  };
+  /** Each thread's row must show its draft line, or none. */
+  const expectDrafts = async (
+    page: Page,
+    step: string,
+    want: Record<string, string | null>,
+  ) => {
+    for (const [thread, text] of Object.entries(want)) {
+      if (text === null) {
+        await draft(page, thread).waitFor({ state: "detached" });
+        continue;
+      }
+      await draft(page, thread).waitFor();
+      const shown = (await draft(page, thread).innerText())
+        .replace(/\s+/g, " ")
+        .trim();
+      if (shown !== text)
+        throw new Error(`drafts: ${step}, the row shows "${shown}"`);
+    }
+  };
+  const [a, b, c, d] = ids as [string, string, string, string];
+  await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await desk.locator("[data-inbox-chip=all]").click();
+  // A draft in the first thread, then another thread: the first row shows it, the open row does not.
+  await row(desk, a).click();
+  await opened(desk, a);
+  await type(desk, "Falta conferir o texto do botão antes de publicar");
+  await expectDrafts(desk, "the open thread", { [a]: null });
+  await row(desk, b).click();
+  await opened(desk, b);
+  await type(desk, "Os preços novos entram na segunda");
+  await expectDrafts(desk, "after leaving the thread", {
+    [a]: "Rascunho: Falta conferir o texto do botão antes de publicar",
+    [b]: null,
+  });
+  // The main thread: the room's name shows the pencil.
+  await desk.locator("[data-room-home]").click();
+  await opened(desk, null);
+  await type(desk, "Lembrar de avisar a sala");
+  if (await desk.locator("[data-main-draft]").count())
+    throw new Error("drafts: the open main thread shows the pencil");
+  await row(desk, c).click();
+  await opened(desk, c);
+  await desk.locator("[data-room-home] [data-main-draft]").waitFor();
+  await expectDrafts(desk, "two drafts", {
+    [a]: "Rascunho: Falta conferir o texto do botão antes de publicar",
+    [b]: "Rascunho: Os preços novos entram na segunda",
+    [c]: null,
+    [d]: null,
+  });
+  await shot(desk, "drafts-1440.png");
+  // After a reload the marks are there, before any of these composers opens.
+  await desk.reload({ waitUntil: "networkidle" });
+  await desk.locator("[data-inbox-chip=all]").click();
+  await desk.locator("[data-room-home] [data-main-draft]").waitFor();
+  await expectDrafts(desk, "after a reload", {
+    [a]: "Rascunho: Falta conferir o texto do botão antes de publicar",
+    [b]: "Rascunho: Os preços novos entram na segunda",
+    [c]: null,
+  });
+  await shot(desk, "drafts-reload-1440.png");
+  await desk.emulateMedia({ colorScheme: "dark" });
+  await shot(desk, "drafts-dark-1440.png");
+  await desk.emulateMedia({ colorScheme: "light" });
+  // Sent: the mark leaves. Erased: the mark leaves.
+  await row(desk, a).click();
+  await opened(desk, a);
+  await desk.locator("[data-composer] textarea:visible").first().click();
+  await desk.keyboard.press("Enter");
+  await desk
+    .locator("[data-chat-message]", { hasText: "Falta conferir o texto" })
+    .first()
+    .waitFor();
+  await row(desk, b).click();
+  await opened(desk, b);
+  await desk.locator("[data-composer] textarea:visible").first().fill("");
+  await row(desk, d).click();
+  await opened(desk, d);
+  await expectDrafts(desk, "after a send and an erase", {
+    [a]: null,
+    [b]: null,
+  });
+  await desk.locator("[data-room-home] [data-main-draft]").waitFor();
+  await shot(desk, "drafts-sent-1440.png");
+  await context.close();
+
+  // Phone, in English: the drawer's row shows the draft of the thread you left.
+  const phoneContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "en-US",
+  });
+  const phone = await phoneContext.newPage();
+  await phone.goto(`${base}/b/${id}?t=${c}`, { waitUntil: "networkidle" });
+  const field = phone.locator("[data-composer] textarea:visible").first();
+  await field.tap();
+  await phone.keyboard.type("Still missing the last slide");
+  await phone.locator("[data-phone-title]").tap();
+  await phone.locator("[data-inbox-chip=all]").tap();
+  await row(phone, d).tap();
+  await opened(phone, d);
+  await phone.locator("[data-phone-title]").tap();
+  await expectDrafts(phone, "the phone drawer", {
+    [c]: "Draft: Still missing the last slide",
+    [d]: null,
+  });
+  await phone.waitForTimeout(400);
+  await phone.screenshot({ path: join(out, "drafts-390.png") });
+  shots.push("drafts-390.png");
+  await phoneContext.close();
 }
 
 /**

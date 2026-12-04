@@ -1331,6 +1331,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             mutations,
             presence: data ?? undefined,
             vb: sidebarBridge,
+            drafts: resources.composer,
             pins,
             send,
             request,

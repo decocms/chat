@@ -18,6 +18,8 @@ The sidebar names the room. The top bar names the view. Do not show the room's n
 
 On a computer, the first 8 rows of the room's inbox, as drawn under the open chip, show a digit. ⌘1 to ⌘8 (Ctrl+1 to Ctrl+8) open the row at that place. On a Mac ⌃1 to ⌃8 open it too, because a browser tab keeps ⌘ with a digit for its own tabs. The search results and "Fixados" have no digit.
 
+A thread with an unsent draft in its composer on this device shows the draft on its row, in place of the last message: a pencil and "Rascunho: <text>" ("Draft:"), with the pencil and the label in the warning color. The row keeps its time, its badge, its place in the list and its chip. The row of the open thread does not show it, because its composer is on screen. For the main thread, the room's name shows the pencil. Only this browser knows a draft: the server and other devices do not.
+
 ## Obvious before clean
 
 Gui decided this (#6295). Being obvious is more important than being clean.

@@ -778,6 +778,63 @@ test("a draft's text and reply come back from storage after the drafts are gone 
   expect(storage.length).toBe(0);
 });
 
+test("the unsent drafts of a room, by thread: typed text, quotes and files count, a blank box and a reply alone do not; a sent or cleared draft leaves; a reload keeps them", async () => {
+  const storage = memoryStorage();
+  const r = room();
+  const main = { account: r.me, roomId: r.id, thread: "main" };
+  const first = createComposerDrafts(undefined, storageDrafts(storage));
+  let ticks = 0;
+  first.changes.subscribe(() => ticks++);
+  expect([...first.unsent(r.me, r.id)]).toEqual([]);
+  const before = ticks;
+  first.entry(main).edit("  half a\nthought  ");
+  expect(ticks).toBeGreaterThan(before);
+  expect([...first.unsent(r.me, r.id)]).toEqual([["main", "half a thought"]]);
+  // Only spaces, or only a reply: not a draft.
+  first.entry({ ...main, thread: "epic" }).edit("   ");
+  first
+    .entry({ ...main, thread: "epic" })
+    .state.update((s) => ({ ...s, replyId: 10 }));
+  expect([...first.unsent(r.me, r.id).keys()]).toEqual(["main"]);
+  // A quote or a file with no text is a draft: the row shows its name.
+  first.entry({ ...main, thread: "epic" }).quote({ label: "Doc", text: "x" });
+  expect(first.unsent(r.me, r.id).get("epic")).toBe("Doc");
+  first.entry({ ...main, thread: "epic" }).removeQuote(0);
+  const files = first.entry({ ...main, thread: "epic" });
+  files.sync(
+    r,
+    async () => ({ ok: true }),
+    async () => meta(),
+  );
+  files.addFiles([new File(["data"], "report.txt", { type: "text/plain" })]);
+  expect(first.unsent(r.me, r.id).get("epic")).toBe("report.txt");
+  files.removeFile(get(files.state).attachments[0]!.id);
+  expect(first.unsent(r.me, r.id).has("epic")).toBe(false);
+  // Another room and another account have their own.
+  first.entry({ ...main, roomId: "other1" }).edit("elsewhere");
+  expect([...first.unsent(r.me, r.id).keys()]).toEqual(["main"]);
+  expect([...first.unsent("other@test", r.id)]).toEqual([]);
+  first.dispose();
+  // A new page: no composer was opened yet, the browser's copy answers.
+  const again = createComposerDrafts(undefined, storageDrafts(storage));
+  expect([...again.unsent(r.me, r.id)]).toEqual([["main", "half a thought"]]);
+  // Cleared by hand.
+  again.entry(main).edit("");
+  expect([...again.unsent(r.me, r.id)]).toEqual([]);
+  // Sent: the box empties at once, so the draft is gone at once.
+  const entry = again.entry(main);
+  entry.sync(
+    r,
+    async () => ({ ok: true }),
+    async () => meta(),
+  );
+  entry.edit("send me");
+  expect(again.unsent(r.me, r.id).get("main")).toBe("send me");
+  void entry.submit();
+  expect([...again.unsent(r.me, r.id)]).toEqual([]);
+  again.dispose();
+});
+
 test("an app's quotes are chips: sent before the typed text, put back when the room refuses the text, kept in storage", async () => {
   const h = harness();
   const quote = {

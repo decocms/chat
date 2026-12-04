@@ -34,6 +34,7 @@
     search,
     onjump,
     vb,
+    drafts,
     send,
     request,
     onopen,
@@ -76,6 +77,13 @@
   function openMain() {
     open("main");
   }
+  // The threads of this room with an unsent draft on this device (composer/drafts.ts `unsent`), read again on each
+  // change of a draft: the inbox marks their rows, and the room's name marks the main thread.
+  const draftChanges = untrack(() => drafts?.changes);
+  const unsent = $derived.by(() => {
+    void $draftChanges;
+    return drafts?.unsent(room.me, room.id);
+  });
   /** The main conversation has a message you have not seen: its name is bolder, like a thread's (Valls). */
   const mainUnread = $derived(
     thread !== "main" && !!room.unread?.includes("main"),
@@ -288,12 +296,21 @@
           >
             {room.book.title}
           </h2>
+          {@render mainDraft()}
           <StateBadge
             input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
             t={vb.t}
           />
         </button></SidebarHeader
       >{/if}
+    <!-- The main thread holds an unsent draft and is not the open thread: the pencil of the inbox's rows (InboxRow). -->
+    {#snippet mainDraft()}{#if thread !== "main" && unsent?.has("main")}<span
+          data-main-draft
+          role="img"
+          aria-label={vb.t("Rascunho não enviado")}
+          class="flex shrink-0 text-warning"
+          ><Icon icon="pencil-01" size={14} /></span
+        >{/if}{/snippet}
     <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
     {@render thisRoom()}
     {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
@@ -319,6 +336,7 @@
           room={drawnRoom}
           {thread}
           {vb}
+          drafts={unsent}
           onopen={open}
           {search}
           {onjump}
