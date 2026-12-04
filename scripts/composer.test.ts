@@ -1301,6 +1301,25 @@ test("optimistic send: the box empties at once, the message waits in the outbox,
   expect(h.timer.jobs.size).toBe(0);
   expect(h.sent).toHaveLength(1);
 });
+test("sending: the thread you just sent in, with when, until the room's copy arrives; each change ticks", async () => {
+  const h = sendHarness();
+  let ticks = 0;
+  h.drafts.changes.subscribe(() => ticks++);
+  expect([...h.drafts.sending(h.scope.account, h.scope.roomId)]).toEqual([]);
+  h.entry.edit("post me");
+  const pending = h.entry.submit();
+  const [item] = get(h.entry.outbox);
+  expect([...h.drafts.sending(h.scope.account, h.scope.roomId)]).toEqual([
+    ["main", item.ts],
+  ]);
+  expect([...h.drafts.sending("other@test", h.scope.roomId)]).toEqual([]);
+  h.replies[0].resolve({ ok: true });
+  await pending;
+  const before = ticks;
+  h.echo(message(11, "post me", { client_id: item.clientId }));
+  expect(ticks).toBeGreaterThan(before);
+  expect([...h.drafts.sending(h.scope.account, h.scope.roomId)]).toEqual([]);
+});
 test("the box never locks: a second message goes while the first is still sending", async () => {
   const h = sendHarness();
   h.entry.edit("um");

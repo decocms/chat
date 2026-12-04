@@ -967,6 +967,19 @@ export function createComposerDrafts(
       }
       return out;
     },
+    /** When you last sent in each thread of a room, from the messages the room has not echoed yet (outbox.ts): the
+     *  room's inbox moves that thread to the top at once, before the room's copy arrives. `changes` tells when to read
+     *  it again. */
+    sending(account: string, roomId: string): Map<string, number> {
+      const out = new Map<string, number>();
+      for (const entry of entries.values()) {
+        if (entry.scope.account !== account || entry.scope.roomId !== roomId)
+          continue;
+        for (const item of get(entry.outbox))
+          out.set(item.thread, Math.max(out.get(item.thread) ?? 0, item.ts));
+      }
+      return out;
+    },
     entry(scope: ComposerScope) {
       const id = key(scope);
       let entry = entries.get(id);
@@ -1031,6 +1044,7 @@ export function createComposerDrafts(
             first = false;
             return;
           }
+          changed();
           outboxStore.write(id, items);
         });
         subscriptions.set(id, () => {

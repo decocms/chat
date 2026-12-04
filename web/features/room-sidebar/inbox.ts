@@ -31,7 +31,8 @@ export type InboxRow = {
     author: string | null;
     agent: Pick<Message, "agent_kind" | "via"> | null;
   };
-  /** Last interaction: the thread's last message, else its `last`, else when it was made. */
+  /** Last interaction: the newest of its last loaded message, its `last` (the server's), your send that the room has not
+   *  echoed yet, and when it was made. */
   at: number;
   progress: { done: number; total: number; width: number };
   /** Messages the thread has that the app has not loaded (0 when one is loaded): the preview says how many. */
@@ -76,20 +77,18 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
   ).length;
   return { done, total, width: total ? done / total : 1 };
 }
-/** Needs me (and not done) pinned on top, then the latest interaction first. */
-export function inboxOrder(
-  a: Pick<InboxRow, "need" | "done" | "at">,
-  b: Pick<InboxRow, "need" | "done" | "at">,
-) {
-  const pin = (row: Pick<InboxRow, "need" | "done">) =>
-    row.need && !row.done ? 1 : 0;
-  return pin(b) - pin(a) || b.at - a.at;
+/** The latest interaction first, like a messenger (Gimenes): a message from anyone, you and agents too, moves its
+ *  thread to the top. Nothing else pins a row; what waits on you shows in its badge. */
+export function inboxOrder(a: Pick<InboxRow, "at">, b: Pick<InboxRow, "at">) {
+  return b.at - a.at;
 }
 
-/** Every thread's row. `waiting(id)` = something waits on me there (the waits store with its optimistic overlay). */
+/** Every thread's row. `waiting(id)` = something waits on me there (the waits store with its optimistic overlay).
+ *  `sending` = when I last sent in each thread, from the sends the room has not echoed yet (composer/drafts.ts). */
 export function inboxRows(
   room: RoomPart,
   waiting: (thread: string) => boolean,
+  sending?: ReadonlyMap<string, number>,
 ): InboxRow[] {
   const me = room.me,
     handle = room.handles?.[me];
@@ -151,7 +150,13 @@ export function inboxRows(
       unread,
       last,
       creator,
-      at: last?.ts ?? epic.last ?? epic.created ?? 0,
+      // The newest one: the loaded messages can be an older window than the server's `last` (a copy from IndexedDB).
+      at: Math.max(
+        last?.ts ?? 0,
+        epic.last ?? 0,
+        epic.created ?? 0,
+        sending?.get(epic.id) ?? 0,
+      ),
       progress: inboxProgress(epic),
       forYou: forYou({ done, wrote, mentioned, agentWrote, need }),
       why: (

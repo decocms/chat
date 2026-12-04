@@ -84,6 +84,11 @@
     void $draftChanges;
     return drafts?.unsent(room.me, room.id);
   });
+  // When you last sent in each thread, before the room echoes it: the inbox moves that row to the top at once.
+  const sending = $derived.by(() => {
+    void $draftChanges;
+    return drafts?.sending(room.me, room.id);
+  });
   /** The main conversation has a message you have not seen: its name is bolder, like a thread's (Valls). */
   const mainUnread = $derived(
     thread !== "main" && !!room.unread?.includes("main"),
@@ -337,6 +342,7 @@
           {thread}
           {vb}
           drafts={unsent}
+          {sending}
           onopen={open}
           {search}
           {onjump}

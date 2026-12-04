@@ -42,6 +42,7 @@
     thread,
     vb,
     drafts,
+    sending,
     onopen,
     search,
     onjump,
@@ -54,6 +55,8 @@
     vb: SidebarBridge;
     /** The threads with an unsent draft on this device, each with its line (composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
+    /** When you last sent in each thread, before the room's copy (composer/drafts.ts `sending`): its row goes up at once. */
+    sending?: ReadonlyMap<string, number>;
     onopen: (id: string) => void;
     /** The room's message search, the one the top bar used (GET /api/books/:id/search): the inline results' history. */
     search?: (
@@ -79,7 +82,7 @@
       kept = new Set();
     }
     return keepForYou(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0),
+      inboxRows(room, (id) => vb.waitsIn(id).length > 0, sending),
       kept,
     );
   });

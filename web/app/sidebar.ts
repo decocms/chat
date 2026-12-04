@@ -60,10 +60,11 @@ export type SidebarProps = {
   /** Open a message the search found, in its thread. */
   onjump?: (id: number, thread: string) => void;
   vb: SidebarBridge;
-  /** The composer drafts of this device: a thread with an unsent draft shows it in the room's inbox. */
+  /** The composer drafts of this device: a thread with an unsent draft shows it in the room's inbox, and a thread you
+   *  just sent in moves to the top before the room's copy arrives. */
   drafts?: Pick<
     import("../features/composer/drafts").ComposerDrafts,
-    "changes" | "unsent"
+    "changes" | "unsent" | "sending"
   >;
   send: SendRoomCommand;
   request: RequestRoomCommand;
