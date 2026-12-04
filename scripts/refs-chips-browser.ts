@@ -13,8 +13,8 @@
 //  e  the purple chip (bg-brand-purple) for each way an agent is named: your own and another person's by
 //     `<handle>-<agent>`, and by the old `<agent>-<handle>`; your own bare short name is text; live (sent while the
 //     page is open, before its refs are written) and with no refs at all
-//  f  the same forms are purple inside the composer while typing, before the send (ChatField's mention tint); your own
-//     agent picked from the @ list is inserted as `@<you>-<agent>` and is purple; your own bare `@revisor` is not
+//  f  the same forms are purple inside the composer while typing, before the send (ChatField's mention tint): your own
+//     agent's `@<you>-<agent>` is purple, your own bare `@revisor` is not
 //  g  one avatar per kind (Gimenes): the same Claude agent shows the same tile (data-agent-kind="claude", the shared
 //     AgentMark) in another person's @ list (by its full form), as a message's author and in the room's agent list; a
 //     Codex agent shows "codex" in all three
@@ -373,20 +373,13 @@ try {
     const bia = await person("bia-chips@example.com");
     await tinted(bia, [`@${handle}-revisor`, `@revisor-${handle}`]);
     await bia.screenshot({ path: `${output}/f-other.png` });
-    // Ana's own agent from the @ list (it lists her agents that are switched on): inserted as its full form, and
-    // purple; her bare @revisor is not.
-    d1(`UPDATE room_agents SET on_ = 1 WHERE id = 'ra_${agent}'`);
+    // Ana's own agent by its full form: purple; her bare @revisor is not. (The @ list offers her agents that are
+    // switched on here, and the server turns a seat with no machine off, so the pick of her own agent is covered by
+    // scripts/composer.test.ts: it inserts `@<you>-<agent>`.)
     await open(ana, room);
     const field = ana.locator("[data-composer] textarea").first();
     await field.click();
-    await field.pressSequentially("@revis");
-    const option = ana.locator(
-      `[role="option"][data-mention-agent="${agent}"]`,
-    );
-    await expect(option).toBeVisible();
-    await option.click();
-    await expect(field).toHaveValue(`@${anaTag}-revisor `);
-    await field.pressSequentially("e @revisor x");
+    await field.pressSequentially(`@${anaTag}-revisor e @revisor x`);
     await ana.keyboard.press("Escape");
     const marks = ana.locator("[data-field-mention]");
     const own = marks.filter({ hasText: `@${anaTag}-revisor` });

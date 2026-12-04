@@ -208,6 +208,12 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
       ?.items.filter((item) => item.agent)
       .map((item) => item.handle),
   ).toEqual(["me-claude", "jose-claude"]);
+  // Your own agent, found by its name, is picked by its full form with its id (sent as `mentions`).
+  expect(
+    mentionPicks("@clau", 5, withHandles, {}, roster)?.items.find(
+      (item) => item.agent_id === "a_me",
+    ),
+  ).toMatchObject({ handle: "me-claude", agent: true });
   expect(emojiPicks(":thumbsup:").some((item) => item.emoji === "👍")).toBe(
     true,
   );
