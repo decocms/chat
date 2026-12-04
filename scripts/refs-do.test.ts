@@ -227,10 +227,18 @@ test("ack, claim and receipt store the agent id", async () => {
   ).toEqual({ agent_id: a });
 });
 
-test("an edit resolves its refs again and sends them in msgEdit", async () => {
+test("an edit stores its text with links and drops the old refs (PR 3); msgEdit carries no refs", async () => {
   const f = fixture();
-  const m = f.book.addMessage("main", ME, await f.book.linkText("oi @bruna"));
-  await f.settle();
+  const m = f.book.addMessage("main", ME, "oi @bruna");
+  // An old message's refs (from before the links).
+  f.room.run(`UPDATE messages SET refs = ? WHERE id = ?`, [
+    JSON.stringify({
+      people: [{ email: OTHER, start: 3, end: 9 }],
+      agents: [],
+      unresolved: [],
+    }),
+    m.id,
+  ]);
   const sent: unknown[] = [];
   Object.assign(f.book, {
     broadcastAbout: (_id: number, data: unknown) => sent.push(data),
@@ -243,27 +251,10 @@ test("an edit resolves its refs again and sends them in msgEdit", async () => {
     ),
   ).toEqual({ ok: true });
   const linked = `na verdade ${agentLink(f.agentId(ME), "ana-claude")}`;
-  const refs = {
-    people: [],
-    agents: [
-      {
-        agent_id: f.agentId(ME),
-        start: 11,
-        end: linked.length,
-        addresses: true,
-      },
-    ],
-    unresolved: [],
-  };
-  expect(JSON.parse(f.row(m.id).refs!)).toEqual(refs);
+  expect(textOf(f, m.id)).toBe(linked);
+  expect(f.row(m.id).refs).toBeNull();
   expect(sent).toEqual([
-    {
-      t: "msgEdit",
-      id: m.id,
-      text: linked,
-      edited: expect.any(Number),
-      refs,
-    },
+    { t: "msgEdit", id: m.id, text: linked, edited: expect.any(Number) },
   ]);
 });
 
@@ -340,12 +331,7 @@ test("read_room: ids beside the names, and participants of the members only", as
   expect(msg.claimed_by_id).toBe(a);
   // Its refs come from the link, read by id (no stored refs since PR 2).
   expect(msg.refs?.agents).toEqual([
-    {
-      agent_id: a,
-      start: 0,
-      end: agentLink(a, "ana-claude").length,
-      addresses: true,
-    },
+    { agent_id: a, start: 0, end: "@ana-claude".length, addresses: true },
   ]);
   expect(Object.keys(out.participants.people).sort()).toEqual([ME, OTHER]);
   expect(out.participants.agents[f.agentId(OTHER)]).toEqual({
@@ -389,15 +375,9 @@ test("privacy: a private message's people stay out of read_room, search, msgEdit
       "@bruna não",
     ),
   ).toEqual({ ok: true });
-  expect(sent[0]!.refs!.people).toEqual([]);
-  // The stored refs keep them (the edit wrote them); the stored text has the link, which only its owner reads.
-  expect(JSON.parse(f.row(reply.id).refs!).people).toEqual([
-    {
-      email: OTHER,
-      start: 0,
-      end: personLink(UID_OTHER, "bruna").length,
-    },
-  ]);
+  // No refs go out with an edit (PR 3); the stored text has the link, which only its owner reads.
+  expect(sent[0]!.refs).toBeUndefined();
+  expect(f.row(reply.id).refs).toBeNull();
 });
 
 // ---- item 8: dedupe and ownership by id ----
@@ -602,14 +582,13 @@ test("links: a mention link names its seated agent by id (a stale label too); qu
   await f.settle();
   const read = await f.book.agentRead(ROOM, 0, ME, { agents: [] });
   const refs = read.messages.find((x) => x.id === m.id)!.refs!;
-  expect(refs.agents).toEqual([
-    {
-      agent_id: mine,
-      start: 0,
-      end: agentLink(mine, "old-name").length,
-      addresses: true,
-    },
-    expect.objectContaining({ agent_id: mine, addresses: false }),
+  // Its spans point into the flat text read_room hands (PR 3).
+  const flat = read.messages.find((x) => x.id === m.id)!.text;
+  expect(
+    refs.agents.map((a) => [flat.slice(a.start, a.end), a.addresses]),
+  ).toEqual([
+    ["@ana-claude", true],
+    ["@ana-claude", false],
   ]);
   // An id that is no seat here names no one.
   expect(JSON.stringify(refs)).not.toContain("a_nobody");
@@ -646,32 +625,6 @@ test("links: search ignores URLs and finds the label", async () => {
   const hit = f.book.search(ROOM, "bruna-claude", 8, ME).messages;
   expect(hit).toHaveLength(1);
   expect(hit[0]!.snippet).toBe("pergunta pra @bruna-claude");
-});
-
-test("an edit whose refs cannot be resolved keeps the old refs (never NULL)", async () => {
-  const f = fixture();
-  const m = f.book.addMessage("main", ME, "oi @bruna");
-  await f.settle();
-  // An old message's refs (written before PR 2).
-  f.room.run(`UPDATE messages SET refs = ? WHERE id = ?`, [
-    JSON.stringify({
-      people: [{ email: OTHER, start: 3, end: 9 }],
-      agents: [],
-      unresolved: [],
-    }),
-    m.id,
-  ]);
-  const before = f.row(m.id).refs;
-  Object.assign(f.book, {
-    broadcastAbout: () => {},
-    refsOf: async () => {
-      throw new Error("D1 down");
-    },
-  });
-  expect(
-    await f.book.changeMessage(m.id, { email: ME, agent: false }, "oi @bruna!"),
-  ).toEqual({ ok: true });
-  expect(f.row(m.id).refs).toBe(before);
 });
 
 test("the text limit counts the flat text: a link is never cut", async () => {

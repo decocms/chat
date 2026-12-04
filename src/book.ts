@@ -171,12 +171,10 @@ import {
   agentLabel,
   ownerHandle,
   parseRefs,
-  acceptClientRefs,
   resolveRefs,
   addressedIds,
   viaLabel,
   type MessageRefs,
-  type SentRefs,
   addressHandles,
 } from "../shared/refs";
 import {
@@ -243,6 +241,7 @@ import { hasInlineMark } from "../shared/inlineMarks";
 import {
   clipText,
   flatChars,
+  flatSpans,
   flatText,
   linkText,
   mentionLinks,
@@ -2337,9 +2336,8 @@ export class Book extends DurableObject<Env> {
       const refs =
         parseRefs(m.text ?? "").length ||
         mentionLinks(m.text ?? "", publicOrigin(this.env)).length // raw-text: stored: refs index the stored text
-          ? acceptClientRefs(
+          ? resolveRefs(
               m.text ?? "", // raw-text: stored: refs index the stored text
-              m.mentions,
               {
                 members,
                 uids: invert(
@@ -3389,11 +3387,7 @@ export class Book extends DurableObject<Env> {
 
   /** Who `text` by `author` mentions, as ids (shared/refs/resolve.ts), from the room's members and live seats. Reads D1
    *  only when the text has an @tag. */
-  async refsOf(
-    text: string,
-    author: string,
-    sent?: SentRefs,
-  ): Promise<MessageRefs> {
+  async refsOf(text: string, author: string): Promise<MessageRefs> {
     if (
       !parseRefs(text).length &&
       !mentionLinks(text, publicOrigin(this.env)).length
@@ -3409,9 +3403,8 @@ export class Book extends DurableObject<Env> {
         ? this.uids()
         : Promise.resolve({}),
     ]);
-    return acceptClientRefs(
+    return resolveRefs(
       text,
-      sent,
       {
         members,
         names,
@@ -3450,8 +3443,6 @@ export class Book extends DurableObject<Env> {
       shipped?: boolean;
       /** The agent (`a_` id) that wrote it (refs plan, item 5). */
       agentId?: string;
-      /** Who the client picked for its @tags (refs plan, item 6). */
-      mentions?: SentRefs;
     } = {},
   ): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
@@ -3566,7 +3557,6 @@ export class Book extends DurableObject<Env> {
             reply_to: replyTo,
             agent_name: extra.agentName ?? null,
             ts,
-            ...(extra.mentions ? { mentions: extra.mentions } : {}),
           },
         }).then(() => this.readOnPost(author, byPerson, id)),
       );
@@ -5164,7 +5154,6 @@ export class Book extends DurableObject<Env> {
     id: number,
     by: { email: string; agent: boolean },
     text: string | null,
-    mentions?: SentRefs,
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     const row = this.sql
       .exec<{
@@ -5242,11 +5231,6 @@ export class Book extends DurableObject<Env> {
         error: `blocked: looks like a secret (${secret}). Never post secrets in a room; send them through a secure channel.`,
       };
     if (text === row.text) return { ok: true }; // raw-text: dedupe: the stored text against the edit
-    // The edited text is resolved again (refs plan, item 5); its mentions are not re-woken (the plan's risk note). When
-    // resolving fails the old refs stay (coalesce): NULL dropped every chip and wake of a message that only had a typo.
-    const refs = await this.refsOf(text, row.author, mentions).catch(
-      () => null,
-    );
     this.sql.exec(
       `INSERT INTO message_edits (msg_id, kind, text, by, ts) VALUES (?, 'edit', ?, ?, ?)`,
       id,
@@ -5254,23 +5238,15 @@ export class Book extends DurableObject<Env> {
       by.agent ? `${by.email}#agent` : by.email,
       now,
     );
+    // The edited text carries its mentions as links (linkText above), so its old refs go (PR 3): they pointed at the
+    // old text. Its mentions are not re-woken (the plan's risk note).
     this.sql.exec(
-      `UPDATE messages SET text = ?, edited = ?, refs = coalesce(?, refs) WHERE id = ?`,
+      `UPDATE messages SET text = ?, edited = ?, refs = NULL WHERE id = ?`,
       text,
       now,
-      refs ? JSON.stringify(refs) : null,
       id,
     );
-    this.broadcastAbout(id, {
-      t: "msgEdit",
-      id,
-      text,
-      edited: now,
-      // A private one's people stay out of what is sent (refs plan, revision 10); the stored refs keep them.
-      ...(refs
-        ? { refs: row.private_to ? { ...refs, people: [] } : refs }
-        : {}),
-    });
+    this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
     return { ok: true };
   }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
@@ -6126,9 +6102,7 @@ export class Book extends DurableObject<Env> {
         : // raw-text: stored: refs index the stored text
           parseRefs(m.text ?? "").length ||
             mentionLinks(m.text ?? "", publicOrigin(this.env)).length
-          ? await this.refsOf(m.text ?? "", m.author, m.mentions).catch(
-              () => null,
-            )
+          ? await this.refsOf(m.text ?? "", m.author).catch(() => null)
           : null;
     const lines = rows.map((r) => ({
       author: r.author,
@@ -6506,8 +6480,6 @@ export class Book extends DurableObject<Env> {
       ts: number;
       /** messages.refs (JSON or parsed): the @ step by id (refs plan, item 7). */
       refs?: MessageRefs | string | null;
-      /** A new message's client picks (refs plan, item 6), for wakePlan's refs. */
-      mentions?: SentRefs;
     },
     handles: string[],
     /** The person's @handle (ownerHandle): their agents are @-named only as `<handle>-<agent>`. */
@@ -7023,11 +6995,23 @@ export class Book extends DurableObject<Env> {
             .toArray()
             .reverse()
       ).filter((m) => m.text || m.poll || m.files || m.deleted), // raw-text: only whether it has text; the rows are flattened just below
-    ).map((m) => ({
-      ...m,
-      refs: m.refs ?? linkedRefs(m.id, m.text, m.author), // raw-text: links resolved by id before the flat read
-      text: flatText(m.text, flatNames),
-    }));
+    ).map((m) => {
+      const refs = m.refs ?? linkedRefs(m.id, m.text, m.author); // raw-text: links resolved by id before the flat read
+      // Its refs point into the flat text it is handed as (PR 3), not the stored one.
+      const onFlat = <T extends { start: number; end: number }>(
+        spans: readonly T[],
+      ) => flatSpans(m.text ?? "", spans, flatNames, refCtx.origin); // raw-text: offsets mapped onto flatText's reading
+      return {
+        ...m,
+        refs: refs && {
+          ...refs,
+          people: onFlat(refs.people),
+          agents: onFlat(refs.agents),
+          unresolved: onFlat(refs.unresolved),
+        },
+        text: flatText(m.text, flatNames, refCtx.origin),
+      };
+    });
     // A reply carries what it answers (author + the start of its text): "@guilherme" alone, replying to a question,
     // read as an empty mention to the Claude (Nov 2026).
     const quoted = this.quotes(
@@ -7447,8 +7431,6 @@ export class Book extends DurableObject<Env> {
     autoApproved = false,
     shipped = false,
     agentId?: string,
-    /** Who its @tags are (refs plan, item 10): checked against the text (acceptClientRefs). */
-    mentions?: SentRefs,
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -7562,7 +7544,6 @@ export class Book extends DurableObject<Env> {
       agentKind: agentKind?.slice(0, 20) || undefined,
       shipped: (shipped && done) || undefined,
       agentId: agentId || undefined,
-      mentions,
     });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
@@ -8836,7 +8817,6 @@ export class Book extends DurableObject<Env> {
       routed?: boolean;
       files?: string[];
       poll?: { question: string; options: string[]; multi?: boolean };
-      mentions?: SentRefs;
     },
   ): Promise<PostMessageResponse> {
     this.bind(bookId);
@@ -8895,7 +8875,6 @@ export class Book extends DurableObject<Env> {
         ? this.addMessage(thread, email, text, {
             files,
             clientId,
-            mentions: send?.mentions,
           })
         : null;
     const polled = poll
@@ -10249,7 +10228,6 @@ export class Book extends DurableObject<Env> {
           files,
           replyTo,
           clientId: m.client_id,
-          mentions: m.mentions,
         });
         // The file open beside the chat when they wrote (Gui #2408): "isso aqui" means that page, so their Claude
         // gets it with the message (read_room viewing).
@@ -10480,7 +10458,6 @@ export class Book extends DurableObject<Env> {
           Number(m.id),
           { email, agent: false },
           m.t === "msg.edit" ? m.text : null, // raw-text: the edit as the client sent it (stored)
-          m.t === "msg.edit" ? m.mentions : undefined,
         );
         if (!r.ok) return new Refused(r.error);
         this.ctx.waitUntil(

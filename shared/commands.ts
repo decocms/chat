@@ -8,21 +8,6 @@ const num = z.number();
 /** A send's client_id: a random id (crypto.randomUUID()) made once per send and sent again on each retry of it. */
 export const CLIENT_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 export const ClientIdSchema = z.string().check(z.regex(CLIENT_ID_PATTERN));
-/** Who the composer picked for each @tag (shared/refs/resolve.ts SentRefs): spans of the sent text, after its trim.
- *  The server keeps only what the text allows (acceptClientRefs). */
-const sentSpan = { start: num, end: num };
-export const SentRefsSchema = z.object({
-  people: z.optional(
-    z
-      .array(z.object({ email: z.string(), ...sentSpan }))
-      .check(z.maxLength(50)),
-  ),
-  agents: z.optional(
-    z
-      .array(z.object({ agent_id: z.string(), ...sentSpan }))
-      .check(z.maxLength(50)),
-  ),
-});
 export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({
     t: z.literal("msg"),
@@ -33,7 +18,6 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     viewing: z.optional(z.string()), // the file open beside the chat (#2408)
     // The same on each retry of this send: the room answers a retry with the first message (Book.byClientId).
     client_id: z.optional(ClientIdSchema),
-    mentions: z.optional(SentRefsSchema),
     // People of your company that the text @mentions, picked with "Convidar" in the composer: the room lets them in
     // (open to the company) or invites them, before the message (src/mentionInvite.ts).
     invite: z.optional(
@@ -100,7 +84,6 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     t: z.literal("msg.edit"),
     id: num,
     text: z.string(),
-    mentions: z.optional(SentRefsSchema),
   }),
   z.object({ t: z.literal("msg.delete"), id: num }),
   z.object({ t: z.literal("msg.history"), id: num }),

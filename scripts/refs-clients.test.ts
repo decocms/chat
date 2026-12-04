@@ -6,29 +6,13 @@ import {
 } from "../web/features/composer/model";
 import { fieldView, fromView } from "../web/features/composer/fieldTokens";
 import { expect, test } from "bun:test";
-import { canonicalText, refTags, sentRefsOf } from "../shared/refs";
+import { canonicalText, refTags } from "../shared/refs";
 import { storageDrafts } from "../web/features/composer/draftStore";
 import {
   agentsByIdOf,
   mentionAuthor,
   rosterAgents,
 } from "../web/features/chat/model";
-
-test("sentRefsOf: picks that still match the text, the others dropped", () => {
-  const text = "@bruna olha @bruna-claude";
-  const picks = [
-    { kind: "person" as const, id: "bruna@x", start: 0, end: 6 },
-    { kind: "agent" as const, id: "a_b", start: 12, end: 25 },
-    // Edited away: the span is no tag any more.
-    { kind: "agent" as const, id: "a_gone", start: 7, end: 11 },
-  ];
-  expect(sentRefsOf(text, picks)).toEqual({
-    people: [{ email: "bruna@x", start: 0, end: 6 }],
-    agents: [{ agent_id: "a_b", start: 12, end: 25 }],
-  });
-  expect(sentRefsOf("texto novo", picks)).toBeUndefined();
-  expect(sentRefsOf(text, [])).toBeUndefined();
-});
 
 test("refTags and canonicalText: a renamed agent under its current name; unknown ids stay as typed", () => {
   const text = "@bruna-claude e @bruna, @velho";

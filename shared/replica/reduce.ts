@@ -155,6 +155,8 @@ export function reduceRoom(
           {
             text: event.text, // raw-text: the replica keeps the stored text (rendered as markdown)
             ...(event.edited !== undefined ? { edited: event.edited } : {}),
+            // An edited text is stored with its mentions as links (PR 3): its old refs would point at the old text.
+            ...(event.edited !== undefined ? { refs: undefined } : {}),
           };
       return {
         ...s,
