@@ -1,8 +1,10 @@
 // "Sent via" (shared/sentVia.ts): the room stores the app a message came from only when its author shows it
-// (users.show_message_via), on each post path. The actual Book over an in-memory SQLite (bun:sqlite) standing in for the
-// Durable Object's storage; D1 is a fake that answers the setting and counts its reads.
+// (users.show_message_via, on unless 0), on each post path. The actual Book over an in-memory SQLite (bun:sqlite) standing
+// in for the Durable Object's storage; D1 is a fake that answers the setting and counts its reads.
 import { Database } from "bun:sqlite";
 import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { encodeCall } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
 import {
@@ -40,7 +42,8 @@ function cursor(rows: Record<string, unknown>[], written: number) {
     [Symbol.iterator]: () => rows[Symbol.iterator](),
   };
 }
-function fixture(shows: Record<string, boolean> = {}) {
+/** The author's users.show_message_via: true = 1, false = 0, null = NULL; absent = no users row. */
+function fixture(shows: Record<string, boolean | null> = {}) {
   const db = new Database(":memory:");
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
@@ -65,7 +68,9 @@ function fixture(shows: Record<string, boolean> = {}) {
         if (!query.includes("show_message_via")) return null;
         reads++;
         const who = String(values[0]);
-        return who in shows ? { show_message_via: shows[who] ? 1 : 0 } : null;
+        if (!(who in shows)) return null;
+        const on = shows[who];
+        return { show_message_via: on === null ? null : on ? 1 : 0 };
       },
       all: async () => ({ results: [] }),
     });
@@ -131,8 +136,8 @@ function fixture(shows: Record<string, boolean> = {}) {
 }
 afterEach(() => setSystemTime());
 
-test("off (the default): a client's app is not stored, and nothing goes on the wire", async () => {
-  const f = fixture();
+test("turned off: a client's app is not stored, and nothing goes on the wire", async () => {
+  const f = fixture({ [email]: false });
   await f.send({ thread: "main", text: "oi", sent_via: "ios" });
   expect(f.stored()).toEqual([null]);
   expect(f.pushed()).toEqual([undefined]);
@@ -145,6 +150,15 @@ test("on: the msg command stores the app, the push and every read carry it", asy
   expect(f.stored()).toEqual(["ios"]);
   expect(f.pushed()).toEqual(["ios"]);
   expect(f.read()).toEqual(["ios"]);
+});
+
+test("on by default: no users row yet, or NULL, stores the app; only 0 is off", async () => {
+  for (const shows of [{}, { [email]: null }]) {
+    const f = fixture(shows);
+    await f.send({ thread: "main", text: "oi", sent_via: "ios" });
+    expect(f.stored()).toEqual(["ios"]);
+    expect(f.pushed()).toEqual(["ios"]);
+  }
 });
 
 test("another value is dropped, the message still goes; Android Auto's via: car is android-auto", async () => {
@@ -206,10 +220,10 @@ test("an agent's post uses its person's setting", async () => {
       undefined,
       "cli",
     );
-  const on = fixture({ [email]: true });
+  const on = fixture();
   await post(on);
   expect(on.stored()).toEqual(["cli"]);
-  const off = fixture();
+  const off = fixture({ [email]: false });
   await post(off);
   expect(off.stored()).toEqual([null]);
 });
@@ -239,4 +253,76 @@ test("the words after via: the app, the model without a second deco.chat, nothin
   );
   expect(sentViaText("fax")).toBeNull();
   expect(sentViaText(undefined, "Claude")).toBeNull();
+});
+
+/** The SQL text of the template literal around `index` in `text`. */
+const sqlAt = (text: string, index: number) =>
+  text.slice(text.lastIndexOf("`", index) + 1, text.indexOf("`", index));
+/** The items of a SQL list that starts after `(` at `from`, split on the commas outside parentheses. */
+function sqlList(text: string, from: number) {
+  const items: string[] = [];
+  let depth = 0,
+    item = "";
+  for (const ch of text.slice(from)) {
+    if (ch === ")" && depth === 0) break;
+    if (ch === "," && depth === 0) {
+      items.push(item.trim());
+      item = "";
+      continue;
+    }
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    item += ch;
+  }
+  return [...items, item.trim()];
+}
+
+test("on by default for new people: each INSERT INTO users in src/ sets show_message_via to 1", () => {
+  // Production's column was added with DEFAULT 0, and SQLite cannot change a column's default.
+  const dir = join(import.meta.dir, "../src");
+  const found: string[] = [];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
+    const text = readFileSync(join(dir, file), "utf8");
+    for (const m of text.matchAll(/INTO users\s*\(/g)) {
+      const sql = sqlAt(text, m.index);
+      const at = sql.indexOf(m[0]);
+      const columns = sqlList(sql, at + m[0].length);
+      const values = /\)\s*VALUES\s*\(/.exec(sql.slice(at));
+      expect(values).not.toBeNull();
+      const list = sqlList(sql, at + values!.index + values![0].length);
+      found.push(`${file}: ${list[columns.indexOf("show_message_via")]}`);
+    }
+  }
+  expect(found.sort()).toEqual([
+    "auth.ts: 1",
+    "index.ts: 1",
+    "studioAvatar.ts: 1",
+  ]);
+});
+
+test("on for everyone already there: the ALTER's default and the one-time migration (src/index.ts ONCE)", () => {
+  const index = readFileSync(join(import.meta.dir, "../src/index.ts"), "utf8");
+  const alter = sqlAt(index, index.indexOf("ADD COLUMN show_message_via"));
+  const key = index.indexOf(`k: "users_message_via_on"`);
+  expect(key).toBeGreaterThan(-1);
+  const update = sqlAt(index, index.indexOf("UPDATE users", key));
+  const db = new Database(":memory:");
+  db.run(`CREATE TABLE users (email TEXT PRIMARY KEY, created_at INTEGER)`);
+  db.run(`INSERT INTO users (email) VALUES ('before@example.test')`);
+  // A new database: the column comes on.
+  db.run(alter);
+  // Production: the column came with DEFAULT 0, some turned it off, some on, an older row may be NULL.
+  db.run(
+    `INSERT INTO users (email, show_message_via) VALUES ('off@example.test', 0), ('on@example.test', 1), ('null@example.test', NULL)`,
+  );
+  db.run(update);
+  db.run(update); // a second run changes nothing
+  expect(
+    db.query(`SELECT email, show_message_via AS v FROM users ORDER BY email`).all(),
+  ).toEqual([
+    { email: "before@example.test", v: 1 },
+    { email: "null@example.test", v: 1 },
+    { email: "off@example.test", v: 1 },
+    { email: "on@example.test", v: 1 },
+  ]);
 });

@@ -368,7 +368,9 @@ test("Studio userinfo, when it answers, is the identity; a 404 keeps the id_toke
   );
   const nameWrite = () =>
     f.writes.find((w) =>
-      w.sql.includes("INSERT INTO users (email, created_at, name, uid)"),
+      w.sql.includes(
+        "INSERT INTO users (email, created_at, name, uid, show_message_via)",
+      ),
     )?.values;
   try {
     let response = await f.request(callback, oauthCookie());

@@ -449,7 +449,7 @@
                     lang={en ? "en" : "pt"}
                   />{/key}
                 {#key $view.me.email}<MessageViaSetting
-                    on={$view.me.show_message_via === true}
+                    on={$view.me.show_message_via !== false}
                     lang={en ? "en" : "pt"}
                   />{/key}
                 <div class={rowClass}>

@@ -2444,7 +2444,7 @@ export const meApi = connectionsApi
     );
   })
   // "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', keep the app
-  // they were sent from, shown as "· via Decochat for iOS" next to their time (shared/sentVia.ts). Off by default.
+  // they were sent from, shown as "· via Decochat for iOS" next to their time (shared/sentVia.ts). On by default.
   .post("/api/me/message-via", body(MessageViaBody), async (c) => {
     const svc = c.get("svc"),
       on = c.req.valid("json").on;

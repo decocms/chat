@@ -6,7 +6,7 @@
   import Switch from "../../lib/studio/Switch.svelte";
 
   /**
-   * Settings → Account: show where I send my messages from, off by default. On, your new messages (and your agents')
+   * Settings → Account: show where I send my messages from, on by default. On, your new messages (and your agents')
    * keep the app they were sent from, shown as "· via Decochat for iOS" next to their time (shared/sentVia.ts). The
    * server stores it (src/book.ts sentViaFor); this only saves it. Same row as AutoApproveSetting.
    */

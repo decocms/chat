@@ -351,8 +351,9 @@ const ALTERS = [
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
-  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): 1 = on.
-  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 0`,
+  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
+  // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
+  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
@@ -418,6 +419,16 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
       db.prepare(`UPDATE users SET uid = ${USER_UID} WHERE uid IS NULL`),
       db.prepare(
         `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
+      ),
+    ],
+  },
+  // "Mostrar de onde envio minhas mensagens" on by default (the owner, Dec 4 2026): on for everyone already there, also
+  // who turned it off in the ~3 h it was off by default. After the ALTER that adds the column.
+  {
+    k: "users_message_via_on",
+    run: (db) => [
+      db.prepare(
+        `UPDATE users SET show_message_via = 1 WHERE show_message_via IS NOT 1`,
       ),
     ],
   },
@@ -1067,7 +1078,7 @@ app.use("*", async (c, next) => {
     knownUsers.add(email);
     c.executionCtx.waitUntil(
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
+        `INSERT OR IGNORE INTO users (email, created_at, uid, show_message_via) VALUES (?, ?, ${USER_UID}, 1)`,
       )
         .bind(email, Date.now())
         .run()

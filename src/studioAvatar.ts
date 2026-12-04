@@ -46,7 +46,7 @@ export async function syncStudioAvatar(env: Pick<Env, "DB" | "FILES">, email: st
   await env.FILES.put(`avatars/${email}`, bytes, { httpMetadata: { contentType: type } });
   // The WHERE checks once more, in the same statement as the write.
   await env.DB.prepare(
-    `INSERT INTO users (email, created_at, avatar, avatar_src, uid) VALUES (?, ?, ?, 'studio', lower(hex(randomblob(13))))
+    `INSERT INTO users (email, created_at, avatar, avatar_src, uid, show_message_via) VALUES (?, ?, ?, 'studio', lower(hex(randomblob(13))), 1)
      ON CONFLICT(email) DO UPDATE SET avatar = excluded.avatar, avatar_src = excluded.avatar_src
      WHERE users.avatar IS NULL OR users.avatar_src IN ('google', 'github', 'studio')`,
   )

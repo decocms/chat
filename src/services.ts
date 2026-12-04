@@ -323,7 +323,7 @@ export async function meFor(
     folders: keep("folders", MeFolder, folders),
     read_receipts: me?.read_receipts !== 0,
     auto_approve: me?.auto_approve === 1,
-    show_message_via: me?.show_message_via === 1,
+    show_message_via: me?.show_message_via !== 0,
     archived_dms: Number(me?.archived_dms ?? 0),
     counts,
     waits: keep(

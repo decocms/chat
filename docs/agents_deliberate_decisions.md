@@ -4943,4 +4943,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Rewrite `messages.agent_name` on rename (every place that stores a copy, such as replicas and native clients, would still be stale). Put removed rows in `roster` with a flag (an older client would list them as live agents).
 - Risk: low. A projection of the room on each draw, which allocates only the rows whose name changed.
 - Undo: Revert the commit.
+
+### 2026-12-04 · feat/sent-via-default-on · "Sent via" on by default: how
+
+- Agent: Claude Opus 5.5
+- Context: The owner asked to make "Mostrar de onde envio minhas mensagens" (`users.show_message_via`) on by default, also for the people already there. Production's column has `DEFAULT 0`, and SQLite cannot change the default of a column.
+- Decision:
+  - Each `INSERT INTO users` (`src/index.ts`, `src/auth.ts`, `src/studioAvatar.ts`) sets `show_message_via = 1`. A test in `scripts/sent-via.test.ts` reads `src/` and fails when an insert does not. The `ALTER` says `DEFAULT 1` for a new database.
+  - The people already there: a one-time migration in `ONCE` (`users_message_via_on`, `UPDATE users SET show_message_via = 1 WHERE show_message_via IS NOT 1`), marked done in `schema_v`. The owner accepted that a person who turned it off in the ~3 hours of "off by default" gets it on again.
+  - Each read is "on unless 0", as `read_receipts`: the `me` answer (`src/services.ts`), the room's cached read (`Book.sentViaFor`, also with no users row) and the web (`AccountPanel`, a `me` without the field).
+- Other options: A SQLite trigger that sets 1 after each insert (hidden, one more write). A new column `hide_message_via` (a new migration and two names for one setting).
+- Risk: low.
+- Undo: Revert the commit. The rows stay 1: to turn the setting off for everyone again, add a new `ONCE` step.
 - Status: open
