@@ -42,6 +42,9 @@ export type ComposerProps = {
   upload: ComposerUpload;
   navigate: (id: number) => void;
   agents?: readonly ComposerAgent[];
+  /** The room's agents by full form (shared/refs agentFullForms, from the roster): `@<handle>-<agent>` and the old
+   *  order are tinted as the chat's chips are. */
+  agentsByFull?: Readonly<Record<string, string>>;
   /** The rooms `#` suggests. */
   rooms?: readonly ComposerRoom[];
   /** People of your company domain: `@` offers the ones not in the room after its members. */

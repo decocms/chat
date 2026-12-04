@@ -10,6 +10,7 @@
   import { roomHasThread } from "../../../shared/call";
   import { COMPOSER_FRAME } from "./shape";
   import { AGENT_HANDLE } from "../../../shared/agentNames";
+  import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
   import { onDestroy, onMount, untrack } from "svelte";
@@ -56,6 +57,7 @@
     upload,
     navigate,
     agents = [],
+    agentsByFull = {},
     rooms = [],
     colleagues = [],
     hidden = false,
@@ -644,7 +646,17 @@
       knownMention(handle, room, vb.knownNames) ||
       invitePicks.has(handle.toLowerCase()) ||
       AGENT_HANDLE.test(handle.toLowerCase()) ||
-      agents.some((agent) => agent.email === room.me && agent.name === handle)}
+      agents.some(
+        (agent) => agent.email === room.me && agent.name === handle,
+      ) ||
+      // Another person's agent by its full form, as the chat's chips read it (chat/model.ts mentionAuthor), and
+      // whatever the @ list picked here.
+      Object.hasOwn(agentsByFull, foldHandle(handle)) ||
+      refPicks.some(
+        (pick) =>
+          pick.kind === "agent" &&
+          $draft.text.slice(pick.start + 1, pick.end) === handle,
+      )}
     links={(text) =>
       roomLinks(text, rooms, room, window.location.href, {
         read: (link) => {

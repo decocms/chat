@@ -11,6 +11,7 @@
 //  e  the purple chip (bg-brand-purple) for each way an agent is named: your own by short name, another person's by
 //     `<handle>-<agent>` and by the old `<agent>-<handle>`; live (sent while the page is open, before its refs are
 //     written) and with no refs at all
+//  f  the same forms are purple inside the composer while typing, before the send (ChatField's mention tint)
 // The agent seat is written straight into the Worker's local D1 (TEST_WORKER_STATE): the app has no way to add one
 // without a machine. Every case runs; the script fails at the end if any failed, and writes results.json and a
 // screenshot per case.
@@ -322,6 +323,34 @@ try {
     await open(ana, room);
     await check(ana, "with refs");
     await stripped.screenshot({ path: `${output}/e-norefs.png` });
+  });
+
+  await run("f-purple-in-composer", async () => {
+    const handle =
+      (
+        results["d-other-persons-agent-in-autocomplete"]?.detail as {
+          handle?: string;
+        }
+      )?.handle?.slice(1, -"-revisor".length) ?? "ana-chips";
+    const tinted = async (page: Page, typed: string[]) => {
+      await open(page, room);
+      const field = page.locator("[data-composer] textarea").first();
+      await field.click();
+      await field.pressSequentially(typed.join(" ") + " x");
+      await page.keyboard.press("Escape");
+      for (const tag of typed) {
+        const mark = page.locator("[data-field-mention]").filter({
+          hasText: new RegExp(`^${tag.replace(/[.-]/g, "\\$&")}$`),
+        });
+        await expect(mark, `composer tint: ${tag}`).toHaveCount(1);
+        await expect(mark).toHaveClass(/bg-brand-purple/);
+      }
+      await field.fill("");
+    };
+    const bia = await person("bia-chips@example.com");
+    await tinted(bia, [`@${handle}-revisor`, `@revisor-${handle}`]);
+    await bia.screenshot({ path: `${output}/f-other.png` });
+    await tinted(ana, ["@revisor"]);
   });
 } finally {
   await writeFile(
