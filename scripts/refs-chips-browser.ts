@@ -587,18 +587,22 @@ try {
     );
     const bia = await person("bia-chips@example.com");
     await bia.goto(`${base}/`);
-    // The item is a row of the Inbox (its open button) or a card of the Home desk, whichever this layout draws.
+    // The room's item opens in the Home's workspace (it may already be open: the Home reopens the last one).
+    const workspaceField = bia.locator(
+      "[data-task-workspace] [data-composer] textarea",
+    );
     const item = bia
       .locator("[data-room-inbox-message], [data-inbox-row], [data-home-card]")
       .filter({ hasText: "mcase" })
       .first();
-    await expect(item).toBeVisible();
+    await expect(workspaceField.or(item).first()).toBeVisible();
     await bia.screenshot({ path: `${output}/m-inbox.png` });
-    const openButton = item.locator("[data-inbox-open]");
-    if (await openButton.count()) {
+    if (!(await workspaceField.count())) {
       await item.hover();
-      await openButton.first().click();
-    } else await item.click();
+      const openButton = item.locator("[data-inbox-open]");
+      if (await openButton.count()) await openButton.first().click();
+      else await item.click();
+    }
     const field = bia
       .locator("[data-task-workspace] [data-composer] textarea")
       .first();
