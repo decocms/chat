@@ -641,46 +641,6 @@ test("a Markdown table keeps one row per line (tr is an allowed tag)", () => {
   expect(tags("tr")).toBe(4);
   expect(tags("td")).toBe(6);
 });
-test("another person's agent by its full form is a chip with no refs: <handle>-<agent>, and the old order", () => {
-  const agents = (nodes: readonly RichNode[]) =>
-    walk(nodes).flatMap((node) =>
-      node.kind === "agent-mention"
-        ? [[node.name, node.owner, node.yours]]
-        : [],
-    );
-  const fullForms = {
-    "pedro-claude": {
-      agent: "claude",
-      email: "pedro@test.com",
-      ownerName: "Pedro",
-    },
-    "claude-pedro": {
-      agent: "claude",
-      email: "pedro@test.com",
-      ownerName: "Pedro",
-    },
-  };
-  const nodes = richText("@pedro-claude e @claude-pedro olhem", "human", {
-    ...context,
-    author: { email: "other@test.com", name: "Gimenes", fullForms },
-  });
-  // As a chip from refs: the agent under its name ("Pedro's claude" to others).
-  expect(text(nodes)).toBe("@claude e @claude olhem");
-  expect(agents(nodes)).toEqual([
-    ["claude", "pedro@test.com", false],
-    ["claude", "pedro@test.com", false],
-  ]);
-  // A person's tag wins, as on the server.
-  const person = richText("@José", "human", {
-    ...context,
-    author: {
-      email: "other@test.com",
-      name: "Gimenes",
-      fullForms: { josé: fullForms["pedro-claude"] },
-    },
-  });
-  expect(agents(person)).toEqual([]);
-});
 test("a bare short name is no agent: @claude from someone with no claude is text; @pedro-claude is a chip", () => {
   const agents = (nodes: readonly RichNode[]) =>
     walk(nodes).flatMap((node) =>
@@ -743,6 +703,12 @@ test("an agent is a chip only by its full form: @claude to its human, '<name>'s 
   expect([own.yours, agentMentionLabel(own, t)]).toEqual([true, "@claude"]);
   // No author (an agent's or @vibe's message): no chips.
   expect(chips(richText("@gimenes-claude", "human", context))).toEqual([]);
+  // A person's tag wins, as on the server.
+  const person = richText("@José", "human", {
+    ...context,
+    author: { ...author, fullForms: { josé: fullForms["gimenes-claude"] } },
+  });
+  expect(chips(person)).toEqual([]);
 });
 test("the session renders again when the author's full forms change", () => {
   const session = createRichSession();

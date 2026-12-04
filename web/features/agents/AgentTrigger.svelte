@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import AgentMark from "./AgentMark.svelte";
+  import AgentStatusMark from "./AgentStatusMark.svelte";
   import type { RoomAgentSession } from "./room";
   import { agentMark, agentPresence, agentStatus } from "./model";
   import { runnerPath } from "./runner";
@@ -49,7 +49,11 @@
       if (owner.current()) onopen();
     }}
     ><span class="relative flex size-7 shrink-0 items-center justify-center"
-      ><AgentMark state={mark.state} count={mark.count} on={mark.on} /></span
+      ><AgentStatusMark
+        state={mark.state}
+        count={mark.count}
+        on={mark.on}
+      /></span
     ><span class="min-w-0 flex-1 truncate">{label}</span></button
   >{:else if $view.data}<IconButton
     data-agent-trigger
@@ -61,7 +65,7 @@
     onclick={() => {
       if (owner.current()) onopen();
     }}
-    ><AgentMark
+    ><AgentStatusMark
       state={mark.state}
       count={mark.count}
       on={mark.on}

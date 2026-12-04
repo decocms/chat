@@ -24,9 +24,8 @@ const AGENT_MARKS: Record<AgentProvider, string> = {
   copilot: "◉",
   opencode: "▣",
 };
-/** The one kind → {bg, fg, mark} map: every agent avatar (AgentMark.svelte) reads it, so Claude is always the orange
- *  ✻ tile and Codex always the black/white ◎, wherever the agent shows. */
-/** The tinted tile behind an agent's glyph: text glyphs on the provider's color, not brand logos. */
+/** The tinted tile behind an agent's glyph, by kind: text glyphs on the provider's color, not brand logos. Every agent
+ *  avatar (AgentMark.svelte) reads it, so Claude is always the orange ✻ tile and Codex always the black/white ◎. */
 export const AGENT_TILES: Record<AgentProvider, string> = {
   claude: "bg-agent-claude text-agent-claude-foreground",
   codex: "bg-agent-codex text-agent-codex-foreground",

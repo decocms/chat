@@ -1,8 +1,7 @@
 import {
   agentFullForms,
-  agentFullName,
+  agentTagOf,
   canonicalText,
-  ownerHandle,
   parseRefs,
   refTags,
   type RefAgents,
@@ -631,19 +630,8 @@ export function mentionAuthor(
           refs: Object.fromEntries(
             Object.entries(tags).flatMap(([tag, to]) => {
               if ("email" in to) return [[tag, { email: to.email }]];
-              const seat = vb.agentsById?.[to.agent_id];
-              return seat
-                ? [
-                    [
-                      tag,
-                      {
-                        agent: seat.name,
-                        email: seat.email,
-                        ownerName: vb.name(seat.email),
-                      },
-                    ],
-                  ]
-                : [];
+              const s = seat(to.agent_id);
+              return s ? [[tag, s]] : [];
             }),
           ),
         }
@@ -665,10 +653,7 @@ export function agentsByIdOf(
               {
                 name: r.name,
                 email: r.email,
-                full: agentFullName(
-                  r.name,
-                  ownerHandle(r.email, handles[r.email]),
-                ),
+                full: agentTagOf(r.name, r.email, handles),
               },
             ],
           ]

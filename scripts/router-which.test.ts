@@ -8,7 +8,7 @@ import { address, choices, picked, type AddrSeat } from "../src/router-rule";
 import { PICK_NO, PICK_YES, whichOf, type AgentChoice } from "../src/router-jev";
 
 const seat = (name: string, o: Partial<AddrSeat> = {}): AddrSeat => ({ id: `id-${name}`, name, on: true, online: true, role: null, ...o });
-const human = { from: "human" as const, at: [] as string[], reply_agent: null, thread_owner: null };
+const human = { from: "human" as const, at: [] as string[], reply_agent: null, thread_owner: null, owner: "o" };
 
 test("a reply or a thread owner offline: it waits when its computer is online (resumes), else the live agents get it", () => {
   const live = seat("claude");
@@ -21,7 +21,7 @@ test("a reply or a thread owner offline: it waits when its computer is online (r
   // Switched off: never, even when it would come back.
   expect(address({ ...human, reply_agent: "claude-2" }, [live, seat("claude-2", { on: false, resumes: true })])).toMatchObject({ names: ["claude"], by: "any" });
   // An explicit @name always waits for an agent that is on, online or not.
-  expect(address({ ...human, at: ["claude-2"] }, [live, seat("claude-2", { online: false })])).toMatchObject({ names: ["claude-2"], by: "at" });
+  expect(address({ ...human, at: ["o-claude-2"] }, [live, seat("claude-2", { online: false })])).toMatchObject({ names: ["claude-2"], by: "at" });
 });
 
 test("the router may pick only for an ambiguous message with two or more agents to choose from", () => {
@@ -30,7 +30,7 @@ test("the router may pick only for an ambiguous message with two or more agents 
   expect(choices(any, two)?.map((s) => s.name)).toEqual(["claude", "codex"]);
   // One live agent, or a message that already says which: nothing to pick.
   expect(choices(address(human, [seat("claude")]), [seat("claude")])).toBeNull();
-  expect(choices(address({ ...human, at: ["codex"] }, two), two)).toBeNull();
+  expect(choices(address({ ...human, at: ["o-codex"] }, two), two)).toBeNull();
   // A role agent is not a choice; an offline agent that resumes is.
   const mixed = [seat("claude"), seat("revisor", { role: "revisor" }), seat("codex", { online: false, resumes: true }), seat("gone", { online: false })];
   expect(choices(address(human, mixed), mixed)?.map((s) => s.name)).toEqual(["claude", "codex"]);
@@ -95,13 +95,11 @@ test("whichOf: not sure, all of them, or Jev down = any", async () => {
   expect(calls).toHaveLength(0);
 });
 
-test("the @ step by name reads only the person's full forms when it knows their handle; a bare short name is no agent", () => {
+test("the @ step by name reads only the person's full forms; a bare short name is no agent", () => {
   const seat = (name: string): AddrSeat => ({ id: `id-${name}`, name, on: true, online: true, role: null });
   const seats = [seat("claude"), seat("claude-2")];
   const msg = { from: "human" as const, reply_agent: null, thread_owner: null, owner: "ana" };
   expect(address({ ...msg, at: ["ana-claude-2"] }, seats)).toMatchObject({ names: ["claude-2"], by: "at" });
-  // The old order, `<agent>-<handle>`, still names it.
-  expect(address({ ...msg, at: ["claude-2-ana"] }, seats)).toMatchObject({ names: ["claude-2"], by: "at" });
   // A bare @claude-2 names no agent: every live one, as with no @.
   expect(address({ ...msg, at: ["claude-2"] }, seats)).toMatchObject({ names: ["claude", "claude-2"], by: "any" });
   // A sandbox (not a seat here) by its full form is addressed too, and none of the seats gets it.

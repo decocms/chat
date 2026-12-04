@@ -418,7 +418,8 @@
           AGENT_TILES[agentProvider(workers[0].kind || workers[0].who)],
         ]}
       >
-        <!-- One squircle per kind of agent (two Claudes are still one ✻), with the people they work for stacked on its corner. -->
+        <!-- One squircle per kind of agent (two Claudes are still one ✻), with the people they work for stacked on its corner.
+             Not AgentMark: tone on tone, a wash of the bar's own color (AgentMark's tile sets its own colors over Avatar's muted fill). -->
         <div class="flex shrink-0 items-end">
           <span class="flex -space-x-1.5">
             {#each [...new Set(workers.map( (w) => agentProvider(w.kind || w.who) ))].slice(0, 3) as provider (provider)}<span

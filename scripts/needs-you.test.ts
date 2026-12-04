@@ -81,7 +81,7 @@ function d1(db: Database) {
 
 test("the server's SQL counts like needsYou, over every wait, with no cap", async () => {
   const db = new Database(":memory:");
-  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT);
+  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
     CREATE TABLE books (id TEXT, title TEXT);`);
   const me = "voce@example.com",

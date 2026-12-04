@@ -4663,3 +4663,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. Habits: people who type `@claude` reach all their agents, not one. The rules, SKILL.md and llms.txt say how to write it.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-03 · refs-cleanup · The first order `<agent>-<handle>` no longer resolves
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes approved removing the old order ("Faz tudo, inclusive tirar a ordem antiga"). It was the full form for a few hours only.
+- Decision:
+  - `agentOldFullName` is gone: resolveRefs, acceptClientRefs, the router's @ step, `to_own_agent`, read_room's `to_agent` and the chips' text fallback read only `<handle>-<agent>`. Stored refs keep their chips (they name the agent by id).
+  - `AddrMsg.owner` is required: the @ step by name has no short-name fallback.
+  - A hook question of your agent (wait a<msg>) stores its kind (`waits.via`), so the Inbox shows its tile.
+- Other options: Keep the old order for messages written in those hours.
+- Risk: low. A message from those hours that has no refs and names `@claude-bruna` now reads as text.
+- Undo: Revert the commit.
+- Status: open

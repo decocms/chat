@@ -1,6 +1,6 @@
 // Ids and names to what people and agents read. PR 1 of the refs plan: the labels that call sites built by hand,
-// moved here with the same bytes, and the agent full form (`<handle>-<agent>`, refs plan PR 3;
-// it was `<agent>-<handle>` for a few hours, and resolve still reads that order: agentOldFullName).
+// moved here with the same bytes, and the agent full form (`<handle>-<agent>`, refs plan PR 3): the only way an agent
+// is mentioned, by everyone.
 import { foldHandle } from "../mention";
 
 /** An agent's handle as it is written in a message and in tool results: `@<name>`. */
@@ -30,28 +30,18 @@ export const ownerHandle = (email: string, handle: string | null | undefined) =>
  *  comes first, so typing their handle finds their agents (Gimenes). Derived, never stored. */
 export const agentFullName = (name: string, handle: string) =>
   foldHandle(`${handle}-${name}`);
-/** The full form as it first shipped, `<agent>-<handle>` (`@claude-bruna`): read by resolve when it names exactly one
- *  agent and nothing else, so messages written then keep resolving. Never written. */
-export const agentOldFullName = (name: string, handle: string) =>
-  foldHandle(`${name}-${handle}`);
+/** The full form of `email`'s agent `name`, from the room's handles (email → users.handle). */
+export const agentTagOf = (
+  name: string,
+  email: string,
+  handles: Readonly<Record<string, string | null | undefined>>,
+) => agentFullName(name, ownerHandle(email, handles[email]));
 
 /** The room's agents by the full form a text names them with (a message with no refs: a live one before its refs
- *  are written, or an old cached one): `<handle>-<agent>`, and the old `<agent>-<handle>` when exactly one agent has it
- *  and it is no agent's full form (as shared/refs/resolve.ts reads it). Keyed by folded tag, valued by agent id. */
+ *  are written, or an old cached one). Keyed by folded tag, valued by agent id. */
 export function agentFullForms(agents: RefAgents): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [id, a] of Object.entries(agents)) if (a.full) out[a.full] = id;
-  const old = new Map<string, string | null>();
-  for (const [id, a] of Object.entries(agents)) {
-    if (!a.full) continue;
-    const handle = a.full.slice(
-      0,
-      a.full.length - foldHandle(a.name).length - 1,
-    );
-    const key = agentOldFullName(a.name, handle);
-    old.set(key, old.has(key) || key in out ? null : id);
-  }
-  for (const [key, id] of old) if (id) out[key] = id;
   return out;
 }
 
@@ -106,7 +96,7 @@ export function canonicalText(
         ? [
             {
               ...a,
-              to: `@${seat.full ?? agentFullName(seat.name, ownerHandle(seat.email, handles[seat.email]))}`,
+              to: `@${seat.full ?? agentTagOf(seat.name, seat.email, handles)}`,
             },
           ]
         : [];

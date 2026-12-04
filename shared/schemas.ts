@@ -940,6 +940,8 @@ export const MeWait = z.object({
   text: z.string(),
   ts: z.number(),
   about: z.optional(str),
+  /** A wait from your agent (a<msg>, its hook question): its kind, for its tile. Null on other waits and older rows. */
+  via: z.optional(str),
 });
 export const MeData = z.object({
   email: z.string(),
