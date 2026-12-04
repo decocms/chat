@@ -2,6 +2,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import AgentMark from "../../lib/components/AgentMark.svelte";
+  import { FOOT_FACE } from "./footShape";
   import type { AgentKind } from "../../../shared/agentKinds";
   /** An agent's tile by its kind (the shared AgentMark, so it matches the chat and the @ list), or a cloud or
    *  computer icon. */
@@ -18,9 +19,10 @@
 
 {#if kind === "cloud" || kind === "computer"}<span
     aria-hidden="true"
+    data-avatar="agent"
     class={cn(
       "flex shrink-0 items-center justify-center bg-muted text-foreground",
-      size === "md" ? "size-8 rounded-lg text-sm" : "size-6 rounded-md text-xs",
+      size === "md" ? cn(FOOT_FACE, "text-sm") : "size-6 rounded-md text-xs",
       dim && "opacity-50",
     )}
     ><Icon
@@ -31,7 +33,7 @@
     via={kind}
     size={size === "md" ? "sm" : "xs"}
     class={cn(
-      size === "md" ? "rounded-lg text-sm" : "rounded-md text-xs",
+      size === "md" ? cn(FOOT_FACE, "text-sm") : "rounded-md text-xs",
       dim && "opacity-50",
     )}
   />{/if}

@@ -1,6 +1,12 @@
 <script lang="ts">
   import AgentFootSkeleton from "./AgentFootSkeleton.svelte";
-  import { FOOT_ROW, FOOT_SUB, FOOT_TEXT, FOOT_TITLE } from "./footShape";
+  import {
+    FOOT_FACE,
+    FOOT_ROW,
+    FOOT_SUB,
+    FOOT_TEXT,
+    FOOT_TITLE,
+  } from "./footShape";
   import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -243,13 +249,15 @@
 {#snippet face()}{#if empty}<span
       aria-hidden="true"
       data-avatar="agent"
-      class="flex size-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-dashed border-muted-foreground text-sm text-muted-foreground"
-      >{mark2}</span
+      class={cn(
+        FOOT_FACE,
+        "flex items-center justify-center border-[1.5px] border-dashed border-muted-foreground text-sm text-muted-foreground",
+      )}>{mark2}</span
     >{:else}<span class="relative shrink-0"
       ><AgentMark
         via={lead?.kind}
         spin={foot === "working"}
-        class="size-7 rounded-lg text-sm"
+        class={cn(FOOT_FACE, "text-sm")}
       /><span
         aria-hidden="true"
         class={cn(
@@ -332,8 +340,10 @@
             class="flex h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent pr-2 pl-2.5 text-left font-sans text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             onclick={startAdd}
             ><span
-              class="flex size-8 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-dashed border-muted-foreground/60"
-              ><Icon icon="plus" class="size-4" /></span
+              class={cn(
+                FOOT_FACE,
+                "flex items-center justify-center border-[1.5px] border-dashed border-muted-foreground/60",
+              )}><Icon icon="plus" class="size-4" /></span
             >{text("agentAdd")}</button
           >
         </div>

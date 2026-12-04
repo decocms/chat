@@ -594,7 +594,7 @@ test("skeletons match their real rows pixel for pixel: the same height-affecting
   loading.done();
   real.done();
   // Your agents: the skeleton row is the summary row's box (footShape.ts) with line boxes of the text's height.
-  const { FOOT_ROW, FOOT_TITLE, FOOT_SUB } =
+  const { FOOT_FACE, FOOT_ROW, FOOT_TITLE, FOOT_SUB } =
     await import("../web/features/agents/footShape");
   const { default: AgentFootSkeleton } =
     await import("../web/features/agents/AgentFootSkeleton.svelte");
@@ -615,7 +615,9 @@ test("skeletons match their real rows pixel for pixel: the same height-affecting
     set(FOOT_TITLE),
   );
   expect(tall(foot.querySelector("[data-foot-sub]"))).toEqual(set(FOOT_SUB));
-  expect(classes(foot.querySelector(":scope > *")).has("size-7")).toBe(true);
+  // Its face is every face's box (FOOT_FACE): the real one lands on its pixels.
+  const face = classes(foot.querySelector('[data-avatar="agent"]'));
+  for (const c of FOOT_FACE.split(" ")) expect(face.has(c)).toBe(true);
   unmount(app);
   target.remove();
 });
