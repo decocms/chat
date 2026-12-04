@@ -222,6 +222,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     invite: async () => {},
     removeMember: async () => null,
     pokeAgents: () => {},
+    pokeRoomAgents: () => {},
     pokeListeners: () => {},
     requestAccess: async () => "asked",
     roomOrg: async () => ({ domain: "example.com", org: null }),

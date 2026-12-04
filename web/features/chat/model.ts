@@ -657,7 +657,13 @@ export function mentionAuthor(
 /** The room's agents by id, from its roster (refs plan, item 10): computed once per roster. */
 export function agentsByIdOf(
   roster:
-    readonly { email: string; name: string; agent_id?: string }[] | undefined,
+    | readonly {
+        email: string;
+        name: string;
+        agent_id?: string;
+        removed?: boolean;
+      }[]
+    | undefined,
   handles: Readonly<Record<string, string>> = {},
 ): RefAgents {
   return Object.fromEntries(
@@ -684,7 +690,12 @@ export function rosterAgents(
   handles: Readonly<Record<string, string>> = {},
 ) {
   const agentsById = agentsByIdOf(roster, handles);
-  return { agentsById, agentsByFull: agentFullForms(agentsById) };
+  // A removed agent resolves by id (its old links and messages), but a typed full form is only a live agent's.
+  const live = agentsByIdOf(
+    roster?.filter((r) => !r.removed),
+    handles,
+  );
+  return { agentsById, agentsByFull: agentFullForms(live) };
 }
 
 /** A message's text as a copy or a quote gives it (refs plan, item 10): its @tags canonical (an agent's full form under

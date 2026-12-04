@@ -221,6 +221,8 @@ export const AckSchema = z.object({
   /** The agent's @name in the room and its kind when it acked (src/agentNames.ts); absent on older acks. */
   name: maybe(str),
   kind: maybe(str),
+  /** The agent's `a_` id: the app shows its current name and keeps it after a rename (absent on older acks). */
+  agent_id: maybe(str),
 });
 export type Ack = z.infer<typeof AckSchema>;
 export const ReminderSchema = z.object({
@@ -255,6 +257,8 @@ export const ReceiptSchema = z.object({
   /** An agent's @name in the room and its kind (src/agentNames.ts); absent on older receipts. */
   name: maybe(str),
   kind: maybe(str),
+  /** The agent's `a_` id (absent on a person's and older receipts). */
+  agent_id: maybe(str),
 });
 
 /** "O que precisa de mim aqui" asked by a person, answered by their own Claude (Gui #3011): only that person's

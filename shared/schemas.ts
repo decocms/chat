@@ -643,6 +643,9 @@ export const RosterAgent = z.object({
   agent_id: z.optional(z.string()),
   /** Its kind (claude, codex…): the tile its avatar shows, as for your own (the @ list). */
   kind: z.optional(z.string()),
+  /** Removed from the room (its seat stays, soft deleted): only for its old messages' and acks' names, never shown as
+   *  an agent of the room. Only on `roster_removed` rows (an older client reads `roster` as the live agents). */
+  removed: z.optional(z.boolean()),
 });
 export type RosterAgent = z.infer<typeof RosterAgent>;
 export const AgentsResult = z.object({
@@ -658,6 +661,9 @@ export const AgentsResult = z.object({
   callable: z.optional(z.array(CallableAgent)),
   /** Every agent of the room, of every person (their room rows and sandboxes): the only agents the app shows. */
   roster: z.optional(z.array(RosterAgent)),
+  /** The room's removed agents (and its past members' agents) by id, `removed: true`: a message or ack of theirs shows
+   *  their name by id (shared/callable.ts rosterRoom). Never listed as an agent of the room. */
+  roster_removed: z.optional(z.array(RosterAgent)),
 });
 export type AgentsResult = z.infer<typeof AgentsResult>;
 // The person's own cloud sandboxes in a room (freestyle.sh VMs; the key never leaves the server).

@@ -18,7 +18,7 @@ import {
 } from "../web/features/chat/model";
 import { lineById } from "../shared/replica/privacy";
 import { agentMark } from "../web/lib/components/agent";
-import { inRoster, rosterOf, rosterRoom } from "../shared/callable";
+import { inRoster, rosterAll, rosterOf, rosterRoom } from "../shared/callable";
 const message = (id: number, text = "text", thread = "main"): Message => ({
   id,
   text,
@@ -711,6 +711,94 @@ test("an agent that is not in the room's roster shows nowhere: no 'working' line
     true,
   );
   expect(inRoster(roster, { email: "x@test", name: "bugmac" })).toBe(false);
+});
+// Gimenes (thread c9941b41): an agent is its id everywhere; a rename changes every place at once.
+test("a rename keeps the agent's acks and receipts (by id), and every name of it (messages, acks, receipts) is the new one", () => {
+  const A = "a_renamed";
+  const r: Room = {
+    ...room([
+      { ...message(1), kind: "agent", agent_id: A, agent_name: "claude" },
+      { ...message(2), kind: "agent", agent_id: A, agent_name: "revisor" },
+      // No id (an older row): its stored name stays.
+      { ...message(3), kind: "agent", agent_name: "claude" },
+    ]),
+  };
+  r.acks = [
+    {
+      msg_id: 1,
+      email: "me@test",
+      who: "Claude",
+      name: "claude",
+      agent_id: A,
+      status: "doing",
+      ts: 5,
+    },
+  ];
+  r.receipts = [
+    {
+      email: "me@test",
+      who: "Claude",
+      name: "claude",
+      agent_id: A,
+      read: 2,
+      delivered: 2,
+    },
+  ];
+  const roster = [{ email: "me@test", name: "critico", agent_id: A }];
+  const reported: unknown[] = [];
+  const shown = rosterRoom(r, roster, (row) => reported.push(row));
+  expect(reported).toEqual([]);
+  expect(shown.messages.map((m) => m.agent_name)).toEqual([
+    "critico",
+    "critico",
+    "claude",
+  ]);
+  expect(shown.acks?.map((a) => a.name)).toEqual(["critico"]);
+  expect(shown.receipts?.map((a) => a.name)).toEqual(["critico"]);
+  expect(
+    messageFooters(shown, "main", 10)
+      .get(1)
+      ?.statuses.map((s) => s.ack.name),
+  ).toEqual(["critico"]);
+  // The stored room never changes.
+  expect(r.messages[0]!.agent_name).toBe("claude");
+  // A removed agent: its name by id, but no "doing" and no face.
+  const removed = rosterAll({
+    roster: [],
+    roster_removed: [{ email: "me@test", name: "critico", agent_id: A }],
+  })!;
+  expect(removed).toEqual([
+    { email: "me@test", name: "critico", agent_id: A, removed: true },
+  ]);
+  const gone = rosterRoom(r, removed);
+  expect(gone.acks).toEqual([]);
+  expect(gone.receipts).toEqual([]);
+  expect(gone.messages[0]!.agent_name).toBe("critico");
+  expect(inRoster(removed, { email: "me@test", name: "critico" })).toBe(false);
+  // A same-name live agent does not take a removed one's acks (by id).
+  expect(
+    inRoster(
+      [{ email: "me@test", name: "claude", agent_id: "a_new" }, ...removed],
+      {
+        email: "me@test",
+        name: "claude",
+        agent_id: A,
+      },
+    ),
+  ).toBe(false);
+});
+test("the roster dedupes by agent id: a sandbox whose seat has an id keeps it", () => {
+  expect(
+    rosterOf(
+      [{ email: "b@test", name: "vm", agent_id: "a_vm", kind: "sandbox" }],
+      [{ email: "b@test", name: "vm" }],
+    ),
+  ).toEqual([
+    { email: "b@test", name: "vm", agent_id: "a_vm", kind: "sandbox" },
+  ]);
+  expect(
+    rosterOf([{ email: "a@test", name: "old", agent_id: "a_1" }], [], true),
+  ).toEqual([{ email: "a@test", name: "old", agent_id: "a_1", removed: true }]);
 });
 test("the roster: every person's agents from their room rows and the sandboxes, with a name", () => {
   expect(
