@@ -6739,6 +6739,36 @@ export class Book extends DurableObject<Env> {
         : []),
     ]);
   }
+  // TEMPORARY (room sweep, removed by the follow-up PR after it ran everywhere; docs/housekeeping.md): wakes the room,
+  // which runs the constructor's marker fixes, then runs the refs backfill to the end (at most `batches` per call),
+  // the D1 epic index and, when asked, the classify check of the WebSocket fetch. Returns the markers.
+  async sweepRoom(bookId: string, classify: boolean, batches = 40) {
+    if (!this.get("book_id")) this.set("book_id", bookId);
+    let more = true;
+    for (let i = 0; more && i < batches; i++) more = await this.backfillRefs();
+    if (!this.get("epics_indexed")) {
+      this.set("epics_indexed", "1");
+      this.epicsChanged();
+    }
+    const unclassified =
+      !this.get("classified_at_id") &&
+      this.sql
+        .exec(
+          `SELECT 1 FROM messages WHERE author != 'ai' AND kind IS NULL LIMIT 1`,
+        )
+        .toArray().length > 0;
+    if (classify && unclassified && !(await this.ctx.storage.getAlarm()))
+      await this.ctx.storage.setAlarm(Date.now() + 5_000);
+    return {
+      epic_status: this.get("epic_status_v2") === "1",
+      ping: this.get("ping_v1") === "1",
+      thread_origin: this.get("thread_origin_v1") === "1",
+      thread_owner: this.get("thread_owner_v1") !== null,
+      refs: this.get(REFS_BACKFILL_DONE) === "1",
+      epics_indexed: this.get("epics_indexed") === "1",
+      unclassified,
+    };
+  }
   /** The room's language = its owner's (users.lang), for what @vibe writes here: notes, nudges, suggestions. */
   get en() {
     return this.get("lang") === "en";
@@ -7040,7 +7070,9 @@ export class Book extends DurableObject<Env> {
       if (
         c &&
         c.email === email &&
-        (c.agent_id && self?.id ? c.agent_id !== self.id : c.name !== self?.name)
+        (c.agent_id && self?.id
+          ? c.agent_id !== self.id
+          : c.name !== self?.name)
       )
         continue;
       const ownAgent = m.author === email && m.kind === "agent";
@@ -11071,7 +11103,9 @@ export class Book extends DurableObject<Env> {
         // and creates the epic from that message.
         // Posted as that person: in their own language, not the room owner's.
         const en = (await this.langs([email]))[email] === "en";
-        await this.warmLinks(`${picked.title} ${picked.why ?? ""} ${picked.tasks.join(" ")}`);
+        await this.warmLinks(
+          `${picked.title} ${picked.why ?? ""} ${picked.tasks.join(" ")}`,
+        );
         const tasks = picked.tasks.length
           ? `\n${en ? "Suggested tasks" : "Tarefas sugeridas"}:\n${picked.tasks.map((t) => `- ${t}`).join("\n")}`
           : "";

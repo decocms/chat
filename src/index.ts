@@ -1338,6 +1338,42 @@ export default {
           { status: 429, headers: { "retry-after": "600" } },
         );
     }
+    // TEMPORARY (room sweep, removed by the follow-up PR; docs/housekeeping.md): admin token only. One page of rooms
+    // by id after `after`; each runs its pending marker fixes (Book.sweepRoom). The caller pages with `next`.
+    if (url.pathname === "/admin/room-sweep" && request.method === "POST") {
+      if (!isAdminMcp(request, env))
+        return new Response("unauthorized", { status: 401 }); // TEMPORARY
+      const after = url.searchParams.get("after") ?? ""; // TEMPORARY
+      const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200); // TEMPORARY
+      const classify = url.searchParams.get("classify") === "1"; // TEMPORARY
+      const ids = // TEMPORARY
+      (
+        await env.DB.prepare(
+          `SELECT id FROM books WHERE id > ? ORDER BY id LIMIT ?`,
+        )
+          .bind(after, limit)
+          .all<{ id: string }>()
+      ).results.map((r) => r.id);
+      const rooms: { id: string; markers?: unknown; error?: string }[] = []; // TEMPORARY
+      for (let i = 0; i < ids.length; i += 10)
+        // TEMPORARY: 10 rooms at a time
+        rooms.push(
+          ...(await Promise.all(
+            ids.slice(i, i + 10).map((id) =>
+              bookStub(env, id)
+                .sweepRoom(id, classify)
+                .then(
+                  (markers) => ({ id, markers }),
+                  (e) => ({ id, error: String(e) }),
+                ),
+            ),
+          )),
+        );
+      return Response.json({
+        next: ids.length === limit ? ids[ids.length - 1] : null,
+        rooms,
+      }); // TEMPORARY
+    }
     if (url.pathname === "/mcp" && isAdminMcp(request, env))
       return handleMcp(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
