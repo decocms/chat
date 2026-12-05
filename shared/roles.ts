@@ -1,4 +1,4 @@
-// Agent roles (epic "Roles para agents", Nov 2026): a room file `agents/<role>.md` whose frontmatter names a role
+// Agent roles (epic "Roles for agents", Nov 2026): a room file `agents/<role>.md` whose frontmatter names a role
 // (persona-style, like Buzz's .persona.md) and whose body is that role's context. A Claude started with
 // `deco-chat listen --role <name>` is that role in the room; one without a role gets what its address gives it
 // (src/router-rule.ts address).

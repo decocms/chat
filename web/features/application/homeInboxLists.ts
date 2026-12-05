@@ -218,7 +218,7 @@ const LEAD: Partial<Record<HomeInboxKind, number>> = {
   thread: 2,
 };
 /**
- * Pra você, one row per thread (Valls, 2/12: "muitos itens da mesma thread"). The messages of a thread were already one
+ * Pra você, one row per thread (Valls, 2/12: too many items from the same thread). The messages of a thread were already one
  * row (roomInboxModel), but each task in review and the thread ready to close were rows of their own, so a thread an
  * agent finished showed its report, one row per task and the thread. Now they are one row: the lead item (LEAD), the
  * count of everything, the rest in `folded`. Your Claude's questions (a/b) stay apart: each one is answered by its own

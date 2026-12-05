@@ -9,8 +9,8 @@
 // list, the runner did not report the agent, its Claude did not bind the agent (its launch token), or it bound and did
 // not start to listen.
 //
-// On and not listening is not a state that stays (Gimenes, Dec 2026: "o switcher on e o agent não ouvindo é um estado
-// impossível"). The switch means "I want it to listen"; the row shows one of these while it is on:
+// On and not listening is not a state that stays (Gimenes, Dec 2026: an on switch with an agent that is not listening is
+// an impossible state). The switch means "I want it to listen"; the row shows one of these while it is on:
 //   - listening, or working: its own live session called in the last LISTEN_FRESH (it works on a message and is not in
 //     a wait now);
 //   - sending, opening, starting (an agent that a runner opens), or waiting (a session opened by hand: the app waits for

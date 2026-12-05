@@ -1,5 +1,5 @@
-// The server turns off a switch whose agent does not listen (Gimenes, Dec 2026: "o switcher on e o agent não ouvindo é
-// um estado impossível"). The switch (room_agents.on_) means "I want this agent to listen here". While it is on, the
+// The server turns off a switch whose agent does not listen (Gimenes, Dec 2026: an on switch with an agent that
+// is not listening is an impossible state). The switch (room_agents.on_) means "I want this agent to listen here". While it is on, the
 // agent listens, works, or is in a stage with a time limit (shared/agentStage.ts). When a stage fails (its machine is
 // offline, the runner did not open it, its Claude did not take its agent or did not listen, its session ended or went
 // quiet, a session opened by hand did not come back), settleSwitches writes on_ = 0 with the reason (off_reason, off_at).

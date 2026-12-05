@@ -1,4 +1,4 @@
-// MCP connections without third-party tokens in deco.chat (Nov 2026, "Conexões MCP sem token no deco.chat").
+// MCP connections without third-party tokens in deco.chat (Nov 2026).
 // deco.chat only says who is looking and from which room; the MCP server (or the gateway in front of it, like deco
 // Studio's /mcp/gateway/<id>) decides and holds the real credentials.
 // - Identity seal: every call to a connection carries X-Deco-Chat-Identity (and its old name, src/legacy.ts), a 5-minute EdDSA JWT (iss = this origin,

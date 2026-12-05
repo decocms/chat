@@ -3,7 +3,7 @@
 # room as clickable choices (only the person can pick; a typed reply counts as an "other" answer). Claude Code shows its
 # own question at the same time, and the first answer wins: from the room, the hook fills `answers`; from the terminal
 # or the desktop app, Claude Code ends this hook and the room question closes. It was a PreToolUse hook, which held the
-# app's question until the room answered (Gabriele, Circulei: "ele só aceita se eu respondo no chat"). Any question
+# app's question until the room answered (Gabriele, Circulei: it only took an answer given in the chat). Any question
 # unanswered within DECO_CHAT_QUESTION_WAIT seconds (default 600), or anything failing: no decision.
 # The old names that the hooks still accept (legacy.sh): the CLI's old command, room file, site and variables.
 d=$(dirname "$0"); [ -f "$d/legacy.sh" ] && . "$d/legacy.sh"
