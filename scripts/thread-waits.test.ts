@@ -222,6 +222,8 @@ test("a new owner takes the wait over", async () => {
 
 test("@vibe calls the owner of a thread quiet for 3 days, once per quiet period", async () => {
   const f = fixture();
+  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
+  f.book.vibePosts = true;
   const id = await f.thread("Migração", voce);
   f.book.addMessage(id, ana, "comecei");
   await f.settle();
@@ -264,6 +266,8 @@ test("@vibe calls the owner of a thread quiet for 3 days, once per quiet period"
 
 test("done and answer threads are never called about, and a pass calls about at most 3", async () => {
   const f = fixture();
+  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
+  f.book.vibePosts = true;
   const done = await f.thread("Feita", voce);
   f.book.setEpicStatus(done, "done");
   const answer = await f.thread("Pergunta", voce);

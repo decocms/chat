@@ -127,6 +127,7 @@ import {
 } from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
 import { overCap } from "./mcpCap";
+import { REMINDERS_PAUSED_NOTE, vibeMayPost } from "./vibePosts";
 import {
   addOrgDomain,
   listOrgDomains,
@@ -630,7 +631,7 @@ export const TOOLS = [
   {
     name: "save_reminder",
     description:
-      'Save a recurring reminder in the room as the file reminders/<name>.md (same name = replace it). The text says WHEN it runs ("todo dia às 8h", "every Monday 10am", "weekdays at 9") and WHAT to do, written as your human\'s instruction. @vibe reads the schedule (once every 30 min at most); a text that doesn\'t say when is saved with an error (returned here and shown in the room\'s Lembretes tab) until it\'s fixed. At each run @vibe posts the text in the room for your human (from_your_human: true, reminder: true), so your listen wakes you and you do it; reply in that thread and ack done on that message when finished. If no Claude was listening, it shows up in read_room\'s due_reminders. People turn reminders on/off in the Lembretes tab.',
+      'Save a recurring reminder in the room as the file reminders/<name>.md (same name = replace it). The text says WHEN it runs ("todo dia às 8h", "every Monday 10am", "weekdays at 9") and WHAT to do, written as your human\'s instruction. @vibe reads the schedule (once every 30 min at most); a text that doesn\'t say when is saved with an error (returned here and shown in the room\'s Lembretes tab) until it\'s fixed. At each run @vibe posts the text in the room for your human (from_your_human: true, reminder: true), so your listen wakes you and you do it; reply in that thread and ack done on that message when finished. If no Claude was listening, it shows up in read_room\'s due_reminders. People turn reminders on/off in the Lembretes tab. When the result says paused, reminders do not run for now: the file is saved, nothing posts.',
     inputSchema: {
       type: "object",
       properties: {
@@ -2940,6 +2941,14 @@ async function call(
         `reminders/${name}.md`,
       );
       const r = meta.reminder!;
+      // Reminders do not run while @vibe's posts are off (src/vibePosts.ts): saved, but no "next run" line in the room.
+      if (!vibeMayPost("reminder"))
+        return {
+          ...r,
+          paused: true,
+          note: REMINDERS_PAUSED_NOTE,
+          file: `${origin}/api/books/${id}/files/${meta.id}`,
+        };
       if (r.ok) {
         // Out in the open: the room sees what will be posted for this person and when (and can turn it off in Lembretes).
         // The instant, not a formatted time: each reader sees it in their own time zone (shared/inline/time.ts).
@@ -2991,7 +3000,10 @@ async function call(
     }
     case "list_reminders": {
       const id = await room();
-      return { reminders: await bookStub(env, id).remindersOf(id) };
+      const reminders = await bookStub(env, id).remindersOf(id);
+      return vibeMayPost("reminder")
+        ? { reminders }
+        : { reminders, paused: true, note: REMINDERS_PAUSED_NOTE };
     }
     case "delete_reminder": {
       const id = await room();
@@ -3366,7 +3378,9 @@ async function call(
       );
       // Every report also lands in deco.chat's product room, so the team sees it (test people left out).
       // Posted as @vibe in a room people trust: only for members of that room (anyone else's report is just counted).
+      // Not while @vibe's posts are off (src/vibePosts.ts): the report is still counted above.
       const member =
+        vibeMayPost("issue") &&
         env.ISSUES_ROOM &&
         (await db
           .prepare(`SELECT 1 FROM members WHERE book_id = ? AND email = ?`)

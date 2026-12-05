@@ -1,0 +1,344 @@
+// @vibe posts nothing in rooms while VIBE_POSTS is false (src/vibePosts.ts), except the join request line. The actual
+// Book over in-memory SQLite; D1 is a second bun:sqlite database with the rows the Book reads.
+import { Database } from "bun:sqlite";
+import { expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { STALE_THREAD_MS } from "../shared/threadWait";
+import {
+  VIBE_POST_KINDS,
+  VIBE_POSTS,
+  VIBE_POSTS_ALWAYS,
+  vibeMayPost,
+} from "../src/vibePosts";
+mock.module("cloudflare:workers", () => ({
+  DurableObject: class {
+    ctx: unknown;
+    env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  },
+  WorkerEntrypoint: class {},
+  env: {},
+}));
+const { Book } = await import("../src/book");
+const voce = "voce@example.com",
+  ana = "ana@example.com";
+
+function d1(db: Database) {
+  const prepare = (query: string) => {
+    const bound = (...params: (string | number | null)[]) => ({
+      run: async () => ({
+        meta: { changes: db.query(query).run(...params).changes },
+      }),
+      first: async () => db.query(query).get(...params) ?? null,
+      all: async () => ({ results: db.query(query).all(...params) }),
+    });
+    return { bind: bound, ...bound() };
+  };
+  return {
+    prepare,
+    batch: async (statements: { run: () => Promise<unknown> }[]) => {
+      const out = [];
+      for (const s of statements) out.push(await s.run());
+      return out;
+    },
+  };
+}
+
+function fixture() {
+  const room = new Database(":memory:"),
+    db = new Database(":memory:");
+  db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
+    CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT);
+    CREATE TABLE members (book_id TEXT, email TEXT);
+    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT);
+    CREATE TABLE access_requests (book_id TEXT, email TEXT, ts INTEGER, denied INTEGER DEFAULT 0);
+    CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
+    CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
+    CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
+    INSERT INTO books (id, title, owner) VALUES ('room01', 'Produto', '${voce}');
+    INSERT INTO members VALUES ('room01', '${voce}'), ('room01', '${ana}');
+    INSERT INTO users VALUES ('${voce}', 'Você Silva', 'voce'), ('${ana}', 'Ana Souza', 'ana');`);
+  const sql = {
+    exec(query: string, ...params: (string | number | null)[]) {
+      const text = query.trim();
+      if (!params.length && /;\s*\S/.test(text)) {
+        room.exec(text);
+        return {
+          toArray: () => [],
+          one: () => ({}),
+          rowsWritten: 0,
+          [Symbol.iterator]: () => [][Symbol.iterator](),
+        };
+      }
+      const statement = room.query(text);
+      let written = 0;
+      const rows = statement.columnNames.length
+        ? (statement.all(...params) as Record<string, unknown>[])
+        : ((written = statement.run(...params).changes), []);
+      return {
+        toArray: () => rows,
+        one: () => rows[0],
+        rowsWritten: written,
+        [Symbol.iterator]: () => rows[Symbol.iterator](),
+      };
+    },
+  };
+  const pending: Promise<unknown>[] = [];
+  const alarms: number[] = [];
+  const ctx = {
+    storage: {
+      sql,
+      getAlarm: async () => null,
+      setAlarm: async (at: number) => void alarms.push(at),
+    },
+    waitUntil: (p: unknown) =>
+      void pending.push(Promise.resolve(p).catch(() => {})),
+    getWebSockets: () => [],
+    getTags: () => [],
+    blockConcurrencyWhile: (fn: () => unknown) => fn(),
+  };
+  const book = new Book(
+    ctx as unknown as ConstructorParameters<typeof Book>[0],
+    {
+      DB: d1(db),
+      PEOPLE: {
+        idFromName: (email: string) => email,
+        get: () => ({ fetch: async () => new Response("ok") }),
+      },
+      DOC_ROOMS: {
+        idFromName: () => "doc",
+        get: () => ({ setText: async () => {}, kickAll: async () => {} }),
+      },
+    } as unknown as ConstructorParameters<typeof Book>[1],
+  );
+  book.set("book_id", "room01");
+  const settle = async () => {
+    while (pending.length) await Promise.all(pending.splice(0));
+  };
+  const said = () =>
+    room
+      .query(
+        `SELECT thread, author, text, tag FROM messages WHERE author = 'ai' ORDER BY id`,
+      )
+      .all() as { thread: string; author: string; text: string; tag: string }[];
+  const thread = async (title: string, owner: string) => {
+    // Made by its owner: a thread made by nobody starts from a line by "ai" (Book.threadOrigin), not a post.
+    const id = book.createEpic(title, ["fazer"], [owner]);
+    await book.setEpicOwner(id, owner);
+    await settle();
+    return id;
+  };
+  const age = (id: string, ms: number) => {
+    room.query(`UPDATE epics SET ts = ts - ? WHERE id = ?`).run(ms, id);
+    room.query(`UPDATE messages SET ts = ts - ? WHERE thread = ?`).run(ms, id);
+  };
+  const reminder = (id: string, nextAt: number) =>
+    room
+      .query(
+        `INSERT INTO reminders (id, name, thread, text, cron, tz, owner, next_at, enabled) VALUES (?, ?, 'main', 'Post the daily numbers.', '0 8 * * *', 'America/Sao_Paulo', ?, ?, 1)`,
+      )
+      .run(id, id, voce, nextAt);
+  const nextAt = (id: string) =>
+    (
+      room.query(`SELECT next_at FROM reminders WHERE id = ?`).get(id) as {
+        next_at: number | null;
+      }
+    ).next_at;
+  return {
+    book,
+    room,
+    db,
+    said,
+    thread,
+    age,
+    settle,
+    alarms,
+    reminder,
+    nextAt,
+  };
+}
+
+test("the switch is off in code, and only the join request line is exempt", () => {
+  expect(VIBE_POSTS).toBe(false);
+  expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request"]);
+  for (const kind of VIBE_POST_KINDS)
+    expect(vibeMayPost(kind)).toBe(kind === "join_request");
+  for (const kind of VIBE_POST_KINDS)
+    expect(vibeMayPost(kind, true)).toBe(true);
+});
+
+test("vibeSay writes nothing for every kind but join_request while the switch is off", () => {
+  const f = fixture();
+  expect(f.book.vibePosts).toBe(false);
+  for (const kind of VIBE_POST_KINDS) {
+    const m = f.book.vibeSay(kind, "main", `a ${kind} line`);
+    expect(m === null).toBe(kind !== "join_request");
+  }
+  expect(f.said().map((m) => m.text)).toEqual(["a join_request line"]);
+});
+
+test("only vibeSay writes a message as @vibe in the Book", () => {
+  const src = readFileSync(join(import.meta.dir, "../src/book.ts"), "utf8");
+  // addMessage(<thread>, "ai", …) or addMessage(<thread>, x ?? "ai", …): the author is the second argument.
+  const writes = [
+    ...src.matchAll(/addMessage\(\s*[^,()]+,\s*(?:[^,()]*\?\?\s*)?"ai"\s*,/g),
+  ];
+  expect(writes).toHaveLength(1);
+  const at = src.indexOf(writes[0]![0]);
+  expect(src.lastIndexOf("vibeSay(", at)).toBeGreaterThan(
+    src.lastIndexOf("\n  }\n", at),
+  );
+});
+
+test("presence lines: no join or listen line, and no stop is held for later", async () => {
+  const f = fixture();
+  await f.book.presenceLine("room01", { t: "join", email: ana });
+  await f.book.presenceLine("room01", {
+    t: "listen",
+    email: ana,
+    agent: "claude",
+    on: true,
+  });
+  await f.book.presenceLine("room01", {
+    t: "listen",
+    email: ana,
+    agent: "claude",
+    on: false,
+  });
+  expect(f.said()).toEqual([]);
+  expect(f.book.get("presence_offs") ?? "").toBe("");
+  expect(f.alarms).toEqual([]);
+  f.book.vibePosts = true;
+  await f.book.presenceLine("room01", { t: "join", email: ana });
+  expect(f.said().map((m) => m.tag)).toEqual(["presence"]);
+});
+
+test("stale thread nudges: the sweep does not run, nothing is posted and no mark is set", async () => {
+  const f = fixture();
+  const id = await f.thread("Migração", voce);
+  f.age(id, STALE_THREAD_MS + 60_000);
+  expect(await f.book.nudgeStale()).toBe(0);
+  await f.settle();
+  expect(f.said()).toEqual([]);
+  expect(f.book.get(`stale_nudge:${id}`) ?? null).toBeNull();
+  expect(f.book.get("stale_pass_at") ?? null).toBeNull();
+  // Control: with the switch on, the same room gets the line.
+  f.book.vibePosts = true;
+  await f.book.nudgeStale();
+  expect(f.said().map((m) => m.thread)).toEqual([id]);
+});
+
+test("answer nudges: an empty answer thread gets no reminder line", async () => {
+  const f = fixture();
+  const id = await f.thread("Uma pergunta", voce);
+  f.book.set(`answer:${id}`, "1");
+  f.book.set(`doc:${id}`, ""); // nobody answered yet (answerPending)
+  f.age(id, 11 * 60_000);
+  expect(f.book.nudgeUnanswered()).toBe(0);
+  expect(f.said()).toEqual([]);
+  expect(f.book.get(`answer_nudge:${id}`) ?? null).toBeNull();
+  f.book.vibePosts = true;
+  f.book.nudgeUnanswered();
+  expect(f.said().map((m) => m.tag)).toEqual(["reminder"]);
+});
+
+test("report_issue echo: no issue line in the room", () => {
+  const f = fixture();
+  f.book.issuePost("room01", "**wrong_result** · model · someone", "what");
+  expect(f.said()).toEqual([]);
+  f.book.vibePosts = true;
+  f.book.issuePost("room01", "**wrong_result** · model · someone", "what");
+  expect(f.said().map((m) => m.tag)).toEqual(["issue"]);
+});
+
+test("the router's done guess still marks done, without its @vibe line", () => {
+  const f = fixture();
+  expect(f.book.vibeSay("done_guess", "main", "✓ marked")).toBeNull();
+  expect(f.said()).toEqual([]);
+});
+
+test("calls: no summary, no recorder notice or failure, and no unattributed transcript line", async () => {
+  const f = fixture();
+  await f.book.callRecorded("room01", {
+    url: "https://recording.example/r/1",
+    minutes: 3,
+    people: ["Ana"],
+    transcript: "",
+    withheld: false,
+    file: null,
+  });
+  f.book.callRecordNotice("room01", 30);
+  f.book.callRecordFailed("room01", "start");
+  expect(
+    await f.book.callTranscript("room01", [
+      { name: "Somebody", text: "a line nobody in the call said" },
+    ]),
+  ).toBe(0);
+  await f.settle();
+  expect(f.said()).toEqual([]);
+  // The call's track event still goes out.
+  expect(
+    f.db.query(`SELECT name FROM events WHERE name = 'call_recorded'`).all(),
+  ).toHaveLength(1);
+  f.book.vibePosts = true;
+  f.book.callRecordFailed("room01", "start");
+  expect(f.said()).toHaveLength(1);
+});
+
+test("reminders: a due reminder does not fire, its row stays as it was, and no alarm is set for it", async () => {
+  const f = fixture();
+  const due = Date.now() - 60_000;
+  f.reminder("daily", due);
+  await f.book.fireReminders();
+  expect(f.said()).toEqual([]);
+  expect(f.nextAt("daily")).toBe(due);
+  expect(f.book.reminders()).toHaveLength(1);
+  expect(f.alarms).toEqual([]);
+});
+
+test("reminders after the switch is on again: runs missed while off are skipped, not posted in a burst", async () => {
+  const f = fixture();
+  const now = Date.now();
+  f.reminder("weekly", now - 9 * 864e5);
+  f.reminder("daily", now - 3 * 864e5);
+  f.reminder("hourly", now - 2 * 3600_000);
+  f.book.vibePosts = true;
+  await f.book.fireReminders();
+  expect(f.said()).toEqual([]);
+  for (const id of ["weekly", "daily", "hourly"])
+    expect(f.nextAt(id)!).toBeGreaterThan(now);
+  // The next alarm is the next real run, and that run posts once.
+  expect(f.alarms.length).toBeGreaterThan(0);
+  f.room
+    .query(`UPDATE reminders SET next_at = ? WHERE id = 'daily'`)
+    .run(Date.now() - 60_000);
+  await f.book.fireReminders();
+  expect(f.said().map((m) => m.tag)).toEqual(["reminder"]);
+});
+
+test("join request: the line still posts while the switch is off", async () => {
+  const f = fixture();
+  f.db
+    .query(
+      `INSERT INTO access_requests (book_id, email, ts) VALUES ('room01', 'new@example.com', 1)`,
+    )
+    .run();
+  const res = await f.book.fetch(
+    new Request("https://book/access-requested?book=room01", {
+      method: "POST",
+      body: JSON.stringify({ who: "new@example.com", name: "New Person" }),
+    }),
+  );
+  expect(res.status).toBe(200);
+  const lines = f.said();
+  expect(lines).toHaveLength(1);
+  expect(lines[0]!.text).toContain("pediu pra entrar nesta sala");
+  // The People panel's list comes from D1, not from the line.
+  expect((await f.book.requests()).map((r) => r.email)).toEqual([
+    "new@example.com",
+  ]);
+});

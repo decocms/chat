@@ -5035,3 +5035,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. An agent that does not listen for less than 2 hours and comes back with no stop gets no line.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-05 · feat/vibe-posts-off · @vibe posts nothing in rooms
+
+- Agent: Claude Opus 5.5
+- Context: The product owner asked to remove the @vibe bot, because it talks by itself in the room. He selected "no @vibe message in any room, reminders included". Then he kept one exception: the line that says somebody asked to join the room. He did not say how to switch it off, what to do with the work that only feeds the posts, or what the reminder tools do now.
+- Decision:
+  - One constant in code, `VIBE_POSTS = false` (`src/vibePosts.ts`). It is not a Wrangler variable or a Cloudflare setting. `VIBE_POSTS_ALWAYS` holds the kinds that post also while it is off: only `join_request`.
+  - `Book.vibeSay(kind, …)` is the one writer of @vibe messages (author `ai`). Each @vibe post goes through it with its kind: presence lines, stale thread nudges, answer nudges, reminder files, the `report_issue` echo, the router's "I marked this thread as done", the call summary, a call transcript line whose speaker is not one person of the call, the recorder's notices, `vibePost` and the join request. A test fails if a new `addMessage(…, "ai", …)` is added outside `vibeSay`.
+  - The sweeps that only post do not run while it is off: `fireReminders`, `nudgeStale`, `nudgeUnanswered`, `presenceLine` (no stop is held for later), the call summary model call, and the `report_issue` echo in `src/agent.ts` (its D1 member read and the room call).
+  - Reminders: the rows stay as they are and set no alarm. All reminders pause, also the old `set_reminder` rows that post as their owner, because the owner said "reminders included". When the switch is on again, a run late by more than 1 hour (`REMINDER_LATE_MS`) is skipped and only the next run is set. Thus the missed runs do not post at once. This also applies to an alarm that comes late for another cause.
+  - `save_reminder` still saves the file and reads its schedule. Its result has `paused: true` and a note that tells the agent to tell its human. It does not post its "next run" line. `list_reminders` has the same note. The Lembretes tab does not change (no UI change in this pull request).
+  - The agent rules (housekeeper block) say that @vibe does not post now, except the join line, and that reminders are paused.
+  - Not changed: `pending`, `vibe_notes` and `doc_notes` grading, the join requests in Pessoas (from D1 `access_requests`, not from the line), the `report_issue` event, push and mail for other messages, and the old @vibe messages. The first message of a thread that nobody made (`Book.threadOrigin`, for example the guide room's chapters) still has the author `ai`: it is the thread's start, not a post.
+- Other options: A Wrangler variable (a deploy configuration change, needs a human). Delete the @vibe code (harder to undo). Gate only `addMessage` (every caller expects a message back). Make `save_reminder` refuse (an agent would retry, and the reminder is lost when posts are on again). Keep the old `set_reminder` rows running (they are reminders too).
+- Risk: medium. People who depend on reminders, the call summary or the stale nudges lose them without a notice in the UI. Transcript lines of a speaker that the chat cannot match do not enter the room.
+- Undo: Set `VIBE_POSTS` to `true` in `src/vibePosts.ts`, change the housekeeper block in `shared/agentRules.ts` back and run `bun scripts/agent-prompts.ts`. To keep one kind on, add it to `VIBE_POSTS_ALWAYS`.
+- Status: open
