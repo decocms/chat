@@ -67,7 +67,7 @@ export const AGENT_ENTITY_ALTERS = [
   // Why its runner could not kill a removed agent (end_reason 'kill_failed': a pid still ran after SIGKILL), for the app.
   `ALTER TABLE agents ADD COLUMN end_error TEXT`,
 ];
-/** Made by the one-time move (src/roomAgents.ts AGENTS_ENTITY), after the ALTERs above have run. */
+/** Made after the ALTERs above add conn_id (src/index.ts POST_ALTERS). */
 export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;
 
 export type AgentState = "idle" | "live" | "down" | "ended";

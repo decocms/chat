@@ -15,11 +15,7 @@
 // the same agent (same name, epoch + 1). The machine's desired list (src/desiredState.ts) carries the token and the
 // agent's last session, which the runner resumes with --resume.
 
-import {
-  AGENTS_CONN_INDEX,
-  AGENT_LISTEN_SCHEMA,
-  roomListenAt,
-} from "./agentEntity";
+import { AGENT_LISTEN_SCHEMA, roomListenAt } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 import { LIVE_SEAT } from "./liveSeat";
@@ -51,19 +47,6 @@ export const ROOM_AGENTS_SCHEMA = [
   ...ROOM_AGENTS_INDEXES,
   AGENT_LISTEN_SCHEMA,
 ];
-/** The schema src/index.ts runs before its ALTERs: on a database made before removed_at, the partial name index can
- *  only be made after the ALTER adds the column (ROOM_AGENTS_NAME_LIVE, once). */
-export const ROOM_AGENTS_SCHEMA_EARLY = ROOM_AGENTS_SCHEMA.filter(
-  (q) => q !== ROOM_AGENTS_NAME_INDEX,
-);
-/** Once (schema_v k = ROOM_AGENTS_NAME_LIVE_KEY), after the ALTERs: the full unique name index becomes the partial one.
- *  Idempotent and additive: no row changes. */
-export const ROOM_AGENTS_NAME_LIVE_KEY = "room_agents_name_live";
-export const ROOM_AGENTS_NAME_LIVE = [
-  ROOM_AGENTS_NAME_INDEX,
-  `DROP INDEX IF EXISTS room_agents_name`,
-];
-
 /** Every name an agent has had in a room (Gimenes, thread c9941b41): a tag with an old full form still links to that
  *  agent's id (shared/inline/link.ts). Written on rename (the old name). */
 export const AGENT_NAMES_SCHEMA = `CREATE TABLE IF NOT EXISTS agent_names (agent_id TEXT NOT NULL, book_id TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, at INTEGER, PRIMARY KEY (agent_id, name))`;
@@ -93,24 +76,40 @@ export async function linkAgents(
       .bind(book)
       .all<{ agent_id: string; email: string; name: string; gone: number }>(),
     db
-      .prepare(`SELECT agent_id, owner, name FROM agent_names WHERE book_id = ?`)
+      .prepare(
+        `SELECT agent_id, owner, name FROM agent_names WHERE book_id = ?`,
+      )
       .bind(book)
       .all<{ agent_id: string; owner: string; name: string }>()
-      .catch(() => ({ results: [] as { agent_id: string; owner: string; name: string }[] })),
+      .catch(() => ({
+        results: [] as { agent_id: string; owner: string; name: string }[],
+      })),
   ]);
-  const out = new Map<string, { agent_id: string; owner: string; name: string; past: string[]; gone: boolean }>();
+  const out = new Map<
+    string,
+    {
+      agent_id: string;
+      owner: string;
+      name: string;
+      past: string[];
+      gone: boolean;
+    }
+  >();
   for (const r of seats.results)
-    if (!out.has(r.agent_id)) out.set(r.agent_id, { agent_id: r.agent_id, owner: r.email, name: r.name, past: [], gone: !!r.gone });
+    if (!out.has(r.agent_id))
+      out.set(r.agent_id, {
+        agent_id: r.agent_id,
+        owner: r.email,
+        name: r.name,
+        past: [],
+        gone: !!r.gone,
+      });
   for (const r of names.results) {
     const a = out.get(r.agent_id);
     if (a && a.name !== r.name && !a.past.includes(r.name)) a.past.push(r.name);
   }
   return [...out.values()];
 }
-
-/** Made once, after the ALTERs that add agents.conn_id (src/index.ts ONCE). */
-export const AGENTS_CONN_INDEX_KEY = "agents_conn_index";
-export { AGENTS_CONN_INDEX };
 
 // ---- the session headers ----
 
