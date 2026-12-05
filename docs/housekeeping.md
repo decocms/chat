@@ -4,11 +4,17 @@ This file holds the rules that keep the repository organized. Read it before you
 
 ## Product code holds only product behavior
 
-Do not ship code that fixes or backfills data. This includes one-off jobs, queues, cron hooks and admin routes made for a data fix.
+Data fixes and backfills are not product behavior. Prefer a one-off script: run it once, outside the repository, and do not commit it.
 
-A data fix is a one-off script. Run it once, outside the repository, and do not commit it.
+When a fix needs code inside the product (a migration, a backfill, a sweep of every room), it may ship only to be run once:
 
-Example: #975 added a backfill of old messages (a D1 queue, a batch job in the room's Durable Object and a cron hook). Gimenes rejected it, and #976 reverted it.
+1. Ship it, marked TEMPORARY, with a pointer to the pull request that removes it.
+2. Run it everywhere it must run, and verify that it finished.
+3. Open a follow-up pull request that removes it.
+
+Leaving it in after it has run is the violation.
+
+Example: #975 added a backfill of old messages (a D1 queue, a batch job in the room's Durable Object and a cron hook) to stay in the product. Gimenes rejected it, and #976 reverted it.
 
 ## The repository is in English (en-US)
 

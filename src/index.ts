@@ -76,16 +76,13 @@ export { Book } from "./book";
 export { Person } from "./person";
 import { markListening, poke, pokeRoom } from "./person";
 import {
-  AGENTS_CONN_INDEX,
-  AGENTS_CONN_INDEX_KEY,
   ROOM_AGENTS_ALTERS,
-  ROOM_AGENTS_NAME_LIVE,
-  ROOM_AGENTS_NAME_LIVE_KEY,
-  ROOM_AGENTS_SCHEMA_EARLY,
+  ROOM_AGENTS_NAME_INDEX,
+  ROOM_AGENTS_SCHEMA,
   AGENT_NAMES_INDEX,
   AGENT_NAMES_SCHEMA,
 } from "./roomAgents";
-import { AGENT_ENTITY_ALTERS } from "./agentEntity";
+import { AGENTS_CONN_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 import guideMd from "../docs/guide.md";
@@ -270,8 +267,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
   // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. The
-  // only source of truth for a person's agents in a room.
-  ...ROOM_AGENTS_SCHEMA_EARLY,
+  // only source of truth for a person's agents in a room. Its name index needs removed_at, so it is in POST_ALTERS.
+  ...ROOM_AGENTS_SCHEMA.filter((q) => q !== ROOM_AGENTS_NAME_INDEX),
   AGENT_NAMES_SCHEMA,
   AGENT_NAMES_INDEX,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
@@ -373,57 +370,19 @@ const ALTERS = [
   // A person's opaque id (mentions-as-links plan): 26 hex, the /u/:uid in a mention link. Never their email.
   `ALTER TABLE users ADD COLUMN uid TEXT`,
 ];
+// Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
+const POST_ALTERS = [
+  AGENTS_CONN_INDEX,
+  // The @name is unique among live seats only (soft delete, refs plan PR 4a).
+  ROOM_AGENTS_NAME_INDEX,
+  `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
+];
 // Only when the schema text changed since the last run (a cold isolate used to send ~60 DDL writes to the primary).
 const schemaKey = (alters: string[]) => {
   let h = 0;
-  for (const ch of [...SCHEMA, ...alters, ...ONCE.map((o) => o.k)].join(";"))
+  for (const ch of [...SCHEMA, ...alters, ...POST_ALTERS].join(";"))
     h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
   return String(h);
-};
-// Data migrations that run once (their schema_v row says done), after the schema. Each one and its row are one batch
-// (one D1 transaction). The migrations to room_agents and to the agent entity (agents_default_off, room_agents_backfill,
-// room_agents_switches, room_agents_one_per_persona, agents_entity) ran in production and were removed with the old
-// tables they read (Dec 2026): a new database starts in the new shape.
-const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
-  // The link backfill's queue (#975, reverted): its table goes, once. agent_names stays.
-  {
-    k: "link_backfill_drop",
-    run: (db) => [db.prepare(`DROP TABLE IF EXISTS link_backfill`)],
-  },
-  // After the ALTERs that add agents.conn_id.
-  { k: AGENTS_CONN_INDEX_KEY, run: (db) => [db.prepare(AGENTS_CONN_INDEX)] },
-  // Soft delete (refs plan PR 4a): the name is unique among live seats only. After the ALTER that adds removed_at.
-  {
-    k: ROOM_AGENTS_NAME_LIVE_KEY,
-    run: (db) => ROOM_AGENTS_NAME_LIVE.map((q) => db.prepare(q)),
-  },
-  // users.uid for everyone already there (new users get one on insert, USER_UID), then its unique index.
-  {
-    k: "users_uid",
-    run: (db) => [
-      db.prepare(`UPDATE users SET uid = ${USER_UID} WHERE uid IS NULL`),
-      db.prepare(
-        `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
-      ),
-    ],
-  },
-];
-const runOnce = async (db: D1Database) => {
-  for (const o of ONCE) {
-    if (
-      await db
-        .prepare(`SELECT 1 AS x FROM schema_v WHERE k = ?`)
-        .bind(o.k)
-        .first()
-    )
-      continue;
-    await db.batch([
-      ...o.run(db),
-      db
-        .prepare(`INSERT OR IGNORE INTO schema_v (k, v) VALUES (?, 'done')`)
-        .bind(o.k),
-    ]);
-  }
 };
 export const ensureSchema = (db: D1Database) =>
   (schemaReady ??= db
@@ -451,19 +410,19 @@ const migrate = (db: D1Database) =>
         )
         .run(),
     )
-    // A data migration that fails does not stop the request: the schema stays unmarked, so the next cold isolate tries again.
-    .then(() =>
-      runOnce(db).then(
-        () =>
-          db
-            .prepare(
-              `INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`,
-            )
-            .bind(schemaKey(ALTERS))
-            .run(),
-        (e) => console.error("runOnce", String(e)),
-      ),
-    );
+    // A POST_ALTERS statement that fails does not stop the request: 'main' stays unmarked, so the next cold isolate tries again.
+    .then(async () => {
+      try {
+        for (const q of POST_ALTERS) await db.prepare(q).run();
+      } catch (e) {
+        console.error("POST_ALTERS", String(e));
+        return;
+      }
+      await db
+        .prepare(`INSERT OR REPLACE INTO schema_v (k, v) VALUES ('main', ?)`)
+        .bind(schemaKey(ALTERS))
+        .run();
+    });
 
 const app = new Hono<Ctx>();
 const knownUsers = new Set<string>();
