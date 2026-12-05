@@ -66,7 +66,6 @@ import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { messageThreadTitle } from "../shared/messageThreadTitle";
 import {
-  FIX_THREAD_OWNERS_SQL,
   THREAD_OWNER_TRIGGERS_SQL,
   originOwnerSql,
 } from "./threadOwner";
@@ -299,7 +298,6 @@ import { untrusted, withQuote } from "./replyQuote";
 import {
   agentNamesById,
   linkAgents,
-  refsEvidence,
   roomSeats,
   seatIdsOf,
 } from "./roomAgents";
@@ -417,11 +415,6 @@ const AGENT_READ_MAX = 60;
 /** Post-time router decisions per person and room each minute (Book.routeBudget). */
 const ROUTE_PER_MIN = 8;
 /** One member's wake for a new message (Book.wakePlan). */
-/** The refs backfill's meta keys (refs plan, item 9): done, the last message id done, and how many posts got an id. */
-const REFS_BACKFILL_DONE = "refs_backfill_done",
-  REFS_BACKFILL_AT = "refs_backfill_at",
-  REFS_BACKFILL_FILLED = "refs_backfill_filled";
-export const REFS_BACKFILL_BATCH = 500;
 type WakePlan =
   | { to: string[] }
   | {
@@ -613,8 +606,6 @@ export class Book extends DurableObject<Env> {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
       } catch {}
     }
-    this.migrateEpicStatus();
-    this.migrateUnreadWaits();
     this.requireThreadOrigin();
     this.requireThreadOwner();
     this.sql.exec(
@@ -882,36 +873,8 @@ export class Book extends DurableObject<Env> {
   // Thread status, one stored value (Gimenes #4247 #4251), once per room: done (or dismissed) is done; an open
   // thread with no task started is todo; every other open thread is review, since no person marked it done.
   /** Every thread starts from a message in the room (Gimenes #7403): `epics.from_msg` is never null. SQLite can't
-   *  add NOT NULL to a column, so two triggers refuse an insert or update without it. Once: each old thread with no
-   *  origin (a backlog epic, one made before origins) gets its line in main, at the thread's own time. */
+   *  add NOT NULL to a column, so two triggers refuse an insert or update without it. */
   requireThreadOrigin() {
-    if (this.get("thread_origin_v1") !== "1") {
-      const orphans = this.sql
-        .exec<{
-          id: string;
-          title: string | null;
-          ts: number | null;
-          owner: string | null;
-        }>(
-          `SELECT id, title, ts, owner FROM epics WHERE from_msg IS NULL OR from_msg NOT IN (SELECT id FROM messages)`,
-        )
-        .toArray();
-      for (const e of orphans) {
-        const line = this.sql
-          .exec(
-            `INSERT INTO messages (thread, author, text, ts, kind) VALUES ('main', ?, ?, ?, 'agent') RETURNING id`,
-            e.owner || "ai",
-            `**${(e.title ?? "").trim() || "Thread"}**`.slice(
-              0,
-              MESSAGE_TEXT_LIMIT,
-            ),
-            e.ts ?? Date.now(),
-          )
-          .one().id as number;
-        this.sql.exec(`UPDATE epics SET from_msg = ? WHERE id = ?`, line, e.id);
-      }
-      this.set("thread_origin_v1", "1");
-    }
     this.sql.exec(`
       CREATE TRIGGER IF NOT EXISTS epics_origin_insert BEFORE INSERT ON epics WHEN NEW.from_msg IS NULL
         BEGIN SELECT RAISE(ABORT, 'a thread needs the message it starts from (epics.from_msg)'); END;
@@ -919,15 +882,9 @@ export class Book extends DurableObject<Env> {
         BEGIN SELECT RAISE(ABORT, 'a thread needs the message it starts from (epics.from_msg)'); END;
     `);
   }
-  /** A thread's owner is the person who wrote the message it starts from (src/threadOwner.ts). Once: old threads
-   *  with another person as owner, and no explicit change, get that person. Then the triggers refuse a wrong owner. */
+  /** A thread's owner is the person who wrote the message it starts from (src/threadOwner.ts): the triggers refuse a
+   *  wrong owner. */
   requireThreadOwner() {
-    if (this.get("thread_owner_v1") === null) {
-      // Counted from RETURNING: rowsWritten would also count the change log's trigger rows.
-      const fixed = this.sql.exec(FIX_THREAD_OWNERS_SQL).toArray().length;
-      if (fixed) console.log("thread owners fixed", fixed);
-      this.set("thread_owner_v1", String(fixed));
-    }
     this.sql.exec(THREAD_OWNER_TRIGGERS_SQL);
   }
   /** The owner a new thread gets: the person of the message it starts from, else `creator` when a person (never
@@ -937,40 +894,6 @@ export class Book extends DurableObject<Env> {
       .exec<{ o: string | null }>(`SELECT ${originOwnerSql("?")} AS o`, from)
       .one().o;
     return origin ?? (creator.includes("@") ? creator.toLowerCase() : null);
-  }
-  /** unread_waits (a u<thread> the room wrote to D1) becomes thread_reads.ping_id = -1: "maybe a u row in D1". The
-   *  next read of that thread deletes it blind, once. Then the old table goes (a rollback makes it again, empty: see
-   *  the pull request's rollback). */
-  migrateUnreadWaits() {
-    if (this.get("ping_v1") === "1") return;
-    if (
-      this.sql
-        .exec(
-          `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unread_waits'`,
-        )
-        .toArray().length
-    ) {
-      this.sql.exec(
-        `INSERT INTO thread_reads (email, thread, last_id, ping_id) SELECT email, thread, 0, -1 FROM unread_waits WHERE true
-         ON CONFLICT(email, thread) DO UPDATE SET ping_id = -1`,
-      );
-      this.sql.exec(`DROP TABLE unread_waits`);
-    }
-    this.set("ping_v1", "1");
-  }
-  migrateEpicStatus() {
-    if (this.get("epic_status_v2") === "1") return;
-    this.sql.exec(
-      `UPDATE epics SET done = 1, status = 'done' WHERE done = 1 OR status IN ('done', 'dismissed')`,
-    );
-    this.sql.exec(
-      `UPDATE epics SET done = 0, status = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.epic_id = epics.id AND (t.done = 1 OR t.status IN ('doing', 'review', 'done'))) THEN 'review' ELSE 'todo' END WHERE COALESCE(done, 0) != 1`,
-    );
-    // The tasks already all done made that move; they do not make it again.
-    this.sql.exec(
-      `INSERT OR REPLACE INTO meta (k, v) SELECT 'alldone:' || id, '1' FROM epics WHERE COALESCE(done, 0) != 1`,
-    );
-    this.set("epic_status_v2", "1");
   }
   // A thread's status follows its tasks forward, never to done (Gimenes #4247): todo until a task starts, then doing;
   // review when its tasks become all done. It then goes between doing and review (a person or an agent with
@@ -6538,236 +6461,6 @@ export class Book extends DurableObject<Env> {
   // ---- agents (MCP, called over RPC by the Worker after it checked membership) ----
   bind(bookId: string) {
     if (!this.get("book_id")) this.set("book_id", bookId);
-    // The ids of rows from before them (refs plan, item 9): started lazily, then chained by the alarm.
-    if (!this.backfillAsked && this.get(REFS_BACKFILL_DONE) !== "1") {
-      this.backfillAsked = true;
-      this.ctx.waitUntil(this.wakeAt(Date.now() + 5_000).catch(() => {}));
-    }
-  }
-  private backfillAsked = false;
-  /** One batch of the refs backfill (refs plan, item 9): REFS_BACKFILL_BATCH messages after the cursor get the agent
-   *  id of the agent that wrote them, and their acks and claims theirs, from evidence only: the connection id the row
-   *  keeps (a post's client_id `<conn>:<id>`, an ack's or claim's agent) that maps to exactly one agent seat of this
-   *  room (agents.id, conn_id or prev_conn_id; removed seats too). No names. A message with no refs gets its tokens
-   *  as unresolved: today's room is not the one it was written in. Only agent_id and refs are written (no rev,
-   *  src/bookChanges.ts UNLOGGED_COLUMNS). Idempotent (only NULLs are filled) and resumable (meta cursor). true =
-   *  more to do. */
-  async backfillRefs(): Promise<boolean> {
-    if (this.get(REFS_BACKFILL_DONE) === "1") return false;
-    const book = this.get("book_id");
-    if (!book) return false;
-    const from = Number(this.get(REFS_BACKFILL_AT) ?? 0);
-    const msgs = this.sql
-      .exec<{
-        id: number;
-        kind: string | null;
-        client_id: string | null;
-        agent_id: string | null;
-        refs: string | null;
-        text: string | null;
-        author: string;
-      }>(
-        `SELECT id, kind, client_id, agent_id, refs, text, author FROM messages WHERE id > ? ORDER BY id LIMIT ?`,
-        from,
-        REFS_BACKFILL_BATCH,
-      )
-      .toArray();
-    const ids = msgs.map((m) => m.id);
-    const acks = ids.length
-      ? this.sql
-          .exec<{ msg_id: number; agent: string; email: string }>(
-            `SELECT msg_id, agent, email FROM acks WHERE agent_id IS NULL AND msg_id IN (SELECT value FROM json_each(?))`,
-            JSON.stringify(ids),
-          )
-          .toArray()
-      : [];
-    const claims = ids.length
-      ? this.sql
-          .exec<{ msg_id: number; agent: string; email: string }>(
-            `SELECT msg_id, agent, email FROM claims WHERE agent_id IS NULL AND msg_id IN (SELECT value FROM json_each(?))`,
-            JSON.stringify(ids),
-          )
-          .toArray()
-      : [];
-    // Receipts are one row per connection: all of them with the first batch.
-    const receipts = !from
-      ? this.sql
-          .exec<{ agent: string; email: string }>(
-            `SELECT agent, email FROM receipts WHERE agent_id IS NULL`,
-          )
-          .toArray()
-      : [];
-    const posts = msgs.flatMap((m) =>
-      m.kind === "agent" && !m.agent_id && m.client_id?.includes(":")
-        ? [{ id: m.id, conn: m.client_id.split(":")[0]!, email: m.author }]
-        : [],
-    );
-    const conns = [
-      ...new Set(
-        [...posts, ...acks, ...claims, ...receipts].map((x) =>
-          "conn" in x ? x.conn : x.agent,
-        ),
-      ),
-    ];
-    const seats = await refsEvidence(this.env.DB, book, conns);
-    // Exactly one seat of that person for that connection, or nothing.
-    const one = (conn: string, email: string) => {
-      const hit = [
-        ...new Set(
-          seats
-            .filter((x) => x.conn === conn && x.email === email)
-            .map((x) => x.agent_id),
-        ),
-      ];
-      return hit.length === 1 ? hit[0]! : null;
-    };
-    let n = 0;
-    for (const p of posts) {
-      const id = one(p.conn, p.email);
-      if (id)
-        n += this.sql.exec(
-          `UPDATE messages SET agent_id = ? WHERE id = ? AND agent_id IS NULL`,
-          id,
-          p.id,
-        ).rowsWritten;
-    }
-    for (const a of acks) {
-      const id = one(a.agent, a.email);
-      if (id)
-        n += this.sql.exec(
-          `UPDATE acks SET agent_id = ? WHERE msg_id = ? AND agent = ? AND agent_id IS NULL`,
-          id,
-          a.msg_id,
-          a.agent,
-        ).rowsWritten;
-    }
-    for (const c of claims) {
-      const id = one(c.agent, c.email);
-      if (id)
-        n += this.sql.exec(
-          `UPDATE claims SET agent_id = ? WHERE msg_id = ? AND agent_id IS NULL`,
-          id,
-          c.msg_id,
-        ).rowsWritten;
-    }
-    for (const r of receipts) {
-      const id = one(r.agent, r.email);
-      if (id)
-        n += this.sql.exec(
-          `UPDATE receipts SET agent_id = ? WHERE agent = ? AND agent_id IS NULL`,
-          id,
-          r.agent,
-        ).rowsWritten;
-    }
-    for (const m of msgs)
-      if (m.refs == null) {
-        const tokens = parseRefs(m.text ?? ""); // raw-text: stored: the refs backfill indexes the stored text
-        this.sql.exec(
-          `UPDATE messages SET refs = ? WHERE id = ? AND refs IS NULL`,
-          JSON.stringify({
-            people: [],
-            agents: [],
-            unresolved: tokens.map((t) => ({
-              raw: t.raw,
-              start: t.start,
-              end: t.end,
-            })),
-          }),
-          m.id,
-        );
-      }
-    const filled = Number(this.get(REFS_BACKFILL_FILLED) ?? 0) + n;
-    this.set(REFS_BACKFILL_FILLED, String(filled));
-    if (msgs.length === REFS_BACKFILL_BATCH) {
-      this.set(REFS_BACKFILL_AT, String(msgs[msgs.length - 1]!.id));
-      return true;
-    }
-    // Done: the D1 rows that point at this room's messages, then the metric.
-    await this.backfillD1(book).catch((e) =>
-      console.error("refs backfill d1", String(e)),
-    );
-    this.set(REFS_BACKFILL_DONE, "1");
-    const agentPosts = this.sql
-      .exec<{ n: number; with_id: number }>(
-        `SELECT count(*) AS n, count(agent_id) AS with_id FROM messages WHERE kind = 'agent'`,
-      )
-      .one();
-    this.ctx.waitUntil(
-      track(this.env, "refs_backfill", {
-        dims: {
-          book,
-          agent_posts: String(agentPosts.n),
-          with_id: String(agentPosts.with_id),
-          filled: String(filled),
-        },
-      }).catch(() => {}),
-    );
-    return false;
-  }
-  /** router_feedback, router_cases and books.last_agent_agent_id from this room's messages' agent ids (refs plan, item
-   *  9): only where the message is an agent's and its id is known. */
-  private async backfillD1(book: string) {
-    const known = this.sql
-      .exec<{ id: number; agent_id: string }>(
-        `SELECT id, agent_id FROM messages WHERE kind = 'agent' AND agent_id IS NOT NULL`,
-      )
-      .toArray();
-    const last = this.sql
-      .exec<{ agent_id: string | null; kind: string | null }>(
-        `SELECT agent_id, kind FROM messages WHERE for_who IS NULL AND private_to IS NULL ORDER BY id DESC LIMIT 1`,
-      )
-      .toArray()[0];
-    const db = this.env.DB;
-    const pairs = JSON.stringify(known.map((k) => [k.id, k.agent_id]));
-    const set = (table: string) =>
-      db
-        .prepare(
-          `UPDATE ${table} SET agent_id = (SELECT json_extract(p.value, '$[1]') FROM json_each(?2) p WHERE json_extract(p.value, '$[0]') = ${table}.msg_id)
-           WHERE book_id = ?1 AND agent_id IS NULL AND msg_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?2))`,
-        )
-        .bind(book, pairs);
-    await db.batch([
-      ...(known.length ? [set("router_feedback"), set("router_cases")] : []),
-      ...(last?.kind === "agent" && last.agent_id
-        ? [
-            db
-              .prepare(
-                `UPDATE books SET last_agent_agent_id = ?2 WHERE id = ?1 AND last_agent = 1 AND last_agent_agent_id IS NULL`,
-              )
-              .bind(book, last.agent_id),
-          ]
-        : []),
-    ]);
-  }
-  // TEMPORARY (room sweep, removed by the follow-up PR after it ran everywhere; docs/housekeeping.md): wakes the room,
-  // which runs the constructor's marker fixes, then runs the refs backfill to the end (at most `batches` per call),
-  // the D1 epic index and, when asked, the classify check of the WebSocket fetch. Returns the markers.
-  async sweepRoom(bookId: string, classify: boolean, batches = 40) {
-    if (!this.get("book_id")) this.set("book_id", bookId);
-    let more = true;
-    for (let i = 0; more && i < batches; i++) more = await this.backfillRefs();
-    if (!this.get("epics_indexed")) {
-      this.set("epics_indexed", "1");
-      this.epicsChanged();
-    }
-    const unclassified =
-      !this.get("classified_at_id") &&
-      this.sql
-        .exec(
-          `SELECT 1 FROM messages WHERE author != 'ai' AND kind IS NULL LIMIT 1`,
-        )
-        .toArray().length > 0;
-    if (classify && unclassified && !(await this.ctx.storage.getAlarm()))
-      await this.ctx.storage.setAlarm(Date.now() + 5_000);
-    return {
-      epic_status: this.get("epic_status_v2") === "1",
-      ping: this.get("ping_v1") === "1",
-      thread_origin: this.get("thread_origin_v1") === "1",
-      thread_owner: this.get("thread_owner_v1") !== null,
-      refs: this.get(REFS_BACKFILL_DONE) === "1",
-      epics_indexed: this.get("epics_indexed") === "1",
-      unclassified,
-    };
   }
   /** The room's language = its owner's (users.lang), for what @vibe writes here: notes, nudges, suggestions. */
   get en() {
@@ -10243,23 +9936,6 @@ export class Book extends DurableObject<Env> {
       this.sendTo([server], this.callEvent());
       return new Response(null, { status: 101, webSocket: client });
     }
-    // Rooms from before the D1 epic index fill it the first time someone opens them.
-    if (!this.get("epics_indexed")) {
-      this.set("epics_indexed", "1");
-      this.epicsChanged();
-    }
-    // A room that has messages but was never classified (older rule needed 3) gets classified now.
-    if (
-      !this.get("classified_at_id") &&
-      !(await this.ctx.storage.getAlarm()) &&
-      this.sql
-        .exec(
-          `SELECT 1 FROM messages WHERE author != 'ai' AND kind IS NULL LIMIT 1`,
-        )
-        .toArray().length
-    )
-      await this.ctx.storage.setAlarm(Date.now() + 5_000);
-
     const { 0: client, 1: server } = new WebSocketPair();
     const peek = url.searchParams.get("peek") === "1";
     this.ctx.acceptWebSocket(server, peek ? [email, PEEK_SOCKET] : [email]);
@@ -11477,10 +11153,6 @@ export class Book extends DurableObject<Env> {
   }
 
   async alarm() {
-    // The refs backfill, one batch per alarm, chained while there is more (refs plan, item 9).
-    await this.backfillRefs()
-      .then((more) => (more ? this.wakeAt(Date.now() + 1_000) : undefined))
-      .catch((e) => console.error("refs backfill", String(e)));
     this.ringTimeout();
     this.dropGhosts();
     await this.presenceOffs().catch((e) =>

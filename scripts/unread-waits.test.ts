@@ -458,26 +458,6 @@ test("marking the room read reads every conversation and keeps what waits on you
   expect(f.book.unreadThreads(voce, "")).toEqual([]);
 });
 
-test("unread_waits moves to ping_id = -1: the first read deletes the old row once", async () => {
-  const f = fixture({
-    before: (room) =>
-      room.exec(
-        `CREATE TABLE unread_waits (email TEXT, thread TEXT, PRIMARY KEY (email, thread));
-         INSERT INTO unread_waits VALUES ('voce@example.com', 'old1');`,
-      ),
-  });
-  await f.db
-    .query(
-      `INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('room01', 'uold1', ?, 'old1', '', ?, 'antiga', 1)`,
-    )
-    .run(voce, ana);
-  expect(ping(f, voce, "old1")).toBe(-1);
-  f.book.readThread(voce, "old1", 5);
-  await f.settle();
-  expect(f.news()).toEqual([]);
-  expect(ping(f, voce, "old1")).toBeNull();
-});
-
 test("opening the room deletes the u rows the room has as read (a failed D1 delete, an older deploy)", async () => {
   const f = fixture();
   const t = await f.thread("Ops");

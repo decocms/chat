@@ -11,7 +11,6 @@ mock.module("cloudflare:workers", () => ({
 mock.module("../src/mcp", () => ({
   handleMcp: () => {},
   isAdminMcp: () => false,
-  isRoomSweep: () => false, // TEMPORARY: the room sweep,
 }));
 // A fresh copy of the module is a new cold isolate (ensureSchema remembers its run per isolate).
 const isolate = async (n: number) =>
