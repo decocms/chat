@@ -88,7 +88,6 @@ import {
   AGENT_NAMES_SCHEMA,
   AGENT_NAMES_SEED,
   AGENT_NAMES_SEED_KEY,
-  LINK_BACKFILL_SCHEMA,
 } from "./roomAgents";
 import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
@@ -281,7 +280,6 @@ const SCHEMA = [
   ...ROOM_AGENTS_SCHEMA_EARLY,
   AGENT_NAMES_SCHEMA,
   AGENT_NAMES_INDEX,
-  LINK_BACKFILL_SCHEMA,
   `CREATE INDEX IF NOT EXISTS push_subs_email ON push_subs (email)`,
   // The Android app's FCM registration token per device (src/fcm.ts), like push_subs for web push. The device of the
   // last person who registered it.
@@ -393,6 +391,11 @@ const schemaKey = (alters: string[]) => {
 // room_agents_switches, room_agents_one_per_persona, agents_entity) ran in production and were removed with the old
 // tables they read (Dec 2026): a new database starts in the new shape.
 const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
+  // The link backfill's queue (#975, reverted): its table goes, once. agent_names stays.
+  {
+    k: "link_backfill_drop",
+    run: (db) => [db.prepare(`DROP TABLE IF EXISTS link_backfill`)],
+  },
   // Every current name of each agent, once (Gimenes, thread c9941b41): later names come in on rename.
   {
     k: AGENT_NAMES_SEED_KEY,
@@ -1436,21 +1439,6 @@ export default {
       ensureSchema(env.DB)
         .then(() => sendDigests(env))
         .catch((e) => console.error("digest", String(e))),
-    );
-    // Rooms queued for the link backfill that no one opened since (src/book.ts relinkBatch): each starts its batches.
-    ctx.waitUntil(
-      env.DB.prepare(
-        `SELECT book_id FROM link_backfill WHERE done_at IS NULL LIMIT 200`,
-      )
-        .all<{ book_id: string }>()
-        .then((r) =>
-          Promise.all(
-            r.results.map((x) =>
-              bookStub(env, x.book_id).relinkKick(x.book_id),
-            ),
-          ),
-        )
-        .catch((e) => console.error("link backfill", String(e))),
     );
   },
 } satisfies ExportedHandler<Env>;

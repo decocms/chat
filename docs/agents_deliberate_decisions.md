@@ -5021,17 +5021,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the pull request.
 - Status: open
 
-### 2026-12-04 · fix/backfill-agent-links · A one-time backfill links old agent tags, queued per room in D1
+### 2026-12-04 · revert/link-backfill · No backfill or one-off data-fix code in the product
 
 - Agent: Claude Opus 5.5
-- Context: PR B links every new message. Older messages still hold plain `@<full form>` tags, some under names their agents no longer have (Gimenes, deco.chat room f94aedb83899, thread c9941b41).
-- Decision:
-  - D1 `link_backfill` queues rooms by hand (a row per room).
-  - A queued room (read when it wakes, or by the twice-daily cron) runs `Book.relinkBatch`, 200 messages per alarm. It first adds the names its messages were posted under to `agent_names`. Then it rewrites each plain agent full form (current or past) as a link by id, through linkText with `agentsOnly`: never in code, people's tags left as they are, existing links untouched.
-  - Counts (scanned, changed, links, names) and `done_at` are written to the row.
-  - Rerun: set a newer `queued_at` and clear `done_at`. linkText is idempotent, so a rerun changes nothing.
-  - An updated message goes out as a `msgEdit` with no edited mark, and the room's change log records it.
-- Other options: An admin HTTP route (it needs the admin MCP token, which agents do not hold). A migration that runs in every room at once (the plan asks for one room first).
-- Risk: medium. It rewrites stored text, but only to add links, which are idempotent, and only in queued rooms.
-- Undo: Revert the commit. The rows can stay.
-- Status: open
+- Context: #975 added a one-time backfill to the product: a D1 queue (`link_backfill`), a batch job in the room's Durable Object and a cron hook. Gimenes rejected it: product code is only product behavior.
+- Decision: #975 is reverted, and a once step drops `link_backfill`. The `agent_names` row that it added stays. AGENTS.md has the rule (16): never ship code that fixes or backfills data (jobs, queues, cron hooks, admin routes). A data fix is a one-off script that you run once, outside the repository.
+- Other options: None. This is the owner's rule.
+- Risk: none.
+- Undo: Do not undo.
+- Status: closed

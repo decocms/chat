@@ -134,11 +134,6 @@ export async function linkAgents(
   return [...out.values()];
 }
 
-/** The one-time backfill of old messages' agent tags into links by id (Gimenes, thread c9941b41; src/book.ts
- *  relinkBatch): a row queues a room (inserted by hand, per room or for all), the room writes its counts here and
- *  done_at when it finished. Queued again (done_at NULL, a newer queued_at): it runs again, idempotent. */
-export const LINK_BACKFILL_SCHEMA = `CREATE TABLE IF NOT EXISTS link_backfill (book_id TEXT PRIMARY KEY, queued_at INTEGER NOT NULL, started_at INTEGER, scanned INTEGER DEFAULT 0, changed INTEGER DEFAULT 0, links INTEGER DEFAULT 0, names INTEGER DEFAULT 0, done_at INTEGER, error TEXT)`;
-
 /** Made once, after the ALTERs that add agents.conn_id (src/index.ts ONCE). */
 export const AGENTS_CONN_INDEX_KEY = "agents_conn_index";
 export { AGENTS_CONN_INDEX };
