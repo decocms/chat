@@ -8,7 +8,7 @@ import { expect, mock, test } from "bun:test";
 import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
 import { AgentRefused, createRoomAgent, removedIn } from "../src/agentEntity";
 import { offIn } from "../src/delivery";
-import { AGENTS_MANAGED, KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
+import { KILL_RETRY, KILL_WINDOW, applyRunnerReport, desiredFor, desiredFromRows, killFor, kills, parseReport, reconciles } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf } from "../src/roomAgents";
 import { seatSwitch } from "../src/seatSwitch";
 import { settleSwitches } from "../src/switchSettle";
@@ -359,17 +359,6 @@ test("parseReport drops anything odd; reconciles() says which runner takes the d
   expect(reconciles("1.10.9")).toBe(false);
   expect(reconciles("1.10.10")).toBe(true);
   expect(reconciles(null)).toBe(false);
-});
-
-test("the one-time move: the agents of the old runner groups become managed, with their machine and kind", async () => {
-  const w = world();
-  await handAgent(w, "claude");
-  w.conn("s_1");
-  await selfIn(w.db, call("s_1", { folder: FOLDER }), ROOM);
-  w.sqlite.run(`UPDATE room_agents SET persona_id = 'p_1', machine_id = ?, kind = 'claude'`, [MAC]);
-  w.sqlite.run(`UPDATE agents SET machine_id = NULL, kind = NULL WHERE id LIKE 'a_%'`);
-  for (const q of AGENTS_MANAGED) w.sqlite.run(q);
-  expect(w.sqlite.query(`SELECT managed, machine_id, kind, launch_epoch FROM agents WHERE id LIKE 'a_%'`).get()).toEqual({ managed: 1, machine_id: MAC, kind: "claude", launch_epoch: 0 });
 });
 
 test("remove: the agent enters its machine's kill list until its runner reports it killed", async () => {

@@ -299,30 +299,3 @@ test("on by default for new people: each INSERT INTO users in src/ sets show_mes
     "studioAvatar.ts: 1",
   ]);
 });
-
-test("on for everyone already there: the ALTER's default and the one-time migration (src/index.ts ONCE)", () => {
-  const index = readFileSync(join(import.meta.dir, "../src/index.ts"), "utf8");
-  const alter = sqlAt(index, index.indexOf("ADD COLUMN show_message_via"));
-  const key = index.indexOf(`k: "users_message_via_on"`);
-  expect(key).toBeGreaterThan(-1);
-  const update = sqlAt(index, index.indexOf("UPDATE users", key));
-  const db = new Database(":memory:");
-  db.run(`CREATE TABLE users (email TEXT PRIMARY KEY, created_at INTEGER)`);
-  db.run(`INSERT INTO users (email) VALUES ('before@example.test')`);
-  // A new database: the column comes on.
-  db.run(alter);
-  // Production: the column came with DEFAULT 0, some turned it off, some on, an older row may be NULL.
-  db.run(
-    `INSERT INTO users (email, show_message_via) VALUES ('off@example.test', 0), ('on@example.test', 1), ('null@example.test', NULL)`,
-  );
-  db.run(update);
-  db.run(update); // a second run changes nothing
-  expect(
-    db.query(`SELECT email, show_message_via AS v FROM users ORDER BY email`).all(),
-  ).toEqual([
-    { email: "before@example.test", v: 1 },
-    { email: "null@example.test", v: 1 },
-    { email: "off@example.test", v: 1 },
-    { email: "on@example.test", v: 1 },
-  ]);
-});

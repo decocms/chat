@@ -244,13 +244,3 @@ export const kills = (v: string | null | undefined) => !!v && !cliTooOld(v, KILL
 
 /** A runner of this version reconciles the desired list (an older one gets no room to open). */
 export const reconciles = (v: string | null | undefined) => !!v && !cliTooOld(v, DESIRED_CLI);
-
-/** One time (schema_v k = AGENTS_MANAGED_KEY): the agents of the runner groups (room_agents.persona_id, Nov 2026) are
- *  the agents their machine's runner opens. Their machine and kind move to the agent row. */
-export const AGENTS_MANAGED_KEY = "agents_managed";
-export const AGENTS_MANAGED = [
-  `UPDATE agents SET managed = 1, launch_epoch = coalesce(launch_epoch, 0),
-     machine_id = coalesce(machine_id, (SELECT ra.machine_id FROM room_agents ra WHERE ra.agent_id = agents.id)),
-     kind = coalesce(kind, (SELECT ra.kind FROM room_agents ra WHERE ra.agent_id = agents.id))
-   WHERE id IN (SELECT agent_id FROM room_agents WHERE persona_id IS NOT NULL)`,
-];
