@@ -273,6 +273,7 @@ import {
   type Names,
   type LinkCtx,
   namesOfCtx,
+  utcLabel,
 } from "../shared/inline";
 import {
   ASK_OPENER,
@@ -2831,20 +2832,12 @@ export class Book extends DurableObject<Env> {
     const thread = this.isDm ? "main" : (this.get("call_thread") ?? "main");
     return this.epics().some((e) => e.id === thread) ? thread : "main";
   }
-  /** A new call's own thread, started from its line in main: "Call · 25/11 14:30". The chat beside the stage while
+  /** A new call's own thread, started from its line in main: "Call · 2026-11-25 17:30 UTC". The chat beside the stage while
    *  the call is on, then a normal thread in the sidebar where the recording's summary lands. */
   private newCallThread(email: string, line: number, at: number): string {
-    const when = new Intl.DateTimeFormat(this.en ? "en-US" : "pt-BR", {
-      timeZone: "America/Sao_Paulo",
-      day: "2-digit",
-      month: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .format(at)
-      .replace(",", "");
-    return this.createEpic(`Call · ${when}`, [], [], "", undefined, {
+    // The instant in its short UTC form: titles are plain text, so the web reads it in the viewer's own time zone
+    // (web/features/chat/time.ts localTimes) and every other reader gets an exact UTC time.
+    return this.createEpic(`Call · ${utcLabel(at)}`, [], [], "", undefined, {
       from: line,
       by: { author: email },
     });

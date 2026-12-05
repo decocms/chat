@@ -308,7 +308,7 @@ test("each call of a room gets its own thread from its line in main, the room sa
   const r = callRoom();
   r.book.callJoin("abcdef", "ana@x.test", "s-ana", "https://x.test");
   const [first] = r.epics();
-  expect(first?.title).toMatch(/^Call · \d{2}\/\d{2} \d{2}:\d{2}$/);
+  expect(first?.title).toMatch(/^Call · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
   // The thread starts from the call's line in main, and is the person's who started the call.
   expect(r.main().map((m) => m.text)).toEqual(["📞 iniciou uma call."]);
   expect(first).toMatchObject({ owner: "ana@x.test", from_msg: r.main()[0]!.id });

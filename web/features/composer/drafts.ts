@@ -1,3 +1,4 @@
+import { chatMoment, deviceLocale } from "../chat/time";
 import { flatLength, flatText } from "../../../shared/inline/flatten";
 import {
   MESSAGE_TEXT_LIMIT,
@@ -937,7 +938,9 @@ export function createComposerDrafts(
         quotes: readonly ComposerQuote[],
         files: readonly PendingAttachment[] = [],
       ) =>
-        flatText(text).replace(/\s+/g, " ").trim() ||
+        flatText(text, null, undefined, (ms) => chatMoment(deviceLocale(), ms))
+          .replace(/\s+/g, " ")
+          .trim() ||
         quotes[0]?.label ||
         quotes[0]?.text ||
         files[0]?.name ||

@@ -842,3 +842,13 @@ test("a reply snippet and a copy show a link under the agent's current name, wit
   expect(copiedText(quote, vb)).toBe(`**olha** [@ana-revisor](${A}) ok`);
   expect(quoteSnippet(quote, vb)).toBe("olha @ana-revisor ok");
 });
+
+test("a UTC time in a title or preview reads in the device's zone, with no zone name", async () => {
+  const { localTimes, chatMoment } = await import("../web/features/chat/time");
+  const ms = Date.UTC(2026, 10, 25, 17, 30);
+  const local = localTimes("Call · 2026-11-25 17:30 UTC", "pt-BR");
+  expect(local).toBe(`Call · ${chatMoment("pt-BR", ms)}`);
+  expect(local).not.toMatch(/UTC|GMT/);
+  expect(chatMoment("en-US", ms)).not.toMatch(/UTC|GMT|AM|PM/);
+  expect(localTimes("no time here")).toBe("no time here");
+});

@@ -1,3 +1,4 @@
+import { chatMoment, deviceLocale } from "./time";
 import {
   agentFullForms,
   agentTagOf,
@@ -733,6 +734,7 @@ export const quoteSnippet = (
         copiedText(quote, vb),
         bridgeNames(vb),
         typeof location !== "undefined" ? location.href : undefined,
+        (ms) => chatMoment(deviceLocale(), ms),
       ),
     },
     poll,

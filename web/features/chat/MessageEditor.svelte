@@ -28,8 +28,12 @@
   // Its mention links read as the current @names (mentions-as-links plan, PR 2): you edit what you see, and the server
   // links the @names again on save, so they are chips again.
   const shown = untrack(() =>
-    flatText(message.text ?? "", (kind, id) =>
-      kind === "agent" ? vb.agentsById?.[id]?.full : undefined,
+    flatText(
+      message.text ?? "",
+      (kind, id) => (kind === "agent" ? vb.agentsById?.[id]?.full : undefined),
+      undefined,
+      // A time token stays as written, so the save keeps its instant.
+      null,
     ),
   );
   let text = $state(shown),
