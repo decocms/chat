@@ -39,17 +39,3 @@ export function chatDateTime(locale: string, ts: number): string {
     };
   return cachedDate.formatter.format(date);
 }
-
-let zoneCache: Intl.DateTimeFormat | undefined;
-/** The viewer's UTC offset at that moment, e.g. "GMT-3": shown small next to the time so it is exact. */
-export function chatZone(ts: number): string {
-  const date = new Date(ts);
-  if (!Number.isFinite(date.getTime())) return "";
-  zoneCache ??= new Intl.DateTimeFormat("en-US", {
-    timeZoneName: "shortOffset",
-  });
-  return (
-    zoneCache.formatToParts(date).find((p) => p.type === "timeZoneName")
-      ?.value ?? ""
-  );
-}

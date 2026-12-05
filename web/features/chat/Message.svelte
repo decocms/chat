@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { chatZone } from "./time";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { onDestroy, tick } from "svelte";
@@ -568,12 +567,7 @@
               ><Icon icon="microphone-01" size={12} />{vb.t(
                 "transcrição",
               )}</Badge
-            >{/if}<time title={timestamp}
-            >{vb.hhmm(m.ts)}<span
-              data-time-zone
-              class="ml-1 text-[0.625rem] text-muted-foreground select-none"
-              >{chatZone(m.ts)}</span
-            ></time
+            >{/if}<time title={timestamp}>{vb.hhmm(m.ts)}</time
           >{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
                its own line under the name, without the dot: next to the time, an agent's app and model did not fit at
                390 px and wrapped with the dot first. --><span
