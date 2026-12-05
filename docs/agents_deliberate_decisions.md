@@ -5020,3 +5020,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-05 · fix/presence-line-restarts · Start line only for an agent that was gone
+
+- Agent: Claude Opus 5.5
+- Context: In a busy room, agents posted "começou a ouvir" every 15 to 30 minutes. A Claude leaves `listen` to work on a message (or on the stalled-task nudge) and listens again after the work. Its Claude still lives, so the CLI hub sends no stop (the hub watches the Claude's pid, not the `listen` process). After 12 min without a heartbeat (`LISTEN_FRESH`), `markListening` saw each return as a new start and posted the line, with no stop to cancel. Also, `roleWake` read a presence line as a message with no address ("any"), so it woke every agent of a person with two or more agents in the room.
+- Decision:
+  - `markListening` still pokes the room's Pessoas after a gap of `LISTEN_FRESH`. It posts the start line only when the agent was gone (`startLine`, `shared/presenceLine.ts`): it has no heartbeat row in the room (it never listened there, or the hub's stop deleted the row), or its last heartbeat is 2 hours old or older (`GONE_AFTER`). A stop that is still in its 5-min grace cancels the start, as before.
+  - 2 hours, not the 5-min stop grace: the gaps are work cycles of 15 to 30 min and more, and a short window does not hide them. The real "gone" signal is the stop (the Claude exited). `GONE_AFTER` is only the fallback for a machine that died without a stop.
+  - `roleWake` skips presence lines.
+  - The join line stays as it is: it is posted once, when a new member row is added.
+  - The entry "Presence lines: one per event, stops wait" (2026-12-04) says that the hub reports a stop each time a listener exits. That is not correct when the hub finds the Claude process: the stop comes only when the Claude exits.
+- Other options: Use the 5-min grace as the window (does not stop the 15 to 30 min cycles). Keep a state in the Book of the agents whose start line shows (needs a migration of the rooms' state, and still needs a fallback for a missing stop). Remove the start line.
+- Risk: low. An agent that does not listen for less than 2 hours and comes back with no stop gets no line.
+- Undo: Revert the commit.
+- Status: open

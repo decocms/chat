@@ -6750,6 +6750,9 @@ export class Book extends DurableObject<Env> {
     let human = false,
       fromAgent = false;
     for (const m of rows) {
+      // A presence line (who joined, whose agent started or stopped listening) is for nobody: as @vibe's line with no
+      // address it would read as "any" and wake every agent of the person.
+      if (m.tag === "presence") continue;
       // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's. By id, so a rename since the
       // claim keeps it this agent's (Gimenes #9182); a claim from before ids by name.
       const c = claims?.get(m.id);

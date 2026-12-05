@@ -2,9 +2,14 @@
 // when the socket's last ping auto-response is older than DOWN_AFTER; the hub's list of live sessions ends an agent
 // whose Claude exited. D1 is a bun:sqlite stand-in.
 import { Database } from "bun:sqlite";
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { applyLiveSessions, expireRoomListeners, DOWN_AFTER, HUB_PING, machineDown, markMachineDown } from "../src/agentPresence";
 import { AGENT_ENTITY_ALTERS, AGENT_LISTEN_SCHEMA } from "../src/agentEntity";
+import { GONE_AFTER } from "../shared/presenceLine";
+
+// src/person.ts (markListening) imports the Workers runtime.
+mock.module("cloudflare:workers", () => ({ DurableObject: class {}, WorkerEntrypoint: class {}, env: {} }));
+const { LISTEN_FRESH, markListening } = await import("../src/person");
 
 const ME = "me@test.local",
   MAC = `m_${"a".repeat(32)}`,
@@ -95,4 +100,64 @@ test("stopping one room keeps the session's other room and any newer heartbeat",
   expect(await expireRoomListeners(db, ME, MAC, [stop, { agent: S1, book: "roombb", at: 15 }], 25)).toEqual([{ book: "roomaa", agent: S1 }]);
   expect(sqlite.query("SELECT book_id FROM agent_listeners ORDER BY book_id").all()).toEqual([{ book_id: "roombb" }]);
   expect(sqlite.query("SELECT listen_room FROM agents WHERE id = ?").get(S1)).toEqual({ listen_room: null });
+});
+
+// The room's "começou a ouvir" line (src/person.ts markListening): a Claude that left listen to work for 15-30 min has
+// no stop (its Claude lives), so its next listen is a start for the room's Pessoas, but not a line in the chat.
+test("a listen after a work cycle pokes the room's Pessoas but posts no start line; a first listen or a long absence does", async () => {
+  const { sqlite } = world();
+  sqlite.run(`CREATE TABLE members (book_id TEXT, email TEXT)`);
+  sqlite.run(`CREATE TABLE room_agents (book_id TEXT, email TEXT, agent_id TEXT, name TEXT, removed_at INTEGER)`);
+  sqlite.run(`INSERT INTO members VALUES ('roomaa', ?)`, [ME]);
+  sqlite.run(`INSERT INTO room_agents VALUES ('roomaa', ?, 'a_1', 'claude', NULL)`, [ME]);
+  const DB = {
+    prepare(sql: string) {
+      let args: unknown[] = [];
+      const st = {
+        bind(...v: unknown[]) {
+          args = v;
+          return st;
+        },
+        async first() {
+          return sqlite.query(sql).get(...(args as never[])) ?? null;
+        },
+        async all() {
+          return { results: sqlite.query(sql).all(...(args as never[])) };
+        },
+        async run() {
+          return { meta: { changes: sqlite.query(sql).run(...(args as never[])).changes } };
+        },
+      };
+      return st;
+    },
+  };
+  const lines: unknown[] = [];
+  let pokes = 0;
+  const env = {
+    DB,
+    PEOPLE: { idFromName: (x: string) => x, get: () => ({ fetch: async () => (pokes++, new Response()) }) },
+    BOOK: { idFromName: (x: string) => x, get: () => ({ presenceLine: async (_room: string, e: unknown) => void lines.push(e) }) },
+  } as unknown as Parameters<typeof markListening>[0];
+  const heartbeat = (ago: number) =>
+    sqlite.run(`INSERT OR REPLACE INTO agent_listeners VALUES (?, 'roomaa', ?)`, [S1, Date.now() - ago]);
+  const started = { t: "listen", email: ME, agent: "claude", on: true };
+
+  // First listen in the room (or after its stop deleted the row): the line.
+  await markListening(env, S1, ME, "roomaa");
+  expect(lines).toEqual([started]);
+  expect(pokes).toBe(1);
+  // Back from 20 min of work: Pessoas updates, the chat gets nothing.
+  heartbeat(LISTEN_FRESH + 8 * 60_000);
+  await markListening(env, S1, ME, "roomaa");
+  expect(lines).toEqual([started]);
+  expect(pokes).toBe(2);
+  // Its 10-min check while it waits: neither.
+  heartbeat(10 * 60_000);
+  await markListening(env, S1, ME, "roomaa");
+  expect([lines.length, pokes]).toEqual([1, 2]);
+  // No listen for GONE_AFTER (a machine that died without a stop): it was gone, the line again.
+  heartbeat(GONE_AFTER + 60_000);
+  await markListening(env, S1, ME, "roomaa");
+  expect(lines).toEqual([started, started]);
+  expect(pokes).toBe(3);
 });
