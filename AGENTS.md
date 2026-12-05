@@ -17,6 +17,7 @@ This file contains only the global rules. Read the specific document before you 
 | [docs/design.md](docs/design.md)                                           | add or change a view, a control in the top bar, a list, or loading and done feedback. |
 | [docs/writing.md](docs/writing.md)                                         | write or change a Markdown file, a code comment or a commit message.                  |
 | [docs/agents_deliberate_decisions.md](docs/agents_deliberate_decisions.md) | make a decision that no human gave you.                                               |
+| [docs/zeladoria.md](docs/zeladoria.md)                                     | add code that is not product behavior (a data fix, a backfill, a one-off job).        |
 
 ## Rules that are always true
 
@@ -44,7 +45,6 @@ This file contains only the global rules. Read the specific document before you 
     - Put the scores before and after your change in the "Router bench" part of the pull request (copy the workflow's comment).
     - Every case must pass, and a score must not go down. If a case fails or a score goes down, stop and ask a human.
     - A new router action or a new rule gets new bench cases, both cases that it must catch and cases that it must not catch.
-16. Product code holds only product behavior (Gimenes, 2026-12-04). Do not ship code that fixes or backfills data: no one-off jobs, queues, cron hooks or admin routes for a data fix. A data fix is a one-off script that you run once, outside the repository. Example: #975 (a backfill job with a D1 queue and a cron hook) was reverted.
 
 ## Procedure for a change
 
