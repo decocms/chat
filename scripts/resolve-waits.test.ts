@@ -4,7 +4,7 @@ import { resolvedReads, resolveStatements } from "../src/resolveWaits";
 import { ResolveWaitBody } from "../shared/schemas";
 import { dismissReviews, reviewWaits } from "../src/reviewWaits";
 
-// Valls, 2/12: "muita mensagem volta pra cá". What a ✓ in the Inbox deletes, run on the real tables.
+// Valls, 2/12: many messages kept coming back. What a ✓ in the Inbox deletes, run on the real tables.
 function db() {
   const d = new Database(":memory:");
   d.run(

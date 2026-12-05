@@ -1,7 +1,7 @@
 /** The stage and the room's thread (RoomScene): opening the stage goes once to the call's own thread
  *  (room.callThread: a room's call has a thread of its own, a DM's call is the conversation), and any move to
  *  another thread (the sidebar, the room's name, a link, Back) closes the stage while the call goes on. Nothing here
- *  ever sends the person back to the call's thread after they left it: Gimenes, 2026-11-25, "não sai". */
+ *  ever sends the person back to the call's thread after they left it: Gimenes, 2026-11-25: it would not let them leave. */
 export type StageMove = { close: true } | { go: string } | null;
 
 export function createStageNav() {

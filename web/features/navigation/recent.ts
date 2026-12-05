@@ -177,7 +177,7 @@ export function createRoomVisits(
       names: { room?: string; title?: string } = {},
     ) {
       // The room's old call chat (before each call had its own thread) is never where a room reopens: a person
-      // left in it came back to it on every visit (Gimenes, 2026-11-25, "não sai").
+      // left in it came back to it on every visit (Gimenes, 2026-11-25: it would not let them leave).
       if (thread.startsWith("pre:") || thread === CALL_THREAD) return;
       load(owner);
       place({

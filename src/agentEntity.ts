@@ -17,7 +17,7 @@
 // - A session opened by hand (no agent token from the runner) binds the agent of its (room, machine, folder). /clear
 //   or a new Claude in the same folder comes back to the same agent and name.
 // - A session is never given a new agent (Gimenes, Dec 2026: the backend is authoritative). With no agent of its token,
-//   its folder or an explicit --take, it is not linked (não vinculada): no @name, no "ouvindo", no delivery.
+//   its folder or an explicit --take, it is not linked: no @name, no "ouvindo", no delivery.
 
 import { freeName } from "../shared/agentNames";
 import { agentClashes, agentLabel } from "../shared/refs";

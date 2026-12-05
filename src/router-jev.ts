@@ -83,7 +83,7 @@ export async function own(env: Env, name: string, memory: string, m: JevMsg): Pr
   const lastAgent = lastAgentOwner(m.recent), before = lastSpeaker(m.recent);
   const otherAgent = !!lastAgent && first(lastAgent) !== first(name);
   const answering = !!before && !before.agent && first(before.who) !== first(name) && before.who !== "@vibe";
-  // Someone else asked the author by @name in the last lines (Gimenes #4191: "@gimenes da uma olhada aqui").
+  // Someone else asked the author by @name in the last lines (Gimenes #4191: asking @gimenes to take a look).
   const askedBy = answering && m.recent.trim().split("\n").slice(-3).some((l) => l.startsWith(`${before!.who}:`) && atNameIn(l, first(name)));
   const signals = [
     others.length ? `The message @mentions other people: ${others.map((t) => `@${t}`).join(", ")}.` : "",

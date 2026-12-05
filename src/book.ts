@@ -9675,7 +9675,7 @@ export class Book extends DurableObject<Env> {
     this.broadcast({ t: "meta", title });
     return { ok: true, title };
   }
-  // Search this room (Nov 2026, "memória do deco.chat"): messages by text or attached file name, epics (done too)
+  // Search this room (Nov 2026, "deco.chat memory"): messages by text or attached file name, epics (done too)
   // by title or doc. Each term must appear (AND), case-insensitive for ASCII. The caller (/api/search, MCP search)
   // fans out over the person's rooms; the room's own search (/api/books/:id/search) asks only this room.
   // `from`: only that person's own messages (not their agent's), with or without terms; it finds no epics.
@@ -10561,7 +10561,7 @@ export class Book extends DurableObject<Env> {
           this.get("book_id") ?? "",
           String(m.id ?? ""),
         );
-      // The person takes one of their own requests out of their Claude's queue ("já resolvido"): an ack with status
+      // The person takes one of their own requests out of their Claude's queue ("already solved"): an ack with status
       // dismissed, which the room doesn't draw and read_room's unacked doesn't list.
       case "react": {
         const emoji = String(m.emoji ?? "").trim();
@@ -11076,7 +11076,7 @@ export class Book extends DurableObject<Env> {
             .all<{ ref: string; text: string }>()
         ).results;
         const q: Record<string, Question> = {};
-        // Each person here talks to their own Claude in the room: a bare ask ("faz um gráfico", "quantas pessoas…") is
+        // Each person here talks to their own Claude in the room: a bare ask ("make a chart", "how many people…") is
         // for the author's Claude, and an agent's "você" is its own human. Read as asks of everyone else, those filled
         // other members' inbox with someone else's requests and daily reports (Valls, 18/11: 25 of 29 were Guilherme's).
         const own = (e: string) =>

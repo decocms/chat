@@ -44,7 +44,7 @@ export const AGENT_RULES = {
     "- When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.",
   ),
 
-  // Owner decision (Gimenes, thread "Respostas mais rápidas na sala com
+  // Owner decision (Gimenes, thread "Faster answers in the room with
   // subagents"): the agent that listens stays free. Long work goes to the
   // background, so a new message gets an answer in seconds.
   dispatch: lines(

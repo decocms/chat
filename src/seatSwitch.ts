@@ -48,8 +48,8 @@ export async function ensureSeat(
  *  opening stages again and gets a new launch (token and epoch). Its person's switch clears the server's off reason
  *  (settleSwitches): off by hand stays off. Returns how many rows matched. */
 async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, now = Date.now()): Promise<number> {
-  // On: only an agent that a runner opens, or one opened by hand whose session lives (owner, msg 7481: "o switch on só
-  // funciona para managed"). A session opened by hand that is down cannot be turned on: it is reopened in its terminal.
+  // On: only an agent that a runner opens, or one opened by hand whose session lives (owner, msg 7481: the on switch only works for
+  // managed agents). A session opened by hand that is down cannot be turned on: it is reopened in its terminal.
   const live = `(${where0}) AND ${LIVE_SEAT()}`;
   const where = on ? `${live} AND agent_id IN (SELECT id FROM agents WHERE ${CAN_TURN_ON})` : live;
   const turned = on

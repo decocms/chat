@@ -240,7 +240,7 @@ test("identical canonical refresh retains row identity while unowned clones and 
   h.dispose();
 });
 
-// Valls, 2/12: "o inbox ta bugado pra mim, muita mensagem volta pra cá, e muitos itens da mesma thread".
+// Valls, 2/12: the inbox is buggy for them: many messages come back, and too many items from the same thread.
 test("Pra você: one row per thread, its tasks in review and the thread ready to close folded in; ✓ clears them all", () => {
   const inT = (ref: string, ts: number, thread = "T1") => ({
     ...wait(ref, ts),
