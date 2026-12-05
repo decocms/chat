@@ -17,6 +17,7 @@ This file contains only the global rules. Read the specific document before you 
 | [docs/design.md](docs/design.md)                                           | add or change a view, a control in the top bar, a list, or loading and done feedback. |
 | [docs/writing.md](docs/writing.md)                                         | write or change a Markdown file, a code comment or a commit message.                  |
 | [docs/agents_deliberate_decisions.md](docs/agents_deliberate_decisions.md) | make a decision that no human gave you.                                               |
+| [docs/housekeeping.md](docs/housekeeping.md)                               | add a file, or code that is not product behavior (a data fix, a backfill).            |
 
 ## Rules that are always true
 

@@ -297,7 +297,6 @@ import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
 import {
-  AGENT_NAME_REMEMBER,
   agentNamesById,
   linkAgents,
   refsEvidence,
@@ -419,10 +418,6 @@ const AGENT_READ_MAX = 60;
 const ROUTE_PER_MIN = 8;
 /** One member's wake for a new message (Book.wakePlan). */
 /** The refs backfill's meta keys (refs plan, item 9): done, the last message id done, and how many posts got an id. */
-const RELINK_ON = "relink_on",
-  RELINK_AT = "relink_at",
-  RELINK_QUEUED = "relink_queued",
-  RELINK_BATCH = 200;
 const REFS_BACKFILL_DONE = "refs_backfill_done",
   REFS_BACKFILL_AT = "refs_backfill_at",
   REFS_BACKFILL_FILLED = "refs_backfill_filled";
@@ -6548,106 +6543,8 @@ export class Book extends DurableObject<Env> {
       this.backfillAsked = true;
       this.ctx.waitUntil(this.wakeAt(Date.now() + 5_000).catch(() => {}));
     }
-    // The link backfill, when this room is queued for it (relinkKick).
-    if (!this.relinkAsked) {
-      this.relinkAsked = true;
-      this.ctx.waitUntil(this.relinkKick().catch(() => {}));
-    }
   }
   private backfillAsked = false;
-  private relinkAsked = false;
-  /** Is this room queued for the link backfill (D1 link_backfill, done_at NULL)? Then its batches start (alarm). Read
-   *  once per wake of the room. */
-  async relinkKick(bookId?: string) {
-    if (bookId && !this.get("book_id")) this.set("book_id", bookId);
-    const book = this.get("book_id");
-    if (!book) return;
-    const row = await this.env.DB.prepare(
-      `SELECT queued_at FROM link_backfill WHERE book_id = ? AND done_at IS NULL`,
-    )
-      .bind(book)
-      .first<{ queued_at: number }>()
-      .catch(() => null);
-    if (!row) return;
-    // A new queue (a rerun) starts from the first message.
-    if (this.get(RELINK_QUEUED) !== String(row.queued_at)) {
-      this.set(RELINK_QUEUED, String(row.queued_at));
-      this.set(RELINK_AT, "0");
-    }
-    this.set(RELINK_ON, "1");
-    await this.wakeAt(Date.now() + 1_000);
-  }
-  /** One batch of the link backfill (Gimenes, thread c9941b41): RELINK_BATCH messages after the cursor get their plain
-   *  `@<full form>` of an agent of the room (current or past name, removed agents too) as a link to its id, never in
-   *  code. People's tags and links already there are left as they are. First, the names this room's messages were
-   *  posted under join the agent's names (agent_names), so an old full form finds its agent. Counts go to D1.
-   *  Idempotent (linkText of a linked text is the same text) and resumable (meta cursor). true = more to do. */
-  async relinkBatch(): Promise<boolean> {
-    const book = this.get("book_id");
-    if (!book || this.get(RELINK_ON) !== "1") return false;
-    const from = Number(this.get(RELINK_AT) ?? 0);
-    let names = 0;
-    if (from === 0) {
-      const pairs = this.sql
-        .exec<{ agent_id: string; agent_name: string; author: string }>(
-          `SELECT DISTINCT agent_id, agent_name, author FROM messages WHERE agent_id IS NOT NULL AND agent_name IS NOT NULL AND kind = 'agent'`,
-        )
-        .toArray();
-      const now = Date.now();
-      for (let i = 0; i < pairs.length; i += 50) {
-        const r = await this.env.DB.batch(
-          pairs
-            .slice(i, i + 50)
-            .map((p) =>
-              this.env.DB.prepare(AGENT_NAME_REMEMBER).bind(
-                p.agent_id,
-                book,
-                p.author,
-                p.agent_name,
-                now,
-              ),
-            ),
-        );
-        names += r.reduce((n, x) => n + (x.meta.changes ?? 0), 0);
-      }
-      await this.env.DB.prepare(
-        `UPDATE link_backfill SET started_at = ?2, names = ?3, scanned = 0, changed = 0, links = 0, error = NULL WHERE book_id = ?1`,
-      )
-        .bind(book, now, names)
-        .run();
-    }
-    const ctx = { ...(await this.linkContext()), agentsOnly: true };
-    const rows = this.sql
-      .exec<{ id: number; text: string }>(
-        // raw-text: the stored markdown is what the backfill rewrites (linkText reads it as a whole)
-        `SELECT id, text FROM messages WHERE id > ? AND deleted IS NULL AND instr(text, '@') > 0 ORDER BY id LIMIT ?`,
-        from,
-        RELINK_BATCH,
-      )
-      .toArray();
-    let changed = 0,
-      links = 0;
-    for (const r of rows) {
-      const next = linkText(r.text, ctx); // raw-text: rewritten as stored markdown
-      if (next === r.text) continue;
-      changed++;
-      links +=
-        mentionLinks(next, ctx.origin).length -
-        mentionLinks(r.text, ctx.origin).length; // raw-text: links counted on the stored markdown
-      this.sql.exec(`UPDATE messages SET text = ? WHERE id = ?`, next, r.id);
-      this.broadcastAbout(r.id, { t: "msgEdit", id: r.id, text: next });
-    }
-    const last = rows.at(-1)?.id ?? from;
-    this.set(RELINK_AT, String(last));
-    const more = rows.length === RELINK_BATCH;
-    if (!more) this.set(RELINK_ON, "0");
-    await this.env.DB.prepare(
-      `UPDATE link_backfill SET scanned = scanned + ?2, changed = changed + ?3, links = links + ?4${more ? "" : ", done_at = ?5"} WHERE book_id = ?1`,
-    )
-      .bind(book, rows.length, changed, links, ...(more ? [] : [Date.now()]))
-      .run();
-    return more;
-  }
   /** One batch of the refs backfill (refs plan, item 9): REFS_BACKFILL_BATCH messages after the cursor get the agent
    *  id of the agent that wrote them, and their acks and claims theirs, from evidence only: the connection id the row
    *  keeps (a post's client_id `<conn>:<id>`, an ack's or claim's agent) that maps to exactly one agent seat of this
@@ -7143,9 +7040,7 @@ export class Book extends DurableObject<Env> {
       if (
         c &&
         c.email === email &&
-        (c.agent_id && self?.id
-          ? c.agent_id !== self.id
-          : c.name !== self?.name)
+        (c.agent_id && self?.id ? c.agent_id !== self.id : c.name !== self?.name)
       )
         continue;
       const ownAgent = m.author === email && m.kind === "agent";
@@ -11176,9 +11071,7 @@ export class Book extends DurableObject<Env> {
         // and creates the epic from that message.
         // Posted as that person: in their own language, not the room owner's.
         const en = (await this.langs([email]))[email] === "en";
-        await this.warmLinks(
-          `${picked.title} ${picked.why ?? ""} ${picked.tasks.join(" ")}`,
-        );
+        await this.warmLinks(`${picked.title} ${picked.why ?? ""} ${picked.tasks.join(" ")}`);
         const tasks = picked.tasks.length
           ? `\n${en ? "Suggested tasks" : "Tarefas sugeridas"}:\n${picked.tasks.map((t) => `- ${t}`).join("\n")}`
           : "";
@@ -11550,20 +11443,6 @@ export class Book extends DurableObject<Env> {
   }
 
   async alarm() {
-    // The link backfill, one batch per alarm, chained while there is more (relinkBatch).
-    await this.relinkBatch()
-      .then((more) => (more ? this.wakeAt(Date.now() + 1_000) : undefined))
-      .catch(async (e) => {
-        console.error("link backfill", String(e));
-        const book = this.get("book_id");
-        if (book)
-          await this.env.DB.prepare(
-            `UPDATE link_backfill SET error = ? WHERE book_id = ?`,
-          )
-            .bind(String(e).slice(0, 300), book)
-            .run()
-            .catch(() => {});
-      });
     // The refs backfill, one batch per alarm, chained while there is more (refs plan, item 9).
     await this.backfillRefs()
       .then((more) => (more ? this.wakeAt(Date.now() + 1_000) : undefined))
