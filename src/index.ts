@@ -30,7 +30,7 @@ import {
 } from "./auth";
 import type { Book } from "./book";
 import { connect, providerFor } from "./connect";
-import { handleMcp, isAdminMcp } from "./mcp";
+import { handleMcp, isAdminMcp, isRoomSweep } from "./mcp";
 import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
@@ -155,6 +155,7 @@ export type Env = {
   FIRE_API?: string;
   DEV_EMAIL?: string;
   MCP_AUTH_TOKEN?: string;
+  ROOM_SWEEP_TOKEN?: string; // TEMPORARY: the room sweep's bearer
   /** Voice calls (src/calls.ts): the Realtime SFU app (var) and its secret. Missing: no calls. */
   REALTIME_SFU_APP_ID?: string;
   REALTIME_SFU_APP_SECRET?: string;
@@ -1341,19 +1342,19 @@ export default {
     // TEMPORARY (room sweep, removed by the follow-up PR; docs/housekeeping.md): admin token only. One page of rooms
     // by id after `after`; each runs its pending marker fixes (Book.sweepRoom). The caller pages with `next`.
     if (url.pathname === "/admin/room-sweep" && request.method === "POST") {
-      if (!isAdminMcp(request, env))
+      if (!isAdminMcp(request, env) && !isRoomSweep(request, env))
         return new Response("unauthorized", { status: 401 }); // TEMPORARY
       const after = url.searchParams.get("after") ?? ""; // TEMPORARY
       const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200); // TEMPORARY
       const classify = url.searchParams.get("classify") === "1"; // TEMPORARY
       const ids = // TEMPORARY
-      (
-        await env.DB.prepare(
-          `SELECT id FROM books WHERE id > ? ORDER BY id LIMIT ?`,
-        )
-          .bind(after, limit)
-          .all<{ id: string }>()
-      ).results.map((r) => r.id);
+        (
+          await env.DB.prepare(
+            `SELECT id FROM books WHERE id > ? ORDER BY id LIMIT ?`,
+          )
+            .bind(after, limit)
+            .all<{ id: string }>()
+        ).results.map((r) => r.id);
       const rooms: { id: string; markers?: unknown; error?: string }[] = []; // TEMPORARY
       for (let i = 0; i < ids.length; i += 10)
         // TEMPORARY: 10 rooms at a time
