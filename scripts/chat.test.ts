@@ -1,4 +1,4 @@
-import { chatTime, chatDateTime, chatZone } from "../web/features/chat/time";
+import { chatTime, chatDateTime } from "../web/features/chat/time";
 import { productionStatuses } from "../web/features/chat/production";
 import { expect, test } from "bun:test";
 import { visibleChatMessages } from "../web/features/chat/privacy";
@@ -551,11 +551,15 @@ test("production cue includes loaded origins but canonical message IDs take prec
   expect(JSON.stringify(r)).toBe(before);
 });
 
-test("chat zone is the viewer's UTC offset, empty for invalid dates", () => {
-  expect(chatZone(Date.UTC(2026, 10, 19, 20, 58))).toMatch(
-    /^GMT([+-]\d{1,2}(:\d{2})?)?$/,
-  );
-  expect(chatZone(NaN)).toBe("");
+test("chat time is the viewer's local clock with no time-zone name", () => {
+  for (const locale of ["en-US", "pt-BR"])
+    expect(chatTime(locale, Date.UTC(2026, 10, 19, 20, 58))).toMatch(
+      /^\d{2}:\d{2}$/,
+    );
+  for (const locale of ["en-US", "pt-BR"])
+    expect(chatDateTime(locale, Date.UTC(2026, 10, 19, 20, 58))).not.toMatch(
+      /GMT|UTC|BRT|[A-Z]{3,4}$/,
+    );
   expect(chatTime("en-US", Date.UTC(2026, 10, 19, 20, 58))).not.toMatch(
     /AM|PM/,
   );
