@@ -24,6 +24,9 @@ export type LinkCtx = {
   }[];
   /** The message's author: their own agent's short `@<agent>` links to it too. */
   author?: string;
+  /** Only plain agent tags become links (the backfill of old messages): a person's tag stays text and a link already
+   *  there keeps its label. */
+  agentsOnly?: boolean;
   /** The origin new links are written with (the env's PUBLIC_ORIGIN); links on it are read too. */
   origin?: string;
 };
@@ -73,7 +76,7 @@ export function linkText(text: string, ctx: LinkCtx): string {
   const edits: Edit[] = [];
   const links = mentionLinks(text, ctx.origin);
   // Links already there: the current name as the label, the URL kept as written (its id is what counts).
-  for (const l of links) {
+  for (const l of ctx.agentsOnly ? [] : links) {
     const a = l.kind === "agent" ? byId.get(l.id) : undefined;
     const email = l.kind === "person" ? emailOf.get(l.id) : undefined;
     const label = a
@@ -94,6 +97,7 @@ export function linkText(text: string, ctx: LinkCtx): string {
     const who = mentionWho(t.key, people);
     const uid = who ? ctx.uids[who] : undefined;
     const agent = who ? undefined : (byFull.get(t.key) ?? byShort.get(t.key));
+    if (who && ctx.agentsOnly) continue;
     if (who && uid)
       edits.push({
         start: t.start,

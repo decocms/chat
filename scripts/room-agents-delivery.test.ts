@@ -8,6 +8,7 @@ import { expect, mock, test } from "bun:test";
 import {
   AGENT_NAMES_SCHEMA,
   AGENT_NAME_REMEMBER,
+  LINK_BACKFILL_SCHEMA,
   ROOM_AGENTS_SCHEMA,
   seatsOf,
 } from "../src/roomAgents";
@@ -61,6 +62,7 @@ function fixture() {
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, arm TEXT, decision TEXT, why TEXT, source TEXT, reply_id INTEGER, ms INTEGER, cost REAL, text TEXT, ts INTEGER, to_ids TEXT, to_names TEXT, to_by TEXT, PRIMARY KEY (book_id, msg_id, email))`,
     `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
     AGENT_NAMES_SCHEMA,
+    LINK_BACKFILL_SCHEMA,
     ...ROOM_AGENTS_SCHEMA,
   ])
     db.run(q);
@@ -825,4 +827,75 @@ test("a rename: a writer with no linkText of its own (@vibe's post) still stores
     `${link} e ${link}`,
   );
   expect(await f.book.linkText("@revisor", OTHER)).toBe("@revisor");
+});
+
+// Gimenes (thread c9941b41): the one-time backfill turns old plain full forms into links, per room, in batches.
+test("link backfill: a queued room links old and current full forms, never code or people; a rerun changes nothing", async () => {
+  const f = fixture();
+  f.seat("claude-2");
+  const sql = (
+    f.book as unknown as {
+      sql: {
+        exec: (q: string, ...p: unknown[]) => { toArray: () => unknown[] };
+      };
+    }
+  ).sql;
+  // claude-2 posted under its old name, then was renamed.
+  const said = f.post("main", ME, "feito", { agent: "claude-2" });
+  sql.exec(`UPDATE messages SET agent_id = 'a_idclaude2' WHERE id = ?`, said);
+  f.db.run(`UPDATE room_agents SET name = 'revisor' WHERE id = 'id-claude-2'`);
+  const old = f.post(
+    "main",
+    OTHER,
+    "**@me-claude-2** veja `@me-claude-2` e @me",
+  );
+  const now = f.post("main", OTHER, "@me-revisor e @ninguem");
+  const plain = f.post("main", OTHER, "sem nada");
+  const text = (id: number) =>
+    (
+      sql.exec(`SELECT text FROM messages WHERE id = ?`, id).toArray()[0] as {
+        text: string;
+      }
+    ).text;
+  const link = "[@me-revisor](https://chat.decocms.com/a/a_idclaude2)";
+  // Not queued: nothing runs.
+  await f.book.relinkKick(ROOM);
+  expect(await f.book.relinkBatch()).toBe(false);
+  expect(text(old)).toBe("**@me-claude-2** veja `@me-claude-2` e @me");
+  f.db.run(`INSERT INTO link_backfill (book_id, queued_at) VALUES (?, 1)`, [
+    ROOM,
+  ]);
+  await f.book.relinkKick(ROOM);
+  expect(await f.book.relinkBatch()).toBe(false);
+  expect(text(old)).toBe(`**${link}** veja \`@me-claude-2\` e @me`);
+  expect(text(now)).toBe(`${link} e @ninguem`);
+  expect(text(plain)).toBe("sem nada");
+  const counts = () =>
+    f.db
+      .query(
+        `SELECT scanned, changed, links, names, done_at IS NOT NULL AS done FROM link_backfill WHERE book_id = ?`,
+      )
+      .get(ROOM);
+  expect(counts()).toEqual({
+    scanned: 2,
+    changed: 2,
+    links: 2,
+    names: 1,
+    done: 1,
+  });
+  // Queued again: the same texts, nothing changed.
+  f.db.run(
+    `UPDATE link_backfill SET queued_at = 2, done_at = NULL WHERE book_id = ?`,
+    [ROOM],
+  );
+  await f.book.relinkKick(ROOM);
+  expect(await f.book.relinkBatch()).toBe(false);
+  expect(text(old)).toBe(`**${link}** veja \`@me-claude-2\` e @me`);
+  expect(counts()).toEqual({
+    scanned: 2,
+    changed: 0,
+    links: 0,
+    names: 0,
+    done: 1,
+  });
 });
