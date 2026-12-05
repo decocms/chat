@@ -1,3 +1,4 @@
+import { chatMoment, deviceLocale } from "../chat/time";
 import { foldHandle, mentionWho } from "../../../shared/mention";
 import { decodeHTML } from "entities";
 import type { Attachment, Room } from "../../../shared/room";
@@ -150,7 +151,13 @@ export function messageHint(
             who: person,
           })
         : person;
-  const said = (flatText(message.text) ?? "").replace(/\s+/g, " ").trim();
+  const said = (
+    flatText(message.text, null, undefined, (ms) =>
+      chatMoment(deviceLocale(), ms),
+    ) ?? ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
   return said
     ? `${who}: ${said.slice(0, HINT_TEXT_MAX)}${said.length > HINT_TEXT_MAX ? "…" : ""}`
     : who;

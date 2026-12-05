@@ -2,6 +2,8 @@ import type { DefaultTreeAdapterTypes as Tree } from "parse5";
 import { emojify } from "../../../shared/emoji";
 import { parseRefs } from "../../../shared/refs";
 import { chipOf } from "../../../shared/inline/nodes";
+import { timeOf } from "../../../shared/inline/time";
+import { chatMoment, deviceLocale } from "../chat/time";
 import { FENCE_LINE, INLINE_MARK } from "../../../shared/inlineMarks";
 import {
   HTML_TAGS,
@@ -108,6 +110,13 @@ function linkChip(
   label: string,
   context: RichContext,
 ): RichNode | null {
+  // A time token (shared/inline/time.ts): the instant in this device's time zone, with no zone name.
+  const ms = timeOf(href);
+  if (ms !== null)
+    return {
+      kind: "text",
+      text: chatMoment(deviceLocale(), ms),
+    };
   const chip = chipOf(href, label, context.pageUrl);
   if (!chip) return null;
   if (chip.kind === "agent") {

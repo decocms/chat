@@ -2,41 +2,79 @@
 // LLM or to a plain consumer (router, read_room, MCP, CLI, mail, push, digests, previews, quotes, search snippets)
 // reads it through flatText. scripts/message-text-check.ts fails on a read of message text anywhere else.
 import { mentionLinks, type MentionKind } from "./mention";
+import { timeLinks, utcLabel } from "./time";
 
 /** The current name of a known id, without its `@` (an agent's full form `<handle>-<agent>`, a person's handle), or
  *  undefined: the link's own label is used. */
 export type Names = (kind: MentionKind, id: string) => string | undefined;
 
-/** `text` with each mention link written as `@<current name>` (or its label when the id is unknown). Text with no
+/** Each mention link and time token in `text`, in order, with what it reads as flat. */
+/** How a time token reads flat: the short UTC form by default; `null` keeps the token as written (an editor, so a save
+ *  keeps the instant). */
+export type TimeText = ((ms: number) => string) | null;
+function pieces(
+  text: string,
+  names?: Names | null,
+  origin?: string,
+  time?: TimeText,
+): { start: number; end: number; shown: string }[] {
+  const out: { start: number; end: number; shown: string }[] = [];
+  if (text.includes("[@"))
+    for (const l of mentionLinks(text, origin)) {
+      const name = names?.(l.kind, l.id);
+      out.push({
+        start: l.start,
+        end: l.end,
+        shown: name ? `@${name}` : l.label,
+      });
+    }
+  if (time !== null)
+    for (const t of timeLinks(text))
+      if (!out.some((p) => t.start < p.end && p.start < t.end))
+        out.push({
+          start: t.start,
+          end: t.end,
+          shown: (time ?? utcLabel)(t.ms),
+        });
+  return out.sort((a, b) => a.start - b.start);
+}
+const hasPieces = (text: string) =>
+  text.includes("[@") || text.includes("/time/");
+
+/** `text` with each mention link written as `@<current name>` and each time token as its UTC form (or `time`'s).
+ *  Formerly: `text` with each mention link written as `@<current name>` (or its label when the id is unknown). Text with no
  *  link comes back unchanged (the same string), so a prompt built from plain text keeps its hash. */
 export function flatText(
   text: string,
   names?: Names | null,
   origin?: string,
+  time?: TimeText,
 ): string;
 export function flatText(
   text: string | null,
   names?: Names | null,
   origin?: string,
+  time?: TimeText,
 ): string | null;
 export function flatText(
   text: string | null | undefined,
   names?: Names | null,
   origin?: string,
+  time?: TimeText,
 ): string | null | undefined;
 export function flatText(
   text: string | null | undefined,
   names?: Names | null,
   origin?: string,
+  time?: TimeText,
 ) {
-  if (!text || !text.includes("[@")) return text;
-  const links = mentionLinks(text, origin);
+  if (!text || !hasPieces(text)) return text;
+  const links = pieces(text, names, origin, time);
   if (!links.length) return text;
   let out = "",
     at = 0;
   for (const l of links) {
-    const name = names?.(l.kind, l.id);
-    out += text.slice(at, l.start) + (name ? `@${name}` : l.label);
+    out += text.slice(at, l.start) + l.shown;
     at = l.end;
   }
   return out + text.slice(at);
@@ -72,7 +110,7 @@ export function clipText(
   limit: number,
   names?: Names | null,
 ): string {
-  const links = text.includes("[@") ? mentionLinks(text) : [];
+  const links = hasPieces(text) ? pieces(text, names) : [];
   if (!links.length) return text.slice(0, limit);
   let out = "",
     flat = 0,
@@ -82,8 +120,7 @@ export function clipText(
     if (flat + plain.length >= limit) return out + plain.slice(0, limit - flat);
     out += plain;
     flat += plain.length;
-    const shown = names?.(l.kind, l.id);
-    const len = shown ? shown.length + 1 : l.label.length;
+    const len = l.shown.length;
     if (flat + len > limit) return out;
     out += text.slice(l.start, l.end);
     flat += len;
@@ -118,14 +155,13 @@ export function flatSpans<T extends { start: number; end: number }>(
   names?: Names | null,
   origin?: string,
 ): T[] {
-  const links = text.includes("[@") ? mentionLinks(text, origin) : [];
+  const links = hasPieces(text) ? pieces(text, names, origin) : [];
   if (!links.length) return [...spans];
   // Each link's raw start, raw end and flat start, flat end.
   const moved: { start: number; end: number; from: number; to: number }[] = [];
   let shift = 0;
   for (const l of links) {
-    const name = names?.(l.kind, l.id);
-    const shown = name ? `@${name}` : l.label;
+    const shown = l.shown;
     moved.push({
       start: l.start,
       end: l.end,

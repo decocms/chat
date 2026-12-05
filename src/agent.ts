@@ -1,3 +1,4 @@
+import { timeLink } from "../shared/inline/time";
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
 import {
@@ -2941,11 +2942,8 @@ async function call(
       const r = meta.reminder!;
       if (r.ok) {
         // Out in the open: the room sees what will be posted for this person and when (and can turn it off in Lembretes).
-        const when = new Date(r.next_at!).toLocaleString("pt-BR", {
-          timeZone: "America/Sao_Paulo",
-          dateStyle: "short",
-          timeStyle: "short",
-        });
+        // The instant, not a formatted time: each reader sees it in their own time zone (shared/inline/time.ts).
+        const when = timeLink(new Date(r.next_at!).getTime(), origin);
         const p = await bookStub(env, id).agentPost(
           id,
           me.email,

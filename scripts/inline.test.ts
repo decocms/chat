@@ -309,3 +309,31 @@ test("relabelLinks, namesOfCtx and withQuote read each link under its current na
     withQuote({ id: 1, from: "Ana", text: stored }, "ok", names),
   ).toContain("oi @ana-revisor e @x");
 });
+
+test("time token: the instant stored, UTC when flat, kept for an editor, never in code", async () => {
+  const { timeLink, timeLinks, utcLabel } =
+    await import("../shared/inline/time");
+  const { flatText, clipText, flatSpans } =
+    await import("../shared/inline/flatten");
+  const ms = Date.UTC(2026, 10, 25, 17, 30);
+  const token = timeLink(ms);
+  expect(token).toBe(
+    `[2026-11-25 17:30 UTC](https://chat.decocms.com/time/${ms})`,
+  );
+  expect(utcLabel(ms)).toBe("2026-11-25 17:30 UTC");
+  const text = `Próximo: ${token}.`;
+  expect(timeLinks(text)).toEqual([{ ms, start: 9, end: 9 + token.length }]);
+  expect(flatText(text)).toBe("Próximo: 2026-11-25 17:30 UTC.");
+  expect(flatText(text, null, undefined, null)).toBe(text);
+  expect(flatText(text, null, undefined, () => "local")).toBe(
+    "Próximo: local.",
+  );
+  expect(clipText(text, 15)).toBe("Próximo: ");
+  expect(clipText(text, 100)).toBe(text);
+  expect(
+    flatSpans(text, [{ start: text.length - 1, end: text.length }]),
+  ).toEqual([{ start: 29, end: 30 }]);
+  expect(timeLinks("`" + token + "`")).toEqual([]);
+  expect(timeLinks(`\\${token}`)).toEqual([]);
+  expect(timeLinks("[x](https://example.com/time/abc)")).toEqual([]);
+});

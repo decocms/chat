@@ -8,6 +8,7 @@
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { cn } from "../../lib/studio/utils";
+  import { localTimes } from "../chat/time";
   import {
     roomMenuTrigger,
     type OpenRoomMenu,
@@ -83,7 +84,9 @@
     shortcut?: { hint: string; aria: string; tip: string } | null;
     [key: `data-${string}`]: string | undefined;
   } = $props();
-  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  // A time in the text ("… 17:30 UTC", a call thread's title) reads in this device's time zone.
+  const oneLine = (text: string) =>
+    localTimes(text).replace(/\s+/g, " ").trim();
   // One tooltip per row (Gimenes #8905): the badge's lines join the row's tooltip, and the badge drops its own.
   const lines = $derived.by(() => {
     if (!tip?.length) return tip;
@@ -114,7 +117,7 @@
           "min-w-0 flex-1 truncate text-[13px] leading-5",
           strong ? "font-semibold" : "font-medium",
           muted && "text-muted-foreground",
-        )}>{title}</span
+        )}>{localTimes(title)}</span
       >
       {#if count}<!-- A count is red, as every notification count (Gimenes): the number, its words for a screen reader. --><span
           data-inbox-count
