@@ -480,3 +480,190 @@ test("a message dictated in the car tells your agent so; others do not", async (
     f.book.messages("main").find((m) => m.id === car.id),
   ).not.toHaveProperty("origin");
 });
+
+// Voice mode, stage 0 (server). A message said in the app's voice mode (via "voice") tells the agents the reply will be
+// read aloud; the agent's `speech` is kept on its message, sent in the room's message event and the pages, and read
+// aloud in the push instead of the mechanical cut; a device with caps "voice" hears (silently) when the work starts.
+const speak = async (
+  f: ReturnType<typeof fixture>,
+  text: string,
+  speech: string | undefined,
+  thread = "main",
+) => {
+  const r = await f.book.agentPost(
+    "room01",
+    voce,
+    text,
+    thread,
+    [],
+    "claude-opus",
+    false,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    "claude-2",
+    undefined,
+    false,
+    false,
+    speech,
+  );
+  await f.settle();
+  return r;
+};
+
+test("a message said in voice mode tells your agent the reply will be read aloud and asks for speech", async () => {
+  const f = fixture();
+  const said = await f.book.humanPost(
+    "room01",
+    voce,
+    "Qual o status do PR?",
+    "main",
+    false,
+    { clientId: "v1", origin: "voice" },
+  );
+  const car = await f.book.humanPost(
+    "room01",
+    voce,
+    "E o deploy?",
+    "main",
+    false,
+    { clientId: "v2", origin: "car" },
+  );
+  if (!said.ok || !car.ok) throw Error(JSON.stringify([said, car]));
+  await f.settle();
+  const read = await f.book.agentRead("room01", 0, voce, { agents: [] });
+  const byId = new Map(read.messages.map((m) => [m.id, m]));
+  expect(byId.get(said.id)).toMatchObject({
+    via: "voice",
+    via_note: expect.stringContaining(
+      "The reply will be read aloud; include `speech`",
+    ),
+  });
+  expect(byId.get(car.id)).toMatchObject({
+    via: "car",
+    via_note: expect.stringContaining(
+      "The reply will be read aloud; include `speech`",
+    ),
+  });
+  expect(
+    f.book.messages("main").find((m) => m.id === said.id),
+  ).not.toHaveProperty("origin");
+});
+
+test("your agent's speech is kept on its message, in the room's event and pages, and read aloud in the push", async () => {
+  const f = fixture();
+  const events: unknown[] = [];
+  const broadcast = f.book.broadcast.bind(f.book);
+  f.book.broadcast = (e, except) => {
+    events.push(e);
+    broadcast(e, except);
+  };
+  const r = await speak(
+    f,
+    "## Pronto\n\nO PR está em https://github.com/decocms/chat/pull/1 e o CI passou.\n\n```sh\nbun run check\n```",
+    "**Pronto.** O PR passou no CI e espera revisão.",
+  );
+  if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
+  // Kept plain: the marks that slipped in went.
+  const speech = "Pronto. O PR passou no CI e espera revisão.";
+  expect(f.book.messages("main").find((m) => m.id === r.id)?.speech).toBe(
+    speech,
+  );
+  expect(events).toContainEqual({
+    t: "msg",
+    m: expect.objectContaining({ id: r.id, speech }),
+  });
+  // The push reads it instead of the cut of the text.
+  expect(sent.map((d) => [d.to, d.speech])).toEqual([
+    ["both", speech],
+    ["conv", speech],
+  ]);
+  // A post without it: no field on the message, and the push has the mechanical cut as before.
+  sent = [];
+  const plain = await speak(f, "Mais uma coisa: **feito**.", "  ");
+  if (!("id" in plain) || typeof plain.id !== "number")
+    throw Error(JSON.stringify(plain));
+  const page = f.book.messages("main").find((m) => m.id === plain.id);
+  expect(page?.speech).toBeUndefined();
+  expect(JSON.stringify(page)).not.toContain("speech");
+  expect(sent[0]?.speech).toBe("Mais uma coisa: feito.");
+});
+
+test("a speech that is too long is cut at a sentence end, and a secret in it blocks the post", async () => {
+  const f = fixture();
+  const r = await speak(
+    f,
+    "Resumo longo.",
+    "Primeira parte do resumo falado. ".repeat(20),
+  );
+  if (!("id" in r) || typeof r.id !== "number") throw Error(JSON.stringify(r));
+  const speech = f.book.messages("main").find((m) => m.id === r.id)?.speech;
+  expect(speech!.length).toBeLessThanOrEqual(300);
+  expect(speech!.endsWith("falado.")).toBe(true);
+  const secret = await speak(
+    f,
+    "Feito.",
+    "A chave é ghp_0123456789abcdefghijklmnopqrstuvwxyzAB.",
+  );
+  expect(secret).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("looks like a secret"),
+  });
+});
+
+test("your agent starting on what you said in voice mode sends a silent working push, only to devices with caps voice", async () => {
+  const f = fixture();
+  f.db
+    .query(
+      `INSERT INTO fcm_tokens (token, email, platform, created_at, caps) VALUES ('talk', ?, 'android', 4, 'conversation,silent,voice')`,
+    )
+    .run(voce);
+  const said = await f.book.humanPost(
+    "room01",
+    voce,
+    "Roda os testes",
+    "main",
+    false,
+    { clientId: "v3", origin: "voice" },
+  );
+  const typed = await f.book.humanPost(
+    "room01",
+    voce,
+    "E o lint?",
+    "main",
+    false,
+    { clientId: "v4" },
+  );
+  if (!said.ok || !typed.ok) throw Error(JSON.stringify([said, typed]));
+  await f.settle();
+  sent = [];
+  // The ack opens the request's work thread (Book.workThread): the push points there.
+  f.book.workThread = () => "w1";
+  const self = { name: "claude-2", kind: "claude" };
+  const ack = (id: number, status = "doing") =>
+    f.book.agentAck("room01", "agent-1", voce, "Claude", id, status, "", self);
+  expect(ack(said.id)).toMatchObject({ ok: true, thread: "w1" });
+  await f.settle();
+  expect(sent).toEqual([
+    expect.objectContaining({
+      to: "talk",
+      kind: "working",
+      silent: "1",
+      msg: String(said.id),
+      thread: "w1",
+      author: `${voce}#claude-2`,
+      author_kind: "agent",
+      body: "claude-2 está fazendo isso",
+    }),
+  ]);
+  // The same doing again, a typed message, or another status: nothing.
+  sent = [];
+  ack(said.id);
+  ack(typed.id);
+  ack(said.id, "done");
+  await f.settle();
+  expect(sent).toEqual([]);
+});

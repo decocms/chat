@@ -90,3 +90,15 @@ export function toSpeech(markdown: string, en = false, max = SPEECH_MAX): string
   }
   return cutAtSentence(phrases.join(" ").replace(/\s+/g, " ").trim(), max);
 }
+
+/** An agent's own `speech` (the `post` tool's, Message.speech): plain text to read aloud, ≤ SPEECH_MAX. It should
+ *  come plain already; any Markdown or link that slips in goes the way toSpeech takes it out, a code block goes (a
+ *  summary has no code to say), and a longer one is cut at a sentence end. Never refused: the post goes out anyway.
+ *  Pure and the same in every language, so Book.agentPost needs no await. Not a string, or nothing left: undefined. */
+export function agentSpeech(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const said = toSpeech(raw.slice(0, 4 * SPEECH_MAX), false, 4 * SPEECH_MAX)
+    .replace(/\s*\(código\)\.?/g, "")
+    .trim();
+  return said ? cutAtSentence(said) : undefined;
+}

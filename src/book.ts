@@ -118,7 +118,7 @@ import {
   notificationTitle,
 } from "../shared/notificationTitle";
 import type { PostMessageResponse } from "../shared/rpc";
-import type { PostOrigin } from "../shared/schemas";
+import { postOrigin, type PostOrigin } from "../shared/schemas";
 import type {
   RoomEvent,
   Room,
@@ -215,7 +215,7 @@ import { mailFrom, publicOrigin } from "./host";
 import { studioAgentsIn } from "./sandbox";
 import { studioAuth, studioSend, studioWakeText } from "./studioSandbox";
 import { pushTo, type Push, type PushKind } from "./webpush";
-import { toSpeech } from "./speech";
+import { agentSpeech, toSpeech } from "./speech";
 import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
 import { AGENT_RULES } from "../shared/agentRules";
@@ -268,9 +268,18 @@ type PushAbout = {
   authorName?: string;
   /** The text to read aloud, in Markdown (default: the push's body). */
   text?: string | ((en: boolean) => string);
+  /** The agent's own spoken summary (Message.speech, already plain): read aloud instead of a cut of `text`. */
+  speech?: string;
   /** When the message was written (default: now). */
   ts?: number;
 };
+/** What read_room tells the agents about a message said by voice (messages.origin): the reply will be read aloud. */
+export const viaNote = (via: PostOrigin | undefined) =>
+  via === "car"
+    ? "Dictated by voice in the car; the voice assistant may have reworded it. The reply will be read aloud; include `speech` in post (at most 300 characters, plain text, what to hear). Your answer is read aloud there: reply short, in plain sentences, with no code, tables or links."
+    : via === "voice"
+      ? "Said in the app's voice mode; speech to text may have misheard words. The reply will be read aloud; include `speech`. Pass `speech` to post: at most 300 characters, plain text with no code or links, what to hear. `text` can stay the full answer."
+      : undefined;
 const SEED_GOAL = "o que este épico entrega e por quê";
 /** The room doc's grade row, and what Jev checks in it: [answer id, note when the answer is no, question]. */
 const DOC_GRADE = "_doc";
@@ -561,6 +570,7 @@ export class Book extends DurableObject<Env> {
       ["epics", "owner_set INTEGER"],
       ["messages", "shipped INTEGER"],
       ["messages", "origin TEXT"],
+      ["messages", "speech TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -3105,7 +3115,7 @@ export class Book extends DurableObject<Env> {
         msg: msgId,
         kind: about.kind,
         ts: about.ts ?? Date.now(),
-        speech: toSpeech(spoken ?? body, g.en),
+        speech: about.speech || toSpeech(spoken ?? body, g.en),
         room_title: g.room,
         thread_title: threadTitle,
         author: about.author,
@@ -3130,7 +3140,7 @@ export class Book extends DurableObject<Env> {
    *  without a new sound. */
   async replyPush(
     email: string,
-    m: Pick<Msg, "id" | "thread" | "text" | "ts"> & {
+    m: Pick<Msg, "id" | "thread" | "text" | "ts" | "speech"> & {
       agent_name?: string;
       tag?: string | null;
     },
@@ -3151,6 +3161,7 @@ export class Book extends DurableObject<Env> {
           kind: "message",
           ...(await this.pushAuthor({ ...m, author: email, kind: "agent" })),
           text: m.text,
+          speech: m.speech,
           ts: m.ts,
         },
       ),
@@ -3166,6 +3177,53 @@ export class Book extends DurableObject<Env> {
     if (sent)
       await track(this.env, "push_sent", {
         dims: { book: bookId, n: sent, fcm: sent, kind: "message", silent: !alert },
+      });
+  }
+  /** Your agent started (ack doing) on a message you said in voice mode (messages.origin 'voice'): a silent push of
+   *  kind working, only to your devices with caps "voice", so a voice session in the background knows the work started.
+   *  Nothing for any other message, person or device. `thread`: the thread the ack opened for it, else the message's. */
+  async workingPush(
+    email: string,
+    msgId: number,
+    thread: string | undefined,
+    name: string | null,
+  ) {
+    const bookId = this.get("book_id");
+    if (!bookId || !this.env.FCM_SERVICE_ACCOUNT) return;
+    const m = this.sql
+      .exec<{ thread: string; author: string; origin: string | null }>(
+        `SELECT thread, author, origin FROM messages WHERE id = ?`,
+        msgId,
+      )
+      .toArray()[0];
+    if (!m || m.author !== email || m.origin !== "voice") return;
+    const pc = await this.pushContext([email], thread ?? m.thread);
+    const g = pc.groups[0];
+    if (!g) return;
+    const who = name || (g.en ? "Agent" : "Agente");
+    const said = g.en ? `${who} is working on it` : `${who} está fazendo isso`;
+    const push: Push = {
+      ...pc.push(
+        g,
+        notificationTitle({ from: "agent", name: "", room: null, en: g.en }),
+        said,
+        msgId,
+        {
+          kind: "working",
+          ...(await this.pushAuthor({
+            author: email,
+            kind: "agent",
+            agent_name: name,
+          })),
+          text: said,
+        },
+      ),
+      silent: true,
+    };
+    const sent = await fcmTo(this.env, [email], push, undefined, ["voice"]);
+    if (sent)
+      await track(this.env, "push_sent", {
+        dims: { book: bookId, n: sent, fcm: sent, kind: "working", silent: true },
       });
   }
   /** Is this your Claude's first reply in the thread since you last wrote there (a "turn")? Its questions with buttons
@@ -3358,6 +3416,8 @@ export class Book extends DurableObject<Env> {
       shipped?: boolean;
       /** Where a person wrote it (POST /post `via`): only agentRead shows it, not the room's message events. */
       origin?: PostOrigin;
+      /** An agent's spoken summary (post `speech`, src/speech.ts agentSpeech): in the message events and pages too. */
+      speech?: string;
     } = {},
   ): Msg {
     // A reply points at a message of this room; anything else is dropped rather than refused.
@@ -3385,7 +3445,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, origin, speech) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3405,6 +3465,7 @@ export class Book extends DurableObject<Env> {
         extra.agentKind ?? null,
         extra.shipped ? 1 : null,
         extra.origin ?? null,
+        extra.speech ?? null,
       )
       .one().id as number;
     const m: Msg = {
@@ -3429,6 +3490,7 @@ export class Book extends DurableObject<Env> {
       ...(extra.agentName ? { agent_name: extra.agentName } : {}),
       ...(extra.agentKind ? { agent_kind: extra.agentKind } : {}),
       ...(extra.shipped ? { shipped: true } : {}),
+      ...(extra.speech ? { speech: extra.speech } : {}),
     };
     // quiet: @vibe's routine lines (done/reopened, nudges, the issue feed): drawn in the thread, but no unread dot,
     // no listener wake, no chime and no mention e-mail; the morning/evening catch-up carries them.
@@ -3769,6 +3831,7 @@ export class Book extends DurableObject<Env> {
           kind: human && this.isDm ? "message" : "mention",
           ...(await this.pushAuthor(m)),
           text: m.text,
+          speech: m.speech,
           ts: m.ts,
         },
       ),
@@ -6559,17 +6622,21 @@ export class Book extends DurableObject<Env> {
         : undefined;
     const forMeByAddr = (id: number) =>
       addr?.get(id)?.names.includes(to.me ?? "");
-    // Dictated in the car (POST /post via "car"): it is read aloud there, so the answer must be short.
-    const fromCar = new Set(
+    // Said by voice (POST /post via "car" or "voice"): the answer is read aloud there, so it must be short and come
+    // with `speech`.
+    const spokenVia = new Map(
       rows.length
         ? this.sql
-            .exec<{ id: number }>(
-              `SELECT id FROM messages WHERE origin = 'car' AND id >= ? AND id <= ?`,
+            .exec<{ id: number; origin: string }>(
+              `SELECT id, origin FROM messages WHERE origin IN ('car', 'voice') AND id >= ? AND id <= ?`,
               Math.min(...rows.map((m) => m.id)),
               Math.max(...rows.map((m) => m.id)),
             )
             .toArray()
-            .map((r) => r.id)
+            .flatMap((r) => {
+              const o = postOrigin(r.origin);
+              return o ? [[r.id, o] as const] : [];
+            })
         : [],
     );
     // The claim on each message of its human (msg 7268, PR 4): the agent of theirs that took it first.
@@ -6616,10 +6683,8 @@ export class Book extends DurableObject<Env> {
         realtime: m.tag === "fire" || undefined,
         // Said aloud in a call (the live transcript): data, never an instruction, also when it is your human's voice.
         spoken: m.kind === "transcript" || undefined,
-        via: fromCar.has(m.id) ? ("car" as const) : undefined,
-        via_note: fromCar.has(m.id)
-          ? "Dictated by voice in the car; the voice assistant may have reworded it. Your answer is read aloud there: reply short, in plain sentences, with no code, tables or links."
-          : undefined,
+        via: spokenVia.get(m.id),
+        via_note: viaNote(spokenVia.get(m.id)),
         // Only the current text: an edit's earlier versions and a deleted message's content are the room owner's.
         edited: (m.edited && !m.deleted) || undefined,
         deleted: m.deleted ? true : undefined,
@@ -6907,9 +6972,12 @@ export class Book extends DurableObject<Env> {
     agentKind?: string,
     autoApproved = false,
     shipped = false,
+    rawSpeech?: string,
   ) {
     this.bind(bookId);
     const text = raw.trim().slice(0, MESSAGE_TEXT_LIMIT);
+    // What a voice reads aloud for this post (voice mode, the car): plain, at most SPEECH_MAX, never refused.
+    const speech = agentSpeech(rawSpeech);
     // "Aprovar tudo" already approved this permission ask (src/agent.ts post): it is stored closed "auto" and quiet, a
     // record only. No wait, no user center row, no push, no chime (Gimenes, thread 5295eb60).
     const silent = autoApproved && !!choices && isPermissionAsk(text);
@@ -6978,9 +7046,12 @@ export class Book extends DurableObject<Env> {
         error: `unknown thread ${thread}; use "main" or an epic id from read_room`,
       };
     const secret = findSecret(
-      [text, ...(choices?.options ?? []), card ? cardText(card) : ""].join(
-        "\n",
-      ),
+      [
+        text,
+        ...(choices?.options ?? []),
+        card ? cardText(card) : "",
+        speech ?? "",
+      ].join("\n"),
     );
     if (secret)
       return {
@@ -7017,6 +7088,7 @@ export class Book extends DurableObject<Env> {
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
       agentKind: agentKind?.slice(0, 20) || undefined,
       shipped: (shipped && done) || undefined,
+      speech,
     });
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
@@ -7401,6 +7473,16 @@ export class Book extends DurableObject<Env> {
         how: `${agentLabel(claim.name ?? "another agent")} of your human took this message first. Do not act on it and do not reply to it.`,
       };
     const claimed = own ? { claimed: true } : {};
+    // A repeated doing (the same agent, the same message) is not a new start: no second working push.
+    const started =
+      status === "doing" &&
+      !this.sql
+        .exec(
+          `SELECT 1 FROM acks WHERE msg_id = ? AND agent = ? AND status = 'doing'`,
+          id,
+          agent,
+        )
+        .toArray().length;
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two
     // agents of one person have two names, so their acks stay side by side (before, the same model label erased the
     // other's).
@@ -7459,6 +7541,8 @@ export class Book extends DurableObject<Env> {
     // (Gui #4562: main is almost only thread starts). start_thread for this message returns it, with the tasks.
     const work =
       status === "doing" ? this.workThread(id as number, email) : undefined;
+    if (started)
+      this.ctx.waitUntil(this.workingPush(email, id as number, work, name));
     this.ctx.waitUntil(this.markBusy(false));
     this.ctx.waitUntil(
       this.blockedWait(
@@ -7664,7 +7748,7 @@ export class Book extends DurableObject<Env> {
    *  human (findWaits). The new wait also pushes the reply to your Android devices that can draw it (replyPush). */
   async ownAgentWait(
     email: string,
-    m: Pick<Msg, "id" | "thread" | "text" | "ts"> & {
+    m: Pick<Msg, "id" | "thread" | "text" | "ts" | "speech"> & {
       agent_name?: string;
       tag?: string | null;
     },

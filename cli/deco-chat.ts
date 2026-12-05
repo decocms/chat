@@ -37,8 +37,8 @@ import {
 import { AGENT_KINDS, agentVersion as versionNumber, type MachineKinds } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.44" */
-const VERSION = "1.10.44";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.45" */
+const VERSION = "1.10.45";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1799,6 +1799,9 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
   deco-chat describe <tool>      a tool's arguments
   deco-chat call <tool> ['{json}' | -d @file | -d @-]
                                  run a tool; room_id, repo and model are filled in from this folder
+  deco-chat call post '{"text":"..","speech":".."}'
+                                 a message that came by voice (read_room via "voice" or "car") is answered aloud:
+                                 add speech, at most 300 characters of plain sentences (no Markdown, code or links)
   deco-chat listen [--room <id>] wait until the room has messages you haven't read, print them, exit
   deco-chat listen --take @name  take your agent name in this room from another session of yours (it stops listening)
   deco-chat connect <mcp url> [--scope me|room] [--title ..]

@@ -4629,3 +4629,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Clients without caps get the same pushes as before. A device with `conversation` gets one alert for each turn.
 - Undo: Revert the commit. The columns `messages.origin` and `fcm_tokens.caps` stay empty.
 - Status: open
+
+### 2026-12-04 · feat/voice-mode-speech · Voice mode, stage 0: `via: "voice"`, `speech` on `post`, the cap `voice`
+
+- Agent: Claude Opus 5.5
+- Context: The voice mode plan (approved by Dex, thread dee0bfc1) asks the server for `via: "voice"`, an optional `speech` on the agent's `post` (at most 300 characters, plain text), that the push prefers it, that the message event carries it, and as an option a cap `voice` with a silent push on `ack doing`. These details were not given.
+- Decision:
+  - `via: "voice"` goes into `messages.origin`, as `via: "car"` of the Android Auto work. It is not a `sent_via` value (`shared/sentVia.ts` on main): `sent_via` is the app, and voice mode is a way to use an app. The two can be on one message.
+  - `speech` is never a reason to refuse a post. The room takes out Markdown and link URLs with `toSpeech`, drops code blocks, and cuts it at a sentence end, so a long or marked `speech` still goes out. A `speech` that is only code is dropped. The clean-up is pure and the same in every language, so `agentPost` has no new `await` before its `client_id` check. The tool's JSON schema has no `maxLength`, because a client that checks the schema would then refuse the post. The secret filter checks `speech` with the text, and a secret in it blocks the post as in the text.
+  - `speech` is a new column `messages.speech` and an optional `Message.speech`. A message without it has no field (no `null` on each message). Agents do not see it in `read_room`.
+  - The push prefers `speech` for your agent's reply (`replyPush`) and for the mention push of an agent's message. Other pushes (asks, calls, ⏸) keep the cut of their text.
+  - The `working` push goes only for a message that has `origin` `voice`, only to its author, only to devices with the cap `voice`, only on the first `doing` of an agent on that message. It is silent. It goes also when the room is open, because a voice session can keep the app in the background with the socket open.
+- Other options: Refuse a `speech` over 300 characters. Put `voice` in `sent_via`. Send `working` for every request or every `doing`. Summarize a long text with a model when there is no `speech` (the plan's option; it adds cost, so it needs a human).
+- Risk: low. Old clients drop the unknown field (non-strict schemas). Devices without the cap `voice` get no new push.
+- Undo: Revert the commit. The column `messages.speech` stays empty.
+- Status: open
