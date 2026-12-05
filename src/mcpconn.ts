@@ -207,24 +207,6 @@ export async function deleteConn(env: Env, book: string, cid: string, email: str
   await bookStub(env, book).connsChanged();
 }
 
-/** Connections made with a pasted token before Nov 2026: the token is dropped (each person signs in instead) and the
- *  owner is told once in the room. Idempotent (one UPDATE per row decides who posts), run on the Worker's schema pass. */
-export async function retireTokens(env: Env) {
-  const rows = (await env.DB.prepare(`SELECT id, book_id, owner, title, url FROM mcp_connections WHERE enc IS NOT NULL`).all<{ id: string; book_id: string; owner: string; title: string; url: string }>()).results;
-  for (const r of rows) {
-    const done = await env.DB.prepare(`UPDATE mcp_connections SET enc = NULL, iv = NULL WHERE id = ? AND enc IS NOT NULL`).bind(r.id).run();
-    if (!done.meta.changes) continue;
-    sessions.forEach((_, k) => k.startsWith(`${r.id}:`) && sessions.delete(k));
-    // In the room's language (its owner's, like everything @vibe writes there: Book.en).
-    const en = (await env.DB.prepare(`SELECT u.lang FROM books b JOIN users u ON u.email = b.owner WHERE b.id = ?`).bind(r.book_id).first<{ lang: string | null }>())?.lang === "en";
-    const host = new URL(r.url).host, at = `@${r.owner.split("@")[0]}`;
-    await bookStub(env, r.book_id).vibePost(r.book_id, "main", en
-      ? `🔑 ${at}, the connection **${r.title}** used a pasted token, which deco.chat deleted: now each person signs in to ${host} with their own account (Apps tab → Sign in). Nothing here keeps your password or key anymore.`
-      : `🔑 ${at}, a conexão **${r.title}** usava um token colado, que o deco.chat apagou: agora cada pessoa entra no ${host} com a própria conta (aba Apps → Entrar). Nada mais guarda a sua senha ou chave aqui.`).catch(() => {});
-    await bookStub(env, r.book_id).connsChanged().catch(() => {});
-  }
-}
-
 // ---- The app's HTML with its CSP. ----
 const DOMAIN = /^(https?|wss?):\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i;
 const domains = (v: unknown) => (Array.isArray(v) ? v.filter((d): d is string => typeof d === "string" && DOMAIN.test(d)).slice(0, 20) : []);

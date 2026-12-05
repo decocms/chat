@@ -7,10 +7,8 @@
 // (src/agentNames.ts selfIn), the router's address (seatsOf) and every view of the app (GET /api/books/:id/agents) read
 // it, and every switch of the app writes on_ here (src/seatSwitch.ts).
 //
-// Columns from before the agent entity (session_id, prev_agent_id, epoch, lease_at, bound_at, seat_nonce) and the
-// tables before room_agents (agent_rooms, machine_rooms, persona_rooms) are not read or written any more; the one-time
-// migrations that moved them (agents_default_off, room_agents_backfill, room_agents_switches,
-// room_agents_one_per_persona, agents_entity) ran in production and were removed (Dec 2026).
+// Columns from before the agent entity (session_id, prev_agent_id, epoch, lease_at, bound_at, seat_nonce) are not read
+// or written any more.
 //
 // The runner gives each Claude it opens the agent's launch token (DECO_CHAT_AGENT_ID=<agent id>:<nonce>; an older runner
 // gave DECO_CHAT_SEAT=<row id>:<nonce>, still accepted). /clear keeps the process and its env, so the new session binds
@@ -27,11 +25,8 @@ import type { AddrSeat } from "./router-rule";
 import { LIVE_SEAT } from "./liveSeat";
 
 /** The table in its shape after the agent entity (owner, Dec 2026). agent_id is the agent (`agents`, a real foreign key,
- *  one row per agent). On a database made before, ROOM_AGENTS_REBUILD (the cleanup PR) gives the old table this shape. */
+ *  one row per agent). */
 export const ROOM_AGENTS_TABLE = `(id TEXT PRIMARY KEY, email TEXT NOT NULL, book_id TEXT NOT NULL, machine_id TEXT, agent_id TEXT NOT NULL REFERENCES agents (id), name TEXT NOT NULL, kind TEXT, role TEXT, persona_id TEXT, on_ INTEGER NOT NULL DEFAULT 0, switched_at INTEGER, runner_at INTEGER, started_at INTEGER, off_reason TEXT, off_at INTEGER, removed_at INTEGER)`;
-/** The columns that ROOM_AGENTS_REBUILD copies (the old table has no off_reason, off_at). */
-export const ROOM_AGENTS_COLUMNS =
-  "id, email, book_id, machine_id, agent_id, name, kind, role, persona_id, on_, switched_at, runner_at, started_at";
 /** Why the server turned the switch off, and when (src/seatSwitch.ts settleSwitches); NULL: its person turned it off,
  *  or it is on. In ROOM_AGENTS_TABLE, and added by these ALTERs (src/index.ts) to a table rebuilt before them. */
 export const ROOM_AGENTS_ALTERS = [
@@ -69,31 +64,10 @@ export const ROOM_AGENTS_NAME_LIVE = [
   `DROP INDEX IF EXISTS room_agents_name`,
 ];
 
-/** Cleanup step 2 (owner, Dec 1 2026: "ok, vamos drop"), once (schema_v k = ROOM_AGENTS_REBUILD_KEY): room_agents in
- *  its final shape (SQLite adds a foreign key only by rebuilding the table): copy every row, drop the old table, rename,
- *  make the indexes. Then drop the tables from before room_agents. A plain INSERT: a row with no agent, or an agent that
- *  does not exist, fails the whole batch (one D1 transaction) and nothing changes. Run again (two isolates at once), it
- *  copies the new table into a new one: the same rows. */
-export const ROOM_AGENTS_REBUILD_KEY = "room_agents_rebuild";
-export const ROOM_AGENTS_REBUILD = [
-  `CREATE TABLE IF NOT EXISTS room_agents_v2 ${ROOM_AGENTS_TABLE}`,
-  `INSERT INTO room_agents_v2 (${ROOM_AGENTS_COLUMNS}) SELECT ${ROOM_AGENTS_COLUMNS} FROM room_agents`,
-  `DROP TABLE room_agents`,
-  `ALTER TABLE room_agents_v2 RENAME TO room_agents`,
-  ...ROOM_AGENTS_INDEXES,
-  `DROP TABLE IF EXISTS agent_rooms`,
-  `DROP TABLE IF EXISTS machine_rooms`,
-  `DROP TABLE IF EXISTS persona_rooms`,
-];
-
 /** Every name an agent has had in a room (Gimenes, thread c9941b41): a tag with an old full form still links to that
- *  agent's id (shared/inline/link.ts). Written on rename (the old name), seeded once with every current name. */
+ *  agent's id (shared/inline/link.ts). Written on rename (the old name). */
 export const AGENT_NAMES_SCHEMA = `CREATE TABLE IF NOT EXISTS agent_names (agent_id TEXT NOT NULL, book_id TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, at INTEGER, PRIMARY KEY (agent_id, name))`;
 export const AGENT_NAMES_INDEX = `CREATE INDEX IF NOT EXISTS agent_names_book ON agent_names (book_id)`;
-export const AGENT_NAMES_SEED_KEY = "agent_names_seed";
-export const AGENT_NAMES_SEED = [
-  `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) SELECT agent_id, book_id, email, name, 0 FROM room_agents WHERE agent_id IS NOT NULL AND name IS NOT NULL /* removed seats too: every name */`,
-];
 /** Keeps `name` as one of the agent's names in the room (idempotent). */
 export const AGENT_NAME_REMEMBER = `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) VALUES (?1, ?2, ?3, ?4, ?5)`;
 

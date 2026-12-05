@@ -34,7 +34,7 @@ import { handleMcp, isAdminMcp } from "./mcp";
 import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
-import { mountConnections, retireTokens } from "./mcpconn";
+import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
 
@@ -79,17 +79,12 @@ import {
   AGENTS_CONN_INDEX,
   AGENTS_CONN_INDEX_KEY,
   ROOM_AGENTS_ALTERS,
-  ROOM_AGENTS_REBUILD,
-  ROOM_AGENTS_REBUILD_KEY,
   ROOM_AGENTS_NAME_LIVE,
   ROOM_AGENTS_NAME_LIVE_KEY,
   ROOM_AGENTS_SCHEMA_EARLY,
   AGENT_NAMES_INDEX,
   AGENT_NAMES_SCHEMA,
-  AGENT_NAMES_SEED,
-  AGENT_NAMES_SEED_KEY,
 } from "./roomAgents";
-import { AGENTS_MANAGED, AGENTS_MANAGED_KEY } from "./desiredState";
 import { AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
@@ -274,7 +269,6 @@ const SCHEMA = [
   // its name, herdr | herdr-app | app: the runner inside the deco.chat menu bar app). A computer that only made CLI calls is kind cli (new rows from Nov 26, 2026; older ones say herdr). A sandbox is a machine too, id `sb_<sandbox id>`, known from `sandboxes` (no row here).
   `CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, seen_at INTEGER, created_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS machines_email ON machines (email)`,
-  // The tables before room_agents (machine_rooms, agent_rooms, persona_rooms) were dropped (ROOM_AGENTS_REBUILD).
   // Room agents (src/roomAgents.ts, msg 7268): one row per agent of a person in a room, its @name and its switch. The
   // only source of truth for a person's agents in a room.
   ...ROOM_AGENTS_SCHEMA_EARLY,
@@ -396,39 +390,12 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
     k: "link_backfill_drop",
     run: (db) => [db.prepare(`DROP TABLE IF EXISTS link_backfill`)],
   },
-  // Every current name of each agent, once (Gimenes, thread c9941b41): later names come in on rename.
-  {
-    k: AGENT_NAMES_SEED_KEY,
-    run: (db) => AGENT_NAMES_SEED.map((q) => db.prepare(q)),
-  },
   // After the ALTERs that add agents.conn_id.
   { k: AGENTS_CONN_INDEX_KEY, run: (db) => [db.prepare(AGENTS_CONN_INDEX)] },
-  // Cleanup step 2 (owner approved the drop, Dec 1 2026): room_agents with its foreign key, and the old tables dropped.
-  {
-    k: ROOM_AGENTS_REBUILD_KEY,
-    run: (db) => ROOM_AGENTS_REBUILD.map((q) => db.prepare(q)),
-  },
-  // The agent row is the only entity (owner, Dec 2026): an agent of a runner group (room_agents.persona_id) becomes an
-  // agent that its machine's runner opens (agents.managed), with its machine and kind on the agent row. After the ALTERs.
-  {
-    k: AGENTS_MANAGED_KEY,
-    run: (db) => AGENTS_MANAGED.map((q) => db.prepare(q)),
-  },
   // Soft delete (refs plan PR 4a): the name is unique among live seats only. After the ALTER that adds removed_at.
   {
     k: ROOM_AGENTS_NAME_LIVE_KEY,
     run: (db) => ROOM_AGENTS_NAME_LIVE.map((q) => db.prepare(q)),
-  },
-  // Notification = unread (Gimenes, 04/12): the answers to a Home request (r) and your own agent's lines as m (author
-  // = you: ownAgentWait) are no longer made; the u of their conversation counts instead. The m of a mention or an ask
-  // stays (MCP pending, the e-mail).
-  {
-    k: "waits_notif_unread",
-    run: (db) => [
-      db.prepare(
-        `DELETE FROM waits WHERE ref LIKE 'r%' OR (ref LIKE 'm%' AND author = email)`,
-      ),
-    ],
   },
   // users.uid for everyone already there (new users get one on insert, USER_UID), then its unique index.
   {
@@ -437,16 +404,6 @@ const ONCE: { k: string; run: (db: D1Database) => D1PreparedStatement[] }[] = [
       db.prepare(`UPDATE users SET uid = ${USER_UID} WHERE uid IS NULL`),
       db.prepare(
         `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
-      ),
-    ],
-  },
-  // "Mostrar de onde envio minhas mensagens" on by default (the owner, Dec 4 2026): on for everyone already there, also
-  // who turned it off in the ~3 h it was off by default. After the ALTER that adds the column.
-  {
-    k: "users_message_via_on",
-    run: (db) => [
-      db.prepare(
-        `UPDATE users SET show_message_via = 1 WHERE show_message_via IS NOT 1`,
       ),
     ],
   },
@@ -511,15 +468,8 @@ const migrate = (db: D1Database) =>
 const app = new Hono<Ctx>();
 const knownUsers = new Set<string>();
 
-let tokensRetired: Promise<unknown> | undefined; // once per isolate: old pasted MCP tokens are dropped (retireTokens)
 app.use("*", async (c, next) => {
   await ensureSchema(c.env.DB);
-  c.executionCtx.waitUntil(
-    (tokensRetired ??= retireTokens(c.env).catch((e) => {
-      tokensRetired = undefined;
-      console.error("retireTokens", String(e));
-    })),
-  );
   await next();
 });
 
