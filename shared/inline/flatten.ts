@@ -42,6 +42,25 @@ export function flatText(
   return out + text.slice(at);
 }
 
+/** `text` with each person's mention link written as its label (no id of a person left in it) and each agent's link
+ *  kept, so a reader names the agent by its id under its current name (relabelLinks, flatText with names). Text with
+ *  no person link comes back unchanged. */
+export function flatPeople(text: string): string;
+export function flatPeople(
+  text: string | null | undefined,
+): string | null | undefined;
+export function flatPeople(text: string | null | undefined) {
+  if (!text || !text.includes("[@")) return text;
+  let out = "",
+    at = 0;
+  for (const l of mentionLinks(text)) {
+    if (l.kind !== "person") continue;
+    out += text.slice(at, l.start) + l.label;
+    at = l.end;
+  }
+  return out + text.slice(at);
+}
+
 /** How long `text` is as people read it (flattened): what MESSAGE_TEXT_LIMIT counts. */
 export const flatLength = (text: string, names?: Names | null) =>
   flatText(text, names).length;

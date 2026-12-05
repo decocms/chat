@@ -201,3 +201,63 @@ test("the content API with an agent grant: the CLI's (rooms) reads; a sandbox's 
   expect(await agentRpcEmail(provider(null), bearer)).toBe(null);
   expect(await agentRpcEmail(provider({ scope: ["rooms"], props: { email: "me@x.com", client: "x" } }), undefined)).toBe(null);
 });
+
+test("localRead names each agent link by its id from room.agents: a rename and a removed agent show their current names", () => {
+  const link = (id: string, label: string) =>
+    `[@${label}](https://chat.decocms.com/a/${id})`;
+  const room = {
+    ...(state([
+      // The agent's own newest message still has its old name: the roster wins.
+      msg(1, {
+        author: OTHER,
+        kind: "agent",
+        agent_id: "a_rev",
+        agent_name: "revisor",
+        text: "pronto",
+      }),
+      msg(2, {
+        author: ME,
+        text: `${link("a_rev", "other-revisor")} e ${link("a_old", "other-velho")} olhem`,
+      }),
+    ]) as unknown as Room),
+    handles: { [OTHER]: "other" },
+    id: ROOM,
+    typing: {},
+  };
+  const agents = [
+    { agent_id: "a_rev", owner: OTHER, name: "auditor" },
+    { agent_id: "a_old", owner: OTHER, name: "arquivo", gone: true },
+  ];
+  const read = localRead(room, 0, { from: 0, syncedAt: 1 }, agents);
+  expect(read.messages.find((m) => m.id === 2)?.text).toBe(
+    "@other-auditor e @other-arquivo olhem",
+  );
+  // Without room.agents (the read failed): the newest message's name, else the label.
+  expect(
+    localRead(room, 0, { from: 0, syncedAt: 1 }).messages.find(
+      (m) => m.id === 2,
+    )?.text,
+  ).toBe("@other-revisor e @other-velho olhem");
+});
+
+test("hubReplica.agents reads room.agents; a failed read is null", async () => {
+  const agents = [{ agent_id: "a_rev", owner: OTHER, name: "auditor" }];
+  let fail = false;
+  const client = {
+    call: async (method: string) =>
+      fail
+        ? { ok: false, error: { code: -1, message: "x" } }
+        : method === "room.agents"
+          ? { ok: true, result: { agents } }
+          : { ok: false, error: { code: -1, message: "x" } },
+    batch: async () => [],
+  };
+  const r = hubReplica({
+    account: ME,
+    client: client as never,
+    store: memStore(),
+  });
+  expect(await r.agents(ROOM)).toEqual(agents);
+  fail = true;
+  expect(await r.agents(ROOM)).toBe(null);
+});

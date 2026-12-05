@@ -13,7 +13,7 @@ import { join, relative } from "node:path";
 export const READ =
   /(?<!\.\.)\.text\b(?!\s*\()|\blast_text\b|\btext\s+(?:NOT\s+)?(?:LIKE|GLOB)\b|instr\((?:\w+\.)?text\b/;
 export const HELPER =
-  /\b(?:flatText|flatChars|clipText|searchableText|flatLength|forOtherView)\(/;
+  /\b(?:flatText|flatChars|clipText|searchableText|flatLength|forOtherView|flatPeople)\(/;
 const NOTE = /raw-text:\s*\S/;
 const ROOTS = ["src", "shared", "cli"];
 const SKIP =

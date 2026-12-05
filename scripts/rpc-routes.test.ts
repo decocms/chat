@@ -120,6 +120,7 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     content: {
       limited: async () => false,
       isMember: async (room) => room === "room123",
+      agents: async () => [],
       byIds: async (room, ids) => {
         pages.push({ byIds: room, ids });
         return { messages: [], acks: [], missing: ids };

@@ -63,7 +63,7 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 ### Who may call
 
 - The app (session cookie) and a native app (`person` token): every method.
-- A CLI's agent grant (scope `rooms`, the token of `deco-chat login`; the CLI hub's replica, [replica.md](replica.md) "The CLI hub"): only the reads (`messages.get`, `messages.getMany`, `messages.list`, `events.since`, `room.get`; `CONTENT_READS` in `src/contentRpc.ts`). `room.command` and `room.here` answer `-32601` ("method not allowed for this token"), also as notifications: a hub is never presence and never writes. A sandbox's login (its grant has `room` or `sandbox`) gets HTTP 403: it reaches only its own room (`agentRpcEmail` in `src/agentGrant.ts`).
+- A CLI's agent grant (scope `rooms`, the token of `deco-chat login`; the CLI hub's replica, [replica.md](replica.md) "The CLI hub"): only the reads (`messages.get`, `messages.getMany`, `messages.list`, `events.since`, `room.get`, `room.agents`; `CONTENT_READS` in `src/contentRpc.ts`). `room.command` and `room.here` answer `-32601` ("method not allowed for this token"), also as notifications: a hub is never presence and never writes. A sandbox's login (its grant has `room` or `sandbox`) gets HTTP 403: it reaches only its own room (`agentRpcEmail` in `src/agentGrant.ts`).
 - Rate limit: 600 calls a minute per person (`RPC_LIMIT`), the app and the person's CLI hubs together. Over it: HTTP 429 with `retry-after: 10` and a JSON-RPC error `-32000`.
 
 - The params are by name (an object). Params by position get `-32602`.
@@ -71,7 +71,7 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 - A notification (no `id`) gets no answer. A request with only notifications gets HTTP 204. A read sent as a notification is not run. `room.command` and `room.here` are run.
 - The body is at most 64 KB, counted in bytes (HTTP 413). An empty body is a parse error (HTTP 400).
 - Every signed-in person has the endpoint, unless the flag is off for them (HTTP 404). Each call still checks that you are a member of the room.
-- The reads (`messages.*`, `room.get`, `events.since`) are safe to retry. `room.command` is as safe as the same command on the room socket: a message send carries its `client_id`, and a retry gets the first message back.
+- The reads (`messages.*`, `room.get`, `room.agents`, `events.since`) are safe to retry. `room.command` is as safe as the same command on the room socket: a message send carries its `client_id`, and a retry gets the first message back.
 - Each answer has `Cache-Control: private, no-store`.
 - One `Book` answers each call from one consistent snapshot of the room (a Durable Object runs one call at a time). Two calls in a batch can see different snapshots.
 - The schemas are in `shared/contentRpc.ts`. The Worker checks the params and the browser checks the results with the same schemas. `createContentRpcClient` is the typed client.

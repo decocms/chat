@@ -1,5 +1,5 @@
 // POST /api/rpc: the content API's JSON-RPC 2.0 endpoint (shared/contentRpc.ts is the method table; docs/content-rpc.md).
-// Pure: the Worker gives it the signed-in person's ports. The reads (messages.*, events.since, room.get) are safe to
+// Pure: the Worker gives it the signed-in person's ports. The reads (messages.*, events.since, room.get, room.agents) are safe to
 // retry; room.command is as safe as the same command on the room socket (a message send carries its client_id).
 import { JSONRPC, RpcErrorCode, RpcId } from "../shared/jsonRpc";
 import {
@@ -28,6 +28,8 @@ export type ContentPorts = {
   eventsSince(seq: number): Promise<{ events: Extract<PersonEvent, { t: "room" }>[]; seq: number; reset: boolean }>;
   /** Book.roomState: the room's `state` event (resume = the room the app has). */
   roomState(room: string, q: { t: string; since?: number; at?: number; eh?: string; rev?: number; ed: "1"; fp: "1" }): Promise<unknown>;
+  /** src/roomAgents.ts linkAgents: the room's agents by id, removed ones too. */
+  agents(room: string): Promise<{ agent_id: string; owner: string; name: string; gone?: boolean }[]>;
   /** Book.httpCommand: one room command, as the socket runs it. */
   command(room: string, command: RoomCommand): Promise<{ ok: true; events: unknown[] } | { ok: false; error: string }>;
   /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
@@ -84,6 +86,10 @@ const handlers: Handlers = {
     // ed/fp: this client merges epics and files patches by id (Book.epicsDelta, Book.filesSince).
     return ports.roomState(p.room, { t: p.thread, ed: "1", fp: "1", ...(p.resume ?? {}) });
   },
+  async "room.agents"(p, ports) {
+    if (!(await ports.isMember(p.room))) throw forbidden(p.room);
+    return { agents: await ports.agents(p.room) };
+  },
   async "room.command"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
     const out = await ports.command(p.room, p.command);
@@ -105,7 +111,7 @@ const record = (v: unknown): v is Record<string, unknown> => typeof v === "objec
 const ACTS = new Set<ContentMethod>(["room.command", "room.here"]);
 /** The reads: all a CLI hub's grant may call (src/index.ts, docs/content-rpc.md "Who may call"). Never room.here
  *  (a hub is not presence) nor room.command. */
-export const CONTENT_READS: ReadonlySet<ContentMethod> = new Set<ContentMethod>(["messages.get", "messages.getMany", "messages.list", "events.since", "room.get"]);
+export const CONTENT_READS: ReadonlySet<ContentMethod> = new Set<ContentMethod>(["messages.get", "messages.getMany", "messages.list", "events.since", "room.get", "room.agents"]);
 type Response = { jsonrpc: typeof JSONRPC; id: RpcId | null; result?: unknown; error?: ContentError };
 const fail = (id: RpcId | null, code: number, message: string, data?: unknown): Response => ({ jsonrpc: JSONRPC, id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
 

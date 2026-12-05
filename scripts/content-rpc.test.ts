@@ -42,6 +42,10 @@ function ports(over: Partial<ContentPorts> = {}) {
       calls.push(`state:${room}:${JSON.stringify(q)}`),
       { t: "state", me: "a@x.com" }
     ),
+    agents: async (room) => (
+      calls.push(`agents:${room}`),
+      [{ agent_id: "a_1", owner: "a@x.com", name: "revisor" }]
+    ),
     command: async (room, command) => {
       calls.push(`command:${room}:${command.t}`);
       return command.t === "msg.delete"
@@ -543,4 +547,14 @@ test("a caller limited to the reads (a CLI hub's grant): room.command and room.h
   expect(
     calls.some((c) => c.startsWith("here:") || c.startsWith("command:")),
   ).toBe(false);
+});
+
+test("room.agents: the room's agents by id, for members only", async () => {
+  const { p } = ports();
+  expect((await rpc(call("room.agents", { room: "room01" }), p)).result).toEqual({
+    agents: [{ agent_id: "a_1", owner: "a@x.com", name: "revisor" }],
+  });
+  expect(
+    (await rpc(call("room.agents", { room: "notmine" }), p)).error.code,
+  ).toBe(ContentErrorCode.FORBIDDEN);
 });

@@ -816,6 +816,7 @@ test("content API messages.list over the real Book: cursors both ways, edges, em
   book.addMessage("main", email, "elsewhere");
   const ports = {
     isMember: async () => true,
+    agents: async () => [],
     byIds: async (_room: string, want: number[]) =>
       book.messagesByIds("abcdef", want, email),
     page: async (
@@ -1005,6 +1006,7 @@ test("messages.list after-direction on an empty thread gives the tail cursor (id
   const { decodeCursor } = await import("../shared/contentRpc");
   const ports = {
     isMember: async () => true,
+    agents: async () => [],
     byIds: async () => ({ messages: [], acks: [], missing: [] }),
     page: async (
       _r: string,

@@ -61,3 +61,40 @@ test("another person's private ask is saved flat: no mention link (a uid) is lef
     `${link} oi`,
   ]);
 });
+
+test("another person's private ask keeps its agent links: after a rename the copy reads the agent's new name by id", async () => {
+  const { flatText, relabelLinks } = await import("../shared/inline/flatten");
+  const { namesOfCtx } = await import("../shared/inline/link");
+  const person = "[@c](https://chat.decocms.com/u/0123456789abcdef0123456789)";
+  const agent = "[@b-revisor](https://chat.decocms.com/a/a_rev)";
+  const room = {
+    me: "a@x",
+    typing: {},
+    messages: [
+      {
+        id: 1,
+        thread: "main",
+        author: "b@x",
+        ts: 1,
+        kind: "agent",
+        text: `❓ Seu Claude pergunta: ${agent} e ${person}?`,
+      },
+    ],
+  } as unknown as Room;
+  const saved = savedRoom(room).messages[0].text!;
+  expect(saved).toBe(`❓ Seu Claude pergunta: ${agent} e @c?`);
+  // The agent was renamed revisor → auditor: the roster (by id) names it now.
+  const names = namesOfCtx({
+    members: ["b@x"],
+    names: {},
+    handles: { "b@x": "b" },
+    uids: {},
+    agents: [{ agent_id: "a_rev", owner: "b@x", name: "auditor" }],
+  });
+  expect(flatText(saved, names)).toBe(
+    "❓ Seu Claude pergunta: @b-auditor e @c?",
+  );
+  expect(relabelLinks(saved, names)).toContain(
+    "[@b-auditor](https://chat.decocms.com/a/a_rev)",
+  );
+});
