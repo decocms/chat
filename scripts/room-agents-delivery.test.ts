@@ -128,11 +128,11 @@ function fixture() {
     thread: string,
     author: string,
     text: string,
-    o: { agent?: string; reply?: number } = {},
+    o: { agent?: string; reply?: number; tag?: string } = {},
   ) => {
     room
       .query(
-        `INSERT INTO messages (thread, author, text, ts, kind, agent_name, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (thread, author, text, ts, kind, agent_name, reply_to, tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         thread,
@@ -142,6 +142,7 @@ function fixture() {
         o.agent ? "agent" : null,
         o.agent ?? null,
         o.reply ?? null,
+        o.tag ?? null,
       );
     return Number(
       (room.query(`SELECT max(id) AS id FROM messages`).get() as { id: number })
@@ -301,6 +302,22 @@ test("listen (roleWake) wakes only the agents in the address, and not for a mess
   expect(
     await f.book.roleWake(ROOM, post - 1, ME, null, { name: "claude-2" }),
   ).toBe(false);
+});
+
+test("listen (roleWake): a presence line between new messages wakes no agent", async () => {
+  const f = fixture();
+  f.seat("claude");
+  f.seat("claude-2");
+  const before = f.post("main", ME, "antes");
+  // Another person's agent came back (src/book.ts presenceLine: @vibe, tag presence, quiet), then a message for claude-2.
+  f.post("main", "ai", "＠claude de Ana começou a ouvir.", { tag: "presence" });
+  f.post("main", ME, "@me-claude-2 sobe a #12");
+  expect(
+    await f.book.roleWake(ROOM, before, ME, null, { name: "claude" }),
+  ).toBe(false);
+  expect(
+    await f.book.roleWake(ROOM, before, ME, null, { name: "claude-2" }),
+  ).toBe(true);
 });
 
 test("read_room: to_agent is the address, not_for_you = the agent is not in it", async () => {

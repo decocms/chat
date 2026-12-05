@@ -9,6 +9,16 @@ export type PresenceEvent =
  *  the room and listens again a moment later. So a stop waits OFF_GRACE: a start of the same agent in that time
  *  cancels it, and the room sees nothing. */
 export const OFF_GRACE = 5 * 60_000;
+/** A listener's call after a gap of LISTEN_FRESH (src/person.ts markListening) is a start for the room's Pessoas, but
+ *  most such gaps are a Claude that left listen to work on a message (15-30 min) and listens again: its Claude still
+ *  lives, so the hub sends no stop. The chat's "started listening" line is only for an agent that was gone: it never
+ *  listened in the room, its stop was seen (the hub's stop deletes the heartbeat row, so `previous` is null; a stop
+ *  still in its OFF_GRACE cancels the start, deferOff), or it has not listened for GONE_AFTER (its machine died
+ *  without a stop). */
+export const GONE_AFTER = 2 * 3600_000;
+/** Whether a listen whose previous heartbeat in the room was at `previous` (null: none) posts the start line. */
+export const startLine = (previous: number | null, now: number) =>
+  previous === null || now - previous >= GONE_AFTER;
 export type PendingOffs = Record<
   string,
   { email: string; agent: string; at: number }

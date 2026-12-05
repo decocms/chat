@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import {
   deferOff,
   dueOffs,
+  GONE_AFTER,
   OFF_GRACE,
+  startLine,
   presenceText,
   type PresenceEvent,
 } from "../shared/presenceLine";
@@ -111,6 +113,19 @@ test("a stop waits its grace: a start in time cancels it, else the alarm posts i
     pending: {},
     next: null,
   });
+});
+
+test("a listen after a work cycle is no start: only an agent that was gone gets the line", () => {
+  const now = 10 * GONE_AFTER;
+  // Never listened in the room, or its stop was seen (the hub's stop deletes the heartbeat row): a start.
+  expect(startLine(null, now)).toBe(true);
+  // It left listen to work for 15 or 30 min (no stop: its Claude still lives) and listens again: nothing to show.
+  expect(startLine(now - 15 * 60_000, now)).toBe(false);
+  expect(startLine(now - 30 * 60_000, now)).toBe(false);
+  expect(startLine(now - GONE_AFTER + 1, now)).toBe(false);
+  // No listen for GONE_AFTER (its machine died without a stop): it was gone.
+  expect(startLine(now - GONE_AFTER, now)).toBe(true);
+  expect(GONE_AFTER).toBeGreaterThan(OFF_GRACE);
 });
 
 test("a presence line is no unread message", () => {

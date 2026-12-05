@@ -8,6 +8,7 @@ import { type Announced, type ContactPresence, isOnline, planPresence } from "./
 import { applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket } from "./agentPresence";
 import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
 import { settleSwitches } from "./switchSettle";
+import { startLine } from "../shared/presenceLine";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -359,7 +360,8 @@ export async function pokeRoommates(env: Env, email: string, msg: PersonEvent) {
  * (a long-poll listener every 50s). */
 export const LISTEN_FRESH = 12 * 60_000;
 /** A listener's long-poll call: presence for the room's Pessoas. Its first call after a gap (started listening) pokes
- * the room's apps so "ouvindo" and "Abrindo seu Claude…" update without polling. */
+ * the room's apps so "ouvindo" and "Abrindo seu Claude…" update without polling, and, when the agent was gone, posts
+ * the room's "started listening" line. */
 export async function markListening(env: Env, agent: string, email: string, room: string, seen = false) {
   const now = Date.now();
   const was = await env.DB.prepare(`SELECT listening_at, listen_room FROM agents WHERE id = ?`).bind(agent).first<{ listening_at: number | null; listen_room: string | null }>();
@@ -369,8 +371,13 @@ export async function markListening(env: Env, agent: string, email: string, room
       .bind(agent, room).first<{ listening_at: number }>();
     await env.DB.prepare(`INSERT INTO agent_listeners (agent, book_id, listening_at) VALUES (?, ?, ?)
       ON CONFLICT(agent, book_id) DO UPDATE SET listening_at = max(listening_at, excluded.listening_at)`).bind(agent, room, now).run();
+    // The chat's "started listening" line only for an agent that was gone (shared/presenceLine.ts startLine), not for
+    // a Claude that listens again after it worked on a message (no stop came: its Claude lived).
     if (!previous || now - previous.listening_at > LISTEN_FRESH)
-      await Promise.all([pokeRoom(env, room, { t: "agents", book: room }), listenLine(env, agent, email, room, true)]);
+      await Promise.all([
+        pokeRoom(env, room, { t: "agents", book: room }),
+        startLine(previous?.listening_at ?? null, now) && listenLine(env, agent, email, room, true),
+      ]);
   } else if (!was?.listening_at || now - was.listening_at > LISTEN_FRESH || was.listen_room) {
     await poke(env, [email], { t: "agents", book: "*" });
   }
