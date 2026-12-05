@@ -92,16 +92,6 @@ export const isAdminMcp = (request: Request, env: Env) => {
 const rpcError = (id: unknown, code: number, message: string, status = 200) =>
   Response.json({ jsonrpc: "2.0", id, error: { code, message } }, { status });
 
-// TEMPORARY (room sweep, removed by the follow-up PR; docs/housekeeping.md): the sweep route's own bearer.
-export const isRoomSweep = (request: Request, env: Env) => {
-  const auth = request.headers.get("authorization") ?? "";
-  return (
-    !!env.ROOM_SWEEP_TOKEN &&
-    auth.startsWith("Bearer ") &&
-    safeEqual(auth.slice(7).trim(), env.ROOM_SWEEP_TOKEN)
-  );
-};
-
 export async function handleMcp(request: Request, env: Env): Promise<Response> {
   if (!env.MCP_AUTH_TOKEN)
     return rpcError(null, -32002, "MCP_AUTH_TOKEN is not configured.", 503);

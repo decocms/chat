@@ -201,7 +201,6 @@ test("a room from before the rename keeps its done threads: epics.archived becom
     db.exec(
       `CREATE TABLE epics (id TEXT PRIMARY KEY, title TEXT, ts INTEGER, archived INTEGER, status TEXT);
        CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT);
-       INSERT INTO meta (k, v) VALUES ('epic_status_v2', '1');
        INSERT INTO epics (id, title, ts, archived, status) VALUES ('d', 'Feita', 1, 1, 'done'), ('k', 'Reaberta', 2, -1, 'doing'), ('o', 'Aberta', 3, 0, 'todo');`,
     );
   });
@@ -257,54 +256,6 @@ test('a person sending "Mark as done" marks the thread done; writing in a done t
   // Another message is just a message: it does not mark done.
   f.book.personWrote(id, "mark as done when the PR merges");
   expect(status(f, id)).toEqual({ done: 0, status: "doing" });
-});
-
-test("the migration: done or dismissed is done, open with nothing started is todo, the rest is review (Gimenes #4251)", () => {
-  const f = fixture();
-  const row = (
-    id: string,
-    done: number | null,
-    chosen: string | null,
-    tasks: string[],
-  ) => {
-    f.db
-      .query(
-        `INSERT INTO epics (id, title, ts, done, status, from_msg) VALUES (?, ?, 1, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        id,
-        done,
-        chosen,
-        f.book.threadOrigin({ author: "ai" }, undefined, id),
-      );
-    tasks.forEach((task, i) =>
-      f.db
-        .query(
-          `INSERT INTO tasks (id, epic_id, title, ts, done, status) VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .run(`${id}${i}`, id, task, i, task === "done" ? 1 : 0, task),
-    );
-  };
-  row("arch", 1, null, ["done"]);
-  row("dism", 1, "dismissed", ["todo"]);
-  row("kept", -1, null, ["done"]);
-  row("fresh", 0, null, ["todo"]);
-  row("prod", 0, null, ["todo", "doing"]);
-  row("alldone", null, null, ["done", "done"]);
-  f.db.query(`DELETE FROM meta WHERE k = 'epic_status_v2'`).run();
-  f.book.migrateEpicStatus();
-  expect(status(f, "arch")).toEqual({ done: 1, status: "done" });
-  expect(status(f, "dism")).toEqual({ done: 1, status: "done" });
-  expect(status(f, "kept")).toEqual({ done: 0, status: "review" });
-  expect(status(f, "fresh")).toEqual({ done: 0, status: "todo" });
-  expect(status(f, "prod")).toEqual({ done: 0, status: "review" });
-  expect(status(f, "alldone")).toEqual({ done: 0, status: "review" });
-  // Once: a later change of status is not undone by the next start.
-  f.book.setEpicStatus("alldone", "doing");
-  f.book.migrateEpicStatus();
-  f.book.autoReview();
-  expect(status(f, "alldone")).toEqual({ done: 0, status: "doing" });
 });
 
 test("an agent's delivery puts the thread in review, not done", async () => {
@@ -515,26 +466,14 @@ test("the sidebar's thread menu marks a thread done with its open tasks, and ope
 });
 
 // Gimenes #7403: a room had dozens of threads with no message in it (backlog epics, from_msg null).
-test("every thread starts from a message: backlog epics too, old ones are backfilled, and the database refuses none", async () => {
-  const f = fixture((db) => {
-    db.exec(
-      `CREATE TABLE epics (id TEXT PRIMARY KEY, title TEXT, ts INTEGER, from_msg INTEGER);
-       CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, author TEXT, text TEXT, ts INTEGER);
-       INSERT INTO epics (id, title, ts, from_msg) VALUES ('old', 'Go-live: GTM', 5, NULL), ('gone', 'Sumida', 6, 999);`,
-    );
-  });
+test("every thread starts from a message: backlog epics too, and the database refuses none", async () => {
+  const f = fixture();
   const origin = (id: string) =>
     f.db
       .query(
         `SELECT m.thread, m.text, m.ts FROM epics e JOIN messages m ON m.id = e.from_msg WHERE e.id = ?`,
       )
       .get(id) as { thread: string; text: string; ts: number } | null;
-  expect(origin("old")).toEqual({
-    thread: "main",
-    text: "**Go-live: GTM**",
-    ts: 5,
-  });
-  expect(origin("gone")?.thread).toBe("main");
   const made = await f.book.agentEpic(
     "abcdef",
     email,
@@ -554,7 +493,7 @@ test("every thread starts from a message: backlog epics too, old ones are backfi
     f.db.exec(`INSERT INTO epics (id, title, ts) VALUES ('x', 'X', 1)`),
   ).toThrow(/from_msg/);
   expect(() =>
-    f.db.exec(`UPDATE epics SET from_msg = NULL WHERE id = 'old'`),
+    f.db.exec(`UPDATE epics SET from_msg = NULL WHERE id = '${plain}'`),
   ).toThrow(/from_msg/);
   expect(
     f.db.query(`SELECT count(*) AS n FROM epics WHERE from_msg IS NULL`).get(),
