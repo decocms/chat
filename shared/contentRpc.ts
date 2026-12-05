@@ -128,6 +128,21 @@ export const ContentMethods = {
     /** A `state` room event (shared/events.ts); the client checks it with isRoomEventValue and keeps it as sent. */
     result: z.unknown(),
   },
+  /** The room's agents by id (room_agents and agent_names): each one's current name and owner, removed ones too
+   *  (`gone`). What the CLI hub's local read_room names a mention link with, as the server's read_room does. */
+  "room.agents": {
+    params: z.object({ room }),
+    result: z.object({
+      agents: z.array(
+        z.object({
+          agent_id: z.string(),
+          owner: z.string(),
+          name: z.string(),
+          gone: z.optional(z.boolean()),
+        }),
+      ),
+    }),
+  },
   /** One room command (shared/commands.ts), as the room socket runs it: messages (with reply_to, files, invites),
    *  edits, deletes, reactions, polls, doc, tasks, threads, files, the call. `events`: what the socket would have sent
    *  to your tab alone (files, doc, versions, history, a repeated send). A refusal is -32000 with the reason. */

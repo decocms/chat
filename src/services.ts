@@ -1,5 +1,6 @@
 import { dataflowOn, flagsFor } from "./flags";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
+import { linkAgents } from "./roomAgents";
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
 import { readTweet } from "./tweets";
 import { readRecords } from "./records";
@@ -431,6 +432,13 @@ export function services(
       },
       roomState: (roomId, q) =>
         bookStub(env, roomId).roomState(roomId, email, q),
+      agents: async (roomId) =>
+        (await linkAgents(env.DB, roomId)).map((a) => ({
+          agent_id: a.agent_id,
+          owner: a.owner,
+          name: a.name,
+          ...(a.gone ? { gone: true } : {}),
+        })),
       command: (roomId, command) =>
         bookStub(env, roomId).httpCommand(roomId, email, command),
       here: async (roomId, thread, here, peek) => {

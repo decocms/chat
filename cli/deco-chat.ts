@@ -3605,11 +3605,11 @@ async function hub() {
       const r = replica;
       void r
         .follow(room)
-        .then(() => r.get(room))
+        .then(() => Promise.all([r.get(room), r.agents(room)]))
         .then(
-          (f) =>
+          ([f, agents]) =>
             f?.room
-              ? send(200, localRead(f.room, since, f))
+              ? send(200, localRead(f.room, since, f, agents))
               : send(503, { cold: true }),
           () => send(503, { cold: true }),
         );

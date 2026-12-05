@@ -6,7 +6,7 @@
 import type { Message, Room } from "../shared/room";
 import { privateForOther } from "../shared/replica/privacy";
 import { flatText, type Names } from "../shared/inline/flatten";
-import { agentTagOf } from "../shared/refs/format";
+import { namesOfCtx } from "../shared/inline/link";
 import { agentKindOf } from "../shared/agentLatency";
 
 /** The most messages one read gives (src/book.ts AGENT_READ_MAX), and a look back without a cursor (the newest 40). */
@@ -48,22 +48,41 @@ export type LocalRead = {
 const shown = (m: Message) =>
   !!(m.text || m.poll || m.files?.length || m.deleted); // raw-text: only whether it has text
 
-/** The current name of a mention link's id, as far as the replica knows (PR 2): a member's @handle by uid, an agent's
- *  full form from its newest message here (agent_name under its person's handle). Unknown: the link's label. */
-export function replicaNames(room: Room): Names {
+/** One agent of the room by id, as room.agents sends it (src/roomAgents.ts linkAgents): removed ones too. */
+export type ReplicaAgent = {
+  agent_id: string;
+  owner: string;
+  name: string;
+  gone?: boolean;
+};
+
+/** The current name of a mention link's id, as the server's read_room reads it (src/book.ts roomNames: namesOfCtx over
+ *  the room's members and its agents by id, removed ones included). `agents`: the room's agents (room.agents); without
+ *  them (the read failed) an agent is named from its newest message here. Unknown: the link's label. */
+export function replicaNames(
+  room: Room,
+  agents?: readonly ReplicaAgent[] | null,
+): Names {
   const handles = room.handles ?? {};
-  const byUid = new Map(
-    Object.entries(room.uids ?? {}).map(([email, uid]) => [uid, email]),
-  );
-  const agents = new Map<string, string>();
-  for (const m of [...room.messages].sort((a, b) => a.id - b.id))
-    if (m.agent_id && m.agent_name)
-      agents.set(m.agent_id, agentTagOf(m.agent_name, m.author, handles));
-  return (kind, id) => {
-    if (kind === "agent") return agents.get(id);
-    const email = byUid.get(id);
-    return email ? (handles[email] ?? email.split("@")[0]) : undefined;
-  };
+  const byId: ReplicaAgent[] = agents ? [...agents] : [];
+  if (!agents) {
+    const newest = new Map<string, ReplicaAgent>();
+    for (const m of [...room.messages].sort((a, b) => a.id - b.id))
+      if (m.agent_id && m.agent_name)
+        newest.set(m.agent_id, {
+          agent_id: m.agent_id,
+          owner: m.author,
+          name: m.agent_name,
+        });
+    byId.push(...newest.values());
+  }
+  return namesOfCtx({
+    members: room.members,
+    names: room.names ?? {},
+    handles,
+    uids: room.uids ?? {},
+    agents: byId,
+  });
 }
 
 /** The local read_room of `room` for its person after message `since` (0: the newest 40). */
@@ -71,9 +90,10 @@ export function localRead(
   room: Room,
   since: number,
   followed: { from: number | null; syncedAt: number },
+  agents?: readonly ReplicaAgent[] | null,
 ): LocalRead {
   const me = room.me;
-  const names = replicaNames(room);
+  const names = replicaNames(room, agents);
   const visible = [...room.messages]
     .sort((a, b) => a.id - b.id)
     .filter((m) => !privateForOther(room, m) && shown(m));
