@@ -1,6 +1,7 @@
 // The agent kinds a machine reports (shared/agentKinds.ts): only known kinds, versions cut to their number.
 import { expect, test } from "bun:test";
 import { agentVersion, machineKinds } from "../shared/agentKinds";
+import { openingClient } from "../web/features/agents/wizard";
 
 test("a version is cut to its number, from what each CLI prints", () => {
   expect(agentVersion("2.1.332 (Claude Code)")).toBe("2.1.332");
@@ -24,4 +25,13 @@ test("a check-in keeps only known kinds; anything else is not sent", () => {
   expect(machineKinds(undefined)).toBeNull();
   expect(machineKinds(["claude"])).toBeNull();
   expect(machineKinds("claude")).toBeNull();
+});
+
+test("the foot names the client it opens only when every agent it opens is one known kind", () => {
+  expect(openingClient(["codex"])).toBe("Codex");
+  expect(openingClient(["claude", "claude"])).toBe("Claude Code");
+  expect(openingClient(["claude", "codex"])).toBeNull();
+  expect(openingClient([])).toBeNull();
+  expect(openingClient([undefined])).toBeNull();
+  expect(openingClient(["constructor"])).toBeNull();
 });
