@@ -231,11 +231,13 @@ import {
 } from "./roomSummary";
 import {
   CALL_STALE_MS,
+  CALL_NOTE_TAG,
   CALL_THREAD,
   RING_MS,
   callLineText,
   callMinutes,
   callRoster,
+  isCallNote,
   isRecorder,
   recordNoticeText,
   stalePeers,
@@ -296,6 +298,7 @@ import {
 import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
+import { type VibePost, VIBE_POSTS, vibeMayPost } from "./vibePosts";
 import {
   agentNamesById,
   linkAgents,
@@ -384,6 +387,9 @@ const ANSWER_NUDGE_MS = 10 * 60_000;
 // nudgeStale: how many stalled threads @vibe calls about per pass, and how long until the next pass.
 const STALE_PER_PASS = 3,
   STALE_PASS_GAP_MS = 3600_000;
+// fireReminders: a run this late was missed (the alarm did not come, or @vibe's posts were off): it is skipped, not
+// posted late, so turning posts back on does not post every missed reminder at once.
+const REMINDER_LATE_MS = 3600_000;
 /** A person undoes what the router did within this time (opens again a thread it closed, deletes a reply thread it
  *  made): the router was maybe wrong, so it becomes a suggested case in D1 router_feedback. */
 const UNDO_WINDOW_MS = 30 * 60_000;
@@ -502,6 +508,8 @@ export function coalesce(box: PersonEvent[], event: PersonEvent) {
 export class Book extends DurableObject<Env> {
   sql: SqlStorage;
   receiptsT: ReturnType<typeof setTimeout> | 0 = 0; // a coalesced receipts push is pending (receipt())
+  /** Can @vibe post in this room (src/vibePosts.ts)? The code's switch; a test sets it on one Book. */
+  vibePosts: boolean = VIBE_POSTS;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -1701,6 +1709,9 @@ export class Book extends DurableObject<Env> {
     return true;
   }
   async fireReminders() {
+    // @vibe's posts are off (src/vibePosts.ts): no reminder runs, and no alarm is set for one. The rows stay as they
+    // are; the next run after the switch is on again skips what it missed (REMINDER_LATE_MS).
+    if (!vibeMayPost("reminder", this.vibePosts)) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -1711,15 +1722,17 @@ export class Book extends DurableObject<Env> {
       await this.linkContext().catch(() => {});
       for (const r of due) {
         const thread = this.knownThread(r.thread) ? r.thread : "main";
+        // Late by more than REMINDER_LATE_MS: a missed run. Only the next run is set.
+        const missed = now - r.next_at! > REMINDER_LATE_MS;
         // Old set_reminder rows (no file) posted as the person; file reminders are @vibe speaking for them.
-        if (r.name)
-          this.addMessage(
+        if (!missed && r.name)
+          this.vibeSay(
+            "reminder",
             thread,
-            "ai",
             `⏰ **${r.name}** · ${this.en ? "reminder from" : "lembrete de"} ${(names[r.owner] ?? r.owner.split("@")[0]).split(" ")[0]}\n\n${r.text}`, // raw-text: a reminder's text, not a message
             { tag: "reminder", forWho: r.owner },
           );
-        else
+        else if (!missed)
           this.addMessage(
             thread,
             r.owner,
@@ -1739,12 +1752,13 @@ export class Book extends DurableObject<Env> {
             f.error,
             r.id,
           );
-        this.ctx.waitUntil(
-          track(this.env, "reminder_fired", {
-            user: r.owner,
-            dims: { book: this.get("book_id") ?? "" },
-          }),
-        );
+        if (!missed)
+          this.ctx.waitUntil(
+            track(this.env, "reminder_fired", {
+              user: r.owner,
+              dims: { book: this.get("book_id") ?? "" },
+            }),
+          );
       }
       this.broadcast({ t: "reminders", reminders: this.reminders() });
     }
@@ -2016,17 +2030,43 @@ export class Book extends DurableObject<Env> {
       .all<{ email: string; avatar: number }>();
     return Object.fromEntries(r.results.map((x) => [x.email, x.avatar]));
   }
-  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM): one @vibe line, tag issue, the app folds
-   *  consecutive ones into one line. Quiet: no unread dot, no inbox bump, so listening Claudes don't wake for it. */
-  /** A loud line from @vibe (mentions mail and wake listeners), e.g. an MCP write waiting on the connection's owner. */
+  /** The one writer of @vibe's messages (author "ai"). Null, and nothing written, when @vibe's posts are off for this
+   *  kind (src/vibePosts.ts). */
+  vibeSay(
+    kind: VibePost,
+    thread: string,
+    text: string,
+    extra: Parameters<Book["addMessage"]>[3] = {},
+  ): Msg | null {
+    if (!vibeMayPost(kind, this.vibePosts)) return null;
+    return this.addMessage(thread, "ai", text, extra);
+  }
+  /** The other writer with author "ai": a line of the call itself (the recording's summary, the recorder's notices, a
+   *  transcript line whose speaker is not one person of the call). Tag CALL_NOTE_TAG, so the app, read_room and
+   *  notifications show it as the call's, not as @vibe's. @vibe's switch (src/vibePosts.ts) does not apply. */
+  callNote(
+    thread: string,
+    text: string,
+    extra: Parameters<Book["addMessage"]>[3] = {},
+  ): Msg {
+    return this.addMessage(thread, "ai", text, {
+      ...extra,
+      tag: CALL_NOTE_TAG,
+    });
+  }
+  /** A loud line from @vibe (mentions mail and wake listeners), e.g. an MCP write waiting on the connection's owner.
+   *  Null while @vibe's posts are off. */
   async vibePost(bookId: string, thread: string, text: string) {
     this.bind(bookId);
     await this.warmLinks(text);
-    return this.addMessage(thread || "main", "ai", text, {}).id as number;
+    const m = this.vibeSay("notice", thread || "main", text);
+    return m ? (m.id as number) : null;
   }
+  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM): one @vibe line, tag issue, the app folds
+   *  consecutive ones into one line. Quiet: no unread dot, no inbox bump, so listening Claudes don't wake for it. */
   issuePost(bookId: string, head: string, what: string) {
     this.bind(bookId);
-    this.addMessage("main", "ai", `⚠ ${head}\n\n${what}`, {
+    this.vibeSay("issue", "main", `⚠ ${head}\n\n${what}`, {
       tag: "issue",
       quiet: true,
     });
@@ -2037,6 +2077,8 @@ export class Book extends DurableObject<Env> {
   async presenceLine(bookId: string, event: PresenceEvent) {
     this.bind(bookId);
     if (this.isDm || isRecorder(event.email)) return;
+    // @vibe's posts are off (src/vibePosts.ts): no line, and no stop is held for one.
+    if (!vibeMayPost("presence", this.vibePosts)) return;
     // A stop waits OFF_GRACE (the alarm posts it, presenceOffs); a start in that time cancels it.
     const now = Date.now();
     const { pending, post } = deferOff(this.pendingOffs(), event, now);
@@ -2070,7 +2112,7 @@ export class Book extends DurableObject<Env> {
           .slice(0, 40),
       this.en,
     );
-    this.addMessage("main", "ai", text, { tag: "presence", quiet: true });
+    this.vibeSay("presence", "main", text, { tag: "presence", quiet: true });
   }
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
    *  the hook timed out or Claude Code ended it because the person answered there. Only that person's agent's own
@@ -2905,9 +2947,8 @@ export class Book extends DurableObject<Env> {
         ? "The transcript did not enter the room: it seems to contain a secret."
         : "A transcrição não entrou na sala: parece conter um segredo."
       : "";
-    this.addMessage(
+    this.callNote(
       this.callThread(),
-      "ai",
       [head, summary, note, `${en ? "Recording" : "Gravação"}: ${call.url}`]
         .filter(Boolean)
         .join("\n\n"),
@@ -2955,14 +2996,18 @@ export class Book extends DurableObject<Env> {
       const text = line.text.trim(); // raw-text: a call transcript line, not a message
       if (!text || findSecret(text)) continue;
       const email = byName.get(line.name);
-      this.addMessage(
-        thread,
-        email ?? "ai",
-        email
-          ? text
-          : `**${line.name.replace(/[*_`\p{Cc}]/gu, "").slice(0, 40)}**: ${text}`,
-        { kind: "transcript", quiet: true },
-      );
+      if (email)
+        this.addMessage(thread, email, text, {
+          kind: "transcript",
+          quiet: true,
+        });
+      // A name that is not one person of the call: the call's own line, with the name.
+      else
+        this.callNote(
+          thread,
+          `**${line.name.replace(/[*_`\p{Cc}]/gu, "").slice(0, 40)}**: ${text}`,
+          { kind: "transcript", quiet: true },
+        );
       posted++;
     }
     if (posted)
@@ -2976,9 +3021,8 @@ export class Book extends DurableObject<Env> {
   /** The recorder says how long it has been recording: a quiet line in the call's thread, for the people in the call. */
   callRecordNotice(bookId: string, minutes: number) {
     this.bind(bookId);
-    this.addMessage(
+    this.callNote(
       this.callThread(),
-      "ai",
       recordNoticeText(minutes, this.en),
       { quiet: true },
     );
@@ -2987,9 +3031,8 @@ export class Book extends DurableObject<Env> {
   callRecordFailed(bookId: string, reason: string) {
     this.bind(bookId);
     const en = this.en;
-    this.addMessage(
+    this.callNote(
       this.callThread(),
-      "ai",
       reason === "start"
         ? en
           ? "The recorder did not start: this call is not being recorded."
@@ -3581,7 +3624,14 @@ export class Book extends DurableObject<Env> {
       kind?: "agent" | "transcript";
       via?: string;
       tag?:
-        "done" | "reminder" | "issue" | "notice" | "fire" | "call" | "presence";
+        | "done"
+        | "reminder"
+        | "issue"
+        | "notice"
+        | "fire"
+        | "call"
+        | "presence"
+        | typeof CALL_NOTE_TAG;
       replyTo?: number;
       choices?: { options: string[]; multi: boolean; closed?: string };
       forWho?: string;
@@ -4747,9 +4797,9 @@ export class Book extends DurableObject<Env> {
           );
         // Words, not the exact phrase: say what happened, so a wrong guess is one message away from undone.
         if (via === "jev")
-          this.addMessage(
+          this.vibeSay(
+            "done_guess",
             thread,
-            "ai",
             this.en
               ? "✓ I marked this thread as done. Write anything here to open it again."
               : "✓ Marquei esta thread como feita. Escreva qualquer coisa aqui para reabrir.",
@@ -5749,6 +5799,8 @@ export class Book extends DurableObject<Env> {
   /** Answer epics still empty ANSWER_NUDGE_MS after the question (Gui #4210): once each, a reminder for the person who
    *  asked, in the epic. It is in their Claudes' unacked and due_reminders until one acks it, and it wakes a listen. */
   nudgeUnanswered(now = Date.now()) {
+    // @vibe's posts are off (src/vibePosts.ts): the sweep does not run.
+    if (!vibeMayPost("answer_nudge", this.vibePosts)) return 0;
     let next = 0;
     for (const e of this.sql
       .exec<{ id: string; owner: string | null; ts: number }>(
@@ -5770,9 +5822,9 @@ export class Book extends DurableObject<Env> {
         continue;
       }
       this.set(`answer_nudge:${e.id}`, String(now));
-      this.addMessage(
+      this.vibeSay(
+        "answer_nudge",
         e.id,
-        "ai",
         this.en
           ? "⏰ This question has no answer yet. A Claude of the person who asked: write the answer in this thread's doc (update_doc) and post 1-2 lines here."
           : "⏰ Esta pergunta ainda não tem resposta. Um Claude de quem perguntou: escreva a resposta no doc desta thread (update_doc) e poste 1-2 linhas aqui.",
@@ -5787,6 +5839,8 @@ export class Book extends DurableObject<Env> {
    *  threads are skipped. At most STALE_PER_PASS a pass, so a room with many old threads is not flooded at once.
    *  Returns when the next one is due (0 = none). */
   async nudgeStale(now = Date.now()) {
+    // @vibe's posts are off (src/vibePosts.ts): the sweep does not run and marks no thread.
+    if (!vibeMayPost("stale_nudge", this.vibePosts)) return 0;
     const due: { id: string; owner: string; title: string }[] = [];
     let next = 0;
     const act = this.threadActivity();
@@ -5811,9 +5865,9 @@ export class Book extends DurableObject<Env> {
       const who =
         handles[e.owner] ??
         (names[e.owner] ?? e.owner.split("@")[0]).split(/\s+/)[0];
-      this.addMessage(
+      this.vibeSay(
+        "stale_nudge",
         e.id,
-        "ai",
         this.en
           ? `@${who} this thread has been stalled for 3 days: mark it done, cancel it, or keep going?`
           : `@${who} essa thread está parada há 3 dias: marcar como feita, cancelar ou continuar?`,
@@ -7189,7 +7243,8 @@ export class Book extends DurableObject<Env> {
         // The thread's id: two threads can have the same title, so an agent finds the thread by this, never by the
         // title (@vibe #4571, Gimenes #4582).
         epic_id: m.thread,
-        from: who(m.author),
+        // A line of the call itself (the summary, the recorder's notices) is the call's, not @vibe's.
+        from: isCallNote(m) ? "call" : who(m.author),
         by_agent: m.kind === "agent",
         mentions_you:
           !!email &&
@@ -9901,9 +9956,10 @@ export class Book extends DurableObject<Env> {
         /[<>\[\]`*_@\p{Cc}]/gu,
         (ch) => (ch === "@" ? "＠" : ""),
       );
-      this.addMessage(
+      // The one @vibe line that stays on while its posts are off (src/vibePosts.ts, VIBE_POSTS_ALWAYS).
+      this.vibeSay(
+        "join_request",
         "main",
-        "ai",
         `${ownerName ? `@${ownerName} ` : ""}${label} ${this.en ? "asked to join this room. Let them in or decline under **People**, in the sidebar." : "pediu pra entrar nesta sala. Libere ou recuse em **Pessoas**, na lateral."}`,
       );
       this.broadcast({ t: "requests", requests: await this.requests() });

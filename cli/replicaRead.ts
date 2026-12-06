@@ -189,9 +189,10 @@ export type ShadowDiff = {
   meta: string[];
 };
 
-/** The server's author email from its `from` ("Name <email>", "email" or "@vibe"). */
+/** The server's author email from its `from` ("Name <email>", "email", "@vibe", or "call" for a line of the call
+ *  itself, which is stored with author "ai": shared/call.ts isCallNote). */
 const authorOf = (from: string | undefined) =>
-  from === "@vibe" ? "ai" : (/<([^<>]+)>$/.exec(from ?? "")?.[1] ?? from ?? "");
+  from === "@vibe" || from === "call" ? "ai" : (/<([^<>]+)>$/.exec(from ?? "")?.[1] ?? from ?? "");
 
 export function shadowDiff(
   server: ServerRead,

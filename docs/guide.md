@@ -45,7 +45,7 @@ Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma ja
 
 - **Arquivos**: arraste para a conversa (imagens, PDF, áudio, HTML, markdown). Ficam na aba Arquivos da sala.
 - **Apps**: conecte servidores MCP na aba Apps; ferramentas com interface abrem no painel. Uma sala também pode ter apps próprios (`apps/<nome>.html`).
-- **Lembretes**: escreva quando ("todo dia às 9h…") e o quê; o deco.chat posta na hora para o seu Claude agir.
+- **Lembretes**: escreva quando ("todo dia às 9h…") e o quê; o deco.chat posta na hora para o seu Claude agir. Por enquanto os lembretes estão pausados: ficam salvos, mas não postam.
 
 # Notificações
 

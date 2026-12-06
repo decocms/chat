@@ -817,6 +817,8 @@ test("thread owner and reply by agent id (refs plan, item 8): a rename keeps the
 // Gimenes (thread c9941b41): every write goes through addMessage's linkText, with every name the agent ever had.
 test("a rename: a writer with no linkText of its own (@vibe's post) still stores an old full form as a link by id", async () => {
   const f = fixture();
+  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
+  f.book.vibePosts = true;
   f.seat("claude-2");
   f.db.run(`UPDATE room_agents SET name = 'revisor' WHERE id = 'id-claude-2'`);
   f.db.query(AGENT_NAME_REMEMBER).run("a_idclaude2", ROOM, ME, "claude-2", 1);
@@ -835,7 +837,7 @@ test("a rename: a writer with no linkText of its own (@vibe's post) still stores
     ).text;
   const link = "[@me-revisor](https://chat.decocms.com/a/a_idclaude2)";
   expect(
-    await text(await f.book.vibePost(ROOM, "main", "**@me-claude-2** olha")),
+    await text((await f.book.vibePost(ROOM, "main", "**@me-claude-2** olha"))!),
   ).toBe(`**${link}** olha`);
   // Its human's own short tag, old or new.
   expect(await f.book.linkText("@claude-2 e @revisor", ME)).toBe(

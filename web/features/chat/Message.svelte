@@ -31,6 +31,7 @@
     type MessageFooter as Footer,
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
+  import { isCallNote } from "../../../shared/call";
   import { sentViaText } from "../../../shared/sentVia";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import VibeCube from "../home/VibeCube.svelte";
@@ -359,6 +360,16 @@
     fileLabel={vb.t("arquivo")}
     t={vb.t}
   />{/snippet}
+<!-- A line of the call itself (shared/call.ts isCallNote): a phone, as the call's line in the chat (CallLine), not
+     @vibe's cube. -->
+{#snippet callMark(box: string, px: number)}<span
+    aria-hidden="true"
+    data-call-note-avatar
+    class={cn(
+      "inline-flex shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground",
+      box,
+    )}><Icon icon="phone" size={px} /></span
+  >{/snippet}
 <article
   id={origin || outgoing ? undefined : `m${m.id}`}
   data-chat-message={outgoing ? undefined : m.id}
@@ -448,7 +459,10 @@
         aria-hidden="true"
         class="pointer-events-none absolute top-1/2 -bottom-1 left-[19px] w-[29px] rounded-tl-md border-t-2 border-l-2 border-solid border-r-0 border-b-0 border-muted-foreground/35"
       ></span>
-      {#if quote}{#if quote.author === "ai"}<VibeCube
+      {#if quote}{#if isCallNote(quote)}{@render callMark(
+            "size-4",
+            10,
+          )}{:else if quote.author === "ai"}<VibeCube
             size="2xs"
           />{:else}<PersonAvatar
             size="2xs"
@@ -461,7 +475,7 @@
             quote.kind === "agent"
               ? AGENT_NAMES[agentProvider(agentVia(quote))]
               : "text-foreground/80",
-          ]}>@{author(quote)}</span
+          ]}>{isCallNote(quote) ? "" : "@"}{author(quote)}</span
         ><span class="min-w-0 truncate group-hover/quote:text-foreground"
           >{quoteSnippet(quote, vb, vb.t("votação"))}</span
         >{:else}<span class="truncate italic">{vb.t("mensagem anterior")}</span
@@ -484,7 +498,10 @@
           aria-hidden="true"
           class="flex h-5 justify-end text-muted-foreground max-md:h-6"
           ><Icon icon={NOTICE_ICON[kind]} size={14} /></span
-        >{:else if !continuous}{#if m.author === "ai"}<VibeCube
+        >{:else if !continuous}{#if isCallNote(m)}{@render callMark(
+            "size-10",
+            16,
+          )}{:else if m.author === "ai"}<VibeCube
             size="base"
             class="text-base"
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->

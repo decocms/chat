@@ -275,6 +275,8 @@ test("an agent's delivery puts the thread in review, not done", async () => {
 
 test("an answer epic still empty after 10 minutes gets one reminder for who asked", async () => {
   const f = fixture();
+  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
+  f.book.vibePosts = true;
   const { epic } = await question(f);
   const created = (
     f.db.query(`SELECT ts FROM epics WHERE id = ?`).get(epic) as { ts: number }
