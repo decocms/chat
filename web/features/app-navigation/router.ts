@@ -9,6 +9,8 @@ export type ApplicationRoute =
   /** `/?inbox`: your Inbox for all rooms, as the home's page (HomeInbox). */
   | { kind: "home"; inbox?: true }
   | { kind: "archived" }
+  /** The guide (shared/guide.ts): a virtual room, no Book; `#<chapter slug>` opens a chapter. */
+  | { kind: "guide" }
   /** Your account, agents, cloud agents and this device; `#profile`, `#cloud`… scroll to a section. */
   | { kind: "settings" }
   | { kind: "room"; target: RoomTarget }
@@ -36,6 +38,7 @@ export function applicationRoute(href: string): ApplicationRoute {
       ? { kind: "home", inbox: true }
       : { kind: "home" };
   if (url.pathname === "/archived") return { kind: "archived" };
+  if (url.pathname === "/guide") return { kind: "guide" };
   if (url.pathname === "/settings") return { kind: "settings" };
   if (roomId) {
     const mid = /^#m(\d+)$/.exec(url.hash)?.[1],

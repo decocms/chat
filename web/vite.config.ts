@@ -45,8 +45,9 @@ export default defineConfig(({ mode, command }) => ({
         }
       : {}),
     fs: {
-      allow: ["web", "shared", "public", "node_modules"].map((path) =>
-        realpathSync(join(projectRoot, path)),
+      // docs/guide.md: the guide's text, bundled into the app (web/features/guide).
+      allow: ["web", "shared", "public", "node_modules", "docs/guide.md"].map(
+        (path) => realpathSync(join(projectRoot, path)),
       ),
       deny: [
         "**/.env",

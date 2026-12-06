@@ -187,7 +187,7 @@ export async function meFor(
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
-       WHERE m.email = ? AND m.archived_at IS NULL AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
+       WHERE m.email = ? AND m.archived_at IS NULL AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) AND b.guide IS NULL ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),

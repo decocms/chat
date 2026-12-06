@@ -511,7 +511,8 @@
           controller.openSearch(event.currentTarget);
       }}
     />
-    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. -->
+    <!-- The guide is a virtual room (shared/guide.ts), drawn from this release's docs/guide.md. A page load, so the
+      Worker counts the visit (pageview). -->
     <RailButton
       icon="book-open-01"
       label={text("guide")}

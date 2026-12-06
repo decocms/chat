@@ -9668,50 +9668,6 @@ export class Book extends DurableObject<Env> {
     return out;
   }
   /** Rename the room (a person in the app, or an agent's rename_room). Locks the title against classify. */
-  /** The guide room (src/guide.ts): the room's doc is the guide's home, each chapter an epic with its text as the doc,
-   *  in the guide's order; a chapter gone from the guide is closed. Only when this deploy's guide differs. */
-  async syncGuide(bookId: string, guide: import("./guide").Guide) {
-    this.bind(bookId);
-    if (this.get("guide_v") === guide.v) return;
-    if (this.get("doc") !== guide.home) this.setDoc(guide.home, "guide");
-    const live = new Set(this.epics().map((e) => e.id));
-    const keep: string[] = [];
-    for (const ch of guide.chapters) {
-      let id = this.get(`guide:${ch.slug}`);
-      if (!id || !live.has(id)) {
-        id = this.createEpic(ch.title, [], [], "", undefined, {
-          text: `📖 **${ch.title.slice(0, 200)}**`,
-          unowned: true,
-        });
-        this.set(`guide:${ch.slug}`, id);
-      } else {
-        this.renameEpic(id, ch.title);
-        this.setEpicStatus(id, "todo");
-      }
-      if (this.get(`doc:${id}`) !== ch.md)
-        this.setDoc(ch.md, "guide", undefined, id);
-      keep.push(id);
-    }
-    // The guide's order, whether the list follows pos or newest first: the first chapter is the newest.
-    const top = Date.now();
-    keep.forEach((id, i) =>
-      this.sql.exec(
-        `UPDATE epics SET pos = ?, ts = ? WHERE id = ?`,
-        i,
-        top - i,
-        id,
-      ),
-    );
-    for (const row of this.ctx.storage.sql
-      .exec<{ k: string; v: string }>(
-        `SELECT k, v FROM meta WHERE k LIKE 'guide:%'`,
-      )
-      .toArray())
-      if (!keep.includes(row.v) && live.has(row.v))
-        this.setDone(row.v, true, true, false);
-    this.set("guide_v", guide.v);
-    this.epicsChanged();
-  }
   async renameRoom(bookId: string, raw: string) {
     this.bind(bookId);
     if (this.isDm)
