@@ -231,11 +231,13 @@ import {
 } from "./roomSummary";
 import {
   CALL_STALE_MS,
+  CALL_NOTE_TAG,
   CALL_THREAD,
   RING_MS,
   callLineText,
   callMinutes,
   callRoster,
+  isCallNote,
   isRecorder,
   recordNoticeText,
   stalePeers,
@@ -2039,6 +2041,19 @@ export class Book extends DurableObject<Env> {
     if (!vibeMayPost(kind, this.vibePosts)) return null;
     return this.addMessage(thread, "ai", text, extra);
   }
+  /** The other writer with author "ai": a line of the call itself (the recording's summary, the recorder's notices, a
+   *  transcript line whose speaker is not one person of the call). Tag CALL_NOTE_TAG, so the app, read_room and
+   *  notifications show it as the call's, not as @vibe's. @vibe's switch (src/vibePosts.ts) does not apply. */
+  callNote(
+    thread: string,
+    text: string,
+    extra: Parameters<Book["addMessage"]>[3] = {},
+  ): Msg {
+    return this.addMessage(thread, "ai", text, {
+      ...extra,
+      tag: CALL_NOTE_TAG,
+    });
+  }
   /** A loud line from @vibe (mentions mail and wake listeners), e.g. an MCP write waiting on the connection's owner.
    *  Null while @vibe's posts are off. */
   async vibePost(bookId: string, thread: string, text: string) {
@@ -2913,10 +2928,7 @@ export class Book extends DurableObject<Env> {
     const en = this.en;
     let summary = "",
       cost = 0;
-    // The summary is only for @vibe's line: none while its posts are off (src/vibePosts.ts). The transcript file
-    // stays in the room's files (src/calls.ts).
-    const posting = vibeMayPost("call_summary", this.vibePosts);
-    if (posting && call.transcript) {
+    if (call.transcript) {
       try {
         const { text, usage } = await generateText({
           model: this.model(this.env.MODEL_FAST, true),
@@ -2935,8 +2947,7 @@ export class Book extends DurableObject<Env> {
         ? "The transcript did not enter the room: it seems to contain a secret."
         : "A transcrição não entrou na sala: parece conter um segredo."
       : "";
-    this.vibeSay(
-      "call_summary",
+    this.callNote(
       this.callThread(),
       [head, summary, note, `${en ? "Recording" : "Gravação"}: ${call.url}`]
         .filter(Boolean)
@@ -2990,16 +3001,13 @@ export class Book extends DurableObject<Env> {
           kind: "transcript",
           quiet: true,
         });
-      // A name that is not one person of the call: @vibe's line, none while its posts are off.
-      else if (
-        !this.vibeSay(
-          "call_transcript",
+      // A name that is not one person of the call: the call's own line, with the name.
+      else
+        this.callNote(
           thread,
           `**${line.name.replace(/[*_`\p{Cc}]/gu, "").slice(0, 40)}**: ${text}`,
           { kind: "transcript", quiet: true },
-        )
-      )
-        continue;
+        );
       posted++;
     }
     if (posted)
@@ -3013,8 +3021,7 @@ export class Book extends DurableObject<Env> {
   /** The recorder says how long it has been recording: a quiet line in the call's thread, for the people in the call. */
   callRecordNotice(bookId: string, minutes: number) {
     this.bind(bookId);
-    this.vibeSay(
-      "call_notice",
+    this.callNote(
       this.callThread(),
       recordNoticeText(minutes, this.en),
       { quiet: true },
@@ -3024,8 +3031,7 @@ export class Book extends DurableObject<Env> {
   callRecordFailed(bookId: string, reason: string) {
     this.bind(bookId);
     const en = this.en;
-    this.vibeSay(
-      "call_notice",
+    this.callNote(
       this.callThread(),
       reason === "start"
         ? en
@@ -3618,7 +3624,14 @@ export class Book extends DurableObject<Env> {
       kind?: "agent" | "transcript";
       via?: string;
       tag?:
-        "done" | "reminder" | "issue" | "notice" | "fire" | "call" | "presence";
+        | "done"
+        | "reminder"
+        | "issue"
+        | "notice"
+        | "fire"
+        | "call"
+        | "presence"
+        | typeof CALL_NOTE_TAG;
       replyTo?: number;
       choices?: { options: string[]; multi: boolean; closed?: string };
       forWho?: string;
@@ -7230,7 +7243,8 @@ export class Book extends DurableObject<Env> {
         // The thread's id: two threads can have the same title, so an agent finds the thread by this, never by the
         // title (@vibe #4571, Gimenes #4582).
         epic_id: m.thread,
-        from: who(m.author),
+        // A line of the call itself (the summary, the recorder's notices) is the call's, not @vibe's.
+        from: isCallNote(m) ? "call" : who(m.author),
         by_agent: m.kind === "agent",
         mentions_you:
           !!email &&

@@ -14,6 +14,7 @@ import {
   type Names,
 } from "../../../shared/inline/flatten";
 import { lineById } from "../../../shared/replica/privacy";
+import { isCallNote } from "../../../shared/call";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
@@ -584,7 +585,10 @@ export function messageAuthor(
   vb: Pick<ChatBridge, "t" | "name">,
 ) {
   return message.author === "ai"
-    ? "@vibe"
+    ? // A line of the call itself (shared/call.ts) is the call's, not @vibe's.
+      isCallNote(message)
+      ? vb.t("Call")
+      : "@vibe"
     : message.kind === "agent"
       ? vb.t("{via} de {who}", {
           // Its @name in the room (claude-3) when it posted; older messages have only the model.

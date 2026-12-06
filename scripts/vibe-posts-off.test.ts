@@ -5,6 +5,11 @@ import { expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STALE_THREAD_MS } from "../shared/threadWait";
+import { CALL_NOTE_TAG } from "../shared/call";
+import {
+  notificationFrom,
+  notificationTitle,
+} from "../shared/notificationTitle";
 import {
   VIBE_POST_KINDS,
   VIBE_POSTS,
@@ -28,13 +33,22 @@ const voce = "voce@example.com",
   ana = "ana@example.com";
 
 function d1(db: Database) {
+  // A table this test does not make (agents, sessions…) reads as empty: these tests are about the room's messages.
+  const rows = (query: string, params: (string | number | null)[]) => {
+    try {
+      return db.query(query).all(...params);
+    } catch (e) {
+      if (/no such table/.test(String(e))) return [];
+      throw e;
+    }
+  };
   const prepare = (query: string) => {
     const bound = (...params: (string | number | null)[]) => ({
       run: async () => ({
         meta: { changes: db.query(query).run(...params).changes },
       }),
-      first: async () => db.query(query).get(...params) ?? null,
-      all: async () => ({ results: db.query(query).all(...params) }),
+      first: async () => rows(query, params)[0] ?? null,
+      all: async () => ({ results: rows(query, params) }),
     });
     return { bind: bound, ...bound() };
   };
@@ -181,17 +195,21 @@ test("vibeSay writes nothing for every kind but join_request while the switch is
   expect(f.said().map((m) => m.text)).toEqual(["a join_request line"]);
 });
 
-test("only vibeSay writes a message as @vibe in the Book", () => {
+test("only vibeSay and callNote write a message with author ai in the Book", () => {
   const src = readFileSync(join(import.meta.dir, "../src/book.ts"), "utf8");
   // addMessage(<thread>, "ai", …) or addMessage(<thread>, x ?? "ai", …): the author is the second argument.
   const writes = [
     ...src.matchAll(/addMessage\(\s*[^,()]+,\s*(?:[^,()]*\?\?\s*)?"ai"\s*,/g),
   ];
-  expect(writes).toHaveLength(1);
-  const at = src.indexOf(writes[0]![0]);
-  expect(src.lastIndexOf("vibeSay(", at)).toBeGreaterThan(
-    src.lastIndexOf("\n  }\n", at),
-  );
+  expect(writes).toHaveLength(2);
+  // Each is in the body of one of the two writers: the nearest method head above it.
+  const owners = writes.map((w) => {
+    const head = [
+      ...src.slice(0, w.index).matchAll(/\n  (?:private )?(\w+)\(/g),
+    ].pop();
+    return head?.[1];
+  });
+  expect(owners.sort()).toEqual(["callNote", "vibeSay"]);
 });
 
 test("presence lines: no join or listen line, and no stop is held for later", async () => {
@@ -261,8 +279,9 @@ test("the router's done guess still marks done, without its @vibe line", () => {
   expect(f.said()).toEqual([]);
 });
 
-test("calls: no summary, no recorder notice or failure, and no unattributed transcript line", async () => {
+test("calls still post while the switch is off, as the call's own lines (tag recorder), not as @vibe", async () => {
   const f = fixture();
+  expect(f.book.vibePosts).toBe(false);
   await f.book.callRecorded("room01", {
     url: "https://recording.example/r/1",
     minutes: 3,
@@ -271,22 +290,44 @@ test("calls: no summary, no recorder notice or failure, and no unattributed tran
     withheld: false,
     file: null,
   });
-  f.book.callRecordNotice("room01", 30);
+  f.book.callRecordNotice("room01", 40);
   f.book.callRecordFailed("room01", "start");
   expect(
     await f.book.callTranscript("room01", [
       { name: "Somebody", text: "a line nobody in the call said" },
     ]),
-  ).toBe(0);
+  ).toBe(1);
   await f.settle();
-  expect(f.said()).toEqual([]);
+  const lines = f.said();
+  expect(lines.map((m) => m.tag)).toEqual([
+    CALL_NOTE_TAG,
+    CALL_NOTE_TAG,
+    CALL_NOTE_TAG,
+    CALL_NOTE_TAG,
+  ]);
+  expect(lines[0]!.text).toContain("https://recording.example/r/1");
+  expect(lines[1]!.text).toContain("40");
+  expect(lines[3]!.text).toBe("**Somebody**: a line nobody in the call said");
+  // An agent reads them as the call's, not @vibe's.
+  const read = await f.book.agentRead("room01", 0, voce);
+  const fromOf = (needle: string) =>
+    read.messages.find((m) => m.text.includes(needle))?.from;
+  expect(fromOf("recording.example")).toBe("call");
+  expect(fromOf("nobody in the call said")).toBe("call");
+  expect(read.messages.some((m) => m.from === "@vibe")).toBe(false);
   // The call's track event still goes out.
   expect(
     f.db.query(`SELECT name FROM events WHERE name = 'call_recorded'`).all(),
   ).toHaveLength(1);
-  f.book.vibePosts = true;
-  f.book.callRecordFailed("room01", "start");
-  expect(f.said()).toHaveLength(1);
+});
+
+test("a call line's notification is titled Call, not @vibe", () => {
+  const call = { author: "ai", kind: null, tag: CALL_NOTE_TAG };
+  expect(notificationFrom(call)).toBe("call");
+  expect(
+    notificationTitle({ from: "call", name: "ai", room: "Produto", en: true }),
+  ).toBe("Call · Produto");
+  expect(notificationFrom({ author: "ai", kind: null })).toBe("vibe");
 });
 
 test("reminders: a due reminder does not fire, its row stays as it was, and no alarm is set for it", async () => {

@@ -333,8 +333,6 @@ test("each call of a room gets its own thread from its line in main, the room sa
 
 test("what is sent beside the stage goes to the call's thread, and the recording's summary lands there", async () => {
   const r = callRoom();
-  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
-  r.book.vibePosts = true;
   r.book.callJoin("abcdef", "ana@x.test", "s-ana", "https://x.test");
   const thread = r.book.liveCallThread()!;
   expect(await r.send({ t: "msg", thread, text: "Alguém compartilha a tela?" })).toEqual({ ok: true });
@@ -858,8 +856,6 @@ test("nobody joins a call by opening its room: only the room's recorder joins by
 
 test("the live transcript lands in the call's thread as who spoke, as kind transcript; empty lines and secrets stay out", async () => {
   const r = callRoom();
-  // @vibe's posts are off in code (src/vibePosts.ts): this tests the behavior for when they are on again.
-  r.book.vibePosts = true;
   r.book.callJoin("abcdef", "ana@x.test", "s-ana", "https://x.test");
   r.book.callJoin("abcdef", "bia@x.test", "s-bia", "https://x.test");
   const thread = r.book.liveCallThread()!;

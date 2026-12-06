@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--digits] [--drafts] [--sent-via] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2359,6 +2359,7 @@ try {
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("tilde")) await tildeScreens(browser, shots);
+  if (flag("callnotes")) await callNotesScreens(browser, shots);
   if (flag("msgref")) await messageReferenceScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
@@ -4646,6 +4647,80 @@ async function holdMusicScreens(
     await shot("playing", 390, 844, true);
   } finally {
     gallery.server.stop(true);
+  }
+}
+
+/** --callnotes: the call's own lines (shared/call.ts isCallNote) as the recorder posts them, through its routes with
+ *  RECORDER_SECRET (from .dev.vars): a transcript line whose speaker is not one person of the call, the recording's
+ *  time notice, the recording's summary with its link, and a failed recording. 1440 px and 390 px. The run fails if a
+ *  line shows @vibe's name or cube, or does not show as the call's ("Call" and a phone). */
+async function callNotesScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const secret =
+    process.env.RECORDER_SECRET ??
+    /^RECORDER_SECRET=(.*)$/m
+      .exec(await Bun.file(".dev.vars").text().catch(() => ""))?.[1]
+      ?.trim();
+  if (!secret) throw new Error("callnotes: set RECORDER_SECRET in .dev.vars");
+  const made = await fetch(`${base}/api/books`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ title: "Sala de teste" }),
+  });
+  const { id } = (await made.json()) as { id: string };
+  const recorder = (path: string, body: unknown) =>
+    fetch(`${base}/api/calls/${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${secret}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    }).then((res) => {
+      if (!res.ok) throw new Error(`callnotes: ${path} answered ${res.status}`);
+    });
+  await recorder("live", {
+    room: id,
+    lines: [{ name: "Visitante", text: "Dá pra compartilhar a tela de novo?" }],
+  });
+  await recorder("live", { room: id, notice: 40 });
+  await recorder("recorded", {
+    room: id,
+    url: "https://grain.com/share/recording/test-0001",
+    minutes: 42,
+    people: ["Pessoa 1", "Pessoa 2"],
+  });
+  await recorder("recorded", { room: id, error: "start" });
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale: "pt-BR",
+    });
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    const notes = page.locator("[data-chat-message]:has([data-call-note-avatar])");
+    await notes.first().waitFor({ timeout: 10000 });
+    await page.waitForTimeout(400);
+    const file = `callnotes-${width}.png`;
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+    const chat = (await page.locator("[data-chat-row]").allTextContents()).join(
+      "\n",
+    );
+    if (chat.includes("@vibe") || (await page.locator('[data-chat-row] [data-avatar="vibe"]').count()))
+      throw new Error("callnotes: a call line shows as @vibe");
+    const authors = await page
+      .locator("[data-chat-row] [data-message-author]")
+      .allTextContents();
+    if (!authors.length || authors.some((a) => a !== "Call"))
+      throw new Error(`callnotes: authors ${JSON.stringify(authors)}`);
+    if (!chat.includes("grain.com/share/recording/test-0001"))
+      throw new Error("callnotes: the summary has no recording link");
+    await page.close();
   }
 }
 

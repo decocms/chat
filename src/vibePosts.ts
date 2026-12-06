@@ -2,6 +2,8 @@
 // Off (Dec 2026): the product owner asked to remove the bot, because it talks by itself in the room. Only the line
 // that says somebody asked to join the room still posts (VIBE_POSTS_ALWAYS). Book.vibeSay is the one writer of @vibe
 // messages; the sweeps that only post (reminders, stale and answer nudges, presence lines) do not run while it is off.
+// The call's own lines (summary, recorder notices, unattributed transcript lines) are not @vibe's: Book.callNote
+// writes them with tag "recorder" (shared/call.ts CALL_NOTE_TAG), and this switch does not apply to them.
 // Undo: set VIBE_POSTS to true (docs/agents_deliberate_decisions.md, "@vibe posts nothing in rooms").
 export const VIBE_POSTS: boolean = false;
 
@@ -21,12 +23,6 @@ export const VIBE_POST_KINDS = [
   "issue",
   /** "I marked this thread as done" after the router guessed it (Jev markDone). */
   "done_guess",
-  /** A recorded call's summary and link (Book.callRecorded). */
-  "call_summary",
-  /** A live transcript line whose speaker is not one person of the call (Book.callTranscript). */
-  "call_transcript",
-  /** The recorder's "recording for N min" and "recording failed" lines. */
-  "call_notice",
   /** A loud line from @vibe (Book.vibePost). */
   "notice",
 ] as const;

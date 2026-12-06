@@ -1064,6 +1064,7 @@ const EN: Readonly<Record<string, string>> = {
   "{name} não atendeu.": "{name} didn't answer.",
   "Você perdeu uma call de {name}.": "You missed a call from {name}.",
   "Call de {n} min": "Call, {n} min",
+  Call: "Call",
   "Silenciar o microfone": "Mute the microphone",
   "Ativar o microfone": "Unmute the microphone",
   "Compartilhar a tela": "Share your screen",
