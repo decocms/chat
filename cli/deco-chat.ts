@@ -38,6 +38,7 @@ import {
   readCodexIncludeOnly,
 } from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
+import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
@@ -3025,7 +3026,14 @@ function ensureCodex() {
         .slice(0, 100)}`,
     );
   }
-  // The deco-chat plugin (skill and hooks) for Codex, from the same marketplace as Claude Code's, in the background: the
+  // The hooks, in ~/.codex/hooks.json with commands that stay the same in each release (cli/codexHooks.ts).
+  try {
+    if (ensureCodexHooks())
+      log("info", "codex", "added the deco-chat hooks to ~/.codex/hooks.json");
+  } catch (e) {
+    log("warn", "codex", `could not write ~/.codex/hooks.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
+  }
+  // The deco-chat plugin (skill) for Codex, from the same marketplace as Claude Code's, in the background: the
   // Codex opens now. The runner waited here for `codex plugin list` (66 s on a machine with the official Claude
   // marketplace) before it opened the Codex, and the server turned the switch off at 45 s (deco-chat-product, 02/12).
   // A Codex with the old plugin keeps it: the runner does not update Codex's copy to the stub, so both would run hooks.
@@ -3143,6 +3151,7 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  ends when its stdin ends (the app quit) or reads {"click":"quit"}
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input
+  deco-chat hook <name>          Codex runs this (~/.codex/hooks.json): the plugin's hook of that name, from its newest copy
 
 To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
 
@@ -3976,6 +3985,14 @@ async function main() {
   }
   const cmd = flags.version ? "version" : pos[0];
   if (cmd === "statusline") return statusline();
+  if (cmd === "hook") return runHook(pos[1] ?? "");
+  // Codex with the deco-chat plugin: its hooks live in ~/.codex/hooks.json (cli/codexHooks.ts). A no-op when they are there.
+  try {
+    if (codexHasPluginCache() && ensureCodexHooks())
+      process.stderr.write(
+        "deco.chat: hooks do deco-chat em ~/.codex/hooks.json; o Codex pede para revisar uma vez / added the deco-chat hooks to ~/.codex/hooks.json; Codex asks you to review them once\n",
+      );
+  } catch {}
   const root = repoRoot();
   const agent = agentId(root);
   switch (cmd) {

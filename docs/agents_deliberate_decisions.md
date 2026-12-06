@@ -5054,3 +5054,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. People who depend on reminders or the stale nudges lose them without a notice in the UI. The room's last line on the home and in the inbox, room search, and the native clients still read the author `ai` as @vibe for a call's line, because they do not read the tag.
 - Undo: Set `VIBE_POSTS` to `true` in `src/vibePosts.ts`, change the housekeeper block in `shared/agentRules.ts` back and run `bun scripts/agent-prompts.ts`. To keep one kind on, add it to `VIBE_POSTS_ALWAYS`. To show a call's lines as @vibe again, remove `isCallNote` from `messageAuthor`, `Message.svelte`, `notificationFrom` and `read_room`.
 - Status: open
+
+### 2026-12-06 · fix/codex-hooks-stable-trust · Codex runs the hooks from its user hooks file
+
+- Agent: claude-opus-5-5
+- Context: Codex trusts plugin hooks by the hash of the plugin's contents. Each release asked for a review again, and until then every deco-chat hook failed ("plugin contents changed; hook approval required").
+- Decision:
+  - `claude-plugin/.codex-plugin/plugin.json` gives Codex an empty `hooks` object. Codex reads `.codex-plugin` before `.claude-plugin`, so it loads no plugin hooks. Claude Code does not read that file. `bun run bump` writes its version.
+  - The CLI writes the hooks into `~/.codex/hooks.json` as `deco-chat hook <name>`. It writes them when the runner sets up Codex, and on each CLI run when Codex has the plugin in its cache. It keeps the person's hooks at their positions and adds its own at the end of each event. It never writes trust into `config.toml`.
+  - `deco-chat hook <name>` runs the script of the newest plugin copy in the Codex cache, else in the Claude Code cache. It does not ship its own copy of the scripts. Without a copy it does nothing.
+  - The command names a hook (`permission`, `question`), not an event: `PermissionRequest` has two hooks.
+  - Codex gets no `Notification` hook: Codex has no such event.
+- Other options: Ship the scripts inside the CLI (more code, two copies of the scripts). Write `trusted_hash` into `config.toml` (it bypasses the review). Put the empty `hooks` in `.claude-plugin/plugin.json` (Claude Code reads that field too).
+- Risk: medium. A person who has the plugin in Codex but never runs the CLI gets no hooks until the CLI runs once. Codex asks to review the six hooks once after the change.
+- Undo: Delete `claude-plugin/.codex-plugin/`, `cli/codexHooks.ts` and its calls in `cli/deco-chat.ts`. Remove the `deco-chat hook` entries from `~/.codex/hooks.json`.
+- Status: open
