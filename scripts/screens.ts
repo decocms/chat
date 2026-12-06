@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -947,6 +947,82 @@ try {
         .scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
       shots.push(`agent-stages-end-${tag}.png`);
+      await context.close();
+    }
+  }
+  if (flag("agent-opening")) {
+    // The foot while your agents open (web/features/agents/AgentFoot.svelte): it names the client when they are all one
+    // kind ("Abrindo o Codex…"), else "Abrindo seu agent…". The room's agents answer is faked here (test data only).
+    const now = Date.now();
+    const mac = "m_" + "a".repeat(32);
+    const opening = (id: string, kind: string) => ({
+      id,
+      name: kind,
+      kind,
+      machine: mac,
+      machine_name: "Mac de teste",
+      managed: true,
+      online: true,
+      on: true,
+      listening: false,
+      server_now: now,
+      switched_at: now - 6_000,
+      runner_at: now - 4_000,
+    });
+    for (const [tag, lang, mine, want] of [
+      ["codex-pt", "pt", [opening("a_codex", "codex")], "Abrindo o Codex…"],
+      ["codex-en", "en", [opening("a_codex", "codex")], "Opening Codex…"],
+      [
+        "mixed-pt",
+        "pt",
+        [opening("a_codex", "codex"), opening("a_claude", "claude")],
+        "Abrindo seu agent…",
+      ],
+      [
+        "mixed-en",
+        "en",
+        [opening("a_codex", "codex"), opening("a_claude", "claude")],
+        "Opening your agent…",
+      ],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+      });
+      await context.addCookies([{ name: "vb_lang", value: lang, url: base }]);
+      const page = await context.newPage();
+      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as Record<string, unknown>;
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            claude_on: true,
+            callable: undefined,
+            agents: [],
+            machines: [
+              {
+                id: mac,
+                name: "Mac de teste",
+                kind: "herdr-app",
+                online: true,
+                seen_at: now,
+                on: true,
+                kinds: { claude: "2.1.4", codex: "0.170.0" },
+              },
+            ],
+            mine,
+          },
+        });
+      });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const sub = page.locator("[data-agent-footer] [data-foot-sub]").first();
+      await sub.waitFor({ timeout: 15_000 });
+      const got = (await sub.textContent())?.trim();
+      if (got !== want)
+        throw new Error(`agent-opening: ${tag} says "${got}", not "${want}"`);
+      await page.screenshot({ path: join(out, `agent-opening-${tag}.png`) });
+      shots.push(`agent-opening-${tag}.png`);
       await context.close();
     }
   }

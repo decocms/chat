@@ -5069,3 +5069,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. A person who has the plugin in Codex but never runs the CLI gets no hooks until the CLI runs once. Codex asks to review the six hooks once after the change.
 - Undo: Delete `claude-plugin/.codex-plugin/`, `cli/codexHooks.ts` and its calls in `cli/deco-chat.ts`. Remove the `deco-chat hook` entries from `~/.codex/hooks.json`.
 - Status: open
+
+### 2026-12-06 · fix/agent-opening-client-name · The foot names the client it opens
+
+- Agent: claude-opus-5-5
+- Context: The room's "Seu agent" foot said "Abrindo o Claude Code…" also when it opened a Codex agent. The panel "Agents" also said "Claude Code no seu computador".
+- Decision:
+  - The foot reads the kind of the rows that are on and not listening yet (`callableOf`, `kind`). When they all have one known kind, it shows its name ("Abrindo o Codex…"). Else it shows "Abrindo seu agent…" / "Opening your agent…".
+  - The neutral text says "seu agent", as the other Portuguese text in this panel, not "o agente".
+  - `local`, `localHelp` and `openingHelp` say "agent" instead of "Claude Code": they are for all your agents, not for one kind.
+- Other options: Use the kind of the first agent only (wrong when two kinds open). Read the online state of each row too (more code; a mixed list only gives the neutral text).
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open
