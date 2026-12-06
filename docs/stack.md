@@ -7,7 +7,7 @@
 | Cloudflare Workers | All server code. Configuration in `wrangler.jsonc`. |
 | Durable Objects (SQLite) | `Book` (room), `DocRoom` (document), `Person` (person). |
 | D1, R2, KV | Shared index, files, OAuth. See [architecture.md](architecture.md). |
-| Workers AI | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`). |
+| Workers AI | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`). Text to speech for the Android voice mode (`POST /api/books/:id/tts`, `src/textToSpeech.ts`): the partner model `elevenlabs/eleven-flash-v2-5` through the same binding. Cloudflare bills it from AI Gateway Unified Billing credits; without credits the route answers 503 and the app uses the phone's voice. `TTS_MODEL`, `TTS_VOICE` and `TTS_GATEWAY` change the model, the voice and the gateway. |
 | Realtime SFU | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API. |
 | Email Sending | Invites and mention emails. |
 | OpenRouter | Text models and Jev (`MODEL_*` variables). |

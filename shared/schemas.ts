@@ -1335,6 +1335,14 @@ export const SttResult = z.object({
   text: z.string().check(z.maxLength(65536)),
 });
 export type SttResult = z.infer<typeof SttResult>;
+/** POST /api/books/:id/tts: one chunk of the voice mode's readout (src/textToSpeech.ts). The answer is audio. */
+export const TTS_TEXT_MAX = 2500;
+export const TtsBody = z.object({
+  text: z.string().check(z.trim(), z.minLength(1), z.maxLength(TTS_TEXT_MAX)),
+  /** The reply's language ("pt-BR", "en-US"); missing: the model detects it. */
+  lang: z.optional(z.string().check(z.maxLength(16))),
+});
+export type TtsBody = z.infer<typeof TtsBody>;
 // The room's call (src/calls.ts): the browser's WebRTC negotiation with the SFU goes through these routes.
 export const CallJoinResult = z.object({ session: z.string() });
 /** POST /api/calls/recorded, from the recorder Worker: the call of this room is in Grain at this address. */

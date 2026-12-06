@@ -31,6 +31,7 @@ import type { LegacyClientKind } from "../shared/legacy";
 import {
   SttQuery,
   SttResult,
+  TtsBody,
   CallJoinResult,
   CallTracksBody,
   CallAnswerBody,
@@ -41,8 +42,10 @@ import {
   type CallDescription,
   type CallTracksBody as CallTracksBodyType,
   type SttQuery as SttQueryType,
+  type TtsBody as TtsBodyType,
 } from "../shared/schemas";
 import { speechAudio } from "./speechToText";
+import { TtsUnavailableError, type SpeechAudio } from "./textToSpeech";
 import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
@@ -196,6 +199,10 @@ export interface ApiServices {
   isMember(roomId: string): Promise<boolean>;
   allowStt(): Promise<boolean>;
   transcribe(audio: Uint8Array, query: SttQueryType): Promise<unknown>;
+  /** The voice mode's cloud voice (src/textToSpeech.ts): same per-person limit family as STT. */
+  allowTts(): Promise<boolean>;
+  /** One chunk as audio, and what it cost (USD, list price). Throws TtsUnavailableError when the provider is off. */
+  speak(body: TtsBodyType): Promise<SpeechAudio & { model: string; cost: number }>;
   /** The room's call (src/calls.ts). Each one checks that the session is the signed-in person's. */
   callsOn: boolean;
   allowCall(): Promise<boolean>;
@@ -1531,6 +1538,50 @@ export const roomApi = accountApi
       }
     },
   )
+  // The voice mode's cloud voice: one chunk of text in, its audio out (audio/mpeg, streamed). 503 "tts unavailable" =
+  // the provider is not usable on this account: the app speaks with the phone's voice (decocms/chat-android).
+  .post("/api/books/:id/tts", body(TtsBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id)))
+      return c.json({ ok: false as const, error: "forbidden" }, 403);
+    if (!(await svc.allowTts()))
+      return c.json(
+        { ok: false as const, error: "rate limited: wait a few seconds" },
+        429,
+      );
+    const input = c.req.valid("json"),
+      started = Date.now();
+    try {
+      const audio = await svc.speak(input);
+      svc.track("tts", {
+        book: id,
+        ms: Date.now() - started,
+        chars: input.text.length, // raw-text: TTS input length, not a message
+        model: audio.model,
+        cost: audio.cost,
+      });
+      return c.body(audio.body, 200, {
+        "content-type": audio.type,
+        "cache-control": "no-store",
+      });
+    } catch (error) {
+      if (error instanceof TtsUnavailableError) {
+        svc.track("tts_unavailable", { book: id });
+        return c.json({ ok: false as const, error: "tts unavailable" }, 503);
+      }
+      return c.json(
+        {
+          ok: false as const,
+          error: (error instanceof Error
+            ? error.message
+            : String(error)
+          ).slice(0, 200),
+        },
+        502,
+      );
+    }
+  })
   // ↗ through the person's channel to their CLI hub, which asks the local herdr runner: the page never talks to
   // 127.0.0.1 itself, so the browser's Local Network Access permission isn't needed (Gui, 14/11).
   .post("/api/books/:id/focus", async (c) => {

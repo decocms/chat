@@ -49,6 +49,14 @@ export const PRICE = {
 } as const;
 type Leaf = CostsReport["branches"][number]["leaves"][number];
 
+/** How a model leaf is priced: the events record their real cost, except the voice (Cloudflare's list price). */
+export const modelPrice = (id: string) =>
+  id === "tts"
+    ? "preço de tabela por caractere (Cloudflare)"
+    : id === "router" || COST_EVENTS[id] !== "jev"
+      ? "custo real (OpenRouter)"
+      : "custo real (Jev)";
+
 /** R2 operations: deletes and aborts are free, reads (Get/Head) are class B, everything else class A. */
 export const r2Class = (action: string): "a" | "b" | null =>
   /^(Delete|AbortMultipart)/.test(action) ? null : /^(Get|Head|UsageSummary)/.test(action) ? "b" : "a";
@@ -217,9 +225,9 @@ export async function costsReport(env: Env, window: InfraWindow, now = Date.now(
   const modelLeaves: Leaf[] = [...models]
     .map(([id, m]) => ({
       id,
-      name: id === "router" ? "router do hub" : id === "call_summary" ? "resumo de chamada" : id,
+      name: id === "router" ? "router do hub" : id === "call_summary" ? "resumo de chamada" : id === "tts" ? "voz do modo de voz (ElevenLabs)" : id,
       unit: "chamadas",
-      price: id === "router" || COST_EVENTS[id] !== "jev" ? "custo real (OpenRouter)" : "custo real (Jev)",
+      price: modelPrice(id),
       units: m.units,
       usd: m.usd,
     }))

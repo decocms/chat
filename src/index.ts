@@ -119,8 +119,13 @@ export type Env = {
   RPC_LIMIT?: RateLimit;
   EMAIL: SendEmail;
   AI_LIMIT: RateLimit;
-  /** Workers AI: push-to-talk speech-to-text (Whisper). */
+  /** Workers AI: push-to-talk speech-to-text (Whisper) and the voice mode's text to speech (src/textToSpeech.ts). */
   AI: Ai;
+  /** Text to speech: the model (default TTS_MODEL), the voice id (default TTS_VOICE) and the AI Gateway to send it
+   *  through (default: the binding's own). */
+  TTS_MODEL?: string;
+  TTS_VOICE?: string;
+  TTS_GATEWAY?: string;
   UPLOAD_LIMIT: RateLimit;
   FILES: R2Bucket;
   LOGIN_LIMIT: RateLimit;

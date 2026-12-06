@@ -393,6 +393,8 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   reminder_parse: "llm",
   mention_mail: "llm",
   mention_mail_preview: "llm",
+  // The voice mode's cloud voice (src/textToSpeech.ts): ElevenLabs through the AI binding, at Cloudflare's list price.
+  tts: "llm",
   // ai_run (the old @vibe chat, removed Nov 2026) is left out: its history stays in D1 and the admin.
 };
 export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {

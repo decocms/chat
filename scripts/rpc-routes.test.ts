@@ -77,6 +77,13 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     callDecline: async () => {},
     allowStt: async () => true,
     transcribe: async () => ({ ok: true, text: "spoken" }),
+    allowTts: async () => true,
+    speak: async () => ({
+      body: new Uint8Array([0x49, 0x44, 0x33]),
+      type: "audio/mpeg",
+      model: "elevenlabs/eleven-flash-v2-5",
+      cost: 0.00005,
+    }),
     pokeFocus: () => {},
     roomAgents: {
       add: async (book, input) => {
@@ -2199,6 +2206,93 @@ test("STT real handlers bound raw audio, gate membership/rate, and validate resp
       ).status,
     ).toBe(502);
   }
+});
+
+test("TTS returns the audio, records its cost, and gates membership, rate, size and provider", async () => {
+  const spoken: unknown[] = [];
+  const tracked: { name: string; dims: unknown }[] = [];
+  const f = fixture({
+    speak: async (body) => {
+      spoken.push(body);
+      return {
+        body: new Uint8Array([1, 2, 3]),
+        type: "audio/mpeg",
+        model: "elevenlabs/eleven-flash-v2-5",
+        cost: body.text.length * 0.00005,
+      };
+    },
+    track: (name, dims) => void tracked.push({ name, dims }),
+  });
+  const answer = await f.json("/api/books/room/tts", {
+    text: "  Olá, tudo bem?  ",
+    lang: "pt-BR",
+  });
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("content-type")).toBe("audio/mpeg");
+  expect(answer.headers.get("cache-control")).toBe("no-store");
+  expect([...new Uint8Array(await answer.arrayBuffer())]).toEqual([1, 2, 3]);
+  // The text is trimmed before it is spoken and billed.
+  expect(spoken).toEqual([{ text: "Olá, tudo bem?", lang: "pt-BR" }]);
+  const cost = tracked.find((t) => t.name === "tts");
+  expect(cost?.dims).toMatchObject({
+    book: "room",
+    chars: 14,
+    model: "elevenlabs/eleven-flash-v2-5",
+  });
+  expect((cost?.dims as { cost: number }).cost).toBeCloseTo(14 * 0.00005);
+  for (const body of [
+    {},
+    { text: "" },
+    { text: "   " },
+    { text: 7 },
+    { text: "x".repeat(2501) },
+    { text: "ok", lang: "x".repeat(17) },
+  ])
+    expect((await f.json("/api/books/room/tts", body)).status).toBe(400);
+  expect(
+    (await f.json("/api/books/room/tts", { text: "x".repeat(2500) })).status,
+  ).toBe(200);
+  expect(spoken).toHaveLength(2);
+  for (const [overrides, status] of [
+    [{ isMember: async () => false }, 403],
+    [{ allowTts: async () => false }, 429],
+  ] as const) {
+    const denied = fixture({
+      ...overrides,
+      speak: async () => {
+        throw Error("unexpected AI");
+      },
+    });
+    expect(
+      (await denied.json("/api/books/room/tts", { text: "oi" })).status,
+    ).toBe(status);
+  }
+});
+
+test("TTS answers 503 when the provider is not usable on the account, 502 on other provider errors", async () => {
+  const { TtsUnavailableError } = await import("../src/textToSpeech");
+  const tracked: string[] = [];
+  const off = fixture({
+    speak: async () => {
+      throw new TtsUnavailableError("7007: not eligible for unified billing");
+    },
+    track: (name) => void tracked.push(name),
+  });
+  const response = await off.json("/api/books/room/tts", { text: "oi" });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({
+    ok: false,
+    error: "tts unavailable",
+  });
+  expect(tracked).toEqual(["tts_unavailable"]);
+  const broken = fixture({
+    speak: async () => {
+      throw Error("provider timed out");
+    },
+  });
+  expect(
+    (await broken.json("/api/books/room/tts", { text: "oi" })).status,
+  ).toBe(502);
 });
 
 test("STT never publishes a late result after membership loss, while provider errors remain502 for members", async () => {

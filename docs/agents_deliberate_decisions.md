@@ -5082,3 +5082,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-06 · feat/voice-tts · Cloud voice: ElevenLabs Flash v2.5 through the AI binding
+
+- Agent: claude-opus-5-5
+- Context: Dex asked for a natural pt-BR voice for the Android voice mode, with a key that the infrastructure already has. The Workers AI catalog has no native Portuguese text-to-speech model (`@cf/deepgram/aura-1`, `aura-2-en` and `aura-2-es` only). Its partner models (ElevenLabs, OpenAI, Google, Inworld, MiniMax) go through the same `AI` binding, and Cloudflare bills them from AI Gateway Unified Billing credits. On 2026-12-06 the account had no credits: each partner model answered 402, code 7007 ("not eligible for unified billing and has no provider credentials").
+- Decision:
+  - `POST /api/books/:id/tts` (`src/textToSpeech.ts`): `{ text ≤ 2,500, lang }` in, MP3 out (the model's audio URL fetched and streamed on). Membership as `/stt`, the `UPLOAD_LIMIT` limit with the key `tts:<email>` (30 per minute: the app sends one short first chunk, then chunks of up to 600 characters).
+  - Model `elevenlabs/eleven-flash-v2-5` (low latency, Portuguese, US$ 0.05 / 1k characters). Voice "Sarah" (`EXAVITQu4vr4xnSDxMaL`), a premade voice that every account has, with `language_code` from the reply's language. `TTS_MODEL`, `TTS_VOICE` and `TTS_GATEWAY` (optional variables, not set in `wrangler.jsonc`) change them.
+  - A billing or credential refusal (7007, 2009, 2044) answers 503 `tts unavailable` and the event `tts_unavailable`. The app then speaks with the phone's voice and asks again 15 minutes later.
+  - Each call records the event `tts` with `chars`, `model` and `cost` (characters × list price), so the costs app shows it among the models ("voz do modo de voz (ElevenLabs)").
+- Other options: Multilingual v2 (better prosody, double price, slower). OpenAI `tts-1`, Gemini TTS, Inworld, MiniMax (same billing need; no better pt-BR). A direct ElevenLabs key (a new secret, against Dex's request).
+- Risk: medium. It adds cost when someone loads credits: about US$ 0.045 per minute of speech.
+- Undo: Revert the commit. To stop the spend without a deploy, remove the credits: the route answers 503.
+- Status: open
