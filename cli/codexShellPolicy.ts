@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 /** Ask Codex for the effective config in the launch directory, including project overrides. */
@@ -49,4 +49,22 @@ export function codexShellArgs(vars: Record<string, string>, includeOnly: string
     args.push("-c", `shell_environment_policy.include_only=${JSON.stringify(patterns)}`);
   }
   return args;
+}
+
+/** Codex 0.173+ runs a resumed conversation in its shared app-server daemon when one is up (any Codex starts it, the
+ *  person's own too), and the daemon runs the conversation's commands with its own environment, not the terminal's. The
+ *  runner's Codex then ran `deco-chat` without DECO_CHAT_AGENT_ID: it never bound its agent, the server turned the switch
+ *  off after the starting limit (off_reason "bind") and the runner closed its terminal while it worked. A daemon that a
+ *  runner's Codex started carries that agent's token instead: the failsafe sweep killed it, and every Codex session in it.
+ *  `--no-daemon` keeps the agent's conversation in its own process, inside its terminal. Only when this Codex has the flag
+ *  (an older one refuses an unknown flag): `help` is `codex resume --help`. */
+export const codexDaemonArgs = (help: string): string[] => (/(^|\s)--no-daemon\b/.test(help) ? ["--no-daemon"] : []);
+
+/** `codex resume --help` of this binary, "" when it does not answer. */
+export function codexResumeHelp(binary: string): string {
+  try {
+    return execFileSync(binary, ["resume", "--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, windowsHide: true });
+  } catch {
+    return "";
+  }
 }

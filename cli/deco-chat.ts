@@ -31,7 +31,12 @@ import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { menuOf } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
-import { codexShellArgs, readCodexIncludeOnly } from "./codexShellPolicy";
+import {
+  codexDaemonArgs,
+  codexResumeHelp,
+  codexShellArgs,
+  readCodexIncludeOnly,
+} from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
@@ -110,8 +115,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.86" */
-const VERSION = "1.10.86";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.87" */
+const VERSION = "1.10.87";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -1216,11 +1221,18 @@ const agentArgs = (
   fresh = false,
   vars: Record<string, string> = {},
   includeOnly: string[] = [],
+  codexFlags: string[] = [],
 ) =>
   kind === "codex"
     ? session
-      ? ["resume", BYPASS.codex, ...codexShellArgs(vars, includeOnly), session]
-      : [BYPASS.codex, ...codexShellArgs(vars, includeOnly)]
+      ? [
+          "resume",
+          BYPASS.codex,
+          ...codexFlags,
+          ...codexShellArgs(vars, includeOnly),
+          session,
+        ]
+      : [BYPASS.codex, ...codexFlags, ...codexShellArgs(vars, includeOnly)]
     : [
         BYPASS.claude,
         "--settings",
@@ -1769,6 +1781,7 @@ function coreArgv(
   d: DesiredAgent,
   o: { session?: string; fresh: boolean },
   includeOnly: string[],
+  codexFlags: string[] = [],
 ): string[] {
   const vars: Record<string, string> = {
     DECO_CHAT_ROOM: d.room_id,
@@ -1778,7 +1791,7 @@ function coreArgv(
   };
   const argv = [
     d.kind,
-    ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly),
+    ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
     listenTask(d.kind, d.room_id),
   ];
   if (process.platform === "win32") return argv;
@@ -2229,6 +2242,12 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
   }
 }
 let codexReady = false;
+/** The runner's Codex flags (codexDaemonArgs), read once from a Codex that answered. */
+let codexHelp = "";
+const codexFlags = () =>
+  codexDaemonArgs(
+    (codexHelp ||= codexResumeHelp(findAgent("codex") || "codex")),
+  );
 /** Open a desired agent in a new terminal, with its launch token. True when it opened. */
 async function openAgent(
   d: DesiredAgent,
@@ -2275,7 +2294,7 @@ async function openAgent(
       "--outlive-parent",
       "--rm",
       "--",
-      ...coreArgv(d, o, includeOnly),
+      ...coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
     );
     const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
