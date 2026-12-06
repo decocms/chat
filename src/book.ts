@@ -344,7 +344,7 @@ const DOC_CHECKS: [string, string, string, string][] = [
   ],
 ];
 export const epicDocSeed = (title: string, why = "") =>
-  `# ${title}\n\n**Objetivo:** ${why.trim() || `${SEED_GOAL} (edite aqui ou peça pro seu Claude).`}\n\n## Contexto\n\n- \n\n## Decisões\n\n- \n`;
+  `# ${title}\n\n**Objetivo:** ${why.trim() || `${SEED_GOAL} (edite aqui ou peça pro seu Claude).`}\n`;
 /** Epic titles compared without numbering, case or accents: "2. Primeira limpeza" = "primeira limpeza". */
 const epicKey = (t: string) =>
   t
@@ -4390,7 +4390,7 @@ export class Book extends DurableObject<Env> {
       from,
       owner,
     );
-    // An epic's doc never starts empty: title, goal and the sections people fill as it moves.
+    // An epic's doc never starts empty: title and goal. No empty sections: its agent writes the state as it moves.
     this.set(`doc:${id}`, epicDocSeed(title, why));
     tasks.forEach((t, i) => {
       const x = typeof t === "string" ? { title: t } : t;
