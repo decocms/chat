@@ -1,4 +1,4 @@
-import { cardOf, type Card } from "../../../shared/card";
+import { CARD_TYPES, cardOf, type Card } from "../../../shared/card";
 import type { Message, Poll, Room } from "../../../shared/room";
 export { choicesOf, answerOf, canAnswer, type Choices } from "./eligibility";
 export function cardView(raw: Message["card"], roomId: string): Card | null {
@@ -8,6 +8,48 @@ export function cardView(raw: Message["card"], roomId: string): Card | null {
   } catch {
     return null;
   }
+}
+/** A doc's ```card fence: a full spec, or one component given alone (`{type, props}` or its props flat beside
+ * `type`, a top `title` for the Card) wrapped in a Card, as the desktop draws it. Null: not a card, the code stays. */
+export function documentCardView(source: string, roomId: string): Card | null {
+  let spec: unknown;
+  try {
+    spec = JSON.parse(source);
+  } catch {
+    return null;
+  }
+  if (
+    !spec ||
+    typeof spec !== "object" ||
+    Array.isArray(spec) ||
+    "root" in spec
+  )
+    return cardView(source, roomId);
+  const { type, title, props, ...rest } = spec as Record<string, unknown>;
+  const key = (name: unknown) =>
+    String(name).replace(/[-_ ]/g, "").toLowerCase();
+  const name = CARD_TYPES.find((t) => t !== "Card" && key(t) === key(type));
+  if (typeof type !== "string" || !name) return null;
+  return cardView(
+    JSON.stringify({
+      root: "card",
+      elements: {
+        card: {
+          type: "Card",
+          props: title === undefined ? {} : { title },
+          children: ["body"],
+        },
+        body: {
+          type: name,
+          props:
+            props && typeof props === "object" && !Array.isArray(props)
+              ? props
+              : rest,
+        },
+      },
+    }),
+    roomId,
+  );
 }
 export { permissionAsk } from "../chat/privacy";
 export function pollView(poll: Poll, me: string) {
