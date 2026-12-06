@@ -1139,7 +1139,7 @@ export const TOOLS = [
   {
     name: "update_doc",
     description:
-      "Rewrite a doc (markdown, the whole text): the room's (no epic_id: overview, decisions, a line per epic) or an epic's (epic_id: plan, details). Start from the current text in read_room and keep what's there. In an epic's doc, the \"## Tarefas\" checklist is its tasks: editing those lines adds, renames, ticks or deletes tasks.",
+      "Rewrite a doc (markdown, the whole text): the room's (no epic_id: overview, decisions, a line per epic) or an epic's (epic_id: the living summary of its thread: the result or current state first, then decisions and open questions; rewrite stale text instead of appending, no empty sections). Start from the current text in read_room. In an epic's doc, the \"## Tarefas\" checklist is its tasks: editing those lines adds, renames, ticks or deletes tasks.",
     inputSchema: {
       type: "object",
       properties: {

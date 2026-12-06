@@ -97,6 +97,7 @@ When your human asks for work, it almost always becomes an epic. Do the full loo
 
 More rules:
 
+- The document of the epic is the living summary of the thread: after each turn that changes the result, rewrite it as the current state (see the rules for the content of the document). Keep its `## Tarefas` lines.
 - Quick answers and clarifications stay where somebody asked them.
 - A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the epic ID). It goes between `doing` and `review` until a person marks it `done`.
 - Do not set `done` yourself. Only when your human tells you in the thread to mark it done (for example "Marcar como concluída" / "Mark as done"), run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
@@ -154,10 +155,13 @@ When your human asks a question or for an analysis ("quantas pessoas…", "mostr
    An epic with `unanswered: true` is a question nobody answered yet. If it is your human's, answer it now.
 4. Write the answer into the document of that epic with `update_doc` while you work, so that it fills in live.
 5. Post the answer itself in one or two lines in the thread of that epic (`thread` = the epic ID, never the main thread): the number or the conclusion, with a link to the document.
-6. Continue to talk in the chat. Improve the document after each turn (`update_doc` again; to update an app, upload the same `apps/<name>.html` again).
+6. Continue to talk in the chat. After each turn that changes the answer, rewrite the document as the current state (`update_doc` again; to update an app, upload the same `apps/<name>.html` again). Change or remove old text. Do not append a log.
 
 Rules for the content of the document:
 
+- The document of each epic (a question or work) is the living summary of its thread. Your human reads it instead of the chat. Put the result or the current state first, then the decisions, then the open questions.
+- If the request is for a report, a research, a plan or a text, the document is the deliverable. Write it there, not only in a local file or in the chat.
+- Keep it short. Do not repeat the chat. Do not keep empty sections or placeholders.
 - Do not repeat the answer in the document as a "Resposta:" paragraph. Under the title, put the card or the app first, then short notes.
 - A simple answer (numbers, status, a table, a chart): a fenced ```card block with the JSON of the card (the same spec as the card of `post`).
 - A complex answer (a page, a mockup, an interactive view, or a new format that they ask for): first a line `[[app:room/<name>]]` at the top of the document (under the title), then `upload_file` `apps/<name>.html`. The app runs embedded there. An upload does not change their screen to the Apps tab. Only `app_open` does that, when they ask to open an app.
@@ -169,6 +173,7 @@ Rules for the content of the document:
 
 <!-- agent-rules:doc-apps -->
 - A line `[[app:room/<name>]]` (a room app `apps/<name>.html`) or `[[app:<connection id>/<tool>]]` (an MCP app from `connections`) in a room document or an epic document (`update_doc`) shows that app live at that position.
+- Under its title, the room document (no `epic_id`) has one or two lines about what the product is, then its live operational dashboards: room apps (`apps/<name>.html`) embedded with `[[app:room/<name>]]` lines, for example costs, usage or errors. If the room has no dashboard, propose the 1-3 dashboards that are most useful to your human. Make them only after they agree. An app shows only data that it can get without a token or a server call into the tools of a person.
 - Add `|p`, `|m` or `|g` for its height. People can change it with P M G on the card.
 - The app fills a box with a fixed height. Read `hostContext.containerDimensions.height` (in `ui/initialize`; the document sizes are approximately 240, 420 and 680 px). Make the content fit that height, with the useful part first. Do not use inner scrolling for the main view. Hide scrollbars: `*{scrollbar-width:none}*::-webkit-scrollbar{display:none}`.
 <!-- /agent-rules -->

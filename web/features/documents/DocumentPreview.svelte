@@ -42,9 +42,10 @@
   } = $props();
   const idPrefix = $props.id();
   // A question just became this epic and its Claude is on it, but the doc is still the seed (Gui #2720): show that
-  // the answer is coming instead of an empty doc. Seed = epicDocSeed's empty Contexto and Decisões.
+  // the answer is coming instead of an empty doc. Seed = epicDocSeed: title and goal only (older docs: with empty
+  // Contexto and Decisões).
   const SEED =
-    /## Contexto\s*\n\s*-\s*\n[\s\S]*## Decisões\s*\n\s*-\s*(?:\n## Tarefas[\s\S]*)?$/;
+    /## Contexto\s*\n\s*-\s*\n[\s\S]*## Decisões\s*\n\s*-\s*(?:\n## Tarefas[\s\S]*)?$|^#\s.*\s+\*\*Objetivo:\*\*.*\s*(?:## Tarefas[\s\S]*)?$/;
   const isAnswer = $derived(
     !!epic && !!props.room.epics.find((e) => e.id === epic)?.answer,
   );
