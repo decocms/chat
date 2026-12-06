@@ -1,6 +1,6 @@
 // "Adicionar agent" (AgentAddWizard): what each of your computers offers, as the cards of step 1. Pure, so the
 // tests read the same rules as the dialog (scripts/agents.test.ts).
-import type { AgentKind } from "../../../shared/agentKinds";
+import { isKind, type AgentKind } from "../../../shared/agentKinds";
 import type { RoomMachine } from "../../../shared/schemas";
 
 /** The kinds the runner can open now. Antigravity and OpenCode come later: the wizard does not show them yet. */
@@ -11,6 +11,14 @@ export const KIND_NAME: Record<AgentKind, string> = {
   codex: "Codex",
   agy: "Antigravity",
   opencode: "OpenCode",
+};
+
+/** The client name of the agents you are opening ("Codex"), when they are all one known kind; else null (say "agent"). */
+export const openingClient = (
+  kinds: readonly (string | undefined)[],
+): string | null => {
+  const [kind, ...rest] = kinds;
+  return isKind(kind) && rest.every((k) => k === kind) ? KIND_NAME[kind] : null;
 };
 
 /** A computer that reports an address for a name (192.168.…) reads as "Computer". */

@@ -1,9 +1,9 @@
 import type { AgentMarkState, AgentStatus } from "./model";
 const pt = {
   title: "Seus agents nesta sala",
-  local: "Claude Code no seu computador",
+  local: "Seu agent no seu computador",
   localHelp:
-    "Abre (ou fecha) um Claude Code seu para esta sala pelo app deco.chat, na sua máquina.",
+    "Abre (ou fecha) um agent seu para esta sala pelo app deco.chat, na sua máquina.",
   on: "ligado",
   off: "desligado",
   listening: "ouvindo esta sala",
@@ -39,7 +39,7 @@ const pt = {
   listeningDone: "Seu agent está ouvindo esta sala.",
   opening: "Abrindo seu agent no seu computador…",
   openingHelp:
-    "O app deco.chat abre o Claude Code na pasta da sala; leva uns segundos.",
+    "O app deco.chat abre seu agent na pasta da sala; leva uns segundos.",
   absent: "Seu agent não está nesta sala.",
   starting: "Começando a sala",
   roomCreated: "Sala criada",
@@ -107,7 +107,8 @@ const pt = {
   footOffline: "Offline",
   footPaused: "pausado",
   footCopyFix: "copiar correção",
-  footOpening: "Abrindo o Claude Code…",
+  footOpening: "Abrindo o {client}…",
+  footOpeningAgent: "Abrindo seu agent…",
   footListening: "ouvindo",
   footSeen: "visto {ago}",
   footMuted: "entrega desligada",
@@ -219,9 +220,9 @@ const pt = {
 export type RoomAgentCopyKey = keyof typeof pt;
 const en: Record<RoomAgentCopyKey, string> = {
   title: "Your agents in this room",
-  local: "Claude Code on your computer",
+  local: "Your agent on your computer",
   localHelp:
-    "Opens (or closes) your Claude Code for this room through the deco.chat app on your computer.",
+    "Opens (or closes) your agent for this room through the deco.chat app on your computer.",
   on: "on",
   off: "off",
   listening: "listening to this room",
@@ -257,7 +258,7 @@ const en: Record<RoomAgentCopyKey, string> = {
   listeningDone: "Your agent is listening to this room.",
   opening: "Opening your agent on your computer…",
   openingHelp:
-    "The deco.chat app opens Claude Code in the room folder; this takes a few seconds.",
+    "The deco.chat app opens your agent in the room folder; this takes a few seconds.",
   absent: "Your agent is not in this room.",
   starting: "Getting the room started",
   roomCreated: "Room created",
@@ -325,7 +326,8 @@ const en: Record<RoomAgentCopyKey, string> = {
   footOffline: "Offline",
   footPaused: "paused",
   footCopyFix: "copy fix",
-  footOpening: "Opening Claude Code…",
+  footOpening: "Opening {client}…",
+  footOpeningAgent: "Opening your agent…",
   footListening: "listening",
   footSeen: "seen {ago}",
   footMuted: "delivery off",

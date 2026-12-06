@@ -25,6 +25,7 @@
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
   import AgentAddWizard from "./AgentAddWizard.svelte";
+  import { openingClient } from "./wizard";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
   import AgentMark from "../../lib/components/AgentMark.svelte";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
@@ -135,8 +136,15 @@
           ? text("footListening")
           : `${text("footListening")} · ${p}%`;
       }
-      case "opening":
-        return text("footOpening");
+      case "opening": {
+        // The client being opened (Codex, Claude Code…), from its row's kind; mixed or unknown = "your agent".
+        const client = openingClient(
+          rows.filter((r) => r.on && !r.listening).map((r) => r.kind),
+        );
+        return client
+          ? text("footOpening", { client })
+          : text("footOpeningAgent");
+      }
       case "down":
         return text("hereDown");
       case "paused":
