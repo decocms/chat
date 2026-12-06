@@ -17,6 +17,10 @@ import type { RequestRoomCommand } from "../web/app/roomConnection";
 import type { RoomCommand } from "../shared/commands";
 import { documentTarget, safeAwareness } from "../web/features/documents/model";
 import {
+  cardView,
+  documentCardView,
+} from "../web/features/chat-interactive/model";
+import {
   createDocumentDrafts,
   createDocumentSession,
 } from "../web/features/documents/session";
@@ -1200,4 +1204,35 @@ test("native fenced card extraction includes nested code but never raw-HTML or a
       return card === null ? [] : [card.trim()];
     }),
   ).toEqual(['{"root":"one"}', '{"root":"two"}']);
+});
+
+test("a doc card fence with one component is that component in a Card; the full spec is unchanged; invalid JSON stays code", () => {
+  const table = {
+    headers: ["Fonte", "Resultado"],
+    rows: [["QuintoAndar", "200"]],
+  };
+  for (const source of [
+    JSON.stringify({ type: "table", title: "Fontes", props: table }),
+    JSON.stringify({ type: "Table", title: "Fontes", ...table }),
+  ]) {
+    const card = documentCardView(source, "room");
+    expect(card?.elements[card.root]).toMatchObject({
+      type: "Card",
+      props: { title: "Fontes" },
+    });
+    const body = card?.elements[card.elements[card.root].children[0]];
+    expect(body?.type).toBe("Table");
+    expect(JSON.stringify(body?.props)).toContain("QuintoAndar");
+  }
+  const full = JSON.stringify({
+    root: "c",
+    elements: {
+      c: { type: "Card", props: { title: "T" }, children: ["t"] },
+      t: { type: "Text", props: { text: "hi" } },
+    },
+  });
+  expect(documentCardView(full, "room")).toEqual(cardView(full, "room"));
+  expect(documentCardView(full, "room")).not.toBeNull();
+  for (const bad of ['{"type":', "[1,2]", '{"type":"nope"}', '"text"'])
+    expect(documentCardView(bad, "room")).toBeNull();
 });
