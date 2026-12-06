@@ -463,7 +463,7 @@ export async function searchRooms(
     await env.DB.prepare(
       `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN agents ag ON ag.id = ?3 ${seatJoin("b.id")}
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${seatOn("b.id")} = 1)
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND b.guide IS NULL AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${seatOn("b.id")} = 1)
        ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
     )
       .bind(email, room ?? null, agent ?? null)
@@ -528,7 +528,7 @@ export async function inbox(env: Env, email: string) {
     db
       .prepare(
         `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
-         WHERE m.email = ?1 AND m.archived_at IS NULL ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
+         WHERE m.email = ?1 AND m.archived_at IS NULL AND b.guide IS NULL ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
       )
       .bind(email)
       .all<{ id: string; title: string }>()

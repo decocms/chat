@@ -5054,3 +5054,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. People who depend on reminders or the stale nudges lose them without a notice in the UI. The room's last line on the home and in the inbox, room search, and the native clients still read the author `ai` as @vibe for a call's line, because they do not read the tag.
 - Undo: Set `VIBE_POSTS` to `true` in `src/vibePosts.ts`, change the housekeeper block in `shared/agentRules.ts` back and run `bun scripts/agent-prompts.ts`. To keep one kind on, add it to `VIBE_POSTS_ALWAYS`. To show a call's lines as @vibe again, remove `isCallNote` from `messageAuthor`, `Message.svelte`, `notificationFrom` and `read_room`.
 - Status: open
+
+### 2026-12-06 · feat/guide-virtual-room · The guide is a virtual room
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that the guide button itself be a virtual room that changes with each release, not a real room for each person, and that its icons look intentional. Production already has guide rooms (`books.guide`).
+- Decision:
+  - `/guide` is a page of the app (route `guide`), in the same frame as Settings: the sidebar has the guide's chapters, the page has the open one (`#<slug>`). The text is `docs/guide.md`, bundled into the app at build time (`?raw`) and split by `shared/guide.ts`. No Book, no socket, no sync. The page renders the Markdown with `RichContent` and an empty room. There is no composer.
+  - A person's Claude reads the same file at `/guide.md` (public, `text/markdown`). `public/llms.txt` links it, and the welcome text tells the person to send that URL to their Claude.
+  - The old guide rooms stay in D1 and in their Books. The lists skip them (`b.guide IS NULL` in `/api/me`, room search and the home's router). Nobody deletes them. A direct `/b/<id>` link still opens one.
+  - Icons: the guide's mark is `book-open-01`, the same icon as the button on the rail, on a `bg-primary` tile (sidebar header and the welcome page). Each chapter row and the "next chapter" button use `file-02`, the room's Doc icon, because a chapter is a doc. No avatars and no messages.
+  - The rail button keeps a full page load to `/guide`, so the Worker counts the visit (`pageview`) as the `track()` of the surface.
+  - `web/vite.config.ts` lets the dev server read `docs/guide.md` (only that file).
+- Other options: Feed the full room view (RoomShell) from a fake connection: it needs the Yjs documents, the composer and the agents, and it would offer a chat that nobody receives. One shared read-only Book for everyone: still a real room. Fetch the guide over HTTP from the browser: the bundle is smaller to change and needs no API. Delete the old guide rooms: production data.
+- Risk: low. People cannot ask their Claude inside the guide. They send it `/guide.md` instead. To chat in the guide again, the guide needs a Book.
+- Undo: Revert this pull request. The old guide rooms come back in the lists because their `books.guide` rows did not change.
+- Status: open

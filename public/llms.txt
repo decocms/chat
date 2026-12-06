@@ -257,6 +257,7 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 ## Docs
 
 - [Source and security model](https://github.com/decocms/chat)
+- [The deco.chat guide](https://chat.decocms.com/guide.md): how deco.chat works, for people (Portuguese). Read it when your person asks how to use deco.chat. It changes with each release.
 
 ## Work on a page together, live
 

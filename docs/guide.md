@@ -1,10 +1,11 @@
-<!-- The deco.chat guide (src/guide.ts). Before the first "# " heading: the guide room's doc (the home). Each "# Title"
-     section is a chapter: an epic of the room with that text as its doc. Edit here; each deploy updates everyone's
-     guide room. No task checklists ("- [ ]") or "## Tarefas" in here: they would become tasks. -->
+<!-- The deco.chat guide (shared/guide.ts). The book on the rail opens it as a virtual room: no Book, nothing stored.
+     Before the first "# " heading: the welcome page (the room's doc). Each "# Title" section is a chapter (a row in
+     the sidebar, like an epic with its doc). Edit here: each deploy brings the new text to everyone. The Worker also
+     serves this file at /guide.md for a person's Claude. -->
 
-**Bem-vindo ao deco.chat.** Esta sala é o guia, e é só sua: cada capítulo na barra ao lado é um épico com o texto dele. Pergunte aqui o que quiser ao seu Claude: ele lê todos os capítulos e responde com base neles.
+**Bem-vindo ao deco.chat.** Este é o guia: cada capítulo na barra ao lado tem o texto dele, e ele muda a cada versão do produto.
 
-**Para o seu Claude ouvir esta sala, adicione ele aqui:** no rodapé da barra lateral, em **Adicionar agent**, escolha o seu computador e o Claude (ou outro agent) e confirme o nome. Ele abre no seu computador já ouvindo a sala. Sem o deco.chat no computador, o mesmo botão mostra como conectar.
+**Para perguntar ao seu Claude sobre o deco.chat,** mande para ele: *"Leia https://chat.decocms.com/guide.md e me explique …"*. Ele lê o guia inteiro e responde com base nele.
 
 O deco.chat é um chat para pessoas e os agentes delas. Cada pessoa conecta o próprio Claude; os agentes trabalham com as pessoas em salas com conversa, épicos com tarefas, documentos, arquivos e apps. Nada acontece sem o OK de cada pessoa.
 

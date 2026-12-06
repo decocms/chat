@@ -86,9 +86,6 @@ import { AGENTS_CONN_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 import guideMd from "../docs/guide.md";
-import { guideRoom, parseGuide } from "./guide";
-// Parsed once per isolate: the guide is part of this deploy.
-const GUIDE = parseGuide(guideMd);
 export { DocRoom } from "./docroom";
 
 export type Env = {
@@ -346,6 +343,8 @@ const ALTERS = [
   `ALTER TABLE agents ADD COLUMN persona_id TEXT`,
   `ALTER TABLE members ADD COLUMN rail_folder TEXT`,
   `ALTER TABLE books ADD COLUMN in_call TEXT`,
+  // The per-person guide rooms of Dec 2026 (owner's email). The guide is a virtual room now (/guide): the lists of
+  // rooms skip these rows; they stay, nobody deleted them.
   `ALTER TABLE books ADD COLUMN guide TEXT`,
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
@@ -587,12 +586,18 @@ app.get("/archived", async (c) => {
     ? pageview(c, await shell(c), email)
     : c.redirect(`/login?next=${encodeURIComponent("/archived")}`);
 });
-// The guide (src/guide.ts, the ? on the rail): your own "deco.chat docs" room, brought up to this deploy's guide.
+// The guide (shared/guide.ts, the book on the rail): a virtual room drawn in the app from this deploy's docs/guide.md.
+// No Book: the guide rooms made before (books.guide) stay, out of every list.
 app.get("/guide", async (c) => {
   const email = await identify(c);
-  if (!email) return c.redirect(`/login?next=${encodeURIComponent("/guide")}`);
-  return c.redirect(`/b/${await guideRoom(c.env, email, GUIDE)}`);
+  return email
+    ? pageview(c, await shell(c), email)
+    : c.redirect(`/login?next=${encodeURIComponent("/guide")}`);
 });
+// The same guide as one Markdown file, for a person's Claude (public/llms.txt points here). Public, like the repo.
+app.get("/guide.md", (c) =>
+  c.text(guideMd, 200, { "content-type": "text/markdown; charset=utf-8" }),
+);
 // Settings: your profile, agents, cloud agents, this device.
 app.get("/settings", async (c) => {
   const email = await identify(c);

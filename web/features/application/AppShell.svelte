@@ -18,6 +18,7 @@
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
+  import GuideNav from "../guide/GuideNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
@@ -100,6 +101,14 @@
       ),
     ),
     archivedModuleView = archivedModule.state;
+  const guideModule = untrack(() =>
+      createDeferredModule(
+        () =>
+          import("../guide/GuidePanel.svelte").then((module) => module.default),
+        { current },
+      ),
+    ),
+    guideModuleView = guideModule.state;
   const accountModule = untrack(() =>
       createDeferredModule(
         () =>
@@ -119,6 +128,7 @@
     homeInboxModuleView = homeInboxModule.state;
   const Home = $derived($homeModuleView.component),
     Archived = $derived($archivedModuleView.component),
+    Guide = $derived($guideModuleView.component),
     AccountSettings = $derived($accountModuleView.component),
     HomeInbox = $derived($homeInboxModuleView.component);
   // `/?inbox`, and `/` on a desktop: the home shows your Inbox for all rooms
@@ -154,6 +164,7 @@
       if (homeInbox) void homeInboxModule.ensure();
       else if ($application.route.kind === "home") void homeModule.ensure();
       if ($application.route.kind === "archived") void archivedModule.ensure();
+      if ($application.route.kind === "guide") void guideModule.ensure();
       if ($application.route.kind === "settings") void accountModule.ensure();
     }
   });
@@ -168,7 +179,16 @@
   });
   // Home and settings share one frame: the rail, a sidebar (your DMs, or the settings' sections) and the page.
   const settings = $derived($application.route.kind === "settings"),
-    paged = $derived($application.route.kind === "home" || settings);
+    // The guide is a virtual room (shared/guide.ts): its chapters in the sidebar, the open one as the page.
+    guide = $derived($application.route.kind === "guide"),
+    guideChapter = $derived(
+      guide ? new URL($application.href).hash.slice(1) : "",
+    ),
+    paged = $derived($application.route.kind === "home" || settings || guide);
+  const openGuide = (slug: string) => {
+    if (current())
+      services.actions.navigate(slug ? `/guide#${slug}` : "/guide");
+  };
   // A DM is drawn in the home's layout on a computer: the same DM list (one instance) at its left, the conversation
   // where the Inbox was. Inbox ↔ DM and DM ↔ DM swap only the right side (Gimenes: the avatars refreshed).
   const dmRoute = $derived(
@@ -283,6 +303,7 @@
     active = false;
     homeModule.dispose();
     archivedModule.dispose();
+    guideModule.dispose();
     accountModule.dispose();
     homeInboxModule.dispose();
     inbox.dispose();
@@ -343,7 +364,14 @@
           ? 'hidden md:flex'
           : ''} max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-y-auto md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2 md:[scrollbar-gutter:stable]"
       >
-        {#if settings}<SettingsNav
+        {#if guide}<GuideNav
+            lang={services.language}
+            chapter={guideChapter}
+            onhome={() => {
+              if (current()) services.actions.home();
+            }}
+            onopen={openGuide}
+          />{:else if settings}<SettingsNav
             lang={services.language}
             onhome={() => {
               if (current()) services.actions.home();
@@ -456,6 +484,22 @@
               : "Salas arquivadas"}
             retry={() => {
               void archivedModule.retry();
+            }}
+            {current}
+          />{/if}
+      {:else if guide}{#if Guide && $personal.me}<Guide
+            lang={services.language}
+            me={$personal.me.email}
+            chapter={guideChapter}
+            onopen={openGuide}
+          />{:else}<DeferredRouteStatus
+            phase={$guideModuleView.phase}
+            lang={services.language}
+            label={services.language === "en"
+              ? "deco.chat guide"
+              : "Guia do deco.chat"}
+            retry={() => {
+              void guideModule.retry();
             }}
             {current}
           />{/if}
