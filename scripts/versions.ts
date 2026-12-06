@@ -41,6 +41,11 @@ export const PLACES: VersionPlace[] = [
     pattern: /^(\s*"version": ")([^"]*)(")/m,
   },
   {
+    file: "claude-plugin/.codex-plugin/plugin.json",
+    label: "version",
+    pattern: /^(\s*"version": ")([^"]*)(")/m,
+  },
+  {
     file: `${LEGACY_PLUGIN_DIR}/.claude-plugin/plugin.json`,
     label: "version",
     pattern: /^(\s*"version": ")([^"]*)(")/m,
