@@ -1,37 +1,10 @@
-// The allowlist check of the old name (scripts/check-legacy-names.ts): its path patterns, the hits it refuses, and the
-// entries that allow nothing.
+// The check of the old name (scripts/check-legacy-names.ts): the hits it finds.
 import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { audit, findHits, OLD_NAME, pattern } from "./check-legacy-names";
-
-test("a pattern is a file, a folder (dir/), one name part (*) or any folders (**)", () => {
-  expect(pattern("src/legacy.ts").test("src/legacy.ts")).toBe(true);
-  expect(pattern("src/legacy.ts").test("src/legacyXts")).toBe(false);
-  expect(pattern("stub/").test("stub/commands/a.md")).toBe(true);
-  expect(pattern("stub/").test("stubs/a.md")).toBe(false);
-  expect(pattern("scripts/legacy*.test.ts").test("scripts/legacy-cli.test.ts")).toBe(true);
-  expect(pattern("scripts/legacy*.test.ts").test("scripts/x/legacy.test.ts")).toBe(false);
-  expect(pattern("a/**/b.md").test("a/x/y/b.md")).toBe(true);
-});
-
-test("a hit outside the allowlist fails, and an entry that allows nothing is reported", () => {
-  const hits = [
-    { file: "src/legacy.ts", line: 3, text: "x" },
-    { file: "src/agent.ts", line: 9, text: "y" },
-    { file: "stub/a.md", line: 0, text: "(path)" },
-  ];
-  const allow = [
-    { path: "src/legacy.ts", reason: "module" },
-    { path: "stub/", reason: "stub" },
-    { path: "gone.ts", reason: "old" },
-  ];
-  const { bad, unused } = audit(hits, allow);
-  expect(bad).toEqual([{ file: "src/agent.ts", line: 9, text: "y" }]);
-  expect(unused).toEqual([{ path: "gone.ts", reason: "old" }]);
-});
+import { findHits, OLD_NAME } from "./check-legacy-names";
 
 test("the hits are the text (in any case) and the paths of tracked and new files", () => {
   const root = mkdtempSync(join(tmpdir(), "legacy-names-"));

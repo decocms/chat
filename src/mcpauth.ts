@@ -10,8 +10,7 @@
 import type { Env } from "./index";
 import { checkUrl } from "./reader";
 import { seal, unseal } from "./sandbox";
-/** The HKDF salt of the identity seal's signing key. Stored data depends on it: a new salt is a new key. Never change it. */
-const LEGACY_IDENTITY_SALT = "vibebook";
+import { LEGACY_IDENTITY_SALT } from "../shared/legacyProduct";
 import { protectedResourceMetadata, authorizationServerMetadata, clientRegistration, providerGrant, providerOAuthError, type AuthorizationServerMetadata, type ProviderGrant } from "./mcpOAuthResponses";
 
 const te = new TextEncoder();

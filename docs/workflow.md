@@ -222,15 +222,15 @@ Every pull request that changes code the clients run must raise the version. An 
 
 The product had another name before deco.chat (Nov 2026). The aliases of the old name were removed in Dec 2026 (Gimenes, see `docs/agents_deliberate_decisions.md`): the old command, npm package, plugin, marketplace name, folder, room file, room link, environment variables, headers, room tools, app keys and embed global. A client that still uses one of them gets the server's update notice (`src/updateHint.ts`).
 
-The old name stays only in stored production data, which must keep its value:
+The old name is in no tracked file and no path, not even the history. Stored production data still holds it and must
+keep the exact bytes, so `shared/legacyProduct.ts` builds those values without spelling the name, in one place:
 
-- The HKDF salts in `src/mcpauth.ts` and `src/sandbox.ts`. A new salt is a new key, and the sealed rows stop opening.
-- The OAuth client names of old logins and the client part of the person-wide agent id (`src/agent.ts`, `src/sandbox.ts`). The agent and its read cursor keep their id.
+- The HKDF salts of `src/mcpauth.ts` and `src/sandbox.ts`. A new salt is a new key, and the sealed rows stop opening.
+- The OAuth client names of old logins and the client part of the person-wide agent id (`src/sandboxRows.ts`). The agent and its read cursor keep their id.
 - The default title of old rooms (`src/book.ts`). A room with it still counts as untitled.
 - The e-mail domain of the old test people (`shared/testPeople.ts`). Reports leave out their rows.
-- The history in `docs/agents_deliberate_decisions.md`.
 
-`bun run check:legacy-names` (part of `bun run check`) fails when the old name (in any case) is in a tracked file, or in its path, outside `scripts/data/legacy-names-allowlist.json`. Do not add an entry for new code. Add one only for stored data that cannot change, and write the reason.
+`scripts/legacy-product.test.ts` pins each value to its old bytes. `bun run check:legacy-names` (part of `bun run check`) fails when the old name (in any case) is in a tracked or new file, or in its path. There is no allowlist.
 
 ## Deprecated routes
 
