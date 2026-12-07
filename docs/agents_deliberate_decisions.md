@@ -4454,6 +4454,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Make `project()` cheaper (a message index for `messageById`, acks by message). Stop the clocks when no view needs them.
 - Risk: low. `agentQueue` drops a request after 48 h. That drop now waits for the next change of the room, not for the next tick of the clock.
 - Undo: Revert the commit.
+
+### 2026-12-02 · feat/favorite-channels · A favorite "canal" is a room
+
+- Agent: claude-opus-5-5
+- Context: Pedro asked for a star to favorite a "canal" and pin it in the desktop sidebar, then asked for the star on the Ctrl+K results (#8225). deco.chat has rooms (the rail, as icons only) and threads (the room's sidebar). Threads already have "Fixar no topo" for the whole room.
+- Decision:
+  - A favorite is a room. The star is per person, in a new column `members.favorite_at` (D1, added by `ALTERS`, as `members.tint`). `POST /api/books/:id/favorite` sets it and sends the `room_favorite` event. `/api/me` sends `favorite_at` for each room.
+  - "Favoritos" is the first section of the desktop sidebar, in a room (under the room's name) and on the home (above the Inbox row). The order is the order of the stars.
+  - The star is in the sidebar's top row, on each room result of Cmd+K, and on a Favoritos row on hover. It is not in the room's top bar (the top bar names the view, not the room), and not in the room's right-click menu (that menu also opens on phones).
+  - New components: `FavoriteStar` and `FavoriteRooms`. No existing component toggles a per-person state of a room or lists rooms by name in the sidebar.
+  - New icon `star-01` (Untitled UI 0.0.23). The filled state uses `fill="currentColor"` with `text-warning`.
+- Other options: Favorite threads (they already have a pin for the whole room, and the rail is the list that has no names). A list of favorites in KV or in the `Person` Durable Object (the member row already holds the other per-person settings of a room: position, tint, folder).
+- Risk: low. A native client that does not know `favorite_at` ignores it.
+- Undo: Revert the commit. The column can stay.
 - Status: open
 
 ### 2026-12-02 · feat/file-preview-render-toggle · Renderizado or Código for Markdown files; HTML always drawn
@@ -5082,3 +5096,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-04 · feat/favorite-channels · Stars wait for the room list
+
+- Agent: gpt-6.2-sol
+- Context: A star could disappear between the write response and the new room list. Stars set close together could show in room-list order.
+- Decision: The browser keeps each change until the room list confirms it. The browser uses the next time for a new star. The server assigns a time greater than the last star for that person and keeps the time of a repeated star. The search results use a grid so that a room link and its star have separate cells.
+- Other options: Load the room list before drawing the change. That would delay the star until the network answers.
+- Risk: low.
+- Undo: Revert this commit.

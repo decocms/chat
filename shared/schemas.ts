@@ -144,6 +144,8 @@ export const RailFolderBody = z.object({
   tint: z.optional(z.nullable(z.string())),
 });
 export const TintBody = z.object({ tint: z.optional(z.nullable(z.string())) });
+/** The star on a room (POST /api/books/:id/favorite): yours only. Your favorite rooms are pinned on top of your sidebar. */
+export const FavoriteBody = z.object({ favorite: z.boolean() });
 export const ArchiveBody = z.object({ archived: z.optional(z.boolean()) });
 /** "Encaminhar" (web/features/forward): how many messages and files went, and where. Only counts, never the text.
  *  `clipboard`: "Copiar" put them in the clipboard (no destination thread). The Worker writes it as the
@@ -861,6 +863,8 @@ export const MeBook = z.object({
   last_agent_name: z.optional(str),
   /** The folder on your rail this room is in (yours only, `folders`). */
   rail_folder: z.optional(str),
+  /** When you starred the room (yours only): set = it is in your Favoritos, on top of the desktop sidebar. */
+  favorite_at: z.optional(num),
   /** A call is on in the room: the names of who is in it, as a JSON array (null = no call). */
   in_call: z.optional(str),
 });

@@ -381,6 +381,10 @@ export function createAppNavigationSession(
     askLeave(id: string) {
       state.update((s) => ({ ...s, menu: null, leaveId: id }));
     },
+    /** The star: the room joins or leaves your Favoritos on top of the desktop sidebar (yours only). */
+    favorite(id: string, on: boolean) {
+      if (active) void rooms.favorite(id, on);
+    },
     /** The room's dot goes now; the server keeps it for your other tabs and devices. */
     markRead(id: string) {
       if (active) void rooms.read(id);
