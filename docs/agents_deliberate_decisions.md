@@ -5188,3 +5188,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-07 · fix/move-message-visible · A moved message leaves a quiet presence line
+
+- Agent: Claude Opus 5.5
+- Context: Gui's agent moved two of his messages from main into an older thread with `move_message`, and nothing in the room showed it (thread d7191809). Gui approved "every move leaves a visible trace" and asked to reuse the presence line if it fits. He did not say who writes the line, how it links the message, or how it behaves while @vibe's posts are off.
+- Decision:
+  - The line is a presence line (tag `presence`, author `ai`, quiet) written by `Book.vibeSay` with a new kind `move`. `move` is in `VIBE_POSTS_ALWAYS`, so the line posts while `VIBE_POSTS` is `false`. The row shows no @vibe name or avatar.
+  - The line goes in the thread that the message left. Its `reply_to` is the moved message, so the app shows a "ver mensagem" / "see message" link that goes to it in its new thread. A move to the same thread, or a move that fails, writes no line.
+  - A move line does not fold with other presence lines (the folded row has no link).
+  - No "movida de <origin>" mark on the moved message (it was optional).
+  - Only `move_message` moves a message, and only an agent calls it, so the text always names the agent ("＠claude de Ana").
+  - `track("message_moved")` on each move.
+- Other options: a line written as the agent's own message (it wakes listeners and counts as unread); a new message tag (more code in the app for the same row).
+- Risk: low
+- Undo: remove `move` from `VIBE_POSTS_ALWAYS`, or remove the `vibeSay("move", …)` call in `Book.agentEdit` `move_message`.
+- Status: open

@@ -78,3 +78,18 @@ export function presenceText(
     ? `${who}'s ${agent} ${event.on ? "started" : "stopped"} listening.`
     : `${agent} de ${who} ${event.on ? "começou a" : "parou de"} ouvir.`;
 }
+
+/** The line in the origin thread when an agent moved a message out of it (Book move_message, Gui: a move is never
+ *  silent). A presence line: same tag, same small system row; its reply_to is the moved message, so the app links it.
+ *  `to` is the target thread's title, or null for the main room. */
+export function moveText(
+  who: string,
+  agent: string,
+  to: string | null,
+  en: boolean,
+): string {
+  const a = `＠${agent}`;
+  return en
+    ? `${who}'s ${a} moved a message to ${to === null ? "the main room" : `“${to}”`}.`
+    : `${a} de ${who} moveu uma mensagem para ${to === null ? "a sala principal" : `“${to}”`}.`;
+}

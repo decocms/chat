@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2439,6 +2439,7 @@ try {
   if (flag("tilde")) await tildeScreens(browser, shots);
   if (flag("callnotes")) await callNotesScreens(browser, shots);
   if (flag("msgref")) await messageReferenceScreens(browser, shots);
+  if (flag("moved")) await movedScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
@@ -5040,6 +5041,53 @@ async function messageReferenceScreens(
   await phone.screenshot({ path: join(out, "msgref-390.png") });
   shots.push("msgref-390.png");
   await phone.close();
+}
+
+/** --moved: a test agent moves a message from main into a thread (move_message). Main keeps a quiet line that names
+ *  the agent and the thread, with "ver mensagem". 1440 px. The run fails if the line or its link is missing, or if the
+ *  link does not open the thread with the message. */
+async function movedScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const { epic_id } = (await tool("start_thread", {
+    room_id,
+    title: "Cupom de Black Friday",
+    why: "O cupom e o banner da Black Friday.",
+  })) as { epic_id: string };
+  const text = "Também precisa de um banner no topo da home.";
+  const { id } = (await tool("post", { room_id, text })) as { id: number };
+  await tool("move_message", { room_id, message_id: id, thread: epic_id });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  const link = page.locator(`[data-moved-message="${id}"]`);
+  await link.waitFor({ timeout: 10000 });
+  const line =
+    (await page.locator("[data-presence-line]").last().textContent()) ?? "";
+  if (!line.includes("moveu uma mensagem para “Cupom de Black Friday”"))
+    throw new Error(`moved: line ${JSON.stringify(line)}`);
+  await page.screenshot({ path: join(out, "moved-1440.png") });
+  shots.push("moved-1440.png");
+  await link.click();
+  await page
+    .locator("[data-chat-message]", { hasText: text })
+    .first()
+    .waitFor({ timeout: 5000 });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: join(out, "moved-clicked-1440.png") });
+  shots.push("moved-clicked-1440.png");
+  await page.close();
 }
 
 /** --agentgroups: two agents of one person post in a row, each twice (like @lek and @averdrian). They share the
