@@ -5123,6 +5123,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
 - Status: open
 
+### 2026-12-07 · chore/purge-vibebook · The old product name is purged
+
+- Agent: claude-opus-5-5
+- Context: Gimenes, deco.chat thread "Tirar o nome vibebook do código" (2026-12-07): "remove everything, even old aliases". The repository still accepted the old name in the CLI, the plugins, the scripts, the Worker and the browser.
+- Decision:
+  - Every alias is removed: the old command and npm package, the stub plugin and its marketplace entry, the old marketplace name, `~/.vibebook`, the `.vibebook` room file and the old room link, `VIBEBOOK_<X>`, the `x-vibebook-*` headers and `X-Vibebook-Identity`, the `vibebook_<x>` room tools, the old app keys and `window.vibebook`. The legacy modules of the CLI, the browser and the plugins are deleted.
+  - `publish-cli.yml` no longer publishes the old npm package.
+  - The server keeps its generic update notice. An old CLI or plugin is told to update.
+  - The old name stays only in stored production data: the HKDF salts, the old OAuth client names and agent-id client part, the default title of old rooms, and the e-mail domain of old test people. `check:legacy-names` keeps it out of everything else.
+  - `legacy_use` now counts only the deprecated routes.
+  - Use at purge time (`bun scripts/legacy-report.ts`, week 2026-W49, people): `plugin_alias` 26, `marketplace` 18, `cli_room_file` 13, `app_tool` 11, `header` and `cli_old` pre-1.8.1 3, `cli_env` 1.
+- Other options: Wait until the report shows no use for some weeks (the plan in `docs/workflow.md`). The human chose to purge now.
+- Risk: medium. Old installs, old room files, old embeds and apps in saved messages and MCP servers that read only the old identity header stop working until they update.
+- Undo: Revert the commit.
+- Status: open
+
 ### 2026-12-07 · feat/webhook-server · Incoming webhooks are bots that post the way agents post
 
 - Agent: claude-sonnet-5-5

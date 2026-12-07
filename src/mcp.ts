@@ -6,7 +6,6 @@ import { parseMcpRequest, mcpArguments } from "./mcpRequest";
 import bundledHtml from "../dist-mcp/index.html";
 import { adminOverview, DIMENSIONS, trafficOverview } from "./analytics";
 import type { Env } from "./index";
-import { LEGACY_MCP_NAME } from "../shared/legacy";
 
 const MCP_APP_MIME = "text/html;profile=mcp-app";
 const HTML = bundledHtml;
@@ -118,7 +117,7 @@ export async function handleMcp(request: Request, env: Env): Promise<Response> {
         result = {
           protocolVersion: "2024-11-05",
           capabilities: { tools: { listChanged: false }, resources: {} },
-          serverInfo: { name: LEGACY_MCP_NAME, version: "0.1.0" },
+          serverInfo: { name: "deco-chat", version: "0.1.0" },
           instructions:
             "Back office do deco.chat (somente leitura). Comece por admin_overview; para tráfego e origens use traffic_overview.",
         };

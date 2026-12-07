@@ -5,7 +5,6 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OLD_CLI } from "../shared/legacy";
 
 const SETUP = join(import.meta.dir, "..", "public", "setup.sh");
 const ORIGIN = "https://chat.example.test";
@@ -63,7 +62,7 @@ function machine(system: "Darwin" | "Linux", latest: "ok" | "desktop" | "fail", 
   mkdirSync(bunPkg, { recursive: true });
   writeFileSync(join(bunPkg, "cli.mjs"), "");
   mkdirSync(join(home, ".bun", "bin"), { recursive: true });
-  for (const name of ["deco-chat", OLD_CLI]) symlinkSync("../install/global/node_modules/@decocms/chat/cli.mjs", join(home, ".bun", "bin", name));
+  for (const name of ["deco-chat"]) symlinkSync("../install/global/node_modules/@decocms/chat/cli.mjs", join(home, ".bun", "bin", name));
   const log = `echo "$(basename "$0") $*" >> "${calls}"`;
   script(join(stub, "uname"), `case "$1" in -s) echo ${system};; -m) echo ${system === "Darwin" ? "arm64" : "x86_64"};; esac`);
   script(
@@ -82,7 +81,7 @@ esac`,
   script(
     join(stub, "bun"),
     `${log}
-[ "$1 $2 $3" = "remove -g @decocms/chat" ] && rm -f "${home}/.bun/bin/deco-chat" "${home}/.bun/bin/${OLD_CLI}"
+[ "$1 $2 $3" = "remove -g @decocms/chat" ] && rm -f "${home}/.bun/bin/deco-chat"
 exit 0`,
   );
   for (const name of ["claude", "herdr", "launchctl", "open", "xattr", "npm", "systemctl"]) script(join(stub, name), `${log}\nexit 0`);
@@ -121,7 +120,6 @@ test("macOS: the app's binary is the CLI, linked in ~/.local/bin; the bun instal
   const bin = join(home, "Applications", "deco.chat.app", "Contents", "MacOS", "deco-chat");
   expect(existsSync(bin)).toBe(true);
   expect(readlinkSync(join(home, ".local", "bin", "deco-chat"))).toBe(bin);
-  expect(readlinkSync(join(home, ".local", "bin", OLD_CLI))).toBe(bin);
   expect(called).toContain("bun remove -g @decocms/chat");
   expect(existsSync(join(home, ".bun", "bin", "deco-chat"))).toBe(false);
   expect(readFileSync(join(home, ".zshrc"), "utf8")).toContain('export PATH="$HOME/.local/bin:$PATH"');

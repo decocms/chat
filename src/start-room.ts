@@ -10,10 +10,9 @@ import type { Env } from "./index";
 import { bookStub, createBook, inviteMember } from "./rooms";
 import { MUTUAL } from "../shared/dm";
 import type { Lang } from "./lang";
-import { LEGACY_DEFAULT_TITLE } from "./legacy";
 
 /** The words that start a request for a room ("nova sala: ...", or the old name of a room). */
-const START_WORDS = new RegExp(`^(?:${LEGACY_DEFAULT_TITLE}|nova sala)\\s*[-–:]?\\s*`, "i");
+const START_WORDS = new RegExp(`^(?:nova sala)\\s*[-–:]?\\s*`, "i");
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();

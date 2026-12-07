@@ -18,12 +18,6 @@ import {
   APP_COMPOSE,
   APP_REFERENCE,
 } from "../web/features/apps/model";
-import {
-  OLD_APP_COMPOSE,
-  OLD_APP_REFERENCE,
-  usesOldAppKeys,
-} from "../web/features/apps/legacy";
-import { OLD_TOOL_PREFIX } from "../shared/legacy";
 import { decodeAppEnvelope } from "../web/features/apps/transport";
 import {
   createRoomAppTools,
@@ -166,28 +160,12 @@ test("a draft block with a reference label is a quote chip, not text for the fie
   // An empty quote is dropped.
   expect(appDraft([quote("vazio", "  ")])).toEqual({ text: "", quotes: [] });
 });
-test("an app that sends the old keys still makes a draft and a quote", () => {
+test("an app draft reads only the deco-chat compose key", () => {
   expect(APP_COMPOSE).toBe("deco-chat/compose");
   expect(APP_REFERENCE).toBe("deco-chat/reference");
   expect(
-    appDraft([
-      {
-        type: "text",
-        text: "> «old»",
-        _meta: {
-          [OLD_APP_COMPOSE]: true,
-          [OLD_APP_REFERENCE]: { label: "old" },
-        },
-      },
-      { type: "text", text: "new", _meta: { [APP_COMPOSE]: true } },
-    ]),
-  ).toEqual({ text: "new", quotes: [{ label: "old", text: "> «old»" }] });
-  expect(
-    usesOldAppKeys([{ type: "text", _meta: { [OLD_APP_REFERENCE]: {} } }]),
-  ).toBe(true);
-  expect(
-    usesOldAppKeys([{ type: "text", _meta: { [APP_COMPOSE]: true } }]),
-  ).toBe(false);
+    appDraft([{ type: "text", text: "old", _meta: { "other/compose": true } }]),
+  ).toBeNull();
 });
 test("existing inferred HTTP routes preserve raw argument objects and validate returned runtime envelopes", async () => {
   const seen: { url: string; method: string; body: unknown }[] = [];
@@ -460,15 +438,13 @@ test("a successful command ACK with no canonical task change is reported unconfi
   ).toBe(true);
   expect(writes).toBe(2);
 });
-test("room tools list only the deco_chat_ names and still run the old names", async () => {
+test("room tools list and run only the deco_chat_ names", async () => {
   expect(roomTools.every((tool) => tool.name.startsWith("deco_chat_"))).toBe(
     true,
   );
   const r = room();
-  const metrics: string[] = [],
-    legacy: string[] = [];
+  const metrics: string[] = [];
   const tools = createRoomAppTools({
-    legacy: (kind) => legacy.push(kind),
     room: () => r,
     current: () => true,
     name: (email) => email,
@@ -482,14 +458,10 @@ test("room tools list only the deco_chat_ names and still run the old names", as
       return {};
     },
   });
-  const read = await tools(`${OLD_TOOL_PREFIX}read`, {});
-  expect(read.isError).toBeFalsy();
-  expect(legacy).toEqual(["app_tool"]); // reported (shared/legacy.ts); the new name is not
-  expect(read).toEqual(await tools("deco_chat_read", {}));
-  expect(legacy).toEqual(["app_tool"]);
-  expect((await tools(`${OLD_TOOL_PREFIX}growth`, {})).isError).toBeFalsy();
+  expect((await tools("deco_chat_read", {})).isError).toBeFalsy();
+  expect((await tools("deco_chat_growth", {})).isError).toBeFalsy();
   expect(metrics).toEqual(["growth"]);
-  expect((await tools(`${OLD_TOOL_PREFIX}unknown`, {})).isError).toBe(true);
+  expect((await tools("deco_chat_unknown", {})).isError).toBe(true);
 });
 test("opaque iframe policy requires exact live source, null origin and unchanged owner together", async () => {
   const { acceptsAppSource } = await import("../web/features/apps/transport");

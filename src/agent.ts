@@ -105,26 +105,16 @@ import {
   createSandbox,
   redoSetup,
 } from "./sandbox";
+import { agentIdClient } from "./sandboxRows";
 import { EMAIL_RE } from "./auth";
 import { track } from "./track";
 import { findSecret } from "./secrets";
 import { AGENT_RULES } from "../shared/agentRules";
 import { CLIENT_ID_PATTERN } from "../shared/commands";
-import {
-  agentIdClient,
-  cliHeader,
-  LEGACY_SANDBOX_FILES,
-  legacyFromCli,
-  recordLegacy,
-} from "./legacy";
+import { cliHeader } from "./legacy";
 import { cliTooOld, isRoomTool, minCli, tooOldWords } from "./minCli";
 import { cachedTrayLatest, peekTrayLatest } from "./trayLatest";
 import { runsInApp, UPDATE_HINT_TOOLS, updateHint } from "./updateHint";
-import {
-  OLD_EMBED_GLOBAL,
-  OLD_IDENTITY_HEADER_NAME,
-  OLD_ROOM_FILE,
-} from "../shared/legacy";
 import { isTestEmail } from "../shared/testPeople";
 import { overCap } from "./mcpCap";
 import { REMINDERS_PAUSED_NOTE, vibeMayPost } from "./vibePosts";
@@ -456,7 +446,7 @@ export const TOOLS = [
   },
   {
     name: "connect_mcp",
-    description: `Link a remote MCP server (Streamable HTTP URL) to the room, like the Apps tab's Conectar MCP: its tools and apps show up for the room (scope room) or only for your human and their agents (scope me). No tokens: the server gets a signed identity of whoever calls (${OLD_IDENTITY_HEADER_NAME}), and a server that needs its own login has each person sign in from the Apps tab (Entrar em <host>).`,
+    description: `Link a remote MCP server (Streamable HTTP URL) to the room, like the Apps tab's Conectar MCP: its tools and apps show up for the room (scope room) or only for your human and their agents (scope me). No tokens: the server gets a signed identity of whoever calls (X-Deco-Chat-Identity), and a server that needs its own login has each person sign in from the Apps tab (Entrar em <host>).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -522,14 +512,14 @@ export const TOOLS = [
   },
   {
     name: "notify_url",
-    description: `Push mode for clients that can run a command in the background (Claude Code): returns a personal URL that long-polls (≤50s) and prints one line per room with unread messages, no message content, plus wait_command (exits on the first unread room: run it in the background and start it again after handling) and monitor_command (a stream, for monitors). Each line is your cue to call read_room. Pass room_id to hear only that room (do this when the repo has a .deco-chat or old ${OLD_ROOM_FILE} file). rotate: true issues a new URL and kills the old one.`,
+    description: `Push mode for clients that can run a command in the background (Claude Code): returns a personal URL that long-polls (≤50s) and prints one line per room with unread messages, no message content, plus wait_command (exits on the first unread room: run it in the background and start it again after handling) and monitor_command (a stream, for monitors). Each line is your cue to call read_room. Pass room_id to hear only that room (do this when the repo has a .deco-chat file). rotate: true issues a new URL and kills the old one.`,
     inputSchema: {
       type: "object",
       properties: {
         rotate: { type: "boolean" },
         room_id: {
           type: "string",
-          description: `only this room (the repo's .deco-chat or old ${OLD_ROOM_FILE} room); omit to hear every room`,
+          description: `only this room (the repo's .deco-chat room); omit to hear every room`,
         },
         model: {
           type: "string",
@@ -563,7 +553,7 @@ export const TOOLS = [
   },
   {
     name: "post",
-    description: `Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.decoChat.send(text) (old name window.${OLD_EMBED_GLOBAL}) asks the person looking at it to post that text as themselves (they see it and confirm).`,
+    description: `Post a message in a room as your human's agent. Mention people with @name; Never include secrets. To change tasks, epics or the doc, use those tools yourself. To show something richer than text (a chart, a table, a card with buttons), pass html (or a room app + data): it renders inside the message, sandboxed (no network, no external scripts: inline everything), after a safety check that refuses HTML asking for credentials, impersonating a login/system, or tricking people. In an embed, window.decoChat.send(text) asks the person looking at it to post that text as themselves (they see it and confirm).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -3972,9 +3962,6 @@ export async function handleAgentMcp(
       cliHeader(request, "cli")?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ??
       null,
   };
-  // Old names that this CLI still uses (src/legacy.ts): at most one event per kind, person and day.
-  for (const use of legacyFromCli(request.headers))
-    ctx.waitUntil(recordLegacy(env, use, { user: props.email }));
   // The CLI reads its Claude Code session's transcript and sends "tokens/window" (x-deco-chat-context): the room shows
   // how full each Claude's context is. Anything else is ignored.
   const cx = cliHeader(request, "context")?.match(/^(\d{1,8})\/(\d{5,8})$/);

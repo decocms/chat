@@ -15,8 +15,8 @@ export type ChatMessage = Message & {
   /** A run of two or more approved permissions of one agent (chat/model.ts foldMessages), the oldest first: this row
    *  is the first of them, drawn as one line that opens into each one's line. */
   approvals?: ChatMessage[];
-  /** A run of two or more presence lines with the same text (chat/model.ts foldMessages), the oldest first: this row
-   *  is the first of them, drawn as one line with a counter. */
+  /** A run of two or more presence lines in a row, from anyone (chat/model.ts foldMessages), the oldest first: this
+   *  row is the first of them, drawn as one line with a counter that opens into each line. */
   presence?: ChatMessage[];
   /** A message you sent that the room did not echo yet (composer/outbox.ts): only on this device. */
   outgoing?: {

@@ -1,4 +1,4 @@
-import { SANDBOX_CLIENTS } from "../src/legacy";
+import { SANDBOX_CLIENTS } from "../src/sandboxRows";
 import { expect, test } from "bun:test";
 import { withAgentGrant, type AgentProps } from "../src/agentGrant";
 
