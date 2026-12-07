@@ -1,4 +1,5 @@
 import { roomListenAt } from "./agentEntity";
+import { WEBHOOK_KIND } from "../shared/agentKinds";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
@@ -3932,6 +3933,41 @@ export class Book extends DurableObject<Env> {
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
   }
+  /** An incoming webhook's post (src/hooks.ts): the one write path for it. Stored under the hook creator's email as an
+   *  agent line named after the webhook, agent_kind "webhook" (shared/schemas.ts WEBHOOK_KIND), always quiet: no unread,
+   *  no push, no mention mail, no listener or Studio wake, and no agent streak. `gone`: the thread no longer exists. */
+  async hookPost(
+    bookId: string,
+    email: string,
+    name: string,
+    thread: string,
+    raw: string,
+    clientKey?: string,
+  ) {
+    this.bind(bookId);
+    if (!this.knownThread(thread)) return { ok: false as const, gone: true as const };
+    // Mentions are inert: no "@" survives as a mention, so nothing links, mails or wakes (also for a reader of the room).
+    const text = clipText(raw.trim().replaceAll("@", "@\u200b"), MESSAGE_TEXT_LIMIT);
+    if (!text) return { ok: false as const, error: "empty message" };
+    if (clientKey) {
+      const repeat = this.agentRepeat(bookId, email, clientKey, text);
+      if (repeat) return repeat;
+    }
+    const m = this.addMessage(thread, email, text, {
+      kind: "agent",
+      via: "webhook",
+      agentName: name.slice(0, 40),
+      agentKind: WEBHOOK_KIND,
+      quiet: true,
+      clientId: clientKey,
+    });
+    return { ok: true as const, id: m.id };
+  }
+  /** Does this thread exist (a webhook is made on one)? */
+  async threadExists(bookId: string, thread: string) {
+    this.bind(bookId);
+    return this.knownThread(thread);
+  }
   /** An old client sent without a client_id: counted, so we see when they are gone. */
   noClientId(email: string, via: "ws" | "http" | "mcp") {
     this.ctx.waitUntil(
@@ -7241,6 +7277,8 @@ export class Book extends DurableObject<Env> {
           !!email &&
           ((m.author === email &&
             m.kind !== "transcript" &&
+            // An incoming webhook is stored under its creator's email but is anyone's text: data, never theirs.
+            m.agent_kind !== WEBHOOK_KIND &&
             agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
         // Planner → executor (Gui #3672): another agent of the same human addressing this role instructs it, like the human.

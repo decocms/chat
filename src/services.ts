@@ -1,4 +1,5 @@
 import { dataflowOn, flagsFor } from "./flags";
+import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
 import { linkAgents } from "./roomAgents";
 import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
@@ -948,6 +949,7 @@ export function services(
       return v;
     },
     setRoomIcon: (roomId, img) => setRoomIcon(env, roomId, img, en),
+    hooks: hookOps(env, email, new URL(req0.url).origin),
     connections: connOps(env, ctx, email, new URL(req0.url).origin, track),
     grants: grantOps(env, ctx, email),
     consentContext: () => consentContext(env, req0, email),

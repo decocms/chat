@@ -26,6 +26,7 @@ const kindsOf = (raw: unknown) => {
     return {};
   }
 };
+import type { HookFail } from "./hooks";
 import { requestBytes, RequestBytesError } from "./requestBytes";
 import type { LegacyClientKind } from "../shared/legacy";
 import {
@@ -67,6 +68,9 @@ import {
   ConnectionContextBody,
   type ConnectionError,
   ConnectionsResult,
+  CreateHookBody,
+  type Hook,
+  HooksResult,
   ConnectionUiQuery,
   ConnectionIdentityResult,
   type ConnectionUiResult,
@@ -460,6 +464,13 @@ export interface ApiServices {
     roomId: string,
     img: { type: string; body: ArrayBuffer } | null,
   ): Promise<number | null>;
+  /** A thread's incoming webhooks (src/hooks.ts hookOps); membership is checked by the route. */
+  hooks: {
+    list(roomId: string, thread: string): Promise<HooksResult>;
+    create(roomId: string, thread: string, name: string): Promise<Hook | HookFail>;
+    rotate(roomId: string, thread: string, id: string): Promise<Hook | HookFail>;
+    revoke(roomId: string, thread: string, id: string): Promise<OkResult | HookFail>;
+  };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
   connections: {
     list(roomId: string): Promise<ConnectionsResult>;
@@ -2420,8 +2431,39 @@ export const connectionsApi = sandboxApi
     return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
   });
 
+// A thread's incoming webhooks: any member lists, makes, rotates and revokes them.
+const hookFail = (r: HookFail) => ({ error: r.error }) satisfies ErrorBody;
+export const hooksApi = connectionsApi
+  .get("/api/books/:id/threads/:thread/hooks", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    return c.json(HooksResult.parse(await svc.hooks.list(id, c.req.param("thread"))), 200);
+  })
+  .post("/api/books/:id/threads/:thread/hooks", body(CreateHookBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.create(id, c.req.param("thread"), c.req.valid("json").name);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .post("/api/books/:id/threads/:thread/hooks/:hookId/rotate", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.rotate(id, c.req.param("thread"), c.req.param("hookId"));
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .delete("/api/books/:id/threads/:thread/hooks/:hookId", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.revoke(id, c.req.param("thread"), c.req.param("hookId"));
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(ok, 200);
+  });
+
 // GET /api/me (POST /api/me sets your name).
-export const meApi = connectionsApi
+export const meApi = hooksApi
   .get("/api/me", async (c) =>
     c.json((await c.get("svc").me()) satisfies MeResult, 200),
   )

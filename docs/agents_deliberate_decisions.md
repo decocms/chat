@@ -5082,3 +5082,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-07 · feat/webhook-server · Incoming webhooks: where, which identity, which marker
+
+- Agent: claude-sonnet-5-5
+- Context: Jonas and Gimenes decided on a Discord-style incoming webhook for each thread (room f94aedb83899, thread 891040c5). The design leaves some choices open.
+- Decision:
+  - Storage in D1 (`thread_hooks`), not in the Book: the public route has the id only, so it needs a lookup that does not know the room. `mcp_connections` already keeps sealed tokens in D1.
+  - The token is stored sealed with `seal()` and also as a SHA-256. The URL stays visible to members, like Discord. AGENTS.md rule 1 says "Do not add token storage": this needs the OK of Guilherme.
+  - Identity: no agent row and no machine. The line is stored under the email of the person who made the webhook, `kind: "agent"`, `agent_name` = the webhook name, `agent_kind: "webhook"`. To stop a creator's agent from reading it as their instruction, `from_your_human` is false for `agent_kind: "webhook"` (`src/book.ts` and `cli/replicaRead.ts`). That touches the CLI, so the version is 1.10.93.
+  - `WEBHOOK_KIND` is in `shared/agentKinds.ts`, outside `AGENT_KINDS`: that list is for machines.
+  - The rate limit reuses `AGENT_LIMIT` (30 a minute), key `hook:<id>`. No new binding.
+  - Mentions: the post is quiet, and each `@` gets a zero-width space, so nothing links. This also changes an email address in the text.
+  - At most 10 webhooks for a thread. A webhook cannot be named `vibe` or `ai`.
+  - A webhook of a person who left the room keeps working.
+- Other options: A synthetic agent row for each webhook (touches the agent lists, the presence and the machine code). A separate author such as `hook:<id>` (every reader of `author` expects an email). Only a hash of the token (a lost URL cannot be seen again, which is not Discord's behavior). A new rate-limit binding (a change of `wrangler.jsonc`).
+- Risk: medium. The token in D1 is a secret that a D1 leak shows (it needs `SESSION_SECRET` too). The public route takes writes from any caller that has a token.
+- Undo: Revert the commit. Drop the table `thread_hooks`.
+- Status: open

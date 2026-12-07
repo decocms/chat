@@ -1,4 +1,5 @@
 import { r2FileResponse } from "./r2FileResponse";
+import { hookRoute } from "./hooks";
 import {
   mountAppDocumentFiles,
   isAppDocumentNavigation,
@@ -282,6 +283,9 @@ const SCHEMA = [
   // Folders on a person's rail (src/railFolders.ts): yours only; members.rail_folder says which folder a room is in.
   // Company domain aliases (src/orgDomains.ts ORG_DOMAINS_SCHEMA, same text: scripts read this file's SQL).
   `CREATE TABLE IF NOT EXISTS org_domains (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL, token TEXT NOT NULL, added_by TEXT, added_at INTEGER, verified_at INTEGER)`,
+  // Incoming webhooks (src/hooks.ts): token_hash finds it, enc/iv is the token sealed so a member can see the URL again.
+  `CREATE TABLE IF NOT EXISTS thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS thread_hooks_thread ON thread_hooks (book_id, thread)`,
   `CREATE TABLE IF NOT EXISTS rail_folders (email TEXT, id TEXT, name TEXT, tint TEXT, position INTEGER, created_at INTEGER, PRIMARY KEY (email, id))`,
 ];
 let schemaReady: Promise<unknown> | undefined;
@@ -714,6 +718,10 @@ app.get("/a/:id", async (c) => {
 });
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.
+// Incoming webhooks: public, the token is the key (src/hooks.ts).
+app.post("/hooks/:id/:token", hookRoute);
+app.post("/hooks/:id", hookRoute);
+
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;
   const link = await db

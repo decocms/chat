@@ -239,13 +239,24 @@ The microphone goes through RNNoise (`web/features/call/denoise.ts`) before it g
 
 The camera dialog (`CameraDialog`) shows the picture before it goes to the call. The person can put the background out of focus (`web/features/call/blur.ts`). A model finds the person in each frame, in the browser: no picture goes to a server for this. The runtime (`@mediapipe/tasks-vision`, 15 MB) and the model (`selfie_multiclass_256x256`, 16 MB) load only when the person turns the blur on. Only the background is blurred, at a quarter of the size, with the person cut out, so the colors of the person do not make a halo around them. The mask of each frame is mixed with the mask of the frame before, so the edge does not shake.
 
+## Incoming webhooks
+
+A thread can have webhooks (`src/hooks.ts`). `POST /hooks/<id>/<token>` (or `POST /hooks/<id>` with `Authorization: Bearer <token>`) writes one line into the thread. There is no session: the token is the key. A webhook never reads a room.
+
+- Storage: D1 table `thread_hooks` (`id`, `book_id`, `thread`, `name`, `token_hash`, `enc`, `iv`, `created_by`, `created_at`, `last_used_at`, `revoked_at`). D1 holds it, not the Book, because the public route knows only the id. The token is stored as its SHA-256 (for the lookup, compared in constant time) and sealed with `seal()` (so a member can see the URL again). A revoked webhook keeps its row.
+- Answers: 404 for an unknown id, a wrong token, a rotated-away token and a revoked webhook (the same body). 429 with `Retry-After: 60` over `AGENT_LIMIT` with the key `hook:<id>`. 413 over 16 KB. 422 when `findSecret` hits. 410 when the thread is gone. `client_id` (or `Idempotency-Key`) makes a retry one message. Every answer has `Referrer-Policy: no-referrer`.
+- The message (`Book.hookPost`): author = the email of the person who made the webhook, `kind: "agent"`, `agent_name` = the webhook name (fixed; the `username` in the body is ignored), `via: "webhook"`, `agent_kind: "webhook"` (`WEBHOOK_KIND`, `shared/agentKinds.ts`). It has no agent row and needs no machine. It is quiet: no unread, no push, no mention mail, no wake. Each `@` gets a zero-width space, so no mention links. An agent reads it as data: `from_your_human` is false (`src/book.ts`, `cli/replicaRead.ts`).
+- A webhook cannot be named `vibe` or `ai`, and it cannot post as `@vibe` (author `ai`).
+- Management (session, any member of the room): `GET|POST /api/books/:id/threads/:thread/hooks`, `POST .../hooks/:hookId/rotate`, `DELETE .../hooks/:hookId`.
+- When the person who made a webhook leaves the room, the webhook keeps working and keeps their email as author. Open question: revoke it on leave?
+
 ## Security
 
 - The session cookie is HttpOnly, Secure, SameSite=Lax and signed with HMAC.
 - Sign-in is with deco Studio (`src/auth.ts`, `/auth/studio/*`): OAuth 2.1 with PKCE. Each origin (production, a branch preview, local dev) registers itself at Studio as a public client and keeps the client id in `OAUTH_KV` (`studio-client:<origin>`). The Worker checks the `id_token` of the token response (`aud` must be its client id), then asks Studio's userinfo with the access token. If userinfo answers 404 (an older Studio), the Worker uses the `id_token` claims. It accepts the email only if Studio marks it as verified. The Studio picture (Google or GitHub hosts only) becomes the avatar if the person has not uploaded one (`src/studioAvatar.ts`). Invite links still sign in a new person one time.
 - The Worker refuses a cross-site request that changes state.
 - The secret filter (`src/secrets.ts`) refuses messages, files and embeds that contain a secret.
-- Rate limits: `AI_LIMIT`, `LOGIN_LIMIT`, `UPLOAD_LIMIT`, `AGENT_LIMIT` (`wrangler.jsonc`).
+- Rate limits: `AI_LIMIT`, `LOGIN_LIMIT`, `UPLOAD_LIMIT`, `AGENT_LIMIT` (`wrangler.jsonc`). `AGENT_LIMIT` also limits each incoming webhook.
 - If you change auth, tools or storage, make `README.md` (Security model) and `public/llms.txt` agree with the change.
 
 ## AI models
