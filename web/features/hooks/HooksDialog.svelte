@@ -13,7 +13,7 @@
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import { copyChatText } from "../chat/clipboard";
-  import { createHooksApi, hookTime, type Hook } from "./api";
+  import { avatarProblem, createHooksApi, type Hook } from "./api";
 
   /**
    * The webhooks of one thread (Discord-style): a URL that another system posts to, with no account. The URL is the
@@ -47,6 +47,66 @@
   let ask = $state<{ kind: "rotate" | "revoke"; hook: Hook } | null>(null);
   let confirmOpen = $state(false);
   let busy = $state(false);
+  // The create form's optional picture, and the row being renamed.
+  let picked = $state<File | null>(null);
+  let preview = $state("");
+  let renaming = $state<{ id: string; name: string } | null>(null);
+  let pickerFor = "";
+  let picker = $state<HTMLInputElement>();
+  const accept = "image/png,image/jpeg,image/webp";
+  function pickImage(forHook: string) {
+    pickerFor = forHook;
+    picker?.click();
+  }
+  function setPreview(file: File | null) {
+    if (preview) URL.revokeObjectURL(preview);
+    picked = file;
+    preview = file ? URL.createObjectURL(file) : "";
+  }
+  /** A file the server would refuse says why, before the upload. */
+  function checked(file: File): boolean {
+    const problem = avatarProblem(file);
+    if (problem)
+      error =
+        problem === "type"
+          ? t("Use uma imagem PNG, JPEG ou WebP.")
+          : t("A imagem passa de 256 KB. Escolha uma menor.");
+    else error = "";
+    return !problem;
+  }
+  async function chosen(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !checked(file)) return;
+    if (!pickerFor) return setPreview(file);
+    const id = pickerFor;
+    try {
+      replace(await api.setAvatar(id, file));
+    } catch {
+      error = t("Não deu pra enviar a imagem. Tente de novo.");
+    }
+  }
+  const replace = (next: Hook) =>
+    (hooks = (hooks ?? []).map((item) => (item.id === next.id ? next : item)));
+  async function removeImage(hook: Hook) {
+    try {
+      replace(await api.clearAvatar(hook.id));
+    } catch {
+      error = t("Não deu pra remover a imagem. Tente de novo.");
+    }
+  }
+  async function rename() {
+    if (!renaming) return;
+    const { id, name: value } = renaming;
+    if (!value.trim()) return;
+    try {
+      replace(await api.rename(id, value.trim()));
+      renaming = null;
+    } catch {
+      error = t("Não deu pra renomear o webhook. Tente de novo.");
+    }
+  }
 
   async function load() {
     loadFailed = false;
@@ -65,9 +125,20 @@
     creating = true;
     error = "";
     try {
-      const made = await api.create(value);
+      let made = await api.create(value);
       hooks = [made, ...(hooks ?? [])];
       name = "";
+      const file = picked;
+      setPreview(null);
+      if (file) {
+        // The webhook exists already: a refused picture is said, and can be sent again from its row.
+        try {
+          made = await api.setAvatar(made.id, file);
+          replace(made);
+        } catch {
+          error = t("Não deu pra enviar a imagem. Tente de novo.");
+        }
+      }
     } catch {
       error = t("Não deu pra criar o webhook. Tente de novo.");
     } finally {
@@ -117,7 +188,7 @@
   }
   const lastUsed = (hook: Hook) =>
     hook.last_used_at
-      ? t("usado {when}", { when: ago(hookTime(hook.last_used_at)) })
+      ? t("usado {when}", { when: ago(hook.last_used_at) })
       : t("nunca usado");
 </script>
 
@@ -133,6 +204,19 @@
             autocomplete="off"
             placeholder={t("Financeiro")}
           />
+          <IconButton
+            type="button"
+            variant="outline"
+            label={picked ? t("Trocar imagem") : t("Adicionar imagem")}
+            data-hook-pick
+            onclick={() => pickImage("")}
+            >{#if preview}<img
+                src={preview}
+                alt=""
+                data-hook-preview
+                class="size-6 rounded-md object-cover"
+              />{:else}<Icon icon="image-01" size={16} />{/if}</IconButton
+          >
           <Button type="submit" disabled={!name.trim() || creating}
             >{#if creating}<Spinner size="xs" />{:else}<Icon
                 icon="plus"
@@ -144,6 +228,15 @@
     </Field>
   </form>
 {/snippet}
+
+<input
+  bind:this={picker}
+  type="file"
+  {accept}
+  class="hidden"
+  data-hook-file
+  onchange={chosen}
+/>
 
 <TitledDialog
   bind:open
@@ -193,19 +286,69 @@
             class="grid gap-2 rounded-lg border border-border p-3"
           >
             <div class="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-                ><Icon icon="link-01" size={16} /></span
-              >
+              {#if hook.avatar_url}<img
+                  src={hook.avatar_url}
+                  alt=""
+                  data-hook-avatar
+                  class="size-8 shrink-0 rounded-lg object-cover"
+                />{:else}<span
+                  aria-hidden="true"
+                  class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                  ><Icon icon="link-01" size={16} /></span
+                >{/if}
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-medium"
-                  >{hook.name}</span
-                >
+                {#if renaming?.id === hook.id}<form
+                    class="flex gap-1"
+                    onsubmit={(event) => {
+                      event.preventDefault();
+                      void rename();
+                    }}
+                  >
+                    <Input
+                      bind:value={renaming.name}
+                      maxlength={80}
+                      aria-label={t("Nome do webhook")}
+                      data-hook-rename-input
+                      autocomplete="off"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={!renaming.name.trim()}>{t("Salvar")}</Button
+                    >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onclick={() => (renaming = null)}>{t("Cancelar")}</Button
+                    >
+                  </form>{:else}<span class="block truncate text-sm font-medium"
+                    >{hook.name}</span
+                  >{/if}
                 <span class="block truncate text-xs text-muted-foreground"
                   >{lastUsed(hook)}</span
                 >
               </span>
+              <IconButton
+                label={t("Renomear")}
+                data-hook-rename={hook.id}
+                onclick={() => (renaming = { id: hook.id, name: hook.name })}
+                ><Icon icon="pencil-01" size={16} /></IconButton
+              >
+              <IconButton
+                label={hook.avatar_url
+                  ? t("Trocar imagem")
+                  : t("Adicionar imagem")}
+                data-hook-image={hook.id}
+                onclick={() => pickImage(hook.id)}
+                ><Icon icon="image-01" size={16} /></IconButton
+              >
+              {#if hook.avatar_url}<IconButton
+                  label={t("Remover imagem")}
+                  data-hook-image-remove={hook.id}
+                  onclick={() => void removeImage(hook)}
+                  ><Icon icon="x" size={16} /></IconButton
+                >{/if}
               <Button
                 variant="ghost"
                 size="sm"

@@ -745,6 +745,19 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra girar o token. Tente de novo.":
     "Couldn't rotate the token. Try again.",
   "Não deu pra carregar os webhooks.": "Couldn't load the webhooks.",
+  "Use uma imagem PNG, JPEG ou WebP.": "Use a PNG, JPEG or WebP image.",
+  "A imagem passa de 256 KB. Escolha uma menor.":
+    "The image is over 256 KB. Pick a smaller one.",
+  "Não deu pra enviar a imagem. Tente de novo.":
+    "Couldn't upload the image. Try again.",
+  "Não deu pra remover a imagem. Tente de novo.":
+    "Couldn't remove the image. Try again.",
+  "Não deu pra renomear o webhook. Tente de novo.":
+    "Couldn't rename the webhook. Try again.",
+  "Adicionar imagem": "Add image",
+  "Trocar imagem": "Change image",
+  "Remover imagem": "Remove image",
+  Renomear: "Rename",
   "Iniciar chamada": "Start a call",
   "Ligar para {name}": "Call {name}",
   "Fechar {pane}": "Close {pane}",
@@ -765,7 +778,6 @@ const EN: Readonly<Record<string, string>> = {
   anexo: "attachment",
   "Abrir documento": "Open document",
   "Fechar documento": "Close document",
-  Renomear: "Rename",
   "Editar sala": "Edit room",
   "Editar sala…": "Edit room…",
   "Trocar de conversa": "Switch conversation",

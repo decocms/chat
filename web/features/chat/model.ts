@@ -1,3 +1,4 @@
+import { WEBHOOK_KIND } from "../../../shared/agentKinds";
 import { chatMoment, deviceLocale } from "./time";
 import {
   agentFullForms,
@@ -35,7 +36,7 @@ export const prettyModel = (value: string) =>
   );
 /** The marker of a message from a webhook (feat/webhook-server). One place, so a different marker is one line. */
 export const isWebhook = (m: { agent_kind?: string | null }) =>
-  m.agent_kind === "webhook";
+  m.agent_kind === WEBHOOK_KIND;
 /** An agent message's name in its row (messageAuthor): its @name, else the model of an older message. */
 const agentLabel = (m: ChatMessage) =>
   m.kind === "agent" ? m.agent_name || m.via || null : null;
@@ -692,6 +693,7 @@ export function agentsByIdOf(
         email: string;
         name: string;
         agent_id?: string;
+        kind?: string;
         removed?: boolean;
       }[]
     | undefined,
@@ -723,7 +725,8 @@ export function rosterAgents(
   const agentsById = agentsByIdOf(roster, handles);
   // A removed agent resolves by id (its old links and messages), but a typed full form is only a live agent's.
   const live = agentsByIdOf(
-    roster?.filter((r) => !r.removed),
+    // A webhook's bot cannot be called: no typed @name for it. Its old messages still resolve by id.
+    roster?.filter((r) => !r.removed && r.kind !== WEBHOOK_KIND),
     handles,
   );
   return { agentsById, agentsByFull: agentFullForms(live) };

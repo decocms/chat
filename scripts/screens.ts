@@ -3538,11 +3538,23 @@ async function webhookScreens(
   });
   const page = await context.newPage();
   const fake = fakeHooksFetch();
+  // The fake's picture URLs: a small test PNG (the real route serves the uploaded bytes, members only).
+  const picture = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAoUlEQVR4nO3WsQnAMBBDUU/iSTJYRvRMruKAwdjcoSIEqRBcdype+Uu9W3i9XeH9vS9SmvEKQERNAOJqThBds4EUNAskopkgHc0LktKkIJZmvAIQUROAuJoTRNdsIAXNAoloJkhH07P8YGlSEEtT3UPuoe979xDau4fQ3j2E9u4htHcPob17CO3dQ2jvHkJ79xDau4fQ3j2E9u4htHcPof0DUGQe4k86v9wAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page.route("**/hook-avatar/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: picture }),
+  );
   await page.route("**/threads/*/hooks**", async (route) => {
     const request = route.request();
     const answer = await fake(request.url(), {
       method: request.method(),
-      body: request.postData() ?? undefined,
+      headers: request.headers(),
+      // A picture goes as raw bytes, anything else as JSON text.
+      body: request.headers()["content-type"]?.startsWith("image/")
+        ? new Blob([request.postDataBuffer() ?? new Uint8Array()])
+        : (request.postData() ?? undefined),
     });
     await route.fulfill({
       status: answer.status,
@@ -3581,6 +3593,34 @@ async function webhookScreens(
   if (!(await url.textContent())?.includes("/hooks/"))
     throw new Error("webhooks: the new URL is not on screen");
   await shot("webhooks-list-1440.png");
+  // Rename, and a picture from the row.
+  await page.locator("[data-hook-rename]").click();
+  await page.locator("[data-hook-rename-input]").fill("Contas a pagar");
+  await page.locator("[data-hook-rename-input]").press("Enter");
+  await page.locator("[data-hook]").getByText("Contas a pagar").waitFor();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("[data-hook-image]").click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "logo.png",
+    mimeType: "image/png",
+    buffer: picture,
+  });
+  await page.locator("[data-hook-avatar]").waitFor();
+  await shot("webhooks-picture-1440.png");
+  // A file over 256 KB is refused before the upload.
+  const second = page.waitForEvent("filechooser");
+  await page.locator("[data-hook-image]").click();
+  await (
+    await second
+  ).setFiles({
+    name: "big.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(256_001),
+  });
+  await page.locator("[data-hooks]").getByText("256 KB").waitFor();
+  await shot("webhooks-too-big-1440.png");
   await page.locator("[data-hook-revoke]").click();
   await page.getByRole("alertdialog").waitFor();
   await shot("webhooks-revoke-1440.png");
@@ -4811,7 +4851,11 @@ async function callNotesScreens(
   const secret =
     process.env.RECORDER_SECRET ??
     /^RECORDER_SECRET=(.*)$/m
-      .exec(await Bun.file(".dev.vars").text().catch(() => ""))?.[1]
+      .exec(
+        await Bun.file(".dev.vars")
+          .text()
+          .catch(() => ""),
+      )?.[1]
       ?.trim();
   if (!secret) throw new Error("callnotes: set RECORDER_SECRET in .dev.vars");
   const made = await fetch(`${base}/api/books`, {
@@ -4852,7 +4896,9 @@ async function callNotesScreens(
       locale: "pt-BR",
     });
     await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-    const notes = page.locator("[data-chat-message]:has([data-call-note-avatar])");
+    const notes = page.locator(
+      "[data-chat-message]:has([data-call-note-avatar])",
+    );
     await notes.first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(400);
     const file = `callnotes-${width}.png`;
@@ -4861,7 +4907,10 @@ async function callNotesScreens(
     const chat = (await page.locator("[data-chat-row]").allTextContents()).join(
       "\n",
     );
-    if (chat.includes("@vibe") || (await page.locator('[data-chat-row] [data-avatar="vibe"]').count()))
+    if (
+      chat.includes("@vibe") ||
+      (await page.locator('[data-chat-row] [data-avatar="vibe"]').count())
+    )
       throw new Error("callnotes: a call line shows as @vibe");
     const authors = await page
       .locator("[data-chat-row] [data-message-author]")
@@ -6423,7 +6472,9 @@ async function sentViaScreens(
       "true"
     )
       throw new Error("sent-via new person: the setting's row is not on");
-    await page.screenshot({ path: join(out, "sent-via-settings-new-1440.png") });
+    await page.screenshot({
+      path: join(out, "sent-via-settings-new-1440.png"),
+    });
     shots.push("sent-via-settings-new-1440.png");
     const stored = (
       JSON.parse(
@@ -6597,7 +6648,9 @@ async function favoritesScreens(
       });
       const page = await context.newPage();
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      const star = page.locator(`[data-sidebar-header] [data-favorite-star="${room}"]`);
+      const star = page.locator(
+        `[data-sidebar-header] [data-favorite-star="${room}"]`,
+      );
       const section = page.locator("[data-favorite-rooms]");
       await star.waitFor();
       if (lang === "pt") {
@@ -6627,9 +6680,13 @@ async function favoritesScreens(
         await page.screenshot({ path: join(out, "favorites-cmdk-1440.png") });
         shots.push("favorites-cmdk-1440.png");
         await row.locator(`[data-favorite-star="${marketing}"]`).click();
-        await page.locator(`[data-favorite-rooms] [data-favorite-room="${marketing}"]`).waitFor();
+        await page
+          .locator(`[data-favorite-rooms] [data-favorite-room="${marketing}"]`)
+          .waitFor();
         await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, "favorites-cmdk-starred-1440.png") });
+        await page.screenshot({
+          path: join(out, "favorites-cmdk-starred-1440.png"),
+        });
         shots.push("favorites-cmdk-starred-1440.png");
         await page.keyboard.press("Escape");
         // Saved on the server: a reload keeps both, in the order they were starred.
@@ -6637,9 +6694,11 @@ async function favoritesScreens(
         await page.locator(`[data-favorite-room="${marketing}"]`).waitFor();
         assert.deepEqual(
           (
-            await section.locator("[data-favorite-room]").evaluateAll((rows) =>
-              rows.map((row) => row.getAttribute("data-favorite-room")),
-            )
+            await section
+              .locator("[data-favorite-room]")
+              .evaluateAll((rows) =>
+                rows.map((row) => row.getAttribute("data-favorite-room")),
+              )
           ).slice(-2),
           [room, marketing],
         );
@@ -6651,14 +6710,20 @@ async function favoritesScreens(
         await page.screenshot({ path: join(out, "favorites-home-1440.png") });
         shots.push("favorites-home-1440.png");
         // The row's star takes it out.
-        await page.locator(`[data-favorite-room="${marketing}"] [data-favorite-star]`).click();
-        await page.locator(`[data-favorite-room="${marketing}"]`).waitFor({ state: "detached" });
+        await page
+          .locator(`[data-favorite-room="${marketing}"] [data-favorite-star]`)
+          .click();
+        await page
+          .locator(`[data-favorite-room="${marketing}"]`)
+          .waitFor({ state: "detached" });
         await shot(page, "favorites-home-removed-1440.png");
       } else {
         await page.locator(`[data-favorite-room="${room}"]`).waitFor();
         await star.hover();
         await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, "favorites-room-en-1440.png") });
+        await page.screenshot({
+          path: join(out, "favorites-room-en-1440.png"),
+        });
         shots.push("favorites-room-en-1440.png");
       }
       await context.close();
@@ -6671,11 +6736,19 @@ async function favoritesScreens(
     });
     await phone.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await phone
-      .locator("[data-chat-message]", { hasText: "Última mensagem curta de teste." })
+      .locator("[data-chat-message]", {
+        hasText: "Última mensagem curta de teste.",
+      })
       .first()
       .waitFor();
-    assert.equal(await phone.locator("[data-favorite-rooms]:visible").count(), 0);
-    assert.equal(await phone.locator("[data-favorite-star]:visible").count(), 0);
+    assert.equal(
+      await phone.locator("[data-favorite-rooms]:visible").count(),
+      0,
+    );
+    assert.equal(
+      await phone.locator("[data-favorite-star]:visible").count(),
+      0,
+    );
     await phone.screenshot({ path: join(out, "favorites-room-390.png") });
     shots.push("favorites-room-390.png");
     await phone.close();

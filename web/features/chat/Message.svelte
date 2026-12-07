@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** The bots (room/agent id) whose picture answered an error (none set): their tile stays, one request per page. */
+  const failedPictures = new SvelteSet<string>();
+</script>
+
 <script lang="ts">
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
@@ -509,8 +514,14 @@
           <span
             data-avatar="webhook"
             aria-hidden="true"
-            class="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-            ><Icon icon="link-01" size={20} /></span
+            class="flex size-10 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground"
+            >{#if m.agent_id && !failedPictures.has(`${room.id}/${m.agent_id}`)}<!-- The bot's picture (members only; 404 when it has none: the tile stays). --><img
+                src={`/api/books/${encodeURIComponent(room.id)}/hook-avatar/${encodeURIComponent(m.agent_id)}`}
+                alt=""
+                data-webhook-picture
+                class="size-full object-cover"
+                onerror={() => failedPictures.add(`${room.id}/${m.agent_id}`)}
+              />{:else}<Icon icon="link-01" size={20} />{/if}</span
           >{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
           <CardPopover
             email={m.author}

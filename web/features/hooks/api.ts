@@ -1,20 +1,23 @@
 import { z } from "zod";
+import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
+import { Hook, HooksResult } from "../../../shared/schemas";
 
-// ponytail: the Hook schema lives here until the server PR (feat/webhook-server) puts it in shared/schemas.ts.
-// The routes are plain fetch for the same reason: the typed Hono client has no /hooks routes before that PR.
-const when = z.union([z.number(), z.string()]);
-export const Hook = z.object({
-  id: z.string(),
-  name: z.string(),
-  thread: z.string(),
-  url: z.string(),
-  created_by: z.string(),
-  created_at: when,
-  last_used_at: z.nullable(when).optional(),
-});
-export type Hook = z.infer<typeof Hook>;
-const HooksResult = z.object({ hooks: z.array(Hook) });
+export type { Hook };
+
+/** The picture a hook may carry (PUT .../avatar): the server's limits, checked here to say it kindly. */
+export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
+export const AVATAR_MAX = 256_000;
+/** null when the file is fine, else which limit it breaks. */
+export const avatarProblem = (file: {
+  type: string;
+  size: number;
+}): "type" | "size" | null =>
+  !AVATAR_TYPES.includes(file.type)
+    ? "type"
+    : file.size > AVATAR_MAX
+      ? "size"
+      : null;
 
 export class HooksFailure extends Error {
   constructor(
@@ -25,31 +28,26 @@ export class HooksFailure extends Error {
   }
 }
 
-/** A stored time as milliseconds: a number below 1e12 is in seconds, a string is a date. */
-export const hookTime = (value: number | string): number =>
-  typeof value === "number"
-    ? value < 1e12
-      ? value * 1000
-      : value
-    : Date.parse(value);
-
-/** GET/POST/DELETE /api/books/:id/threads/:thread/hooks[/:hookId[/rotate]] (decocms/chat feat/webhook-server). */
+/** The typed routes of a thread's webhooks (src/api.ts). The picture goes as raw bytes with its own content-type. */
 export function createHooksApi(
   roomId: string,
   thread: string,
-  fetcher: FetchLike = (input, init) => fetch(input, init),
+  fetcher?: FetchLike,
 ) {
-  const base = `/api/books/${encodeURIComponent(roomId)}/threads/${encodeURIComponent(thread)}/hooks`;
-  async function call(path: string, method: string, body?: unknown) {
-    const response = await fetcher(base + path, {
-      method,
-      ...(body === undefined
-        ? {}
-        : {
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(body),
-          }),
-    });
+  const hooks = client("/", fetcher).api.books[":id"].threads[":thread"].hooks;
+  const room = {
+    id: encodeURIComponent(roomId),
+    thread: encodeURIComponent(thread),
+  };
+  const one = (hookId: string) => ({
+    ...room,
+    hookId: encodeURIComponent(hookId),
+  });
+  type Answer = { ok: boolean; status: number; json(): Promise<unknown> };
+  async function read<T>(
+    response: Answer,
+    schema: { parse(value: unknown): T },
+  ): Promise<T> {
     const value: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const error = z.object({ error: z.string() }).safeParse(value);
@@ -58,16 +56,39 @@ export function createHooksApi(
         response.status,
       );
     }
-    return value;
+    return schema.parse(value);
   }
+  const init = { init: { cache: "no-store" as const } };
   return {
-    list: async () => HooksResult.parse(await call("", "GET")).hooks,
+    list: async () =>
+      (await read(await hooks.$get({ param: room }, init), HooksResult)).hooks,
     create: async (name: string) =>
-      Hook.parse(await call("", "POST", { name })),
+      read(await hooks.$post({ param: room, json: { name } }, init), Hook),
+    rename: async (id: string, name: string) =>
+      read(
+        await hooks[":hookId"].$patch({ param: one(id), json: { name } }, init),
+        Hook,
+      ),
     rotate: async (id: string) =>
-      Hook.parse(await call(`/${encodeURIComponent(id)}/rotate`, "POST")),
+      read(await hooks[":hookId"].rotate.$post({ param: one(id) }, init), Hook),
+    setAvatar: async (id: string, file: Blob) =>
+      read(
+        await hooks[":hookId"].avatar.$put(
+          { param: one(id) },
+          { init: { body: file, headers: { "content-type": file.type } } },
+        ),
+        Hook,
+      ),
+    clearAvatar: async (id: string) =>
+      read(
+        await hooks[":hookId"].avatar.$delete({ param: one(id) }, init),
+        Hook,
+      ),
     revoke: async (id: string) => {
-      await call(`/${encodeURIComponent(id)}`, "DELETE");
+      await read(
+        await hooks[":hookId"].$delete({ param: one(id) }, init),
+        z.unknown(),
+      );
     },
   };
 }

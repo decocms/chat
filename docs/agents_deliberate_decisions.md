@@ -5103,9 +5103,10 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: Per-thread incoming webhooks need a place in the UI. There is no thread settings pane. The panes (`paneIcons.ts`) belong to the room, and the epic bar holds only the status pill (a test says so).
 - Decision:
   - A "Webhooks" item in the thread row's menu (`ThreadMenu`, a secondary action) opens `HooksDialog` (`web/features/hooks/`), a `TitledDialog`. It reuses `PaneEmpty`, `ConfirmDialog`, `Field`, `Input`, `Button`, `IconButton`, `Badge` and `Alert`. The dialog title does the job of `PaneHeader`.
-  - A webhook message uses a plain `link-01` tile and a muted "Webhook" badge (same style as "transcrição"). The sprite has no robot icon, and an icon must come from the sprite.
+  - A webhook message uses the bot's picture (`/api/books/<room>/hook-avatar/<agent_id>`), else a plain `link-01` tile and a muted "Webhook" badge (same style as "transcrição"). The sprite has no robot icon, and an icon must come from the sprite.
   - The marker is `isWebhook()` in `web/features/chat/model.ts`: `agent_kind === "webhook"` (the schema field is `agent_kind`). One line to change.
-  - The Hook schema and the four calls are in `web/features/hooks/api.ts` with plain `fetch`, because the typed Hono client has no `/hooks` routes before `feat/webhook-server`. `fake.ts` stands in for the server in tests and screens.
+  - The calls are in `web/features/hooks/api.ts` with plain `fetch` (the avatar route takes raw bytes) and the shared `Hook` schema. `fake.ts` stands in for the server in tests and screens.
+  - The roster hides a webhook's bot from the typed `@` forms (`rosterAgents`): it cannot be called. The agents pane needs no change: the server's `mine` list drops kinds outside `AGENT_KINDS`.
   - The thread menu exists only for threads (epics), so the room's main thread has no webhooks in this change.
 - Other options: A new `DocumentPane` "webhooks" (touches the pane list, the geometry, the router and the toolbar for each pane view, and it is room-level, not thread-level). A button in the epic bar (breaks the "only the status pill" rule that a test keeps).
 - Risk: low. The menu entry is easy to miss, and it is not on the main thread.
