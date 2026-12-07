@@ -1407,6 +1407,31 @@ test("account switch while navigation code loads drops private intent and cannot
   );
 });
 
+test("search: Tab from the last star comes back to the field and stays in the dialog (#831)", async () => {
+  const { controller, trigger, code } = await pendingNavigation();
+  controller.openSearch(trigger);
+  code.resolve(NavigationDialogs);
+  await flush();
+  await waitForView(document, '[role="combobox"]');
+  const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+  const stars = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "[data-search] button[data-favorite-star]",
+    ),
+  ];
+  expect(stars.length).toBeGreaterThan(0);
+  const last = stars.at(-1)!;
+  last.focus();
+  last.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  expect(document.activeElement === input).toBe(true);
+});
+
 test("search: the recent places are the first group, each with its room and thread, and typing takes them away", async () => {
   const { controller, trigger, code } = await pendingNavigation();
   controller.openSearch(trigger);
@@ -2286,6 +2311,50 @@ test("DM list: each person's online dot follows the person socket's presence, an
   h.services.personal.presence({ people: [], all: true });
   await flush();
   expect(row(caio).dataset.presence).toBe("offline");
+});
+
+test("Favoritos is on top of the DM list only with the Inbox open, not in a room or a DM (Pedro, #831)", async () => {
+  const { default: DmNav } =
+    await import("../web/features/app-navigation/DmNav.svelte");
+  const h = shellFixture({
+    me: async () =>
+      me({ books: [room("aaaaaa", { favorite_at: 10 }), room("bbbbbb")] }),
+  });
+  h.services.start();
+  await h.services.personal.refresh();
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(DmNav, {
+      target,
+      props: { controller: h.services.navigation, lang: "en" },
+    }),
+  );
+  cleanups.push(() => {
+    flushSync(() => {
+      void unmount(component);
+    });
+    target.remove();
+    h.services.dispose();
+  });
+  await flush();
+  const favorites = () =>
+    [...target.querySelectorAll("[data-favorite-room]")].map((row) =>
+      row.getAttribute("data-favorite-room"),
+    );
+  expect(favorites()).toEqual(["aaaaaa"]);
+  const open = async (roomId: string | null) => {
+    h.services.navigation.state.update((s) => ({ ...s, roomId }));
+    await flush();
+  };
+  await open("bbbbbb");
+  expect(target.querySelector("[data-favorite-rooms]")).toBeNull();
+  await open("aaaaaa");
+  expect(target.querySelector("[data-favorite-rooms]")).toBeNull();
+  await open("dm000000000000000000aa");
+  expect(target.querySelector("[data-favorite-rooms]")).toBeNull();
+  await open(null);
+  expect(favorites()).toEqual(["aaaaaa"]);
 });
 
 test("the phone home's waiting list opens the rest in place, and closes it again (Gimenes #3942)", async () => {

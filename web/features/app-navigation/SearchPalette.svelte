@@ -211,6 +211,22 @@
     )
       search.edit($view.query);
   };
+  /** Tab and Shift+Tab go round the field and the stars of the results and
+   *  stay in the dialog. The focus trap of the dialog let Tab leave it from
+   *  the last star (browser-app on main after #831). */
+  function wrapTab(event: KeyboardEvent) {
+    if (event.key !== "Tab" || event.defaultPrevented || !input) return;
+    const stars = [
+      ...(list?.querySelectorAll<HTMLElement>("[data-favorite-star]") ?? []),
+    ].filter((star) => star.checkVisibility());
+    const last = stars.at(-1);
+    if (!last) return;
+    const at = document.activeElement;
+    if (event.shiftKey ? at === input : at === last) {
+      event.preventDefault();
+      (event.shiftKey ? last : input).focus();
+    }
+  }
 </script>
 
 {#snippet kbd(label: string)}<kbd
@@ -230,6 +246,7 @@
     closeButtonClassName="hidden"
     preventScroll={false}
     preventOverflowTextSelection={false}
+    onkeydown={wrapTab}
     onOpenAutoFocus={(event) => {
       if (input) {
         event.preventDefault();

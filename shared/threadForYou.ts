@@ -3,6 +3,7 @@
 // where you were mentioned, where your agent wrote or reacted, or where something waits on you; in a room's main, a
 // mention, a DM or your agent's message. Browser-safe.
 import { mentionTags } from "./refs";
+import { mentionLinks } from "./inline/mention";
 
 /** A thread's message as the rule reads it. */
 export type ThreadLine = {
@@ -62,8 +63,9 @@ export function mentionsMe(text: string, me: string, handle?: string) {
     if (names.has(tag.toLowerCase())) return true;
   return false;
 }
-/** Does this message mention me? Who its refs name (as the server resolved them), or, for an older message with no
- *  refs, its @tags. */
+/** Does this message mention me? Who its refs name (as the server resolved them); with no refs stored (every message
+ *  since mentions are links), a person link to my uid (`[@label](…/u/<uid>)`, whatever its label: Gimenes #9477), or
+ *  an older message's @tags. */
 export const mentionedIn = (
   message: {
     text?: string | null;
@@ -71,10 +73,21 @@ export const mentionedIn = (
   },
   me: string,
   handle?: string,
-) =>
-  message.refs
-    ? message.refs.people.some((person) => person.email === me)
-    : mentionsMe(message.text ?? "", me, handle); // raw-text: only its @tags are read (stored text, as the room's)
+  uid?: string,
+  origin?: string,
+) => {
+  if (message.refs)
+    return message.refs.people.some((person) => person.email === me);
+  const text = message.text ?? ""; // raw-text: only its mention links and @tags are read (stored text, as the room's)
+  if (
+    uid &&
+    mentionLinks(text, origin).some(
+      (link) => link.kind === "person" && link.id === uid,
+    )
+  )
+    return true;
+  return mentionsMe(text, me, handle);
+};
 
 /** Why a thread is for `me`, from its lines (each with the emails it mentions): I wrote there, I was mentioned there,
  *  my agent wrote or reacted there. One reading for the sidebar's rows, the room open's `forYou` list and the u wait.

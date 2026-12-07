@@ -103,6 +103,36 @@ test("rows: who wrote, mentions, my agent's reactions, waits, done", () => {
   expect(inboxView(rows, "done").rows.map((r) => r.epic.id)).toEqual(["d"]);
 });
 
+test("the message a thread started from counts: a mention or my line there makes it for me (#9477)", () => {
+  const asked = msg("main", "zip@deco.cx", "@gimenes olha isso", { id: 9001 });
+  const wrote = msg("main", ME, "vamos fazer isso", { id: 9002 });
+  const other = msg("main", "zip@deco.cx", "sem nada", { id: 9003 });
+  const room = {
+    me: ME,
+    handles: { [ME]: "gimenes" },
+    unread: ["o"],
+    epics: [
+      epic("o", { from_msg: 9001 }),
+      epic("w", { from_msg: 9002 }),
+      epic("x", { from_msg: 9003 }),
+      epic("d", { from_msg: 9001, done: true }),
+    ],
+    // The mention's origin is only in `origins` (an older main message the app has not loaded).
+    messages: [wrote, other, msg("o", "zip@deco.cx", "resposta")],
+    origins: [asked],
+  };
+  const by = Object.fromEntries(
+    inboxRows(room, () => false).map((r) => [r.epic.id, r]),
+  );
+  expect(by.o!.forYou).toBe(true);
+  expect(by.o!.mentioned).toBe(true);
+  expect(by.o!.why).toContain("mentioned");
+  expect(by.w!.forYou).toBe(true);
+  expect(by.w!.why).toEqual(["wrote"]);
+  expect(by.x!.forYou).toBe(false);
+  expect(by.d!.forYou).toBe(false);
+});
+
 test("a mention is who the message's refs name, as the server reads it; text alone only without refs", () => {
   const refs = (emails: string[]) => ({
     people: emails.map((email) => ({ email, start: 0, end: 1 })),
