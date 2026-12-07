@@ -11,7 +11,7 @@ import type { ChatBridge, ChatProps } from "../web/app/chatTypes";
 import type { CommandOutcome } from "../shared/commands";
 import type { Message } from "../shared/room";
 import { isWebhook } from "../web/features/chat/model";
-import { createHooksApi } from "../web/features/hooks/api";
+import { avatarProblem, createHooksApi } from "../web/features/hooks/api";
 import { fakeHooksFetch } from "../web/features/hooks/fake";
 const window = new HappyDOMWindow({
   url: "http://localhost/",
@@ -87,6 +87,8 @@ plugin({
 });
 const { flushSync, tick, unmount } = await import("svelte");
 const { mountView } = await import("./ui-panel-mount");
+const { forgetPicture } =
+  await import("../web/features/hooks/HookAvatar.svelte");
 
 const UID = "0123456789abcdef0123456789";
 const AGENT = "a_00000000000000000000000000000001";
@@ -411,4 +413,98 @@ test("a webhook message draws the bot's picture from its id, and keeps the tile 
   expect(
     row(h.target, 1).querySelector('[data-avatar="webhook"]'),
   ).not.toBeNull();
+});
+
+test("avatarProblem: type, empty and size", () => {
+  expect(avatarProblem({ type: "image/png", size: 10 })).toBeNull();
+  expect(avatarProblem({ type: "image/png", size: 0 })).toBe("empty");
+  expect(avatarProblem({ type: "image/png", size: 256_001 })).toBe("size");
+  expect(avatarProblem({ type: "image/gif", size: 10 })).toBe("type");
+});
+
+test("an empty picture is refused before the upload, with its own message", async () => {
+  const calls: string[] = [];
+  const fake = fakeHooksFetch(seed);
+  await hooksDialog(async (input, init) => {
+    calls.push(init?.method ?? "GET");
+    return fake(input, init);
+  });
+  await click("[data-hook-toggle=wh_1]");
+  await chooseFile("[data-hook-image=wh_1]", png(0));
+  expect(q("[data-hooks]").textContent).toContain("A imagem está vazia");
+  expect(calls).toEqual(["GET"]);
+});
+
+test("a picture that 404ed is tried again once a picture is set (the chat's URL has no version)", async () => {
+  const h = render(
+    room([{ ...hook(1, "Loja", "oi"), agent_id: "a_late" }]),
+    vb("claude"),
+  );
+  await settle();
+  row(h.target, 1)
+    .querySelector("[data-webhook-picture]")!
+    .dispatchEvent(new window.Event("error"));
+  await settle();
+  expect(row(h.target, 1).querySelector("[data-webhook-picture]")).toBeNull();
+  forgetPicture("/api/books/r/hook-avatar/a_late?v=2");
+  await settle();
+  expect(
+    row(h.target, 1).querySelector("[data-webhook-picture]"),
+  ).not.toBeNull();
+});
+
+test("the name field takes 40 characters, as the server does", async () => {
+  await hooksDialog();
+  await click("[data-hook-toggle=wh_1]");
+  expect(q("[data-hook-name=wh_1]").getAttribute("maxlength")).toBe("40");
+});
+
+test("a second edit typed while the rename is pending is kept; a good save clears an old error", async () => {
+  const fake = fakeHooksFetch(seed);
+  let release: () => void = () => {};
+  let fail = true;
+  await hooksDialog(async (input, init) => {
+    if (init?.method === "PATCH") {
+      if (fail) {
+        fail = false;
+        return Response.json({ error: "boom" }, { status: 500 });
+      }
+      await new Promise<void>((resolve) => (release = resolve));
+    }
+    return fake(input, init);
+  });
+  await click("[data-hook-toggle=wh_1]");
+  const type = (value: string) => {
+    const input = q("[data-hook-name=wh_1]") as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    return input;
+  };
+  // A failed save says so ...
+  type("Um").dispatchEvent(new window.Event("blur"));
+  await settle();
+  expect(q("[data-hooks]").textContent).toContain("Não deu pra renomear");
+  // ... the retry is pending; a second edit arrives before it answers.
+  type("Dois").dispatchEvent(new window.Event("blur"));
+  await settle();
+  type("Dois e meio");
+  release();
+  await settle();
+  expect((q("[data-hook-name=wh_1]") as HTMLInputElement).value).toBe(
+    "Dois e meio",
+  );
+  expect(q("[data-hooks]").textContent).not.toContain("Não deu pra renomear");
+});
+
+test("the fake keeps hooks per thread and applies the server's name rule", async () => {
+  const fake = fakeHooksFetch();
+  const a = createHooksApi("r", "a", fake);
+  const b = createHooksApi("r", "b", fake);
+  const made = await a.create("  Loja   Centro ");
+  expect(made.name).toBe("Loja Centro");
+  expect(made.thread).toBe("a");
+  expect(await b.list()).toEqual([]);
+  await expect(b.revoke(made.id)).rejects.toThrow();
+  await expect(a.create("vibe")).rejects.toThrow();
+  await expect(a.rename(made.id, "x".repeat(41))).rejects.toThrow();
 });

@@ -13,7 +13,7 @@
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import { copyChatText } from "../chat/clipboard";
   import { avatarProblem, createHooksApi, type Hook } from "./api";
-  import HookAvatar from "./HookAvatar.svelte";
+  import HookAvatar, { forgetPicture } from "./HookAvatar.svelte";
 
   /**
    * The webhooks of one thread (Discord-style): a URL that another system posts to, with no account. "Novo webhook"
@@ -104,7 +104,9 @@
     }
     try {
       replace(await api.rename(hook.id, value));
-      delete names[hook.id];
+      error = "";
+      // A newer edit typed while this saved is kept, and saves on its own blur.
+      if (names[hook.id] === value) delete names[hook.id];
     } catch {
       error = t("Não deu pra renomear o webhook. Tente de novo.");
     }
@@ -124,12 +126,16 @@
       error =
         problem === "type"
           ? t("Use uma imagem PNG, JPEG ou WebP.")
-          : t("A imagem passa de 256 KB. Escolha uma menor.");
+          : problem === "empty"
+            ? t("A imagem está vazia. Escolha outra.")
+            : t("A imagem passa de 256 KB. Escolha uma menor.");
       return;
     }
     error = "";
     try {
-      replace(await api.setAvatar(pickerFor, file));
+      const next = await api.setAvatar(pickerFor, file);
+      if (next.avatar_url) forgetPicture(next.avatar_url);
+      replace(next);
     } catch {
       error = t("Não deu pra enviar a imagem. Tente de novo.");
     }
@@ -315,7 +321,7 @@
                       onkeydown={(event) => {
                         if (event.key === "Enter") event.currentTarget.blur();
                       }}
-                      maxlength={80}
+                      maxlength={40}
                       autocomplete="off"
                       data-hook-name={hook.id}
                     />

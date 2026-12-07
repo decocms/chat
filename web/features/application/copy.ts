@@ -744,6 +744,8 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra girar o token. Tente de novo.":
     "Couldn't rotate the token. Try again.",
   "Não deu pra carregar os webhooks.": "Couldn't load the webhooks.",
+  "A imagem está vazia. Escolha outra.":
+    "The image is empty. Pick another one.",
   "Use uma imagem PNG, JPEG ou WebP.": "Use a PNG, JPEG or WebP image.",
   "A imagem passa de 256 KB. Escolha uma menor.":
     "The image is over 256 KB. Pick a smaller one.",

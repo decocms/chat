@@ -3,6 +3,7 @@ import { rosterAgents } from "../chat/model";
 import { agentTagOf } from "../../../shared/refs";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
+import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type { Attachment, Room, RoomEvent } from "../../../shared/room";
@@ -1457,7 +1458,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   ? [
                       ...ownAgents,
                       ...(data.roster ?? []).filter(
-                        (r) => r.email !== scope.account && !!r.agent_id,
+                        (r) =>
+                          r.email !== scope.account &&
+                          !!r.agent_id &&
+                          r.kind !== WEBHOOK_KIND,
                       ),
                     ]
                   : [],

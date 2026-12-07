@@ -2,6 +2,10 @@
   import { SvelteSet } from "svelte/reactivity";
   /** The picture URLs that answered an error (404: none set): their tile stays, one request per page. */
   const failed = new SvelteSet<string>();
+  /** A picture was set or changed: its URL (versioned or not) may be tried again, in the chat too (the chat's URL has no
+   *  `?v=`, so a 404 from before the upload would hide it until a reload). */
+  export const forgetPicture = (url: string) =>
+    failed.delete(url.split("?")[0]);
 </script>
 
 <script lang="ts">
@@ -38,11 +42,11 @@
     className,
   )}
   {...rest}
-  >{#if src && !failed.has(src)}<img
+  >{#if src && !failed.has(src.split("?")[0])}<img
       {src}
       alt=""
       data-webhook-picture
       class="size-full object-cover"
-      onerror={() => failed.add(src)}
+      onerror={() => failed.add(src.split("?")[0])}
     />{:else}<Icon icon="link-01" size={size === "lg" ? 28 : 20} />{/if}</span
 >

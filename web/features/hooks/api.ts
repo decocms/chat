@@ -12,12 +12,14 @@ export const AVATAR_MAX = 256_000;
 export const avatarProblem = (file: {
   type: string;
   size: number;
-}): "type" | "size" | null =>
+}): "type" | "empty" | "size" | null =>
   !AVATAR_TYPES.includes(file.type)
     ? "type"
-    : file.size > AVATAR_MAX
-      ? "size"
-      : null;
+    : file.size === 0
+      ? "empty"
+      : file.size > AVATAR_MAX
+        ? "size"
+        : null;
 
 export class HooksFailure extends Error {
   constructor(

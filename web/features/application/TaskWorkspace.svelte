@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WEBHOOK_KIND } from "../../../shared/webhookBot";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -285,7 +286,7 @@
     return [
       ...callableAgents(agentData, account),
       ...(agentData.roster ?? []).filter(
-        (r) => r.email !== account && !!r.agent_id,
+        (r) => r.email !== account && !!r.agent_id && r.kind !== WEBHOOK_KIND,
       ),
     ];
   });
