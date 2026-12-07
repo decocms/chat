@@ -119,9 +119,13 @@ There are two adapters:
 Finance's system sends the card's owner a DM for each new corporate card purchase (`POST /api/notify/card-expense`, `src/cardExpenseDm.ts`).
 
 - The request has `Authorization: Bearer <CARD_EXPENSE_DM_SECRET>` and the body `{ to, text, key }` (`CardExpenseDmBody`). Without `CARD_EXPENSE_DM_SECRET` the route answers 403.
-- The DM comes from `CARD_EXPENSE_DM_SENDER`, a person account of the company. A colleague can DM a colleague without a message request (`canDm`), so the DM opens at once (`openDmWith`). A person that the sender cannot DM (no account, or not a colleague) gets nothing: the route answers 404.
-- `CARD_EXPENSE_DM_TEST_ONLY_TO` is only for the test of a new system: while it is set (emails with commas), only these people get a DM (403 for the others). Delete it when the test is done.
-- The post is `Book.humanPost` as the sender, with `key` as its `client_id`. A retry with the same key and text is the same message (see "One send, one message"). The person gets the push of a DM.
+- The DM comes from `CARD_EXPENSE_DM_SENDER`, a person account of the company. Only a colleague gets one: both have an account, with the same company email domain (`orgDomain`). A client or a supplier who shares a room with the sender gets nothing (404), although `canDm` would let the sender DM them. Then the DM opens at once (`openDmWith`).
+- `CARD_EXPENSE_DM_TEST_ONLY_TO` is only for the test: while it is set (emails with commas), only these people get a DM (403 for the others). A value with no email (empty, spaces) gets nobody. Delete it when the test is done.
+- The post is `Book.noticePost` as the sender, with the tag `system_notice` (`SYSTEM_NOTICE_TAG`, `shared/systemNotice.ts`) and `key` as its `client_id`:
+  - It is data, not an instruction, also for the sender's agents: `read_room` gives `from_your_human: false`. Thus a merchant name in the text cannot instruct the sender's Claude.
+  - It wakes no agent (`pokeMessage` gives each member an empty wake) and no Studio agent. It is not counted as a person's message (no `message` event, no stats).
+  - A retry with the same key and text is the same message. The same key with another text is refused (409). See "One send, one message".
+  - The other person gets the push of a DM.
 
 ### One send, one message
 

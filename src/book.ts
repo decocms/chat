@@ -229,6 +229,7 @@ import {
   plainLine,
   summaryProblem,
 } from "./roomSummary";
+import { SYSTEM_NOTICE_TAG } from "../shared/systemNotice";
 import {
   CALL_STALE_MS,
   CALL_NOTE_TAG,
@@ -2345,14 +2346,18 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(
       (async () => {
         const members = await this.members();
-        const plan = book
-          ? await this.wakePlan(book, m, members).catch(
-              (e) => (
-                console.error("wake plan", String(e)),
-                new Map<string, WakePlan>()
-              ),
-            )
-          : new Map<string, WakePlan>();
+        // A deco system's notice (src/cardExpenseDm.ts) wakes no agent: each member's wake is final and empty.
+        const plan =
+          m.tag === SYSTEM_NOTICE_TAG
+            ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
+            : book
+              ? await this.wakePlan(book, m, members).catch(
+                  (e) => (
+                    console.error("wake plan", String(e)),
+                    new Map<string, WakePlan>()
+                  ),
+                )
+              : new Map<string, WakePlan>();
         // The thread's news (u) is written before the pokes, so the /api/me they bring already counts it.
         await this.unreadWaits(m, members).catch((e) =>
           console.error("unread waits", String(e)),
@@ -3631,7 +3636,8 @@ export class Book extends DurableObject<Env> {
         | "fire"
         | "call"
         | "presence"
-        | typeof CALL_NOTE_TAG;
+        | typeof CALL_NOTE_TAG
+        | typeof SYSTEM_NOTICE_TAG;
       replyTo?: number;
       choices?: { options: string[]; multi: boolean; closed?: string };
       forWho?: string;
@@ -3804,7 +3810,13 @@ export class Book extends DurableObject<Env> {
     if ((text.includes("@") || (byPerson && this.isDm)) && !extra.quiet)
       this.ctx.waitUntil(this.queueMentions(m));
     // A person named one of their own Studio agents: nothing listens there, so the message is sent to its Studio chat.
-    if (byPerson && text.includes("@") && !extra.quiet && !extra.forWho)
+    if (
+      byPerson &&
+      text.includes("@") &&
+      !extra.quiet &&
+      !extra.forWho &&
+      extra.tag !== SYSTEM_NOTICE_TAG
+    )
       this.ctx.waitUntil(
         this.wakeStudioAgents(m).catch((e) =>
           console.error("studio agent wake", String(e)),
@@ -7241,6 +7253,7 @@ export class Book extends DurableObject<Env> {
           !!email &&
           ((m.author === email &&
             m.kind !== "transcript" &&
+            m.tag !== SYSTEM_NOTICE_TAG &&
             agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
         // Planner → executor (Gui #3672): another agent of the same human addressing this role instructs it, like the human.
@@ -9086,6 +9099,36 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(bumpStat(this.env.DB, email, "messages"));
     await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
     return { ok: true, id: m.id, thread };
+  }
+
+  /** A deco system's notice in a DM (src/cardExpenseDm.ts), posted under the sender's account with the tag
+   *  SYSTEM_NOTICE_TAG: data for every agent (readRoom), no agent wakes (pokeMessage), and it is not counted as a
+   *  person's message (no "message" event, no stats). The other person gets the push of a DM. A retry with the same
+   *  client_id and text is the same message; the same client_id with another text is refused. */
+  async noticePost(
+    bookId: string,
+    email: string,
+    raw: string,
+    clientId: string,
+  ): Promise<PostMessageResponse> {
+    this.bind(bookId);
+    // Linked as addMessage stores it, so a retry's text matches the stored one (byClientId).
+    const text = await this.linkText(
+      clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
+      email,
+    );
+    if (!text) return { ok: false, error: "empty message" };
+    const secret = findSecret(text);
+    if (secret)
+      return { ok: false, error: `blocked: looks like a secret (${secret})` };
+    const repeat = this.byClientId(email, null, clientId, text);
+    if (repeat instanceof Refused) return { ok: false, error: repeat.error };
+    if (repeat) return { ok: true, id: repeat.id, thread: repeat.thread };
+    const m = this.addMessage("main", email, text, {
+      clientId,
+      tag: SYSTEM_NOTICE_TAG,
+    });
+    return { ok: true, id: m.id, thread: "main" };
   }
 
   // A request becomes its own thread: an epic with the request as its first task(s) and a seeded doc, plus one

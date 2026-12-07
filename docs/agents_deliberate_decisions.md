@@ -5090,10 +5090,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - A new route `POST /api/notify/card-expense`, with a bearer secret `CARD_EXPENSE_DM_SECRET`, as the recorder's routes do. It is not an MCP tool, because the caller is a Worker without a person's session. The route and the secrets are for this notice only (Pelinsari: a later notice gets its own).
   - The DM comes from `CARD_EXPENSE_DM_SENDER`, a person account of the company, not from a new kind of author. A DM is a room of two people (`books.dm`), so a person account keeps the DM list, the push and the native clients as they are.
-  - `CARD_EXPENSE_DM_TEST_ONLY_TO` is a list for the test only (Pelinsari: it must not stay in production). While it is set, only these people get a DM. For the test it is `pelinsari@deco.cx`. When it is deleted, each person that the sender can DM gets one.
+  - `CARD_EXPENSE_DM_TEST_ONLY_TO` is a list for the test only (Pelinsari: it must not stay in production). While it is set, only these people get a DM. For the test it is `pelinsari@deco.cx`. A value with no email gets nobody, so a wrong `wrangler secret put` does not open it. When it is deleted, every colleague can get one.
+  - Only a colleague gets a DM (same company email domain, both with an account), not everyone `canDm` allows: a client who shares a room with the sender must not get card expenses.
+  - The post is a system notice (tag `system_notice`, `Book.noticePost`), not `Book.humanPost`: under the sender's account it would be an instruction to the sender's agents (`from_your_human`). The notice is data, wakes no agent and is not counted as a person's message.
   - The names start with `CARD_EXPENSE_DM_`, so other notices later do not share them (Pelinsari).
   - The sender cannot DM itself (403), so a wrong `to` does not post in its own "Você".
 - Other options: A bot author for system DMs (each check of `author` would need a change, and the native clients would need a new author). An MCP tool for agents (the caller has no session). Nobody when the list is missing (the list would have to stay in production).
-- Risk: low. The route does nothing until `CARD_EXPENSE_DM_SECRET` and `CARD_EXPENSE_DM_SENDER` are set. Without `CARD_EXPENSE_DM_TEST_ONLY_TO` a caller with the secret can DM any colleague of the sender. A person must make these secrets (`wrangler secret put`), as AGENTS.md says.
+- Risk: low. The route does nothing until `CARD_EXPENSE_DM_SECRET` and `CARD_EXPENSE_DM_SENDER` are set. Without `CARD_EXPENSE_DM_TEST_ONLY_TO` a caller with the secret can DM any colleague of the sender. The sender's account and its agents can read the replies in these DMs. There is no rate limit on the route yet. A person must make these secrets (`wrangler secret put`), as AGENTS.md says.
 - Undo: Revert the commit. Delete the three secrets.
 - Status: open

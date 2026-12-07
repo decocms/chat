@@ -72,6 +72,7 @@ import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
 import { LiveBody, CardExpenseDmBody, RecordedBody } from "../shared/schemas";
 import { cardExpenseDm } from "./cardExpenseDm";
+import { orgDomain } from "./orgDomains";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
@@ -518,19 +519,31 @@ app.post("/api/notify/card-expense", async (c) => {
     !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)
   )
     return c.text("forbidden", 403);
-  const body = CardExpenseDmBody.safeParse(await c.req.json().catch(() => null));
+  const body = CardExpenseDmBody.safeParse(
+    await c.req.json().catch(() => null),
+  );
   if (!body.success) return c.text("bad request", 400);
   const out = await cardExpenseDm(c.env, body.data, {
+    colleagues: async (env, from, to) => {
+      const domain = await orgDomain(env.DB, from);
+      if (!domain || domain !== (await orgDomain(env.DB, to))) return false;
+      const n = await env.DB.prepare(
+        `SELECT count(*) AS n FROM users WHERE email IN (?, ?)`,
+      )
+        .bind(from, to)
+        .first<{ n: number }>();
+      return n?.n === 2;
+    },
     openDm: (env, from, to) => openDmWith(env, from, to),
     post: (env, room, from, text, key) =>
-      bookStub(c.env, room).humanPost(room, from, text, "main", false, {
-        clientId: key,
-      }),
+      bookStub(c.env, room).noticePost(room, from, text, key),
   });
   if (!out.ok) return c.json({ ok: false, error: out.error }, out.status);
   // The DM shows in both lists at once (as a DM opened by hand: services.connect).
   c.executionCtx.waitUntil(poke(c.env, [out.from, out.to], { t: "me" }));
-  c.executionCtx.waitUntil(track(c.env, "card_expense_dm_sent", { user: out.from }));
+  c.executionCtx.waitUntil(
+    track(c.env, "card_expense_dm_sent", { user: out.from }),
+  );
   return c.json({ ok: true, room: out.room, id: out.id });
 });
 // The live transcript: each short part of the call, as it is said (Book.callTranscript).
