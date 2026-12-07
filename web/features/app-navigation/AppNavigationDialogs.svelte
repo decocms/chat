@@ -207,6 +207,7 @@
           {lang}
           live={() => current(intent)}
           returnFocus={() => focusBack(intent)}
+          {controller}
         />
       {:else if intent.kind === "create"}
         {#if $creator.binding}{#key $creator.binding}<Snapshot

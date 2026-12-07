@@ -1,4 +1,5 @@
 import { roomListenAt } from "./agentEntity";
+import { WEBHOOK_KIND } from "../shared/agentKinds";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
@@ -344,7 +345,7 @@ const DOC_CHECKS: [string, string, string, string][] = [
   ],
 ];
 export const epicDocSeed = (title: string, why = "") =>
-  `# ${title}\n\n**Objetivo:** ${why.trim() || `${SEED_GOAL} (edite aqui ou peça pro seu Claude).`}\n\n## Contexto\n\n- \n\n## Decisões\n\n- \n`;
+  `# ${title}\n\n**Objetivo:** ${why.trim() || `${SEED_GOAL} (edite aqui ou peça pro seu Claude).`}\n`;
 /** Epic titles compared without numbering, case or accents: "2. Primeira limpeza" = "primeira limpeza". */
 const epicKey = (t: string) =>
   t
@@ -3932,6 +3933,11 @@ export class Book extends DurableObject<Env> {
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
   }
+  /** Does this thread exist (a webhook is made on one)? */
+  async threadExists(bookId: string, thread: string) {
+    this.bind(bookId);
+    return this.knownThread(thread);
+  }
   /** An old client sent without a client_id: counted, so we see when they are gone. */
   noClientId(email: string, via: "ws" | "http" | "mcp") {
     this.ctx.waitUntil(
@@ -4390,7 +4396,7 @@ export class Book extends DurableObject<Env> {
       from,
       owner,
     );
-    // An epic's doc never starts empty: title, goal and the sections people fill as it moves.
+    // An epic's doc never starts empty: title and goal. No empty sections: its agent writes the state as it moves.
     this.set(`doc:${id}`, epicDocSeed(title, why));
     tasks.forEach((t, i) => {
       const x = typeof t === "string" ? { title: t } : t;
@@ -7241,6 +7247,8 @@ export class Book extends DurableObject<Env> {
           !!email &&
           ((m.author === email &&
             m.kind !== "transcript" &&
+            // A webhook bot's line is stored under its creator's email (like any agent's) but is anyone's text: data, never theirs.
+            m.agent_kind !== WEBHOOK_KIND &&
             agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
         // Planner → executor (Gui #3672): another agent of the same human addressing this role instructs it, like the human.
@@ -7610,6 +7618,9 @@ export class Book extends DurableObject<Env> {
     agentId?: string,
     /** The app the agent posts from (shared/sentVia.ts agentSentVia): kept only when its person shows it. */
     sentVia?: SentVia,
+    /** An incoming webhook's bot (src/hooks.ts): the line is drawn, nothing else happens: no unread, push, mail, wake,
+     *  chime, agent streak, ack touch or latency event. */
+    quiet = false,
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -7633,7 +7644,7 @@ export class Book extends DurableObject<Env> {
     if (clientKey) {
       const repeat = this.agentRepeat(bookId, email, clientKey, text);
       if (repeat) return repeat;
-    } else this.noClientId(email, "mcp");
+    } else if (!quiet) this.noClientId(email, "mcp");
     const model = via.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
     this.unblock(email);
     // A hook's question (⏸ permission, ❓ AskUserQuestion) comes with no thread: it belongs where this Claude is
@@ -7699,7 +7710,7 @@ export class Book extends DurableObject<Env> {
       };
     // An old client's retry (no client_id): its post of the last seconds, not a second one.
     const recent =
-      clientKey || done || card || choices || files.length
+      quiet || clientKey || done || card || choices || files.length
         ? null
         : this.recentRepeat(email, "agent", {
             thread,
@@ -7708,7 +7719,7 @@ export class Book extends DurableObject<Env> {
             via: model,
           });
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
-    if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
+    if (!quiet && this.agentStreak(thread) >= AGENT_STREAK_MAX)
       return {
         ok: false,
         paused: true,
@@ -7721,7 +7732,7 @@ export class Book extends DurableObject<Env> {
       tag: done ? "done" : undefined,
       replyTo,
       choices: silent && choices ? { ...choices, closed: "auto" } : choices,
-      quiet: silent || undefined,
+      quiet: silent || quiet || undefined,
       card,
       clientId: clientKey,
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
@@ -7730,6 +7741,7 @@ export class Book extends DurableObject<Env> {
       agentId: agentId || undefined,
       sentVia: app,
     });
+    if (quiet) return { ok: true, id: m.id };
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
     if (

@@ -26,6 +26,7 @@ const kindsOf = (raw: unknown) => {
     return {};
   }
 };
+import type { HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
 import type { LegacyClientKind } from "../shared/legacy";
 import {
@@ -47,6 +48,7 @@ import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
 import { ARCHIVED_SQL } from "./archived";
+import { FAVORITE_SQL } from "./favorite";
 import { resolvedReads, resolveStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
@@ -67,6 +69,10 @@ import {
   ConnectionContextBody,
   type ConnectionError,
   ConnectionsResult,
+  CreateHookBody,
+  PatchHookBody,
+  type Hook,
+  HooksResult,
   ConnectionUiQuery,
   ConnectionIdentityResult,
   type ConnectionUiResult,
@@ -160,6 +166,7 @@ import {
   type RailItem,
   TINTS,
   TintBody,
+  FavoriteBody,
   ForwardedBody,
   FileSourceBody,
   RoomOrgBody,
@@ -460,6 +467,15 @@ export interface ApiServices {
     roomId: string,
     img: { type: string; body: ArrayBuffer } | null,
   ): Promise<number | null>;
+  /** A thread's incoming webhooks (src/hooks.ts hookOps); membership is checked by the route. */
+  hooks: {
+    list(roomId: string, thread: string): Promise<HooksResult>;
+    create(roomId: string, thread: string, name: string): Promise<Hook | HookFail>;
+    rotate(roomId: string, thread: string, id: string): Promise<Hook | HookFail>;
+    rename(roomId: string, thread: string, id: string, name: string): Promise<Hook | HookFail>;
+    setAvatar(roomId: string, thread: string, id: string, img: { type: string; body: ArrayBuffer } | null): Promise<Hook | HookFail>;
+    revoke(roomId: string, thread: string, id: string): Promise<OkResult | HookFail>;
+  };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
   connections: {
     list(roomId: string): Promise<ConnectionsResult>;
@@ -912,6 +928,17 @@ export const api = roomPosts
       id,
       c.get("email"),
     );
+    return c.json(ok, 200);
+  })
+  // The star on a room (yours only): a favorite room is pinned on top of your desktop sidebar (Favoritos).
+  .post("/api/books/:id/favorite", body(FavoriteBody), async (c) => {
+    const svc = c.get("svc"), id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const { favorite } = c.req.valid("json");
+    const email = c.get("email");
+    await svc.sql(FAVORITE_SQL, favorite ? 1 : 0, Date.now(), email, id);
+    svc.track("room_favorite", { book: id, on: favorite ? 1 : 0 });
+    await svc.pokeMe();
     return c.json(ok, 200);
   })
   // "Encaminhar": the forward went to a composer (the person still sends it). Counts only, for the event.
@@ -2420,8 +2447,71 @@ export const connectionsApi = sandboxApi
     return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
   });
 
+// A thread's incoming webhooks: any member lists, makes, rotates and revokes them.
+const hookFail = (r: HookFail) => ({ error: r.error }) satisfies ErrorBody;
+export const hooksApi = connectionsApi
+  .get("/api/books/:id/threads/:thread/hooks", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    return c.json(HooksResult.parse(await svc.hooks.list(id, c.req.param("thread"))), 200);
+  })
+  .post("/api/books/:id/threads/:thread/hooks", body(CreateHookBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.create(id, c.req.param("thread"), c.req.valid("json").name);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .post("/api/books/:id/threads/:thread/hooks/:hookId/rotate", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.rotate(id, c.req.param("thread"), c.req.param("hookId"));
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .patch("/api/books/:id/threads/:thread/hooks/:hookId", body(PatchHookBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.rename(id, c.req.param("thread"), c.req.param("hookId"), c.req.valid("json").name);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  // The bot's picture: raw bytes, content-type png, jpeg or webp (like /api/me/avatar); DELETE clears it.
+  .put("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const type = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await requestBytes(c.req.raw, 256_000);
+    } catch (error) {
+      if (error instanceof RequestBytesError) return c.json({ error: "Image empty or over 256 KB." } satisfies ErrorBody, 413);
+      throw error;
+    }
+    if (!(await svc.allowUpload())) return c.json({ error: "Too many uploads. Wait a minute." } satisfies ErrorBody, 429);
+    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), { type, body: bytes });
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .delete("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), null);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .delete("/api/books/:id/threads/:thread/hooks/:hookId", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.revoke(id, c.req.param("thread"), c.req.param("hookId"));
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(ok, 200);
+  });
+
 // GET /api/me (POST /api/me sets your name).
-export const meApi = connectionsApi
+export const meApi = hooksApi
   .get("/api/me", async (c) =>
     c.json((await c.get("svc").me()) satisfies MeResult, 200),
   )

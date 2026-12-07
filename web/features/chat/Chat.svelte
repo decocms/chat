@@ -371,17 +371,27 @@
                 {room}
                 {vb}
               />{:else if message.tag === "presence"}<!-- Who joined, whose agent started or stopped listening
-                   (shared/presenceLine.ts): a small system line, one per event. Lines in a row sit closer; after a
+                   (shared/presenceLine.ts): a small system line, one per event; the same line in a row is one line with ×N. Lines in a row sit closer; after a
                    message whose seen faces hang in the gap under it, the group's 24px, so the faces stay clear. -->{#if message.text}<p
                   id={`m${message.id}`}
                   data-chat-message={message.id}
                   data-presence-line
                   class="m-0 mt-3 px-3 py-1 text-center font-sans text-xs text-muted-foreground [[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-6 [[data-chat-row]:has(>*>[data-presence-line])+[data-chat-row]>*>&:first-child]:mt-0"
                 >
-                  {message.text}
-                  <time datetime={new Date(message.ts).toISOString()}
-                    >{vb.hhmm(message.ts)}</time
-                  >
+                  {message.text}{#if message.presence}{@const last =
+                      message.presence.at(-1)!}<span
+                      data-presence-count={message.presence.length}
+                      class="ml-1 font-medium tabular-nums"
+                      >×{message.presence.length}</span
+                    >
+                    <time datetime={new Date(last.ts).toISOString()}
+                      >{vb.hhmm(message.ts) === vb.hhmm(last.ts)
+                        ? vb.hhmm(last.ts)
+                        : `${vb.hhmm(message.ts)}–${vb.hhmm(last.ts)}`}</time
+                    >{:else}
+                    <time datetime={new Date(message.ts).toISOString()}
+                      >{vb.hhmm(message.ts)}</time
+                    >{/if}
                 </p>{/if}{:else}<Message
                 {message}
                 previous={newDay(before, message) ||

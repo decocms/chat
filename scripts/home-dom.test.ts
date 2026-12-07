@@ -1422,19 +1422,30 @@ test("search: the recent places are the first group, each with its room and thre
     ],
   }));
   await flush();
-  const groups = [...document.querySelectorAll('[role="group"]')],
+  const groups = [
+      ...document.querySelectorAll('#room-results [role="rowgroup"]'),
+    ],
     options = () => [
-      ...document.querySelectorAll<HTMLAnchorElement>('[role="option"]'),
+      ...document.querySelectorAll<HTMLAnchorElement>('[role="gridcell"] > a'),
     ];
   expect(groups[0]!.getAttribute("aria-label")).toBe("Recent");
-  const recent = [...groups[0]!.querySelectorAll('[role="option"]')];
+  const recent = [...groups[0]!.querySelectorAll('[role="gridcell"] > a')];
   expect(recent.map((option) => option.getAttribute("href"))).toEqual([
     "/b/aaaaaa?t=epic-1",
     "/b/zzzzzz",
     "/b/aaaaaa?t=epic-2",
   ]);
-  expect(recent[0]!.getAttribute("aria-selected")).toBe("true");
-  expect(recent[0]!.id).toBe("result-0");
+  expect(recent[0]!.parentElement!.getAttribute("aria-selected")).toBe("true");
+  const input = document.querySelector('[role="combobox"]')!;
+  expect(input.getAttribute("aria-haspopup")).toBe("grid");
+  expect(input.getAttribute("aria-activedescendant")).toBe(
+    recent[0]!.parentElement!.id,
+  );
+  expect(recent[0]!.parentElement!.id).toBe("result-0");
+  const star = recent[0]!
+    .closest('[role="row"]')!
+    .querySelector("button[data-favorite-star]");
+  expect(star?.parentElement?.getAttribute("role")).toBe("gridcell");
   // The room's name as /api/me has it now, the thread's as it was when you were there.
   expect(recent[0]!.textContent).toContain("Room");
   expect(recent[0]!.textContent).not.toContain("Old name");
@@ -1458,14 +1469,16 @@ test("search: a pasted link to a room is one selected row, with no empty text, a
   await flush();
   await waitForView(document, '[role="combobox"]');
   const options = () => [
-    ...document.querySelectorAll<HTMLAnchorElement>('[role="option"]'),
+    ...document.querySelectorAll<HTMLAnchorElement>('[role="gridcell"] > a'),
   ];
   controller.search.edit("https://chat.decocms.com/b/aaaaaa?t=epic-1");
   await flush();
   expect(options().map((option) => option.getAttribute("href"))).toEqual([
     "/b/aaaaaa?t=epic-1",
   ]);
-  expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(options()[0]!.parentElement!.getAttribute("aria-selected")).toBe(
+    "true",
+  );
   expect(options()[0]!.textContent).toContain("Room");
   const results = document.querySelector("#room-results")!;
   expect(results.querySelector('[role="status"]')).toBeNull();

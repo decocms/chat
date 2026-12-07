@@ -13,7 +13,12 @@ import {
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { optimisticWaits } from "../waits/optimistic";
-import { createAction, transaction, type Child } from "../optimistic";
+import {
+  createAction,
+  transaction,
+  type Child,
+  type Phase,
+} from "../optimistic";
 
 /** What "Marcar como lida" clears on the server (Book.markRoomRead): what is unread (u) and the mentions (m); what
  *  waits on you to act (t, a, b, e) stays. */
@@ -26,7 +31,19 @@ export function createRoomsSession(
     pending: {} as Record<string, boolean>,
     issues: {} as Record<string, string>,
   });
+  /** Changes that wait for /api/me: a time to add a star, or null to remove it. */
+  const starred = writable<Record<string, number | null>>({});
+  const unconfirmedStars = new Set<string>();
+  let lastStar = 0;
+  let lastMe: MeResult | null = null;
   let active = true;
+  function clearStar(id: string) {
+    starred.update((map) => {
+      const next = { ...map };
+      delete next[id];
+      return next;
+    });
+  }
   type Operation = {
     action: ReturnType<typeof createAction>;
     owner: ReturnType<typeof createAuthOwner>;
@@ -45,6 +62,11 @@ export function createRoomsSession(
   }
   const stop = personal.state.subscribe(({ me }) => {
     if (!active || !me) return;
+    if (lastMe !== me) {
+      lastMe = me;
+      for (const id of unconfirmedStars) clearStar(id);
+      unconfirmedStars.clear();
+    }
     for (const [key, op] of operations)
       if (op.roomId && !me.books.some((room) => room.id === op.roomId))
         finish(key);
@@ -57,7 +79,8 @@ export function createRoomsSession(
     matches: (me: MeResult, result: T) => boolean,
     roomId?: string,
     /** What it changes on screen at once: made only once the operation runs. */
-    optimistic?: () => Child[],
+    optimistic?: () => Child[] | void,
+    onFinish?: (phase: Exclude<Phase, "pending">) => void,
   ) {
     const me = get(personal.state).me;
     if (
@@ -72,7 +95,10 @@ export function createRoomsSession(
       roomId,
       action: createAction(
         (phase, error) => {
-          if (phase !== "pending") operations.delete(key);
+          if (phase !== "pending") {
+            operations.delete(key);
+            onFinish?.(phase);
+          }
           state.update((s) => {
             const pending = { ...s.pending },
               issues = { ...s.issues };
@@ -117,6 +143,7 @@ export function createRoomsSession(
   }
   return {
     state,
+    starred: { subscribe: starred.subscribe },
     rename(id: string, title: string, request: () => Promise<CommandOutcome>) {
       return run(
         `rename:${id}`,
@@ -175,6 +202,36 @@ export function createRoomsSession(
               (thread) => optimisticWaits.hideUnread(id, thread),
             ),
           ];
+        },
+      );
+    },
+    /** The star on a room: it joins or leaves your Favoritos. The star and the list change at once (`starred`); a
+     *  refused change puts them back. */
+    favorite(id: string, on: boolean) {
+      return run(
+        `favorite:${id}`,
+        (signal) => personal.api.favorite(id, on, signal),
+        (me) => !!me.books.find((room) => room.id === id)?.favorite_at === on,
+        id,
+        () => {
+          unconfirmedStars.delete(id);
+          if (on) {
+            lastStar = Math.max(
+              Date.now(),
+              lastStar + 1,
+              ...(get(personal.state).me?.books.map(
+                (room) => (room.favorite_at ?? 0) + 1,
+              ) ?? []),
+            );
+          }
+          starred.update((map) => ({ ...map, [id]: on ? lastStar : null }));
+        },
+        (phase) => {
+          if (phase === "unconfirmed") {
+            unconfirmedStars.add(id);
+            personal.invalidate();
+            void personal.refresh();
+          } else clearStar(id);
         },
       );
     },
@@ -276,12 +333,19 @@ export function createRoomsSession(
     },
     reset() {
       for (const key of [...operations.keys()]) finish(key);
+      unconfirmedStars.clear();
+      starred.set({});
+      lastMe = null;
+      lastStar = 0;
       state.set({ pending: {}, issues: {} });
     },
     dispose() {
       active = false;
       stop();
       for (const key of [...operations.keys()]) finish(key);
+      unconfirmedStars.clear();
+      starred.set({});
+      lastMe = null;
     },
   };
 }

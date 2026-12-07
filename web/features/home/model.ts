@@ -36,6 +36,22 @@ export const orderedRooms = (books: readonly RoomSummary[]) =>
 /** Your rooms without the DMs (those are listed with your DMs, `dmEntries`). */
 export const roomsOnly = (books: readonly RoomSummary[]) =>
   books.filter((room) => !room.dm);
+type Starred = Readonly<Record<string, number | null>>;
+function favoriteAt(room: RoomSummary, starred: Starred) {
+  const pending = starred[room.id];
+  return pending === undefined ? (room.favorite_at ?? 0) : (pending ?? 0);
+}
+/** A change on this screen wins until /api/me shows it. */
+export const isFavorite = (room: RoomSummary, starred: Starred = {}) =>
+  favoriteAt(room, starred) > 0;
+/** The desktop sidebar lists the starred rooms in the order of their stars. */
+export const favoriteRooms = (
+  books: readonly RoomSummary[],
+  starred: Starred = {},
+) =>
+  roomsOnly(books)
+    .filter((room) => isFavorite(room, starred))
+    .sort((a, b) => favoriteAt(a, starred) - favoriteAt(b, starred));
 /** One DM in your list: whom it's with, and its room (a stand-in with the same id until someone writes). */
 export type DmEntry = {
   /** The other person's email; yours for "Você". */

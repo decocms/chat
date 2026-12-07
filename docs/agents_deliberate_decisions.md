@@ -4454,6 +4454,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Make `project()` cheaper (a message index for `messageById`, acks by message). Stop the clocks when no view needs them.
 - Risk: low. `agentQueue` drops a request after 48 h. That drop now waits for the next change of the room, not for the next tick of the clock.
 - Undo: Revert the commit.
+
+### 2026-12-02 · feat/favorite-channels · A favorite "canal" is a room
+
+- Agent: claude-opus-5-5
+- Context: Pedro asked for a star to favorite a "canal" and pin it in the desktop sidebar, then asked for the star on the Ctrl+K results (#8225). deco.chat has rooms (the rail, as icons only) and threads (the room's sidebar). Threads already have "Fixar no topo" for the whole room.
+- Decision:
+  - A favorite is a room. The star is per person, in a new column `members.favorite_at` (D1, added by `ALTERS`, as `members.tint`). `POST /api/books/:id/favorite` sets it and sends the `room_favorite` event. `/api/me` sends `favorite_at` for each room.
+  - "Favoritos" is the first section of the desktop sidebar, in a room (under the room's name) and on the home (above the Inbox row). The order is the order of the stars.
+  - The star is in the sidebar's top row, on each room result of Cmd+K, and on a Favoritos row on hover. It is not in the room's top bar (the top bar names the view, not the room), and not in the room's right-click menu (that menu also opens on phones).
+  - New components: `FavoriteStar` and `FavoriteRooms`. No existing component toggles a per-person state of a room or lists rooms by name in the sidebar.
+  - New icon `star-01` (Untitled UI 0.0.23). The filled state uses `fill="currentColor"` with `text-warning`.
+- Other options: Favorite threads (they already have a pin for the whole room, and the rail is the list that has no names). A list of favorites in KV or in the `Person` Durable Object (the member row already holds the other per-person settings of a room: position, tint, folder).
+- Risk: low. A native client that does not know `favorite_at` ignores it.
+- Undo: Revert the commit. The column can stay.
 - Status: open
 
 ### 2026-12-02 · feat/file-preview-render-toggle · Renderizado or Código for Markdown files; HTML always drawn
@@ -5096,4 +5110,48 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: A new `DocumentPane` "webhooks" (touches the pane list, the geometry, the router and the toolbar for each pane view, and it is room-level, not thread-level). A button in the epic bar (breaks the "only the status pill" rule that a test keeps).
 - Risk: low. The menu entry is easy to miss, and it is not on the main thread.
 - Undo: Revert the commit.
+### 2026-12-07 · feat/webhook-server · Incoming webhooks are bots that post the way agents post
+
+- Agent: claude-sonnet-5-5
+- Context: Jonas and Gimenes decided on a Discord-style incoming webhook for each thread (room f94aedb83899, thread 891040c5). The first version posted by its own path (`hookPost`, `agent_kind: "webhook"`, no agent row). Gimenes' review: the webhook is not a bot, so it needs special cases; make the hook a bot that reuses post and react.
+- Decision:
+  - Making a hook makes a real agent: `agents` + `room_agents`, kind `webhook`, no machine, switch off, owned by its creator, @name = the webhook name as a slug. No change in `createRoomAgent` (its `machine` was nullable); `addAgent` is not used because it needs a machine and a machine kind. `WEBHOOK_KIND` is in `shared/agentKinds.ts`, outside `AGENT_KINDS`.
+  - `thread_hooks` only links hook -> thread -> bot (`agent_id` FK) and keeps the sealed token, its SHA-256, `created_by`, `created_at`, `last_used_at`, `revoked_at`, the display `name` and the picture version.
+  - The post goes through `Book.agentPost` with the bot's `agent_id`, `agentName` and `agentKind`. `hookPost` is gone. agentPost got one argument, `quiet`, which skips what a person's agent would do and a hook must not: unread/push/mail/wake (the message is stored quiet), the agent streak, the repeat-by-text guess, `unblock`, the touch of the owner's `doing` acks, latency, busy and stats. Mentions stay inert (zero-width space on each `@`).
+  - `from_your_human`: it can not simply go away. An agent's line is stored under its human's email and read as theirs, so the bot's line (text from anyone with the token) would be the creator's instruction to their own agents. The rule `agent_kind !== "webhook"` stays at the two places that compute it, beside the router's. This is the part that still touches the CLI (a version bump). A synthetic owner email would need no rule, but breaks things that expect an agent's owner to be a member (the agents pane, `gone` in refs, the agent streak: two "people's" agents would pause a room).
+  - Revoke = the bot leaves the room (`removeAgent` as its owner, soft delete) and the hook is marked revoked. A bot removed in the agents pane kills the hook (404). A deleted thread is 410.
+  - Lifecycle: the hook lives with its bot. A creator who leaves the room does not take the bot with them (the room does not remove a leaver's agents), so the hook keeps working under their email until a member revokes it. Any member sees, renames, rotates and revokes every hook of the thread (like Discord's channel webhooks). We accept both.
+  - The name and the picture: `PATCH .../hooks/:hookId {name}` and `PUT|DELETE .../hooks/:hookId/avatar`. The picture is PNG, JPEG or WebP (no SVG; the first bytes must match), up to 256 KB, stored in R2 `hook-avatars/<room>/<agent_id>` (the room icon's pattern) and served to members at `/api/books/:id/hook-avatar/:agent_id`, revalidated (`no-cache`) because a line carries the `agent_id` and not the picture's version. No external URL is ever fetched. The line needs no new field: `agent_id`, `agent_name` and `agent_kind` are enough.
+  - Same as before: D1 for the lookup; `AGENT_LIMIT` with key `hook:<id>`; 16 KB; `findSecret`; 404 with one body; `Referrer-Policy: no-referrer`; at most 10 hooks for a thread; `vibe` and `ai` are reserved.
+  - Token storage: the token is stored reversibly (sealed), an exception to AGENTS.md rule 1 ("Do not add token storage"). It needs the OK of Guilherme. Open.
+  - The token is in the URL, so Workers logs (observability is on) will show it. The `Authorization: Bearer` form on `POST /hooks/<id>` avoids that; the token is the last part of the path.
+- Other options: Keep `hookPost` (a second write path, and `from_your_human` and the badge special-cased). A synthetic owner email for the bot (see above). Only a hash of the token (a lost URL could not be seen again). Revoke a hook when its creator leaves (needs a hook into `removeMember`).
+- Risk: medium. The sealed token in D1 is a secret a D1 leak shows (it needs `SESSION_SECRET` too). The public route takes writes from any caller that has a token. The creator's agents pane lists the machine-less bot (see the UI).
+- Undo: Revert the commit. Drop the table `thread_hooks`; its bots stay as removed rows.
+- Status: open
+
+### 2026-12-04 · feat/favorite-channels · Stars wait for the room list
+
+- Agent: gpt-6.2-sol
+- Context: A star could disappear between the write response and the new room list. Stars set close together could show in room-list order.
+- Decision: The browser keeps each change until the room list confirms it. The browser uses the next time for a new star. The server assigns a time greater than the last star for that person and keeps the time of a repeated star. The search results use a grid so that a room link and its star have separate cells.
+- Other options: Load the room list before drawing the change. That would delay the star until the network answers.
+- Risk: low.
+- Undo: Revert this commit.
+
+### 2026-12-06 · feat/doc-nudges · The epic document is the living summary, and the room document has dashboards
+
+- Agent: claude-opus-5-5
+- Context: Some people found the epic documents not useful. The default rules told the agent to write the document only for a question. A work epic kept the seed: a goal and an empty "Contexto" and "Decisões". The `update_doc` description said "keep what's there", so agents appended. The owner also wants each room document to show the live operational dashboards of the product.
+- Decision:
+  - `epicDocSeed` (`src/book.ts`) and the web fallback write only the title and the goal. The empty "Contexto" and "Decisões" sections are gone. Old documents keep them.
+  - `answer-in-doc` (it goes with each `read_room` as `how_to_answer`) says that the document of each epic, a question or work, is the living summary: the result or current state first, then decisions, then open questions. A report, a research, a plan or a text is the deliverable in the document. The agent rewrites it after each turn that changes the result. No empty sections, no repeat of the chat.
+  - Under the title, each epic document has a `**Agora:**` paragraph (`**Now:**` in English): 2-4 lines about what is done now and what waits on whom. The agent rewrites it after each turn that changes something. It is a bold paragraph, not a `##` heading, so that the `## Tarefas` placement does not change.
+  - The document is for people who follow the work. Agent notes, logs, long technical dumps and scratch text stay out of it.
+  - `request-loop`, step 5 of `listen.md` and the `update_doc` description say the same in one line.
+  - `doc-apps` and `new-room` say that the room document starts with what the product is and its operational dashboards (room apps). When there is none, the agent proposes 1-3 and makes them after its human agrees. The apps get no tokens and make no server calls into the tools of a person (rule 1).
+  - The "Claude is writing" placeholder (`DocumentPreview.svelte`) also knows the new seed.
+- Other options: A new rule block for the living document (one more block on each turn; `answer-in-doc` already goes with each read). Keep the empty sections and only change the text (the empty template stays the first thing that people see).
+- Risk: low. Agents rewrite documents more often. `doc-history` keeps each version.
+- Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
 - Status: open

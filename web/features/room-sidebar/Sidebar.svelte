@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
+  import FavoriteRooms from "../app-navigation/FavoriteRooms.svelte";
+  import FavoriteStar from "../app-navigation/FavoriteStar.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { navRow } from "../../lib/components/navRow";
@@ -309,8 +311,20 @@
             input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
             t={vb.t}
           />
-        </button></SidebarHeader
+        </button>{#if appNavigation}<!-- The star: the room in or out of your Favoritos (yours only). -->
+          <FavoriteStar
+            controller={appNavigation.controller}
+            lang={appNavigation.lang}
+            roomId={room.id}
+            class="mr-1"
+          />{/if}</SidebarHeader
       >{/if}
+    <!-- Desktop: your starred rooms, pinned on top of the sidebar (the DM list draws its own). -->
+    {#if appNavigation && !dm}<FavoriteRooms
+        controller={appNavigation.controller}
+        lang={appNavigation.lang}
+        current={room.id}
+      />{/if}
     <!-- The main thread holds an unsent draft and is not the open thread: the pencil of the inbox's rows (InboxRow). -->
     {#snippet mainDraft()}{#if thread !== "main" && unsent?.has("main")}<span
           data-main-draft
