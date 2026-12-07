@@ -47,6 +47,7 @@ import { roomSandbox } from "./sandboxRows";
 import { isDmId } from "../shared/dm";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
 import { ARCHIVED_SQL } from "./archived";
+import { FAVORITE_SQL } from "./favorite";
 import { resolvedReads, resolveStatements } from "./resolveWaits";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
@@ -921,12 +922,7 @@ export const api = roomPosts
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { favorite } = c.req.valid("json");
     const email = c.get("email");
-    await svc.sql(
-      `UPDATE members SET favorite_at = CASE WHEN ? THEN coalesce(favorite_at,
-        max(?, (SELECT coalesce(max(favorite_at), 0) + 1 FROM members WHERE email = ?)))
-        ELSE NULL END WHERE book_id = ? AND email = ?`,
-      favorite ? 1 : 0, Date.now(), email, id, email,
-    );
+    await svc.sql(FAVORITE_SQL, favorite ? 1 : 0, Date.now(), email, id);
     svc.track("room_favorite", { book: id, on: favorite ? 1 : 0 });
     await svc.pokeMe();
     return c.json(ok, 200);
