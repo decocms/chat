@@ -167,11 +167,12 @@ export type Env = {
   CALL_RECORD_ROOMS?: string;
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
-  /** DMs from other deco systems (src/notifyDm.ts, POST /api/notify/dm): the secret they send, the person account
-   *  that the DM comes from, and who can get one (emails with commas, or "*"). Missing: no DM is sent. */
-  NOTIFY_SECRET?: string;
-  NOTIFY_FROM?: string;
-  NOTIFY_DM_TO?: string;
+  /** DMs from other deco systems (src/notifyDm.ts, POST /api/notify/dm): the secret they send and the person account
+   *  that the DM comes from (missing: no DM is sent), and, only while a new system is tested, the people who can get
+   *  one (emails with commas; delete it after the test). */
+  SYSTEM_DM_SECRET?: string;
+  SYSTEM_DM_SENDER?: string;
+  SYSTEM_DM_TEST_ONLY_TO?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
@@ -511,7 +512,7 @@ app.post("/api/calls/recorded", async (c) => {
 });
 // A DM from another deco system to one person (src/notifyDm.ts), for example the corporate card notice.
 app.post("/api/notify/dm", async (c) => {
-  const secret = c.env.NOTIFY_SECRET;
+  const secret = c.env.SYSTEM_DM_SECRET;
   if (
     !secret ||
     !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)

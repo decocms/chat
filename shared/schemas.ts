@@ -1339,7 +1339,7 @@ export const SttResult = z.object({
 export type SttResult = z.infer<typeof SttResult>;
 // The room's call (src/calls.ts): the browser's WebRTC negotiation with the SFU goes through these routes.
 export const CallJoinResult = z.object({ session: z.string() });
-/** POST /api/notify/dm, from another deco system (e.g. the corporate card notice): one DM from NOTIFY_FROM to `to`.
+/** POST /api/notify/dm, from another deco system (e.g. the corporate card notice): one DM from SYSTEM_DM_SENDER to `to`.
  *  `key` is the send's client_id: the same key and text again is the same message, never a second one. */
 export const NotifyDmBody = z.object({
   to: z.email().check(z.maxLength(254)),

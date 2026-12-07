@@ -1,8 +1,8 @@
 // One DM from a deco system to one person (POST /api/notify/dm), for example the corporate card notice to the card's
-// owner. The sender is NOTIFY_FROM: a person account of the company. A colleague can DM a colleague without a
+// owner. The sender is SYSTEM_DM_SENDER: a person account of the company. A colleague can DM a colleague without a
 // message request (canDm, src/dm.ts), so the DM opens at once and the person gets the push of a DM.
-// NOTIFY_DM_TO says who can get one: emails with commas, or "*" for everyone. Missing or empty: nobody. Thus a new
-// system sends to one person first, and a person adds the others when it works.
+// SYSTEM_DM_TEST_ONLY_TO is for the test of a new system: while it is set (emails with commas), only these people
+// get a DM. Delete it when the test is done: then each person that the sender can DM gets one.
 import type { Env } from "./index";
 import type { NotifyDmBody, PostMessageResult } from "../shared/schemas";
 
@@ -12,7 +12,11 @@ export type NotifyDmResult =
 
 type NotifyEnv = Pick<
   Env,
-  "NOTIFY_FROM" | "NOTIFY_DM_TO" | "SESSION_SECRET" | "DB" | "BOOK"
+  | "SYSTEM_DM_SENDER"
+  | "SYSTEM_DM_TEST_ONLY_TO"
+  | "SESSION_SECRET"
+  | "DB"
+  | "BOOK"
 >;
 
 /** The DM and the post, given by the Worker (src/index.ts): the tests give stand-ins. */
@@ -29,13 +33,13 @@ export type NotifyDeps = {
   ): Promise<PostMessageResult>;
 };
 
-/** True when `to` is in the list (emails with commas, case ignored), or the list is "*". */
-export function mayNotify(list: string | undefined, to: string): boolean {
-  const allowed = (list ?? "")
+/** True when there is no test list, or `to` is in it (emails with commas, case ignored). */
+export function mayNotify(testOnly: string | undefined, to: string): boolean {
+  const list = (testOnly ?? "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  return allowed.includes("*") || allowed.includes(to.trim().toLowerCase());
+  return !list.length || list.includes(to.trim().toLowerCase());
 }
 
 export async function notifyDm(
@@ -43,10 +47,10 @@ export async function notifyDm(
   body: NotifyDmBody,
   deps: NotifyDeps,
 ): Promise<NotifyDmResult> {
-  const from = env.NOTIFY_FROM?.trim().toLowerCase();
+  const from = env.SYSTEM_DM_SENDER?.trim().toLowerCase();
   if (!from) return { ok: false, status: 503, error: "not configured" };
   const to = body.to.trim().toLowerCase();
-  if (to === from || !mayNotify(env.NOTIFY_DM_TO, to))
+  if (to === from || !mayNotify(env.SYSTEM_DM_TEST_ONLY_TO, to))
     return { ok: false, status: 403, error: "recipient not allowed" };
   const room = await deps.openDm(env, from, to);
   if (!room) return { ok: false, status: 404, error: "cannot dm" };
