@@ -5373,8 +5373,12 @@ export class Book extends DurableObject<Env> {
     }
     if (!author)
       return { ok: false, error: "only its author can edit a message" };
-    // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one.
-    text = await this.linkText(clipText(text.trim(), MESSAGE_TEXT_LIMIT));
+    // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one. With its author,
+    // as a new message is linked (addMessage), so the author's own short `@<agent>` links the same way.
+    text = await this.linkText(
+      clipText(text.trim(), MESSAGE_TEXT_LIMIT),
+      row.author,
+    );
     if (!text)
       return { ok: false, error: "empty message: to remove it, delete it" };
     const secret = findSecret(text);

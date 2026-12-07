@@ -5122,6 +5122,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: A new rule block for the living document (one more block on each turn; `answer-in-doc` already goes with each read). Keep the empty sections and only change the text (the empty template stays the first thing that people see).
 - Risk: low. Agents rewrite documents more often. `doc-history` keeps each version.
 - Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
+
+### 2026-12-07 · fix/mention-render-edit-autocomplete · Plain @tags of members are chips; the editor has the @ list
+
+- Agent: Claude Opus 5.5
+- Context: Cecilia (deco.chat room f94aedb83899, thread 9e8ac7f6): in a sent message, `@pamela` and `@camudo` were plain text and `@valls` was a chip. The server links a member only when the member has a `users.uid`, so the stored text had one link and two plain tags. The web reads a message with a link as "exact" (PR 3) and showed only its links as chips. The server reads all three as mentions and notifies them. She also asked for the composer's @ list in the editor of a sent message.
+- Decision:
+  - A message with links and no stored refs shows a plain `@tag` that names a member as a chip, by the same rule as the server (`mentionWho`). A message with stored refs is still read only by its refs. `@vibe` is not a chip in a message with links. Agents are still chips only by link or refs.
+  - The editor of a sent message shows the composer's @ list (`mentionPicks`) with the same rows (`MentionOptions.svelte`, taken out of `ComposerForm.svelte`, so that both use one component). A pick inserts the plain `@handle`, because the editor is a plain textarea that shows mention links as `@names`. The server links it on save, as before, now with the author (as `addMessage` does), so the author's short `@<agent>` links too. The editor has no "Convidar" rows (an edit does not bring people into the room) and no purple tint.
+  - An edit does not notify the people that it adds. That is the existing rule ("Its mentions are not re-woken", `changeMessage`). I did not change it.
+- Other options: Give a uid to each member that has none (a data fix, not product code). Use `ChatField` in the editor (chips while you edit, but a larger change). Notify the people that an edit adds.
+- Risk: low. A plain tag that names a member was already a mention for the server; only the web view changes.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-07 · chore/purge-deco-chat · The old product name is purged

@@ -1200,3 +1200,26 @@ test("room.here: opened only on the open (services writes opened_at and pokes /a
   const open = (here = true): boolean => book.roomHere("abcdef", other, "main", here).opened;
   expect([open(), open(), open(false), open()]).toEqual([true, false, false, true]);
 });
+
+test("an edit links its @tags as a new message does: people by uid, the author's own short @agent too", async () => {
+  const { book, db } = fixture();
+  const uid = "0123456789abcdef0123456789";
+  book.linkContext = async () => ({
+    members: [email, owner, other],
+    names: {},
+    handles: { [other]: "outro" },
+    uids: { [other]: uid },
+    agents: [{ agent_id: "a_1", owner: email, name: "claude" }],
+  });
+  const id = book.addMessage("main", email, "oi").id;
+  expect(
+    await book.changeMessage(
+      id,
+      { email, agent: false },
+      "oi @outro e @claude",
+    ),
+  ).toEqual({ ok: true });
+  expect(row(db, id).text).toBe(
+    `oi [@outro](https://chat.decocms.com/u/${uid}) e [@member-claude](https://chat.decocms.com/a/a_1)`,
+  );
+});

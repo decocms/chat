@@ -94,8 +94,14 @@ function mentions(text: string, context: RichContext): RichNode[] {
       at = start + token.raw.length + 1;
       continue;
     }
-    // A message with refs or links names people only through them (PR 3): its other @tags stay text.
-    if (!who || context.author?.exact) continue;
+    // A message with stored refs names people only through them (PR 3): its other @tags stay text. A message with
+    // links and no refs (every new one) keeps a plain @tag for a member the server could not link (no uid): the server
+    // resolves and notifies it by the same rule (resolveRefs), so it is a chip here too.
+    if (
+      !who ||
+      (context.author?.exact && (context.author.refs || who === "ai"))
+    )
+      continue;
     if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
     // Shown as the person's @handle today (whoever typed @rafael before they became @valls sees @valls).
     const current = who === "ai" ? null : context.room.handles?.[who!];
