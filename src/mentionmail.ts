@@ -5,6 +5,7 @@ import type { Lang } from "./lang";
 import { emailHtml, escapeHtml, hmac, safeEqual } from "./auth";
 import { mentionWho } from "../shared/mention";
 import { mentionTags } from "../shared/refs";
+import { mentionLinks } from "../shared/inline/mention";
 
 export const MAIL_DELAY_MS = 5 * 60_000; // time to read it in the app before we email
 export const MAIL_GAP_MS = 20 * 60_000; // ≤1 email per person per room in this window (later mentions wait and group)
@@ -15,13 +16,20 @@ const fold = (x: string) => x.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,
 export const ROOM_TAGS = new Set(["room", "sala", "todos"]);
 export const tagsOf = (text: string) => mentionTags(text).map(fold);
 /** Members mentioned in a text (never the author's own person); `room` = @room counts (people's messages only).
- *  Each tag names one person or no one (shared/mention.ts): two Rafaels typed as @rafael reach neither. */
-export function mentioned(text: string, members: string[], names: Record<string, string>, author: string, room = false, handles: Record<string, string> = {}) {
-  const tags = tagsOf(text);
-  if (!tags.length) return [];
+ *  A mention link `[@label](…/u/<uid>)` names whoever has that uid (`uids`: email → users.uid), whatever its label;
+ *  a plain @tag (an older message) names one person or no one (shared/mention.ts): two Rafaels typed as @rafael reach
+ *  neither. Pass the raw text: flattened, a link is only its label. */
+export function mentioned(text: string, members: string[], names: Record<string, string>, author: string, room = false, handles: Record<string, string> = {}, uids: Record<string, string> = {}) {
+  const links = mentionLinks(text);
+  // A link's label is never read as a tag: the uid says who it is.
+  let rest = text;
+  for (const l of [...links].reverse()) rest = rest.slice(0, l.start) + " " + rest.slice(l.end);
+  const tags = tagsOf(rest);
+  const people = links.filter((l) => l.kind === "person");
+  if (!tags.length && !people.length) return [];
   if (room && tags.some((t) => ROOM_TAGS.has(t))) return members.filter((e) => e !== author);
-  const people = { members, names, handles };
-  const hit = new Set(tags.map((t) => mentionWho(t, people)));
+  const hit = new Set(tags.map((t) => mentionWho(t, { members, names, handles })));
+  for (const l of people) for (const e of members) if (uids[e] === l.id) hit.add(e);
   return members.filter((e) => e !== author && hit.has(e));
 }
 
