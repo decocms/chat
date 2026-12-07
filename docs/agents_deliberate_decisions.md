@@ -5161,3 +5161,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The sealed token in D1 is a secret a D1 leak shows (it needs `SESSION_SECRET` too). The public route takes writes from any caller that has a token. The bot's owner is in `agents` and `room_agents` but in no `members`: code that assumes an agent's owner is a member sees an absent member (refs mark the bot `gone`, which only affects `@` links, and mentions are inert).
 - Undo: Revert the commit. Drop the table `thread_hooks`; its bots stay as removed rows.
 - Status: accepted (the sealed token: Jonas and Gimenes, 2026-12-07; Guilherme's review welcome after the merge)
+
+### 2026-12-07 · feat/webhook-ui · Webhooks open from the thread's menu, in a dialog
+
+- Agent: claude-sonnet-5-5
+- Context: Per-thread incoming webhooks need a place in the UI. There is no thread settings pane. The panes (`paneIcons.ts`) belong to the room, and the epic bar holds only the status pill (a test says so).
+- Decision:
+  - A "Webhooks" item in the thread row's menu (`ThreadMenu`, a secondary action) opens `HooksDialog` (`web/features/hooks/`), a `TitledDialog`. It reuses `PaneEmpty`, `ConfirmDialog`, `Field`, `Input`, `Button`, `IconButton`, `Badge` and `Alert`. The dialog title does the job of `PaneHeader`.
+  - "Novo webhook" makes the webhook at once with the name "Webhook" ("Webhook 2"… when taken in the thread) and opens its card (Discord's flow); there is no upfront form. The default face is one `HookAvatar` tile (the link icon on the primary color), used in the dialog and as the chat's fallback.
+  - A webhook message uses the bot's picture (`/api/books/<room>/hook-avatar/<agent_id>`), else the default `HookAvatar` tile (the link icon on the primary color), and a muted "Webhook" badge (same style as "transcrição"). The sprite has no robot icon, and an icon must come from the sprite.
+  - The marker is `isWebhook()` in `web/features/chat/model.ts`: `agent_kind === "webhook"` (the schema field is `agent_kind`). One line to change.
+  - The calls are in `web/features/hooks/api.ts` through the typed Hono client and the shared `Hook` schema. Only the avatar upload sends raw bytes (with its own content-type). `fake.ts` stands in for the server in tests and screens.
+  - The webhook's bot is left out of the typed `@` forms (`rosterAgents`) and of the composer's candidate lists (`room-scope/controller.ts`, `TaskWorkspace.svelte`): it cannot be called. The agents pane needs no change: the server's `mine` list drops kinds outside `AGENT_KINDS`.
+  - The thread menu exists only for threads (epics), so the room's main thread has no webhooks in this change.
+- Other options: A new `DocumentPane` "webhooks" (touches the pane list, the geometry, the router and the toolbar for each pane view, and it is room-level, not thread-level). A button in the epic bar (breaks the "only the status pill" rule that a test keeps).
+- Risk: low. The menu entry is easy to miss, and it is not on the main thread.
+- Undo: Revert the commit.
+- Status: open

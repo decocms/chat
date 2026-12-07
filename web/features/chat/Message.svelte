@@ -22,6 +22,7 @@
     issueParts,
     messageKind,
     messageAuthor,
+    isWebhook,
     mentionAuthor,
     quoteSnippet,
     newThreadId,
@@ -41,6 +42,7 @@
     agentVia,
   } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
+  import HookAvatar from "../hooks/HookAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -504,6 +506,12 @@
           )}{:else if m.author === "ai"}<VibeCube
             size="base"
             class="text-base"
+          />{:else if isWebhook(m)}<!-- A webhook is a system, not a person's agent: a plain tile, no person in the corner. -->
+          <HookAvatar
+            data-avatar="webhook"
+            src={m.agent_id
+              ? `/api/books/${encodeURIComponent(room.id)}/hook-avatar/${encodeURIComponent(m.agent_id)}`
+              : null}
           />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
           <CardPopover
             email={m.author}
@@ -563,16 +571,21 @@
               class={[
                 // The name is as big as the message under it; only the weight differs.
                 "text-[0.875rem] leading-5 font-semibold max-md:text-[1.0625rem] max-md:leading-6",
-                m.kind === "agent"
+                m.kind === "agent" && !isWebhook(m)
                   ? AGENT_NAMES[agentProvider(agentVia(m))]
                   : "text-foreground",
               ]}>{author(m)}</span
-            >{/snippet}{#if m.author === "ai"}{@render name()}{:else}<!-- A click on the name opens the same card as one on the avatar (Gimenes). --><CardPopover
+            >{/snippet}{#if m.author === "ai" || isWebhook(m)}{@render name()}{:else}<!-- A click on the name opens the same card as one on the avatar (Gimenes). --><CardPopover
               email={m.author}
               agent={agentCard}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
               ondm={actions.openPerson}>{@render name()}</CardPopover
-            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if m.tag === "done"}<Badge
+            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if isWebhook(m)}<Badge
+              size="sm"
+              class="select-none"
+              variant="muted"
+              data-webhook-mark>{vb.t("Webhook")}</Badge
+            >{/if}{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -14,6 +14,7 @@ import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 import { dmId } from "../src/dm";
 import { MIN_CLI } from "../src/minCli";
 import { switchOn } from "./test-mcp";
+import { fakeHooksFetch } from "../web/features/hooks/fake";
 
 const base = process.env.SCREENS_ORIGIN ?? "http://127.0.0.1:8797";
 const args = process.argv.slice(2);
@@ -2420,6 +2421,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
@@ -3517,6 +3519,123 @@ async function searchScreens(
       "phone: the Search pane stayed over the chat after a tap on a match",
     );
   await shot(phone, "search-phone-jump-390.png");
+}
+
+/**
+ * A thread's Webhooks dialog (--webhooks), at 1440 px: the thread row's menu with "Webhooks", the empty state, "Novo webhook" (made at once, card open), the list
+ * with its URL and warning, and the revoke confirmation. The Worker has no /hooks routes before feat/webhook-server,
+ * so the four routes are answered by the in-memory fake (web/features/hooks/fake.ts); drop `page.route` when it lands.
+ * The run fails if the new webhook's URL is not on screen or the revoke leaves it in the list.
+ */
+async function webhookScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const thread = "c0000001";
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const page = await context.newPage();
+  const fake = fakeHooksFetch();
+  // The fake's picture URLs: a small test PNG (the real route serves the uploaded bytes, members only).
+  const picture = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAoUlEQVR4nO3WsQnAMBBDUU/iSTJYRvRMruKAwdjcoSIEqRBcdype+Uu9W3i9XeH9vS9SmvEKQERNAOJqThBds4EUNAskopkgHc0LktKkIJZmvAIQUROAuJoTRNdsIAXNAoloJkhH07P8YGlSEEtT3UPuoe979xDau4fQ3j2E9u4htHcPob17CO3dQ2jvHkJ79xDau4fQ3j2E9u4htHcPof0DUGQe4k86v9wAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page.route("**/hook-avatar/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: picture }),
+  );
+  await page.route("**/threads/*/hooks**", async (route) => {
+    const request = route.request();
+    const answer = await fake(request.url(), {
+      method: request.method(),
+      headers: request.headers(),
+      // A picture goes as raw bytes, anything else as JSON text.
+      body: request.headers()["content-type"]?.startsWith("image/")
+        ? new Blob([request.postDataBuffer() ?? new Uint8Array()])
+        : (request.postData() ?? undefined),
+    });
+    await route.fulfill({
+      status: answer.status,
+      contentType: "application/json",
+      body: await answer.text(),
+    });
+  });
+  const id = await threadRoom(
+    "Sala com webhooks",
+    [{ id: thread, title: "Fechamento de hoje", status: "doing" }],
+    page,
+    "bia@example.test",
+  );
+  const shot = async (file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  await page.goto(`${base}/b/${id}?t=${thread}`, { waitUntil: "networkidle" });
+  await page.locator("[data-inbox-chip=all]").click();
+  const row = page.locator(`[data-room-sidebar] [data-inbox-row="${thread}"]`);
+  await row.waitFor();
+  await row.click({ button: "right" });
+  await shot("webhooks-menu-1440.png");
+  await page.locator("[data-thread-menu-hooks]").click();
+  await page
+    .locator("[data-hooks]")
+    .getByText("Nenhum webhook ainda")
+    .waitFor();
+  await shot("webhooks-empty-1440.png");
+  // "Novo webhook" makes one at once, named Webhook, with its card open (default tile, URL, curl).
+  await page.locator("[data-hook-new]").click();
+  const url = page.locator("[data-hook] [data-hook-url]");
+  await url.waitFor();
+  if (!(await url.textContent())?.includes("/hooks/"))
+    throw new Error("webhooks: the new URL is not on screen");
+  if ((await page.locator("[data-hook-name]").inputValue()) !== "Webhook")
+    throw new Error("webhooks: the default name is not Webhook");
+  await shot("webhooks-created-1440.png");
+  // Rename in the card (saves when the field loses focus), then a picture.
+  await page.locator("[data-hook-name]").fill("Contas a pagar");
+  await page.locator("[data-hook-name]").blur();
+  await page
+    .locator("[data-hook-toggle]")
+    .getByText("Contas a pagar")
+    .waitFor();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("[data-hook-image]").click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "logo.png",
+    mimeType: "image/png",
+    buffer: picture,
+  });
+  await page.locator("[data-hook-card] [data-webhook-picture]").waitFor();
+  await shot("webhooks-picture-1440.png");
+  // A file over 256 KB is refused before the upload.
+  const second = page.waitForEvent("filechooser");
+  await page.locator("[data-hook-image]").click();
+  await (
+    await second
+  ).setFiles({
+    name: "big.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(256_001),
+  });
+  await page
+    .locator("[data-hooks]")
+    .getByText("A imagem passa de 256 KB")
+    .waitFor();
+  await shot("webhooks-too-big-1440.png");
+  await page.locator("[data-hook-revoke]").click();
+  await page.getByRole("alertdialog").waitFor();
+  await shot("webhooks-revoke-1440.png");
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Revogar" })
+    .click();
+  await page.locator("[data-hook]").waitFor({ state: "detached" });
+  await context.close();
 }
 
 /**

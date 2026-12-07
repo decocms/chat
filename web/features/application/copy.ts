@@ -714,6 +714,55 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
+  Webhooks: "Webhooks",
+  Webhook: "Webhook",
+  "Nome do webhook": "Webhook name",
+  Financeiro: "Finance",
+  "Novo webhook": "New webhook",
+  "Um endereço que outro sistema usa para postar nesta thread, sem conta.":
+    "An address that another system uses to post in this thread, with no account.",
+  "Nenhum webhook ainda": "No webhooks yet",
+  "Crie um webhook e use a URL para postar aqui a partir do financeiro, da loja ou do CI. As mensagens não acordam agents.":
+    "Create a webhook and use its URL to post here from finance, a store or CI. Its messages do not wake agents.",
+  "Qualquer pessoa com esta URL pode postar nesta thread. Trate como senha; se vazar, gire o token.":
+    "Anyone with this URL can post in this thread. Treat it like a password; if it leaks, rotate the token.",
+  "usado {when}": "used {when}",
+  "nunca usado": "never used",
+  Girar: "Rotate",
+  "Copiar URL": "Copy URL",
+  "Revogar webhook": "Revoke webhook",
+  Revogar: "Revoke",
+  "Girar o token do webhook": "Rotate the webhook token",
+  "Revogar o webhook {name}? Quem usa essa URL passa a receber erro e as mensagens antigas ficam na thread.":
+    "Revoke the webhook {name}? Anyone using that URL gets an error from now on, and its old messages stay in the thread.",
+  "Girar o token de {name}? A URL atual para de funcionar e a nova aparece na lista.":
+    "Rotate the token of {name}? The current URL stops working and the new one shows in the list.",
+  "Não deu pra criar o webhook. Tente de novo.":
+    "Couldn't create the webhook. Try again.",
+  "Não deu pra revogar o webhook. Tente de novo.":
+    "Couldn't revoke the webhook. Try again.",
+  "Não deu pra girar o token. Tente de novo.":
+    "Couldn't rotate the token. Try again.",
+  "Não deu pra carregar os webhooks.": "Couldn't load the webhooks.",
+  "A imagem está vazia. Escolha outra.":
+    "The image is empty. Pick another one.",
+  "Use uma imagem PNG, JPEG ou WebP.": "Use a PNG, JPEG or WebP image.",
+  "A imagem passa de 256 KB. Escolha uma menor.":
+    "The image is over 256 KB. Pick a smaller one.",
+  "Não deu pra enviar a imagem. Tente de novo.":
+    "Couldn't upload the image. Try again.",
+  "Não deu pra remover a imagem. Tente de novo.":
+    "Couldn't remove the image. Try again.",
+  "Não deu pra renomear o webhook. Tente de novo.":
+    "Couldn't rename the webhook. Try again.",
+  "PNG, JPEG ou WebP, até 256 KB. Opcional: sem imagem usa o ícone padrão.":
+    "PNG, JPEG or WebP, up to 256 KB. Optional: with no image, the default icon is used.",
+  "Nome que aparece nas mensagens": "The name shown on messages",
+  "Como usar": "How to use",
+  "Olá do webhook": "Hello from the webhook",
+  "Trocar imagem": "Change image",
+  "Remover imagem": "Remove image",
+  Renomear: "Rename",
   "Iniciar chamada": "Start a call",
   "Ligar para {name}": "Call {name}",
   "Fechar {pane}": "Close {pane}",
@@ -734,7 +783,6 @@ const EN: Readonly<Record<string, string>> = {
   anexo: "attachment",
   "Abrir documento": "Open document",
   "Fechar documento": "Close document",
-  Renomear: "Rename",
   "Editar sala": "Edit room",
   "Editar sala…": "Edit room…",
   "Trocar de conversa": "Switch conversation",

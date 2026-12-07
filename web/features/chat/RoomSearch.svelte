@@ -21,6 +21,8 @@
     type SearchFilter,
   } from "./roomSearch";
   import RoomSearchField from "./RoomSearchField.svelte";
+  import HookAvatar from "../hooks/HookAvatar.svelte";
+  import { isWebhook } from "./model";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
@@ -212,6 +214,8 @@
           {#if hit.author === "ai"}<VibeCube
               size="sm"
               class="text-sm"
+            />{:else if isWebhook(hit)}<HookAvatar
+              class="size-8 rounded-lg"
             />{:else if hit.kind === "agent"}<span
               class="relative size-8 shrink-0"
               ><AgentMark
@@ -235,17 +239,22 @@
                 class={[
                   "truncate text-sm font-semibold",
                   hit.kind === "agent" &&
+                    !isWebhook(hit) &&
                     AGENT_NAMES[agentProvider(agentVia(hit))],
                 ]}
                 >{hit.author === "ai"
                   ? "@vibe"
-                  : hit.kind === "agent"
-                    ? vb.t("{via} de {who}", {
-                        via: hit.agent_name || hit.via || "agent",
-                        who: vb.name(hit.author),
-                      })
-                    : vb.name(hit.author)}</b
-              >{#if hit.kind === "agent"}<Badge size="sm">agent</Badge
+                  : isWebhook(hit)
+                    ? hit.agent_name || vb.t("Webhook")
+                    : hit.kind === "agent"
+                      ? vb.t("{via} de {who}", {
+                          via: hit.agent_name || hit.via || "agent",
+                          who: vb.name(hit.author),
+                        })
+                      : vb.name(hit.author)}</b
+              >{#if isWebhook(hit)}<Badge size="sm" variant="muted"
+                  >{vb.t("Webhook")}</Badge
+                >{:else if hit.kind === "agent"}<Badge size="sm">agent</Badge
                 >{/if}<span class="shrink-0 text-muted-foreground"
                 >{vb.ago(hit.ts)}</span
               >{#if hit.thread !== "main" && epicTitle(hit.thread)}<span

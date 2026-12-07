@@ -19,6 +19,7 @@
     onclose,
     oncopy,
     onstatus,
+    onhooks,
   }: {
     epic: Epic;
     point: MenuPoint;
@@ -27,6 +28,8 @@
     onclose: () => void;
     oncopy: () => void;
     onstatus: () => void;
+    /** Open the thread's webhooks (HooksDialog). */
+    onhooks: () => void;
   } = $props();
   // The menu opens at the pointer: a zero-size box there is its anchor.
   const anchor = $derived({
@@ -78,6 +81,12 @@
         )}{:else}<Icon icon="check-circle" />{t(
           "Marcar como feita",
         )}{/if}</DropdownMenuItem
+    >
+    <DropdownMenuItem
+      class={itemClass}
+      data-thread-menu-hooks
+      onSelect={onhooks}
+      ><Icon icon="link-01" />{t("Webhooks")}</DropdownMenuItem
     >
   </DropdownMenuContent>
 </DropdownMenu>
