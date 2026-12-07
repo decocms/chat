@@ -120,6 +120,7 @@ async function startThread(
     backlog?: boolean;
     answer?: boolean;
     placement?: "same" | "sibling" | "child";
+    doer?: string;
   } = {},
 ) {
   const out = await f.book.agentEpic(
@@ -134,6 +135,7 @@ async function startThread(
     opts.backlog ?? false,
     opts.answer ?? false,
     opts.placement,
+    opts.doer,
   );
   if (!out.ok || !("epic_id" in out))
     throw Error(`no epic: ${JSON.stringify(out)}`);
@@ -309,7 +311,10 @@ const taskRow = (f: ReturnType<typeof fixture>, title: string) =>
 
 test("start_thread's tasks are its agent's; add_task takes an agent id or a person's email", async () => {
   const f = fixture();
-  const id = await startThread(f, gimenes, "Layout novo", { agent: "a_g1" });
+  const id = await startThread(f, gimenes, "Layout novo", {
+    agent: "s_g1",
+    doer: "a_g1",
+  });
   expect(taskRow(f, "Fazer")).toMatchObject({ owner: gimenes, agent: "a_g1" });
   expect(
     await f.book.agentEdit("abcdef", gimenes, "add_task", {
@@ -344,7 +349,10 @@ test("start_thread's tasks are its agent's; add_task takes an agent id or a pers
 
 test("an agent closes its thread only when no person's task is open", async () => {
   const f = fixture();
-  const id = await startThread(f, gimenes, "Deploy da home", { agent: "a_g1" });
+  const id = await startThread(f, gimenes, "Deploy da home", {
+    agent: "s_g1",
+    doer: "a_g1",
+  });
   await f.book.agentEdit("abcdef", gimenes, "add_task", {
     epic_id: id,
     title: "Revisar em prod",
@@ -380,7 +388,10 @@ test("an agent closes its thread only when no person's task is open", async () =
 
 test("an agent's task in review waits on no person; a person's does", async () => {
   const f = fixture();
-  const id = await startThread(f, gimenes, "PR do login", { agent: "a_g1" });
+  const id = await startThread(f, gimenes, "PR do login", {
+    agent: "s_g1",
+    doer: "a_g1",
+  });
   await f.book.agentEdit("abcdef", gimenes, "add_task", {
     epic_id: id,
     title: "Aprovar o PR",

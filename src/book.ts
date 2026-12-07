@@ -9280,6 +9280,8 @@ export class Book extends DurableObject<Env> {
     backlog = false,
     answer = false,
     placement?: "same" | "sibling" | "child",
+    /** The calling agent's `a_` id: it does the new tasks (their owner stays its person). */
+    doer?: string,
   ) {
     // addMessage links with the room as last read (linkNow): read it fresh for this write.
     await this.linkContext().catch(() => {});
@@ -9509,7 +9511,7 @@ export class Book extends DurableObject<Env> {
       (tasks.length ? tasks : [t]).slice(0, 12).map((title) => ({
         title,
         owner: backlog || answer ? undefined : email,
-        agent: backlog || answer ? undefined : agent || undefined,
+        agent: backlog || answer ? undefined : doer,
       })),
       [email.toLowerCase()],
       why,

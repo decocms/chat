@@ -57,25 +57,43 @@
   const done = $derived(list?.tasks.filter((task) => task.done).length ?? 0);
   // A task's owner is a person (a review, an approval) or one of their agents (the work), Gui, thread 8b5d4a26.
   // The agents are the room's (its receipts carry each agent's a_ id, @name and kind); an agent's value is its id.
-  const agents = $derived(
-    [
-      ...new Map(
-        (room.receipts ?? [])
-          .filter(
-            (r) =>
-              r.agent_id && r.name && (room.members ?? []).includes(r.email),
-          )
-          .map((r) => [r.agent_id!, r]),
-      ).values(),
-    ].map((r) => ({
-      value: r.agent_id!,
-      label: vb.t("{via} de {who}", {
-        via: r.name!,
-        who: r.email === room.me ? vb.t("você") : vb.name(r.email),
-      }),
-      kind: r.kind ?? r.name ?? null,
-    })),
-  );
+  // An agent of a task that the receipts do not know yet shows as "agent de <person>".
+  const agentLabel = (via: string, email: string) =>
+    email === room.me
+      ? vb.t("seu {via}", { via })
+      : vb.t("{via} de {who}", { via, who: vb.name(email) });
+  const agents = $derived([
+    ...new Map([
+      ...(list?.tasks ?? []).flatMap((task) =>
+        task.agent && task.owner
+          ? [
+              [
+                task.agent,
+                {
+                  value: task.agent,
+                  label: agentLabel("agent", task.owner),
+                  kind: null as string | null,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+      ...(room.receipts ?? []).flatMap((r) =>
+        r.agent_id && r.name && (room.members ?? []).includes(r.email)
+          ? [
+              [
+                r.agent_id,
+                {
+                  value: r.agent_id,
+                  label: agentLabel(r.name, r.email),
+                  kind: r.kind ?? r.name,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+    ]).values(),
+  ]);
   const owners = $derived([
     {
       value: "",

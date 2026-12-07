@@ -3455,6 +3455,8 @@ async function call(
           a.placement === "child"
           ? a.placement
           : undefined,
+        // Its tasks are this agent's (its `a_` id in the room; Gui, thread 8b5d4a26).
+        (await selfOf(db, me, id)).id,
       );
       // An owner is never chosen at creation (an old client may still send one): the thread is the request author's.
       const ownerNote = str(a.owner)
