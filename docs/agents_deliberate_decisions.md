@@ -5122,6 +5122,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: A new rule block for the living document (one more block on each turn; `answer-in-doc` already goes with each read). Keep the empty sections and only change the text (the empty template stays the first thing that people see).
 - Risk: low. Agents rewrite documents more often. `doc-history` keeps each version.
 - Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
+- Status: open
 
 ### 2026-12-07 · fix/mention-render-edit-autocomplete · Plain @tags of members are chips; the editor has the @ list
 
