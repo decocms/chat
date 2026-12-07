@@ -3994,12 +3994,13 @@ export class Book extends DurableObject<Env> {
       human && this.isDm
         ? members.filter((e) => e !== m.author)
         : mentioned(
-            flatText(m.text),
+            m.text, // raw-text: a mention link names its uid, not its label
             members,
             await this.names(),
             m.author,
             human,
             await this.handles(),
+            await this.uids(),
           );
     if (!who.length) return;
     // No push here: the mention made the conversation unread for them, and that change pushes (pingUnread).
@@ -11158,9 +11159,10 @@ export class Book extends DurableObject<Env> {
         since,
       )
       .toArray()
-      .map((m) => ({ ...m, text: flatText(m.text) }));
+      .map((m) => ({ ...m, raw: m.text, text: flatText(m.text) }));
     if (!msgs.length) return;
     const w = await this.waitNames();
+    const uids = await this.uids();
     const live = new Set<number>(JSON.parse(this.get("waits_live") ?? "[]"));
     const DB = this.env.DB;
     let cost = 0;
@@ -11231,7 +11233,8 @@ export class Book extends DurableObject<Env> {
         // A person who @mentions someone says who it is for: only the people tagged wait on it, not whoever Jev also
         // reads into it. An agent's message has no tags of its own.
         const tagged = person
-          ? mentioned(m.text, w.members, w.names, m.author, false, w.handles) // raw-text: msgs are flattened when read (findWaits)
+          ? // raw-text: a mention link names its uid, not its label
+            mentioned(m.raw, w.members, w.names, m.author, false, w.handles, uids)
           : [];
         const asked = others.filter((e, i) =>
           tagged.length
