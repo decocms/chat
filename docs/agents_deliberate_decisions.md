@@ -5204,3 +5204,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: remove `move` from `VIBE_POSTS_ALWAYS`, or remove the `vibeSay("move", …)` call in `Book.agentEdit` `move_message`.
 - Status: open
+
+### 2026-12-07 · fix/auto-approve-no-message · "Aprovar tudo" stores no message for an approval
+
+- Agent: claude-opus-5-5
+- Context: Dex: with "Aprovar tudo" on, each approved permission was still a line "⏸ Seu Claude pede permissão: …" in the DM. A browser task made dozens of them in minutes. He asked for no chat message, "at most a collapsed record, or a log outside the feed". This replaces the closed record of fix/approve-all-silent (above).
+- Decision:
+  - `Book.agentPost` stores no message for a permission ask that "Aprovar tudo" approved. It only does what any agent post does for the work: a blocked ack goes back to doing, a doing ack stays live, and the room shows ✻.
+  - The answer is `{ ok: true, id: AUTO_APPROVED_ID, auto_approved: true }` (`src/privateAsk.ts`, `-1`, never a real message). `permission.sh` 1.10.14 and later allows at once. An older hook calls `permission_wait` with that id: it answers `allow` while the setting is on, and `closeAsk` finds no message.
+  - The only trace is the analytics event `permission_auto_approved` (`at: "post"`). No new interface.
+  - The server decides, so every plugin version and every app (web, Android, iOS) gets the change. The hook is not changed, so no release is necessary. Its comment still says "a quiet closed record": correct it with the next change to the plugin.
+  - Unchanged: an ask that the server could not approve at the post goes out as the usual ask, with push, chime and user center row. Then `permission_wait` closes it as approved (`closed: "auto"`), and the app shows it as before. Records stored before this change stay in the rooms.
+- Other options: keep the row and hide it from every read (state, pages, live sync, search, `read_room`), which is many paths for one row that nobody reads; hide `closed: "auto"` rows only in the web app (Android and iOS still show them, and it also hides the asks that failed to auto-approve); a collapsed line in the chat (new interface, and each other app must draw it too).
+- Risk: low. It changes only the asks of a person who turned the setting on. That person can no longer see in the room which tools ran without a question.
+- Undo: revert the commit.
+- Status: open

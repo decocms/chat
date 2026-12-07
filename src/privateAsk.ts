@@ -16,9 +16,14 @@ export const ASK_OPENER = new RegExp(`^(${ASK_OPENERS.join("|")})`);
 /** A permission ask, the one kind "Aprovar tudo" approves; not a ❓ question. */
 export const isPermissionAsk = (text: string) => PERMISSION_OPENERS.some((o) => text.startsWith(o));
 
+/** The `id` that `post` answers for a permission ask that "Aprovar tudo" approved (Book.agentPost): no message was
+ *  stored (Dex: a record per tool call filled the chat). A hook before 1.10.14 still waits on it: permission_wait
+ *  answers "allow" while the setting is on, and closeAsk finds no message. Never the id of a real message. */
+export const AUTO_APPROVED_ID = -1;
+
 /** How the `post` tool sends a hook's question when "Aprovar tudo" may apply (src/agent.ts, Gimenes thread 5295eb60):
- *  a permission ask (`eligible`) of a person with it on goes out approved and silent (send(true)); with it off, or if
- *  reading the setting or the silent post fails, it goes out as the usual ask (send(false)), which notifies. */
+ *  a permission ask (`eligible`) of a person with it on is approved with no message (send(true)); with it off, or if
+ *  reading the setting or that call fails, it goes out as the usual ask (send(false)), which notifies. */
 export async function sendAsk<T extends { ok: boolean }>(eligible: boolean, autoOn: () => Promise<boolean>, send: (autoApproved: boolean) => Promise<T>): Promise<T> {
   const auto = eligible && (await autoOn().catch(() => false));
   const posted = auto ? await send(true).catch(() => null) : null;
