@@ -43,6 +43,7 @@ import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
+import { ownClientPid } from "./clientPid";
 import {
   codexNewsKey,
   codexWakeFallbackDelay,
@@ -117,8 +118,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.92" */
-const VERSION = "1.10.92";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.93" */
+const VERSION = "1.10.93";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -304,7 +305,10 @@ const codexThread = () =>
  *  stays up after the person closes Codex, so it doesn't count. */
 function codexOpen() {
   try {
-    return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" })
+    return execFileSync("ps", ["-axo", "command="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
       .split("\n")
       .some(
         (c) =>
@@ -3162,25 +3166,6 @@ To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
-/** The pid of the Claude Code or Codex process that runs this listen (an ancestor named claude or codex), else the parent:
- *  the hub keeps the session live while it runs. */
-function claudePid(): number {
-  let pid = process.ppid;
-  try {
-    for (let i = 0; i < 8 && pid > 1; i++) {
-      const [ppid, ...cmd] = execFileSync(
-        "ps",
-        ["-o", "ppid=,comm=", "-p", String(pid)],
-        { encoding: "utf8" },
-      )
-        .trim()
-        .split(/\s+/);
-      if (/(^|\/)(claude|codex)$/i.test(cmd.join(" "))) return pid;
-      pid = Number(ppid);
-    }
-  } catch {}
-  return process.ppid;
-}
 // ---- The hub: one WebSocket per machine for every listening Claude ----
 
 // A notice on the person's socket. It is a JSON-RPC notification ({jsonrpc, method, params}, src/person.ts); the tagged
@@ -4211,6 +4196,7 @@ async function main() {
           LISTEN_PROCESS.test(
             execFileSync("ps", ["-p", String(old), "-o", "command="], {
               encoding: "utf8",
+              stdio: ["ignore", "pipe", "ignore"],
             }),
           )
         )
@@ -4447,7 +4433,7 @@ async function main() {
       if (readJson<{ socket?: boolean } | null>(HUB, null)?.socket !== false) {
         // agent + pid: the hub tells the server which sessions live on this machine while their Claude lives
         // (src/agentPresence.ts).
-        const me = `&agent=${encodeURIComponent(agent)}&pid=${wake ? process.pid : claudePid()}`;
+        const me = `&agent=${encodeURIComponent(agent)}&pid=${wake ? process.pid : ownClientPid()}`;
         const wait = async (since: number) =>
           (await (
             await hubFetch(
