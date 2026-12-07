@@ -5,10 +5,7 @@ import {
   openMention,
   parseRefs,
 } from "../../../shared/refs";
-import {
-  FILE_TYPES as UPLOAD_FILE_TYPES,
-  maxBytes,
-} from "../../../shared/composition";
+import { maxBytes, uploadType } from "../../../shared/composition";
 import { EMOJI } from "../../../shared/emoji";
 import type { Attachment, Message, Room } from "../../../shared/room";
 import type {
@@ -38,9 +35,6 @@ export const AUDIO_EXT: Readonly<Record<string, string>> = {
   webm: "audio/webm",
   flac: "audio/flac",
 };
-export const FILE_TYPES = new Set(UPLOAD_FILE_TYPES);
-export const FILE_ACCEPT =
-  "image/png,image/jpeg,image/webp,image/gif,application/pdf,text/html,.html,.htm,text/markdown,.md,text/plain,.txt,text/csv,.csv,audio/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.webm,.flac";
 export const mediaType = (value: string) =>
   value.split(";")[0].trim().toLowerCase();
 export function normalizeFile(input: File, now = Date.now()): File {
@@ -53,6 +47,7 @@ export function normalizeFile(input: File, now = Date.now()): File {
   if (extension === "csv") type = "text/csv";
   if (AUDIO_EXT[extension] && !type.startsWith("audio/"))
     type = AUDIO_EXT[extension];
+  type = uploadType(type, file.name); // any file: other text as text/plain, the rest a download
   const name =
     !file.name || file.name === "image.png"
       ? `print-${new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`
@@ -63,13 +58,11 @@ export function normalizeFile(input: File, now = Date.now()): File {
   return file;
 }
 export const fileIssue = (file: File) =>
-  !FILE_TYPES.has(mediaType(file.type))
-    ? "type"
-    : file.size > maxBytes(mediaType(file.type))
-      ? "size"
-      : file.size === 0
-        ? "empty"
-        : null;
+  file.size > maxBytes(mediaType(file.type))
+    ? "size"
+    : file.size === 0
+      ? "empty"
+      : null;
 export const fold = (value: string) =>
   value
     .toLowerCase()
@@ -444,8 +437,6 @@ export function composerError(
       "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.",
       { reason: error.slice(8).trim() },
     );
-  if (error.startsWith("file-type:"))
-    return `${error.slice(11).trim()}: ${t("só imagens (png, jpg, webp, gif), PDF, HTML, Markdown, .txt, .csv e áudio.")}`;
   if (error.startsWith("file-size:"))
     return `${error.slice(10).trim()}: ${t("Arquivo maior que o limite: 10MB, ou 50MB para áudio.")}`;
   if (error.startsWith("file-empty:"))

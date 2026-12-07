@@ -8,11 +8,7 @@
   import ChatField from "../composer/ChatField.svelte";
   import ComposerMenuItems from "../composer/ComposerMenuItems.svelte";
   import AttachmentCards from "../composer/AttachmentCards.svelte";
-  import {
-    FILE_ACCEPT,
-    composerError,
-    type PendingAttachment,
-  } from "../composer/model";
+  import { composerError, type PendingAttachment } from "../composer/model";
   import { createApplicationCopy } from "../application/copy";
   import type { PersonalSession } from "./personal";
   import { createHomeSession } from "./session";
@@ -161,7 +157,6 @@
     bind:this={fileInput}
     type="file"
     class="hidden"
-    accept={FILE_ACCEPT}
     multiple
     hidden
     onchange={(event) => {

@@ -5134,11 +5134,7 @@ async function main() {
           webm: "audio/webm",
           flac: "audio/flac",
         } as Record<string, string>
-      )[ext];
-      if (!type)
-        return die(
-          "only png, jpg, webp, gif, pdf, html, md or audio (m4a, mp3, wav, aac, ogg, webm, flac)",
-        );
+      )[ext] ?? "application/octet-stream"; // any file: deco.chat opens other text as text, the rest is a download
       const args: Record<string, unknown> = {
         filename: basename(file),
         content_type: type,

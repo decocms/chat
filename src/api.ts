@@ -29,6 +29,7 @@ const kindsOf = (raw: unknown) => {
 };
 import type { BotFail, HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
+import { uploadType } from "../shared/composition";
 import {
   SttQuery,
   SttResult,
@@ -269,7 +270,6 @@ export interface ApiServices {
     body: ArrayBuffer,
     name: string,
   ): Promise<UploadFileResult>;
-  fileTypes: readonly string[];
   maxBytes(type: string): number;
   sizeError(type: string): string;
   typesError: string;
@@ -732,9 +732,8 @@ const roomPosts = new Hono<ApiCtx>()
         id = c.req.param("id");
       if (!(await svc.isMember(id))) return c.json(forbidden, 403);
       const h = c.req.valid("header");
-      const type = h["content-type"].split(";")[0].trim().toLowerCase();
-      if (!svc.fileTypes.includes(type))
-        return c.json({ error: svc.typesError } satisfies ErrorBody, 415);
+      // Any type: a supported one keeps its viewer, other text opens as text, the rest is a download.
+      const type = uploadType(h["content-type"], h["x-filename"] ?? "");
       try {
         const bytes = await requestBytes(c.req.raw, svc.maxBytes(type));
         if (!(await svc.isMember(id))) return c.json(forbidden, 403);

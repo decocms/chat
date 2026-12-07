@@ -146,6 +146,14 @@ test("file extension/MIME aliases and screenshot names preserve supported upload
     ["note.txt", "application/octet-stream", "text/plain"],
     ["audio.m4a", "application/octet-stream", "audio/x-m4a"],
     ["audio.mp3", "audio/mpeg", "audio/mpeg"],
+    ["session.har", "", "text/plain"],
+    ["data.json", "application/json", "text/plain"],
+    ["server.log", "", "text/plain"],
+    ["config.yaml", "application/x-yaml", "text/plain"],
+    ["feed.xml", "application/xml", "text/plain"],
+    ["logo.svg", "image/svg+xml", "application/octet-stream"],
+    ["app.zip", "application/zip", "application/octet-stream"],
+    ["setup.exe", "", "application/octet-stream"],
   ])
     expect(
       mediaType(normalizeFile(new File(["test"], name, { type }), 0).type),
@@ -161,8 +169,15 @@ test("file extension/MIME aliases and screenshot names preserve supported upload
     "empty",
   );
   expect(
-    fileIssue(new File(["x"], "bad.exe", { type: "application/octet-stream" })),
-  ).toBe("type");
+    fileIssue(
+      normalizeFile(
+        new File(["x"], "any.exe", { type: "application/x-msdownload" }),
+      ),
+    ),
+  ).toBe(null);
+  const bigBinary = new File(["x"], "big.zip", { type: "application/zip" });
+  Object.defineProperty(bigBinary, "size", { value: 10 * 1024 * 1024 + 1 });
+  expect(fileIssue(normalizeFile(bigBinary))).toBe("size");
   const large = new File(["x"], "large.txt", { type: "text/plain" });
   Object.defineProperty(large, "size", { value: 10 * 1024 * 1024 + 1 });
   expect(fileIssue(large)).toBe("size");

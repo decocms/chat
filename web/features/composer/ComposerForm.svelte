@@ -18,7 +18,6 @@
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
   import {
-    FILE_ACCEPT,
     knownMention,
     mentionInvitesIn,
     mentionPicks,
@@ -732,7 +731,6 @@
     bind:this={fileInput}
     type="file"
     class="hidden"
-    accept={FILE_ACCEPT}
     multiple
     hidden
     onchange={(event) => {

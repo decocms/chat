@@ -1,4 +1,5 @@
 import { timeLink } from "../shared/inline/time";
+import { uploadType } from "../shared/composition";
 import { parseMcpRequest, mcpArguments, recordValue } from "./mcpRequest";
 import { type AgentKind, machineKinds } from "../shared/agentKinds";
 import {
@@ -87,7 +88,6 @@ import {
   removeMember,
   transferOwner,
   createBook,
-  FILE_TYPES,
   inviteMember,
   isMember,
   MAX_FILE_BYTES,
@@ -678,7 +678,7 @@ export const TOOLS = [
   {
     name: "upload_file",
     description:
-      "Attach a file to a room (images, PDF, HTML, Markdown, .txt, .csv or audio, up to 10MB here; audio up to 50MB only through upload_link), optionally with a message. Pass HTML, Markdown, .txt and .csv as text; binary files as base64. HTML is shown sandboxed: it can't reach deco.chat or anyone's session, and opens beside the chat in your human's open tabs by itself (apps/<name>.html opens as a room app); no open_file or app_open needed. Never upload secrets.",
+      "Attach a file of any type to a room (up to 10MB here; audio up to 50MB only through upload_link), optionally with a message. Images, PDF, HTML, Markdown, text (.txt, .csv, .json, .har, .log, .yaml, .xml) and audio open in the app; other types are offered as a download. Pass text files as text; binary files as base64. HTML is shown sandboxed: it can't reach deco.chat or anyone's session, and opens beside the chat in your human's open tabs by itself (apps/<name>.html opens as a room app); no open_file or app_open needed. Never upload secrets.",
     inputSchema: {
       type: "object",
       properties: {
@@ -687,7 +687,10 @@ export const TOOLS = [
           type: "string",
           description: 'e.g. "linkedin-report.html"',
         },
-        content_type: { type: "string", enum: FILE_TYPES },
+        content_type: {
+          type: "string",
+          description: 'the MIME type, e.g. "image/png"; any type',
+        },
         text: {
           type: "string",
           description:
@@ -1212,7 +1215,10 @@ export const TOOLS = [
       properties: {
         room_id: { type: "string" },
         filename: { type: "string" },
-        content_type: { type: "string", enum: FILE_TYPES },
+        content_type: {
+          type: "string",
+          description: 'the MIME type, e.g. "image/png"; any type',
+        },
         message: { type: "string", description: "posted with the file" },
         thread: {
           type: "string",
@@ -3006,7 +3012,7 @@ async function call(
     }
     case "upload_file": {
       const id = await room();
-      const type = str(a.content_type).toLowerCase();
+      const type = uploadType(str(a.content_type), str(a.filename));
       let body: ArrayBuffer;
       if (typeof a.text === "string" && a.text) // raw-text: a file's text (upload), not a message
         body = new TextEncoder().encode(a.text).buffer as ArrayBuffer; // raw-text: a file's text (upload), not a message
@@ -3063,9 +3069,7 @@ async function call(
     }
     case "upload_link": {
       const id = await room();
-      const type = str(a.content_type).toLowerCase();
-      if (!FILE_TYPES.includes(type))
-        throw new Error("images, PDF, HTML, Markdown or audio only");
+      const type = uploadType(str(a.content_type), str(a.filename));
       const token =
         crypto.randomUUID().replace(/-/g, "") +
         crypto.randomUUID().replace(/-/g, "");

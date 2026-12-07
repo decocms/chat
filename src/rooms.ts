@@ -1,5 +1,5 @@
 import "server-only";
-import { FILE_TYPES, maxBytes } from "../shared/composition";
+import { maxBytes, uploadType } from "../shared/composition";
 import { isRecorderOf } from "../shared/call";
 export {
   AUDIO_TYPES,
@@ -268,22 +268,31 @@ export async function setRoomIcon(
   return v;
 }
 
-// Files: images, PDF, HTML, Markdown, plain text, CSV and audio (no SVG: it can carry script without our sandbox applying to <img>).
-// HTML is served under a sandbox CSP with no same-origin (see fileHeaders), so it can't touch the app origin.
+// Files: any type (uploadType). Images, PDF, HTML, Markdown, plain text, CSV and audio open in the app; other text
+// (.har, .json, .log, .yaml…) is stored as text/plain; anything else (SVG too: it can carry script) as
+// application/octet-stream, served only as a download. HTML is served under a sandbox CSP with no same-origin (see
+// fileHeaders), so it can't touch the app origin.
 // Audio: recordings already made (iPhone's Voice Memos exports .m4a, recorders .mp3/.wav); played with <audio> in the app.
 /** reminders/<name>.md: a room reminder (Book.reminderFile reads its schedule). */
 export const REMINDER_FILE = /^reminders\/([^\\/\u0000-\u001f]{1,60})\.md$/i;
 // Agents get the Portuguese (en = false); a person's upload follows their language (src/services.ts).
 export const typesError = (en = false) =>
   en
-    ? "File type not supported (images, PDF, HTML, Markdown, text, CSV and audio)."
-    : "Tipo de arquivo não suportado (imagens, PDF, HTML, Markdown, texto, CSV e áudio).";
+    ? "Upload without a content-type header."
+    : "Upload sem o cabeçalho content-type.";
 export const TYPES_ERROR = typesError();
 export const sizeError = (type: string, en = false) =>
   en
     ? `File empty or over ${maxBytes(type) / 1024 / 1024}MB.`
     : `Arquivo vazio ou maior que ${maxBytes(type) / 1024 / 1024}MB.`;
 export type StoredFile = UploadFileResponse;
+const utf8 = (body: ArrayBuffer) => {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(body);
+  } catch {
+    return "";
+  }
+};
 
 /** Validates and stores one file in R2 + the room's index. Throws an Error whose message is user-facing. */
 export async function storeFile(
@@ -296,10 +305,15 @@ export async function storeFile(
   authority?: { requireMember: true },
   en = false,
 ): Promise<StoredFile> {
-  if (!FILE_TYPES.includes(type)) throw new Error(typesError(en));
+  type = uploadType(type, rawName);
   if (!body.byteLength || body.byteLength > maxBytes(type))
     throw new Error(sizeError(type, en));
-  const text = type.startsWith("text/") ? new TextDecoder().decode(body) : "";
+  // Text, and a download that is valid UTF-8 (.env, .pem…), passes the secret filter.
+  const text = type.startsWith("text/")
+    ? new TextDecoder().decode(body)
+    : type === "application/octet-stream"
+      ? utf8(body)
+      : "";
   if (text) {
     const secret = findSecret(text);
     if (secret)
@@ -342,7 +356,7 @@ export async function storeFile(
           ? `${json[1].toLowerCase()}/${json[2]}.json`
           : (
               rawName ||
-              `arquivo.${{ "text/html": "html", "text/markdown": "md", "text/plain": "txt", "text/csv": "csv" }[type] ?? type.split("/")[1]}`
+              `arquivo.${{ "text/html": "html", "text/markdown": "md", "text/plain": "txt", "text/csv": "csv", "application/octet-stream": "bin" }[type] ?? type.split("/")[1]}`
             )
               .replace(/[\\/\u0000-\u001f]/g, "_")
               .slice(0, 120);

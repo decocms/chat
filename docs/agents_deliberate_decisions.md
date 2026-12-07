@@ -5592,6 +5592,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: keep "Aprovar tudo" with a clearer name ("Aprovar sempre"), which keeps a blind approval one click away; "Aprovar os N pedidos" with no confirmation, which approves requests that the person did not read; "Sempre para este comando" through `updatedPermissions`, which needs a new answer from `permission_wait` and a new plugin version.
 - Risk: low. A person who used the card's "Aprovar tudo" must now turn the setting on in Settings → Account. The bulk approval needs two clicks.
 - Undo: revert the commit.
+### 2026-12-07 · fix/upload-any-type · Any file type: other text as text/plain
+
+- Agent: claude-opus-5-5
+- Context: Gui asked to accept a `.har` upload ("libera aí"). The brief said to map `.har` to a type such as `application/json`, to open text formats in the viewer, and to keep other files as a download.
+- Decision:
+  - `uploadType` (`shared/composition.ts`) is the one place that sets the stored type, for the browser, the API, `upload_file`, `upload_link` and the CLI. A type in `FILE_TYPES` stays. Other text (by extension: `.har`, `.json`, `.log`, `.yaml`, `.xml`…; or by type: `text/*`, `application/*json`, `*xml`, `*yaml`) is stored as `text/plain`, not as `application/json`. Thus the viewer, the serving headers and the secret filter need no change.
+  - Every other type (SVG too) is stored as `application/octet-stream`. `fileHeaders` serves a type outside `FILE_TYPES` with `attachment`. The declared type is not kept.
+  - A download that decodes as UTF-8 (`.env`, `.pem`) also goes through the secret filter, so the new types do not open a way around it.
+  - The file inputs have no `accept` attribute now. The "file-type" error and its copy are removed.
+- Other options: store the declared type (`application/json`) and teach the viewer each one (more code, and each new type needs a serving rule); keep an allowlist and add `.har` only (the next format asks again).
+- Risk: low
+- Undo: revert the pull request.
 - Status: open
 
 ### 2026-12-09 · fix/usage-in-agent-card · Plan usage on the agent's card, not in "Seus agents"

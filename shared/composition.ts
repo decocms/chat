@@ -27,6 +27,19 @@ export const FILE_TYPES = [
   "text/csv",
   ...AUDIO_TYPES,
 ];
+// Text formats that the viewer shows as plain text (a browser often gives them no type: .har, .log, .yaml).
+const TEXT_EXT =
+  /\.(har|json|jsonl|ndjson|log|ya?ml|xml|toml|ini|cfg|conf|tsv|sql|diff|patch|txt|md|markdown|csv)$/i;
+const TEXT_TYPE =
+  /^(text\/[\w.+-]+|application\/([\w.-]+\+)?(json|xml|yaml|x-yaml|ndjson|x-ndjson|toml|sql))$/;
+/** The type a file is stored with: a supported type stays; other text becomes text/plain; anything else is
+ * application/octet-stream, which is served only as a download (src/fileHeaders.ts). */
+export function uploadType(type: string, name: string): string {
+  const mime = type.split(";")[0]!.trim().toLowerCase();
+  if (FILE_TYPES.includes(mime)) return mime;
+  if (TEXT_EXT.test(name.trim()) || TEXT_TYPE.test(mime)) return "text/plain";
+  return "application/octet-stream";
+}
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 export const maxBytes = (type: string) =>

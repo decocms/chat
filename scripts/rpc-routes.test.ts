@@ -179,7 +179,6 @@ function fixture(overrides: Partial<ApiServices> = {}) {
         ts: 1,
       };
     },
-    fileTypes: ["text/plain"],
     maxBytes: () => 4,
     sizeError: () => "too large",
     typesError: "unsupported type",
@@ -795,7 +794,9 @@ test("binary upload validates metadata, encoded names and limits", async () => {
     author: "test@example.com",
     ts: 1,
   });
-  expect((await request("image/svg+xml", "bad.svg", "x")).status).toBe(415);
+  // Any type: other text is stored as text/plain, the rest as a download (application/octet-stream).
+  expect((await request("", "s.har", "{}")).status).toBe(200);
+  expect((await request("image/svg+xml", "a.svg", "x")).status).toBe(200);
   expect((await request("text/plain", "large.txt", "large", "5")).status).toBe(
     413,
   );
@@ -804,6 +805,8 @@ test("binary upload validates metadata, encoded names and limits", async () => {
   expect((await request("text/plain", "%ZZ", "hi")).status).toBe(400);
   expect(f.uploaded).toEqual([
     { room: "room", type: "text/plain", size: 2, name: "a b.txt" },
+    { room: "room", type: "text/plain", size: 2, name: "s.har" },
+    { room: "room", type: "application/octet-stream", size: 1, name: "a.svg" },
   ]);
 });
 

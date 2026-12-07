@@ -11,6 +11,7 @@ const HTML_CSP =
 const FILE_CSP =
   "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'";
 
+// A type outside FILE_TYPES (SVG, JS, an .exe…) is never shown: bytes only, as a download.
 export const fileHeaders = (type: string, name: string) => ({
   "content-type": FILE_TYPES.includes(type)
     ? type === "text/html"
@@ -19,7 +20,7 @@ export const fileHeaders = (type: string, name: string) => ({
         ? "text/plain; charset=utf-8"
         : type
     : "application/octet-stream",
-  "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+  "content-disposition": `${FILE_TYPES.includes(type) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`,
   "x-content-type-options": "nosniff",
   "content-security-policy": type === "text/html" ? HTML_CSP : FILE_CSP,
   "referrer-policy": "no-referrer",
