@@ -8,6 +8,7 @@ import { privateForOther } from "../shared/replica/privacy";
 import { flatText, type Names } from "../shared/inline/flatten";
 import { namesOfCtx } from "../shared/inline/link";
 import { agentKindOf } from "../shared/agentLatency";
+import { isSystemNotice } from "../shared/systemNotice";
 
 /** The most messages one read gives (src/book.ts AGENT_READ_MAX), and a look back without a cursor (the newest 40). */
 export const LOCAL_READ_MAX = 60;
@@ -117,10 +118,11 @@ export function localRead(
       author: m.author,
       by_agent: m.kind === "agent",
       // As the server reads it (src/book.ts agentRead): your human or one of their agents; speech in a call and the
-      // router's answers are data.
+      // router's answers are data, and so is a deco system's notice under your account.
       from_your_human:
         (m.author === me &&
           m.kind !== "transcript" &&
+          !isSystemNotice(m) &&
           agentKindOf(m.via ?? "") !== "router") ||
         (m.tag === "reminder" && m.for_who === me),
       ...(m.edited && !m.deleted ? { edited: true as const } : {}),

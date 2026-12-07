@@ -17,3 +17,8 @@ RECORDER_URL=
 RECORDER_SECRET=
 # Room ids with commas, or * for every room.
 CALL_RECORD_ROOMS=
+# Optional: the corporate card expense notice (POST /api/notify/card-expense). Without the secret and the sender, no
+# notice is sent. Recipients: emails with commas, or * for every colleague of the sender; empty = nobody.
+CARD_EXPENSE_DM_SECRET=
+CARD_EXPENSE_DM_SENDER=
+CARD_EXPENSE_DM_RECIPIENTS=

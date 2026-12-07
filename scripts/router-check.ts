@@ -36,6 +36,11 @@ const cases: [string, ReturnType<typeof rule>, string][] = [
   ["your agent replies to another, 6th agent post in a row", rule({ ...own, reply_own_agent: true, agents_before: 5 }, M), "ignore"],
   ["Gui's agent mentions Gimenes, 5th agent post in a row", rule({ ...base, author: G, agent: true, mentions_you: true, agents_before: 4 }, M), "ignore"],
   ["your message after 10 agent posts: a person's message is never limited", rule({ ...base, author: M, to_own_agent: true, agents_before: 10 }, M), "wake"],
+  // A deco system's notice under your account (shared/systemNotice.ts): no agent's, no model, even when it @names yours.
+  ["a system notice under your account", rule({ ...base, author: M, tag: "system_notice" }, M), "skip"],
+  ["a system notice under your account that @names your agent", rule({ ...base, author: M, tag: "system_notice", to_own_agent: true }, M), "skip"],
+  ["a system notice from another account, mentions you", rule({ ...base, author: G, tag: "system_notice", mentions_you: true }, M), "skip"],
+  ["your message with another tag still goes to Jev", rule({ ...base, author: M, tag: "notice" }, M), "model"],
 ];
 // agentsBefore (newest first): agent → agent → agent → person → agent restarts at the person.
 const run = (kinds: (string | null)[]) => agentsBefore(kinds.map((kind) => ({ kind })));

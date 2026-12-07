@@ -229,7 +229,12 @@ import {
   plainLine,
   summaryProblem,
 } from "./roomSummary";
-import { SYSTEM_NOTICE_TAG } from "../shared/systemNotice";
+import {
+  isSystemNotice,
+  NOTICE_DAY_CAP,
+  type NoticePostResult,
+  SYSTEM_NOTICE_TAG,
+} from "../shared/systemNotice";
 import {
   CALL_STALE_MS,
   CALL_NOTE_TAG,
@@ -2186,13 +2191,14 @@ export class Book extends DurableObject<Env> {
     }
     return out;
   }
-  /** The person's own messages (and reminders for them) between two ids, any thread: what their agent hasn't read yet. */
+  /** The person's own messages (and reminders for them) between two ids, any thread: what their agent hasn't read yet.
+   *  A system notice under their account (shared/systemNotice.ts) is not theirs: it is never an instruction. */
   humanSince(bookId: string, email: string, after: number, before: number) {
     this.bind(bookId);
     return this.sql
       .exec<{ id: number; thread: string; text: string }>(
         // raw-text: the hook's opener prefix: a link never starts an ask
-        `SELECT id, thread, text, reply_to FROM messages WHERE id > ? AND id < ? AND coalesce(text, '') != '' AND ((author = ? AND kind IS NULL) OR (tag = 'reminder' AND for_who = ?))
+        `SELECT id, thread, text, reply_to FROM messages WHERE id > ? AND id < ? AND coalesce(text, '') != '' AND ((author = ? AND kind IS NULL AND coalesce(tag, '') != '${SYSTEM_NOTICE_TAG}') OR (tag = 'reminder' AND for_who = ?))
            AND NOT EXISTS (SELECT 1 FROM messages q WHERE q.id = messages.reply_to AND q.kind = 'agent' AND q.choices IS NOT NULL AND (q.text LIKE '⏸%' OR q.text LIKE '❓%')) ORDER BY id LIMIT 10`,
         after,
         before,
@@ -2348,7 +2354,7 @@ export class Book extends DurableObject<Env> {
         const members = await this.members();
         // A deco system's notice (src/cardExpenseDm.ts) wakes no agent: each member's wake is final and empty.
         const plan =
-          m.tag === SYSTEM_NOTICE_TAG
+          isSystemNotice(m)
             ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
             : book
               ? await this.wakePlan(book, m, members).catch(
@@ -3655,7 +3661,10 @@ export class Book extends DurableObject<Env> {
   ): Msg {
     // Every message is stored with its mentions as links (Gimenes, thread c9941b41): this is the one place they are all
     // written, so no writer can skip it. Idempotent: a writer that linked already gets the same text.
-    text = this.linkNow(text, author);
+    // A system notice is the one exception: its text is stored as sent, so an @name in it never becomes a link that
+    // calls one of the sender's agents, and a retry compares the same text (Book.noticePost).
+    const notice = isSystemNotice(extra);
+    if (!notice) text = this.linkNow(text, author);
     // A reply points at a message of this room; anything else is dropped rather than refused.
     const replied = extra.replyTo
       ? this.sql
@@ -3771,10 +3780,11 @@ export class Book extends DurableObject<Env> {
             agent_name: extra.agentName ?? null,
             ts,
           },
-        }).then(() => this.readOnPost(author, byPerson, id)),
+        }).then(() => this.readOnPost(author, byPerson && !notice, id)),
       );
+    // A system notice was not written by its sender: it leaves the sender's unread, waits and "visto" as they were.
     if (!extra.quiet && !privateTo)
-      this.readInThread(thread, id, byPerson ? author : null);
+      this.readInThread(thread, id, byPerson && !notice ? author : null);
     if (byPerson && replyTo) {
       const q = this.sql
         .exec<{ author: string; text: string }>(
@@ -3791,7 +3801,7 @@ export class Book extends DurableObject<Env> {
       }
     }
     if (privateTo) return m;
-    if (byPerson && !extra.quiet)
+    if (byPerson && !extra.quiet && !notice)
       this.ctx.waitUntil(this.answeredHere(author, thread, id));
     // A thread @vibe called its owner about moved again: the call is over, and the owner's wait leaves "Para você".
     if (
@@ -3815,7 +3825,7 @@ export class Book extends DurableObject<Env> {
       text.includes("@") &&
       !extra.quiet &&
       !extra.forWho &&
-      extra.tag !== SYSTEM_NOTICE_TAG
+      !notice
     )
       this.ctx.waitUntil(
         this.wakeStudioAgents(m).catch((e) =>
@@ -6592,8 +6602,9 @@ export class Book extends DurableObject<Env> {
     /** The person's @handle (ownerHandle): their agents are @-named only as `<handle>-<agent>`. */
     ownerTag: string,
   ): AddrMsg {
+    // A system notice under the person's account is not theirs (shared/systemNotice.ts): it addresses none of their agents.
     const from =
-      (m.author === email && !m.kind) ||
+      (m.author === email && !m.kind && !isSystemNotice(m)) ||
       (m.tag === "reminder" && m.for_who === email)
         ? "human"
         : m.author === email && m.kind === "agent"
@@ -6819,6 +6830,8 @@ export class Book extends DurableObject<Env> {
       // A presence line (who joined, whose agent started or stopped listening) is for nobody: as @vibe's line with no
       // address it would read as "any" and wake every agent of the person.
       if (m.tag === "presence") continue;
+      // A system notice (shared/systemNotice.ts) is for nobody's agent, also under its sender's account.
+      if (isSystemNotice(m)) continue;
       // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's. By id, so a rename since the
       // claim keeps it this agent's (Gimenes #9182); a claim from before ids by name.
       const c = claims?.get(m.id);
@@ -7253,7 +7266,7 @@ export class Book extends DurableObject<Env> {
           !!email &&
           ((m.author === email &&
             m.kind !== "transcript" &&
-            m.tag !== SYSTEM_NOTICE_TAG &&
+            !isSystemNotice(m) &&
             agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
         // Planner → executor (Gui #3672): another agent of the same human addressing this role instructs it, like the human.
@@ -9102,33 +9115,45 @@ export class Book extends DurableObject<Env> {
   }
 
   /** A deco system's notice in a DM (src/cardExpenseDm.ts), posted under the sender's account with the tag
-   *  SYSTEM_NOTICE_TAG: data for every agent (readRoom), no agent wakes (pokeMessage), and it is not counted as a
-   *  person's message (no "message" event, no stats). The other person gets the push of a DM. A retry with the same
-   *  client_id and text is the same message; the same client_id with another text is refused. */
+   *  SYSTEM_NOTICE_TAG (shared/systemNotice.ts). It is not the sender's message: no agent reads it as an instruction,
+   *  no agent wakes, the sender's unread and waits stay as they were, and there is no "message" event or stat. The
+   *  other person gets the push of a DM, and the mention email if it stays unread (queueMentions). A retry with the same
+   *  client_id and text is the same message (`repeat`); the same client_id with another text is refused. At most
+   *  NOTICE_DAY_CAP notices a day in one DM. No await before addMessage: two sends of one key cannot both pass
+   *  byClientId (the Durable Object runs one at a time between awaits). */
   async noticePost(
     bookId: string,
     email: string,
     raw: string,
     clientId: string,
-  ): Promise<PostMessageResponse> {
+  ): Promise<NoticePostResult> {
     this.bind(bookId);
-    // Linked as addMessage stores it, so a retry's text matches the stored one (byClientId).
-    const text = await this.linkText(
-      clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
-      email,
-    );
+    // Stored as sent, with no mention links (addMessage): a retry compares the same text.
+    const text = clipText(raw.trim(), MESSAGE_TEXT_LIMIT);
     if (!text) return { ok: false, error: "empty message" };
     const secret = findSecret(text);
     if (secret)
       return { ok: false, error: `blocked: looks like a secret (${secret})` };
     const repeat = this.byClientId(email, null, clientId, text);
     if (repeat instanceof Refused) return { ok: false, error: repeat.error };
-    if (repeat) return { ok: true, id: repeat.id, thread: repeat.thread };
+    // The sender's own message with that client_id is not this notice.
+    if (repeat && !isSystemNotice(repeat))
+      return { ok: false, error: "idempotency conflict" };
+    if (repeat)
+      return { ok: true, id: repeat.id, thread: repeat.thread, repeat: true };
+    const today = this.sql
+      .exec<{ n: number }>(
+        `SELECT count(*) AS n FROM messages WHERE tag = ? AND ts > ?`,
+        SYSTEM_NOTICE_TAG,
+        Date.now() - 86_400_000,
+      )
+      .one().n;
+    if (today >= NOTICE_DAY_CAP) return { ok: false, error: "rate limited" };
     const m = this.addMessage("main", email, text, {
       clientId,
       tag: SYSTEM_NOTICE_TAG,
     });
-    return { ok: true, id: m.id, thread: "main" };
+    return { ok: true, id: m.id, thread: "main", repeat: false };
   }
 
   // A request becomes its own thread: an epic with the request as its first task(s) and a seeded doc, plus one

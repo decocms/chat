@@ -120,12 +120,16 @@ Finance's system sends the card's owner a DM for each new corporate card purchas
 
 - The request has `Authorization: Bearer <CARD_EXPENSE_DM_SECRET>` and the body `{ to, text, key }` (`CardExpenseDmBody`). Without `CARD_EXPENSE_DM_SECRET` the route answers 403.
 - The DM comes from `CARD_EXPENSE_DM_SENDER`, a person account of the company. Only a colleague gets one: both have an account, with the same company email domain (`orgDomain`). A client or a supplier who shares a room with the sender gets nothing (404), although `canDm` would let the sender DM them. Then the DM opens at once (`openDmWith`).
-- `CARD_EXPENSE_DM_TEST_ONLY_TO` is only for the test: while it is set (emails with commas), only these people get a DM (403 for the others). A value with no email (empty, spaces) gets nobody. Delete it when the test is done.
-- The post is `Book.noticePost` as the sender, with the tag `system_notice` (`SYSTEM_NOTICE_TAG`, `shared/systemNotice.ts`) and `key` as its `client_id`:
-  - It is data, not an instruction, also for the sender's agents: `read_room` gives `from_your_human: false`. Thus a merchant name in the text cannot instruct the sender's Claude.
-  - It wakes no agent (`pokeMessage` gives each member an empty wake) and no Studio agent. It is not counted as a person's message (no `message` event, no stats).
-  - A retry with the same key and text is the same message. The same key with another text is refused (409). See "One send, one message".
-  - The other person gets the push of a DM.
+- `CARD_EXPENSE_DM_RECIPIENTS` says who can get a DM, closed by default: missing or with no email, nobody (403). Emails with commas: only these people (the test). `*`: every colleague (production).
+- Limits: all notices together share the `AGENT_LIMIT` key `card-expense` (429), and one DM gets at most `NOTICE_DAY_CAP` notices in 24 hours (429). A 429 is sent again later with the same key.
+- The post is `Book.noticePost` as the sender, with the tag `system_notice` (`SYSTEM_NOTICE_TAG`, `shared/systemNotice.ts`) and `key` as its `client_id`. The notice is under the sender's account, but the sender did not write it. Each reader that asks "did this person write it?" asks `isSystemNotice` first:
+  - It is data, not an instruction, also for the sender's agents: `read_room` and the CLI replica (`cli/replicaRead.ts`) give `from_your_human: false`, and `Book.humanSince` (the unread messages of your human that an agent gets when it posts) leaves it out. Thus a merchant name in the text cannot instruct the sender's Claude.
+  - It wakes no agent: `pokeMessage` gives each member an empty wake, the router's `rule()` skips it with no model, `Book.roleWake` and `Book.addrInput` do not count it as the person's, and no Studio agent gets it.
+  - It does not act as the sender's post: their read point, their "visto" and their waits in the DM stay as they were (no `readOnPost`, `readInThread` or `answeredHere` for them). There is no `message` event and no stat.
+  - Its text is stored as sent, without mention links: an `@name` in it stays text.
+  - A retry with the same key and text is the same message (`repeat: true`: no second poke or `card_expense_dm_sent` event). The same key with another text is refused (409). See "One send, one message".
+  - The other person gets the push of a DM and, if it stays unread, the mention email (`queueMentions`), as for any DM message.
+  - The app marks it "aviso automático" ("automatic notice") next to the time (`Message.svelte`).
 
 ### One send, one message
 

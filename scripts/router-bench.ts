@@ -86,6 +86,8 @@ type Case = {
   /** The agents its stored refs address (refs plan, item 7), when they differ from what the text resolves to now: a
    *  rename or a removed agent since it was posted. Absent = resolved from the text (the author's seats only). */
   at_ids?: string[];
+  /** The message's tag, e.g. "system_notice" (shared/systemNotice.ts). Absent = none. */
+  tag?: string;
   /** The author is an agent with this @name: the person's own (`own`), or another person's. */
   agent?: string;
   /** The agent posts right before it in the thread, back to the last message of a person (the loop limit). */
@@ -236,7 +238,7 @@ for (const c of cases) {
       author,
       agent: !!c.agent,
       agents_before: c.run ?? 0,
-      tag: null,
+      tag: c.tag ?? null,
       for_who: null,
       mentions_you:
         /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text),

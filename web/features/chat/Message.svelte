@@ -31,6 +31,7 @@
     type MessageFooter as Footer,
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
+  import { isSystemNotice } from "../../../shared/systemNotice";
   import { isCallNote } from "../../../shared/call";
   import { sentViaText } from "../../../shared/sentVia";
   import AgentMark from "../../lib/components/AgentMark.svelte";
@@ -576,6 +577,15 @@
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge
+            >{/if}{#if isSystemNotice(m)}<!-- A deco system's notice under a person's account (src/cardExpenseDm.ts): the
+               mark says that person did not write it. --><Badge
+              size="sm"
+              class="select-none"
+              variant="muted"
+              data-system-notice-mark
+              title={vb.t(
+                "Enviado por um sistema da deco, não escrito por esta pessoa",
+              )}><Icon icon="zap" size={12} />{vb.t("aviso automático")}</Badge
             >{/if}{#if m.kind === "transcript"}<!-- Said aloud in the call (the live transcript), not typed. --><Badge
               size="sm"
               class="select-none"

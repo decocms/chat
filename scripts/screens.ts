@@ -2436,6 +2436,7 @@ try {
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("tilde")) await tildeScreens(browser, shots);
   if (flag("callnotes")) await callNotesScreens(browser, shots);
+  if (flag("notice")) await noticeScreens(browser, shots);
   if (flag("msgref")) await messageReferenceScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
@@ -4796,6 +4797,72 @@ async function callNotesScreens(
       throw new Error(`callnotes: authors ${JSON.stringify(authors)}`);
     if (!chat.includes("grain.com/share/recording/test-0001"))
       throw new Error("callnotes: the summary has no recording link");
+    await page.close();
+  }
+}
+
+/** --notice: the corporate card expense notice (src/cardExpenseDm.ts) through its route, with CARD_EXPENSE_DM_SECRET and
+ *  CARD_EXPENSE_DM_SENDER from .dev.vars (CARD_EXPENSE_DM_RECIPIENTS=* or the test email). The sender is a colleague
+ *  account on the test email's domain; the test email gets the DM and opens it at 1440 px (Portuguese) and 390 px
+ *  (English). The run fails if the route does not send it, or if the DM does not show exactly one mark with the
+ *  page language's text. */
+async function noticeScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const vars = await Bun.file(".dev.vars").text().catch(() => "");
+  const read = (name: string) =>
+    process.env[name] ??
+    new RegExp(`^${name}=(.*)$`, "m").exec(vars)?.[1]?.trim();
+  const secret = read("CARD_EXPENSE_DM_SECRET"),
+    sender = read("CARD_EXPENSE_DM_SENDER")?.toLowerCase();
+  if (!secret || !sender)
+    throw new Error(
+      "notice: set CARD_EXPENSE_DM_SECRET, CARD_EXPENSE_DM_SENDER and CARD_EXPENSE_DM_RECIPIENTS in .dev.vars",
+    );
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${sender}', 'Financeiro de Teste')`}`.quiet();
+  const res = await fetch(`${base}/api/notify/card-expense`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${secret}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      to: email,
+      text: "Gasto novo no cartão corporativo: R$ 120,00 em PADARIA CENTRAL, hoje às 10:42. Justifique em Meu perfil → Despesas.",
+      key: `screens_${Date.now()}`,
+    }),
+  });
+  const sent = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    room?: string;
+    error?: string;
+  };
+  if (!res.ok || !sent.ok || !sent.room)
+    throw new Error(`notice: the route answered ${res.status} ${sent.error ?? ""}`);
+  for (const [width, height, locale] of [
+    [1440, 900, "pt-BR"],
+    [390, 844, "en-US"],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale,
+    });
+    await page.goto(`${base}/b/${sent.room}`, { waitUntil: "networkidle" });
+    const mark = page.locator("[data-chat-message] [data-system-notice-mark]");
+    await mark.first().waitFor({ timeout: 10000 });
+    const want = locale === "pt-BR" ? "aviso automático" : "automatic notice";
+    if (!(await mark.first().textContent())?.includes(want))
+      throw new Error(`notice: the mark is not "${want}"`);
+    if ((await mark.count()) !== 1)
+      throw new Error(`notice: ${await mark.count()} marks, want 1`);
+    await page.waitForTimeout(400);
+    const file = `notice-${width}.png`;
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
     await page.close();
   }
 }

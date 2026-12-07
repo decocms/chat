@@ -2,6 +2,7 @@
 // scores before and after in the pull request. A score must not go down. New behavior gets new bench cases.
 // The router's fixed rules (src/router.ts), apart so scripts/router-check.ts can run them without the Worker.
 import { agentFullName } from "../shared/refs/format";
+import { isSystemNotice } from "../shared/systemNotice";
 export type RuleMsg = {
   author: string;
   agent: boolean;
@@ -32,6 +33,9 @@ export function rule(
   m: RuleMsg,
   email: string,
 ): { arm: "rule"; decision: "ignore" | "wake"; why: string } | null | "skip" {
+  // A deco system's notice (shared/systemNotice.ts) is under a person's account but not written by them: no agent's,
+  // and no model is asked (DECO-2048, a card purchase notice for each purchase).
+  if (isSystemNotice(m)) return "skip";
   if (m.author === "ai")
     return m.tag === "reminder" && m.for_who === email
       ? { arm: "rule", decision: "wake", why: "seu lembrete" }

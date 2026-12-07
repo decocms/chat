@@ -71,8 +71,7 @@ import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
 import { LiveBody, CardExpenseDmBody, RecordedBody } from "../shared/schemas";
-import { cardExpenseDm } from "./cardExpenseDm";
-import { orgDomain } from "./orgDomains";
+import { cardExpenseDm, colleagues } from "./cardExpenseDm";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
@@ -169,11 +168,11 @@ export type Env = {
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
   /** The corporate card expense notice (src/cardExpenseDm.ts, POST /api/notify/card-expense): the secret that
-   *  Finance's system sends and the person account that the DM comes from (missing: no DM is sent), and, only while
-   *  it is tested, the people who can get one (emails with commas; delete it after the test). */
+   *  Finance's system sends, the person account that the DM comes from (missing: no DM is sent), and who can get one
+   *  (closed by default: missing = nobody; emails with commas while it is tested; `*` = every colleague). */
   CARD_EXPENSE_DM_SECRET?: string;
   CARD_EXPENSE_DM_SENDER?: string;
-  CARD_EXPENSE_DM_TEST_ONLY_TO?: string;
+  CARD_EXPENSE_DM_RECIPIENTS?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
@@ -523,28 +522,26 @@ app.post("/api/notify/card-expense", async (c) => {
     await c.req.json().catch(() => null),
   );
   if (!body.success) return c.text("bad request", 400);
+  // All notices together, whoever gets them (each DM also has its own daily cap, Book.noticePost): a caller in a loop
+  // or a leaked secret cannot DM the whole company at once. A 429 is retried later with the same key.
+  if (!(await c.env.AGENT_LIMIT.limit({ key: "card-expense" })).success)
+    return c.json({ ok: false, error: "rate limited" }, 429);
   const out = await cardExpenseDm(c.env, body.data, {
-    colleagues: async (env, from, to) => {
-      const domain = await orgDomain(env.DB, from);
-      if (!domain || domain !== (await orgDomain(env.DB, to))) return false;
-      const n = await env.DB.prepare(
-        `SELECT count(*) AS n FROM users WHERE email IN (?, ?)`,
-      )
-        .bind(from, to)
-        .first<{ n: number }>();
-      return n?.n === 2;
-    },
+    colleagues: (env, from, to) => colleagues(env.DB, from, to),
     openDm: (env, from, to) => openDmWith(env, from, to),
     post: (env, room, from, text, key) =>
       bookStub(c.env, room).noticePost(room, from, text, key),
   });
   if (!out.ok) return c.json({ ok: false, error: out.error }, out.status);
-  // The DM shows in both lists at once (as a DM opened by hand: services.connect).
-  c.executionCtx.waitUntil(poke(c.env, [out.from, out.to], { t: "me" }));
-  c.executionCtx.waitUntil(
-    track(c.env, "card_expense_dm_sent", { user: out.from }),
-  );
-  return c.json({ ok: true, room: out.room, id: out.id });
+  // A retry of a sent notice is that notice: no second poke, and the count is not doubled.
+  if (!out.repeat) {
+    // The DM shows in both lists at once (as a DM opened by hand: services.connect).
+    c.executionCtx.waitUntil(poke(c.env, [out.from, out.to], { t: "me" }));
+    c.executionCtx.waitUntil(
+      track(c.env, "card_expense_dm_sent", { user: out.from }),
+    );
+  }
+  return c.json({ ok: true, room: out.room, id: out.id, repeat: out.repeat });
 });
 // The live transcript: each short part of the call, as it is said (Book.callTranscript).
 app.post("/api/calls/live", async (c) => {
