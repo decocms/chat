@@ -22,6 +22,7 @@
     "scripts/epic-delete-guards.test.ts",
     "scripts/session-boundary.test.ts",
     "scripts/logout-all.test.ts",
+    "scripts/reseal-vault.test.ts",
     "scripts/fcm.test.ts",
     "scripts/mcp-request-boundary.test.ts",
     "scripts/github-identity.test.ts",
