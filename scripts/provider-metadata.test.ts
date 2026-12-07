@@ -180,11 +180,13 @@ test("all three actual provider usage consumers retain finite charges and reject
       why: "Known",
     };
     expect(
-      await Reflect.apply(gate, undefined, [
-        fixture(),
-        { email: "reader@test", agent: "agent" },
-        "owned",
-      ]),
+      (
+        await Reflect.apply(gate, undefined, [
+          fixture(),
+          { email: "reader@test", agent: "agent" },
+          "owned",
+        ])
+      ).wake,
     ).toBe(false);
     expect(routerCosts).toEqual([0.25 + value.expected]);
   }

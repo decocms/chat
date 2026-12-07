@@ -6888,6 +6888,16 @@ export class Book extends DurableObject<Env> {
         since,
       )
       .toArray();
+    // How far these rows cover the room, read in the same step (no await between): the 30th row when there are more,
+    // else the room's newest message now (a private one past the last row included). The gate moves an agent's cursor
+    // only this far (src/router.ts gate), never to a message that came while it asked the model.
+    const upTo =
+      rows.length >= 30
+        ? Number(rows[rows.length - 1].id)
+        : Number(
+            this.sql.exec(`SELECT coalesce(max(id), 0) AS m FROM messages`).one()
+              .m ?? 0,
+          );
     const handles = rows.length ? await this.ownHandles(bookId, email) : [];
     const owner = await this.ownerTag(email);
     // Mention links read as the current name by id (PR 2), never the stored label. Plain text reads as it is, so the
@@ -6965,6 +6975,7 @@ export class Book extends DurableObject<Env> {
       };
     });
     return {
+      upTo: Math.max(since, upTo),
       name: (names[email] ?? email.split("@")[0]).split(/\s+/)[0],
       memory: `Room doc (start):\n${(this.get("doc") ?? "").slice(0, 1500)}\n\nOpen epics: ${epics
         .slice(0, 25)
