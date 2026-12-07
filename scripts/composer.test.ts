@@ -175,9 +175,11 @@ test("file extension/MIME aliases and screenshot names preserve supported upload
       ),
     ),
   ).toBe(null);
-  const bigBinary = new File(["x"], "big.zip", { type: "application/zip" });
+  const bigBinary = new File(["x"], "big.zip", {
+    type: "application/octet-stream",
+  });
   Object.defineProperty(bigBinary, "size", { value: 10 * 1024 * 1024 + 1 });
-  expect(fileIssue(normalizeFile(bigBinary))).toBe("size");
+  expect(fileIssue(bigBinary)).toBe("size");
   const large = new File(["x"], "large.txt", { type: "text/plain" });
   Object.defineProperty(large, "size", { value: 10 * 1024 * 1024 + 1 });
   expect(fileIssue(large)).toBe("size");

@@ -783,10 +783,10 @@ test("the ask's file and poll go to the chosen room: uploaded there, posted with
     );
   session.addFiles([
     new File(["%PDF"], "plano.pdf", { type: "application/pdf" }),
-    new File(["x"], "virus.exe", { type: "application/x-msdownload" }),
+    new File([], "vazio.txt", { type: "text/plain" }),
   ]);
   expect(get(session.state).files.map((f) => f.name)).toEqual(["plano.pdf"]);
-  expect(get(session.state).fileError).toContain("virus.exe");
+  expect(get(session.state).fileError).toContain("vazio.txt");
   session.setPoll({ question: "Qual?", options: ["A", "B"], multi: false });
   session.edit("veja isto");
   await session.suggest();
