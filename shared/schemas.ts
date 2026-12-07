@@ -1500,3 +1500,31 @@ export const HANDLE_RE = /^[a-z0-9][a-z0-9._-]{1,23}$/;
 export const SetHandleBody = z.object({ handle: z.string() });
 export const SetHandleResult = z.object({ handle: z.string() });
 export type SetHandleResult = z.infer<typeof SetHandleResult>;
+
+/** A webhook of a thread. `url` holds its token: whoever has it can post there, so show it to members only. */
+export const Hook = z.object({
+  id: z.string(),
+  name: z.string(),
+  thread: z.string(),
+  url: z.string(),
+  /** The bot's picture on our own origin (GET /api/books/:id/hook-avatar/:agent_id?v=), or null. */
+  avatar_url: z.nullable(z.string()),
+  created_by: z.string(),
+  created_at: z.number(),
+  last_used_at: z.nullable(z.number()),
+});
+export type Hook = z.infer<typeof Hook>;
+export const HooksResult = z.object({ hooks: z.array(Hook) });
+/** A refused hook operation (src/hooks.ts). Lives here, not there: src/api.ts types it, and a type import of src/hooks.ts drags Env (Worker types) into the web type check. */
+export type HookFail = { error: string; status: 400 | 403 | 404 | 413 | 415 };
+export type HooksResult = z.infer<typeof HooksResult>;
+export const CreateHookBody = z.object({ name: z.string() });
+export type CreateHookBody = z.infer<typeof CreateHookBody>;
+export const PatchHookBody = z.object({ name: z.string() });
+export type PatchHookBody = z.infer<typeof PatchHookBody>;
+/** The body of POST /hooks/:id/:token. `username` is ignored: a webhook's name is fixed. */
+export const HookPostBody = z.object({
+  text: z.string(),
+  username: z.optional(z.string()),
+  client_id: z.optional(z.string()),
+});

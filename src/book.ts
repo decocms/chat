@@ -3936,6 +3936,11 @@ export class Book extends DurableObject<Env> {
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
   }
+  /** Does this thread exist (a webhook is made on one)? Not the call's chat: it is no thread a person opens. */
+  async threadExists(bookId: string, thread: string) {
+    this.bind(bookId);
+    return thread !== CALL_THREAD && this.knownThread(thread);
+  }
   /** An old client sent without a client_id: counted, so we see when they are gone. */
   noClientId(email: string, via: "ws" | "http" | "mcp") {
     this.ctx.waitUntil(
@@ -7655,6 +7660,9 @@ export class Book extends DurableObject<Env> {
     agentId?: string,
     /** The app the agent posts from (shared/sentVia.ts agentSentVia): kept only when its person shows it. */
     sentVia?: SentVia,
+    /** An incoming webhook's bot (src/hooks.ts): the line is stored quiet and nothing after it runs (no unread, push,
+     *  mail, wake, chime, busy mark, stat or event). */
+    quiet = false,
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -7678,7 +7686,7 @@ export class Book extends DurableObject<Env> {
     if (clientKey) {
       const repeat = this.agentRepeat(bookId, email, clientKey, text);
       if (repeat) return repeat;
-    } else this.noClientId(email, "mcp");
+    } else if (!quiet) this.noClientId(email, "mcp");
     const model = via.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
     this.unblock(email);
     // A hook's question (⏸ permission, ❓ AskUserQuestion) comes with no thread: it belongs where this Claude is
@@ -7766,7 +7774,7 @@ export class Book extends DurableObject<Env> {
       tag: done ? "done" : undefined,
       replyTo,
       choices: silent && choices ? { ...choices, closed: "auto" } : choices,
-      quiet: silent || undefined,
+      quiet: silent || quiet || undefined,
       card,
       clientId: clientKey,
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
@@ -7775,6 +7783,7 @@ export class Book extends DurableObject<Env> {
       agentId: agentId || undefined,
       sentVia: app,
     });
+    if (quiet) return { ok: true, id: m.id };
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
     if (
