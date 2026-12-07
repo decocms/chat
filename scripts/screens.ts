@@ -4814,7 +4814,7 @@ async function callNotesScreens(
 /** --notice: the corporate card expense notice (src/cardExpenseDm.ts) through its route, with CARD_EXPENSE_DM_SECRET and
  *  CARD_EXPENSE_DM_SENDER from .dev.vars (CARD_EXPENSE_DM_RECIPIENTS=* or the test email). The sender is a colleague
  *  account on the test email's domain; the test email gets the DM and opens it at 1440 px (Portuguese) and 390 px
- *  (English). The run fails if the route does not send it, or if the DM does not show exactly one mark with the
+ *  (English). The run fails if the route does not send it, or if the newest group of the DM has no mark with the
  *  page language's text. */
 async function noticeScreens(
   browser: import("playwright").Browser,
@@ -4861,14 +4861,19 @@ async function noticeScreens(
       viewport: { width, height },
       locale,
     });
+    // No first-run dialog over the page (web/features/onboarding).
+    await page.addInitScript(() => localStorage.setItem("vb.obDone", "1"));
     await page.goto(`${base}/b/${sent.room}`, { waitUntil: "networkidle" });
-    const mark = page.locator("[data-chat-message] [data-system-notice-mark]");
-    await mark.first().waitFor({ timeout: 10000 });
+    // The newest group is the notice just sent: notices in a row are one group (model.ts continues compares the tag),
+    // marked once at its head; an earlier run's notices may be in it.
+    const mark = page
+      .locator("[data-chat-message]:not([data-continuous])")
+      .last()
+      .locator("[data-system-notice-mark]");
+    await mark.waitFor({ timeout: 10000 });
     const want = locale === "pt-BR" ? "aviso automático" : "automatic notice";
-    if (!(await mark.first().textContent())?.includes(want))
+    if (!(await mark.textContent())?.includes(want))
       throw new Error(`notice: the mark is not "${want}"`);
-    if ((await mark.count()) !== 1)
-      throw new Error(`notice: ${await mark.count()} marks, want 1`);
     await page.waitForTimeout(400);
     const file = `notice-${width}.png`;
     await page.screenshot({ path: join(out, file) });
