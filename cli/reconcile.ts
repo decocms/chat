@@ -1,9 +1,9 @@
 // The runner's reconcile (owner, Dec 2026: "the server asks the CLI, and the CLI only accepts what the server asks"). The
 // server sends the machine's desired list (src/desiredState.ts); this pure function compares it with the live terminals
 // of herdr-core and says what to do. Nothing local decides what runs: no cached seat, no adopted terminal, no room
-// list. A terminal is the runner's when its name starts with `dc-` (this runner, labels deco-chat.agent and
-// deco-chat.epoch) or `vb-` (an older runner, no agent id). Every other terminal (a Claude the person opened by hand)
-// is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
+// list. A terminal is the runner's when it is on this machine (no host in its address) and its name starts with `dc-`
+// (this runner, labels deco-chat.agent and deco-chat.epoch) or `vb-` (an older runner, no agent id). Every other
+// terminal (a Claude the person opened by hand, a terminal of another machine) is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
 // closed with /exit as an agent switched off.
 
 /** One agent that must run on this machine, as the server sends it. */
@@ -48,8 +48,11 @@ export type Action =
   /** It runs as desired. */
   | { do: "keep"; agent: DesiredAgent; terminal: LiveTerminal };
 
-/** The runner's own terminals: this runner's (`dc-`) and an older runner's (`vb-`). */
-export const ownTerminal = (t: Pick<LiveTerminal, "name">) => /^(dc|vb)-/.test(t.name ?? "");
+/** The runner's own terminals: this runner's (`dc-`) and an older runner's (`vb-`), on this machine only. A Herdr that
+ *  is connected to another machine (herdr-core over ssh) lists that machine's terminals too, with the host in the
+ *  address (`bugmachine/t6v3`) and the same `dc-` names: they belong to that machine's runner. If this runner closed
+ *  them, that runner opened them again, without end. */
+export const ownTerminal = (t: Pick<LiveTerminal, "name" | "address">) => !t.address.includes("/") && /^(dc|vb)-/.test(t.name ?? "");
 
 /** The name of an agent's terminal: unique among live terminals (≤ 32 characters), per agent and launch. */
 export const terminalName = (agent: string, epoch: number) => `dc-${agent.replace(/^a_/, "").slice(0, 20)}-${epoch}`.slice(0, 32);

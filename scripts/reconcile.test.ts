@@ -3,7 +3,7 @@
 // here with the same launch epoch; a terminal of an older runner (no agent id) is reopened; a hand-opened Claude is
 // never touched.
 import { expect, test } from "bun:test";
-import { reconcile, terminalName, type DesiredAgent, type LiveTerminal } from "../cli/reconcile";
+import { ownTerminal, reconcile, terminalName, type DesiredAgent, type LiveTerminal } from "../cli/reconcile";
 
 const MAC = `m_${"a".repeat(32)}`;
 const PC = `m_${"b".repeat(32)}`;
@@ -96,6 +96,21 @@ test("a Claude the person opened by hand is never touched", () => {
   const mine: LiveTerminal = { address: "t9", name: "my-claude", agent_id: null, epoch: null, room: null };
   expect(reconcile(MAC, [], [mine])).toEqual([]);
   expect(kinds(reconcile(MAC, [want(A)], [mine]))).toEqual(["open:1"]);
+});
+
+test("another machine's terminals (host in the address) are never touched, even with a dc- or vb- name", () => {
+  // A Herdr connected to another machine over ssh lists that machine's terminals too: `bugmachine/t6v3`.
+  const remote = term(B, 1, { address: "bugmachine/t6v3" });
+  const legacy = term(null, null, { address: "bugmachine/t6v8" });
+  expect(ownTerminal(remote)).toBe(false);
+  expect(ownTerminal(legacy)).toBe(false);
+  expect(ownTerminal(term(A, 1, { address: "t6r" }))).toBe(true);
+  // Not closed (its agent is not desired here), not killed (its agent is on the kill list), not reopened, not kept.
+  expect(reconcile(MAC, [], [remote, legacy])).toEqual([]);
+  expect(reconcile(MAC, [], [remote], [{ agent_id: B, epoch: 1 }]).map((a) => a.do)).toEqual(["gone"]);
+  // A desired agent of this machine still opens here, even when the other machine runs a terminal of the same agent.
+  const same = term(A, 1, { address: "bugmachine/t6v4" });
+  expect(kinds(reconcile(MAC, [want(A)], [same, legacy]))).toEqual(["open:1"]);
 });
 
 test("two terminals of one agent: one is kept, the other closed", () => {
