@@ -176,23 +176,28 @@ function fixture() {
   };
 }
 
-test("the switch is off in code, and only the join request line is exempt", () => {
+const ALWAYS = new Set(["join_request", "move"]);
+
+test("the switch is off in code, and only the join request and move lines are exempt", () => {
   expect(VIBE_POSTS).toBe(false);
-  expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request"]);
+  expect([...VIBE_POSTS_ALWAYS]).toEqual(["join_request", "move"]);
   for (const kind of VIBE_POST_KINDS)
-    expect(vibeMayPost(kind)).toBe(kind === "join_request");
+    expect(vibeMayPost(kind)).toBe(ALWAYS.has(kind));
   for (const kind of VIBE_POST_KINDS)
     expect(vibeMayPost(kind, true)).toBe(true);
 });
 
-test("vibeSay writes nothing for every kind but join_request while the switch is off", () => {
+test("vibeSay writes nothing for every kind but join_request and move while the switch is off", () => {
   const f = fixture();
   expect(f.book.vibePosts).toBe(false);
   for (const kind of VIBE_POST_KINDS) {
     const m = f.book.vibeSay(kind, "main", `a ${kind} line`);
-    expect(m === null).toBe(kind !== "join_request");
+    expect(m === null).toBe(!ALWAYS.has(kind));
   }
-  expect(f.said().map((m) => m.text)).toEqual(["a join_request line"]);
+  expect(f.said().map((m) => m.text)).toEqual([
+    "a join_request line",
+    "a move line",
+  ]);
 });
 
 test("only vibeSay and callNote write a message with author ai in the Book", () => {

@@ -1,7 +1,8 @@
 // @vibe (author "ai") is the room's housekeeper account. This switch says if it posts messages in rooms.
 // Off (Dec 2026): the product owner asked to remove the bot, because it talks by itself in the room. Only the line
-// that says somebody asked to join the room still posts (VIBE_POSTS_ALWAYS). Book.vibeSay is the one writer of @vibe
-// messages; the sweeps that only post (reminders, stale and answer nudges, presence lines) do not run while it is off.
+// that says somebody asked to join the room, and the trace of a moved message, still post (VIBE_POSTS_ALWAYS).
+// Book.vibeSay is the one writer of @vibe messages; the sweeps that only post (reminders, stale and answer nudges,
+// presence lines) do not run while it is off.
 // The call's own lines (summary, recorder notices, unattributed transcript lines) are not @vibe's: Book.callNote
 // writes them with tag "recorder" (shared/call.ts CALL_NOTE_TAG), and this switch does not apply to them.
 // Undo: set VIBE_POSTS to true (docs/agents_deliberate_decisions.md, "@vibe posts nothing in rooms").
@@ -25,12 +26,15 @@ export const VIBE_POST_KINDS = [
   "done_guess",
   /** A loud line from @vibe (Book.vibePost). */
   "notice",
+  /** "<agent> moved a message to <thread>" in the thread it left (Book move_message): stays on (VIBE_POSTS_ALWAYS). */
+  "move",
 ] as const;
 export type VibePost = (typeof VIBE_POST_KINDS)[number];
 
 /** The kinds that post also while VIBE_POSTS is false. */
 export const VIBE_POSTS_ALWAYS: ReadonlySet<VibePost> = new Set<VibePost>([
   "join_request",
+  "move",
 ]);
 
 /** Can @vibe post this kind now? `on` is the switch (a test sets it on a Book). */

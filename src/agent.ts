@@ -1088,7 +1088,7 @@ export const TOOLS = [
   {
     name: "move_message",
     description:
-      'Move a message your human (or you) wrote to another thread: "main" or an epic id. For a request posted in the wrong thread.',
+      'Move a message your human (or you) wrote to another thread: "main" or an epic id. Only when your human asks for it, or when the message clearly landed in the wrong thread by mistake. Never to merge a new request into an existing thread, even one on the same subject: a new request keeps the thread that ack opened for it. The room shows each move: a line in the thread the message left links to it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -3471,7 +3471,15 @@ async function call(
       const id = await room();
       if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
         throw new Error("rate limited. Wait a bit.");
-      const edited = await bookStub(env, id).agentEdit(id, me.email, name, a);
+      const edited = await bookStub(env, id).agentEdit(
+        id,
+        me.email,
+        name,
+        a,
+        name === "move_message"
+          ? ((await selfOf(db, me, id)).name ?? baseName(me.client))
+          : undefined,
+      );
       if (name === "update_thread" && a.prod === "deployed")
         ctx.waitUntil(bumpStat(db, me.email, "deploys"));
       return edited;

@@ -124,6 +124,9 @@ export type FoldAsks = {
 export const presenceJoins = (previous: ChatMessage, current: ChatMessage) =>
   previous.tag === "presence" &&
   current.tag === "presence" &&
+  // A moved message's trace (reply_to = the message) keeps its own row, so its link stays.
+  !previous.reply_to &&
+  !current.reply_to &&
   !!previous.text &&
   !!current.text &&
   !newDay(previous, current);

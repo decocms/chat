@@ -427,7 +427,16 @@
                               >{vb.hhmm(line.ts)}</time
                             ></span
                           >{/each}
-                      </details>{/if}{:else}{message.text}
+                      </details>{/if}{:else}{message.text}{#if message.reply_to}<!-- A moved message's trace (shared/presenceLine.ts moveText): reply_to is the message. -->
+                      {@const moved = message.reply_to}<Button
+                        variant="link"
+                        size="sm"
+                        data-moved-message={moved}
+                        class="h-auto px-1 text-xs"
+                        onclick={() =>
+                          actions.navigate(moved, message.reply_thread)}
+                        >{vb.t("ver mensagem")}</Button
+                      >{/if}
                     <time datetime={new Date(message.ts).toISOString()}
                       >{vb.hhmm(message.ts)}</time
                     >{/if}

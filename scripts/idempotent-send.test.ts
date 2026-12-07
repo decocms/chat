@@ -371,7 +371,73 @@ test("a retry after closeAsk or move_message returns the first message, not a co
   expect(
     await f.send({ thread: "main", text: "move isso", client_id: id2 }),
   ).toEqual({ ok: true });
-  expect(f.rows()).toHaveLength(3);
+  expect(f.rows()).toHaveLength(4); // + the move's trace line in main
+});
+
+test("a move leaves a quiet line in the thread it left, linked to the message (thread d7191809)", async () => {
+  const f = fixture();
+  f.db.exec(
+    `INSERT INTO messages (thread, author, text, ts) VALUES ('main', 'ai', 'Sensodyne', 1); INSERT INTO epics (id, title, ts, from_msg) VALUES ('e1', 'Sensodyne: preço', 1, last_insert_rowid())`,
+  );
+  await f.send({ thread: "main", text: "nova demanda", client_id: id1 });
+  const moved = f.rows().at(-1)!.id as number;
+  expect(
+    await f.book.agentEdit(
+      room,
+      email,
+      "move_message",
+      { message_id: moved, thread: "e1" },
+      "claude",
+    ),
+  ).toEqual({ ok: true });
+  const line = f.db
+    .query(
+      `SELECT thread, author, tag, reply_to, text FROM messages ORDER BY id DESC LIMIT 1`,
+    )
+    .get() as Record<string, unknown>;
+  expect(line).toMatchObject({
+    thread: "main",
+    author: "ai",
+    tag: "presence",
+    reply_to: moved,
+  });
+  expect(line.text).toBe(
+    "＠claude de member moveu uma mensagem para “Sensodyne: preço”.",
+  );
+  // A move to the same thread, or of someone else's message, writes no line.
+  const before = f.rows().length;
+  await f.book.agentEdit(
+    room,
+    email,
+    "move_message",
+    { message_id: moved, thread: "e1" },
+    "claude",
+  );
+  await f.book.agentEdit(
+    room,
+    "other@example.test",
+    "move_message",
+    { message_id: moved, thread: "main" },
+    "claude",
+  );
+  expect(f.rows()).toHaveLength(before);
+});
+
+test("the move tool and the ack hint say not to merge a new request into another thread", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const agent = readFileSync(
+    join(import.meta.dir, "../src/agent.ts"),
+    "utf8",
+  );
+  expect(agent).toContain(
+    "Never to merge a new request into an existing thread",
+  );
+  expect(agent).not.toContain("For a request posted in the wrong thread.");
+  const book = readFileSync(join(import.meta.dir, "../src/book.ts"), "utf8");
+  expect(book).toContain(
+    "Do not move your human's message into another thread (move_message)",
+  );
 });
 
 test("two agents of one person with the same client_id make two messages", async () => {
@@ -527,9 +593,7 @@ test("the Home's ask: a routed post carries the room's files and a poll, once", 
   expect(JSON.parse(stored[0]!.options)).toEqual(["Norte", "Sul"]);
   // No r<msg> any more (notification = unread): the room keeps no routed row.
   expect(
-    f.db
-      .query(`SELECT name FROM sqlite_master WHERE name = 'routed'`)
-      .all(),
+    f.db.query(`SELECT name FROM sqlite_master WHERE name = 'routed'`).all(),
   ).toEqual([]);
 });
 
