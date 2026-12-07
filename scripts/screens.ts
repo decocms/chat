@@ -3522,7 +3522,7 @@ async function searchScreens(
 }
 
 /**
- * A thread's Webhooks dialog (--webhooks), at 1440 px: the thread row's menu with "Webhooks", the empty state, a webhook made from the name field, the list
+ * A thread's Webhooks dialog (--webhooks), at 1440 px: the thread row's menu with "Webhooks", the empty state, "Novo webhook" (made at once, card open), the list
  * with its URL and warning, and the revoke confirmation. The Worker has no /hooks routes before feat/webhook-server,
  * so the four routes are answered by the in-memory fake (web/features/hooks/fake.ts); drop `page.route` when it lands.
  * The run fails if the new webhook's URL is not on screen or the revoke leaves it in the list.
@@ -3585,19 +3585,22 @@ async function webhookScreens(
     .getByText("Nenhum webhook ainda")
     .waitFor();
   await shot("webhooks-empty-1440.png");
-  await page.locator("#hook-name").fill("Financeiro");
-  await shot("webhooks-name-1440.png");
-  await page.locator("[data-hook-create] button[type=submit]").click();
+  // "Novo webhook" makes one at once, named Webhook, with its card open (default tile, URL, curl).
+  await page.locator("[data-hook-new]").click();
   const url = page.locator("[data-hook] [data-hook-url]");
   await url.waitFor();
   if (!(await url.textContent())?.includes("/hooks/"))
     throw new Error("webhooks: the new URL is not on screen");
-  await shot("webhooks-list-1440.png");
-  // Rename, and a picture from the row.
-  await page.locator("[data-hook-rename]").click();
-  await page.locator("[data-hook-rename-input]").fill("Contas a pagar");
-  await page.locator("[data-hook-rename-input]").press("Enter");
-  await page.locator("[data-hook]").getByText("Contas a pagar").waitFor();
+  if ((await page.locator("[data-hook-name]").inputValue()) !== "Webhook")
+    throw new Error("webhooks: the default name is not Webhook");
+  await shot("webhooks-created-1440.png");
+  // Rename in the card (saves when the field loses focus), then a picture.
+  await page.locator("[data-hook-name]").fill("Contas a pagar");
+  await page.locator("[data-hook-name]").blur();
+  await page
+    .locator("[data-hook-toggle]")
+    .getByText("Contas a pagar")
+    .waitFor();
   const chooser = page.waitForEvent("filechooser");
   await page.locator("[data-hook-image]").click();
   await (
@@ -3607,7 +3610,7 @@ async function webhookScreens(
     mimeType: "image/png",
     buffer: picture,
   });
-  await page.locator("[data-hook-avatar]").waitFor();
+  await page.locator("[data-hook-card] [data-webhook-picture]").waitFor();
   await shot("webhooks-picture-1440.png");
   // A file over 256 KB is refused before the upload.
   const second = page.waitForEvent("filechooser");
@@ -3619,7 +3622,7 @@ async function webhookScreens(
     mimeType: "image/png",
     buffer: Buffer.alloc(256_001),
   });
-  await page.locator("[data-hooks]").getByText("256 KB").waitFor();
+  await page.locator("[data-hooks]").getByText("A imagem passa de 256 KB").waitFor();
   await shot("webhooks-too-big-1440.png");
   await page.locator("[data-hook-revoke]").click();
   await page.getByRole("alertdialog").waitFor();

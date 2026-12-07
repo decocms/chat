@@ -1,8 +1,3 @@
-<script lang="ts" module>
-  /** The bots (room/agent id) whose picture answered an error (none set): their tile stays, one request per page. */
-  const failedPictures = new SvelteSet<string>();
-</script>
-
 <script lang="ts">
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
@@ -47,6 +42,7 @@
     agentVia,
   } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
+  import HookAvatar from "../hooks/HookAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -511,18 +507,12 @@
             size="base"
             class="text-base"
           />{:else if isWebhook(m)}<!-- A webhook is a system, not a person's agent: a plain tile, no person in the corner. -->
-          <span
+          <HookAvatar
             data-avatar="webhook"
-            aria-hidden="true"
-            class="flex size-10 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground"
-            >{#if m.agent_id && !failedPictures.has(`${room.id}/${m.agent_id}`)}<!-- The bot's picture (members only; 404 when it has none: the tile stays). --><img
-                src={`/api/books/${encodeURIComponent(room.id)}/hook-avatar/${encodeURIComponent(m.agent_id)}`}
-                alt=""
-                data-webhook-picture
-                class="size-full object-cover"
-                onerror={() => failedPictures.add(`${room.id}/${m.agent_id}`)}
-              />{:else}<Icon icon="link-01" size={20} />{/if}</span
-          >{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
+            src={m.agent_id
+              ? `/api/books/${encodeURIComponent(room.id)}/hook-avatar/${encodeURIComponent(m.agent_id)}`
+              : null}
+          />{:else if m.kind === "agent"}<!-- As in the classic app: the agent's tile, with the person it speaks for in the corner. -->
           <CardPopover
             email={m.author}
             agent={agentCard}

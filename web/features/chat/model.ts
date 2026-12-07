@@ -1,4 +1,4 @@
-import { WEBHOOK_KIND } from "../../../shared/agentKinds";
+import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { chatMoment, deviceLocale } from "./time";
 import {
   agentFullForms,

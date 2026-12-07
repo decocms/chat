@@ -722,15 +722,14 @@ const EN: Readonly<Record<string, string>> = {
   "Um endereço que outro sistema usa para postar nesta thread, sem conta.":
     "An address that another system uses to post in this thread, with no account.",
   "Nenhum webhook ainda": "No webhooks yet",
-  "Dê um nome acima e use a URL para postar aqui a partir do financeiro, da loja ou do CI. As mensagens não acordam agents.":
-    "Name one above and use its URL to post here from finance, a store or CI. Its messages do not wake agents.",
-  "Qualquer pessoa com uma URL pode postar nesta thread. Trate como senha; se vazar, gire o token.":
-    "Anyone with a URL can post in this thread. Treat it like a password; if it leaks, rotate the token.",
+  "Crie um webhook e use a URL para postar aqui a partir do financeiro, da loja ou do CI. As mensagens não acordam agents.":
+    "Create a webhook and use its URL to post here from finance, a store or CI. Its messages do not wake agents.",
+  "Qualquer pessoa com esta URL pode postar nesta thread. Trate como senha; se vazar, gire o token.":
+    "Anyone with this URL can post in this thread. Treat it like a password; if it leaks, rotate the token.",
   "usado {when}": "used {when}",
   "nunca usado": "never used",
   Girar: "Rotate",
   "Copiar URL": "Copy URL",
-  "com JSON": "with JSON",
   "Revogar webhook": "Revoke webhook",
   Revogar: "Revoke",
   "Girar o token do webhook": "Rotate the webhook token",
@@ -754,7 +753,11 @@ const EN: Readonly<Record<string, string>> = {
     "Couldn't remove the image. Try again.",
   "Não deu pra renomear o webhook. Tente de novo.":
     "Couldn't rename the webhook. Try again.",
-  "Adicionar imagem": "Add image",
+  "PNG, JPEG ou WebP, até 256 KB. Opcional: sem imagem usa o ícone padrão.":
+    "PNG, JPEG or WebP, up to 256 KB. Optional: with no image, the default icon is used.",
+  "Nome que aparece nas mensagens": "The name shown on messages",
+  "Como usar": "How to use",
+  "Olá do webhook": "Hello from the webhook",
   "Trocar imagem": "Change image",
   "Remover imagem": "Remove image",
   Renomear: "Rename",

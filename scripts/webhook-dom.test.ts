@@ -265,29 +265,72 @@ async function hooksDialog(fake = fakeHooksFetch(seed)) {
 }
 const q = (sel: string) => document.body.querySelector<HTMLElement>(sel)!;
 
-test("the dialog lists the thread's webhooks with a visible URL and the warning", async () => {
+const click = async (selector: string) => {
+  q(selector).click();
+  await settle();
+};
+const confirmWith = async (label: string) => {
+  [...document.body.querySelectorAll("button")]
+    .find(
+      (b) => b.textContent?.trim() === label && b.closest("[role=alertdialog]"),
+    )!
+    .click();
+  await settle();
+};
+URL.createObjectURL = () => "blob:test";
+const chooseFile = async (selector: string, file: File) => {
+  const input = q("[data-hook-file]") as HTMLInputElement;
+  q(selector).click();
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settle();
+};
+const png = (size = 10) =>
+  new window.File([new Uint8Array(size)], "a.png", { type: "image/png" });
+
+test("the dialog lists the thread's webhooks collapsed, with the default tile when there is no picture", async () => {
   await hooksDialog();
   expect(q("[data-hook=wh_1]").textContent).toContain("Financeiro");
   expect(q("[data-hook=wh_1]").textContent).toContain("nunca usado");
-  expect(q("[data-hook=wh_1] [data-hook-url]").textContent).toBe(url("wh_1"));
-  expect(q("[data-hooks-warning]").textContent).toContain("Qualquer pessoa");
-  expect(q("[data-hook-copy=wh_1]")).not.toBeNull();
+  expect(q("[data-hook=wh_1] [data-hook-face]")).not.toBeNull();
+  expect(q("[data-hook=wh_1] [data-webhook-picture]")).toBeNull();
+  expect(document.body.querySelector("[data-hook-card]")).toBeNull();
+  // No upfront form: the name and the picture live in the card.
+  expect(document.body.querySelector("#hook-name")).toBeNull();
 });
 
-test("an empty thread shows the empty state; creating adds a webhook with its URL", async () => {
+test("an empty thread shows the empty state; New webhook makes one at once, named Webhook, with its card open", async () => {
   await hooksDialog(fakeHooksFetch([]));
   expect(q("[data-hooks]").textContent).toContain("Nenhum webhook ainda");
-  const input = q("#hook-name") as HTMLInputElement;
-  input.value = "Bahia";
-  input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  q("[data-hook-create]").dispatchEvent(
-    new window.Event("submit", { bubbles: true, cancelable: true }),
-  );
-  await settle();
-  expect(q("[data-hook]").textContent).toContain("Bahia");
-  expect(q("[data-hook] [data-hook-url]").textContent).toMatch(
+  await click("[data-hook-new]");
+  expect(q("[data-hook]").textContent).toContain("Webhook");
+  expect((q("[data-hook-name]") as HTMLInputElement).value).toBe("Webhook");
+  // The card: URL with copy, the warning, the curl example, rotate and revoke.
+  expect(q("[data-hook-url]").textContent).toMatch(
     /^https:\/\/chat\.example\.test\/hooks\/wh_1\//,
   );
+  expect(q("[data-hook-copy]")).not.toBeNull();
+  expect(q("[data-hooks-warning]").textContent).toContain("Qualquer pessoa");
+  expect(q("[data-hook-curl]").textContent).toContain('"text"');
+  expect(q("[data-hook-curl]").textContent).toContain("wh_1");
+  expect(q("[data-hook-rotate]")).not.toBeNull();
+  expect(q("[data-hook-revoke]")).not.toBeNull();
+  // Helper text of the picture and of the name.
+  expect(q("[data-hook-card]").textContent).toContain("até 256 KB");
+  expect(q("[data-hook-card]").textContent).toContain(
+    "Nome que aparece nas mensagens",
+  );
+});
+
+test("a second New webhook is numbered", async () => {
+  await hooksDialog(fakeHooksFetch([]));
+  await click("[data-hook-new]");
+  await click("[data-hook-new]");
+  await click("[data-hook-new]");
+  const names = [...document.body.querySelectorAll("[data-hook-toggle]")].map(
+    (b) => b.textContent?.trim().split("nunca")[0].trim(),
+  );
+  expect(names).toEqual(["Webhook 3", "Webhook 2", "Webhook"]);
 });
 
 test("revoke asks first and then removes the webhook", async () => {
@@ -299,65 +342,41 @@ test("revoke asks first and then removes the webhook", async () => {
     );
     return fake(input, init);
   });
-  q("[data-hook-revoke=wh_1]").click();
-  await settle();
+  await click("[data-hook-toggle=wh_1]");
+  await click("[data-hook-revoke=wh_1]");
   expect(calls).not.toContain("DELETE /api/books/r/threads/t/hooks/wh_1");
-  const confirm = [...document.body.querySelectorAll("button")].find(
-    (b) =>
-      b.textContent?.trim() === "Revogar" && b.closest("[role=alertdialog]"),
-  )!;
-  confirm.click();
-  await settle();
+  await confirmWith("Revogar");
   expect(calls).toContain("DELETE /api/books/r/threads/t/hooks/wh_1");
   expect(document.body.querySelector("[data-hook=wh_1]")).toBeNull();
 });
 
 test("rotate asks first and shows the new URL", async () => {
   await hooksDialog();
-  q("[data-hook-rotate=wh_1]").click();
-  await settle();
-  const confirm = [...document.body.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === "Girar" && b.closest("[role=alertdialog]"),
-  )!;
-  confirm.click();
-  await settle();
+  await click("[data-hook-toggle=wh_1]");
+  await click("[data-hook-rotate=wh_1]");
+  await confirmWith("Girar");
   const next = q("[data-hook=wh_1] [data-hook-url]").textContent;
   expect(next).toMatch(/\/hooks\/wh_1\//);
   expect(next).not.toBe(url("wh_1"));
 });
 
-URL.createObjectURL = () => "blob:test";
-URL.revokeObjectURL = () => {};
-const chooseFile = async (selector: string, file: File) => {
-  const input = q("[data-hook-file]") as HTMLInputElement;
-  q(selector).click();
-  Object.defineProperty(input, "files", { value: [file], configurable: true });
-  input.dispatchEvent(new window.Event("change", { bubbles: true }));
-  await settle();
-};
-const png = (size = 10) =>
-  new window.File([new Uint8Array(size)], "a.png", { type: "image/png" });
-
-test("rename saves the new name; an image is set from the row and removed again", async () => {
+test("the name saves on blur; an image is set from the card and removed again", async () => {
   await hooksDialog();
-  q("[data-hook-rename=wh_1]").click();
-  await settle();
-  const input = q("[data-hook-rename-input]") as HTMLInputElement;
+  await click("[data-hook-toggle=wh_1]");
+  const input = q("[data-hook-name=wh_1]") as HTMLInputElement;
   input.value = "Contas a pagar";
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  input.form!.dispatchEvent(
-    new window.Event("submit", { bubbles: true, cancelable: true }),
-  );
+  input.dispatchEvent(new window.Event("blur"));
   await settle();
-  expect(q("[data-hook=wh_1]").textContent).toContain("Contas a pagar");
-  expect(document.body.querySelector("[data-hook-avatar]")).toBeNull();
+  expect(q("[data-hook-toggle=wh_1]").textContent).toContain("Contas a pagar");
+  expect(document.body.querySelector("[data-webhook-picture]")).toBeNull();
+  expect(document.body.querySelector("[data-hook-image-remove]")).toBeNull();
   await chooseFile("[data-hook-image=wh_1]", png());
-  expect(q("[data-hook-avatar]").getAttribute("src")).toContain(
+  expect(q("[data-webhook-picture]").getAttribute("src")).toContain(
     "/hook-avatar/wh_1",
   );
-  q("[data-hook-image-remove=wh_1]").click();
-  await settle();
-  expect(document.body.querySelector("[data-hook-avatar]")).toBeNull();
+  await click("[data-hook-image-remove=wh_1]");
+  expect(document.body.querySelector("[data-webhook-picture]")).toBeNull();
 });
 
 test("a picture over 256 KB or of another type is refused with a kind message, before the upload", async () => {
@@ -367,27 +386,15 @@ test("a picture over 256 KB or of another type is refused with a kind message, b
     calls.push(init?.method ?? "GET");
     return fake(input, init);
   });
+  await click("[data-hook-toggle=wh_1]");
   await chooseFile("[data-hook-image=wh_1]", png(256_001));
-  expect(q("[data-hooks]").textContent).toContain("256 KB");
+  expect(q("[data-hooks]").textContent).toContain("A imagem passa de 256 KB");
   await chooseFile(
     "[data-hook-image=wh_1]",
     new window.File(["x"], "a.gif", { type: "image/gif" }),
   );
-  expect(q("[data-hooks]").textContent).toContain("PNG, JPEG ou WebP");
+  expect(q("[data-hooks]").textContent).toContain("PNG, JPEG ou WebP.");
   expect(calls).toEqual(["GET"]);
-});
-
-test("a picked image is sent after the webhook is made", async () => {
-  await hooksDialog(fakeHooksFetch([]));
-  const input = q("#hook-name") as HTMLInputElement;
-  input.value = "Loja";
-  input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  await chooseFile("[data-hook-pick]", png());
-  q("[data-hook-create]").dispatchEvent(
-    new window.Event("submit", { bubbles: true, cancelable: true }),
-  );
-  await settle();
-  expect(q("[data-hook] [data-hook-avatar]")).not.toBeNull();
 });
 
 test("a webhook message draws the bot's picture from its id, and keeps the tile when there is none", async () => {
