@@ -17,6 +17,7 @@ export type PanelRoom = Pick<
   | "reminders"
   | "pins"
   | "book"
+  | "receipts"
 >;
 export type PanelBridge = Bridge & {
   name: (email: string) => string;

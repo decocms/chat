@@ -50,10 +50,15 @@ function fixture(db = new Database(":memory:")) {
   };
   const frames: string[] = [];
   const ws = { readyState: 1, send: (frame: string) => frames.push(frame) };
-  const statement = () => {
-    const bound = () => ({
+  // D1: only the agents table answers (an agent's person, for a task given to an agent id).
+  const agents: Record<string, string> = { a_g1: gimenes, a_p1: pedro };
+  const statement = (query: string) => {
+    const bound = (...params: unknown[]) => ({
       run: async () => ({ meta: { changes: 0 } }),
-      first: async () => null,
+      first: async () =>
+        /FROM agents/.test(query) && agents[String(params[0])]
+          ? { email: agents[String(params[0])] }
+          : null,
       all: async () => ({ results: [] }),
     });
     return { bind: bound, ...bound() };
@@ -289,4 +294,102 @@ test("update_thread owner (and the thread bar) still reassigns, explicitly", asy
     ok: true,
   });
   expect(f.owner(id)).toBeNull();
+});
+
+// A task is an agent's (the work) or a person's (a review), Gui, thread 8b5d4a26.
+const taskRow = (f: ReturnType<typeof fixture>, title: string) =>
+  f.db
+    .query(`SELECT id, owner, agent, status FROM tasks WHERE title = ?`)
+    .get(title) as {
+    id: string;
+    owner: string | null;
+    agent: string | null;
+    status: string | null;
+  };
+
+test("start_thread's tasks are its agent's; add_task takes an agent id or a person's email", async () => {
+  const f = fixture();
+  const id = await startThread(f, gimenes, "Layout novo", { agent: "a_g1" });
+  expect(taskRow(f, "Fazer")).toMatchObject({ owner: gimenes, agent: "a_g1" });
+  expect(
+    await f.book.agentEdit("abcdef", gimenes, "add_task", {
+      epic_id: id,
+      title: "Aprovar o layout",
+      owner: gimenes,
+    }),
+  ).toMatchObject({ ok: true });
+  expect(taskRow(f, "Aprovar o layout")).toMatchObject({
+    owner: gimenes,
+    agent: null,
+  });
+  // Another member's agent: its person is the owner.
+  const t = taskRow(f, "Fazer").id;
+  expect(
+    await f.book.agentEdit("abcdef", gimenes, "update_task", {
+      task_id: t,
+      owner: "a_p1",
+    }),
+  ).toMatchObject({ ok: true });
+  expect(taskRow(f, "Fazer")).toMatchObject({ owner: pedro, agent: "a_p1" });
+  expect(
+    await f.book.agentEdit("abcdef", gimenes, "update_task", {
+      task_id: t,
+      owner: "a_nobody",
+    }),
+  ).toMatchObject({ ok: false, error: "unknown agent a_nobody" });
+  // The wire: the task carries its agent; the person's task has none.
+  const tasks = f.book.epics().find((e) => e.id === id)!.tasks;
+  expect(tasks.map((x) => "agent" in x && x.agent)).toEqual(["a_p1", false]);
+});
+
+test("an agent closes its thread only when no person's task is open", async () => {
+  const f = fixture();
+  const id = await startThread(f, gimenes, "Deploy da home", { agent: "a_g1" });
+  await f.book.agentEdit("abcdef", gimenes, "add_task", {
+    epic_id: id,
+    title: "Revisar em prod",
+    owner: gimenes,
+  });
+  f.book.setStatus(taskRow(f, "Fazer").id, "done");
+  const refused = await f.book.agentEdit("abcdef", gimenes, "update_thread", {
+    epic_id: id,
+    status: "done",
+  });
+  expect(refused).toMatchObject({ ok: false });
+  expect(String((refused as { error: string }).error)).toContain(
+    '"Revisar em prod" (gimenes@example.test)',
+  );
+  expect(f.book.epics().find((e) => e.id === id)!.status).not.toBe("done");
+  // review is allowed: the thread waits on the person.
+  expect(
+    await f.book.agentEdit("abcdef", gimenes, "update_thread", {
+      epic_id: id,
+      status: "review",
+    }),
+  ).toMatchObject({ ok: true });
+  // The person's review is done: the agent closes it.
+  f.book.setStatus(taskRow(f, "Revisar em prod").id, "done");
+  expect(
+    await f.book.agentEdit("abcdef", gimenes, "update_thread", {
+      epic_id: id,
+      status: "done",
+    }),
+  ).toMatchObject({ ok: true });
+  expect(f.book.epics().find((e) => e.id === id)!.status).toBe("done");
+});
+
+test("an agent's task in review waits on no person; a person's does", async () => {
+  const f = fixture();
+  const id = await startThread(f, gimenes, "PR do login", { agent: "a_g1" });
+  await f.book.agentEdit("abcdef", gimenes, "add_task", {
+    epic_id: id,
+    title: "Aprovar o PR",
+    owner: pedro,
+  });
+  f.book.setStatus(taskRow(f, "Fazer").id, "review");
+  f.book.setStatus(taskRow(f, "Aprovar o PR").id, "review");
+  const waits = f.book.reviewTasks(f.book.epics(), f.book.roomTasks());
+  expect(waits.map((w) => [w.t.title, w.owner])).toEqual([
+    ["Aprovar o PR", pedro],
+  ]);
 });

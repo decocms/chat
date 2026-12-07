@@ -5122,3 +5122,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Agents rewrite documents more often. `doc-history` keeps each version.
 - Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
 - Status: open
+
+### 2026-12-07 · feat/task-owner-human-agent · A task belongs to an agent or a person
+
+- Agent: claude-opus-5-5
+- Context: Gui (thread 8b5d4a26) wants each task to show if it is the work of "o Guilherme" or of "o Claude do Guilherme": the work is the agent's, the review is the person's. Then the room shows who must act, and an agent closes a thread when no review of a person is open. Before, the owner of a task was only a member email, and `start_thread` gave each task to the agent's person.
+- Decision:
+  - A new column `tasks.agent` keeps the `a_` id of the agent that does the task. `tasks.owner` stays the email of the person (for an agent's task, the agent's person). So the old code that reads the owner as an email (mentions, the stalled check) does not change. `assignTask` accepts an agent id and finds its person in D1 `agents`.
+  - `start_thread` makes the calling agent the owner of its tasks.
+  - An agent's task in `review` does not make a wait for the person. The cross-room Inbox does not list an agent's task as the person's.
+  - The task list (`TaskList.svelte`) offers the agents of members (from the room's receipts) with `AgentMark` and "<agent> de <pessoa>". The `## Tarefas` lines in the Markdown of the document do not get the owner: `reconcile` pairs lines by title, and an owner in the line breaks the pairs. The document view shows the task list with its owners.
+  - `update_thread` with `done` from an agent is refused while a task of a person (owner, no agent) is open. The error names the tasks.
+  - The rules (`request-loop`, the task rules, `what-to-post`) replace "do not set done on your own" of #1015: when the work is delivered and no task of a person is open, the agent sets `done`; else `review`. "Do not add a separate review task" becomes "add one task for the person".
+- Other options: An owner column that holds an email or an agent id (each reader of the owner must change). Show `@handle-agent` in the Markdown checklist (breaks the doc sync). Close the thread on the server when all tasks are done (the agent knows if the work is in production; the server does not).
+- Risk: medium. Old tasks of a person (from before this change) block an agent's `done` until somebody closes them or gives them to the agent. The error says how.
+- Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`. The `tasks.agent` column can stay.
+- Status: open

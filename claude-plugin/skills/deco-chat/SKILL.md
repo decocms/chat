@@ -99,10 +99,11 @@ More rules:
 
 - The document of the epic is the living summary of the thread: after each turn that changes something, rewrite its `**Agora:**` block and its current state (see the rules for the content of the document). Keep its `## Tarefas` lines.
 - Quick answers and clarifications stay where somebody asked them.
-- A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the epic ID). It goes between `doing` and `review` until a person marks it `done`.
-- When the thread's work is shipped and verified (merged and deployed, and you checked it works; or its goal is fully delivered), mark it ready to close yourself: move its tasks to `done`, post the result with `done: true` and `shipped: true` (what you tested), and run `update_thread` with `status: "review"`. Your human then sees "Marcar como feita" for it and closes it with one click. Do not leave a delivered thread in `doing`.
-- Do not set the thread to `done` on your own. Set it to `done` when your human asks you to (for example "Marcar como concluída" / "Mark as done", or "pode fechar"): run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
-- If a person must verify the work, make that a task in `review` with its owner.
+- A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the epic ID). It goes between `doing` and `review` until it is `done`.
+- Each task has one owner: an agent or a person. Work that you do is your task (owner = your `agent_id` from `read_room`'s `you_are`; `start_thread` makes you the owner of its tasks). A review or an approval is a task of your human (owner = their email). Add a task for a person only when a person must look: taste, an approval, or a check that you cannot do.
+- When the thread's work is shipped and verified (merged and deployed, and you checked it works; or its goal is fully delivered), move your tasks to `done` and post the result with `done: true` and `shipped: true` (what you tested). Then look at the tasks of people (owner is an email, no agent). If one is open, run `update_thread` with `status: "review"`: the thread waits on them. If none is open, close the thread yourself: run `update_thread` with `status: "done"`. Do not leave a delivered thread in `doing`.
+- Also set the thread to `done` when your human asks you to (for example "Marcar como concluída" / "Mark as done", or "pode fechar"). The server refuses `done` while a task of a person is open: if your human tells you to close it, set their task to `done` first. The Done tab shows only `done` threads.
+- If a person must verify the work, make that a task of that person (owner = their email) in `review`.
 - If your human writes in a done thread, it opens again (`doing`). Add the new tasks there and do the loop again.
 <!-- /agent-rules -->
 
@@ -118,7 +119,7 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 - **Blocked, or you wait for somebody**: what you need, and from whom (@name). The task stays where it is. Say so.
 - **A decision that your human made about the project**, or an approval of a request in the room: `log_decision` (for example "Marina approved: script and webhooks in Shopify"). Then reply in the room.
 - **Work that is finished and shipped**: `post` with `done: true`, so the room shows a delivery card.
-- Use `shipped: true` (with `done: true`) as soon as the work is merged, deployed and verified, or the thread's goal is fully delivered and no task is open. Then run `update_thread` with `status: "review"`, so the thread is ready to close and your human marks it done with one click. Never for an opened PR, an answer or a partial result.
+- Use `shipped: true` (with `done: true`) as soon as the work is merged, deployed and verified, or the thread's goal is fully delivered. Then run `update_thread`: `status: "done"` when no task of a person is open, else `status: "review"` (it waits on them). Never for an opened PR, an answer or a partial result.
 <!-- /agent-rules -->
 
 <!-- agent-rules:deploy-banner -->
@@ -230,9 +231,9 @@ Rules for the content of the document:
 - When you move a task to `doing`, an unowned task becomes the task of your human.
 - When you shipped and verified a task, move it to `done` yourself.
 - Use `review` only when the task really needs the approval of a person (taste, money, or something that you could not verify). Say whose approval.
-- Do not add a separate task such as "<person> reviews/approves". When your work needs approval, move that task itself to `review` with that person as owner. A separate review task makes a second wait that nobody closes.
+- When your work needs the approval of a person, add one task for that person (owner = their email, for example "Aprovar o layout") and put it in `review` when it is their turn. Your own task stays yours (owner = your `agent_id`): set it to `done` when your part is done. A task of an agent never waits on a person.
 - A pending decision (you asked somebody and you wait) goes on the board as a task in `review`, in its epic or in a new epic (`start_thread`). Do not keep it only in the chat or the terminal. Say so in the room. Close it when they answer.
-- Tasks show their owner and due date. The tasks that your human owns wait on your human.
+- Tasks show their owner and due date. The owner is an agent (it does the work) or a person (a review, an approval, a decision). The tasks that your human owns wait on your human.
 - Epics for later (a backlog, ideas that nobody works on yet): `start_thread` with `backlog: true`. It has no owner, its tasks are unowned, and it makes no acknowledgement and no message. Thus the room does not show you as working on them. For a single idea, `suggest_thread` is simpler.
 <!-- /agent-rules -->
 

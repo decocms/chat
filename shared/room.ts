@@ -98,6 +98,8 @@ export const TaskSchema = z.object({
   status: z.enum(TASK_STATUSES),
   owner: maybe(str),
   due: maybe(str),
+  /** The owner's agent that does it (its `a_` id); absent = the owner (a person) does it, e.g. a review. */
+  agent: opt(str),
   flags: opt(strings),
   epic_id: opt(str),
 });

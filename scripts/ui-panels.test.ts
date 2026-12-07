@@ -439,6 +439,44 @@ describe("room panels", () => {
       { t: "task.rename", id: "t", title: "New title" },
     ]);
   }, 30_000);
+  test("a task's owner can be a member's agent: its mark and \"<agent> de <person>\" (Gui, thread 8b5d4a26)", () => {
+    const room = fixture();
+    room.receipts = [
+      {
+        email: "you@test",
+        who: "claude",
+        read: 0,
+        delivered: 0,
+        agent: "s1",
+        name: "claude",
+        kind: "claude",
+        agent_id: "a_you",
+      },
+      {
+        email: "out@test",
+        who: "codex",
+        read: 0,
+        delivered: 0,
+        agent: "s2",
+        name: "codex",
+        agent_id: "a_out",
+      },
+    ];
+    room.epics[0].tasks[0] = {
+      ...room.epics[0].tasks[0],
+      owner: "you@test",
+      agent: "a_you",
+    };
+    const { target, events } = render("tasks", room);
+    const owner = target.querySelector("[data-owner]")!;
+    expect(owner.hasAttribute("data-owner-agent")).toBe(true);
+    expect(owner.querySelector("[data-avatar=agent]")).not.toBeNull();
+    expect(shown(owner)).toBe("claude de you@test");
+    // Only members' agents are offered; a person stays a plain option.
+    choose(owner, "me@test");
+    expect(events).toEqual([{ t: "task.assign", id: "t", owner: "me@test" }]);
+    expect(() => choose(owner, "a_out")).toThrow("Missing select option");
+  }, 30_000);
   test("an epic's task list shows its count and bar only once it has tasks (Gimenes #3957)", () => {
     const empty = fixture();
     empty.epics[0].tasks = [];
