@@ -100,7 +100,7 @@ More rules:
 - Quick answers and clarifications stay where somebody asked them.
 - A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the epic ID). It goes between `doing` and `review` until a person marks it `done`.
 - When the thread's work is shipped and verified (merged and deployed, and you checked it works; or its goal is fully delivered), mark it ready to close yourself: move its tasks to `done`, post the result with `done: true` and `shipped: true` (what you tested), and run `update_thread` with `status: "review"`. Your human then sees "Marcar como feita" for it and closes it with one click. Do not leave a delivered thread in `doing`.
-- Do not set `done` on the thread yourself: a person closes it. Only when your human tells you in the thread to mark it done (for example "Marcar como concluída" / "Mark as done"), run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
+- Do not set the thread to `done` on your own. Set it to `done` when your human asks you to (for example "Marcar como concluída" / "Mark as done", or "pode fechar"): run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
 - If a person must verify the work, make that a task in `review` with its owner.
 - If your human writes in a done thread, it opens again (`doing`). Add the new tasks there and do the loop again.
 <!-- /agent-rules -->
