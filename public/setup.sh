@@ -171,11 +171,18 @@ else step "1/6 deco-chat CLI"; curl -fsSL "$ORIGIN/install.sh" | sh; fi
 step "2/6 deco-chat in Claude Code"
 command -v claude >/dev/null 2>&1 || fail "Claude Code not found. Install it (https://claude.com/claude-code), then run this line again."
 claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
+# Claude Code keeps one name for each source: a computer that added decocms/chat under its old name keeps that name,
+# so the `add` above does nothing and there is no marketplace called deco-chat. MK = the name decocms/chat has here
+# (Claude Code's list, else its known_marketplaces.json), else deco-chat. Renaming it would remove the plugin first.
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-MK=deco-chat
+MK=$({ claude plugin marketplace list --json 2>/dev/null; cat "$CLAUDE_DIR/plugins/known_marketplaces.json" 2>/dev/null; } | tr -d ' \n' |
+  sed -n 's/.*{"name":"\([^"]*\)","source":"github","repo":"decocms\/chat".*/\1/p; s/.*"\([^"]*\)":{"source":{"source":"github","repo":"decocms\/chat".*/\1/p' | head -1)
+[ -n "$MK" ] || MK=deco-chat
 claude plugin marketplace update "$MK" >/dev/null 2>&1 || true
-claude plugin install "deco-chat@$MK" >/dev/null 2>&1 || fail "Couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@$MK"
-echo "ok"
+# A plugin step that fails never stops the rest (the app's update, Gui 2026-12-07: "Nova versão" ended here).
+if claude plugin install "deco-chat@$MK" >/dev/null 2>&1; then echo "ok: deco-chat@$MK"
+elif claude plugin list 2>/dev/null | grep -q "deco-chat@$MK"; then echo "ok: deco-chat@$MK (already installed; its update failed)"
+else echo "warning: couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@$MK"; fi
 
 step "3/6 herdr (where your Claudes open, herdr.dev)"
 if command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
