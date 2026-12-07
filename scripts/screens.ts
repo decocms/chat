@@ -4738,7 +4738,11 @@ async function callNotesScreens(
   const secret =
     process.env.RECORDER_SECRET ??
     /^RECORDER_SECRET=(.*)$/m
-      .exec(await Bun.file(".dev.vars").text().catch(() => ""))?.[1]
+      .exec(
+        await Bun.file(".dev.vars")
+          .text()
+          .catch(() => ""),
+      )?.[1]
       ?.trim();
   if (!secret) throw new Error("callnotes: set RECORDER_SECRET in .dev.vars");
   const made = await fetch(`${base}/api/books`, {
@@ -4779,7 +4783,9 @@ async function callNotesScreens(
       locale: "pt-BR",
     });
     await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-    const notes = page.locator("[data-chat-message]:has([data-call-note-avatar])");
+    const notes = page.locator(
+      "[data-chat-message]:has([data-call-note-avatar])",
+    );
     await notes.first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(400);
     const file = `callnotes-${width}.png`;
@@ -4788,7 +4794,10 @@ async function callNotesScreens(
     const chat = (await page.locator("[data-chat-row]").allTextContents()).join(
       "\n",
     );
-    if (chat.includes("@vibe") || (await page.locator('[data-chat-row] [data-avatar="vibe"]').count()))
+    if (
+      chat.includes("@vibe") ||
+      (await page.locator('[data-chat-row] [data-avatar="vibe"]').count())
+    )
       throw new Error("callnotes: a call line shows as @vibe");
     const authors = await page
       .locator("[data-chat-row] [data-message-author]")
@@ -6350,7 +6359,9 @@ async function sentViaScreens(
       "true"
     )
       throw new Error("sent-via new person: the setting's row is not on");
-    await page.screenshot({ path: join(out, "sent-via-settings-new-1440.png") });
+    await page.screenshot({
+      path: join(out, "sent-via-settings-new-1440.png"),
+    });
     shots.push("sent-via-settings-new-1440.png");
     const stored = (
       JSON.parse(
@@ -6491,7 +6502,7 @@ async function sentViaScreens(
   }
 }
 
-/** --favorites: the star on a room (the sidebar's header, Cmd+K) and Favoritos on top of the desktop sidebar. */
+/** --favorites: the star on a room (the sidebar's header, Cmd+K) and Favoritos on top of the desktop sidebar, only in the Inbox. */
 async function favoritesScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -6524,7 +6535,9 @@ async function favoritesScreens(
       });
       const page = await context.newPage();
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      const star = page.locator(`[data-sidebar-header] [data-favorite-star="${room}"]`);
+      const star = page.locator(
+        `[data-sidebar-header] [data-favorite-star="${room}"]`,
+      );
       const section = page.locator("[data-favorite-rooms]");
       await star.waitFor();
       if (lang === "pt") {
@@ -6539,8 +6552,22 @@ async function favoritesScreens(
         await page.screenshot({ path: join(out, "favorites-star-1440.png") });
         shots.push("favorites-star-1440.png");
         await star.click();
-        await page.locator(`[data-favorite-room="${room}"]`).waitFor();
-        assert.equal(await star.getAttribute("aria-pressed"), "true");
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector(
+                `[data-sidebar-header] [data-favorite-star="${id}"]`,
+              )
+              ?.getAttribute("aria-pressed") === "true",
+          room,
+        );
+        // Favoritos is only in the Inbox (Pedro, #831): a room's sidebar has the star, not the list.
+        await page.waitForTimeout(600);
+        assert.equal(
+          await section.count(),
+          0,
+          "a room's sidebar shows no Favoritos",
+        );
         await shot(page, "favorites-room-1440.png");
         // Cmd+K: three letters find the room, its star puts it in Favoritos (Pedro, #8225).
         await page.keyboard.press("ControlOrMeta+k");
@@ -6553,40 +6580,64 @@ async function favoritesScreens(
         await page.waitForTimeout(400);
         await page.screenshot({ path: join(out, "favorites-cmdk-1440.png") });
         shots.push("favorites-cmdk-1440.png");
-        await row.locator(`[data-favorite-star="${marketing}"]`).click();
-        await page.locator(`[data-favorite-rooms] [data-favorite-room="${marketing}"]`).waitFor();
+        const rowStar = row.locator(`[data-favorite-star="${marketing}"]`);
+        await rowStar.click();
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector(`[data-search-row="${id}"] [data-favorite-star]`)
+              ?.getAttribute("aria-pressed") === "true",
+          marketing,
+        );
         await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, "favorites-cmdk-starred-1440.png") });
+        await page.screenshot({
+          path: join(out, "favorites-cmdk-starred-1440.png"),
+        });
         shots.push("favorites-cmdk-starred-1440.png");
         await page.keyboard.press("Escape");
-        // Saved on the server: a reload keeps both, in the order they were starred.
-        await page.reload({ waitUntil: "networkidle" });
+        // The Inbox has them on top, saved on the server, in the order they were starred.
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
         await page.locator(`[data-favorite-room="${marketing}"]`).waitFor();
         assert.deepEqual(
           (
-            await section.locator("[data-favorite-room]").evaluateAll((rows) =>
-              rows.map((row) => row.getAttribute("data-favorite-room")),
-            )
+            await section
+              .locator("[data-favorite-room]")
+              .evaluateAll((rows) =>
+                rows.map((row) => row.getAttribute("data-favorite-room")),
+              )
           ).slice(-2),
           [room, marketing],
         );
-        // The home's sidebar has them on top too.
-        await page.goto(`${base}/`, { waitUntil: "networkidle" });
-        await page.locator(`[data-favorite-room="${marketing}"]`).waitFor();
         await page.locator(`[data-favorite-room="${marketing}"]`).hover();
         await page.waitForTimeout(400);
         await page.screenshot({ path: join(out, "favorites-home-1440.png") });
         shots.push("favorites-home-1440.png");
-        // The row's star takes it out.
-        await page.locator(`[data-favorite-room="${marketing}"] [data-favorite-star]`).click();
-        await page.locator(`[data-favorite-room="${marketing}"]`).waitFor({ state: "detached" });
+        // Another place in the sidebar (Você, your own DM): no Favoritos.
+        const self = page.locator("[data-dm-nav] li[data-dm] > a").first();
+        await self.click();
+        await page.waitForTimeout(900);
+        assert.equal(await section.count(), 0, "a DM shows no Favoritos");
+        await shot(page, "favorites-dm-1440.png");
+        // Back in the Inbox, the row's star takes it out.
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.locator(`[data-favorite-room="${marketing}"]`).hover();
+        await page
+          .locator(`[data-favorite-room="${marketing}"] [data-favorite-star]`)
+          .click();
+        await page
+          .locator(`[data-favorite-room="${marketing}"]`)
+          .waitFor({ state: "detached" });
         await shot(page, "favorites-home-removed-1440.png");
       } else {
+        await page.waitForTimeout(600);
+        assert.equal(
+          await section.count(),
+          0,
+          "a room's sidebar shows no Favoritos",
+        );
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
         await page.locator(`[data-favorite-room="${room}"]`).waitFor();
-        await star.hover();
-        await page.waitForTimeout(400);
-        await page.screenshot({ path: join(out, "favorites-room-en-1440.png") });
-        shots.push("favorites-room-en-1440.png");
+        await shot(page, "favorites-home-en-1440.png");
       }
       await context.close();
     }
@@ -6598,11 +6649,19 @@ async function favoritesScreens(
     });
     await phone.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await phone
-      .locator("[data-chat-message]", { hasText: "Última mensagem curta de teste." })
+      .locator("[data-chat-message]", {
+        hasText: "Última mensagem curta de teste.",
+      })
       .first()
       .waitFor();
-    assert.equal(await phone.locator("[data-favorite-rooms]:visible").count(), 0);
-    assert.equal(await phone.locator("[data-favorite-star]:visible").count(), 0);
+    assert.equal(
+      await phone.locator("[data-favorite-rooms]:visible").count(),
+      0,
+    );
+    assert.equal(
+      await phone.locator("[data-favorite-star]:visible").count(),
+      0,
+    );
     await phone.screenshot({ path: join(out, "favorites-room-390.png") });
     shots.push("favorites-room-390.png");
     await phone.close();
