@@ -1175,6 +1175,12 @@ const EN: Readonly<Record<string, string>> = {
   "{d}/{n} tarefas": "{d}/{n} tasks",
   "1 resposta": "1 reply",
   "{n} respostas": "{n} replies",
+  "{a}, {b} e mais {n}": "{a}, {b} and {n} more",
+  "{a} e {b}": "{a} and {b}",
+  "começaram a ouvir": "started listening",
+  "pararam de ouvir": "stopped listening",
+  "entraram na sala": "joined the room",
+  "outros avisos": "other notices",
   "última há {ago}": "last {ago} ago",
   "Escreva aqui pra continuar: ele reabre.":
     "Write here to keep going: it reopens.",

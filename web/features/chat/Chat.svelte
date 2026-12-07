@@ -27,6 +27,7 @@
   import {
     foldMessages,
     newDay,
+    presenceSummary,
     dayLabel,
     messageFooters,
     threadWorkers,
@@ -371,24 +372,62 @@
                 {room}
                 {vb}
               />{:else if message.tag === "presence"}<!-- Who joined, whose agent started or stopped listening
-                   (shared/presenceLine.ts): a small system line, one per event; the same line in a row is one line with ×N. Lines in a row sit closer; after a
+                   (shared/presenceLine.ts): a small system line, one per event; lines in a row (anyone's) are one line: the same text ×N, or who and ×N per kind, opening into each line. Lines in a row sit closer; after a
                    message whose seen faces hang in the gap under it, the group's 24px, so the faces stay clear. -->{#if message.text}<p
                   id={`m${message.id}`}
                   data-chat-message={message.id}
                   data-presence-line
                   class="m-0 mt-3 px-3 py-1 text-center font-sans text-xs text-muted-foreground [[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-6 [[data-chat-row]:has(>*>[data-presence-line])+[data-chat-row]>*>&:first-child]:mt-0"
                 >
-                  {message.text}{#if message.presence}{@const last =
-                      message.presence.at(-1)!}<span
-                      data-presence-count={message.presence.length}
-                      class="ml-1 font-medium tabular-nums"
-                      >×{message.presence.length}</span
-                    >
-                    <time datetime={new Date(last.ts).toISOString()}
-                      >{vb.hhmm(message.ts) === vb.hhmm(last.ts)
+                  {#if message.presence}{@const last =
+                      message.presence.at(-1)!}{@const sum = presenceSummary(
+                      message.presence,
+                    )}{@const span =
+                      vb.hhmm(message.ts) === vb.hhmm(last.ts)
                         ? vb.hhmm(last.ts)
-                        : `${vb.hhmm(message.ts)}–${vb.hhmm(last.ts)}`}</time
-                    >{:else}
+                        : `${vb.hhmm(message.ts)}–${vb.hhmm(last.ts)}`}{#if sum.same}{message.text}<span
+                        data-presence-count={message.presence.length}
+                        class="ml-1 font-medium tabular-nums"
+                        >×{message.presence.length}</span
+                      >
+                      <time datetime={new Date(last.ts).toISOString()}
+                        >{span}</time
+                      >{:else}<details data-presence-group class="inline-block">
+                        <summary class="cursor-pointer list-none"
+                          >{sum.people.length > 2
+                            ? vb.t("{a}, {b} e mais {n}", {
+                                a: sum.people[0],
+                                b: sum.people[1],
+                                n: sum.people.length - 2,
+                              })
+                            : sum.people.length === 2
+                              ? vb.t("{a} e {b}", {
+                                  a: sum.people[0],
+                                  b: sum.people[1],
+                                })
+                              : (sum.people[0] ??
+                                "")}{#each sum.kinds as k (k.kind)}
+                            · {k.kind === "start"
+                              ? vb.t("começaram a ouvir")
+                              : k.kind === "stop"
+                                ? vb.t("pararam de ouvir")
+                                : k.kind === "join"
+                                  ? vb.t("entraram na sala")
+                                  : vb.t("outros avisos")}<span
+                              data-presence-count={k.n}
+                              class="ml-1 font-medium tabular-nums">×{k.n}</span
+                            >{/each}
+                          <time datetime={new Date(last.ts).toISOString()}
+                            >{span}</time
+                          ></summary
+                        >{#each message.presence as line (line.id)}<span
+                            class="block"
+                            >{line.text}
+                            <time datetime={new Date(line.ts).toISOString()}
+                              >{vb.hhmm(line.ts)}</time
+                            ></span
+                          >{/each}
+                      </details>{/if}{:else}{message.text}
                     <time datetime={new Date(message.ts).toISOString()}
                       >{vb.hhmm(message.ts)}</time
                     >{/if}

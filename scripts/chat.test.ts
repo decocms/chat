@@ -7,6 +7,8 @@ import {
   canStartThread,
   continues,
   foldMessages,
+  presenceParts,
+  presenceSummary,
   messageFooters,
   threadWorkers,
   workerMemo,
@@ -111,7 +113,7 @@ test("lineById answers like find after the array is changed in place", () => {
     lineById([message(4), { ...message(4), text: "second" }], 4)?.text,
   ).toBe("text");
 });
-test("chat folds the same presence line in a row into one row with a counter (Gimenes #9479)", () => {
+test("chat folds presence lines in a row, from anyone, into one row (Gimenes #9479)", () => {
   const line = (id: number, text: string, ts = id * 60_000): Message => ({
     ...message(id, text),
     author: "ai",
@@ -120,24 +122,48 @@ test("chat folds the same presence line in a row into one row with a counter (Gi
   });
   const on = "Cecilia's ＠claude started listening.",
     off = "Cecilia's ＠claude stopped listening.",
+    pedro = "＠claude de Pedro começou a ouvir.",
+    ana = "Ana joined the room.",
     day = 86_400_000;
   const rows = foldMessages([
     line(1, on),
     line(2, on),
     line(3, on),
     line(4, off),
-    line(5, on),
-    message(6),
-    line(7, on),
+    line(5, pedro),
+    line(6, ana),
+    message(7),
     line(8, on),
-    line(9, on, 9 * 60_000 + 2 * day),
+    line(9, on),
+    line(10, on, 10 * 60_000 + 2 * day),
   ]);
-  expect(rows.map((m) => m.id)).toEqual([1, 4, 5, 6, 7, 9]);
-  expect(rows[0].presence?.map((m) => m.id)).toEqual([1, 2, 3]);
-  expect(rows[1].presence).toBeUndefined();
-  expect(rows[4].presence?.map((m) => m.id)).toEqual([7, 8]);
+  expect(rows.map((m) => m.id)).toEqual([1, 7, 8, 10]);
+  expect(rows[0].presence?.map((m) => m.id)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(presenceSummary(rows[0].presence!)).toEqual({
+    people: ["Cecilia", "Pedro", "Ana"],
+    kinds: [
+      { kind: "start", n: 4 },
+      { kind: "stop", n: 1 },
+      { kind: "join", n: 1 },
+    ],
+    same: false,
+  });
+  expect(rows[2].presence?.map((m) => m.id)).toEqual([8, 9]);
+  expect(presenceSummary(rows[2].presence!).same).toBe(true);
   // A new day starts a new row, so its day divider still shows.
-  expect(rows[5].presence).toBeUndefined();
+  expect(rows[3].presence).toBeUndefined();
+  expect(presenceParts("＠claude de Ana Lu parou de ouvir.")).toEqual({
+    who: "Ana Lu",
+    kind: "stop",
+  });
+  expect(presenceParts("Pedro entrou na sala.")).toEqual({
+    who: "Pedro",
+    kind: "join",
+  });
+  expect(presenceParts("something else")).toEqual({
+    who: null,
+    kind: "other",
+  });
 });
 test("chat folds only adjacent matching reminders/issues and never mutates canonical records", () => {
   const one = { ...message(1, "⏰ **daily** me\n\nbody"), tag: "reminder" },
