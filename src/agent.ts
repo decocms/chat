@@ -611,7 +611,7 @@ export const TOOLS = [
         shipped: {
           type: "boolean",
           description:
-            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; the room then asks your human to mark the thread done. Not for an opened PR, an answer or a partial result",
+            "true only when the thread's work was launched (merged and deployed) or its goal is fully delivered; then run update_thread: status done when no person's task is open, else status review (it waits on them). Not for an opened PR, an answer or a partial result",
         },
         model: {
           type: "string",
@@ -968,7 +968,7 @@ export const TOOLS = [
   {
     name: "add_task",
     description:
-      'Add a task to an epic, or to the room itself with epic_id "main" (the room doc\'s "## Tarefas" checklist: pending items that belong to no epic, like a decision waiting on someone), optionally with an owner (a member\'s email) and a due date (short text, e.g. "qua 23h"). Use it when cleaning up or planning: you organize the room yourself. A task in review with an owner shows as waiting on them.',
+      'Add a task to an epic, or to the room itself with epic_id "main" (the room doc\'s "## Tarefas" checklist: pending items that belong to no epic, like a decision waiting on someone), optionally with an owner and a due date (short text, e.g. "qua 23h"). Owner: an agent id (a_…) for work an agent does (yours: read_room\'s you_are.agent_id), or a member\'s email for what a person must do (a review, an approval, a check you cannot do). Use it when cleaning up or planning: you organize the room yourself. A person\'s task in review shows as waiting on them.',
     inputSchema: {
       type: "object",
       properties: {
@@ -978,7 +978,11 @@ export const TOOLS = [
           description: 'an epic id, or "main" for the room\'s own tasks',
         },
         title: { type: "string" },
-        owner: { type: "string", description: "member email" },
+        owner: {
+          type: "string",
+          description:
+            "an agent id (a_…; yours for your own work) or a member email (a person's review or approval)",
+        },
         due: { type: "string" },
       },
       required: ["room_id", "epic_id", "title"],
@@ -987,7 +991,7 @@ export const TOOLS = [
   {
     name: "update_task",
     description:
-      "Rename a task and/or set its owner (member email) and due date; an empty string clears owner or due. Status: set_task_status.",
+      "Rename a task and/or set its owner (an agent id a_… for an agent's work, or a member email for a person's review or approval) and due date; an empty string clears owner or due. Status: set_task_status.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1112,7 +1116,7 @@ export const TOOLS = [
   {
     name: "update_thread",
     description:
-      'Rename an epic, set its owner (owner: a member\'s email, "" clears) and/or set its status. A thread is todo, doing, review or done; done is what the Done tab shows. All tasks done or your done delivery move it to review, never to done: set status done only when your human tells you to. prod = its deploy stage after the work is done: "deployed" once it\'s shipped, "verified" once you opened it in production and checked it works (prod_note: what you checked, e.g. the URL and what you saw); "" clears it. The room shows the stage on the epic.',
+      'Rename an epic, set its owner (owner: a member\'s email, "" clears) and/or set its status. A thread is todo, doing, review or done; done is what the Done tab shows. All tasks done or your done delivery move it to review, never to done. When the work is shipped and verified: if a person\'s task (owner is an email, no agent) is still open, set status review (it waits on them); if none is open, set status done yourself (the server refuses done while a person\'s task is open). Set it to done also when your human asks you to. prod = its deploy stage after the work is done: "deployed" once it\'s shipped, "verified" once you opened it in production and checked it works (prod_note: what you checked, e.g. the URL and what you saw); "" clears it. The room shows the stage on the epic.',
     inputSchema: {
       type: "object",
       properties: {
@@ -1125,7 +1129,7 @@ export const TOOLS = [
           type: "string",
           enum: ["todo", "doing", "review", "done"],
           description:
-            "the thread's status. doing while you work, review when it waits on a person. done (only when your human says so) moves it to the Done tab and closes its open tasks; todo/doing/review open a done thread again. Production is not a status (use prod for the deploy stage)",
+            "the thread's status. doing while you work, review when it waits on a person. done (when your work is delivered and no person's task is open, or when your human asks you to) moves it to the Done tab and closes its open tasks; todo/doing/review open a done thread again. Production is not a status (use prod for the deploy stage)",
         },
         owner: {
           type: "string",
@@ -3451,6 +3455,8 @@ async function call(
           a.placement === "child"
           ? a.placement
           : undefined,
+        // Its tasks are this agent's (its `a_` id in the room; Gui, thread 8b5d4a26).
+        (await selfOf(db, me, id)).id,
       );
       // An owner is never chosen at creation (an old client may still send one): the thread is the request author's.
       const ownerNote = str(a.owner)

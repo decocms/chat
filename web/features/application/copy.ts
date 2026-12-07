@@ -417,6 +417,7 @@ const EN: Readonly<Record<string, string>> = {
   Negar: "Deny",
   Confirmar: "Confirm",
   "{via} de {who}": "{who}'s {via}",
+  "seu {via}": "your {via}",
   "O agent de quem pegar a tarefa também vê isso.":
     "Whoever's agent picks up the task sees this too.",
   agora: "now",

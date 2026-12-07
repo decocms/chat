@@ -2435,6 +2435,7 @@ try {
   if (flag("tweet")) await tweetScreens(browser, shots, room);
   if (flag("codecopy")) await codeCopyScreens(browser, shots, room);
   if (flag("tilde")) await tildeScreens(browser, shots);
+  if (flag("taskowners")) await taskOwnerScreens(browser, shots);
   if (flag("callnotes")) await callNotesScreens(browser, shots);
   if (flag("msgref")) await messageReferenceScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
@@ -4846,6 +4847,78 @@ async function tildeScreens(
   if (struck.join("|") !== "A|o cluster novo")
     throw new Error(`tilde: struck ${JSON.stringify(struck)}`);
   await page.close();
+}
+
+/** --taskowners: a task belongs to an agent (the work) or a person (the review), Gui, thread 8b5d4a26. A test agent
+ *  opens a thread (its tasks are its own) and adds a review task for the test email. At 1440 px (Portuguese) and 390 px
+ *  (English) it saves the thread's document with its task list, and at 1440 px the owner menu open. The run fails if the
+ *  agent's task does not show the agent's mark, or if the menu does not offer the agent. */
+async function taskOwnerScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  await tool("read_room", { room_id });
+  const started = (await tool("start_thread", {
+    room_id,
+    title: "Home: layout novo",
+    why: "A home nova no ar",
+    tasks: ["Fazer o layout novo da home", "Publicar e verificar em prod"],
+  })) as { epic_id: string };
+  await tool("add_task", {
+    room_id,
+    epic_id: started.epic_id,
+    title: "Aprovar o layout",
+    owner: email,
+  });
+  for (const [width, height, locale] of [
+    [1440, 900, "pt-BR"],
+    [390, 844, "en-US"],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale,
+    });
+    await page.goto(`${base}/b/${room_id}?t=${started.epic_id}`, {
+      waitUntil: "networkidle",
+    });
+    const doc = page.locator(
+      '[data-room-bar] [data-room-pane-button="doc"]:visible',
+    );
+    if (!(await page.locator("[data-document-tasks]:visible").count()))
+      await doc.first().click();
+    const tasks = page.locator("[data-document-tasks]:visible").first();
+    await tasks.locator("[data-owner]").first().waitFor({ timeout: 10000 });
+    await page.waitForTimeout(400);
+    const marked = await tasks
+      .locator("[data-owner-agent] [data-avatar=agent]")
+      .count();
+    if (marked !== 2)
+      throw new Error(`taskowners: ${marked} agent tasks show a mark, not 2`);
+    await page.screenshot({ path: join(out, `taskowners-${width}.png`) });
+    shots.push(`taskowners-${width}.png`);
+    await tasks.screenshot({
+      path: join(out, `taskowners-${width}-list.png`),
+    });
+    shots.push(`taskowners-${width}-list.png`);
+    if (width === 1440) {
+      await tasks.locator("[data-owner]").last().click();
+      const agent = page.locator("[data-slot=select-item][data-value^=a_]");
+      await agent.first().waitFor({ timeout: 5000 });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, "taskowners-1440-menu.png") });
+      shots.push("taskowners-1440-menu.png");
+      await page.keyboard.press("Escape");
+    }
+    await page.close();
+  }
 }
 
 /** --msgref: an agent names an earlier message as a bare `#m<id>`, next to a pull request number. 1440 px and 390 px.

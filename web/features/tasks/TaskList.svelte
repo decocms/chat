@@ -20,6 +20,7 @@
   import Progress from "../../lib/studio/Progress.svelte";
   import Field from "../../lib/components/Field.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
+  import AgentMark from "../../lib/components/AgentMark.svelte";
   import { registerDialog } from "../../lib/studio/dialogController";
   import { cn } from "../../lib/studio/utils";
 
@@ -54,13 +55,59 @@
       .map((row) => row.task),
   );
   const done = $derived(list?.tasks.filter((task) => task.done).length ?? 0);
+  // A task's owner is a person (a review, an approval) or one of their agents (the work), Gui, thread 8b5d4a26.
+  // The agents are the room's (its receipts carry each agent's a_ id, @name and kind); an agent's value is its id.
+  // An agent of a task that the receipts do not know yet shows as "agent de <person>".
+  const agentLabel = (via: string, email: string) =>
+    email === room.me
+      ? vb.t("seu {via}", { via })
+      : vb.t("{via} de {who}", { via, who: vb.name(email) });
+  const agents = $derived([
+    ...new Map([
+      ...(list?.tasks ?? []).flatMap((task) =>
+        task.agent && task.owner
+          ? [
+              [
+                task.agent,
+                {
+                  value: task.agent,
+                  label: agentLabel("agent", task.owner),
+                  kind: null as string | null,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+      ...(room.receipts ?? []).flatMap((r) =>
+        r.agent_id && r.name && (room.members ?? []).includes(r.email)
+          ? [
+              [
+                r.agent_id,
+                {
+                  value: r.agent_id,
+                  label: agentLabel(r.name, r.email),
+                  kind: r.kind ?? r.name,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+    ]).values(),
+  ]);
   const owners = $derived([
-    { value: "", label: vb.t("sem dono") },
+    {
+      value: "",
+      label: vb.t("sem dono"),
+      kind: undefined as string | null | undefined,
+    },
     ...(room.members ?? []).map((email) => ({
       value: email,
       label: email === room.me ? vb.t("você") : vb.name(email),
+      kind: undefined,
     })),
+    ...agents,
   ]);
+  const ownerOf = (task: Task) => task.agent ?? task.owner ?? "";
   let edit = $state<string | null>(null);
   let highlighted = $state<ReadonlySet<string>>(new Set());
   function attention(node: HTMLElement, id: string) {
@@ -232,7 +279,7 @@
                 <Select
                   items={owners}
                   bind:value={
-                    () => task.owner ?? "",
+                    () => ownerOf(task),
                     (owner) => {
                       dispatch({ t: "task.assign", id: task.id, owner });
                     }
@@ -240,16 +287,25 @@
                 >
                   <SelectTrigger
                     data-owner={task.id}
+                    data-owner-agent={task.agent ? "" : undefined}
                     aria-label={vb.t("Responsável")}
                     size="xs"
                     class="h-6 w-auto max-w-40 px-1.5 font-normal text-muted-foreground hover:text-foreground data-[variant=outline]:rounded-md data-[variant=outline]:bg-transparent data-[variant=outline]:shadow-none data-[variant=outline]:hover:bg-accent data-[placeholder]:text-muted-foreground"
                   >
+                    {#if task.agent}<AgentMark
+                        via={owners.find((o) => o.value === task.agent)?.kind}
+                        size="3xs"
+                      />{/if}
                     <SelectValue placeholder={vb.t("sem dono")} />
                   </SelectTrigger>
                   <SelectContent class="font-sans">
                     {#each owners as owner (owner.value)}<SelectItem
                         value={owner.value}
-                        label={owner.label}>{owner.label}</SelectItem
+                        label={owner.label}
+                        >{#if owner.kind !== undefined}<AgentMark
+                            via={owner.kind}
+                            size="3xs"
+                          />{/if}{owner.label}</SelectItem
                       >{/each}
                   </SelectContent>
                 </Select>
