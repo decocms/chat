@@ -3935,10 +3935,10 @@ export class Book extends DurableObject<Env> {
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
   }
-  /** Does this thread exist (a webhook is made on one)? */
+  /** Does this thread exist (a webhook is made on one)? Not the call's chat: it is no thread a person opens. */
   async threadExists(bookId: string, thread: string) {
     this.bind(bookId);
-    return this.knownThread(thread);
+    return thread !== CALL_THREAD && this.knownThread(thread);
   }
   /** An old client sent without a client_id: counted, so we see when they are gone. */
   noClientId(email: string, via: "ws" | "http" | "mcp") {
