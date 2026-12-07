@@ -203,6 +203,9 @@
     referrerpolicy="no-referrer"
     onload={onready}
     {onerror}
-    class="block h-[70dvh] w-full border-0 bg-background"
+    class={[
+      "block w-full border-0 bg-background",
+      fill ? "min-h-0 flex-1" : "h-[70dvh]",
+    ]}
   ></iframe>
 {/if}

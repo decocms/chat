@@ -65,10 +65,7 @@ import { LEGACY_DEFAULT_TITLE } from "./legacy";
 import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { messageThreadTitle } from "../shared/messageThreadTitle";
-import {
-  THREAD_OWNER_TRIGGERS_SQL,
-  originOwnerSql,
-} from "./threadOwner";
+import { THREAD_OWNER_TRIGGERS_SQL, originOwnerSql } from "./threadOwner";
 import {
   CHANGED_SINCE_REV_SQL,
   CHANGES_V2_DROP,
@@ -305,12 +302,7 @@ import { decideMessage, type Routed } from "./router";
 import { recentLine } from "./router-jev";
 import { untrusted, withQuote } from "./replyQuote";
 import { type VibePost, VIBE_POSTS, vibeMayPost } from "./vibePosts";
-import {
-  agentNamesById,
-  linkAgents,
-  roomSeats,
-  seatIdsOf,
-} from "./roomAgents";
+import { agentNamesById, linkAgents, roomSeats, seatIdsOf } from "./roomAgents";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -350,7 +342,7 @@ const DOC_CHECKS: [string, string, string, string][] = [
   ],
 ];
 export const epicDocSeed = (title: string, why = "") =>
-  `# ${title}\n\n**Objetivo:** ${why.trim() || `${SEED_GOAL} (edite aqui ou peça pro seu Claude).`}\n\n## Contexto\n\n- \n\n## Decisões\n\n- \n`;
+  `# ${title}\n\n**Objetivo:** ${why.trim() || `${SEED_GOAL} (edite aqui ou peça pro seu Claude).`}\n`;
 /** Epic titles compared without numbering, case or accents: "2. Primeira limpeza" = "primeira limpeza". */
 const epicKey = (t: string) =>
   t
@@ -1367,7 +1359,7 @@ export class Book extends DurableObject<Env> {
    *  A room open sends only each thread's newest 5 (roomWindow), so a mention or a line of yours older than those was
    *  missing from the sidebar's "Pra você" (Gimenes #9090). SQL keeps only the lines that can count: yours, your agent's
    *  reaction, refs that name you, or an older message (no refs) with an @. */
-  forYouThreads(email: string, handle?: string) {
+  forYouThreads(email: string, handle?: string, uid?: string) {
     const rows = this.sql
       .exec<{
         thread: string;
@@ -1377,10 +1369,21 @@ export class Book extends DurableObject<Env> {
         refs: string | null;
         text: string | null;
       }>(
-        // raw-text: only an older message's @tags are read (mentionsMe), never shown
+        // A thread's origin (epics.from_msg, its first message, mostly in main) counts as the thread's too: "@ana, olha
+        // isso" made into a thread is a mention of Ana in that thread (Gimenes #9477).
+        // raw-text: only a message's mention links and @tags are read (mentionedIn), never shown
         `SELECT thread, author, kind, reactions, refs, CASE WHEN refs IS NULL THEN text END AS text FROM messages
          WHERE thread IN (SELECT id FROM epics WHERE COALESCE(done, 0) <= 0) AND deleted IS NULL AND ${VISIBLE_SQL()}
-           AND (author = ? OR instr(reactions, ?) > 0 OR instr(refs, ?) > 0 OR (refs IS NULL AND instr(text, '@') > 0))`,
+           AND (author = ? OR instr(reactions, ?) > 0 OR instr(refs, ?) > 0 OR (refs IS NULL AND instr(text, '@') > 0))
+         UNION ALL
+         SELECT e.id AS thread, m.author, m.kind, m.reactions, m.refs, CASE WHEN m.refs IS NULL THEN m.text END AS text
+         FROM epics e JOIN messages m ON m.id = e.from_msg
+         WHERE COALESCE(e.done, 0) <= 0 AND m.thread != e.id AND m.deleted IS NULL AND ${VISIBLE_SQL("m")} -- raw-text: as above
+           AND (m.author = ? OR instr(m.reactions, ?) > 0 OR instr(m.refs, ?) > 0 OR (m.refs IS NULL AND instr(m.text, '@') > 0))`,
+        email,
+        email,
+        `${email}#agent`,
+        JSON.stringify(email),
         email,
         email,
         `${email}#agent`,
@@ -1408,9 +1411,11 @@ export class Book extends DurableObject<Env> {
           kind: row.kind,
           reactions: json<Record<string, string[]>>(row.reactions),
           mentions: mentionedIn(
-            { text: row.text, refs: json<MessageRefs>(row.refs) }, // raw-text: only its @tags are read
+            { text: row.text, refs: json<MessageRefs>(row.refs) }, // raw-text: only its mention links and @tags are read
             email,
             handle,
+            uid,
+            publicOrigin(this.env),
           )
             ? [email]
             : [],
@@ -3032,11 +3037,9 @@ export class Book extends DurableObject<Env> {
   /** The recorder says how long it has been recording: a quiet line in the call's thread, for the people in the call. */
   callRecordNotice(bookId: string, minutes: number) {
     this.bind(bookId);
-    this.callNote(
-      this.callThread(),
-      recordNoticeText(minutes, this.en),
-      { quiet: true },
-    );
+    this.callNote(this.callThread(), recordNoticeText(minutes, this.en), {
+      quiet: true,
+    });
   }
   /** The recording did not start, or failed: the room is told, so that nobody counts on it. */
   callRecordFailed(bookId: string, reason: string) {
@@ -4008,12 +4011,13 @@ export class Book extends DurableObject<Env> {
       human && this.isDm
         ? members.filter((e) => e !== m.author)
         : mentioned(
-            flatText(m.text),
+            m.text, // raw-text: a mention link names its uid, not its label
             members,
             await this.names(),
             m.author,
             human,
             await this.handles(),
+            await this.uids(),
           );
     if (!who.length) return;
     // No push here: the mention made the conversation unread for them, and that change pushes (pingUnread).
@@ -4412,7 +4416,7 @@ export class Book extends DurableObject<Env> {
       from,
       owner,
     );
-    // An epic's doc never starts empty: title, goal and the sections people fill as it moves.
+    // An epic's doc never starts empty: title and goal. No empty sections: its agent writes the state as it moves.
     this.set(`doc:${id}`, epicDocSeed(title, why));
     tasks.forEach((t, i) => {
       const x = typeof t === "string" ? { title: t } : t;
@@ -6382,12 +6386,26 @@ export class Book extends DurableObject<Env> {
         reactions: string | null;
         refs: string | null;
         card: string | null;
+        text: string | null;
       }>(
-        `SELECT id, author, kind, reactions, refs, card FROM messages WHERE thread = ? AND deleted IS NULL AND private_to IS NULL AND ${main ? "id = ?" : "id <= ?"}`,
+        // raw-text: only an unresolved message's mention links are and @tags are read (textPeople), never shown
+        `SELECT id, author, kind, reactions, refs, card, CASE WHEN refs IS NULL THEN text END AS text FROM messages WHERE thread = ? AND deleted IS NULL AND private_to IS NULL AND ${main ? "id = ?" : "id <= ?"}`,
         m.thread,
         m.id,
       )
       .toArray();
+    // The thread's origin (epics.from_msg, mostly in main) is its first line: who wrote it or was mentioned there is
+    // in the thread (Gimenes #9477). Read first, so the new message stays the last line.
+    // raw-text: only its mention links and @tags are read (textPeople), never shown
+    const first = main
+      ? []
+      : this.sql
+          .exec<(typeof rows)[number]>(
+            `SELECT m.id, m.author, m.kind, m.reactions, m.refs, m.card, CASE WHEN m.refs IS NULL THEN m.text END AS text FROM epics e JOIN messages m ON m.id = e.from_msg
+             WHERE e.id = ? AND m.thread != e.id AND m.deleted IS NULL AND m.private_to IS NULL`,
+            m.thread,
+          )
+          .toArray();
     const self = rows.find((r) => r.id === m.id);
     // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads).
     if (!self || self.card) return;
@@ -6442,13 +6460,38 @@ export class Book extends DurableObject<Env> {
             mentionLinks(m.text ?? "", publicOrigin(this.env)).length
           ? await this.refsOf(m.text ?? "", m.author).catch(() => null)
           : null;
-    const lines = rows.map((r) => ({
+    // A stored message has no refs (mentions are links in its text, Gimenes #9477): who it names, read as the room
+    // open's forYou reads it (mentionedIn: a person link by uid, or an older message's @tag).
+    const all = [...first, ...rows];
+    const appOrigin = publicOrigin(this.env);
+    const unresolved = all.some(
+      (r) => r.id !== m.id && !r.refs && r.text?.includes("@"), // raw-text: a prefix test, never shown
+    );
+    const [uids, handles] = unresolved
+      ? await Promise.all([this.uids(), this.handles()])
+      : [{}, {}];
+    const textPeople = (text: string | null) =>
+      text && unresolved
+        ? members.filter((email) =>
+            mentionedIn(
+              { text },
+              email,
+              handles[email],
+              uids[email],
+              appOrigin,
+            ),
+          )
+        : [];
+    const lines = all.map((r) => ({
       author: r.author,
       kind: r.kind,
       reactions: json<Record<string, string[]>>(r.reactions),
-      mentions: (
-        (r.id === m.id ? refsOfNew : json<MessageRefs>(r.refs))?.people ?? []
-      ).map((p) => p.email),
+      mentions:
+        r.id === m.id
+          ? (refsOfNew?.people ?? []).map((p) => p.email)
+          : r.refs
+            ? (json<MessageRefs>(r.refs)?.people ?? []).map((p) => p.email)
+            : textPeople(r.text), // raw-text: its mention links and @tags
     }));
     const to = unreadWaitTargets({
       thread: m.thread,
@@ -6920,8 +6963,9 @@ export class Book extends DurableObject<Env> {
       rows.length >= 30
         ? Number(rows[rows.length - 1].id)
         : Number(
-            this.sql.exec(`SELECT coalesce(max(id), 0) AS m FROM messages`).one()
-              .m ?? 0,
+            this.sql
+              .exec(`SELECT coalesce(max(id), 0) AS m FROM messages`)
+              .one().m ?? 0,
           );
     const handles = rows.length ? await this.ownHandles(bookId, email) : [];
     const owner = await this.ownerTag(email);
@@ -10285,7 +10329,7 @@ export class Book extends DurableObject<Env> {
       suggestions: this.suggestions(),
       briefs: this.briefsFor(email),
       unread: this.unreadThreads(email, open),
-      forYou: this.forYouThreads(email, handles[email]),
+      forYou: this.forYouThreads(email, handles[email], uids[email]),
       members: people.members,
       invited: people.invited,
       pending: people.pending,
@@ -11174,9 +11218,10 @@ export class Book extends DurableObject<Env> {
         since,
       )
       .toArray()
-      .map((m) => ({ ...m, text: flatText(m.text) }));
+      .map((m) => ({ ...m, raw: m.text, text: flatText(m.text) }));
     if (!msgs.length) return;
     const w = await this.waitNames();
+    const uids = await this.uids();
     const live = new Set<number>(JSON.parse(this.get("waits_live") ?? "[]"));
     const DB = this.env.DB;
     let cost = 0;
@@ -11247,7 +11292,8 @@ export class Book extends DurableObject<Env> {
         // A person who @mentions someone says who it is for: only the people tagged wait on it, not whoever Jev also
         // reads into it. An agent's message has no tags of its own.
         const tagged = person
-          ? mentioned(m.text, w.members, w.names, m.author, false, w.handles) // raw-text: msgs are flattened when read (findWaits)
+          ? // raw-text: a mention link names its uid, not its label
+            mentioned(m.raw, w.members, w.names, m.author, false, w.handles, uids)
           : [];
         const asked = others.filter((e, i) =>
           tagged.length

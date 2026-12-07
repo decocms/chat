@@ -8,6 +8,7 @@
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
 import { resolveRefs } from "../shared/refs";
+import { link } from "../shared/inline/mention";
 mock.module("cloudflare:workers", () => ({
   DurableObject: class {
     ctx: unknown;
@@ -27,6 +28,9 @@ const voce = "voce@example.com",
   carla = "carla@example.com",
   dani = "dani@example.com";
 const people = [voce, ana, bia, carla, dani];
+/** A users.uid (26 hex) per person, for mention links `[@label](…/u/<uid>)`. */
+const uidOf = (email: string) =>
+  (people.indexOf(email) + 1).toString(16).padStart(26, "0");
 
 function d1(db: Database, log: string[]) {
   const prepare = (query: string) => {
@@ -65,7 +69,7 @@ function fixture(
       last_by TEXT, last_text TEXT, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
       last_human_id INTEGER, last_agent_id INTEGER);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
-    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT);
+    CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT, uid TEXT);
     CREATE TABLE events (name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER);
     CREATE TABLE human_reads (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id));
     CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id));
@@ -76,11 +80,9 @@ function fixture(
       bookId,
       email,
     );
-    db.query(`INSERT INTO users (email, name, handle) VALUES (?, ?, ?)`).run(
-      email,
-      handle,
-      handle,
-    );
+    db.query(
+      `INSERT INTO users (email, name, handle, uid) VALUES (?, ?, ?, ?)`,
+    ).run(email, handle, handle, uidOf(email));
   }
   const sql = {
     exec(query: string, ...params: (string | number | null)[]) {
@@ -571,12 +573,76 @@ test("the room open's forYou reads every message of an open thread, not only the
         x.thread !== mention && (x.author === voce || x.text.includes("@voce")),
     ),
   ).toBe(false);
-  expect(f.book.forYouThreads(voce, "voce")).toEqual({
+  expect(f.book.forYouThreads(voce, "voce", uidOf(voce))).toEqual({
     [mention]: ["mentioned"],
     [wrote]: ["wrote"],
     [agent]: ["agent"],
     [reacted]: ["agent"],
     [old]: ["mentioned"],
   });
-  expect(f.book.forYouThreads(bia, "bia")).toEqual({ [other]: ["mentioned"] });
+  expect(f.book.forYouThreads(bia, "bia", uidOf(bia))).toEqual({
+    [other]: ["mentioned"],
+  });
+});
+
+test("the message a thread started from is the thread's: a mention or a line of yours there makes it for you (Gimenes #9477)", async () => {
+  const f = fixture();
+  const asked = await f.say("main", ana, "@voce olha isso aqui");
+  const t = f.book.createEpic("Olhar isso", [], [], "", undefined, {
+    from: asked.id,
+    by: { author: ana },
+  });
+  const mine = await f.say("main", bia, "Vou fazer o deploy.");
+  const w = f.book.createEpic("Deploy", [], [], "", undefined, {
+    from: mine.id,
+    by: { author: bia },
+  });
+  const other = await f.say("main", ana, "@carla sem você");
+  const x = f.book.createEpic("Outro", [], [], "", undefined, {
+    from: other.id,
+    by: { author: ana },
+  });
+  await f.settle();
+  expect(f.book.forYouThreads(voce, "voce", uidOf(voce))).toEqual({
+    [t]: ["mentioned"],
+  });
+  expect(f.book.forYouThreads(bia, "bia", uidOf(bia))).toEqual({
+    [w]: ["wrote"],
+  });
+  expect(f.book.forYouThreads(dani, "dani", uidOf(dani))[x]).toBeUndefined();
+  // A reply in the thread is news for who was mentioned in its origin, not for who was never in it.
+  await f.say(t, carla, "Respondi lá.");
+  expect(f.news()).toContain(`voce:u${t}`);
+  expect(f.news()).not.toContain(`dani:u${t}`);
+  await f.say(w, ana, "Subiu?");
+  expect(f.news()).toContain(`bia:u${w}`);
+});
+
+test("a mention link is a mention whatever its label, in an older message with no refs too (Gimenes #9477)", async () => {
+  const f = fixture();
+  const t = await f.thread("Celular");
+  // Stored as the app sends it: a person link by uid with a display label, no refs.
+  const m = await f.say(
+    t,
+    ana,
+    `${link("person", uidOf(voce), "Você Silva")} olha isso`,
+  );
+  f.room.query(`UPDATE messages SET refs = NULL WHERE id = ?`).run(m.id);
+  const other = await f.thread("Outro");
+  const o = await f.say(
+    other,
+    ana,
+    `${link("person", uidOf(bia), "Bia")} olha`,
+  );
+  f.room.query(`UPDATE messages SET refs = NULL WHERE id = ?`).run(o.id);
+  await f.settle();
+  expect(f.book.forYouThreads(voce, "voce", uidOf(voce))).toEqual({
+    [t]: ["mentioned"],
+  });
+  // Read, then a later reply in the thread is news again for who was mentioned earlier.
+  f.db.query(`DELETE FROM waits`).run();
+  f.room.query(`UPDATE thread_reads SET ping_id = NULL, last_id = 1e9`).run();
+  await f.say(t, carla, "Alguém viu?");
+  expect(f.news()).toContain(`voce:u${t}`);
+  expect(f.news()).not.toContain(`bia:u${t}`);
 });

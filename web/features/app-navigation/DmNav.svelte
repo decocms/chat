@@ -52,6 +52,7 @@
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
   import RoomRow from "./RoomRow.svelte";
+  import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
   import { needsYouHere, NOTHING_HERE } from "../waits/model";
@@ -155,6 +156,8 @@
         ondismiss={controller.callbacks.dismiss}
       />{/if}</SidebarHeader
   >
+  <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
+  {#if !current}<FavoriteRooms {controller} {lang} />{/if}
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul

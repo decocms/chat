@@ -148,6 +148,11 @@ export function createHomeApi(fetcher?: FetchLike) {
       api.rail.folders[":id"]
         .$post({ param: param(id), json: patch }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** The star on a room: in or out of your Favoritos (per person). */
+    favorite: (id: string, favorite: boolean, signal?: AbortSignal) =>
+      room.favorite
+        .$post({ param: param(id), json: { favorite } }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
     tint: (id: string, tint: RoomTint, signal?: AbortSignal) =>
       room.tint
         .$post({ param: param(id), json: { tint } }, { init: { signal } })

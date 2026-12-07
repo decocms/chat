@@ -70,11 +70,14 @@
     csvPage = 0;
   });
   /** An image opens in the design system's own small dialog, sized to the image (Gimenes #5599); other files keep the large viewer. Known from the file's metadata, so the size does not jump when the content arrives. */
-  const image = $derived(
-    ($view.file
+  const kind = $derived(
+    $view.file
       ? viewerKind($view.file.type, $view.file.name)
-      : $view.content?.kind) === "image",
+      : $view.content?.kind,
   );
+  const image = $derived(kind === "image");
+  /** A PDF opens in the same full-screen stage as an image: title bar, download, close and ←/→ through the thread's PDFs. */
+  const staged = $derived(image || kind === "pdf");
   /** Markdown opens formatted, or as source when that was the last choice in this session. */
   const toggled = $derived(
     hasSourceView(
@@ -139,20 +142,20 @@
   onDestroy(() => controller.closeNavigation());
   /** An image opens full screen, on the dark stage, with zoom and ←/→ through the images of its thread (Gimenes
    *  #5961, option B). One title bar holds every control, so all have the same size. */
-  const stage = $derived(image && !inline);
+  const stage = $derived(staged && !inline);
   let zoom = $state<ZoomView | undefined>();
   /** A primitive, so the reset runs when the file changes, not on each store update (a room message reset the zoom). */
   const openedId = $derived($view.target?.id);
   $effect(() => {
     void openedId;
-    zoom = stage ? fitted(1) : undefined;
+    zoom = stage && image ? fitted(1) : undefined;
   });
   const tone = $derived(
     stage
       ? "text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
       : "text-muted-foreground hover:text-foreground",
   );
-  /** The images of the opened image's thread, in order (only the messages the room has loaded). */
+  /** The files of the opened file's kind (images, or PDFs) in its thread, in order (only the messages the room has loaded). */
   const siblings = $derived.by(() => {
     const room = $view.room,
       id = $view.target?.id;
@@ -165,7 +168,7 @@
       .filter((message) => message.thread === home.thread)
       .flatMap((message) =>
         (message.files ?? []).filter(
-          (file) => viewerKind(file.type, file.name) === "image",
+          (file) => viewerKind(file.type, file.name) === kind,
         ),
       );
   });
@@ -296,7 +299,7 @@
             {@const operation = $view.content.operation}
             <ViewerMedia
               bind:zoom
-              fill={inline}
+              fill={inline || stage}
               content={$view.content}
               name={$view.name}
               onready={() => controller.ready(operation)}
@@ -395,10 +398,11 @@
     <DialogContent
       bind:ref={content}
       data-image-preview={image || undefined}
-      class={image
+      data-file-stage={stage || undefined}
+      class={stage
         ? "inset-0 top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-call-stage p-0 font-sans text-sm text-call-foreground shadow-none outline-none backdrop-blur-none md:max-w-none"
         : "inset-2 top-2 left-2 flex w-auto max-w-none translate-x-0 translate-y-0 flex-col overflow-auto md:max-w-none font-sans text-sm text-foreground"}
-      closeButtonClassName={image ? "hidden" : undefined}
+      closeButtonClassName={stage ? "hidden" : undefined}
       onkeydown={keys}
       closeLabel={text("close")}
       preventScroll={false}
@@ -417,7 +421,7 @@
         }
       }}
     >
-      {#if image}
+      {#if stage}
         <DialogHeader
           class="flex-row items-center gap-1 space-y-0 px-3 py-2 text-left"
         >
@@ -484,14 +488,14 @@
         <div class="relative flex min-h-0 flex-1 flex-col md:px-14">
           {@render preview()}
           {#if at > 0}<IconButton
-              label={text("previousImage")}
+              label={text(image ? "previousImage" : "previousFile")}
               size="icon"
               class="absolute top-1/2 left-3 -translate-y-1/2 rounded-full bg-call-button text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
               onclick={() => go(-1)}
               ><Icon icon="chevron-left" size={20} /></IconButton
             >{/if}
           {#if at >= 0 && at < siblings.length - 1}<IconButton
-              label={text("nextImage")}
+              label={text(image ? "nextImage" : "nextFile")}
               size="icon"
               class="absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-call-button text-call-muted-foreground hover:bg-call-button-hover hover:text-call-foreground"
               onclick={() => go(1)}
