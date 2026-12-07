@@ -1,5 +1,6 @@
 import type { Message, Room } from "../../../shared/room";
 import { mentionTags } from "../../../shared/refs";
+import { mentionLinks } from "../../../shared/inline";
 import type { DeviceAlerts } from "./device";
 /** When a message alerts you. `device` gates each output: the chime needs `sound`, a browser notification needs `notifications`. */
 export function notificationPolicy(
@@ -7,7 +8,7 @@ export function notificationPolicy(
     Message,
     "text" | "kind" | "author" | "quiet" | "for_who" | "reply_to" | "thread"
   >,
-  room: Pick<Room, "me"> & {
+  room: Pick<Room, "me" | "uids"> & {
     messages: readonly Pick<Message, "id" | "author">[];
   },
   thread: string,
@@ -16,9 +17,15 @@ export function notificationPolicy(
   target: (handle: string) => string | null | undefined,
 ) {
   const bot = message.kind === "agent" || message.author === "ai";
-  const mentioned = mentionTags(message.text).some(
-    (tag) => target(tag) === room.me,
-  );
+  // A mention is stored as a link to the person's uid (`[@label](…/u/<uid>)`); a plain @tag is an older message.
+  const uid = room.uids?.[room.me];
+  const mentioned =
+    (!!uid &&
+      mentionLinks(
+        message.text ?? "",
+        typeof location !== "undefined" ? location.href : undefined,
+      ).some((link) => link.kind === "person" && link.id === uid)) ||
+    mentionTags(message.text ?? "").some((tag) => target(tag) === room.me);
   if ((message.author === room.me && !bot) || message.quiet)
     return { chime: false, browser: false, mentioned };
   if (

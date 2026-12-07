@@ -3,6 +3,7 @@ import type { Message, Room } from "../../../shared/room";
 import { createPushApi, withPushEndpointLock } from "../notifications/api";
 import { createPushReconciler } from "../notifications/reconcile";
 import { notificationPolicy } from "../notifications/policy";
+import { flatText } from "../../../shared/inline";
 import { createChime } from "../notifications/audio";
 import {
   ASKED_KEY,
@@ -343,7 +344,7 @@ export function createPwaService() {
       if (policy.browser && get(state).permission === "granted") {
         try {
           const notification = new Notification(title(message), {
-            body: (message.text || "📎").slice(0, 180),
+            body: (flatText(message.text) || "📎").slice(0, 180),
             tag: `vb-${room.id}`,
             icon: "/apple-touch-icon.png",
           });
@@ -358,7 +359,7 @@ export function createPwaService() {
             .then(async (reg) => {
               if (!active || leaving || epoch !== accountRevision) return;
               await reg.showNotification(title(message), {
-                body: (message.text || "📎").slice(0, 180),
+                body: (flatText(message.text) || "📎").slice(0, 180),
                 tag: `vb-${room.id}`,
                 icon: "/apple-touch-icon.png",
                 data: {
