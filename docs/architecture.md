@@ -114,6 +114,15 @@ There are two adapters:
 
 `scripts/replica.test.ts` runs one contract against both adapters. The IndexedDB adapter runs on a small in-memory fake (`scripts/fake-indexeddb.ts`). The `fake-indexeddb` package was not added because it uses too much memory in the test runs.
 
+### A DM from another deco system
+
+Another deco system can send one person a DM (`POST /api/notify/dm`, `src/notifyDm.ts`). The first use is the corporate card notice: each new card purchase goes to the card's owner.
+
+- The request has `Authorization: Bearer <NOTIFY_SECRET>` and the body `{ to, text, key }` (`NotifyDmBody`). Without `NOTIFY_SECRET` the route answers 403.
+- The DM comes from `NOTIFY_FROM`, a person account of the company. A colleague can DM a colleague without a message request (`canDm`), so the DM opens at once (`openDmWith`). A person that the sender cannot DM (no account, or not a colleague) gets nothing: the route answers 404.
+- `NOTIFY_DM_TO` is the list of who can get a DM: emails with commas, or `*` for everyone. Missing or empty: nobody (403). Thus a new system sends to one person first.
+- The post is `Book.humanPost` as the sender, with `key` as its `client_id`. A retry with the same key and text is the same message (see "One send, one message"). The person gets the push of a DM.
+
 ### One send, one message
 
 A send can become "not confirmed" (a timeout, a dropped socket, a server error) after the `Book` stored it. A second send of it must not make a second message.

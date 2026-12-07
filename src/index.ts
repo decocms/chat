@@ -18,7 +18,7 @@ import { cookieLang, reqLang } from "./lang";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { ensureAgent, markDelivered, openMade, unreadRooms } from "./agent";
 import { roomAccess, roomMeta } from "./access";
-import { openDm } from "./dm";
+import { openDm, openDmWith } from "./dm";
 import { authPage, connectionSignedOutPage } from "./auth-page";
 import {
   auth,
@@ -70,7 +70,8 @@ import { recordOldRoute } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
-import { LiveBody, RecordedBody } from "../shared/schemas";
+import { LiveBody, NotifyDmBody, RecordedBody } from "../shared/schemas";
+import { notifyDm } from "./notifyDm";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
@@ -166,6 +167,11 @@ export type Env = {
   CALL_RECORD_ROOMS?: string;
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
+  /** DMs from other deco systems (src/notifyDm.ts, POST /api/notify/dm): the secret they send, the person account
+   *  that the DM comes from, and who can get one (emails with commas, or "*"). Missing: no DM is sent. */
+  NOTIFY_SECRET?: string;
+  NOTIFY_FROM?: string;
+  NOTIFY_DM_TO?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
@@ -502,6 +508,29 @@ app.post("/api/calls/recorded", async (c) => {
   if (!body.success) return c.text("bad request", 400);
   // The people of the call: the recorder shares the recording in Grain with them.
   return c.json({ emails: await callRecorded(c.env, body.data) });
+});
+// A DM from another deco system to one person (src/notifyDm.ts), for example the corporate card notice.
+app.post("/api/notify/dm", async (c) => {
+  const secret = c.env.NOTIFY_SECRET;
+  if (
+    !secret ||
+    !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)
+  )
+    return c.text("forbidden", 403);
+  const body = NotifyDmBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.text("bad request", 400);
+  const out = await notifyDm(c.env, body.data, {
+    openDm: (env, from, to) => openDmWith(env, from, to),
+    post: (env, room, from, text, key) =>
+      bookStub(c.env, room).humanPost(room, from, text, "main", false, {
+        clientId: key,
+      }),
+  });
+  if (!out.ok) return c.json({ ok: false, error: out.error }, out.status);
+  // The DM shows in both lists at once (as a DM opened by hand: services.connect).
+  c.executionCtx.waitUntil(poke(c.env, [out.from, out.to], { t: "me" }));
+  c.executionCtx.waitUntil(track(c.env, "notify_dm_sent", { user: out.from }));
+  return c.json({ ok: true, room: out.room, id: out.id });
 });
 // The live transcript: each short part of the call, as it is said (Book.callTranscript).
 app.post("/api/calls/live", async (c) => {

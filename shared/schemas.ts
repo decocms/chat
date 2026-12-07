@@ -1339,6 +1339,14 @@ export const SttResult = z.object({
 export type SttResult = z.infer<typeof SttResult>;
 // The room's call (src/calls.ts): the browser's WebRTC negotiation with the SFU goes through these routes.
 export const CallJoinResult = z.object({ session: z.string() });
+/** POST /api/notify/dm, from another deco system (e.g. the corporate card notice): one DM from NOTIFY_FROM to `to`.
+ *  `key` is the send's client_id: the same key and text again is the same message, never a second one. */
+export const NotifyDmBody = z.object({
+  to: z.email().check(z.maxLength(254)),
+  text: z.string().check(z.minLength(1), z.maxLength(2000)),
+  key: z.string().check(z.regex(/^[A-Za-z0-9_-]{8,64}$/)),
+});
+export type NotifyDmBody = z.infer<typeof NotifyDmBody>;
 /** POST /api/calls/recorded, from the recorder Worker: the call of this room is in Grain at this address. */
 export const RecordedBody = z.object({
   room: z.string().check(z.regex(/^[a-z0-9]{6,40}$/)),

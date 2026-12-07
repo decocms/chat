@@ -5082,3 +5082,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-07 · feat/notify-dm · A DM from another deco system comes from a person account
+
+- Agent: claude-opus-5-5
+- Context: Finance needs to send each person a private notice of each new corporate card purchase (Studio card DECO-2048). WhatsApp cannot send a DM yet. Pelinsari asked for a deco.chat DM, sent only to him while it is tested.
+- Decision:
+  - A new route `POST /api/notify/dm`, with a bearer secret `NOTIFY_SECRET`, as the recorder's routes do. It is not an MCP tool, because the caller is a Worker without a person's session.
+  - The DM comes from `NOTIFY_FROM`, a person account of the company, not from a new kind of author. A DM is a room of two people (`books.dm`), so a person account keeps the DM list, the push and the native clients as they are.
+  - `NOTIFY_DM_TO` is an allow list. Missing or empty means nobody, so the route sends nothing until a person sets it. For the test it is `pelinsari@deco.cx`.
+  - The sender cannot DM itself (403), so a wrong `to` does not post in its own "Você".
+- Other options: A bot author for system DMs (each check of `author` would need a change, and the native clients would need a new author). An MCP tool for agents (the caller has no session). Open to everyone by default (a wrong caller could DM the whole company).
+- Risk: low. The route does nothing until `NOTIFY_SECRET`, `NOTIFY_FROM` and `NOTIFY_DM_TO` are set. A person must make these secrets (`wrangler secret put`), as AGENTS.md says.
+- Undo: Revert the commit. Delete the three secrets.
+- Status: open
