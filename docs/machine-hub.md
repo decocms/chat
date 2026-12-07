@@ -40,7 +40,7 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 | `deco-chat login` (`/oauth/register`, `/oauth/token`) | direct                                              | direct: it makes the session the hub runs on                                |
 
 - Any command that needs deco.chat starts the hub if it is not running (`ensureHub`). If it cannot start, the command fails with a clear message. There is no direct path.
-- The hub forwards the caller's `mcp-session-id` and `x-deco-chat-*` headers (agent, seat, session, folder, role, context, CLI version) and sets the machine headers and the session itself. A hub's own error says so in `x-deco-chat-hub-error` (`fatal`: the CLI dies with its message, such as "Not logged in"; `transient`: loops retry).
+- The hub forwards the caller's `mcp-session-id` and `x-deco-chat-*` headers (agent, seat, session, folder, role, context, CLI version) and sets the machine headers and the session itself. A hub's own error says so in `x-deco-chat-hub-error` (`fatal`: the CLI dies with its message, such as "Not logged in"; `transient`: loops retry). A session refresh that could not reach deco.chat or found the session locked is `transient`, not `fatal`. A listen waits up to 5 minutes (`cli/hubGrace.ts`) for a hub that is not up, trying again, before it exits 75: an update of the deco.chat app stops the hub with the app and the new app starts the next one.
 - A Node without WebSocket (< 22) or `DECO_CHAT_NO_HUB`: the hub still carries every call, but opens no socket (`hub.json` `socket: false`), so listeners long-poll `wait_for_messages` through it.
 - Not in scope: clients that are not the CLI (an MCP-only client, a cloud sandbox) call deco.chat directly.
 

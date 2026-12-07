@@ -76,6 +76,17 @@ export function hubProxy(deps: {
     upstream: false,
     error,
   });
+  // The session could not be had. Only a person can fix a missing or refused login: fatal, the caller exits with it.
+  // A refresh that could not reach deco.chat (a laptop in a dark wake: getaddrinfo ENOTFOUND) or found the session
+  // locked by another process is for a moment (the CLI's die(…, 75), or a system error's string code): transient, a
+  // listen waits and tries again. Before this, a listen exited 75 on it and its Claude stopped listening (Dec 2026).
+  const sessionError = (e: unknown): ProxyAnswer => {
+    const code = (e as { code?: unknown } | null)?.code;
+    const message = (e as Error | null)?.message || "no deco.chat session";
+    return code === 75 || typeof code === "string"
+      ? own(503, "transient", message)
+      : own(502, "fatal", message);
+  };
   return {
     tools,
     /** One JSON-RPC request of the CLI to deco.chat's /mcp. tools/list is answered from memory when fresh. */
@@ -106,11 +117,7 @@ export function hubProxy(deps: {
       try {
         s = await deps.session();
       } catch (e) {
-        return own(
-          502,
-          "fatal",
-          (e as Error).message || "no deco.chat session",
-        );
+        return sessionError(e);
       }
       let r: Response;
       try {
@@ -160,11 +167,7 @@ export function hubProxy(deps: {
       try {
         s = await deps.session();
       } catch (e) {
-        return own(
-          502,
-          "fatal",
-          (e as Error).message || "no deco.chat session",
-        );
+        return sessionError(e);
       }
       let u: URL;
       try {
