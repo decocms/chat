@@ -10,8 +10,11 @@ test("the request loop tells agents to mark a shipped and verified thread ready 
   expect(loop).toContain('`update_thread` with `status: "review"`');
   expect(loop).toContain("`shipped: true`");
   expect(loop).toContain("Do not leave a delivered thread in `doing`");
-  // The thread's done is still a person's.
-  expect(loop).toContain("Do not set `done` on the thread yourself");
+  // Not done on its own, but done when the human asks.
+  expect(loop).toContain("Do not set the thread to `done` on your own");
+  expect(loop).toContain(
+    'Set it to `done` when your human asks you to (for example "Marcar como concluída" / "Mark as done", or "pode fechar"): run `update_thread` with `status: "done"`',
+  );
 });
 
 test("what-to-post pairs shipped: true with status review", () => {
