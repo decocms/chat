@@ -1,5 +1,4 @@
 import { roomListenAt } from "./agentEntity";
-import { WEBHOOK_KIND } from "../shared/agentKinds";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
@@ -7290,8 +7289,6 @@ export class Book extends DurableObject<Env> {
           !!email &&
           ((m.author === email &&
             m.kind !== "transcript" &&
-            // A webhook bot's line is stored under its creator's email (like any agent's) but is anyone's text: data, never theirs.
-            m.agent_kind !== WEBHOOK_KIND &&
             agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
         // Planner → executor (Gui #3672): another agent of the same human addressing this role instructs it, like the human.
@@ -7661,8 +7658,8 @@ export class Book extends DurableObject<Env> {
     agentId?: string,
     /** The app the agent posts from (shared/sentVia.ts agentSentVia): kept only when its person shows it. */
     sentVia?: SentVia,
-    /** An incoming webhook's bot (src/hooks.ts): the line is drawn, nothing else happens: no unread, push, mail, wake,
-     *  chime, agent streak, ack touch or latency event. */
+    /** An incoming webhook's bot (src/hooks.ts): the line is stored quiet and nothing after it runs (no unread, push,
+     *  mail, wake, chime, busy mark, stat or event). */
     quiet = false,
   ) {
     this.bind(bookId);
@@ -7753,7 +7750,7 @@ export class Book extends DurableObject<Env> {
       };
     // An old client's retry (no client_id): its post of the last seconds, not a second one.
     const recent =
-      quiet || clientKey || done || card || choices || files.length
+      clientKey || done || card || choices || files.length
         ? null
         : this.recentRepeat(email, "agent", {
             thread,
@@ -7762,7 +7759,7 @@ export class Book extends DurableObject<Env> {
             via: model,
           });
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
-    if (!quiet && this.agentStreak(thread) >= AGENT_STREAK_MAX)
+    if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
       return {
         ok: false,
         paused: true,

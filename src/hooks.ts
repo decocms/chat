@@ -1,6 +1,6 @@
 // Incoming webhooks, one per thread (Discord style): `POST /hooks/<id>/<token>` writes one line into the thread, no
-// session. Each hook is a BOT: a real `agents` + `room_agents` row (kind "webhook", no machine, switch off, owned by the
-// person who made it), and the post goes through the same Book.agentPost as any agent's, with the bot's agent_id, name
+// session. Each hook is a BOT: a real `agents` + `room_agents` row (kind "webhook", no machine, switch off, owned by
+// its own synthetic email hook-<id>@webhook.invalid, no person), and the post goes through the same Book.agentPost as any agent's, with the bot's agent_id, name
 // and kind, quiet (docs/agents_deliberate_decisions.md). D1 holds thread_hooks (src/index.ts SCHEMA): it only links
 // hook -> thread -> bot and keeps the token, because the public route knows the id, not the room. The token is stored
 // twice: its sha256 (the lookup, compared in constant time) and sealed with the vault key (seal, src/sandbox.ts) so a
@@ -9,7 +9,7 @@
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
-import { WEBHOOK_KIND } from "../shared/agentKinds";
+import { WEBHOOK_KIND, webhookBotEmail } from "../shared/webhookBot";
 import { AVATAR_TYPES, type Hook, type HookFail, HookPostBody } from "../shared/schemas";
 import { removeAgent, renameAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
@@ -96,16 +96,17 @@ export function hookOps(env: Env, email: string, origin: string) {
       const checked = checkName(rawName);
       if ("status" in checked) return checked;
       const { name } = checked;
+      const id = randomHex(8);
       if (!(await bookStub(env, room).threadExists(room, thread))) return { error: "thread not found", status: 404 };
       const n = await env.DB.prepare(`SELECT count(*) AS n ${LIVE} AND h.book_id = ? AND h.thread = ?`).bind(room, thread).first<{ n: number }>();
       if ((n?.n ?? 0) >= MAX_PER_THREAD) return { error: `at most ${MAX_PER_THREAD} webhooks on a thread`, status: 400 };
       // The bot: a real agent of the room, with no machine and its switch off (nothing runs it, nothing is delivered to it).
-      const bot = await createRoomAgent(env.DB as unknown as AgentDb, { email, book: room, name: slug(name), kind: WEBHOOK_KIND, machine: null, on: false });
+      const bot = await createRoomAgent(env.DB as unknown as AgentDb, { email: webhookBotEmail(id), book: room, name: slug(name), kind: WEBHOOK_KIND, machine: null, on: false });
       if (!bot) return { error: "could not make the webhook's bot", status: 400 };
       const token = newToken();
       const sealed = await seal(env, token);
       const row: Row = {
-        id: randomHex(8),
+        id,
         book_id: room,
         thread,
         name,
@@ -134,7 +135,7 @@ export function hookOps(env: Env, email: string, origin: string) {
       const checked = checkName(rawName);
       if ("status" in checked) return checked;
       const botRow = await env.DB.prepare(`SELECT id FROM room_agents ra WHERE ra.agent_id = ? AND ${LIVE_SEAT("ra")}`).bind(row.agent_id).first<{ id: string }>();
-      if (botRow) await renameAgent(env.DB as unknown as AdminDb, row.created_by, room, row.agent_id, slug(checked.name));
+      if (botRow) await renameAgent(env.DB as unknown as AdminDb, webhookBotEmail(id), room, row.agent_id, slug(checked.name));
       await env.DB.prepare(`UPDATE thread_hooks SET name = ? WHERE id = ?`).bind(checked.name, id).run();
       return out({ ...row, name: checked.name });
     },
@@ -162,12 +163,11 @@ export function hookOps(env: Env, email: string, origin: string) {
       await env.DB.prepare(`UPDATE thread_hooks SET token_hash = ?, enc = ?, iv = ? WHERE id = ?`).bind(next.token_hash, next.enc, next.iv, id).run();
       return out(next);
     },
-    /** Revoke = the bot leaves the room (soft delete, removed_at) and the hook is marked. Any member may: the bot is
-     *  removed as its owner (the person who made the hook), whether or not they are still in the room. */
+    /** Revoke = the bot leaves the room (soft delete, removed_at) and the hook is marked. Any member may. */
     async revoke(room: string, thread: string, id: string): Promise<{ ok: true } | HookFail> {
       const row = await find(room, thread, id);
       if (!row) return missing;
-      await removeAgent(env.DB as unknown as AdminDb, row.created_by, room, row.agent_id);
+      await removeAgent(env.DB as unknown as AdminDb, webhookBotEmail(id), room, row.agent_id);
       await env.DB.prepare(`UPDATE thread_hooks SET revoked_at = ? WHERE id = ?`).bind(Date.now(), id).run();
       await env.FILES.delete(avatarKey(room, row.agent_id));
       return { ok: true };
@@ -214,7 +214,7 @@ export async function hookRoute(c: Context<Ctx>) {
   // links, mails or wakes; quiet: no unread, push, wake or streak.
   const posted = await bookStub(c.env, row.book_id).agentPost(
     row.book_id,
-    row.created_by,
+    webhookBotEmail(id),
     text.replaceAll("@", "@\u200b"),
     row.thread,
     [],

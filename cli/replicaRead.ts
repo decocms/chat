@@ -8,7 +8,6 @@ import { privateForOther } from "../shared/replica/privacy";
 import { flatText, type Names } from "../shared/inline/flatten";
 import { namesOfCtx } from "../shared/inline/link";
 import { agentKindOf } from "../shared/agentLatency";
-import { WEBHOOK_KIND } from "../shared/agentKinds";
 
 /** The most messages one read gives (src/book.ts AGENT_READ_MAX), and a look back without a cursor (the newest 40). */
 export const LOCAL_READ_MAX = 60;
@@ -122,7 +121,6 @@ export function localRead(
       from_your_human:
         (m.author === me &&
           m.kind !== "transcript" &&
-          m.agent_kind !== WEBHOOK_KIND &&
           agentKindOf(m.via ?? "") !== "router") ||
         (m.tag === "reminder" && m.for_who === me),
       ...(m.edited && !m.deleted ? { edited: true as const } : {}),
