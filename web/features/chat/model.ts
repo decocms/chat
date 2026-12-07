@@ -114,19 +114,59 @@ export type FoldAsks = {
   approved(m: ChatMessage): boolean;
   held(m: ChatMessage): boolean;
 };
-/** Two presence lines (shared/presenceLine.ts) that fold into one row with a counter (Gimenes #9479, like a run of
- *  approvals): the same text ("Cecilia's ＠claude started listening.") on the same day, so a day divider still shows. */
+/** Two presence lines (shared/presenceLine.ts) that fold into one row (Gimenes #9479, like a run of approvals): any
+ *  presence lines in a row, from anyone and of any kind (joined, started, stopped listening), on the same day, so a
+ *  day divider still shows. Any other message breaks the run. */
 export const presenceJoins = (previous: ChatMessage, current: ChatMessage) =>
   previous.tag === "presence" &&
   current.tag === "presence" &&
+  !!previous.text &&
   !!current.text &&
-  previous.text === current.text &&
   !newDay(previous, current);
+export type PresenceKind = "start" | "stop" | "join" | "other";
+/** Who and what one presence line says, read back from its text (pt or en, shared/presenceLine.ts presenceText):
+ *  the rows store only the text. A text that matches neither is `other`, with no person. */
+export function presenceParts(text: string): {
+  who: string | null;
+  kind: PresenceKind;
+} {
+  let m = /^(.+)'s ＠\S+ (started|stopped) listening\.$/.exec(text);
+  if (m) return { who: m[1], kind: m[2] === "started" ? "start" : "stop" };
+  m = /^＠\S+ de (.+) (começou a|parou de) ouvir\.$/.exec(text);
+  if (m) return { who: m[1], kind: m[2] === "começou a" ? "start" : "stop" };
+  m = /^(.+) (?:joined the room|entrou na sala)\.$/.exec(text);
+  if (m) return { who: m[1], kind: "join" };
+  return { who: null, kind: "other" };
+}
+/** A folded run of presence lines in brief: the people in order of first appearance and how many lines of each kind
+ *  (kinds in a fixed order, only those present). `same` when every line has one text (drawn as that text ×N). */
+export function presenceSummary(lines: readonly ChatMessage[]) {
+  const people: string[] = [],
+    counts: Record<PresenceKind, number> = {
+      start: 0,
+      stop: 0,
+      join: 0,
+      other: 0,
+    };
+  for (const line of lines) {
+    const { who, kind } = presenceParts(line.text || "");
+    counts[kind]++;
+    if (who && !people.includes(who)) people.push(who);
+  }
+  const kinds = (["start", "stop", "join", "other"] as const)
+    .filter((kind) => counts[kind])
+    .map((kind) => ({ kind, n: counts[kind] }));
+  return {
+    people,
+    kinds,
+    same: lines.every((line) => line.text === lines[0]?.text),
+  };
+}
 /** The rows that the chat draws: reminders and deploys of one kind in a row fold into one (`group`, `runs`), and so do
  *  the approved permissions of one agent in a row (`approvals`, owner's pick "B", Dec 2026). The folded row is the
  *  first message of the run, so its key does not change while the run grows. Any other row breaks a run of
  *  approvals: a denied one, a question, a message, and a question that still waits in the composer (it is not drawn
- *  here, but it is not approved). Presence lines with the same text in a row fold the same way (`presence`). */
+ *  here, but it is not approved). Presence lines in a row fold the same way (`presence`). */
 export function foldMessages(list: readonly ChatMessage[], asks?: FoldAsks) {
   const out: ChatMessage[] = [];
   let run: ChatMessage[] | null = null,
