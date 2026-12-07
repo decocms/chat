@@ -70,6 +70,7 @@ import {
   type ConnectionError,
   ConnectionsResult,
   CreateHookBody,
+  PatchHookBody,
   type Hook,
   HooksResult,
   ConnectionUiQuery,
@@ -471,6 +472,8 @@ export interface ApiServices {
     list(roomId: string, thread: string): Promise<HooksResult>;
     create(roomId: string, thread: string, name: string): Promise<Hook | HookFail>;
     rotate(roomId: string, thread: string, id: string): Promise<Hook | HookFail>;
+    rename(roomId: string, thread: string, id: string, name: string): Promise<Hook | HookFail>;
+    setAvatar(roomId: string, thread: string, id: string, img: { type: string; body: ArrayBuffer } | null): Promise<Hook | HookFail>;
     revoke(roomId: string, thread: string, id: string): Promise<OkResult | HookFail>;
   };
   /** The room's MCP connections as this person sees them (src/mcpconn.ts connOps); membership is checked by the route. */
@@ -2465,6 +2468,38 @@ export const hooksApi = connectionsApi
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.hooks.rotate(id, c.req.param("thread"), c.req.param("hookId"));
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .patch("/api/books/:id/threads/:thread/hooks/:hookId", body(PatchHookBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.rename(id, c.req.param("thread"), c.req.param("hookId"), c.req.valid("json").name);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  // The bot's picture: raw bytes, content-type png, jpeg or webp (like /api/me/avatar); DELETE clears it.
+  .put("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin) return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const type = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await requestBytes(c.req.raw, 256_000);
+    } catch (error) {
+      if (error instanceof RequestBytesError) return c.json({ error: "Image empty or over 256 KB." } satisfies ErrorBody, 413);
+      throw error;
+    }
+    if (!(await svc.allowUpload())) return c.json({ error: "Too many uploads. Wait a minute." } satisfies ErrorBody, 429);
+    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), { type, body: bytes });
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+  })
+  .delete("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), null);
     return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
   })
   .delete("/api/books/:id/threads/:thread/hooks/:hookId", async (c) => {

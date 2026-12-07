@@ -3933,36 +3933,6 @@ export class Book extends DurableObject<Env> {
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
   }
-  /** An incoming webhook's post (src/hooks.ts): the one write path for it. Stored under the hook creator's email as an
-   *  agent line named after the webhook, agent_kind "webhook" (shared/schemas.ts WEBHOOK_KIND), always quiet: no unread,
-   *  no push, no mention mail, no listener or Studio wake, and no agent streak. `gone`: the thread no longer exists. */
-  async hookPost(
-    bookId: string,
-    email: string,
-    name: string,
-    thread: string,
-    raw: string,
-    clientKey?: string,
-  ) {
-    this.bind(bookId);
-    if (!this.knownThread(thread)) return { ok: false as const, gone: true as const };
-    // Mentions are inert: no "@" survives as a mention, so nothing links, mails or wakes (also for a reader of the room).
-    const text = clipText(raw.trim().replaceAll("@", "@\u200b"), MESSAGE_TEXT_LIMIT);
-    if (!text) return { ok: false as const, error: "empty message" };
-    if (clientKey) {
-      const repeat = this.agentRepeat(bookId, email, clientKey, text);
-      if (repeat) return repeat;
-    }
-    const m = this.addMessage(thread, email, text, {
-      kind: "agent",
-      via: "webhook",
-      agentName: name.slice(0, 40),
-      agentKind: WEBHOOK_KIND,
-      quiet: true,
-      clientId: clientKey,
-    });
-    return { ok: true as const, id: m.id };
-  }
   /** Does this thread exist (a webhook is made on one)? */
   async threadExists(bookId: string, thread: string) {
     this.bind(bookId);
@@ -7277,7 +7247,7 @@ export class Book extends DurableObject<Env> {
           !!email &&
           ((m.author === email &&
             m.kind !== "transcript" &&
-            // An incoming webhook is stored under its creator's email but is anyone's text: data, never theirs.
+            // A webhook bot's line is stored under its creator's email (like any agent's) but is anyone's text: data, never theirs.
             m.agent_kind !== WEBHOOK_KIND &&
             agentKindOf(m.via ?? "") !== "router") ||
             (m.tag === "reminder" && m.for_who === email));
@@ -7648,6 +7618,9 @@ export class Book extends DurableObject<Env> {
     agentId?: string,
     /** The app the agent posts from (shared/sentVia.ts agentSentVia): kept only when its person shows it. */
     sentVia?: SentVia,
+    /** An incoming webhook's bot (src/hooks.ts): the line is drawn, nothing else happens: no unread, push, mail, wake,
+     *  chime, agent streak, ack touch or latency event. */
+    quiet = false,
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -7671,7 +7644,7 @@ export class Book extends DurableObject<Env> {
     if (clientKey) {
       const repeat = this.agentRepeat(bookId, email, clientKey, text);
       if (repeat) return repeat;
-    } else this.noClientId(email, "mcp");
+    } else if (!quiet) this.noClientId(email, "mcp");
     const model = via.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
     this.unblock(email);
     // A hook's question (⏸ permission, ❓ AskUserQuestion) comes with no thread: it belongs where this Claude is
@@ -7737,7 +7710,7 @@ export class Book extends DurableObject<Env> {
       };
     // An old client's retry (no client_id): its post of the last seconds, not a second one.
     const recent =
-      clientKey || done || card || choices || files.length
+      quiet || clientKey || done || card || choices || files.length
         ? null
         : this.recentRepeat(email, "agent", {
             thread,
@@ -7746,7 +7719,7 @@ export class Book extends DurableObject<Env> {
             via: model,
           });
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
-    if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
+    if (!quiet && this.agentStreak(thread) >= AGENT_STREAK_MAX)
       return {
         ok: false,
         paused: true,
@@ -7759,7 +7732,7 @@ export class Book extends DurableObject<Env> {
       tag: done ? "done" : undefined,
       replyTo,
       choices: silent && choices ? { ...choices, closed: "auto" } : choices,
-      quiet: silent || undefined,
+      quiet: silent || quiet || undefined,
       card,
       clientId: clientKey,
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
@@ -7768,6 +7741,7 @@ export class Book extends DurableObject<Env> {
       agentId: agentId || undefined,
       sentVia: app,
     });
+    if (quiet) return { ok: true, id: m.id };
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
     if (

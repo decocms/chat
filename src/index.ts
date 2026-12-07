@@ -283,8 +283,8 @@ const SCHEMA = [
   // Folders on a person's rail (src/railFolders.ts): yours only; members.rail_folder says which folder a room is in.
   // Company domain aliases (src/orgDomains.ts ORG_DOMAINS_SCHEMA, same text: scripts read this file's SQL).
   `CREATE TABLE IF NOT EXISTS org_domains (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL, token TEXT NOT NULL, added_by TEXT, added_at INTEGER, verified_at INTEGER)`,
-  // Incoming webhooks (src/hooks.ts): token_hash finds it, enc/iv is the token sealed so a member can see the URL again.
-  `CREATE TABLE IF NOT EXISTS thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)`,
+  // Incoming webhooks (src/hooks.ts): agent_id is the hook's bot (agents + room_agents, kind webhook); token_hash finds it, enc/iv is the token sealed so a member can see the URL again.
+  `CREATE TABLE IF NOT EXISTS thread_hooks (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, thread TEXT NOT NULL, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agents (id), avatar INTEGER, token_hash TEXT NOT NULL, enc TEXT NOT NULL, iv TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS thread_hooks_thread ON thread_hooks (book_id, thread)`,
   `CREATE TABLE IF NOT EXISTS rail_folders (email TEXT, id TEXT, name TEXT, tint TEXT, position INTEGER, created_at INTEGER, PRIMARY KEY (email, id))`,
 ];
@@ -1113,6 +1113,18 @@ app.get("/api/books/:id/icon", async (c) => {
         ),
       })
     );
+  });
+});
+
+// A webhook bot's picture (src/hooks.ts): members of the room only. Revalidated, not cached for good: the line
+// carries the bot's agent_id, not the picture's version.
+app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
+  const id = c.req.param("id");
+  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  const obj = await c.env.FILES.get(`hook-avatars/${id}/${c.req.param("agent")}`);
+  if (!obj) return c.json({ error: "not found" }, 404);
+  return new Response(obj.body, {
+    headers: { ...fileHeaders(obj.httpMetadata?.contentType ?? "image/png", "avatar"), "cache-control": "private, no-cache" },
   });
 });
 

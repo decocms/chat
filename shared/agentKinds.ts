@@ -28,7 +28,7 @@ export function machineKinds(raw: unknown): MachineKinds | null {
 export const isKind = (k: unknown): k is AgentKind =>
   typeof k === "string" && (AGENT_KINDS as readonly string[]).includes(k);
 
-/** agent_kind of a message that an incoming webhook (src/hooks.ts) posted. Not a machine kind (not in AGENT_KINDS): the UI
- *  draws its "Webhook" badge from it, and an agent reading the room never counts it as its human's (from_your_human is
- *  false), also in the CLI's local read (cli/replicaRead.ts). */
+/** The kind of an incoming webhook's bot (src/hooks.ts): its `agents` / `room_agents` rows and the `agent_kind` of its
+ *  lines. Not in AGENT_KINDS (that list is for machines). The UI draws its "Webhook" badge from it, and a line with this
+ *  kind is never `from_your_human` (src/book.ts, cli/replicaRead.ts). */
 export const WEBHOOK_KIND = "webhook";

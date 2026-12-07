@@ -5097,22 +5097,24 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
-### 2026-12-07 · feat/webhook-server · Incoming webhooks: where, which identity, which marker
+### 2026-12-07 · feat/webhook-server · Incoming webhooks are bots that post the way agents post
 
 - Agent: claude-sonnet-5-5
-- Context: Jonas and Gimenes decided on a Discord-style incoming webhook for each thread (room f94aedb83899, thread 891040c5). The design leaves some choices open.
+- Context: Jonas and Gimenes decided on a Discord-style incoming webhook for each thread (room f94aedb83899, thread 891040c5). The first version posted by its own path (`hookPost`, `agent_kind: "webhook"`, no agent row). Gimenes' review: the webhook is not a bot, so it needs special cases; make the hook a bot that reuses post and react.
 - Decision:
-  - Storage in D1 (`thread_hooks`), not in the Book: the public route has the id only, so it needs a lookup that does not know the room. `mcp_connections` already keeps sealed tokens in D1.
-  - The token is stored sealed with `seal()` and also as a SHA-256. The URL stays visible to members, like Discord. AGENTS.md rule 1 says "Do not add token storage": this needs the OK of Guilherme.
-  - Identity: no agent row and no machine. The line is stored under the email of the person who made the webhook, `kind: "agent"`, `agent_name` = the webhook name, `agent_kind: "webhook"`. To stop a creator's agent from reading it as their instruction, `from_your_human` is false for `agent_kind: "webhook"` (`src/book.ts` and `cli/replicaRead.ts`). That touches the CLI, so the version is 1.10.93.
-  - `WEBHOOK_KIND` is in `shared/agentKinds.ts`, outside `AGENT_KINDS`: that list is for machines.
-  - The rate limit reuses `AGENT_LIMIT` (30 a minute), key `hook:<id>`. No new binding.
-  - Mentions: the post is quiet, and each `@` gets a zero-width space, so nothing links. This also changes an email address in the text.
-  - At most 10 webhooks for a thread. A webhook cannot be named `vibe` or `ai`.
-  - A webhook of a person who left the room keeps working.
-- Other options: A synthetic agent row for each webhook (touches the agent lists, the presence and the machine code). A separate author such as `hook:<id>` (every reader of `author` expects an email). Only a hash of the token (a lost URL cannot be seen again, which is not Discord's behavior). A new rate-limit binding (a change of `wrangler.jsonc`).
-- Risk: medium. The token in D1 is a secret that a D1 leak shows (it needs `SESSION_SECRET` too). The public route takes writes from any caller that has a token.
-- Undo: Revert the commit. Drop the table `thread_hooks`.
+  - Making a hook makes a real agent: `agents` + `room_agents`, kind `webhook`, no machine, switch off, owned by its creator, @name = the webhook name as a slug. No change in `createRoomAgent` (its `machine` was nullable); `addAgent` is not used because it needs a machine and a machine kind. `WEBHOOK_KIND` is in `shared/agentKinds.ts`, outside `AGENT_KINDS`.
+  - `thread_hooks` only links hook -> thread -> bot (`agent_id` FK) and keeps the sealed token, its SHA-256, `created_by`, `created_at`, `last_used_at`, `revoked_at`, the display `name` and the picture version.
+  - The post goes through `Book.agentPost` with the bot's `agent_id`, `agentName` and `agentKind`. `hookPost` is gone. agentPost got one argument, `quiet`, which skips what a person's agent would do and a hook must not: unread/push/mail/wake (the message is stored quiet), the agent streak, the repeat-by-text guess, `unblock`, the touch of the owner's `doing` acks, latency, busy and stats. Mentions stay inert (zero-width space on each `@`).
+  - `from_your_human`: it can not simply go away. An agent's line is stored under its human's email and read as theirs, so the bot's line (text from anyone with the token) would be the creator's instruction to their own agents. The rule `agent_kind !== "webhook"` stays at the two places that compute it, beside the router's. This is the part that still touches the CLI (version 1.10.93). A synthetic owner email would need no rule, but breaks things that expect an agent's owner to be a member (the agents pane, `gone` in refs, the agent streak: two "people's" agents would pause a room).
+  - Revoke = the bot leaves the room (`removeAgent` as its owner, soft delete) and the hook is marked revoked. A bot removed in the agents pane kills the hook (404). A deleted thread is 410.
+  - Lifecycle: the hook lives with its bot. A creator who leaves the room does not take the bot with them (the room does not remove a leaver's agents), so the hook keeps working under their email until a member revokes it. Any member sees, renames, rotates and revokes every hook of the thread (like Discord's channel webhooks). We accept both.
+  - The name and the picture: `PATCH .../hooks/:hookId {name}` and `PUT|DELETE .../hooks/:hookId/avatar`. The picture is PNG, JPEG or WebP (no SVG; the first bytes must match), up to 256 KB, stored in R2 `hook-avatars/<room>/<agent_id>` (the room icon's pattern) and served to members at `/api/books/:id/hook-avatar/:agent_id`, revalidated (`no-cache`) because a line carries the `agent_id` and not the picture's version. No external URL is ever fetched. The line needs no new field: `agent_id`, `agent_name` and `agent_kind` are enough.
+  - Same as before: D1 for the lookup; `AGENT_LIMIT` with key `hook:<id>`; 16 KB; `findSecret`; 404 with one body; `Referrer-Policy: no-referrer`; at most 10 hooks for a thread; `vibe` and `ai` are reserved.
+  - Token storage: the token is stored reversibly (sealed), an exception to AGENTS.md rule 1 ("Do not add token storage"). It needs the OK of Guilherme. Open.
+  - The token is in the URL, so Workers logs (observability is on) will show it. The `Authorization: Bearer` form on `POST /hooks/<id>` avoids that; the token is the last part of the path.
+- Other options: Keep `hookPost` (a second write path, and `from_your_human` and the badge special-cased). A synthetic owner email for the bot (see above). Only a hash of the token (a lost URL could not be seen again). Revoke a hook when its creator leaves (needs a hook into `removeMember`).
+- Risk: medium. The sealed token in D1 is a secret a D1 leak shows (it needs `SESSION_SECRET` too). The public route takes writes from any caller that has a token. The creator's agents pane lists the machine-less bot (see the UI).
+- Undo: Revert the commit. Drop the table `thread_hooks`; its bots stay as removed rows.
 - Status: open
 
 ### 2026-12-04 · feat/favorite-channels · Stars wait for the room list
