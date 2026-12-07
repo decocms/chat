@@ -17,7 +17,7 @@ const script = (file: string, body: string) => {
   chmodSync(file, 0o755);
 };
 
-type Place = { sysApp?: boolean; homeApp?: boolean; running?: "sys" | "home" | "both"; appEnv?: "sys" | "home"; sysLocked?: boolean };
+type Place = { sysApp?: boolean; homeApp?: boolean; running?: "sys" | "home" | "both"; appEnv?: "sys" | "home"; sysLocked?: boolean; claude?: string };
 
 /** The server's newest app: "ok" = this repo's tray-v9.9.9 with no links (an older answer), "desktop" = chat-desktop's
  *  v9.9.9 with the link of each file (Dec 2026 on), "fail" = no answer. */
@@ -84,7 +84,7 @@ esac`,
 [ "$1 $2 $3" = "remove -g @decocms/chat" ] && rm -f "${home}/.bun/bin/deco-chat"
 exit 0`,
   );
-  for (const name of ["claude", "herdr", "launchctl", "open", "xattr", "npm", "systemctl"]) script(join(stub, name), `${log}\nexit 0`);
+  for (const name of ["claude", "herdr", "launchctl", "open", "xattr", "npm", "systemctl"]) script(join(stub, name), `${log}\n${name === "claude" ? (place.claude ?? "") : ""}\nexit 0`);
   // pgrep: the running app answers only to the search for its folder (setup.sh picks the place by it).
   const runningDirs = place.running === "both" ? [sysApp, homeApp] : place.running === "sys" ? [sysApp] : place.running === "home" ? [homeApp] : [];
   const runningCases = runningDirs.map((d) => `*"${rx(d)}/Contents/MacOS/"*) [ -e "${root}/stopped" ] && exit 1; exit 0;;`).join(" ");
@@ -217,4 +217,41 @@ test("macOS: /Applications not writable: the app goes to ~/Applications, as befo
   expect(updated(homeApp)).toBe(true);
   expect(updated(sysApp)).toBe(false);
   expect(called).toContain(`open ${homeApp}`);
+});
+
+// Gui, 2026-12-07: decocms/chat was added under its old marketplace name, so `marketplace add` did nothing, there was no
+// marketplace deco-chat, the install failed and setup.sh stopped before it replaced the app ("Nova versão" did nothing).
+const claudeStub = (mk: string, installOk: boolean) => `case "$*" in
+  "plugin marketplace list --json") echo '[{"name":"aurabr","source":"github","repo":"decocms/chat-x"},{"name":"${mk}","source":"github","repo":"decocms/chat","installLocation":"/x"}]';;
+  "plugin install deco-chat@${mk}") ${installOk ? "exit 0" : "exit 1"};;
+  "plugin install "*) exit 1;;
+  "plugin list") echo "  deco-chat@${mk}";;
+esac`;
+
+test("macOS: decocms/chat under another marketplace name: the plugin is installed from that name", () => {
+  const { r, called } = machine("Darwin", "ok", { claude: claudeStub("oldname", true) });
+  expect(r.status).toBe(0);
+  expect(called).toContain("claude plugin install deco-chat@oldname");
+  expect(called).not.toContain("deco-chat@deco-chat");
+  expect(r.stdout).toContain("ok: deco-chat@oldname");
+});
+
+test("macOS: decocms/chat as deco-chat: installed from deco-chat", () => {
+  const { r, called } = machine("Darwin", "ok", { claude: claudeStub("deco-chat", true) });
+  expect(r.status).toBe(0);
+  expect(called).toContain("claude plugin install deco-chat@deco-chat");
+});
+
+test("macOS: the plugin's install fails: a warning, and the app is still updated", () => {
+  const { r, homeApp } = machine("Darwin", "ok", { claude: 'case "$*" in "plugin install"*) exit 1;; esac' });
+  expect(r.status).toBe(0);
+  expect(r.stdout).toContain("warning: couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@deco-chat");
+  expect(updated(homeApp)).toBe(true);
+});
+
+test("macOS: the plugin is already installed and its install fails: ok, and the app is still updated", () => {
+  const { r, homeApp } = machine("Darwin", "ok", { claude: claudeStub("oldname", false) });
+  expect(r.status).toBe(0);
+  expect(r.stdout).toContain("ok: deco-chat@oldname (already installed; its update failed)");
+  expect(updated(homeApp)).toBe(true);
 });
