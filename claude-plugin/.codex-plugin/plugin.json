@@ -1,7 +1,7 @@
 {
   "name": "deco-chat",
   "description": "deco.chat for Codex, through the deco-chat CLI (one login per machine): links a repo to its room (.deco-chat), listens to it in the background and reports progress there (commits, PRs ready for review, deploys).",
-  "version": "1.10.94",
+  "version": "1.10.95",
   "author": {
     "name": "deco.chat",
     "email": "gui@deco.cx"
