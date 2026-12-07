@@ -5082,3 +5082,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-07 · feat/webhook-ui · Webhooks open from the thread's menu, in a dialog
+
+- Agent: claude-sonnet-5-5
+- Context: Per-thread incoming webhooks need a place in the UI. There is no thread settings pane. The panes (`paneIcons.ts`) belong to the room, and the epic bar holds only the status pill (a test says so).
+- Decision:
+  - A "Webhooks" item in the thread row's menu (`ThreadMenu`, a secondary action) opens `HooksDialog` (`web/features/hooks/`), a `TitledDialog`. It reuses `PaneEmpty`, `ConfirmDialog`, `Field`, `Input`, `Button`, `IconButton`, `Badge` and `Alert`. The dialog title does the job of `PaneHeader`.
+  - A webhook message uses a plain `link-01` tile and a muted "Webhook" badge (same style as "transcrição"). The sprite has no robot icon, and an icon must come from the sprite.
+  - The marker is `isWebhook()` in `web/features/chat/model.ts`: `agent_kind === "webhook"` (the schema field is `agent_kind`). One line to change.
+  - The Hook schema and the four calls are in `web/features/hooks/api.ts` with plain `fetch`, because the typed Hono client has no `/hooks` routes before `feat/webhook-server`. `fake.ts` stands in for the server in tests and screens.
+  - The thread menu exists only for threads (epics), so the room's main thread has no webhooks in this change.
+- Other options: A new `DocumentPane` "webhooks" (touches the pane list, the geometry, the router and the toolbar for each pane view, and it is room-level, not thread-level). A button in the epic bar (breaks the "only the status pill" rule that a test keeps).
+- Risk: low. The menu entry is easy to miss, and it is not on the main thread.
+- Undo: Revert the commit.
+- Status: open

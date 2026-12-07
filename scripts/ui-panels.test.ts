@@ -6399,6 +6399,7 @@ describe("stable sidebar integration", () => {
       expect(menu.labels).toEqual([
         "Copiar link da thread",
         "Marcar como feita",
+        "Webhooks",
       ]);
       // The menu's key, then the digit of a first row (Control+1, and Meta+1 on a Mac).
       expect(menu.row.getAttribute("aria-keyshortcuts")).toMatch(
@@ -6439,7 +6440,11 @@ describe("stable sidebar integration", () => {
       await settleMenu();
       // A done thread's menu reopens it.
       menu = await threadMenu(rendered, "e");
-      expect(menu.labels).toEqual(["Copiar link da thread", "Reabrir thread"]);
+      expect(menu.labels).toEqual([
+        "Copiar link da thread",
+        "Reabrir thread",
+        "Webhooks",
+      ]);
       menu.item("Reabrir thread").click();
       await settleMenu();
       expect(rendered.events.at(-1)).toEqual({

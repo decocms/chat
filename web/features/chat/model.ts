@@ -33,6 +33,9 @@ export const prettyModel = (value: string) =>
     (_, family: string, a: string, b: string) =>
       `Claude ${family[0].toUpperCase()}${family.slice(1)} ${a}.${b}`,
   );
+/** The marker of a message from a webhook (feat/webhook-server). One place, so a different marker is one line. */
+export const isWebhook = (m: { agent_kind?: string | null }) =>
+  m.agent_kind === "webhook";
 /** An agent message's name in its row (messageAuthor): its @name, else the model of an older message. */
 const agentLabel = (m: ChatMessage) =>
   m.kind === "agent" ? m.agent_name || m.via || null : null;
@@ -589,13 +592,16 @@ export function messageAuthor(
       isCallNote(message)
       ? vb.t("Call")
       : "@vibe"
-    : message.kind === "agent"
-      ? vb.t("{via} de {who}", {
-          // Its @name in the room (claude-3) when it posted; older messages have only the model.
-          via: message.agent_name || message.via || "agent",
-          who: vb.name(message.author),
-        })
-      : vb.name(message.author);
+    : isWebhook(message)
+      ? // Its own name, not its creator's: a webhook is not a person's agent.
+        message.agent_name || vb.t("Webhook")
+      : message.kind === "agent"
+        ? vb.t("{via} de {who}", {
+            // Its @name in the room (claude-3) when it posted; older messages have only the model.
+            via: message.agent_name || message.via || "agent",
+            who: vb.name(message.author),
+          })
+        : vb.name(message.author);
 }
 
 /** Who wrote a message, for the chips in it (an agent's message is its person's too). Undefined for @vibe's. Its mention

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -14,6 +14,7 @@ import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 import { dmId } from "../src/dm";
 import { MIN_CLI } from "../src/minCli";
 import { switchOn } from "./test-mcp";
+import { fakeHooksFetch } from "../web/features/hooks/fake";
 
 const base = process.env.SCREENS_ORIGIN ?? "http://127.0.0.1:8797";
 const args = process.argv.slice(2);
@@ -2420,6 +2421,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
@@ -3516,6 +3518,77 @@ async function searchScreens(
       "phone: the Search pane stayed over the chat after a tap on a match",
     );
   await shot(phone, "search-phone-jump-390.png");
+}
+
+/**
+ * A thread's Webhooks dialog (--webhooks), at 1440 px: the thread row's menu with "Webhooks", the empty state, a webhook made from the name field, the list
+ * with its URL and warning, and the revoke confirmation. The Worker has no /hooks routes before feat/webhook-server,
+ * so the four routes are answered by the in-memory fake (web/features/hooks/fake.ts); drop `page.route` when it lands.
+ * The run fails if the new webhook's URL is not on screen or the revoke leaves it in the list.
+ */
+async function webhookScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const thread = "c0000001";
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const page = await context.newPage();
+  const fake = fakeHooksFetch();
+  await page.route("**/threads/*/hooks**", async (route) => {
+    const request = route.request();
+    const answer = await fake(request.url(), {
+      method: request.method(),
+      body: request.postData() ?? undefined,
+    });
+    await route.fulfill({
+      status: answer.status,
+      contentType: "application/json",
+      body: await answer.text(),
+    });
+  });
+  const id = await threadRoom(
+    "Sala com webhooks",
+    [{ id: thread, title: "Fechamento de hoje", status: "doing" }],
+    page,
+    "bia@example.test",
+  );
+  const shot = async (file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  await page.goto(`${base}/b/${id}?t=${thread}`, { waitUntil: "networkidle" });
+  await page.locator("[data-inbox-chip=all]").click();
+  const row = page.locator(`[data-room-sidebar] [data-inbox-row="${thread}"]`);
+  await row.waitFor();
+  await row.click({ button: "right" });
+  await shot("webhooks-menu-1440.png");
+  await page.locator("[data-thread-menu-hooks]").click();
+  await page
+    .locator("[data-hooks]")
+    .getByText("Nenhum webhook ainda")
+    .waitFor();
+  await shot("webhooks-empty-1440.png");
+  await page.locator("#hook-name").fill("Financeiro");
+  await shot("webhooks-name-1440.png");
+  await page.locator("[data-hook-create] button[type=submit]").click();
+  const url = page.locator("[data-hook] [data-hook-url]");
+  await url.waitFor();
+  if (!(await url.textContent())?.includes("/hooks/"))
+    throw new Error("webhooks: the new URL is not on screen");
+  await shot("webhooks-list-1440.png");
+  await page.locator("[data-hook-revoke]").click();
+  await page.getByRole("alertdialog").waitFor();
+  await shot("webhooks-revoke-1440.png");
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Revogar" })
+    .click();
+  await page.locator("[data-hook]").waitFor({ state: "detached" });
+  await context.close();
 }
 
 /**
@@ -4737,7 +4810,11 @@ async function callNotesScreens(
   const secret =
     process.env.RECORDER_SECRET ??
     /^RECORDER_SECRET=(.*)$/m
-      .exec(await Bun.file(".dev.vars").text().catch(() => ""))?.[1]
+      .exec(
+        await Bun.file(".dev.vars")
+          .text()
+          .catch(() => ""),
+      )?.[1]
       ?.trim();
   if (!secret) throw new Error("callnotes: set RECORDER_SECRET in .dev.vars");
   const made = await fetch(`${base}/api/books`, {
@@ -4778,7 +4855,9 @@ async function callNotesScreens(
       locale: "pt-BR",
     });
     await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-    const notes = page.locator("[data-chat-message]:has([data-call-note-avatar])");
+    const notes = page.locator(
+      "[data-chat-message]:has([data-call-note-avatar])",
+    );
     await notes.first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(400);
     const file = `callnotes-${width}.png`;
@@ -4787,7 +4866,10 @@ async function callNotesScreens(
     const chat = (await page.locator("[data-chat-row]").allTextContents()).join(
       "\n",
     );
-    if (chat.includes("@vibe") || (await page.locator('[data-chat-row] [data-avatar="vibe"]').count()))
+    if (
+      chat.includes("@vibe") ||
+      (await page.locator('[data-chat-row] [data-avatar="vibe"]').count())
+    )
       throw new Error("callnotes: a call line shows as @vibe");
     const authors = await page
       .locator("[data-chat-row] [data-message-author]")
@@ -6349,7 +6431,9 @@ async function sentViaScreens(
       "true"
     )
       throw new Error("sent-via new person: the setting's row is not on");
-    await page.screenshot({ path: join(out, "sent-via-settings-new-1440.png") });
+    await page.screenshot({
+      path: join(out, "sent-via-settings-new-1440.png"),
+    });
     shots.push("sent-via-settings-new-1440.png");
     const stored = (
       JSON.parse(

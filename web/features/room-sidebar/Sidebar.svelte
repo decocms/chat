@@ -20,6 +20,7 @@
   import MutationStatus from "./MutationStatus.svelte";
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
+  import HooksDialog from "../hooks/HooksDialog.svelte";
   import { epicStatus, threadLink, threadMenuStatus } from "./model";
   import { copyChatText } from "../chat/clipboard";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
@@ -100,6 +101,8 @@
     point: MenuPoint;
     keyboard: boolean;
   } | null>(null);
+  // The thread whose Webhooks dialog is open (ThreadMenu's "Webhooks").
+  let hooksFor = $state<string | null>(null);
   let announcement = $state("");
   // The threads as drawn: a state the menu just set shows in the inbox at once (optimistic), before the room's copy.
   const edits = untrack(() => owner.edits);
@@ -411,7 +414,18 @@
           onclose={closeMenu}
           oncopy={() => void copyThreadLink(target.id)}
           onstatus={() => void toggleDone(target)}
+          onhooks={() => (hooksFor = target.id)}
         />{/if}{/key}
+    {#if hooksFor}<HooksDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) hooksFor = null;
+        }}
+        roomId={room.id}
+        thread={hooksFor}
+        t={vb.t}
+        ago={vb.ago}
+      />{/if}
     <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
     <!-- Desktop: your Claude, then you (the account menu), at the foot of the sidebar; you're not in People. -->
     {#snippet selfRows()}<!-- Your own agents (context, ✻), right under your agent. -->

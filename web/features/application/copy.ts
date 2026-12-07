@@ -711,6 +711,37 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra marcar como feita. Tente de novo.":
     "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
+  Webhooks: "Webhooks",
+  Webhook: "Webhook",
+  "Nome do webhook": "Webhook name",
+  Financeiro: "Finance",
+  "Novo webhook": "New webhook",
+  "Um endereço que outro sistema usa para postar nesta thread, sem conta.":
+    "An address that another system uses to post in this thread, with no account.",
+  "Nenhum webhook ainda": "No webhooks yet",
+  "Dê um nome acima e use a URL para postar aqui a partir do financeiro, da loja ou do CI. As mensagens não acordam agents.":
+    "Name one above and use its URL to post here from finance, a store or CI. Its messages do not wake agents.",
+  "Qualquer pessoa com uma URL pode postar nesta thread. Trate como senha; se vazar, gire o token.":
+    "Anyone with a URL can post in this thread. Treat it like a password; if it leaks, rotate the token.",
+  "usado {when}": "used {when}",
+  "nunca usado": "never used",
+  Girar: "Rotate",
+  "Copiar URL": "Copy URL",
+  "com JSON": "with JSON",
+  "Revogar webhook": "Revoke webhook",
+  Revogar: "Revoke",
+  "Girar o token do webhook": "Rotate the webhook token",
+  "Revogar o webhook {name}? Quem usa essa URL passa a receber erro e as mensagens antigas ficam na thread.":
+    "Revoke the webhook {name}? Anyone using that URL gets an error from now on, and its old messages stay in the thread.",
+  "Girar o token de {name}? A URL atual para de funcionar e a nova aparece na lista.":
+    "Rotate the token of {name}? The current URL stops working and the new one shows in the list.",
+  "Não deu pra criar o webhook. Tente de novo.":
+    "Couldn't create the webhook. Try again.",
+  "Não deu pra revogar o webhook. Tente de novo.":
+    "Couldn't revoke the webhook. Try again.",
+  "Não deu pra girar o token. Tente de novo.":
+    "Couldn't rotate the token. Try again.",
+  "Não deu pra carregar os webhooks.": "Couldn't load the webhooks.",
   "Iniciar chamada": "Start a call",
   "Ligar para {name}": "Call {name}",
   "Fechar {pane}": "Close {pane}",
