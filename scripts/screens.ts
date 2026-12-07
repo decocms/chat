@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2444,6 +2444,7 @@ try {
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
+  if (flag("livepin")) await livePinScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -6794,4 +6795,48 @@ async function favoritesScreens(
       assert.equal(result.ok, true, `clear test favorite ${id}`);
     }
   }
+}
+
+/** A live pin opened from Fixados at 1440 px: its window is the viewport's, never clipped by the sidebar column. */
+async function livePinScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(page, room, [
+    {
+      t: "pin.add",
+      kind: "live",
+      ref: `${base}/llms.txt`,
+      title: "Página de teste",
+    },
+  ]);
+  const pins = page.locator("[data-room-sidebar] [data-inbox-pins]");
+  await pins.waitFor();
+  if ((await pins.getAttribute("aria-pressed")) !== "true") await pins.click();
+  await page
+    .locator('[data-room-sidebar] [data-pin-kind="live"] button')
+    .click();
+  const frame = page.locator("[data-live-frame]");
+  await frame.waitFor();
+  // The screen first, so a run on the old code (--name before) still saves what went wrong.
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "livepin-1440.png") });
+  shots.push("livepin-1440.png");
+  assert.equal(
+    await page.locator("[data-room-sidebar] [data-live-frame]").count(),
+    0,
+    "the live window is not inside the sidebar",
+  );
+  const box = (await frame.boundingBox())!;
+  assert.ok(
+    box.x >= 0 && box.x + box.width <= 1440 && box.width > 720,
+    `the live window fits the viewport: ${JSON.stringify(box)}`,
+  );
+  await page.close();
 }

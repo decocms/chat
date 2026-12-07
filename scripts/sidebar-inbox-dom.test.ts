@@ -928,3 +928,70 @@ test("digits: fewer than 8 rows number only those rows, and a digit past the las
   unmount(app);
   target.remove();
 });
+
+// Fixados sits in a slide with `translate`, which makes it the containing block of a `fixed` child; the sidebar's
+// overflow-hidden then clipped the live window to the sidebar column. The window must leave the slide (a portal),
+// and a pinned room app must open through onopenapp (the apps pane), never in a floating window.
+test("pins: a live pin's window is portalled out of the sidebar; a pinned app opens through onopenapp", async () => {
+  environment.happyDOM.settings.disableIframePageLoading = true;
+  // Svelte checks `instanceof HTMLMediaElement` when it sets an iframe's `src`.
+  Object.defineProperty(globalThis, "HTMLMediaElement", {
+    value: environment.HTMLMediaElement,
+    configurable: true,
+    writable: true,
+  });
+  const { default: PinnedItems } =
+    await import("../web/features/pins/PinnedItems.svelte");
+  const { createPinsSession } = await import("../web/features/pins/session");
+  const room = baseRoom({
+    id: "pins",
+    at: 1,
+    pins: [
+      { id: "p-app", kind: "app", ref: "dashboard", title: "Dashboard" },
+      {
+        id: "p-live",
+        kind: "live",
+        ref: "https://example.test/",
+        title: "Dev",
+      },
+    ],
+  } as Partial<Room>);
+  const slide = document.createElement("div");
+  slide.className = "translate-y-0 overflow-hidden";
+  document.body.append(slide);
+  const opened: unknown[] = [];
+  const app = mount(PinnedItems, {
+    target: slide,
+    props: {
+      room,
+      session: createPinsSession("pins"),
+      send: () => true,
+      request: async () => ({ ok: true }) as never,
+      onopenfile: () => {},
+      onopenapp: (target: unknown) => opened.push(target),
+      t: vb.t,
+    },
+  });
+  flushSync();
+  const button = (id: string) =>
+    slide.querySelector<HTMLElement>(`[data-pin-id="${id}"] button`)!;
+
+  button("p-app").click();
+  flushSync();
+  expect(opened).toEqual([{ connectionId: "room", tool: "dashboard" }]);
+  expect(document.querySelector("[data-live-frame]")).toBeNull();
+
+  button("p-live").click();
+  flushSync();
+  const frame = document.querySelector("[data-live-frame]");
+  expect(frame).not.toBeNull();
+  expect(slide.contains(frame)).toBe(false);
+  // No ancestor of the window may move it or clip it: it hangs off <body>.
+  expect(frame!.parentElement).toBe(document.body);
+
+  button("p-live").click();
+  flushSync();
+  expect(document.querySelector("[data-live-frame]")).toBeNull();
+  unmount(app);
+  slide.remove();
+});
