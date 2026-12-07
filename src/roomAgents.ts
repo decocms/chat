@@ -255,7 +255,8 @@ export async function agentNamesById(
   const rows = (
     await db
       .prepare(
-        `SELECT agent_id, name, removed_at FROM room_agents WHERE book_id = ? AND agent_id IN (SELECT value FROM json_each(?)) ORDER BY removed_at IS NULL`,
+        // A webhook's bot (src/hooks.ts) has a slug for its @name; its display name, the one drawn on its lines, is the hook's.
+        `SELECT agent_id, coalesce((SELECT h.name FROM thread_hooks h WHERE h.agent_id = room_agents.agent_id), name) AS name, removed_at FROM room_agents WHERE book_id = ? AND agent_id IN (SELECT value FROM json_each(?)) ORDER BY removed_at IS NULL`,
       )
       .bind(book, JSON.stringify(want))
       .all<{ agent_id: string; name: string }>()

@@ -17,6 +17,7 @@ mock.module("cloudflare:workers", () => ({
 }));
 const { Book } = await import("../src/book");
 const { hookOps, hookRoute } = await import("../src/hooks");
+const { agentNamesById } = await import("../src/roomAgents");
 const { webhookBotEmail } = await import("../shared/webhookBot");
 const { rule } = await import("../src/router-rule");
 const { hooksApi } = await import("../src/api");
@@ -713,4 +714,29 @@ test("the management API: every answer that carries a url is no-store, and PUT /
     (await member("PUT", `/${hook.id}/avatar`, new Uint8Array(0), "image/png"))
       .status,
   ).toBe(413);
+});
+
+test("a room read or search shows the hook's display name, not the bot's slug, and follows a rename", async () => {
+  const f = fixture();
+  const { h, path } = await made(f);
+  await f.ops.rename(room, "main", h.id, "Financeiro ERP");
+  await f.post(path, { text: "ok" });
+  const agent = (
+    f.d1.query(`SELECT agent_id FROM thread_hooks`).get() as {
+      agent_id: string;
+    }
+  ).agent_id;
+  expect(f.d1.query(`SELECT name FROM room_agents`).get()).toEqual({
+    name: "financeiro-erp",
+  });
+  const db = {
+    prepare: (q: string) => ({
+      bind: (...a: unknown[]) => ({
+        all: async () => ({ results: f.d1.query(q).all(...(a as never[])) }),
+      }),
+    }),
+  };
+  expect((await agentNamesById(db as never, room, [agent])).get(agent)).toBe(
+    "Financeiro ERP",
+  );
 });
