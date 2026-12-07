@@ -5316,8 +5316,10 @@ export class Book extends DurableObject<Env> {
         card: string | null;
         deleted: number | null;
         private_to: string | null;
+        thread: string;
+        tag: string | null;
       }>(
-        `SELECT author, kind, text, files, card, deleted, private_to FROM messages WHERE id = ?`,
+        `SELECT author, kind, text, files, card, deleted, private_to, thread, tag FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -5395,8 +5397,12 @@ export class Book extends DurableObject<Env> {
       by.agent ? `${by.email}#agent` : by.email,
       now,
     );
+    // Who the text mentioned before the edit, read before it changes (Cecilia: an edit notifies only who it adds).
+    const before = row.private_to
+      ? null
+      : await this.refsOf(row.text ?? "", row.author).catch(() => null); // raw-text: stored: refs index the stored text
     // The edited text carries its mentions as links (linkText above), so its old refs go (PR 3): they pointed at the
-    // old text. Its mentions are not re-woken (the plan's risk note).
+    // old text.
     this.sql.exec(
       `UPDATE messages SET text = ?, edited = ?, refs = NULL WHERE id = ?`,
       text,
@@ -5405,7 +5411,89 @@ export class Book extends DurableObject<Env> {
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
     this.ctx.waitUntil(this.relast(id));
+    if (before)
+      this.ctx.waitUntil(
+        this.editMentions(id, row, text, before).catch((e) =>
+          console.error("edit mentions", String(e)),
+        ),
+      );
     return { ok: true };
+  }
+  /** The people an edit adds as mentions (not the ones the text already had, nor its author) get what a new message's
+   *  mention gives them (Cecilia, thread 9e8ac7f6): the conversation unread for them with a push, also when they had
+   *  read past the message (`action`), and the mention mail (sent only if they have not read it by then). */
+  private async editMentions(
+    id: number,
+    row: {
+      author: string;
+      kind: string | null;
+      tag: string | null;
+      thread: string;
+    },
+    text: string,
+    before: MessageRefs,
+  ) {
+    const after = await this.refsOf(text, row.author);
+    const members = await this.members();
+    const had = new Set(before.people.map((p) => p.email));
+    if (before.room) for (const e of members) had.add(e);
+    const added = [
+      ...new Set([
+        ...after.people.map((p) => p.email),
+        // @room added by a person's edit: everyone who was not mentioned yet.
+        ...(after.room && !row.kind && row.author !== "ai" ? members : []),
+      ]),
+    ].filter(
+      (e) =>
+        !had.has(e) &&
+        members.includes(e) &&
+        !(e === row.author && !row.kind),
+    );
+    if (!added.length) return;
+    const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS;
+    const ts = Date.now();
+    for (const e of added)
+      this.sql.exec(
+        `INSERT OR IGNORE INTO mail_q (email, msg_id, due) VALUES (?, ?, ?)`,
+        e,
+        id,
+        ts + delay,
+      );
+    await this.wakeAt(ts + delay);
+    const seen = new Set(this.threadViewers(row.thread));
+    const to = added.filter((e) => !seen.has(e));
+    if (!to.length) return;
+    const topic =
+      row.thread === "main"
+        ? ""
+        : (this.sql
+            .exec<{ title: string }>(
+              `SELECT title FROM epics WHERE id = ?`,
+              row.thread,
+            )
+            .toArray()[0]?.title ?? "");
+    const nm = (await this.names())[row.author] || row.author.split("@")[0]!;
+    await this.pingUnread(
+      to,
+      row.thread,
+      id,
+      { topic, author: row.author, text, ts },
+      {
+        action: true,
+        poke: true,
+        push: {
+          title: (en) =>
+            notificationTitle({
+              from: notificationFrom(row),
+              name: nm,
+              room: null,
+              en,
+            }),
+          body: flatText(text).replace(/\s+/g, " "),
+          msg: id,
+        },
+      },
+    );
   }
   /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one), from the
    *  room's newest line the list can show, as addMessage's touch picks it (without this, the list of rooms kept
