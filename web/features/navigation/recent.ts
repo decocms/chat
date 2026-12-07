@@ -5,6 +5,8 @@ import { CALL_THREAD } from "../../../shared/call";
 export const RECENT_THREADS = 3;
 /** Rooms kept per account; the oldest visit drops out past this. */
 const ROOMS_KEPT = 200;
+/** A room reopens the thread you left only this soon after; later it opens main, so an old thread is not mistaken for it. */
+export const RESUME_THREAD_MS = 30 * 60_000;
 
 /** Places kept per account: the search dialog shows the first ones, the rest stand in when one is on screen. */
 const PLACES_KEPT = 10;
@@ -25,6 +27,7 @@ export type RoomVisit = {
   last: string;
   /** The threads (not main) you opened last, newest first. */
   recent: string[];
+  /** When you last entered a thread of the room. */
   at: number;
 };
 type Visits = Record<string, RoomVisit>;
@@ -187,7 +190,6 @@ export function createRoomVisits(
         title: names.title ?? "",
       });
       const prior = visits[roomId];
-      if (prior?.last === thread) return;
       visits = {
         ...visits,
         [roomId]: {
@@ -198,11 +200,12 @@ export function createRoomVisits(
       };
       save();
     },
-    /** The thread to reopen when you come back to the room without a link to one. */
+    /** The thread to reopen when you come back to the room without a link to one: null after `RESUME_THREAD_MS`. */
     last(owner: string, roomId: string) {
       load(owner);
-      const last = visits[roomId]?.last ?? null;
-      return last === CALL_THREAD ? null : last;
+      const visit = visits[roomId];
+      if (!visit || now() - visit.at > RESUME_THREAD_MS) return null;
+      return visit.last === CALL_THREAD ? null : visit.last;
     },
     recent(owner: string, roomId: string): readonly string[] {
       load(owner);
