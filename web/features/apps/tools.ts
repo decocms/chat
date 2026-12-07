@@ -4,12 +4,7 @@ import type { Room } from "../../../shared/room";
 import type { Connection, InfraWindow } from "../../../shared/schemas";
 import type { RequestRoomCommand } from "../../app/roomConnection";
 import type { AppMetric } from "./api";
-import type { LegacyClientKind } from "../../../shared/legacy";
 import { createSendIds } from "../../lib/client/sendIds";
-import { newToolName } from "./legacy";
-/** The room tool that a call runs: an old name runs its new name (./legacy.ts). The list (`roomTools`) has only the
- *  new names. */
-export const roomToolName = newToolName;
 export const roomTools: Tool[] = [
   {
     name: "deco_chat_read",
@@ -193,8 +188,6 @@ export function createRoomAppTools(options: {
     days?: InfraWindow,
   ): Promise<unknown>;
   t(text: string, vars?: Record<string, string | number>): string;
-  /** The app used an old name (shared/legacy.ts). */
-  legacy?(kind: LegacyClientKind): void;
 }) {
   const t = options.t;
   // A post that failed keeps its client_id: the app posting the same text there again is the same send.
@@ -205,9 +198,7 @@ export function createRoomAppTools(options: {
   };
   const ask = async (what: string, detail: string) =>
     current() && (await options.ask(what, detail)) && current();
-  return async (called: string, raw: unknown): Promise<CallToolResult> => {
-    const name = roomToolName(called);
-    if (name !== called) options.legacy?.("app_tool");
+  return async (name: string, raw: unknown): Promise<CallToolResult> => {
     if (!current()) return toolError("App is no longer active");
     const room = options.room();
     if (!room) return toolError("Room unavailable");
@@ -431,7 +422,7 @@ export function createRoomAppTools(options: {
         return current() ? result : toolError("App is no longer active");
       }
       default:
-        return toolError(`unknown tool ${called}`);
+        return toolError(`unknown tool ${name}`);
     }
   };
 }

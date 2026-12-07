@@ -1,18 +1,16 @@
 import { caughtMessage } from "./providerMetadata";
 import * as z from "zod/mini";
 import { SandboxesResult } from "../shared/schemas";
-import { sandboxTarget, sandboxSetup, sandboxCleanupName, sandboxIdentity, sandboxMetrics, sandboxEstimate, runningSeconds } from "./sandboxRows";
+import { SANDBOX_CLIENT, SANDBOX_CLIENTS, sandboxTarget, sandboxSetup, sandboxCleanupName, sandboxIdentity, sandboxMetrics, sandboxEstimate, runningSeconds } from "./sandboxRows";
 import { pokeRoom } from "./person";
 import { track as trackEvent } from "./track";
-import { LEGACY_FREESTYLE_SALT, LEGACY_SANDBOX_FILES, legacySandboxMetadata, SANDBOX_CLIENT, SANDBOX_CLIENTS } from "./legacy";
-import { OLD_HOME_DIR, OLD_MARKETPLACE } from "../shared/legacy";
 // Cloud agents: a Claude Code that lives in a freestyle.sh VM instead of on someone's computer.
 // - The person connects their own freestyle account by pasting an API key in the app (POST /api/freestyle). It's
 //   checked against freestyle, then kept AES-GCM encrypted in D1 (key derived from SESSION_SECRET); it never goes to
 //   an agent, a room or the browser again.
 // - "Criar sandbox" creates a VM on their account (outbound internet only), writes the room's agents/<name>.md as the
 //   folder's CLAUDE.md and runs a setup script in the background inside the VM (Node, Claude Code, the deco-chat CLI and
-//   plugin, git, tmux, then any ```sh blocks of the .md). The app polls for ~/.deco-chat-setup-done (its old name in a sandbox set up before Nov 2026, src/legacy.ts).
+//   plugin, git, tmux, then any ```sh blocks of the .md). The app polls for ~/.deco-chat-setup-done.
 // - The terminal: the Worker mints a 15-minute freestyle identity token that reaches only that VM's terminal and the
 //   browser opens the PTY websocket straight to freestyle (slug "claude", so reopening reattaches). That's where the
 //   person logs in to Claude and to deco.chat (`deco-chat login --paste`) and starts listening.
@@ -20,6 +18,9 @@ import { OLD_HOME_DIR, OLD_MARKETPLACE } from "../shared/legacy";
 import type { Env } from "./index";
 import { bookStub, storeFile } from "./rooms";
 import { OrgSlug, StudioTarget, startStudioChat, studioAgentTitle, studioAuth, studioConnected, studioExec, studioOrgs, studioSetupCommand } from "./studioSandbox";
+
+/** The HKDF salt of the vault key. Sealed rows in D1 depend on it: a new salt is a new key. Never change it. */
+const LEGACY_FREESTYLE_SALT = "vibebook-freestyle";
 
 let API = "https://api.freestyle.sh"; // FREESTYLE_API overrides it in local dev (a mock)
 const enc = new TextEncoder();
@@ -135,16 +136,15 @@ if ! command -v node >/dev/null || ! command -v tmux >/dev/null || ! command -v 
 fi
 $S npm install -g @anthropic-ai/claude-code
 curl -fsSL ${o.origin}/install.sh | sh
-export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"
-grep -q '.deco-chat/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"' >> "$HOME/.bashrc"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$PATH"
+grep -q '.deco-chat/bin' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$PATH"' >> "$HOME/.bashrc"
 claude plugin marketplace add decocms/chat || true
-claude plugin install deco-chat@deco-chat || claude plugin install deco-chat@${OLD_MARKETPLACE} || true
+claude plugin install deco-chat@deco-chat || true
 # deco-chat login, already authorized by the server for the person who created this sandbox (code + PKCE verifier in
 # a 0600 file the CLI redeems and deletes). An older sandbox without it falls back to login --paste in the terminal.
 if [ -f /tmp/deco-chat-login.json ]; then deco-chat login --code-file /tmp/deco-chat-login.json || echo "deco-chat login failed"; fi
 # The person's Claude token (written by deco.chat to /tmp, never echoed): Claude Code starts logged in.
-# A sandbox set up before Nov 2026 has the token in ~/${LEGACY_SANDBOX_FILES.env}: removed, so its old .bashrc line reads nothing.
-if [ -f /tmp/deco-chat-env ]; then install -m 600 /tmp/deco-chat-env "$HOME/.deco-chat-env"; rm -f /tmp/deco-chat-env "$HOME/${LEGACY_SANDBOX_FILES.env}"; fi
+if [ -f /tmp/deco-chat-env ]; then install -m 600 /tmp/deco-chat-env "$HOME/.deco-chat-env"; rm -f /tmp/deco-chat-env; fi
 grep -q deco-chat-env "$HOME/.bashrc" 2>/dev/null || echo '[ -f "$HOME/.deco-chat-env" ] && . "$HOME/.deco-chat-env"' >> "$HOME/.bashrc"
 mkdir -p "$HOME/${o.folder}" && cd "$HOME/${o.folder}"
 [ -d .git ] || git init -q
@@ -158,7 +158,7 @@ ${blocks}
 node -e 'const f=require("os").homedir()+"/.claude.json",fs=require("fs");let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}j.hasCompletedOnboarding=true;j.projects=j.projects||{};const p=process.argv[1];j.projects[p]={...(j.projects[p]||{}),hasTrustDialogAccepted:true,hasCompletedProjectOnboarding:true};fs.writeFileSync(f,JSON.stringify(j,null,2))' "$HOME/${o.folder}" || true
 cat > "$HOME/.deco-chat-start" <<'EOS'
 [ -f "$HOME/.deco-chat-env" ] && . "$HOME/.deco-chat-env"
-export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$HOME/${OLD_HOME_DIR}/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.deco-chat/bin:$PATH"
 cd "$HOME/${o.folder}"
 deco-chat status 2>/dev/null | grep -q '"logged_in": true' || deco-chat login --paste
 claude "/deco-chat:listen"
@@ -231,7 +231,7 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
   const md = await agentFile(env, bookId, email, name, title, origin);
   const vm = await fs(k, "POST", "/v5/vms", {
     displayName: `deco.chat · ${title}`.slice(0, 60),
-    metadata: { deco_chat_room: bookId, deco_chat_agent: name, ...legacySandboxMetadata(bookId, name) },
+    metadata: { deco_chat_room: bookId, deco_chat_agent: name },
     firewall: { rules: [{ action: "allow", source: {}, destination: { public: true } }] },
     idleTimeoutSeconds: -1,
   }, FsCreated);
@@ -247,9 +247,9 @@ export async function createSandbox(env: Env, email: string, bookId: string, raw
 
 // The setup's done file and log in the sandbox's home. A sandbox set up before Nov 2026 has the old names: read both.
 /** A sandbox_exec that checks the setup (the tool text tells agents to run it): its READY marks the sandbox ready. */
-const SETUP_DONE_TESTS = ["test -f ~/.deco-chat-setup-done", `test -f ~/${LEGACY_SANDBOX_FILES.done}`];
-const SETUP_DONE = `{ [ -f ~/.deco-chat-setup-done ] || [ -f ~/${LEGACY_SANDBOX_FILES.done} ]; }`;
-const SETUP_LOG = `L=~/deco-chat-setup.log; [ -f "$L" ] || L=~/${LEGACY_SANDBOX_FILES.log}`;
+const SETUP_DONE_TESTS = ["test -f ~/.deco-chat-setup-done"];
+const SETUP_DONE = "[ -f ~/.deco-chat-setup-done ]";
+const SETUP_LOG = "L=~/deco-chat-setup.log";
 const SETUP_STATE = `${SETUP_LOG}; if ${SETUP_DONE}; then echo done; elif [ -f "$L" ]; then tail -n 2 "$L" | cut -c1-160; else echo nolog; fi`;
 const STUDIO_READY = SETUP_STATE;
 const studioRow = (raw: Record<string, unknown>) => (raw.provider === "studio" ? StudioTarget.safeParse((() => { try { return JSON.parse(String(raw.target ?? "")); } catch { return null; } })()) : null);
@@ -313,7 +313,7 @@ export async function redoSetup(env: Env, email: string, sid: string, origin: st
   await writeClaudeEnv(env, k, email, r.vm_id);
   await writeCliLogin(env, k, email, r.vm_id, origin, r.name, r.book_id);
   const x = await fs(k, "POST", `/v5/vms/${r.vm_id}/exec-await`, {
-    command: `mkdir -p ~/${r.name}; cp /tmp/deco-chat-CLAUDE.md ~/${r.name}/CLAUDE.md 2>/dev/null; rm -f ~/.deco-chat-setup-done ~/${LEGACY_SANDBOX_FILES.done}; tmux kill-session -t claude 2>/dev/null; bash -n /tmp/deco-chat-setup.sh 2>&1 | head -5 && timeout 260 bash /tmp/deco-chat-setup.sh; echo "---"; test -f ~/.deco-chat-setup-done && echo READY; tail -n 15 ~/deco-chat-setup.log 2>/dev/null | cut -c1-200`,
+    command: `mkdir -p ~/${r.name}; cp /tmp/deco-chat-CLAUDE.md ~/${r.name}/CLAUDE.md 2>/dev/null; rm -f ~/.deco-chat-setup-done; tmux kill-session -t claude 2>/dev/null; bash -n /tmp/deco-chat-setup.sh 2>&1 | head -5 && timeout 260 bash /tmp/deco-chat-setup.sh; echo "---"; test -f ~/.deco-chat-setup-done && echo READY; tail -n 15 ~/deco-chat-setup.log 2>/dev/null | cut -c1-200`,
     timeoutMs: 280000,
   }, FsExec);
   const out = redact(`${x.stdout ?? ""}${x.stderr ?? ""}`.trim());
@@ -452,7 +452,7 @@ export function sandboxOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void
       const t = await fs(k, "POST", `/v5/identities/${ident}/tokens`, { expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }, FsToken);
       // The first time it waits for the setup, logs in to deco.chat (paste) and starts Claude listening; slug
       // "claude" makes every later open reattach to that same session (bash takes over if Claude exits).
-      const exec = `bash -lc '${SETUP_LOG}; until ${SETUP_DONE}; do echo "Preparando o sandbox... $(tail -n 1 "$L" 2>/dev/null | cut -c1-80)"; sleep 5; L=~/deco-chat-setup.log; [ -f "$L" ] || L=~/${LEGACY_SANDBOX_FILES.log}; done; S=~/.deco-chat-start; [ -f "$S" ] || S=~/${LEGACY_SANDBOX_FILES.start}; exec tmux new-session -A -s claude -c ~ "bash -l $S"'`;
+      const exec = `bash -lc '${SETUP_LOG}; until ${SETUP_DONE}; do echo "Preparando o sandbox... $(tail -n 1 "$L" 2>/dev/null | cut -c1-80)"; sleep 5; done; S=~/.deco-chat-start; exec tmux new-session -A -s claude -c ~ "bash -l $S"'`;
       return { token: t.token, url: `${API.replace(/^http/, "ws")}/v5/vms/${r.vm_id}/pty?slug=claude&exec=${encodeURIComponent(exec)}` };
     },
   };

@@ -1,4 +1,3 @@
-import { OLD_NAME } from "../shared/legacy";
 import { createRoomMutations } from "../web/features/room-sidebar/session";
 import { createFileChipIndex } from "../web/features/rich-text/fileIndex";
 import {
@@ -10632,7 +10631,6 @@ describe("People & agents presence", () => {
       ["Cursor", "cursor", "▲"],
       ["GitHub Copilot", "copilot", "◉"],
       ["claude-opus-5-5", "claude", "✻"],
-      [`${OLD_NAME} CLI`, "claude", "✻"],
       ["solo3d", "claude", "✻"],
       [null, "claude", "✻"],
     ];

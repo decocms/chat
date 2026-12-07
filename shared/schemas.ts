@@ -3,7 +3,6 @@
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
 import { AGENT_STAGE_REASONS } from "./agentStage";
-import { LEGACY_CLIENT_KINDS } from "./legacy";
 import { ClientIdSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
 import {
@@ -163,8 +162,6 @@ export const ForwardedBody = z.object({
 export const FileSourceBody = z.object({ mode: z.enum(["rendered", "code"]) });
 
 export const OkResult = z.object({ ok: z.literal(true) });
-/** POST /api/legacy: the browser saw an old name (shared/legacy.ts). */
-export const LegacyBody = z.object({ kind: z.enum(LEGACY_CLIENT_KINDS) });
 export type OkResult = z.infer<typeof OkResult>;
 /** `key`: the VAPID public key for web push (null = off). `fcm`: the server can send to the Android app (FCM). */
 export const PushKeyResult = z.object({

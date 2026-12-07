@@ -1,5 +1,4 @@
 import { join, relative } from "node:path";
-import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
 import {
   compareVersions,
   isVersion,
@@ -15,19 +14,14 @@ import {
 /**
  * The paths that ship to clients: a change in one of them reaches a person's computer only with a new version.
  * - `cli/`: the CLI source and its npm package.json (and README, the npm page).
- * - `claude-plugin/`, the old stub plugin (`LEGACY_PLUGIN_DIR`), `herdr-plugin/`: the plugins. Claude Code and herdr read them from
+ * - `claude-plugin/`, `herdr-plugin/`: the plugins. Claude Code and herdr read them from
  *   main, and update an installed copy only when the version goes up. The texts that `shared/agentRules.ts`
  *   generates are in `claude-plugin/` (`check:agent-prompts`), so they count here.
- * - Plus every other file that the CLI bundle contains (`cliInputs`): today `shared/legacy.ts` and
+ * - Plus every other file that the CLI bundle contains (`cliInputs`): for example
  *   `shared/agentKinds.ts`. Not all of `shared/`: most of it is Worker and browser code.
  * No exceptions, not even a README: a bump is one command, and these folders have almost no docs.
  */
-export const CLIENT_PATHS = [
-  "cli/",
-  "claude-plugin/",
-  `${LEGACY_PLUGIN_DIR}/`,
-  "herdr-plugin/",
-];
+export const CLIENT_PATHS = ["cli/", "claude-plugin/", "herdr-plugin/"];
 
 /** True when the file ships to clients. `cliInputs`: the files of the CLI bundle (from `cliInputs()`). */
 export const shipsToClients = (

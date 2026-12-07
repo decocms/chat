@@ -23,7 +23,7 @@ This file contains only the global rules. Read the specific document before you 
 
 1. deco.chat is a collaboration surface. It is not an MCP proxy and it is not a credential vault.
    - Clients connect to deco.chat. deco.chat does not call the MCP server or the machine of a person.
-   - deco.chat signs only the identity and the room (`X-Deco-Chat-Identity`, and the same header under its old name: see [docs/workflow.md](docs/workflow.md), "Old names").
+   - deco.chat signs only the identity and the room (`X-Deco-Chat-Identity`).
    - Do not add token storage. Do not add server-side calls into the tools of a person.
    - Exception (approved for now): the freestyle.sh API key and the Claude token for cloud sandboxes. Do not add more exceptions.
    - Exception (approved by Viktor, 2026-11-25): Studio agents (`src/studioSandbox.ts`). deco.chat keeps the OAuth grant of a person for deco Studio, in the same sealed store as the grants for MCP connections (`mcp_grants`). With it, deco.chat starts a Studio chat for that person and sends it the messages of that person that name the agent. To pick the agent, it also reads that person's orgs and their projects (id and title only). It makes no other call to Studio.

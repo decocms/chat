@@ -1,5 +1,4 @@
 // Route/provider input unit fixtures, not real OAuth/server/Worker acceptance.
-import { OLD_IDENTITY_HEADER } from "../shared/legacy";
 import { expect, mock, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import type { Ctx } from "../src/index";
@@ -690,8 +689,9 @@ test("actual RPC and public projection never read historical pasted credentials"
         expect(request.headers.has("authorization")).toBe(false);
         const signed = request.headers.get("x-deco-chat-identity");
         if (!signed) throw Error("Expected actual viewer JWT");
-        // The old name carries the same seal until the servers moved (public/mcp-identity.txt).
-        expect(request.headers.get(OLD_IDENTITY_HEADER)).toBe(signed);
+        expect(
+          [...request.headers.keys()].filter((k) => k.endsWith("-identity")),
+        ).toEqual(["x-deco-chat-identity"]);
         const claims: unknown = JSON.parse(
           Buffer.from(signed.split(".")[1], "base64url").toString("utf8"),
         );

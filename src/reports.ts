@@ -10,7 +10,6 @@ import { AiSpend, type GrowthMetrics, type InfraMonitor, type InfraWindow } from
 import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
-import { isOldHost } from "./legacy";
 import { notTestEmail } from "../shared/testPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
@@ -205,7 +204,7 @@ export function externalRefs(rows: { k: string; v: number }[], own = "") {
   for (const r of rows) {
     let host = "";
     try { host = new URL(r.k).hostname.replace(/^www\./, ""); } catch { continue; }
-    if (!host || host === own || isOldHost(host) || /^127\.0\.0\.1$|^localhost$/.test(host)) continue;
+    if (!host || host === own || /^127\.0\.0\.1$|^localhost$/.test(host)) continue;
     by.set(host, (by.get(host) ?? 0) + r.v);
   }
   return [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => ({ k, v }));

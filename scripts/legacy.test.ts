@@ -1,13 +1,9 @@
-// The legacy_use telemetry (shared/legacy.ts): what the Worker reads from a CLI request, that it records at most one
-// row per kind, person and day (also across isolates, in SQL), the CLI headers, the browser report and the weekly report.
+// The legacy_use telemetry of the deprecated routes (shared/legacy.ts): the Worker records at most one row per kind,
+// person and day (also across isolates, in SQL), the client of a route, and the weekly report.
 import { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
-import { cliName, isOldRoomLink, legacyHeaders, LISTEN_PROCESS, oldEnvNames, ROOM_LINK, setEnvName, useBothEnvNames } from "../cli/legacy";
-import { LEGACY_CLIENT_KINDS, LEGACY_KINDS } from "../shared/legacy";
-import { LegacyBody } from "../shared/schemas";
-import { cliHeader, forgetLegacy, isOldHost, LEGACY_DEFAULT_TITLE, legacyClient, legacyFromCli, recordLegacy, recordOldRoute, refusedIdentity } from "../src/legacy";
-import { newToolName, usesOldAppKeys } from "../web/features/apps/legacy";
-import { createLegacyReport } from "../web/features/apps/api";
+import { LEGACY_KINDS } from "../shared/legacy";
+import { forgetLegacy, legacyClient, recordLegacy, recordOldRoute } from "../src/legacy";
 import { formatReport, LEGACY_REPORT_SQL } from "./legacy-report";
 
 /** A D1 stand-in over SQLite: enough of prepare/bind/run/all for these statements. */
@@ -31,53 +27,27 @@ const rows = (db: Database) => db.query(`SELECT visitor, user, dims FROM events 
 
 beforeEach(() => forgetLegacy());
 
-test("a CLI request names its old headers, its age and its fallbacks", () => {
-  const h = (o: Record<string, string>) => new Headers(o);
-  // No CLI header: a direct MCP client, nothing to count.
-  expect(legacyFromCli(h({}))).toEqual([]);
-  expect(legacyFromCli(h({ "x-vibebook-machine": "m" }))).toEqual([{ kind: "header" }, { kind: "cli_old", v: "pre-1.8.1" }]);
-  expect(legacyFromCli(h({ "x-deco-chat-machine": "m" }))).toEqual([{ kind: "cli_old", v: "pre-1.10.1" }]);
-  expect(legacyFromCli(h({ "x-deco-chat-context": "1/200000", ...legacyHeaders("1.10.1", new Set()) }))).toEqual([]);
-  expect(legacyFromCli(h({ "x-deco-chat-machine": "m", "x-deco-chat-cli": "1.9.4" }))).toEqual([{ kind: "cli_old", v: "1.9" }]);
-  expect(legacyFromCli(h({ "x-deco-chat-machine": "m", "x-deco-chat-cli": "nope" }))).toEqual([{ kind: "cli_old", v: "pre-1.10.1" }]);
-  const all = legacyHeaders("1.10.1", new Set(["plugin", "env", "room", "home"]));
-  expect(all["x-deco-chat-legacy"]).toBe("env,home,room,plugin");
-  expect(legacyFromCli(h({ "x-deco-chat-machine": "m", ...all, "x-deco-chat-legacy": `${all["x-deco-chat-legacy"]},bogus` }))).toEqual([
-    { kind: "cli_env" },
-    { kind: "cli_home" },
-    { kind: "cli_room_file" },
-    { kind: "plugin_alias" },
-  ]);
-});
-
-test("the CLI counts a VIBEBOOK_ variable only without its DECO_CHAT_ twin", () => {
-  expect(oldEnvNames({ PATH: "/bin" })).toBe(false);
-  expect(oldEnvNames({ DECO_CHAT_ROOM: "a", VIBEBOOK_ROOM: "a" })).toBe(false);
-  expect(oldEnvNames({ VIBEBOOK_HOME: "/x" })).toBe(true);
-  expect(legacyHeaders("1.10.1", new Set())).toEqual({ "x-deco-chat-cli": "1.10.1" });
-});
-
 test("one row per kind, person and day, also when another isolate tries again", async () => {
   const { env, db, calls } = d1();
   const now = Date.UTC(2026, 10, 28, 10);
-  await recordLegacy(env, { kind: "header" }, { user: "ana@example.test" }, now);
-  await recordLegacy(env, { kind: "header" }, { user: "ana@example.test" }, now + 1000);
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "ana@example.test" }, now);
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "ana@example.test" }, now + 1000);
   expect(calls()).toBe(1); // the isolate skipped the second one without D1
   forgetLegacy(); // another isolate
-  await recordLegacy(env, { kind: "header" }, { user: "ana@example.test" }, now + 2000);
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "ana@example.test" }, now + 2000);
   expect(calls()).toBe(2);
   expect(rows(db)).toHaveLength(1); // SQL refused the duplicate
-  await recordLegacy(env, { kind: "cli_old", v: "1.9" }, { user: "ana@example.test" }, now);
-  await recordLegacy(env, { kind: "header" }, { user: "bia@example.test" }, now);
-  await recordLegacy(env, { kind: "app_tool" }, { visitor: "abc123" }, now);
-  await recordLegacy(env, { kind: "header" }, {}, now); // nobody: nothing
-  await recordLegacy(env, { kind: "header" }, { user: "ana@example.test" }, now + 86_400_000); // the next day
+  await recordLegacy(env, { kind: "route_ws_room", v: "room" }, { user: "ana@example.test" }, now);
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "bia@example.test" }, now);
+  await recordLegacy(env, { kind: "route_ws_room" }, { visitor: "abc123" }, now);
+  await recordLegacy(env, { kind: "route_ws_me" }, {}, now); // nobody: nothing
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "ana@example.test" }, now + 86_400_000); // the next day
   expect(rows(db)).toEqual([
-    { visitor: null, user: "ana@example.test", dims: '{"kind":"header"}' },
-    { visitor: null, user: "ana@example.test", dims: '{"kind":"cli_old","v":"1.9"}' },
-    { visitor: null, user: "bia@example.test", dims: '{"kind":"header"}' },
-    { visitor: "abc123", user: null, dims: '{"kind":"app_tool"}' },
-    { visitor: null, user: "ana@example.test", dims: '{"kind":"header"}' },
+    { visitor: null, user: "ana@example.test", dims: '{"kind":"route_ws_me"}' },
+    { visitor: null, user: "ana@example.test", dims: '{"kind":"route_ws_room","v":"room"}' },
+    { visitor: null, user: "bia@example.test", dims: '{"kind":"route_ws_me"}' },
+    { visitor: "abc123", user: null, dims: '{"kind":"route_ws_room"}' },
+    { visitor: null, user: "ana@example.test", dims: '{"kind":"route_ws_me"}' },
   ]);
 });
 
@@ -97,93 +67,28 @@ test("a failed insert is tried again on the next request, and never throws", asy
       }),
     } as unknown as D1Database,
   };
-  await recordLegacy(env, { kind: "app_key" }, { visitor: "abc123" });
+  await recordLegacy(env, { kind: "route_ws_me" }, { visitor: "abc123" });
   fail = false;
-  await recordLegacy(env, { kind: "app_key" }, { visitor: "abc123" });
-  await recordLegacy(env, { kind: "app_key" }, { visitor: "abc123" });
+  await recordLegacy(env, { kind: "route_ws_me" }, { visitor: "abc123" });
+  await recordLegacy(env, { kind: "route_ws_me" }, { visitor: "abc123" });
   expect(calls).toBe(2);
-});
-
-test("the browser reports each old name once a page, and the route accepts only its kinds", async () => {
-  const sent: unknown[] = [];
-  const report = createLegacyReport(async (input, init) => {
-    sent.push({ url: String(input instanceof Request ? input.url : input), body: init?.body });
-    return Response.json({ ok: true });
-  });
-  report("app_tool");
-  report("app_tool");
-  report("app_key");
-  await Promise.resolve();
-  expect(sent).toEqual([
-    { url: expect.stringContaining("/api/legacy"), body: '{"kind":"app_tool"}' },
-    { url: expect.stringContaining("/api/legacy"), body: '{"kind":"app_key"}' },
-  ]);
-  for (const kind of LEGACY_CLIENT_KINDS) expect(LegacyBody.safeParse({ kind }).success).toBe(true);
-  expect(LegacyBody.safeParse({ kind: "header" }).success).toBe(false);
 });
 
 test("the weekly report counts people per kind and names the kinds nobody used", async () => {
   const { env, db } = d1();
   const now = Date.UTC(2026, 10, 28, 10);
-  await recordLegacy(env, { kind: "header" }, { user: "ana@example.test" }, now);
-  await recordLegacy(env, { kind: "header" }, { user: "bia@example.test" }, now);
-  await recordLegacy(env, { kind: "header" }, { user: "ana@example.test" }, now - 86_400_000);
-  await recordLegacy(env, { kind: "app_tool" }, { user: "x@test.vibebook.dev" }, now);
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "ana@example.test" }, now);
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "bia@example.test" }, now);
+  await recordLegacy(env, { kind: "route_ws_me" }, { user: "ana@example.test" }, now - 86_400_000);
+  await recordLegacy(env, { kind: "route_ws_room" }, { user: "x@test.chat.decocms.com" }, now);
   const out = db.query(LEGACY_REPORT_SQL).all(now - 30 * 86_400_000) as Parameters<typeof formatReport>[0];
-  expect(out).toEqual([{ week: "2026-W47", kind: "header", v: "", client: "", people: 2, person_days: 3 }]);
+  expect(out).toEqual([{ week: "2026-W47", kind: "route_ws_me", v: "", client: "", people: 2, person_days: 3 }]);
   const text = formatReport(out);
   expect(text).toContain("2026-W47");
   expect(text).toContain("No use in the window:");
-  expect(text).toContain("app_tool");
-  expect(formatReport([])).toContain("no one used an old name");
-  expect(Object.keys(LEGACY_KINDS)).toContain("embed_global");
-});
-
-test("only the old site counts as the old host", () => {
-  expect(isOldHost("vibebook.dev")).toBe(true);
-  expect(isOldHost("www.vibebook.dev")).toBe(true);
-  expect(isOldHost("chat.decocms.com")).toBe(false);
-  expect(isOldHost("notvibebook.dev")).toBe(false);
-});
-
-test("the CLI gives each variable both names, and the new name wins", () => {
-  const env: Record<string, string | undefined> = { VIBEBOOK_ROOM: "old", DECO_CHAT_HOME: "/new", VIBEBOOK_HOME: "/old", VIBEBOOK_ROLE: "dev" };
-  expect(oldEnvNames(env)).toBe(true);
-  useBothEnvNames(env);
-  expect(env).toEqual({ VIBEBOOK_ROOM: "old", DECO_CHAT_ROOM: "old", DECO_CHAT_HOME: "/new", VIBEBOOK_HOME: "/new", VIBEBOOK_ROLE: "dev", DECO_CHAT_ROLE: "dev" });
-  expect(oldEnvNames(env)).toBe(false); // a child of this CLI does not count
-  setEnvName(env, "HC", "/bin/hc");
-  expect([env.DECO_CHAT_HC, env.VIBEBOOK_HC]).toEqual(["/bin/hc", "/bin/hc"]);
-});
-
-test("the CLI's old command, room link and listen process", () => {
-  expect(cliName(() => undefined)).toBe("deco-chat");
-  expect(cliName((c) => (c === "vibebook" ? "/bin/vibebook" : undefined))).toBe("vibebook");
-  expect(cliName(() => "/bin/x")).toBe("deco-chat");
-  const old = "see https://vibebook.dev/b/abcdefabcdef".match(ROOM_LINK);
-  expect([old?.[1], isOldRoomLink(old?.[0] ?? "")]).toEqual(["abcdefabcdef", true]);
-  const neu = "https://chat.decocms.com/b/abcdefabcdef".match(ROOM_LINK);
-  expect([neu?.[1], isOldRoomLink(neu?.[0] ?? "")]).toEqual(["abcdefabcdef", false]);
-  expect(LISTEN_PROCESS.test("node /x/vibebook listen --model m")).toBe(true);
-  expect(LISTEN_PROCESS.test("node /x/deco-chat listen")).toBe(true);
-  expect(LISTEN_PROCESS.test("node /x/other serve")).toBe(false);
-});
-
-test("the Worker reads the old header, refusal and default title", () => {
-  const r = (h: Record<string, string>) => new Request("https://chat.decocms.com/mcp", { headers: h });
-  expect(cliHeader(r({ "x-vibebook-machine": "m1" }), "machine")).toBe("m1");
-  expect(cliHeader(r({ "x-vibebook-machine": "m1", "x-deco-chat-machine": "m2" }), "machine")).toBe("m2");
-  expect(refusedIdentity("invalid vibebook identity")).toBe(true);
-  expect(refusedIdentity("invalid deco.chat identity")).toBe(true);
-  expect(refusedIdentity("forbidden")).toBe(false);
-  expect(LEGACY_DEFAULT_TITLE).toBe("Novo vibebook");
-});
-
-test("the browser maps an old room tool and sees an old app key", () => {
-  expect(newToolName("vibebook_read")).toBe("deco_chat_read");
-  expect(newToolName("deco_chat_read")).toBe("deco_chat_read");
-  expect(usesOldAppKeys([{ _meta: { "vibebook/compose": true } }])).toBe(true);
-  expect(usesOldAppKeys([{ _meta: { "deco-chat/compose": true } }])).toBe(false);
+  expect(text).toContain("route_ws_room");
+  expect(formatReport([])).toContain("no one used a deprecated route");
+  expect(Object.keys(LEGACY_KINDS)).toContain("route_ws_room");
 });
 
 test("a deprecated route: once a day per person, client and route; the person is a hash, never the email", async () => {
@@ -236,7 +141,6 @@ test("the client of a deprecated route comes from its User-Agent, coarse, never 
   expect(of({ "user-agent": "  " })).toBe("desktop");
   // A CLI: its headers, or a runtime's own User-Agent.
   expect(of({ "x-deco-chat-cli": "1.10.18", "user-agent": "Bun/1.3.0" })).toBe("cli");
-  expect(of({ "x-vibebook-machine": "m" })).toBe("cli");
   expect(of({ "user-agent": "Bun/1.3.0" })).toBe("cli");
   expect(of({ "user-agent": "node" })).toBe("cli");
   expect(of({ "user-agent": "curl/8.7.1" })).toBe("other");

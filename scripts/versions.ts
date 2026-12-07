@@ -1,4 +1,3 @@
-import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -42,11 +41,6 @@ export const PLACES: VersionPlace[] = [
   },
   {
     file: "claude-plugin/.codex-plugin/plugin.json",
-    label: "version",
-    pattern: /^(\s*"version": ")([^"]*)(")/m,
-  },
-  {
-    file: `${LEGACY_PLUGIN_DIR}/.claude-plugin/plugin.json`,
     label: "version",
     pattern: /^(\s*"version": ")([^"]*)(")/m,
   },

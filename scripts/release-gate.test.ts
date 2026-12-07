@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { LEGACY_PLUGIN_DIR } from "../shared/legacy";
 import {
   bundleFiles,
   cliInputs,
@@ -79,14 +78,13 @@ describe("release gate", () => {
       "cli/deco-chat.ts",
       "cli/package.json",
       "claude-plugin/hooks/notify.sh",
-      `${LEGACY_PLUGIN_DIR}/commands/listen.md`,
       "herdr-plugin/herdr-plugin.toml",
     ])
       expect(shipsToClients(path)).toBe(true);
     for (const path of [
       "public/llms.txt",
       "public/cli.mjs",
-      "shared/legacy.ts",
+      "shared/agentKinds.ts",
       "scripts/versions.ts",
       "src/cli.ts",
       "client/x.ts",
@@ -98,7 +96,7 @@ describe("release gate", () => {
   test("a shared module counts only when the CLI bundle contains it", async () => {
     const inputs = await cliInputs(join(import.meta.dir, ".."));
     expect(inputs).toContain("cli/deco-chat.ts");
-    expect(inputs).toContain("shared/legacy.ts");
+    expect(inputs).toContain("shared/agentKinds.ts");
     expect(inputs).not.toContain("shared/release.ts");
     expect(inputs.every((file) => !file.startsWith("node_modules/"))).toBe(
       true,
@@ -110,15 +108,17 @@ describe("release gate", () => {
         head: "1.10.3",
         cliInputs: inputs,
       });
-    expect(gate(["shared/legacy.ts"]).ok).toBe(false);
-    expect(gate(["shared/legacy.ts"]).message).toContain("  shared/legacy.ts");
+    expect(gate(["shared/agentKinds.ts"]).ok).toBe(false);
+    expect(gate(["shared/agentKinds.ts"]).message).toContain(
+      "  shared/agentKinds.ts",
+    );
     expect(gate(["shared/release.ts", "shared/agentRules.ts"]).ok).toBe(true);
   });
 
   test("a package from node_modules in the CLI bundle makes bun.lock a client file", () => {
-    expect(bundleFiles(["cli/deco-chat.ts", "shared/legacy.ts"])).toEqual([
+    expect(bundleFiles(["cli/deco-chat.ts", "shared/agentKinds.ts"])).toEqual([
       "cli/deco-chat.ts",
-      "shared/legacy.ts",
+      "shared/agentKinds.ts",
     ]);
     expect(
       bundleFiles([

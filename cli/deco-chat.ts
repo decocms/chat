@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // deco-chat CLI: one login per machine (OAuth + PKCE, refreshed on its own), the room tools discovered at run time,
 // and `listen` for the room linked to this folder. Agents call it through Bash; the token never reaches them.
-// Built into public/cli.mjs (bun run build:cli); on npm as @decocms/chat (npm i -g @decocms/chat, command deco-chat and
-// its old name), or installed by https://chat.decocms.com/install.sh. The old names that it still uses: cli/legacy.ts.
+// Built into public/cli.mjs (bun run build:cli); on npm as @decocms/chat (npm i -g @decocms/chat, command deco-chat),
+// or installed by https://chat.decocms.com/install.sh.
 import { execFile, execFileSync, execSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
@@ -85,55 +85,20 @@ import {
   type ProcessRow,
 } from "./killTree";
 import {
-  addDecoChatCommand,
-  CODEX_NOT_OPEN,
-  cliName,
-  isOldRoomLink,
-  legacyHeaders,
-  LISTEN_PROCESS,
-  movedMessage,
-  movedOrigins,
-  OLD_CLI,
-  OLD_CODEX_RULE,
-  OLD_CODEX_RULES,
-  OLD_DIR,
-  OLD_LISTEN_COMMAND,
-  OLD_MARKETPLACE,
-  OLD_NPM_PACKAGE,
-  OLD_ROOM_FILE,
-  oldEnvNames,
-  oldPlugins,
-  resolveHome,
-  ROOM_FILES,
-  ROOM_LINK,
-  setEnvName,
-  useBothEnvNames,
-  type Fallback,
-} from "./legacy";
-import {
   AGENT_KINDS,
   agentVersion as versionNumber,
   type MachineKinds,
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.96" */
-const VERSION = "1.10.96";
-/** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
-const OLD_PKG = OLD_NPM_PACKAGE;
-// The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
-// (cli/legacy.ts), so every read below uses DECO_CHAT_<X> and every child (hooks, runner, tray) sees its name.
-/** The old names this run fell back to; each request names them (cli/legacy.ts), so the server sees who still needs them. */
-const FALLBACKS = new Set<Fallback>(oldEnvNames(process.env) ? ["env"] : []);
-useBothEnvNames(process.env);
-/** ~/.deco-chat. Wave 2 moves the old folder there and leaves a link with the old name (cli/legacy.ts). */
-const HOME = process.env.DECO_CHAT_HOME || resolveHome(homedir());
-if (basename(HOME) === OLD_DIR) FALLBACKS.add("home");
-if (!process.env.DECO_CHAT_HOME) addDecoChatCommand(HOME, homedir());
-/** This CLI is install.sh's copy (in HOME, or in the old folder name that links to it), not npm's. */
-const OWN_INSTALL = [HOME, join(homedir(), OLD_DIR)].some((d) =>
-  import.meta.url.startsWith(`file://${d}/`),
-);
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.97" */
+const VERSION = "1.10.97";
+/** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
+const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
+/** The file that links a folder to a room (`room_id=<id>`). */
+const ROOM_FILE = ".deco-chat";
+/** This CLI is install.sh's copy (in HOME), not npm's. */
+const OWN_INSTALL = import.meta.url.startsWith(`file://${HOME}/`);
 /** Compiled (bun build --compile, the app's binary): argv[1] is the bundled script (/$bunfs/… on macOS and Linux,
  *  B:\~BUN\… on Windows), which the binary adds by itself. To start itself again: process.execPath with SELF first. */
 const COMPILED = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(
@@ -147,13 +112,11 @@ const SELF_FILE = COMPILED ? process.execPath : (process.argv[1] ?? "");
 const OWNER_APP = COMPILED
   ? ownerApp(process.platform, process.execPath, homedir())
   : "";
-/** The command name to show and type: `deco-chat`, or the old one on a machine that has only that one. */
-const CLI_NAME = () => cliName(findAgent);
+/** The command name to show and type. */
+const CLI_NAME = () => "deco-chat";
 const SESSION = join(HOME, "session.json");
 const AGENTS = join(HOME, "agents.json");
 const DEFAULT_ORIGIN = "https://chat.decocms.com";
-// The site moved to chat.decocms.com (Nov 2026). A login made on the old host would keep talking to it: ask for a new one.
-const MOVED = movedOrigins(DEFAULT_ORIGIN);
 
 type Session = {
   origin: string;
@@ -258,7 +221,7 @@ const tilde = (f?: string) =>
 const short = (id?: string, n = 8) =>
   id && id.length > n + 2 ? `${id.slice(0, n)}…` : id;
 
-// ---- where we are: the repo root, its room (.deco-chat or its old name, or a chat.decocms.com/b/<id> link or one of the old site), the agent id for it ----
+// ---- where we are: the repo root, its room (.deco-chat, or a chat.decocms.com/b/<id> link), the agent id for it ----
 function repoRoot() {
   try {
     return execSync("git rev-parse --show-toplevel", {
@@ -272,12 +235,7 @@ function repoRoot() {
 }
 /** The room in the folder's link file. Throws when the folder has neither, as readFileSync did. */
 const linkedRoom = (root: string) => {
-  const f =
-    ROOM_FILES.map((n) => join(root, n)).find((p) => existsSync(p)) ??
-    join(root, OLD_ROOM_FILE);
-  const room = readFileSync(f, "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
-  if (room && basename(f) === OLD_ROOM_FILE) FALLBACKS.add("room");
-  return room;
+  return readFileSync(join(root, ROOM_FILE), "utf8").match(/^room_id=([a-z0-9]+)/m)?.[1];
 };
 function roomHere(root: string): string | undefined {
   try {
@@ -286,8 +244,7 @@ function roomHere(root: string): string | undefined {
   } catch {}
   for (const f of ["README.md", "AGENTS.md", "CLAUDE.md"]) {
     try {
-      const m = readFileSync(join(root, f), "utf8").match(ROOM_LINK);
-      if (m && isOldRoomLink(m[0])) FALLBACKS.add("room");
+      const m = readFileSync(join(root, f), "utf8").match(/chat\.decocms\.com\/b\/([a-z0-9]{12})/);
       if (m) return m[1];
     } catch {}
   }
@@ -309,7 +266,7 @@ function codexOpen() {
       .some(
         (c) =>
           /Codex\.app\/Contents\/MacOS\//.test(c) ||
-          (/(^|\/)codex(\s|$)/.test(c) && !CODEX_NOT_OPEN.test(c)),
+          (/(^|\/)codex(\s|$)/.test(c) && !/app-server|exec-server|code-mode|deco-chat|(^|\/)codex\s+(queue|exec|e|mcp|plugin|features|login|doctor)(\s|$)/.test(c)),
       );
   } catch {
     return true;
@@ -517,8 +474,6 @@ async function session(): Promise<Session> {
     return die(
       "Not logged in. Ask your human to run, in their own terminal: deco-chat login",
     );
-  const moved = MOVED[s.origin.replace(/\/$/, "")];
-  if (moved) return die(movedMessage(moved));
   if (fresh(s)) return s;
   const lock = `${SESSION}.lock`;
   for (let i = 0; ; i++) {
@@ -942,7 +897,7 @@ async function rpc(
         ...sessionHeaders(),
         ...seatHeaders(),
         ...folderHeaders(),
-        ...cliLegacyHeaders(),
+        ...cliVersionHeaders(),
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
     });
@@ -989,7 +944,7 @@ async function rpc(
   if (j.error) die(j.error.message);
   return j.result;
 }
-/** x-deco-chat-cli and x-deco-chat-legacy (cli/legacy.ts), and x-deco-chat-plugin: the version of the deco-chat Claude
+/** x-deco-chat-cli (this CLI's version), and x-deco-chat-plugin: the version of the deco-chat Claude
  *  Code plugin on this machine, so the Worker can say when it is behind (src/updateHint.ts). The plugins are looked up
  *  once a process. */
 /** x-deco-chat-app: this CLI is the deco.chat app's own copy (compiled: only the app ships a compiled CLI; install.sh,
@@ -999,18 +954,16 @@ async function rpc(
 const APP_HEADER: Record<string, string> = COMPILED
   ? { "x-deco-chat-app": process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)?.[0] ?? "1" }
   : {};
-let oldPluginChecked = false;
+let pluginChecked = false;
 let pluginHeader: Record<string, string> = {};
-function cliLegacyHeaders() {
-  if (!oldPluginChecked) {
-    oldPluginChecked = true;
-    if (installedPlugin(OLD_PLUGINS)) FALLBACKS.add("plugin");
-    if (marketplace() === OLD_MARKETPLACE) FALLBACKS.add("marketplace");
+function cliVersionHeaders() {
+  if (!pluginChecked) {
+    pluginChecked = true;
     const v = String(installedPlugin(PLUGINS)?.version ?? "");
     if (/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v))
       pluginHeader = { "x-deco-chat-plugin": v };
   }
-  return { ...legacyHeaders(VERSION, FALLBACKS), ...pluginHeader, ...APP_HEADER };
+  return { "x-deco-chat-cli": VERSION, ...pluginHeader, ...APP_HEADER };
 }
 const listTools = async (agent: string) =>
   ((await rpc("tools/list", {}, agent)) as { tools: Tool[] }).tools;
@@ -1139,33 +1092,11 @@ function readData(): Record<string, unknown> {
 
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
-// The deco-chat plugin that Claude Code has installed. The marketplace is deco-chat (deco-chat@deco-chat). Claude Code
-// keeps one name for each source, so a machine that added the repo before Nov 2026 keeps the old name
-// (OLD_MARKETPLACE; before wave 2 the plugin had the old name too, now a stub that points to it, cli/legacy.ts). A Claude opened
-// before an update still runs the old hooks (Claude Code loads them once), so the runner restarts it, resuming the
+// The deco-chat plugin that Claude Code has installed (deco-chat@deco-chat). A Claude opened before an update
+// still runs the old hooks (Claude Code loads them once), so the runner restarts it, resuming the
 // conversation, as soon as it's free.
 const MARKETPLACE = "deco-chat";
-function knownMarketplaces(): Record<string, unknown> {
-  try {
-    return JSON.parse(
-      readFileSync(
-        join(homedir(), ".claude", "plugins", "known_marketplaces.json"),
-        "utf8",
-      ),
-    );
-  } catch {
-    return {};
-  }
-}
-/** The name that this machine has for the deco-chat marketplace: deco-chat, else the old one. */
-const marketplace = () => {
-  const known = knownMarketplaces();
-  return known[MARKETPLACE] || !known[OLD_MARKETPLACE]
-    ? MARKETPLACE
-    : OLD_MARKETPLACE;
-};
-const PLUGINS = [`deco-chat@${MARKETPLACE}`, `deco-chat@${OLD_MARKETPLACE}`];
-const OLD_PLUGINS = oldPlugins(MARKETPLACE);
+const PLUGINS = [`deco-chat@${MARKETPLACE}`];
 function installedPlugin(
   ids: string[],
 ): { id: string; version?: string; installPath?: string } | undefined {
@@ -1183,18 +1114,10 @@ function installedPlugin(
   } catch {}
   return undefined;
 }
-/** The plugin's version: deco-chat's, else the old one's. "" when neither is installed. */
-const pluginVersion = () =>
-  String(
-    (installedPlugin(PLUGINS) ?? installedPlugin(OLD_PLUGINS))?.version ?? "",
-  );
-/** The installed plugin's listen command: /deco-chat:listen, else the old plugin's (or its stub's). */
-const listenCommand = () =>
-  installedPlugin(PLUGINS)
-    ? "/deco-chat:listen"
-    : installedPlugin(OLD_PLUGINS)
-      ? OLD_LISTEN_COMMAND
-      : "";
+/** The plugin's version. "" when it is not installed. */
+const pluginVersion = () => String(installedPlugin(PLUGINS)?.version ?? "");
+/** The installed plugin's listen command, or "". */
+const listenCommand = () => (installedPlugin(PLUGINS) ? "/deco-chat:listen" : "");
 const PROJECTS = join(homedir(), "Projects");
 // What a Claude that's already running gets typed in. Plain words, not /deco-chat:listen: a session that started
 // before the plugin was installed (or with it disabled) answers "Unknown command" to the slash command.
@@ -1275,7 +1198,7 @@ function acceptBypass() {
 }
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
- *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat or its old name). Never throws. */
+ *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat). Never throws. */
 function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
   try {
     if (linkedRoom(folder) === undefined) return false;
@@ -1351,7 +1274,7 @@ const slug = (t: string) => {
     ).slice(0, 32) || "sala"
   );
 };
-/** The folder whose .deco-chat (or its old name) points at this room (~/Projects, two levels down), else ~/Projects/<title slug>. */
+/** The folder whose .deco-chat points at this room (~/Projects, two levels down), else ~/Projects/<title slug>. */
 function roomFolder(room: string, title: string) {
   const look = (dir: string, depth: number): string | undefined => {
     let names: string[] = [];
@@ -1360,7 +1283,7 @@ function roomFolder(room: string, title: string) {
     } catch {
       return;
     }
-    if (ROOM_FILES.some((n) => names.includes(n))) {
+    if (names.includes(ROOM_FILE)) {
       try {
         if (linkedRoom(dir) === room) return dir;
       } catch {}
@@ -1374,15 +1297,10 @@ function roomFolder(room: string, title: string) {
   };
   return look(PROJECTS, 2) ?? join(PROJECTS, slug(title));
 }
-/** Link the folder to the room (.deco-chat), kept out of git when it's a repo that doesn't track it. A folder that
- *  already has the old file (and no `.deco-chat`) keeps it: wave 2 renames no file in a person's repo. */
+/** Link the folder to the room (.deco-chat), kept out of git when it's a repo that doesn't track it. */
 function linkFolder(folder: string, room: string, kind: "claude" | "codex") {
   mkdirSync(folder, { recursive: true });
-  const name =
-    existsSync(join(folder, OLD_ROOM_FILE)) &&
-    !existsSync(join(folder, ".deco-chat"))
-      ? OLD_ROOM_FILE
-      : ".deco-chat";
+  const name = ROOM_FILE;
   const f = join(folder, name);
   let linked = false;
   try {
@@ -2923,9 +2841,7 @@ const npmUpdateLine = () =>
     ? "atualize o app deco.chat (Procurar atualizações no menu)"
     : inApp(import.meta.url.replace(/^file:\/\//, ""), [])
       ? "atualize o app deco.chat"
-      : import.meta.url.includes(`/node_modules/${OLD_PKG}/`)
-        ? `npm rm -g ${OLD_PKG} && npm i -g ${PKG}`
-        : `npm i -g ${PKG}@latest`;
+      : `npm i -g ${PKG}@latest`;
 /** Where CLIs install besides PATH: an app started at login (LaunchAgent, systemd) has a short PATH. */
 const agentDirs = () => {
   const h = homedir();
@@ -2936,7 +2852,6 @@ const agentDirs = () => {
     join(h, ".bun", "bin"),
     join(h, ".npm-global", "bin"),
     join(h, ".deco-chat", "bin"),
-    join(h, OLD_DIR, "bin"),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin",
@@ -2995,18 +2910,12 @@ function ensureCodex() {
   );
   // Codex's sandbox has no network and can't write ~/.deco-chat: in a folder it doesn't trust, the CLI said
   // "fetch failed" and the room's Codex never listened (Viktor, 25/11). A rule that allows only the deco-chat
-  // command (and its old name) runs it outside the sandbox, as the Claude Code plugin approves those commands.
+  // command runs it outside the sandbox, as the Claude Code plugin approves those commands.
   // Its own file, so the person's rules stay untouched. Codex loads rules when it starts.
   try {
     const rules = join(homedir(), ".codex", "rules"),
-      f = join(rules, "deco-chat.rules"),
-      oldF = join(rules, OLD_CODEX_RULES);
-    // The file had the old name until Nov 2026: move it, so the rules are not there twice.
-    if (existsSync(oldF) && !existsSync(f)) renameSync(oldF, f);
-    const want = [
-      'prefix_rule(pattern=["deco-chat"], decision="allow")',
-      OLD_CODEX_RULE,
-    ];
+      f = join(rules, "deco-chat.rules");
+    const want = ['prefix_rule(pattern=["deco-chat"], decision="allow")'];
     const has = existsSync(f) ? readFileSync(f, "utf8") : "";
     if (want.some((r) => !has.includes(r))) {
       mkdirSync(rules, { recursive: true });
@@ -3079,13 +2988,7 @@ async function ensureCodexPlugin() {
     ["plugin", "marketplace", "add", "decocms/chat"],
     120_000,
   ).catch(() => {}); // already added
-  // Codex also keeps the old marketplace name on a machine that added it before Nov 2026.
-  await codexAsync(
-    ["plugin", "add", `deco-chat@${MARKETPLACE}`],
-    120_000,
-  ).catch(() =>
-    codexAsync(["plugin", "add", `deco-chat@${OLD_MARKETPLACE}`], 120_000),
-  );
+  await codexAsync(["plugin", "add", `deco-chat@${MARKETPLACE}`], 120_000);
   log("info", "codex", "installed the deco-chat plugin in Codex");
 }
 /** The exit code of a runner whose CLI file changed: `deco-chat watch` starts the new one at once. */
@@ -3129,7 +3032,7 @@ function agentVersion(bin: string): Promise<string> {
     });
   });
 }
-const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for you and your Claude). The old name, ${OLD_CLI}, is the same CLI.
+const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for you and your Claude).
 
   deco-chat login                connect this machine (opens the browser; once per machine)
   deco-chat logout
@@ -3612,7 +3515,7 @@ async function hub() {
       const from = (
         readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN
       ).replace(/\/$/, "");
-      void fetch(`${MOVED[from] ?? from}${path}`, {
+      void fetch(`${from}${path}`, {
         signal: AbortSignal.timeout(15_000),
       })
         .then(async (r) =>
@@ -4208,7 +4111,7 @@ async function main() {
         if (
           old > 1 &&
           old !== process.pid &&
-          LISTEN_PROCESS.test(
+          /deco-chat.*listen|cli\.mjs.*listen/.test(
             execFileSync("ps", ["-p", String(old), "-o", "command="], {
               encoding: "utf8",
             }),
@@ -4514,7 +4417,7 @@ async function main() {
       // app talks to), else the one the app ships (DECO_CHAT_HERDR_DIR). The runner child gets it in DECO_CHAT_HC.
       const hcBin = findHc();
       if (!hcBin) return hcMissing();
-      setEnvName(process.env, "HC", hcBin); // the runner child reads it
+      process.env.DECO_CHAT_HC = hcBin; // the runner child reads it
       if (process.env.DECO_CHAT_HERDR_DIR)
         process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
       try {
@@ -4714,7 +4617,7 @@ async function main() {
         console.error("interno: use `deco-chat watch`");
       const hcBin = findHc();
       if (!hcBin) return hcMissing();
-      setEnvName(process.env, "HC", hcBin);
+      process.env.DECO_CHAT_HC = hcBin;
       try {
         hc("ls");
       } catch {
@@ -4774,14 +4677,14 @@ async function main() {
           try {
             execFileSync(
               "claude",
-              ["plugin", "marketplace", "update", marketplace()],
+              ["plugin", "marketplace", "update", MARKETPLACE],
               { stdio: "ignore", timeout: 120_000 },
             );
           } catch {}
           try {
             execFileSync(
               "claude",
-              ["plugin", "install", `deco-chat@${marketplace()}`],
+              ["plugin", "install", `deco-chat@${MARKETPLACE}`],
               { stdio: "ignore", timeout: 120_000 },
             );
             log(
@@ -4801,14 +4704,6 @@ async function main() {
             );
           }
         }
-        const old = installedPlugin(OLD_PLUGINS);
-        if (installedPlugin(PLUGINS) && old)
-          try {
-            execFileSync("claude", ["plugin", "update", old.id], {
-              stdio: "ignore",
-              timeout: 120_000,
-            });
-          } catch {}
       };
       if (findAgent("claude") && !process.env.DECO_CHAT_NO_PLUGIN_UPDATE)
         ensurePlugin();
@@ -4817,7 +4712,7 @@ async function main() {
         "start",
         pluginVersion()
           ? `deco-chat plugin ${pluginVersion()}`
-          : `deco-chat plugin is not installed in Claude Code: Claudes get the listen prompt in words. To install it: claude plugin marketplace add decocms/chat && claude plugin install deco-chat@${marketplace()}`,
+          : `deco-chat plugin is not installed in Claude Code: Claudes get the listen prompt in words. To install it: claude plugin marketplace add decocms/chat && claude plugin install deco-chat@${MARKETPLACE}`,
       );
       const tools = await listTools(agent);
       const port = await ensureHub().catch(() => null);
@@ -4855,7 +4750,7 @@ async function main() {
             const before = pluginVersion();
             execFileSync(
               "claude",
-              ["plugin", "marketplace", "update", marketplace()],
+              ["plugin", "marketplace", "update", MARKETPLACE],
               { stdio: "ignore", timeout: 120_000 },
             );
             const p = installedPlugin(PLUGINS);

@@ -1,5 +1,4 @@
 // Controlled external MCP peer; real Worker auth, connection rows and signed identities remain in use.
-import { OLD_IDENTITY_HEADER } from "../shared/legacy";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -112,7 +111,7 @@ export async function startDirectMcpFixture(base: string) {
       const headers = {
         "access-control-allow-origin": base,
         "access-control-allow-methods": "POST, GET, DELETE, OPTIONS",
-        "access-control-allow-headers": `content-type, accept, ${OLD_IDENTITY_HEADER}, mcp-session-id, mcp-protocol-version, last-event-id`,
+        "access-control-allow-headers": `content-type, accept, x-deco-chat-identity, mcp-session-id, mcp-protocol-version, last-event-id`,
         "access-control-expose-headers": "mcp-session-id, mcp-protocol-version",
         "cache-control": "no-store",
       };
@@ -138,7 +137,7 @@ export async function startDirectMcpFixture(base: string) {
       if (request.method !== "POST")
         return new Response(null, { status: 405, headers });
       try {
-        const token = request.headers.get(OLD_IDENTITY_HEADER);
+        const token = request.headers.get("x-deco-chat-identity");
         assert(token);
         const parts = token.split(".");
         assert.equal(parts.length, 3);

@@ -54,7 +54,6 @@ import {
 } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
-import { recordLegacy } from "./legacy";
 import {
   callAnswer,
   callClose,
@@ -543,8 +542,6 @@ export function services(
       ctx.waitUntil(
         track(env, name, { user: email, ...(dims ? { dims } : {}) }),
       ),
-    legacy: (kind) =>
-      ctx.waitUntil(recordLegacy(env, { kind }, { user: email })),
     pokeMe: () => {
       const done = poke(env, [email], { t: "me" }).then(() => {});
       ctx.waitUntil(done);
