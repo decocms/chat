@@ -26,7 +26,7 @@ const kindsOf = (raw: unknown) => {
     return {};
   }
 };
-import type { HookFail } from "./hooks";
+import type { HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
 import type { LegacyClientKind } from "../shared/legacy";
 import {

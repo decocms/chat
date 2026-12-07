@@ -1512,6 +1512,8 @@ export const Hook = z.object({
 });
 export type Hook = z.infer<typeof Hook>;
 export const HooksResult = z.object({ hooks: z.array(Hook) });
+/** A refused hook operation (src/hooks.ts). Lives here, not there: src/api.ts types it, and a type import of src/hooks.ts drags Env (Worker types) into the web type check. */
+export type HookFail = { error: string; status: 400 | 403 | 404 };
 export type HooksResult = z.infer<typeof HooksResult>;
 export const CreateHookBody = z.object({ name: z.string() });
 export type CreateHookBody = z.infer<typeof CreateHookBody>;

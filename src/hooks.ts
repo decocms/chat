@@ -6,7 +6,7 @@
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
-import { type Hook, HookPostBody } from "../shared/schemas";
+import { type Hook, type HookFail, HookPostBody } from "../shared/schemas";
 import { safeEqual } from "./auth";
 import { bookStub } from "./rooms";
 import { RequestBytesError, requestBytes } from "./requestBytes";
@@ -36,7 +36,6 @@ type Row = {
   last_used_at: number | null;
   revoked_at: number | null;
 };
-export type HookFail = { error: string; status: 400 | 403 | 404 };
 
 const hex = (u: ArrayBuffer) => [...new Uint8Array(u)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
