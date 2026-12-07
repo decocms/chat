@@ -3622,7 +3622,10 @@ async function webhookScreens(
     mimeType: "image/png",
     buffer: Buffer.alloc(256_001),
   });
-  await page.locator("[data-hooks]").getByText("A imagem passa de 256 KB").waitFor();
+  await page
+    .locator("[data-hooks]")
+    .getByText("A imagem passa de 256 KB")
+    .waitFor();
   await shot("webhooks-too-big-1440.png");
   await page.locator("[data-hook-revoke]").click();
   await page.getByRole("alertdialog").waitFor();
