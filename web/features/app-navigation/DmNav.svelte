@@ -52,6 +52,7 @@
   import HomeRow from "./HomeRow.svelte";
   import InboxRow from "./InboxRow.svelte";
   import RoomRow from "./RoomRow.svelte";
+  import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
   import { needsYouHere, NOTHING_HERE } from "../waits/model";
@@ -155,6 +156,7 @@
         ondismiss={controller.callbacks.dismiss}
       />{/if}</SidebarHeader
   >
+  <FavoriteRooms {controller} {lang} {current} />
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul

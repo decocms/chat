@@ -25,6 +25,8 @@
     type RoomTarget,
   } from "../home/model";
   import type { SearchSession } from "./search";
+  import type { AppNavigationSession } from "./controller";
+  import FavoriteStar from "./FavoriteStar.svelte";
   /**
    * Cmd+K: one field, the results in groups (rooms, DMs, epics, what was said),
    * a hint row for the keys. The session owns the query, the highlighted row and
@@ -36,8 +38,11 @@
     lang,
     live,
     returnFocus,
+    controller,
   }: {
     search: SearchSession;
+    /** Desktop: a room's row gets the star, to put it in your Favoritos from here. */
+    controller?: AppNavigationSession;
     me: MeResult | null;
     lang: HomeLanguage;
     /** False once this opening is no longer the one on screen. */
@@ -260,6 +265,7 @@
         role="combobox"
         aria-label={text("search")}
         aria-autocomplete="list"
+        aria-haspopup="grid"
         aria-expanded="true"
         aria-controls="room-results"
         aria-activedescendant={rows[$view.selected]
@@ -292,12 +298,12 @@
       bind:this={list}
       use:fitViewport
       id="room-results"
-      role="listbox"
+      role="grid"
       aria-label={text("search")}
       class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]"
     >
       {#each groups as { group, label, rows: entries } (group)}<div
-          role="group"
+          role="rowgroup"
           aria-label={label}
           class="pb-1 not-first:pt-1"
         >
@@ -307,79 +313,103 @@
           >
             {label}
           </div>
-          {#each entries as { row, index } (row.key)}<a
-              href={targetHref(row.target)}
-              role="option"
-              id={`result-${index}`}
-              aria-selected={$view.selected === index}
-              data-selected={$view.selected === index ? "" : undefined}
-              tabindex="-1"
-              class={cn(
-                commandItemVariants({ size: "lg" }),
-                "text-foreground no-underline",
-              )}
-              onpointermove={() => {
-                if ($view.selected !== index) search.select(index);
-              }}
-              onclick={(event) => {
-                if (!live() || !event.currentTarget.isConnected) {
-                  event.preventDefault();
-                  return;
-                }
-                if (
-                  event.ctrlKey ||
-                  event.metaKey ||
-                  event.shiftKey ||
-                  event.altKey ||
-                  event.button !== 0
-                )
-                  return;
-                event.preventDefault();
-                search.activateTarget(row.target);
-              }}
+          {#each entries as { row, index } (row.key)}<div
+              class="group/result relative"
+              role="row"
+              data-search-row={row.room ? row.room.id : undefined}
             >
-              {#if row.room}<RoomAvatar
-                  title={row.title}
-                  icon={roomIcon(row.room)}
-                  person={row.person}
-                  {lang}
-                  size="md"
-                  surface="background"
-                />{:else}<span
-                  class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-                  ><Icon
-                    icon={row.group === "link"
-                      ? "link-01"
-                      : row.group === "epics"
-                        ? "target-04"
-                        : "message-circle-01"}
-                    class="size-4"
-                  /></span
-                >{/if}
-              <span class="flex min-w-0 flex-1 flex-col">
-                <span
-                  class={cn(
-                    "font-medium",
-                    row.group === "messages"
-                      ? "line-clamp-2 break-words"
-                      : "truncate",
-                  )}
-                  >{#each parts(row.title, $view.query) as piece}{#if piece.hit}<mark
-                        class="rounded-sm bg-brand/30 px-px text-inherit"
-                        >{piece.text}</mark
-                      >{:else}{piece.text}{/if}{/each}</span
-                >
-                {#if row.detail}<span
-                    class="truncate text-xs text-muted-foreground"
-                    >{row.detail}</span
-                  >{/if}
-              </span>
-              <span
-                aria-hidden="true"
-                class="hidden text-muted-foreground in-data-selected:inline-flex"
-                >↵</span
+              <div
+                role="gridcell"
+                id={`result-${index}`}
+                aria-selected={$view.selected === index}
               >
-            </a>{/each}
+                <a
+                  href={targetHref(row.target)}
+                  data-selected={$view.selected === index ? "" : undefined}
+                  tabindex="-1"
+                  class={cn(
+                    commandItemVariants({ size: "lg" }),
+                    "text-foreground no-underline",
+                  )}
+                  onpointermove={() => {
+                    if ($view.selected !== index) search.select(index);
+                  }}
+                  onclick={(event) => {
+                    if (!live() || !event.currentTarget.isConnected) {
+                      event.preventDefault();
+                      return;
+                    }
+                    if (
+                      event.ctrlKey ||
+                      event.metaKey ||
+                      event.shiftKey ||
+                      event.altKey ||
+                      event.button !== 0
+                    )
+                      return;
+                    event.preventDefault();
+                    search.activateTarget(row.target);
+                  }}
+                >
+                  {#if row.room}<RoomAvatar
+                      title={row.title}
+                      icon={roomIcon(row.room)}
+                      person={row.person}
+                      {lang}
+                      size="md"
+                      surface="background"
+                    />{:else}<span
+                      class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                      ><Icon
+                        icon={row.group === "link"
+                          ? "link-01"
+                          : row.group === "epics"
+                            ? "target-04"
+                            : "message-circle-01"}
+                        class="size-4"
+                      /></span
+                    >{/if}
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span
+                      class={cn(
+                        "font-medium",
+                        row.group === "messages"
+                          ? "line-clamp-2 break-words"
+                          : "truncate",
+                      )}
+                      >{#each parts(row.title, $view.query) as piece}{#if piece.hit}<mark
+                            class="rounded-sm bg-brand/30 px-px text-inherit"
+                            >{piece.text}</mark
+                          >{:else}{piece.text}{/if}{/each}</span
+                    >
+                    {#if row.detail}<span
+                        class="truncate text-xs text-muted-foreground"
+                        >{row.detail}</span
+                      >{/if}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    class="hidden text-muted-foreground in-data-selected:inline-flex"
+                    >↵</span
+                  >{#if controller && row.room && !row.room.dm}<!-- Room for the star, which sits over the row's end. -->
+                    <span aria-hidden="true" class="w-6 shrink-0 max-md:hidden"
+                    ></span>{/if}
+                </a>
+              </div>
+              {#if controller && row.room && !row.room.dm}<!-- Desktop: the star puts the room in your Favoritos (Pedro, #8225). -->
+                <div
+                  role="gridcell"
+                  class="absolute inset-y-0 right-2.5 z-10 flex items-center max-md:hidden"
+                >
+                  <FavoriteStar
+                    {controller}
+                    {lang}
+                    roomId={row.room.id}
+                    tooltipSide="left"
+                    ontoggle={() => input?.focus()}
+                  />
+                </div>{/if}
+            </div>{/each}
         </div>{/each}
       {#if !rows.length && !$view.loading}<div
           class="flex flex-col items-center gap-2 px-4 py-10 text-center text-muted-foreground"
