@@ -50,6 +50,7 @@ type RoomPart = Pick<Room, "me" | "epics" | "messages"> &
       | "forYou"
       | "receipts"
       | "handles"
+      | "uids"
       | "origins"
       | "counts"
       | "at"
@@ -90,7 +91,8 @@ export function inboxRows(
   sending?: ReadonlyMap<string, number>,
 ): InboxRow[] {
   const me = room.me,
-    handle = room.handles?.[me];
+    handle = room.handles?.[me],
+    uid = room.uids?.[me];
   const read =
     room.receipts?.find((r) => r.email === me && r.person && !r.agent)?.read ??
     room.receipts?.find((r) => r.email === me && !r.agent)?.read ??
@@ -105,11 +107,22 @@ export function inboxRows(
   const byId = new Map(room.messages.map((m) => [m.id, m]));
   return room.epics.map((epic) => {
     const messages = (byThread.get(epic.id) ?? []).filter((m) => !m.deleted);
+    const origin =
+      epic.from_msg == null
+        ? undefined
+        : (byId.get(epic.from_msg) ??
+          room.origins?.find((m) => m.id === epic.from_msg));
+    // The message the thread started from (mostly in main) is its first line: a mention or a line of yours there
+    // makes the thread for you (Gimenes #9477), as the server reads it (Book.forYouThreads).
+    const lines =
+      origin && origin.thread !== epic.id && !origin.deleted
+        ? [origin, ...messages]
+        : messages;
     // Who it mentions, as the server reads it (refs.people, src/book.ts unreadWaits); an older message has no refs.
     const loaded = threadReasons(
-      messages.map((message) => ({
+      lines.map((message) => ({
         ...message,
-        mentions: mentionedIn(message, me, handle) ? [me] : [],
+        mentions: mentionedIn(message, me, handle, uid) ? [me] : [],
       })),
       me,
     );
@@ -130,11 +143,6 @@ export function inboxRows(
     // A mention I already read no longer shows its @ (it stays "for you").
     const mentionedNow = mentioned && unreadIds.has(epic.id);
     const last = messages[messages.length - 1] ?? null;
-    const origin =
-      epic.from_msg == null
-        ? undefined
-        : (byId.get(epic.from_msg) ??
-          room.origins?.find((m) => m.id === epic.from_msg));
     const first = origin ?? messages[0];
     const creator = {
       author: epic.owner ?? first?.author ?? null,

@@ -156,7 +156,8 @@
         ondismiss={controller.callbacks.dismiss}
       />{/if}</SidebarHeader
   >
-  <FavoriteRooms {controller} {lang} {current} />
+  <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
+  {#if !current}<FavoriteRooms {controller} {lang} />{/if}
   <!-- The DM rows go edge to edge (their own padding inside): the list reaches the sidebar's
        edges and the other rows keep their inset. -->
   <ul

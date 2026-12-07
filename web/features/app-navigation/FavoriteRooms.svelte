@@ -10,20 +10,17 @@
   import { roomMenuTrigger } from "./roomMenuTrigger";
   /**
    * "Favoritos": the rooms you starred, by name, on top of the desktop
-   * sidebar (the home's and a room's), so a room you use a lot is one click
-   * away. The star at a row's end (on hover or focus) takes it out. A
+   * sidebar when the Inbox is open (not in a room, a DM or Você: Pedro, #831),
+   * so a room you use a lot is one click away. The star at a row's end (on hover or focus) takes it out. A
    * right-click opens the room's menu, as on the rail. No star, no section.
    * Phones do not draw it.
    */
   let {
     controller,
     lang,
-    current = null,
   }: {
     controller: AppNavigationSession;
     lang: HomeLanguage;
-    /** The open room: its row shows as the current one. */
-    current?: string | null;
   } = $props();
   const personal = $derived(controller.personal.state),
     starred = $derived(controller.rooms.starred);
@@ -51,7 +48,7 @@
             waiting={needsYouHere($personal.me, room.id)}
             now={$personal.now}
             {lang}
-            selected={current === room.id}
+            selected={false}
             onnavigate={controller.callbacks.navigate}
           />
           <FavoriteStar
