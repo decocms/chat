@@ -114,16 +114,31 @@ export type FoldAsks = {
   approved(m: ChatMessage): boolean;
   held(m: ChatMessage): boolean;
 };
+/** Two presence lines (shared/presenceLine.ts) that fold into one row with a counter (Gimenes #9479, like a run of
+ *  approvals): the same text ("Cecilia's ＠claude started listening.") on the same day, so a day divider still shows. */
+export const presenceJoins = (previous: ChatMessage, current: ChatMessage) =>
+  previous.tag === "presence" &&
+  current.tag === "presence" &&
+  !!current.text &&
+  previous.text === current.text &&
+  !newDay(previous, current);
 /** The rows that the chat draws: reminders and deploys of one kind in a row fold into one (`group`, `runs`), and so do
  *  the approved permissions of one agent in a row (`approvals`, owner's pick "B", Dec 2026). The folded row is the
  *  first message of the run, so its key does not change while the run grows. Any other row breaks a run of
  *  approvals: a denied one, a question, a message, and a question that still waits in the composer (it is not drawn
- *  here, but it is not approved). */
+ *  here, but it is not approved). Presence lines with the same text in a row fold the same way (`presence`). */
 export function foldMessages(list: readonly ChatMessage[], asks?: FoldAsks) {
   const out: ChatMessage[] = [];
-  let run: ChatMessage[] | null = null;
+  let run: ChatMessage[] | null = null,
+    presence: ChatMessage[] | null = null;
   for (const m of list) {
     if (isNotice(m)) continue; // @vibe's routine lines are gone (Gui #3317); old ones stay in the DB, hidden here
+    if (presence && presenceJoins(presence.at(-1)!, m)) {
+      presence.push(m);
+      out[out.length - 1] = { ...presence[0], presence: [...presence] };
+      continue;
+    }
+    presence = m.tag === "presence" ? [m] : null;
     if (asks?.held(m)) {
       run = null;
       continue;
