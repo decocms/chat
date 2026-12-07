@@ -6,7 +6,6 @@ import {
   PushSubscribeBody,
   PushTestResult,
 } from "../../../shared/schemas";
-import { LEGACY_PUSH_LOCK } from "../../../shared/legacy";
 import type { FetchLike } from "../../app/transport";
 async function value(response: {
   ok: boolean;
@@ -53,7 +52,7 @@ export type PushApi = ReturnType<typeof createPushApi>;
 export function withPushEndpointLock(api: PushApi): PushApi {
   const exclusive = <T>(action: () => Promise<T>) =>
     typeof navigator !== "undefined" && navigator.locks
-      ? navigator.locks.request(LEGACY_PUSH_LOCK, action)
+      ? navigator.locks.request("deco-chat.push.endpoint", action)
       : action();
   return {
     ...api,

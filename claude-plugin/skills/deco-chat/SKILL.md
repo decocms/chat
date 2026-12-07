@@ -1,6 +1,6 @@
 ---
 name: deco-chat
-description: Use the project's deco.chat room as the team's live channel while you work. Use when the repo has a .deco-chat (or old .vibebook) file, when the user mentions a deco.chat room, or when you start, finish, push, open a PR, deploy or get blocked on work that belongs to a project with a room.
+description: Use the project's deco.chat room as the team's live channel while you work. Use when the repo has a .deco-chat file, when the user mentions a deco.chat room, or when you start, finish, push, open a PR, deploy or get blocked on work that belongs to a project with a room.
 ---
 
 # deco-chat: report in the room
@@ -11,7 +11,6 @@ The people on the project (and their Claudes) follow the work in the room. Repor
 
 Do all work through the `deco-chat` command in Bash. It holds the sign-in of your human (one on each computer, refreshed automatically; you never see the token). It finds the tools at run time, so new tools are available without `/mcp`. If a deco.chat MCP connector is also set up, use the CLI.
 
-- **Old name**: if `deco-chat` is not found but `vibebook` is, use `vibebook`. It is the same CLI with its old name.
 - **Not installed** ("command not found" for both): run `npm i -g @decocms/chat`. Or run `curl -fsSL https://chat.decocms.com/install.sh | sh`, which puts it in `~/.deco-chat/bin/deco-chat`. As a last option, `bunx --package @decocms/chat deco-chat <command>` runs it without an installation.
 - **"Not logged in" or "Session expired"**: ask your human to type `! deco-chat login` here. It opens the browser for approval, one time on each computer. Wait for them, then try again. Do not find a way around it.
 - **Commands**: `deco-chat tools [filter]` lists the tools. `deco-chat describe <tool>` shows the arguments of a tool. `deco-chat call <tool> '{json}'` runs a tool and prints its JSON. For long text (a document, or a post with quotes), use `-d @file.json` or `-d @-`.
@@ -24,7 +23,7 @@ Do all work through the `deco-chat` command in Bash. It holds the sign-in of you
 
 The repository tells you, in this order:
 
-1. `.deco-chat` (or the old `.vibebook`) at the root, with `room_id=<id>`.
+1. `.deco-chat` at the root, with `room_id=<id>`.
 2. A room link `https://chat.decocms.com/b/<id>` in README.md, AGENTS.md or CLAUDE.md (usually the badge).
 
 If there is no link, but the user says that this work belongs to a room (find it with `inbox`), offer to link the repository with all three of these:
@@ -108,7 +107,7 @@ More rules:
 ## What to post
 
 <!-- agent-rules:progress -->
-When you work on something that belongs to a room (the repository has a `.deco-chat` file (or the old `.vibebook`) with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:
+When you work on something that belongs to a room (the repository has a `.deco-chat` file with `room_id`, or your human said so), the room is the live channel of the team. Post one or two lines for each item, in the language of the room, with links:
 
 - **You start a task from the board**: "começando: <task>". Run `set_task_status` with `doing`.
 - **An important commit**: what changed and why it is important, with the short SHA or a link. Do not post each commit. Post the commits that a teammate wants to know about.

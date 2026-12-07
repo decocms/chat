@@ -1,6 +1,5 @@
 import { studioSignIn } from "./studioSandbox";
-import { LEGACY_MCP_NAME, OLD_HOST, OLD_IDENTITY_HEADER, OLD_ORIGIN } from "../shared/legacy";
-import { refusedIdentity } from "./legacy";
+import { DEFAULT_ORIGIN } from "./host";
 import { ConnectionDeleteIdentity, connectionRow, type StoredConnection } from "./connectionRows";
 import { Connection, ConnectionsResult } from "../shared/schemas";
 // MCP connections and apps (Nov 2026, F1 of "MCP apps no deco.chat"): a room links remote MCP servers (Rituals,
@@ -81,12 +80,11 @@ export async function getConn(env: Env, book: string, id: string, email: string)
 // ponytail: one session per connection per isolate, re-initialized on 404/400; enough for a few calls a minute.
 const sessions = new Map<string, string | null>();
 let rpcId = 0;
-// The identity seal goes as X-Deco-Chat-Identity and, until the servers that read it moved (public/mcp-identity.txt),
-// also under its old name (OLD_IDENTITY_HEADER, Gimenes #5948).
+// The identity seal goes as X-Deco-Chat-Identity (public/mcp-identity.txt).
 async function post(url: string, token: string | null, body: unknown, session?: string | null, identity?: string) {
   const r = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": PROTOCOL, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { "mcp-session-id": session } : {}), ...(identity ? { "x-deco-chat-identity": identity, [OLD_IDENTITY_HEADER]: identity } : {}) },
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": PROTOCOL, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { "mcp-session-id": session } : {}), ...(identity ? { "x-deco-chat-identity": identity } : {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
     redirect: "manual",
@@ -95,9 +93,9 @@ async function post(url: string, token: string | null, body: unknown, session?: 
 }
 export async function readMcpAnswer(r: Response, id: number): Promise<unknown> {
   const text = (await r.text()).slice(0, 4_000_000);
-  // A server that checks the old identity header and refuses it (it still trusts the old site, or this person isn't on its
-  // list) answers 403: say what to fix instead of a raw status (Gui #3577).
-  if (r.status === 403 && refusedIdentity(text)) throw new Error(`${new URL(r.url || "http://servidor").host || "o servidor"} não aceitou a identidade do deco.chat. Quem cuida dele: veja /mcp-identity.txt (o issuer agora é este endereço, não ${OLD_HOST})`);
+  // A server that refuses the identity seal (this person isn't on its list, or it pins another issuer) answers 403: say
+  // what to fix instead of a raw status (Gui #3577).
+  if (r.status === 403 && /deco\.chat identity/i.test(text)) throw new Error(`${new URL(r.url || "http://servidor").host || "o servidor"} não aceitou a identidade do deco.chat. Quem cuida dele: veja /mcp-identity.txt`);
   if (r.status === 403) throw new Error(`o servidor recusou o acesso: ${text.slice(0, 160)}`);
   if (!r.ok) throw new Error(`servidor MCP respondeu ${r.status}${r.status === 401 ? " (token errado ou faltando)" : ""}: ${text.slice(0, 160)}`);
   const msgs = (r.headers.get("content-type") || "").includes("text/event-stream")
@@ -123,7 +121,7 @@ function needsSignIn(r: Response, url: string) {
 }
 async function init(url: string, token: string | null, identity?: string) {
   const id = ++rpcId;
-  const r = await post(url, token, { jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: { extensions: { [UI_EXT]: { mimeTypes: [MIME_APP] } } }, clientInfo: { name: LEGACY_MCP_NAME, version: "1" } } }, null, identity);
+  const r = await post(url, token, { jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: { extensions: { [UI_EXT]: { mimeTypes: [MIME_APP] } } }, clientInfo: { name: "deco-chat", version: "1" } } }, null, identity);
   needsSignIn(r, url);
   const session = r.headers.get("mcp-session-id");
   const result = await readMcpAnswer(r, id);
@@ -161,7 +159,7 @@ export async function callTool(env: Env, c: Conn, name: string, args: unknown, w
 }
 
 /** Links a remote MCP server to a room (the app's Conectar MCP, MCP connect_mcp, `deco-chat connect`). Throws a user-facing Error. */
-export async function createConn(env: Env, book: string, email: string, b: { url?: unknown; token?: unknown; scope?: unknown; title?: unknown }, wait: (p: Promise<unknown>) => void, track: (env: Env, name: string, o: object) => Promise<unknown>, origin = OLD_ORIGIN) {
+export async function createConn(env: Env, book: string, email: string, b: { url?: unknown; token?: unknown; scope?: unknown; title?: unknown }, wait: (p: Promise<unknown>) => void, track: (env: Env, name: string, o: object) => Promise<unknown>, origin = DEFAULT_ORIGIN) {
   const raw = String(b.url ?? "").trim();
   // Local dev may point at a loopback MCP (the test server); prod only reaches public hosts.
   const local = env.DEV_EMAIL && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(raw);

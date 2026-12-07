@@ -11,7 +11,6 @@ import {
   workerRoutes,
 } from "./build/appDevelopment.ts";
 import { clientBoundary, projectRoot } from "./build/clientBoundary.ts";
-import { OLD_HOME_DIR } from "../shared/legacy.ts";
 
 const entries = (mode: string): Record<string, string> =>
   mode === "gallery"
@@ -53,7 +52,6 @@ export default defineConfig(({ mode, command }) => ({
         "**/.env.*",
         "**/.dev.vars",
         "**/.dev.vars.*",
-        `**/${OLD_HOME_DIR}/**`,
         "**/.deco-chat/**",
         "**/.wrangler/**",
         "**/.api-types/**",

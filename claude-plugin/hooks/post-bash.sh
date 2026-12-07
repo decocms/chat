@@ -1,10 +1,8 @@
 #!/bin/sh
 # PostToolUse(Bash): after a push, a PR or a deploy in a repo linked to a room, remind Claude to report it there.
-# The old names that the hooks still accept (legacy.sh).
-d=$(dirname "$0"); [ -f "$d/legacy.sh" ] && . "$d/legacy.sh"
-room=$(sed -n 's/^room_id=//p' "${CLAUDE_PROJECT_DIR:-.}/.deco-chat" "${CLAUDE_PROJECT_DIR:-.}/$OLD_ROOM_FILE" 2>/dev/null | head -n 1)
+room=$(sed -n 's/^room_id=//p' "${CLAUDE_PROJECT_DIR:-.}/.deco-chat" 2>/dev/null | head -n 1)
 # No .deco-chat (or its old name)? A room link in README/AGENTS/CLAUDE (the deco.chat badge) links the repo too.
-[ -n "$room" ] || room=$(cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && cat README.md AGENTS.md CLAUDE.md 2>/dev/null | grep -oE "($ROOM_HOSTS)/b/[a-z0-9]{12}" | head -n 1 | cut -d/ -f3)
+[ -n "$room" ] || room=$(cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && cat README.md AGENTS.md CLAUDE.md 2>/dev/null | grep -oE "chat\.decocms\.com/b/[a-z0-9]{12}" | head -n 1 | cut -d/ -f3)
 [ -n "$room" ] || exit 0
 # Only the command itself, and only when it runs the push/PR/deploy (not a grep or a heredoc that mentions one).
 cmd=$(sed -nE 's/.*"command":"(([^"\\]|\\.)*)".*/\1/p' | head -n 1)

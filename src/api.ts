@@ -27,7 +27,6 @@ const kindsOf = (raw: unknown) => {
   }
 };
 import { requestBytes, RequestBytesError } from "./requestBytes";
-import type { LegacyClientKind } from "../shared/legacy";
 import {
   SttQuery,
   SttResult,
@@ -157,7 +156,6 @@ import {
   RoomOrderBody,
   RailBody,
   RailFolderBody,
-  LegacyBody,
   type RailItem,
   TINTS,
   TintBody,
@@ -273,8 +271,6 @@ export interface ApiServices {
     name: string,
     dims?: Record<string, string | number | boolean | undefined>,
   ): void;
-  /** The browser saw an old name (shared/legacy.ts): at most one event per kind, person and day. */
-  legacy(kind: LegacyClientKind): void;
   /** Tell the person's tabs and devices to refetch /api/me, and mark its cached copy stale. Await it before answering a
    *  change the app reads back at once (it also runs after the response if not awaited). */
   pokeMe(): Promise<void>;
@@ -886,11 +882,6 @@ export const api = roomPosts
     svc.track("rail_saved", {
       folders: items.filter((item) => "folder" in item).length,
     });
-    return c.json(ok, 200);
-  })
-  // The browser saw an old name: a room tool, an app key or the embed global (shared/legacy.ts, LEGACY_CLIENT_KINDS).
-  .post("/api/legacy", body(LegacyBody), (c) => {
-    c.get("svc").legacy(c.req.valid("json").kind);
     return c.json(ok, 200);
   })
   // "Configurações da pasta": a folder's name and color (yours only).

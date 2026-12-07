@@ -27,7 +27,7 @@ export function bumpStat(db: Db, email: string, field: StatField) {
     .catch(() => {});
 }
 
-/** x-deco-chat-usage (or its old name, src/legacy.ts cliHeader) from the CLI: "<session id>:<tokens so far in that session>". Adds what's new since the last
+/** x-deco-chat-usage from the CLI: "<session id>:<tokens so far in that session>". Adds what's new since the last
  *  report of that session (an agent's sessions only grow; a smaller number is ignored). */
 export function recordUsage(
   db: Db,

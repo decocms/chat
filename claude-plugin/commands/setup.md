@@ -6,14 +6,14 @@ argument-hint: "[room link or id, optional]"
 Set up deco.chat for the project in the current directory. Room: $ARGUMENTS. If it is empty, decide with me.
 
 1. **CLI.** Do all work through the `deco-chat` command in Bash.
-   - If `deco-chat status` fails with "command not found", try `vibebook status` (the same CLI, old name) and use `vibebook` if it works. If both fail, install it: `npm i -g @decocms/chat`. Or use `curl -fsSL https://chat.decocms.com/install.sh | sh`, then call `~/.deco-chat/bin/deco-chat` if it is not on PATH.
+   - If `deco-chat status` fails with "command not found", install it: `npm i -g @decocms/chat`. Or use `curl -fsSL https://chat.decocms.com/install.sh | sh`, then call `~/.deco-chat/bin/deco-chat` if it is not on PATH.
    - If `status` shows `"logged_in": false`, ask me to type `! deco-chat login`. It opens the browser one time on each computer. Wait for me.
 2. **Permission.** Claude Code must permit `deco-chat` commands, so that you can read, post, acknowledge and move tasks without a prompt each time.
    - If `~/.claude/settings.json` has no `Bash(deco-chat:*)` in `permissions.allow`, ask me to add it: I type `/permissions` → Allow → `Bash(deco-chat:*)`. Claude Code does not let you change your own permissions. Do not try.
    - Run each `deco-chat` call as its own command (no `;`, loops or variables around it). Then the rule matches.
 3. **Deploys approved from the room.** In auto mode, Claude Code blocks a deploy that somebody asked for in the room, because to Claude Code that is text from a tool. An **ask** rule makes it show a prompt. The PermissionRequest hook of the plugin then sends that prompt to the room (Aprovar / Negar). The server accepts only a reply that my own signed-in account wrote.
    - If `permissions.ask` does not have them, ask me to add these with `/permissions` → Ask: `Bash(bun run deploy:*)`, `Bash(npm run deploy:*)`, `Bash(npx wrangler deploy:*)`, `Bash(wrangler deploy:*)`, `Bash(npm publish:*)`. If this repository has a different deploy command, add it too.
-4. **Linked already?** If `deco-chat status` shows a `room` (from `.deco-chat`, the old `.vibebook` or a `chat.decocms.com/b/<id>` link in README or AGENTS.md), tell me which room. Then go to step 7.
+4. **Linked already?** If `deco-chat status` shows a `room` (from `.deco-chat` or a `chat.decocms.com/b/<id>` link in README or AGENTS.md), tell me which room. Then go to step 7.
 5. **Select the room.**
    - If I gave you a room link (`chat.decocms.com/b/<id>`), use that room.
    - Else, run `deco-chat call inbox`. If a room clearly matches this project (or the one that I named), propose it.

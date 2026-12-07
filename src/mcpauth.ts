@@ -1,7 +1,7 @@
 // MCP connections without third-party tokens in deco.chat (Nov 2026).
 // deco.chat only says who is looking and from which room; the MCP server (or the gateway in front of it, like deco
 // Studio's /mcp/gateway/<id>) decides and holds the real credentials.
-// - Identity seal: every call to a connection carries X-Deco-Chat-Identity (and its old name, src/legacy.ts), a 5-minute EdDSA JWT (iss = this origin,
+// - Identity seal: every call to a connection carries X-Deco-Chat-Identity, a 5-minute EdDSA JWT (iss = this origin,
 //   sub = the person's email, room, aud = the connection URL). The key is derived from SESSION_SECRET (HKDF), so there
 //   is no new secret; the public half is at /.well-known/jwks.json.
 // - OAuth per person: a server that answers 401 is signed into by each person once (RFC 9728 discovery, RFC 8414
@@ -10,7 +10,8 @@
 import type { Env } from "./index";
 import { checkUrl } from "./reader";
 import { seal, unseal } from "./sandbox";
-import { LEGACY_IDENTITY_SALT } from "./legacy";
+/** The HKDF salt of the identity seal's signing key. Stored data depends on it: a new salt is a new key. Never change it. */
+const LEGACY_IDENTITY_SALT = "vibebook";
 import { protectedResourceMetadata, authorizationServerMetadata, clientRegistration, providerGrant, providerOAuthError, type AuthorizationServerMetadata, type ProviderGrant } from "./mcpOAuthResponses";
 
 const te = new TextEncoder();

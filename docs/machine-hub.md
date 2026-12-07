@@ -46,7 +46,7 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 
 ## Changes (first estimate)
 
-- **Done (CLI 1.7.3):** each CLI call sends the machine ID and the computer name (`x-deco-chat-machine`, `x-deco-chat-machine-name`; before CLI 1.8.1 the same headers with the old name, `src/legacy.ts`). The server registers the machine for the person, keeps it online while its agents call, and relates each agent to it. The pane shows agents only under their machine. There is no "Other agents" group.
+- **Done (CLI 1.7.3):** each CLI call sends the machine ID and the computer name (`x-deco-chat-machine`, `x-deco-chat-machine-name`). The server registers the machine for the person, keeps it online while its agents call, and relates each agent to it. The pane shows agents only under their machine. There is no "Other agents" group.
 
 - **Done (agents as people, step 1, Gimenes #6327):** the runner's check-in (`claude_rooms`) sends `machine.kinds`: the agent CLIs that it finds on the computer (`claude`, `codex`, `agy`, `opencode`) and their versions, never a path. The server keeps them in `machines.kinds` (`shared/agentKinds.ts`).
 

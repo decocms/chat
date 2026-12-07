@@ -1,6 +1,6 @@
 id = "deco-chat"
 name = "deco-chat"
-version = "1.10.96"
+version = "1.10.97"
 min_herdr_version = "0.9.0"
 description = "Retired: deco.chat's runner now runs in herdr-core (deco-chat watch, or the deco.chat app). Remove this plugin: herdr plugin uninstall deco-chat"
 platforms = ["linux", "macos"]
@@ -23,9 +23,9 @@ title = "deco.chat: open this room's Claude"
 contexts = ["workspace"]
 command = ["sh", "open-room.sh"]
 
-# Ctrl+click a room link (https://chat.decocms.com/b/<id>, or the old vibebook.dev/b/<id>) in any terminal: jump to that room's workspace.
+# Ctrl+click a room link (https://chat.decocms.com/b/<id>) in any terminal: jump to that room's workspace.
 [[link_handlers]]
 id = "room-link"
 title = "Open the room's Claude"
-pattern = "^https://(chat\\.decocms\\.com|vibebook\\.dev)/b/[a-z0-9]+"
+pattern = "^https://chat\\.decocms\\.com/b/[a-z0-9]+"
 action = "open-room"

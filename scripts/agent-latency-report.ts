@@ -7,7 +7,7 @@
 // Test people (the old test domain, shared/legacy.ts) are left out. It prints the part of the email before the @, never a message.
 import { execFileSync } from "node:child_process";
 import { AGENT_LATENCY_EVENT } from "../shared/agentLatency";
-import { LEGACY_TEST_EMAIL_DOMAIN } from "../shared/legacy";
+import { LEGACY_TEST_EMAIL_DOMAIN } from "../shared/testPeople";
 
 /** The query, also for the docs (docs/workflow.md, "Agent answer times"). `?1` is the start in ms. */
 export const AGENT_LATENCY_SQL = `SELECT strftime('%Y-%m-%d', ts / 1000, 'unixepoch') AS day, coalesce(user, '') AS user,

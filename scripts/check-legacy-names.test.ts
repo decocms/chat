@@ -5,8 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { OLD_NAME } from "../shared/legacy";
-import { audit, findHits, pattern } from "./check-legacy-names";
+import { audit, findHits, OLD_NAME, pattern } from "./check-legacy-names";
 
 test("a pattern is a file, a folder (dir/), one name part (*) or any folders (**)", () => {
   expect(pattern("src/legacy.ts").test("src/legacy.ts")).toBe(true);

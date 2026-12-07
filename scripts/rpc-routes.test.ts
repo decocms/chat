@@ -195,7 +195,6 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       );
     },
     track: () => {},
-    legacy: () => {},
     pokeMe: async () => {},
     reviewsDismissed: async () => {},
     roomRead: async () => {},
@@ -2868,21 +2867,6 @@ test("the rail with folders: the body is checked, a room not yours or a folder n
   expect((await f.json("/api/rail/folders/fabc1234", { name: 3 })).status).toBe(
     400,
   );
-});
-
-test("POST legacy: the browser reports an old name; only its kinds pass", async () => {
-  const seen: string[] = [];
-  const f = fixture({ legacy: (kind) => void seen.push(kind) });
-  const post = (body: unknown) =>
-    f.app.request("/api/legacy", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  expect((await post({ kind: "app_tool" })).status).toBe(200);
-  expect((await post({ kind: "header" })).status).toBe(400);
-  expect((await post({})).status).toBe(400);
-  expect(seen).toEqual(["app_tool"]);
 });
 
 test("the card of a post on X: a bad id, no post, the limit and a post (Viktor #7119)", async () => {

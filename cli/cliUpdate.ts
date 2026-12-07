@@ -1,7 +1,6 @@
 // The deco-chat CLI inside the deco.chat app: whether a path is the app's copy, which macOS app owns this CLI, and the
 // ~/.local/bin links to it. The app updates itself (decocms/chat-desktop src/app_update.rs): no update code here.
 import { lstatSync, mkdirSync, readlinkSync, renameSync, symlinkSync } from "node:fs";
-import { OLD_CLI } from "../shared/legacy";
 
 export const PKG = "@decocms/chat";
 
@@ -34,13 +33,13 @@ export function ownerApp(platform: string, execPath: string, home: string): stri
 }
 
 /**
- * Make ~/.local/bin/deco-chat and its old name links to `binary` (the app's own CLI), replacing a file or another link
+ * Make ~/.local/bin/deco-chat a link to `binary` (the app's own CLI), replacing a file or another link
  * there (install.sh's link, an older app). Returns the links it changed. Never throws.
  */
 export function linkCli(binary: string, home: string): string[] {
   const dir = `${home.replace(/\/+$/, "")}/.local/bin`;
   const changed: string[] = [];
-  for (const name of ["deco-chat", OLD_CLI]) {
+  for (const name of ["deco-chat"]) {
     const link = `${dir}/${name}`;
     try {
       const st = lstatSync(link, { throwIfNoEntry: false });

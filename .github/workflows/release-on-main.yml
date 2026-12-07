@@ -58,8 +58,8 @@ jobs:
             gh workflow run "$1" --repo "$REPO" --ref "$tag"
             echo "Started $1 on $tag."
           }
-          if npm view "@decocms/chat@$v" version >/dev/null 2>&1 && npm view "vibebook.dev@$v" version >/dev/null 2>&1; then
-            echo "@decocms/chat@$v and vibebook.dev@$v are on npm."
+          if npm view "@decocms/chat@$v" version >/dev/null 2>&1; then
+            echo "@decocms/chat@$v is on npm."
           else
             start publish-cli.yml
           fi
