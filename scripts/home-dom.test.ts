@@ -1407,6 +1407,31 @@ test("account switch while navigation code loads drops private intent and cannot
   );
 });
 
+test("search: Tab from the last star comes back to the field and stays in the dialog (#831)", async () => {
+  const { controller, trigger, code } = await pendingNavigation();
+  controller.openSearch(trigger);
+  code.resolve(NavigationDialogs);
+  await flush();
+  await waitForView(document, '[role="combobox"]');
+  const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+  const stars = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "[data-search] button[data-favorite-star]",
+    ),
+  ];
+  expect(stars.length).toBeGreaterThan(0);
+  const last = stars.at(-1)!;
+  last.focus();
+  last.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  expect(document.activeElement === input).toBe(true);
+});
+
 test("search: the recent places are the first group, each with its room and thread, and typing takes them away", async () => {
   const { controller, trigger, code } = await pendingNavigation();
   controller.openSearch(trigger);
