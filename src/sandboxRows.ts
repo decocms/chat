@@ -2,22 +2,34 @@ import * as z from "zod/mini";
 import { LEGACY_PRODUCT } from "../shared/legacyProduct";
 import { SandboxCard, RoomSandbox } from "../shared/schemas";
 
-/** The OAuth client name of a sandbox's CLI login. Grants made before Nov 2026 have the old one (stored data). */
+/** The OAuth client names of new logins: a sandbox's CLI and the CLI. */
 export const SANDBOX_CLIENT = "deco-chat sandbox";
+export const CLI_CLIENT = "deco-chat CLI";
+
+// TEMPORARY (chore/migrate-legacy-values; the follow-up pull request removes it): logins made before Nov 2026 carry
+// the old client name. The one-off script scripts/oneoff/migrate-legacy-values.ts renames it in D1 and in the OAuth
+// client registrations, but the grants seal it in their props, which nothing can rewrite: they expire by 2027-01-06.
+/** Old client name → its new name. */
+export const LEGACY_CLIENT_NAMES: Record<string, string> = {
+  [`${LEGACY_PRODUCT} CLI`]: CLI_CLIENT,
+  [`${LEGACY_PRODUCT} sandbox`]: SANDBOX_CLIENT,
+};
+/** The client name to store and to put in the person-wide agent id (`c_<email>|<client>`, src/agent.ts). */
+export const clientName = (client: string) =>
+  LEGACY_CLIENT_NAMES[client] ?? client;
+/** TEMPORARY: the person-wide agent id that the same login had before the migration, or null when it had the same. */
+export const legacyAgentId = (email: string, client: string) => {
+  const name = clientName(client);
+  const old = Object.keys(LEGACY_CLIENT_NAMES).find(
+    (k) => LEGACY_CLIENT_NAMES[k] === name,
+  );
+  return old ? `c_${email}|${old}` : null;
+};
+/** Sandbox client names that agent rows and grant metadata may hold. TEMPORARY: the old one goes with the follow-up. */
 export const SANDBOX_CLIENTS = [
   SANDBOX_CLIENT,
   `${LEGACY_PRODUCT} sandbox`,
 ] as const;
-
-/** The client name in the person-wide agent id (`c_<email>|<client>`, src/agent.ts). A new login of the CLI or of a
- *  sandbox registers the new client name; the id keeps the old one (stored agent ids), so the agent and its read
- *  cursor stay the same. */
-export const OLD_CLIENT_NAMES: Record<string, string> = {
-  "deco-chat CLI": `${LEGACY_PRODUCT} CLI`,
-  [SANDBOX_CLIENT]: `${LEGACY_PRODUCT} sandbox`,
-};
-export const agentIdClient = (client: string) =>
-  OLD_CLIENT_NAMES[client] ?? client;
 
 const ObjectRow = z.record(z.string(), z.unknown());
 const Target = z.extend(z.pick(SandboxCard, { id: true, vm_id: true }), {
