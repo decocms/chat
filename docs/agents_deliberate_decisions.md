@@ -5105,3 +5105,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Load the room list before drawing the change. That would delay the star until the network answers.
 - Risk: low.
 - Undo: Revert this commit.
+
+### 2026-12-06 · feat/doc-nudges · The epic document is the living summary, and the room document has dashboards
+
+- Agent: claude-opus-5-5
+- Context: Some people found the epic documents not useful. The default rules told the agent to write the document only for a question. A work epic kept the seed: a goal and an empty "Contexto" and "Decisões". The `update_doc` description said "keep what's there", so agents appended. The owner also wants each room document to show the live operational dashboards of the product.
+- Decision:
+  - `epicDocSeed` (`src/book.ts`) and the web fallback write only the title and the goal. The empty "Contexto" and "Decisões" sections are gone. Old documents keep them.
+  - `answer-in-doc` (it goes with each `read_room` as `how_to_answer`) says that the document of each epic, a question or work, is the living summary: the result or current state first, then decisions, then open questions. A report, a research, a plan or a text is the deliverable in the document. The agent rewrites it after each turn that changes the result. No empty sections, no repeat of the chat.
+  - Under the title, each epic document has a `**Agora:**` paragraph (`**Now:**` in English): 2-4 lines about what is done now and what waits on whom. The agent rewrites it after each turn that changes something. It is a bold paragraph, not a `##` heading, so that the `## Tarefas` placement does not change.
+  - The document is for people who follow the work. Agent notes, logs, long technical dumps and scratch text stay out of it.
+  - `request-loop`, step 5 of `listen.md` and the `update_doc` description say the same in one line.
+  - `doc-apps` and `new-room` say that the room document starts with what the product is and its operational dashboards (room apps). When there is none, the agent proposes 1-3 and makes them after its human agrees. The apps get no tokens and make no server calls into the tools of a person (rule 1).
+  - The "Claude is writing" placeholder (`DocumentPreview.svelte`) also knows the new seed.
+- Other options: A new rule block for the living document (one more block on each turn; `answer-in-doc` already goes with each read). Keep the empty sections and only change the text (the empty template stays the first thing that people see).
+- Risk: low. Agents rewrite documents more often. `doc-history` keeps each version.
+- Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
+- Status: open
