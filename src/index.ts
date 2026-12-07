@@ -70,8 +70,8 @@ import { recordOldRoute } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
 import { recorderEmail } from "../shared/call";
-import { LiveBody, NotifyDmBody, RecordedBody } from "../shared/schemas";
-import { notifyDm } from "./notifyDm";
+import { LiveBody, CardExpenseDmBody, RecordedBody } from "../shared/schemas";
+import { cardExpenseDm } from "./cardExpenseDm";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
@@ -167,12 +167,12 @@ export type Env = {
   CALL_RECORD_ROOMS?: string;
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
-  /** DMs from other deco systems (src/notifyDm.ts, POST /api/notify/dm): the secret they send and the person account
-   *  that the DM comes from (missing: no DM is sent), and, only while a new system is tested, the people who can get
-   *  one (emails with commas; delete it after the test). */
-  SYSTEM_DM_SECRET?: string;
-  SYSTEM_DM_SENDER?: string;
-  SYSTEM_DM_TEST_ONLY_TO?: string;
+  /** The corporate card expense notice (src/cardExpenseDm.ts, POST /api/notify/card-expense): the secret that
+   *  Finance's system sends and the person account that the DM comes from (missing: no DM is sent), and, only while
+   *  it is tested, the people who can get one (emails with commas; delete it after the test). */
+  CARD_EXPENSE_DM_SECRET?: string;
+  CARD_EXPENSE_DM_SENDER?: string;
+  CARD_EXPENSE_DM_TEST_ONLY_TO?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
@@ -510,17 +510,17 @@ app.post("/api/calls/recorded", async (c) => {
   // The people of the call: the recorder shares the recording in Grain with them.
   return c.json({ emails: await callRecorded(c.env, body.data) });
 });
-// A DM from another deco system to one person (src/notifyDm.ts), for example the corporate card notice.
-app.post("/api/notify/dm", async (c) => {
-  const secret = c.env.SYSTEM_DM_SECRET;
+// The corporate card expense notice: a DM to the card's owner for each new purchase (src/cardExpenseDm.ts).
+app.post("/api/notify/card-expense", async (c) => {
+  const secret = c.env.CARD_EXPENSE_DM_SECRET;
   if (
     !secret ||
     !safeEqual(c.req.header("authorization") ?? "", `Bearer ${secret}`)
   )
     return c.text("forbidden", 403);
-  const body = NotifyDmBody.safeParse(await c.req.json().catch(() => null));
+  const body = CardExpenseDmBody.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.text("bad request", 400);
-  const out = await notifyDm(c.env, body.data, {
+  const out = await cardExpenseDm(c.env, body.data, {
     openDm: (env, from, to) => openDmWith(env, from, to),
     post: (env, room, from, text, key) =>
       bookStub(c.env, room).humanPost(room, from, text, "main", false, {
@@ -530,7 +530,7 @@ app.post("/api/notify/dm", async (c) => {
   if (!out.ok) return c.json({ ok: false, error: out.error }, out.status);
   // The DM shows in both lists at once (as a DM opened by hand: services.connect).
   c.executionCtx.waitUntil(poke(c.env, [out.from, out.to], { t: "me" }));
-  c.executionCtx.waitUntil(track(c.env, "notify_dm_sent", { user: out.from }));
+  c.executionCtx.waitUntil(track(c.env, "card_expense_dm_sent", { user: out.from }));
   return c.json({ ok: true, room: out.room, id: out.id });
 });
 // The live transcript: each short part of the call, as it is said (Book.callTranscript).

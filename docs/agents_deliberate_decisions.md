@@ -5083,17 +5083,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
-### 2026-12-07 · feat/notify-dm · A DM from another deco system comes from a person account
+### 2026-12-07 · feat/notify-dm · The corporate card expense notice is a DM from a person account
 
 - Agent: claude-opus-5-5
 - Context: Finance needs to send each person a private notice of each new corporate card purchase (Studio card DECO-2048). WhatsApp cannot send a DM yet. Pelinsari asked for a deco.chat DM, sent only to him while it is tested.
 - Decision:
-  - A new route `POST /api/notify/dm`, with a bearer secret `SYSTEM_DM_SECRET`, as the recorder's routes do. It is not an MCP tool, because the caller is a Worker without a person's session.
-  - The DM comes from `SYSTEM_DM_SENDER`, a person account of the company, not from a new kind of author. A DM is a room of two people (`books.dm`), so a person account keeps the DM list, the push and the native clients as they are.
-  - `SYSTEM_DM_TEST_ONLY_TO` is a list for the test only (Pelinsari: it must not stay in production). While it is set, only these people get a DM. For the test it is `pelinsari@deco.cx`. When it is deleted, each person that the sender can DM gets one.
-  - The names start with `SYSTEM_DM_`, so other notices later do not share them (Pelinsari).
+  - A new route `POST /api/notify/card-expense`, with a bearer secret `CARD_EXPENSE_DM_SECRET`, as the recorder's routes do. It is not an MCP tool, because the caller is a Worker without a person's session. The route and the secrets are for this notice only (Pelinsari: a later notice gets its own).
+  - The DM comes from `CARD_EXPENSE_DM_SENDER`, a person account of the company, not from a new kind of author. A DM is a room of two people (`books.dm`), so a person account keeps the DM list, the push and the native clients as they are.
+  - `CARD_EXPENSE_DM_TEST_ONLY_TO` is a list for the test only (Pelinsari: it must not stay in production). While it is set, only these people get a DM. For the test it is `pelinsari@deco.cx`. When it is deleted, each person that the sender can DM gets one.
+  - The names start with `CARD_EXPENSE_DM_`, so other notices later do not share them (Pelinsari).
   - The sender cannot DM itself (403), so a wrong `to` does not post in its own "Você".
 - Other options: A bot author for system DMs (each check of `author` would need a change, and the native clients would need a new author). An MCP tool for agents (the caller has no session). Nobody when the list is missing (the list would have to stay in production).
-- Risk: low. The route does nothing until `SYSTEM_DM_SECRET` and `SYSTEM_DM_SENDER` are set. Without `SYSTEM_DM_TEST_ONLY_TO` a caller with the secret can DM any colleague of the sender. A person must make these secrets (`wrangler secret put`), as AGENTS.md says.
+- Risk: low. The route does nothing until `CARD_EXPENSE_DM_SECRET` and `CARD_EXPENSE_DM_SENDER` are set. Without `CARD_EXPENSE_DM_TEST_ONLY_TO` a caller with the secret can DM any colleague of the sender. A person must make these secrets (`wrangler secret put`), as AGENTS.md says.
 - Undo: Revert the commit. Delete the three secrets.
 - Status: open

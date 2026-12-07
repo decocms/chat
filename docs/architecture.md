@@ -114,13 +114,13 @@ There are two adapters:
 
 `scripts/replica.test.ts` runs one contract against both adapters. The IndexedDB adapter runs on a small in-memory fake (`scripts/fake-indexeddb.ts`). The `fake-indexeddb` package was not added because it uses too much memory in the test runs.
 
-### A DM from another deco system
+### The corporate card expense notice
 
-Another deco system can send one person a DM (`POST /api/notify/dm`, `src/notifyDm.ts`). The first use is the corporate card notice: each new card purchase goes to the card's owner.
+Finance's system sends the card's owner a DM for each new corporate card purchase (`POST /api/notify/card-expense`, `src/cardExpenseDm.ts`).
 
-- The request has `Authorization: Bearer <SYSTEM_DM_SECRET>` and the body `{ to, text, key }` (`NotifyDmBody`). Without `SYSTEM_DM_SECRET` the route answers 403.
-- The DM comes from `SYSTEM_DM_SENDER`, a person account of the company. A colleague can DM a colleague without a message request (`canDm`), so the DM opens at once (`openDmWith`). A person that the sender cannot DM (no account, or not a colleague) gets nothing: the route answers 404.
-- `SYSTEM_DM_TEST_ONLY_TO` is only for the test of a new system: while it is set (emails with commas), only these people get a DM (403 for the others). Delete it when the test is done.
+- The request has `Authorization: Bearer <CARD_EXPENSE_DM_SECRET>` and the body `{ to, text, key }` (`CardExpenseDmBody`). Without `CARD_EXPENSE_DM_SECRET` the route answers 403.
+- The DM comes from `CARD_EXPENSE_DM_SENDER`, a person account of the company. A colleague can DM a colleague without a message request (`canDm`), so the DM opens at once (`openDmWith`). A person that the sender cannot DM (no account, or not a colleague) gets nothing: the route answers 404.
+- `CARD_EXPENSE_DM_TEST_ONLY_TO` is only for the test of a new system: while it is set (emails with commas), only these people get a DM (403 for the others). Delete it when the test is done.
 - The post is `Book.humanPost` as the sender, with `key` as its `client_id`. A retry with the same key and text is the same message (see "One send, one message"). The person gets the push of a DM.
 
 ### One send, one message
