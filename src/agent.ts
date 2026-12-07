@@ -1868,21 +1868,24 @@ async function call(
           }
           // The router (src/router.ts): rooms whose new messages it handled (ignored/answered) don't wake this Claude;
           // its cursor moves past them, and the next check sees nothing new there.
+          // Only past the messages the gate decided (its upTo), never to the room's newest: one that came while it asked
+          // the model is decided at the next check (the loop below goes round again while the room has unread).
           if (routed && r.results.length) {
             const keep = [];
             for (const b of r.results) {
-              if (
-                await gate(env, me, b.id).catch(
-                  (e) => (console.error("router gate", String(e)), true),
-                )
-              )
-                keep.push(b);
+              const g = await gate(env, me, b.id).catch(
+                (e) => (
+                  console.error("router gate", String(e)),
+                  { wake: true, upTo: 0 }
+                ),
+              );
+              if (g.wake) keep.push(b);
               else
                 await db
                   .prepare(
-                    `UPDATE agent_reads SET last_id = (SELECT coalesce(last_msg_id, 0) FROM books WHERE id = ?) WHERE agent = ? AND book_id = ?`,
+                    `UPDATE agent_reads SET last_id = max(last_id, ?) WHERE agent = ? AND book_id = ?`,
                   )
-                  .bind(b.id, me.agent, b.id)
+                  .bind(g.upTo, me.agent, b.id)
                   .run();
             }
             r.results = keep;

@@ -332,14 +332,17 @@ export async function decideMessage(
  * The listener's gate: the new messages of one room for this agent, each decided once per person (src/book.ts
  * routeOnce: one decision in flight per message and person in the room's DO, then router_log), answers posted, every
  * routed message acked under it by the router (so the room shows what happened and nothing is left "unacked").
- * true = wake the Claude (it reads everything new as before); false = the cursor moves past them.
+ * wake true = wake the Claude (it reads everything new as before); false = the cursor moves past them, up to `upTo`:
+ * the newest message this gate decided. Never the room's newest message at the end: one that came while the gate asked
+ * the model (seconds), or past routerInput's 30, was not decided here and must wait for the next check (Dex, Dec 2026:
+ * a message for the agent was skipped and it read it only when called again).
  */
 export async function gate(
   env: Env,
   me: { email: string; agent: string },
   bookId: string,
   rulesOnly = false,
-): Promise<boolean> {
+): Promise<{ wake: boolean; upTo: number }> {
   const db = env.DB;
   const since =
     (
@@ -350,10 +353,11 @@ export async function gate(
         .bind(me.agent, bookId)
         .first<{ last_id: number }>()
     )?.last_id ?? 0;
-  if (!since) return true; // a new agent reads the room first
+  if (!since) return { wake: true, upTo: since }; // a new agent reads the room first
   const stub = bookStub(env, bookId);
   const input = await stub.routerInput(bookId, since, me.email);
-  if (!input.messages.length) return true;
+  if (!input.messages.length) return { wake: true, upTo: since };
+  const upTo = Math.max(since, input.upTo ?? 0, ...input.messages.map((m) => m.id));
   let wake = false,
     routed = 0;
   let seats: Awaited<ReturnType<typeof seatsOf>> | undefined;
@@ -371,7 +375,7 @@ export async function gate(
       continue;
     }
     // A burst (more than MAX_ROUTED undecided messages) is real work: wake without asking the model about the rest.
-    if (!rulesOnly && ++routed > MAX_ROUTED) return true;
+    if (!rulesOnly && ++routed > MAX_ROUTED) return { wake: true, upTo };
     const out = await stub.routeOnce(
       bookId,
       me.email,
@@ -382,7 +386,7 @@ export async function gate(
     if (out !== "skip" && out.decision === "wake" && !wake)
       wake = await forMe(out.to_ids);
   }
-  return wake;
+  return { wake, upTo };
 }
 
 /** The router's pick of the agent (src/router-jev.ts whichOf), with each agent's kind, role and recent threads (the

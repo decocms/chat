@@ -89,7 +89,7 @@ function fixture(over: Record<string, unknown> = {}) {
     const room = { ...stub, agentWork: async () => ({}), routeOnce: (b: string, email: string, agent: string, id: number, rulesOnly?: boolean) => decideMessage(e, room as never, { email, agent }, b, id, rulesOnly) };
     return e;
   };
-  const listen = (name: string, hooks: Hooks = {}) => gate(env(hooks), { email: ME, agent: `s_${name}` }, ROOM);
+  const listen = async (name: string, hooks: Hooks = {}) => (await gate(env(hooks), { email: ME, agent: `s_${name}` }, ROOM)).wake;
   return { db, acks, posts, listen };
 }
 
