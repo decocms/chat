@@ -6,6 +6,7 @@ import {
 } from "../web/features/notifications/reconcile";
 import type { PushApi } from "../web/features/notifications/api";
 import { createPushApi } from "../web/features/notifications/api";
+import { link } from "../shared/inline";
 import { notificationPolicy } from "../web/features/notifications/policy";
 import {
   notificationFrom,
@@ -551,4 +552,34 @@ test("a notification's title is who wrote, then the room; an agent is just Agent
   );
   expect(title({ author: "ai" }, "Produto")).toBe("@vibe · Produto");
   expect(title({ author: "ana@x.test" }, null)).toBe("Ana");
+});
+test("foreground policy: a mention link to my uid is a mention, whatever its label (mentions as links)", () => {
+  const uid = "0123456789abcdef0123456789";
+  const other = "fedcba9876543210fedcba9876";
+  const room = {
+    me: "me@example.test",
+    uids: { "me@example.test": uid, "ana@example.test": other },
+    messages: [] as { id: number; author: string }[],
+  };
+  const policy = (text: string, kind?: "agent") =>
+    notificationPolicy(
+      { text, author: "ana@example.test", thread: "other", kind },
+      room,
+      "main",
+      false,
+      { notifications: true, sound: true },
+      () => null,
+    );
+  // Stored as the composer and the server write it: a link to the uid, the label a display name.
+  const mine = `oi ${link("person", uid, "Tiago Gimenes")}, olha isso`;
+  expect(policy(mine).mentioned).toBe(true);
+  // An agent's line that mentions me by link alerts me too.
+  expect(policy(mine, "agent")).toMatchObject({ mentioned: true, chime: true });
+  // A link to someone else is not a mention of me, and an agent line with it stays silent.
+  const theirs = `oi ${link("person", other, "me")}`;
+  expect(policy(theirs).mentioned).toBe(false);
+  expect(policy(theirs, "agent")).toMatchObject({
+    mentioned: false,
+    chime: false,
+  });
 });
