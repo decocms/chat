@@ -11,4 +11,5 @@ export const WEBHOOK_KIND = "webhook";
  *  shared/call.ts). It is in no room's `members`, so nothing that works on members (the people list, mention mail,
  *  push, the digest, a DM, the agent wake) sees it. Its lines are under no human's email: no human's agent reads one
  *  as `from_your_human`. */
-export const webhookBotEmail = (hookId: string) => `hook-${hookId}@webhook.invalid`;
+export const webhookBotEmail = (hookId: string) =>
+  `hook-${hookId}@webhook.invalid`;
