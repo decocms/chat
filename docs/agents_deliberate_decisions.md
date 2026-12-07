@@ -5178,3 +5178,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The menu entry is easy to miss, and it is not on the main thread.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-07 · fix/pinned-app-popover · The live pin window goes to body
+
+- Agent: claude-opus-5-5
+- Context: The live pin's window (`LiveFrame`, `position: fixed`) is drawn inside the "Fixados" slide of the room sidebar. The slide has a `translate`, so it is the containing block of the window, and the sidebar's `overflow-hidden` clips the window to the sidebar column. On a wide window, the left part of the window was cut off. The report said that the pin was a room app, but a pinned room app (`kind: "app"`) opens in the apps pane through `onopenapp`. The only floating window from a pin is `LiveFrame`.
+- Decision: Portal `LiveFrame` to `<body>` (the bits-ui `Portal`), so it is fixed to the viewport again on desktop and phones (the phone drawer also moves its content). The slide keeps its motion. A DOM test checks that the window is a child of `<body>` and that a pinned app calls `onopenapp` and opens no window.
+- Other options: Remove the `translate` from the slide (the slide loses part of its motion, and the phone drawer has the same problem). Open a live pin that points to a room app in the apps pane (a guess about the URL; no data showed that shape).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
