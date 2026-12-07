@@ -126,6 +126,36 @@ test("the hub's own errors: no session is fatal with its message, deco.chat unre
   });
 });
 
+test("a session refresh that is only for a moment is transient: a listen waits instead of exiting 75 (Dex, Dec 2026)", async () => {
+  // The CLI's session() in the hub: die(…, 75) throws { code: 75 } (no network during a dark wake, the session locked
+  // by another process, a 5xx of /oauth/token); a system error carries a string code (getaddrinfo ENOTFOUND).
+  for (const err of [
+    Object.assign(new Error("deco.chat unreachable: getaddrinfo ENOTFOUND chat.test"), { code: 75 }),
+    Object.assign(new Error("deco.chat session is locked by another process"), { code: 75 }),
+    Object.assign(new Error("getaddrinfo ENOTFOUND chat.test"), { code: "ENOTFOUND" }),
+  ]) {
+    const f = fixture({
+      session: async () => {
+        throw err;
+      },
+    });
+    const a = await f.proxy.mcp(req(1, "tools/call"), {});
+    expect(a).toMatchObject({ upstream: false, error: "transient", status: 503 });
+    expect(JSON.parse(a.body).error).toBe(err.message);
+    expect(
+      await f.proxy.put(`${ORIGIN}/api/upload/x`, "text/plain", new Uint8Array([1])),
+    ).toMatchObject({ error: "transient", status: 503 });
+    expect(f.calls).toHaveLength(0);
+  }
+  // A login a person must redo stays fatal (die's default code 1).
+  const refused = fixture({
+    session: async () => {
+      throw Object.assign(new Error("Could not refresh the session."), { code: 1 });
+    },
+  });
+  expect(await refused.proxy.mcp(req(1, "tools/call"), {})).toMatchObject({ error: "fatal", status: 502 });
+});
+
 test("put: only a one-time URL on the session's deco.chat", async () => {
   const f = fixture();
   expect(

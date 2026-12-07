@@ -29,6 +29,7 @@ import { homedir, hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
+import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
 import { menuOf } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
 import {
@@ -116,8 +117,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.88" */
-const VERSION = "1.10.88";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.90" */
+const VERSION = "1.10.90";
 /** The npm package (Gimenes #5917, #6702). The old one moves to it on update. */
 const OLD_PKG = OLD_NPM_PACKAGE;
 // The deco.chat names (Gimenes #6527, #6547: wave 1, both names work). Each variable gets both names here
@@ -550,6 +551,8 @@ async function session(): Promise<Session> {
       return quit(
         "Session expired. Ask your human to run, in their own terminal: deco-chat login",
       );
+    // No network (a laptop in a dark wake, Wi-Fi coming back): for a moment, like a 5xx (exit 75; the hub answers it
+    // as transient, cli/hubProxy.ts), not the raw fetch error that the hub took for a login problem.
     const r = await fetch(`${s.origin}/oauth/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -558,7 +561,9 @@ async function session(): Promise<Session> {
         refresh_token: s.refresh_token,
         client_id: s.client_id,
       }),
-    });
+    }).catch((e: Error) =>
+      quit(`deco.chat unreachable: ${e.message}; try again in a moment`, 75),
+    );
     if (r.status === 400 || r.status === 401)
       return quit(
         "Could not refresh the session. Ask your human to run, in their own terminal: deco-chat login",
@@ -3281,11 +3286,14 @@ async function ensureHub(): Promise<number | null> {
   }
   let port = hubPort();
   if (port) return port;
+  // The binary can be missing for a moment (setup.sh swaps the app's bundle): the next try starts it.
   spawn(process.execPath, [...SELF, "hub"], {
     detached: true,
     stdio: "ignore",
     env: process.env,
-  }).unref();
+  })
+    .on("error", () => {})
+    .unref();
   for (let i = 0; i < 50 && !port; i++) {
     await new Promise((r) => setTimeout(r, 100));
     port = hubPort();
@@ -3294,16 +3302,23 @@ async function ensureHub(): Promise<number | null> {
 }
 /** The hub's port, started if it isn't running. No hub, no call: the CLI never talks to deco.chat by itself. */
 let hubKnown: number | null = null;
+/** A listen sets it once it listens (cli/hubGrace.ts): a hub that is not up is then a transient error for HUB_GRACE_MS
+ *  (its loops wait and try again), not exit 75. */
+let hubGrace = 0,
+  hubMissingSince = 0;
 async function hubOrDie(): Promise<number> {
   if (hubKnown && hubPort() === hubKnown) return hubKnown;
   hubKnown = await ensureHub().catch(() => null);
-  return (
-    hubKnown ??
-    die(
-      `The local deco-chat hub did not start (${HUB}). Run \`${CLI_NAME()} hub\` in a terminal to see why.`,
-      75,
-    )
-  );
+  if (hubKnown) {
+    hubMissingSince = 0;
+    return hubKnown;
+  }
+  const miss = hubMissing(hubMissingSince, Date.now(), hubGrace);
+  hubMissingSince = miss.since;
+  const msg = `The local deco-chat hub did not start (${HUB}). Run \`${CLI_NAME()} hub\` in a terminal to see why.`;
+  if (miss.action === "wait")
+    throw Object.assign(new Error(msg), { transient: true });
+  return die(msg, 75);
 }
 /** A public read of deco.chat (the update checks), through the hub. */
 async function hubPublic(path: string): Promise<Response | null> {
@@ -4426,6 +4441,9 @@ async function main() {
       };
       // A hub without its socket (Node < 22, DECO_CHAT_NO_HUB) hears no pokes: long-poll the server through it below.
       const port = await hubOrDie();
+      // From here every call is in a loop that waits and tries again: a hub that goes away (an app update replaces
+      // it) is waited for, not an exit (cli/hubGrace.ts).
+      hubGrace = HUB_GRACE_MS;
       if (readJson<{ socket?: boolean } | null>(HUB, null)?.socket !== false) {
         // agent + pid: the hub tells the server which sessions live on this machine while their Claude lives
         // (src/agentPresence.ts).
