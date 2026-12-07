@@ -1,16 +1,20 @@
 import * as z from "zod/mini";
+import { LEGACY_PRODUCT } from "../shared/legacyProduct";
 import { SandboxCard, RoomSandbox } from "../shared/schemas";
 
 /** The OAuth client name of a sandbox's CLI login. Grants made before Nov 2026 have the old one (stored data). */
 export const SANDBOX_CLIENT = "deco-chat sandbox";
-export const SANDBOX_CLIENTS = [SANDBOX_CLIENT, "vibebook sandbox"] as const;
+export const SANDBOX_CLIENTS = [
+  SANDBOX_CLIENT,
+  `${LEGACY_PRODUCT} sandbox`,
+] as const;
 
 /** The client name in the person-wide agent id (`c_<email>|<client>`, src/agent.ts). A new login of the CLI or of a
  *  sandbox registers the new client name; the id keeps the old one (stored agent ids), so the agent and its read
  *  cursor stay the same. */
-const OLD_CLIENT_NAMES: Record<string, string> = {
-  "deco-chat CLI": "vibebook CLI",
-  [SANDBOX_CLIENT]: "vibebook sandbox",
+export const OLD_CLIENT_NAMES: Record<string, string> = {
+  "deco-chat CLI": `${LEGACY_PRODUCT} CLI`,
+  [SANDBOX_CLIENT]: `${LEGACY_PRODUCT} sandbox`,
 };
 export const agentIdClient = (client: string) =>
   OLD_CLIENT_NAMES[client] ?? client;

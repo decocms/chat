@@ -88,7 +88,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - A case that fails runs two more times. It passes only if both of those pass (2 of 3). A false yes is counted when the case still fails.
   - The compare fails when a part of the pull request is under 100% or has a false yes, as well as when a score goes down. A part that main does not have must also pass all its cases.
   - The D1 cases are their own part ("acordar (D1)"). The bench prints only their number and note, never their text, because the repository and its CI logs are public.
-  - The bench reads the database `chat` with `bunx wrangler` (it read `vibebook` with `npx`, which does not exist, so `--d1` never worked). CI needs only `CLOUDFLARE_API_TOKEN`; the account ID is in `wrangler.jsonc`.
+  - The bench reads the database `chat` with `bunx wrangler` (it read `deco-chat` with `npx`, which does not exist, so `--d1` never worked). CI needs only `CLOUDFLARE_API_TOKEN`; the account ID is in `wrangler.jsonc`.
 - Other options: Run each case 3 times always (3 times the cost). Fail on the first miss (Jev's noise fails good pull requests). Keep the D1 cases in the same part as the repository cases.
 - Risk: medium. A pull request that does not touch the router's behavior can fail on a case that Jev misses 2 of 3 times. Then fix the question or the case, or ask a human.
 - Undo: Revert the commit, and delete the `CLOUDFLARE_API_TOKEN` secret.
@@ -231,7 +231,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 - Agent: claude-opus-5-5
 - Context: The human told me to remove all Markdown files except `README.md`.
-- Decision: I kept `claude-plugin/commands/*.md`, `claude-plugin/skills/vibebook/SKILL.md` and `herdr-plugin/README.md`.
+- Decision: I kept `claude-plugin/commands/*.md`, `claude-plugin/skills/deco-chat/SKILL.md` and `herdr-plugin/README.md`.
 - Other options: Remove them. That breaks the Claude Code plugin, because these files are its commands and skill. The herdr marketplace shows the herdr README.
 - Risk: low
 - Undo: Delete the three files. Then remove the commands and the skill from the plugin.
@@ -303,7 +303,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: The human told me to rewrite all Markdown files in STE, including `claude-plugin/commands/*.md` and `SKILL.md`. These files are the prompts that agents in other repositories follow.
 - Decision: I kept each command, tool name and rule, and changed only the sentences. I removed the "Gui #NNNN" references. I increased the plugin version to 0.24.13, so that the herdr runner restarts running Claudes with the new text.
 - Other options: Keep the version. Then running Claudes keep the old text until the next release.
-- Risk: medium. A change of words in a prompt can change agent behavior. Test `/vibebook:listen` in a test room before the merge.
+- Risk: medium. A change of words in a prompt can change agent behavior. Test `/deco-chat:listen` in a test room before the merge.
 - Undo: Revert the four files and the version.
 - Status: open
 
@@ -385,7 +385,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `listen.md` said `start_epic`, `open_doc`, then `update_doc`. `start_epic` with `answer: true` opens the document itself. All copies now say `start_epic` with `answer: true`.
   - The app height rule (`containerDimensions`, no scrollbars) and the `doc-history`, `router-feedback`, `live-page` and `choices` rules were not in the MCP instructions. They are there now.
   - `reply_quote` was not in the skill. `how_to_answer` had extra rules (`from_message_id`, no "Resposta:" paragraph, small talk stays in the chat, the existing answer epic in `read_room`). All copies have them now.
-  - The skill and `llms.txt` did not have the approval rule of the MCP instructions (tell your human what, who and the results before you act outside vibebook). All copies have it now.
+  - The skill and `llms.txt` did not have the approval rule of the MCP instructions (tell your human what, who and the results before you act outside deco-chat). All copies have it now.
   - `report_issue` kinds were only in the tool description. The `acks` block names them.
   - The "Gui #NNNN" references in the MCP instructions and `llms.txt` are removed.
 - Risk: medium. The words of the MCP instructions changed, and agents follow them. No tool name, argument or JSON shape changed.
@@ -519,8 +519,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-18 · chore/remove-migration · The migration code leaves after one copy
 
 - Agent: claude-opus-5-5
-- Context: The first copy from vibebook.dev to chat.decocms.com passed. The human said that vibebook.dev retires, so no final copy runs before a switch.
-- Decision: I removed `src/migrate.ts`, the `Book` migrate methods, the `/migrate/*` route, `MIGRATE_TOKEN` in `Env` and `scripts/migrate.ts`. The `migration-dump/` line stays in `.gitignore` while local dumps exist. Data written on vibebook.dev after the copy stays there.
+- Context: The first copy from chat.decocms.com to chat.decocms.com passed. The human said that chat.decocms.com retires, so no final copy runs before a switch.
+- Decision: I removed `src/migrate.ts`, the `Book` migrate methods, the `/migrate/*` route, `MIGRATE_TOKEN` in `Env` and `scripts/migrate.ts`. The `migration-dump/` line stays in `.gitignore` while local dumps exist. Data written on chat.decocms.com after the copy stays there.
 - Other options: Keep the code until a final copy at the switch.
 - Risk: medium
 - Undo: Revert this commit.
@@ -558,7 +558,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-18 · fix/chat-previews · Worker Previews get their own storage, email and secret
 
 - Agent: claude-opus-5-5
-- Context: The human asked for working branch previews of `chat` and for `wrangler.jsonc` to be the `chat` configuration (the vibebook configuration is removed). Worker Previews inherit no bindings, so a preview build without a `previews` block fails or gives error 1101.
+- Context: The human asked for working branch previews of `chat` and for `wrangler.jsonc` to be the `chat` configuration (the deco-chat configuration is removed). Worker Previews inherit no bindings, so a preview build without a `previews` block fails or gives error 1101.
 - Decision: The `previews` block binds new resources in the deco account: D1 `chat-preview`, KV `chat-preview-oauth`, R2 `chat-preview-files`. Each Preview gets its own Durable Object storage. The Preview base config has its own random `SESSION_SECRET`. Previews also get `EMAIL`, because sign-in is by emailed code. Preview builds are on in Workers Builds.
 - Other options: Bind Previews to the production D1, KV and R2 (real data in public preview URLs). Give Previews no `EMAIL` (nobody can sign in).
 - Risk: medium
@@ -588,7 +588,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-18 · feat/ws-json-rpc · The CLI hub moves to JSON-RPC, old CLIs keep tagged JSON
 
 - Agent: claude-opus-5-5
-- Context: The `vibebook listen` hub of the installed CLI holds a socket to the `Person` object (through `/mcp`) and reads `m.t`. The human said to move the CLI to the new format and keep the legacy one.
+- Context: The `deco-chat listen` hub of the installed CLI holds a socket to the `Person` object (through `/mcp`) and reads `m.t`. The human said to move the CLI to the new format and keep the legacy one.
 - Decision: CLI 1.6.21 connects to `/mcp?wire=jsonrpc`. It reads JSON-RPC notifications, and also the tagged JSON of an older server. The `Person` object tags each socket when it accepts it (`socketWire`): `/ws-me` and `?wire=jsonrpc` get JSON-RPC, plain `/mcp` gets the tagged JSON. I selected a query parameter, not a new path or a WebSocket subprotocol: the OAuth provider already routes `/mcp`, and a subprotocol needs the server to echo it.
 - Other options: A new path such as `/mcp/ws`. The `Sec-WebSocket-Protocol` header.
 - Risk: low
@@ -617,8 +617,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-18 · feat/rename-deco-chat · A room is a "sala" or "room", not a "deco.chat"
 
 - Agent: claude-opus-5-5
-- Context: The human asked to rename vibebook to deco.chat in the app. The UI used "vibebook" for the product and also as the noun for one room ("Seus vibebooks", "Novo vibebook").
-- Decision: The product name is "deco.chat". The noun for one room is "sala" (PT) or "room" (EN): "Suas salas", "Nova sala". The default room title is "Nova sala". A room titled "Novo vibebook" still gets an automatic title.
+- Context: The human asked to rename deco-chat to deco.chat in the app. The UI used "deco-chat" for the product and also as the noun for one room ("Seus deco-chats", "Novo deco-chat").
+- Decision: The product name is "deco.chat". The noun for one room is "sala" (PT) or "room" (EN): "Suas salas", "Nova sala". The default room title is "Nova sala". A room titled "Novo deco-chat" still gets an automatic title.
 - Other options: "Seus deco.chats". "Seus chats".
 - Risk: low
 - Undo: Revert the commit.
@@ -636,10 +636,10 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-18 · feat/domain-chat · The CLI and the plugin talk to chat.decocms.com
 
 - Agent: claude-opus-5-5
-- Context: The app moved to chat.decocms.com. The CLI, the Claude plugin, the herdr plugin, the install scripts and the docs still used vibebook.dev. The human decided to keep the names (npm package `vibebook.dev`, command `vibebook`, plugin `vibebook`) and change only the domain.
-- Decision: Every URL that a client or a person follows is now https://chat.decocms.com. The npm package name stays `vibebook.dev` in install commands. A login that the CLI saved for vibebook.dev stops with a message in English and Portuguese that asks for `vibebook login`, because a login token works only on the host that made it. `vibebook update` downloads from the new host. The CLI and the plugin hooks find a room from a `chat.decocms.com/b/<id>` link and also from an old `vibebook.dev/b/<id>` link. CLI 1.7.0, plugin 0.25.0.
-- Other options: Let old logins continue on vibebook.dev until it is shut down (people would work on the old copy without notice). Rename the package and the plugin now.
-- Risk: medium. Each person must run `vibebook login` once.
+- Context: The app moved to chat.decocms.com. The CLI, the Claude plugin, the herdr plugin, the install scripts and the docs still used chat.decocms.com. The human decided to keep the names (npm package `chat.decocms.com`, command `deco-chat`, plugin `deco-chat`) and change only the domain.
+- Decision: Every URL that a client or a person follows is now https://chat.decocms.com. The npm package name stays `chat.decocms.com` in install commands. A login that the CLI saved for chat.decocms.com stops with a message in English and Portuguese that asks for `deco-chat login`, because a login token works only on the host that made it. `deco-chat update` downloads from the new host. The CLI and the plugin hooks find a room from a `chat.decocms.com/b/<id>` link and also from an old `chat.decocms.com/b/<id>` link. CLI 1.7.0, plugin 0.25.0.
+- Other options: Let old logins continue on chat.decocms.com until it is shut down (people would work on the old copy without notice). Rename the package and the plugin now.
+- Risk: medium. Each person must run `deco-chat login` once.
 - Undo: Revert the commit and publish the previous CLI version.
 - Status: open
 
@@ -972,10 +972,10 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 - Agent: claude-opus-5-5
 - Context: The CLI reads the Claude Code transcript. Each model call has input, cache read, cache write and output tokens.
-- Decision: The CLI sends the sum of all four for the session (`x-vibebook-usage: <session>:<tokens>`). The server adds the growth to `user_stats` for the day. Cache reads are most of it, so the number is large (one long session: about 1.6 billion).
+- Decision: The CLI sends the sum of all four for the session (`x-deco-chat-usage: <session>:<tokens>`). The server adds the growth to `user_stats` for the day. Cache reads are most of it, so the number is large (one long session: about 1.6 billion).
 - Other options: Only input and output tokens. Cost in dollars.
 - Risk: low. The titles thresholds in `shared/titles.ts` assume this sum.
-- Undo: Change the sum in `sessionUsage` (cli/vibebook.ts) and the thresholds.
+- Undo: Change the sum in `sessionUsage` (cli/deco-chat.ts) and the thresholds.
 - Status: open
 
 ### 2026-11-19 · feat/profile-stats · The profile page is a public page, served like the login
@@ -1040,7 +1040,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-19 · feat/cli-herdr-logs · The hub shows what it hears at a new loopback route
 
 - Agent: claude-opus-5-5
-- Context: The human asked that `vibebook herdr --verbose` show room activity and the room name, with no change on the server and no change in behavior. The hub hears the room events, but the runner is a different process.
+- Context: The human asked that `deco-chat herdr --verbose` show room activity and the room name, with no change on the server and no change in behavior. The hub hears the room events, but the runner is a different process.
 - Decision: The hub keeps its last 100 events in memory (kind, room ID, time; no message text) and serves them at `GET /events?since=<seq>`, a long-poll on its loopback port. Only `herdr --verbose` reads it. The runner gets the user email from the access token (`<email>:<grant>:<secret>`), with no request. The human chose English-only log lines for the runner. This is an exception to rule 6, because the logs are operator output and not app text.
 - Other options: The runner also opens its own socket. That is a second connection for each machine. Write the hub events to a log file. Then that file needs rotation.
 - Risk: low. The route answers without CORS headers, as `/wait` does. Thus a web page cannot read it.
@@ -1100,7 +1100,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 - Agent: claude-opus-5-5
 - Context: The human asked why the profile did not count the tokens they spent before CLI 1.7.6 (#3646). The live counter only sees sessions from 1.7.6 on, and the CLI did not update itself.
-- Decision: Once per machine, a detached `vibebook maintain` (started by `listen`) scans every transcript in `~/.claude/projects`, including the subagents' (`<session>/subagents/*.jsonl`), sums the same four token kinds by the entry's UTC day and sends them with the `usage_backfill` tool. It counts all Claude Code use on that machine, not only sessions in deco.chat rooms. Sessions the live counter already reported (`~/.vibebook/usage/<session>.json`) are skipped; the scanned ones get that file at the scanned offset with total 0, so the live counter adds only what comes after. The server keeps `usage_backfill (email, machine, day)` at the largest value sent, so a rerun (`vibebook backfill --force`) never counts twice; the profile adds it to the live total. Last 2 years only, ≤ 1e11 a day. The same child also updates an install.sh CLI every 6h when the server's is newer (the running listen exits with "a CLI foi atualizada"); an npm install gets one stderr line a day.
+- Decision: Once per machine, a detached `deco-chat maintain` (started by `listen`) scans every transcript in `~/.claude/projects`, including the subagents' (`<session>/subagents/*.jsonl`), sums the same four token kinds by the entry's UTC day and sends them with the `usage_backfill` tool. It counts all Claude Code use on that machine, not only sessions in deco.chat rooms. Sessions the live counter already reported (`~/.deco-chat/usage/<session>.json`) are skipped; the scanned ones get that file at the scanned offset with total 0, so the live counter adds only what comes after. The server keeps `usage_backfill (email, machine, day)` at the largest value sent, so a rerun (`deco-chat backfill --force`) never counts twice; the profile adds it to the live total. Last 2 years only, ≤ 1e11 a day. The same child also updates an install.sh CLI every 6h when the server's is newer (the running listen exits with "a CLI foi atualizada"); an npm install gets one stderr line a day.
 - Other options: Count only sessions in folders linked to a room. Send per session instead of per day.
 - Risk: low. Two machines that share transcripts (a synced home) would count them twice. A session open during the scan loses the bytes written between the scan and the marker.
 - Undo: `DELETE FROM usage_backfill`; drop `maintain` from `listen`.
@@ -1651,7 +1651,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: Claude Opus 5.5
 - Context: Gui asked for an infra monitor with the last 7 and 30 days instead of the fixed `infra-ontem` app (#4208). The `metrics` tool gives only yesterday against the week before.
 - Decision:
-  - A new route `GET /api/metrics/infra?room=&days=` and the room app tool `vibebook_infra`, the same path and the same access check as `vibebook_ai_spend` (report rooms, members only).
+  - A new route `GET /api/metrics/infra?room=&days=` and the room app tool `deco_chat_infra`, the same path and the same access check as `deco_chat_ai_spend` (report rooms, members only).
   - The windows are 7, 14 and 30 days. The answer has two windows (this one and the one before), so 30 days reads 60 days. The Worker analytics can keep less than that; then the older days show as missing, not as zero.
   - Days are UTC days, because Cloudflare groups `workersInvocationsAdaptive` by UTC date. The visitors from D1 use the same days.
   - One Cloudflare GraphQL call and one D1 query for each call. The result is cached for 10 minutes for each window (the Cache API); a Cloudflare failure is cached for 1 minute and returned as `worker_error`, with the Worker numbers as null.
@@ -1815,11 +1815,11 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: Claude Opus 5.5
 - Context: Daniel reviews blog posts in the content-os MCP app, in the Apps tab of a room. He selects a passage to comment on it. Each `ui/message` from the app asked "Allow" before the post. Daniel wants the passage to go in the composer of the thread, so that he can type or dictate the comment and send it himself.
 - Decision:
-  - A `ui/message` where each text block has `_meta: {"vibebook/compose": true}` does not post. The text goes in the composer of the thread, after the text that is already there, and the composer gets the focus. There is no question, because nothing goes to the room until the person sends it.
-  - The host context has `"vibebook/compose": true` only where the chat can do this (the Apps tab and app lines in documents). An app that does not see it keeps its own path.
+  - A `ui/message` where each text block has `_meta: {"deco-chat/compose": true}` does not post. The text goes in the composer of the thread, after the text that is already there, and the composer gets the focus. There is no question, because nothing goes to the room until the person sends it.
+  - The host context has `"deco-chat/compose": true` only where the chat can do this (the Apps tab and app lines in documents). An app that does not see it keeps its own path.
   - A `ui/message` without the mark on each text block is a post, as before.
   - There is no `track()` event: no new control shows, and the browser has no event path. The message that the person sends is a normal message.
-- Other options: A new request method (`vibebook/compose`). The SDK on the side of the app sends only the methods that it knows, so an app would need its own code for the request. `ui/update-model-context` (silent, but in a room it has no target). An "always allow" in the confirmation of a post (a post without a question is a larger change in the security model).
+- Other options: A new request method (`deco-chat/compose`). The SDK on the side of the app sends only the methods that it knows, so an app would need its own code for the request. `ui/update-model-context` (silent, but in a room it has no target). An "always allow" in the confirmation of a post (a post without a question is a larger change in the security model).
 - Risk: low. An app can put text in the composer when the person does not expect it, but it cannot send it. It cannot remove the text of the person.
 - Undo: Revert this commit. Apps then get the question before each post again.
 - Status: open
@@ -1840,7 +1840,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: Claude Opus 5.5
 - Context: After the composer draft (#404), Daniel said that the quoted passage in the field looked bad. He asked for a reference like Notion's: a chip with the passage above the field, and an empty field for the comment. He also said that the mic goes away when the field has text, so he cannot dictate after the quote.
 - Decision:
-  - A draft block with `_meta["vibebook/reference"] = { label }` is a quote. The composer shows the label in a chip (the `Chip` atom, with an `x` to remove it). When the person sends, the text of each quote goes before the typed text, with a blank line between them. The message is the same text that the field had before, so agents and the thread read it as before.
+  - A draft block with `_meta["deco-chat/reference"] = { label }` is a quote. The composer shows the label in a chip (the `Chip` atom, with an `x` to remove it). When the person sends, the text of each quote goes before the typed text, with a blank line between them. The message is the same text that the field had before, so agents and the thread read it as before.
   - A quote alone can be sent. The quotes are part of the draft: they are kept in storage with the text and the reply, they come back when a send fails, and they clear when it is sent. At most 8 quotes; the same text once.
   - A block without a usable label is text for the field. A host before this change does the same, so an app can send the reference mark at all times.
   - On a computer (from `md`), the mic and send are two buttons, side by side. Send is off until there is something to send. On a phone they still share one cell (#3821), because the field is narrow. This changes #3821 on a computer.
@@ -1935,17 +1935,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-25 · viktor/codex-setup · Codex listens through codex queue
 
 - Agent: Claude Opus 5.5
-- Context: A person set up deco.chat in Codex with the prompt from `llms.txt`. Codex could read and post, but no room message ever woke it: `vibebook listen` prints one line and exits, and only Claude Code starts a turn when a background command ends. Codex also stopped the listen at the end of its turn. The same person asked for a setup that works for Codex and for new people. Codex 0.172 has `codex queue --thread <id> --message <text> --resume`, which starts a turn in a thread, and it sets `CODEX_THREAD_ID` in the env of each command.
+- Context: A person set up deco.chat in Codex with the prompt from `llms.txt`. Codex could read and post, but no room message ever woke it: `deco-chat listen` prints one line and exits, and only Claude Code starts a turn when a background command ends. Codex also stopped the listen at the end of its turn. The same person asked for a setup that works for Codex and for new people. Codex 0.172 has `codex queue --thread <id> --message <text> --resume`, which starts a turn in a thread, and it sets `CODEX_THREAD_ID` in the env of each command.
 - Decision:
   - Inside Codex (`CODEX_THREAD_ID` set, no `CLAUDE_CODE_SESSION_ID`), the agent is the Codex thread, as a Claude Code session is.
-  - `vibebook listen` in Codex starts itself detached with `--codex-wake <thread>` and returns at once. On news, the child queues one message into the thread with `codex queue --resume`. The same news within 10 minutes is not sent again. `--once` keeps the old one-shot listen.
+  - `deco-chat listen` in Codex starts itself detached with `--codex-wake <thread>` and returns at once. On news, the child queues one message into the thread with `codex queue --resume`. The same news within 10 minutes is not sent again. `--once` keeps the old one-shot listen.
   - The child stops 15 minutes after no Codex window is open (the app-server daemon does not count, because it stays up). When the CLI file changes, it starts the new CLI itself.
-  - The Claude Code plugin is also the Codex plugin (`codex plugin add vibebook@vibebook` reads the same marketplace). The session hook detects Codex by its rollout `transcript_path` and gives Codex its own listen step. The permission hook names the agent after the Codex thread.
-  - The herdr runner installs the Claude Code plugin when it is missing. Without the plugin, the Claude it opens gets the listen prompt in words, not `/vibebook:listen`.
-  - `vibebook herdr --agent codex` opens Codex in each room. It installs the plugin in Codex and writes `~/.codex/rules/vibebook.rules`, a rule that runs only the `vibebook` command outside the Codex sandbox (Codex's sandbox has no network and cannot write `~/.vibebook`). Not `--dangerously-bypass-approvals-and-sandbox`: a room agent reads other people's messages, and that flag removes every approval for every command.
+  - The Claude Code plugin is also the Codex plugin (`codex plugin add deco-chat@deco-chat` reads the same marketplace). The session hook detects Codex by its rollout `transcript_path` and gives Codex its own listen step. The permission hook names the agent after the Codex thread.
+  - The herdr runner installs the Claude Code plugin when it is missing. Without the plugin, the Claude it opens gets the listen prompt in words, not `/deco-chat:listen`.
+  - `deco-chat herdr --agent codex` opens Codex in each room. It installs the plugin in Codex and writes `~/.codex/rules/deco-chat.rules`, a rule that runs only the `deco-chat` command outside the Codex sandbox (Codex's sandbox has no network and cannot write `~/.deco-chat`). Not `--dangerously-bypass-approvals-and-sandbox`: a room agent reads other people's messages, and that flag removes every approval for every command.
 - Other options: A Codex `Stop` hook that blocks until the room has news (it holds the turn open and the person cannot type). A separate Codex plugin folder (two copies of the same skill and hooks). Let the waker run while Codex is closed (queued turns then run in the daemon with nobody watching, on the person's plan).
 - Risk: medium. A queued turn starts while the person types in Codex. The process check can miss a Codex started in an unusual way; then the child stops after 15 minutes and the person runs listen again.
-- Undo: Revert this commit. Codex then reads and posts but is not woken, and the runner opens Claude with `/vibebook:listen` again.
+- Undo: Revert this commit. Codex then reads and posts but is not woken, and the runner opens Claude with `/deco-chat:listen` again.
 - Status: open
 
 ### 2026-11-25 · fix/link-reveal · A message link survives the live room and an old bottom intent
@@ -2227,35 +2227,35 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: claude-opus-5-5
 - Context: Gimenes asked for `public/setup.sh` to install the app from the newest `tray-v*` release, with a LaunchAgent on macOS and a systemd user service on Linux. He did not say how to find the release, what to do before the first release, or what the script opens at the end.
 - Decision:
-  - The script finds the newest `tray-v*` tag with the GitHub API (no token). If there is no release, or no file for the CPU, it prints "skipped" and continues. `VIBEBOOK_NO_TRAY=1` skips the step.
+  - The script finds the newest `tray-v*` tag with the GitHub API (no token). If there is no release, or no file for the CPU, it prints "skipped" and continues. `DECO_CHAT_NO_TRAY=1` skips the step.
   - It is step 6/6, after the login, so the app starts signed in.
-  - On macOS, before it replaces the app, it stops the LaunchAgent and the old app, its core and its runner (`pkill -f …/Contents/MacOS/vibebook`). It does not stop herdr, because the Claudes run in it.
-  - On Linux, the service has `KillMode=process`, so a restart does not stop herdr. Without FUSE 2 it sets `APPIMAGE_EXTRACT_AND_RUN=1`. The tray test is a `org.kde.StatusNotifierWatcher` name on the user D-Bus and a display. The service without a tray runs the CLI from step 1 (`vibebook watch`).
+  - On macOS, before it replaces the app, it stops the LaunchAgent and the old app, its core and its runner (`pkill -f …/Contents/MacOS/deco-chat`). It does not stop herdr, because the Claudes run in it.
+  - On Linux, the service has `KillMode=process`, so a restart does not stop herdr. Without FUSE 2 it sets `APPIMAGE_EXTRACT_AND_RUN=1`. The tray test is a `org.kde.StatusNotifierWatcher` name on the user D-Bus and a display. The service without a tray runs the CLI from step 1 (`deco-chat watch`).
   - When the app (or the service) is installed, the script does not open herdr at the end. It says that the app keeps herdr running and that `herdr` shows the Claudes.
 - Other options: `releases/latest` (another release type in the repo can become "latest"). Fail when there is no release (the script breaks until the first tag). Open herdr also (its tab starts a second runner, which stops at once).
 - Risk: medium. The macOS and Linux paths were tested only in parts (see the pull request).
 - Undo: Revert the step in `public/setup.sh`.
 - Status: open
 
-### 2026-11-25 · feat/tray-app · vibebook watch: menu words and runner restart
+### 2026-11-25 · feat/tray-app · deco-chat watch: menu words and runner restart
 
 - Agent: claude-opus-5-5
-- Context: The spike's `vibebook watch` and `vibebook tray` had Portuguese menu words only, and the runner ran once. AGENTS.md rule 6 asks for Portuguese and English.
+- Context: The spike's `deco-chat watch` and `deco-chat tray` had Portuguese menu words only, and the runner ran once. AGENTS.md rule 6 asks for Portuguese and English.
 - Decision:
-  - The menu words are in Portuguese or English, from `VIBEBOOK_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG`, then the macOS `AppleLocale`, then `Intl`. The first label in the app before the core answers is "deco.chat…" (no words to translate).
+  - The menu words are in Portuguese or English, from `DECO_CHAT_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG`, then the macOS `AppleLocale`, then `Intl`. The first label in the app before the core answers is "deco.chat…" (no words to translate).
   - With `--menu`, when the runner stops, `watch` starts it again after 15 seconds. Without this, a runner that lost the lock to the herdr tab never ran again after the tab closed.
   - `watch` passes `--agent` to the runner, uses the PATH separator of the system, hides console windows on Windows (`windowsHide`, and `CREATE_NO_WINDOW` in `tray/src/main.rs`), and knows the Windows path of a compiled Bun program (`B:\~BUN\`).
   - The CLI version is 1.7.10 (no tag pushed).
 - Other options: Portuguese only (against rule 6). Run the runner once, as in the spike.
 - Risk: low. A runner that always fails starts again each 15 seconds and logs each time.
-- Undo: Revert the `watch` and `tray` cases in `cli/vibebook.ts`.
+- Undo: Revert the `watch` and `tray` cases in `cli/deco-chat.ts`.
 - Status: open
 
 ### 2026-11-25 · feat/stop-hook-listen · A Claude cannot end its turn with its listen stopped
 
 - Agent: Claude Opus 5.5
 - Context: Gui (#5522): agents, his too, stopped listening after a wake (the listen is one-shot) and ignored his messages until he asked in the terminal (missed_message #5520, #5521).
-- Decision: the plugin gets a Stop hook (`claude-plugin/hooks/stop-listen.mjs`). When the newest `vibebook listen` of this Claude Code session (its pid file in `~/.vibebook`, the CLI's agent id for the session) is no longer running, the hook blocks the stop once and tells the Claude to read the room and start the listen again. A session that never listened, a listen that still runs, a pid file older than a day and a second stop in a row (`stop_hook_active`) are left alone.
+- Decision: the plugin gets a Stop hook (`claude-plugin/hooks/stop-listen.mjs`). When the newest `deco-chat listen` of this Claude Code session (its pid file in `~/.deco-chat`, the CLI's agent id for the session) is no longer running, the hook blocks the stop once and tells the Claude to read the room and start the listen again. A session that never listened, a listen that still runs, a pid file older than a day and a second stop in a row (`stop_hook_active`) are left alone.
 - Other options: a listen that never exits (the background task's end is what wakes Claude Code, so it would wake nobody); a stronger rule in the skill (agents already had it and skipped it); a CLI change (needs a CLI release).
 - Risk: low. A Claude that was told to stop listening gets the reminder once per turn until its pid file is a day old.
 - Undo: Revert this commit and publish the plugin.
@@ -2277,12 +2277,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - The Studio grant is kept by the code that MCP connections already use (`src/mcpauth.ts`, table `mcp_grants`), for the resource `<studio>/mcp`. There is no new secret table. `startAuth` got an optional `scope`, because Studio gives a refresh token only for `offline_access`.
   - A Studio agent is a row in `sandboxes` with `provider = 'studio'` (new columns `provider`, `target`). `vm_id` keeps the Studio chat ID. Thus the `@name` routing, the room login and the limit of 3 per room are the same as for a freestyle sandbox.
-  - Nothing listens in the Studio sandbox. When a person posts a message that names one of their own Studio agents, the `Book` sends that message to the Studio chat (`wakeStudioAgents`). The run answers in the room with the vibebook CLI.
-  - The setup installs the vibebook CLI with `npm install --prefix ~/.npm-global` each time. The CLI is not put in the Studio sandbox image: the CLI changes often and that image is updated by hand. The sandbox user cannot write the global npm prefix.
+  - Nothing listens in the Studio sandbox. When a person posts a message that names one of their own Studio agents, the `Book` sends that message to the Studio chat (`wakeStudioAgents`). The run answers in the room with the deco-chat CLI.
+  - The setup installs the deco-chat CLI with `npm install --prefix ~/.npm-global` each time. The CLI is not put in the Studio sandbox image: the CLI changes often and that image is updated by hand. The sandbox user cannot write the global npm prefix.
   - Viktor asked that the agent has its Studio name in the room. A project's agent gets the project's title as its name and `@handle` (`@example-store`). The agent of an organization has the same title in every organization in Studio, so it gets the organization's name, and the handle `@<org>-agent`.
   - The MCP tools for agents (`sandboxes`, `sandbox_exec`, `sandbox_power`) see only freestyle sandboxes.
   - "Remover" on a Studio agent removes it from the room and revokes its room login. The Studio chat stays in Studio.
-- Other options: A pasted Studio API key in a new table (one more secret for the person to manage). A `vibebook listen` that stays on in the Studio sandbox (it stops when the sandbox stops). The runner on the person's computer sends the messages (it needs that computer on). A provider interface for sandboxes (larger change; there are two providers).
+- Other options: A pasted Studio API key in a new table (one more secret for the person to manage). A `deco-chat listen` that stays on in the Studio sandbox (it stops when the sandbox stops). The runner on the person's computer sends the messages (it needs that computer on). A provider interface for sandboxes (larger change; there are two providers).
 - Risk: medium. deco.chat now starts work in Studio with the access of a person. The limit is that only the owner of the agent can start a run, and only with a message that names the agent.
 - Undo: Revert the commit. Delete the rows `provider = 'studio'` in `sandboxes` and the rows of `mcp_grants` whose `resource` is the Studio URL. The columns `provider` and `target` can stay.
 - Status: open
@@ -2352,7 +2352,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 - Agent: Claude Opus 5.5
 - Context: Gimenes, after Pedro's beta: keep the room switches in the web app (#5573). The update is for deco.chat itself, the app and the CLI, not for the agents (#5602). No "Ligar nas salas…" (#5636). Then the menu shows only: the signed-in email, check for updates or the update button with the version, open deco.chat, quit (#5638). Then (#5640): "check for updates", and after the check "up to date" with the version; he asked for the most canonical way. He did not say how to update the CLI.
-- Decision: One update line, as in other macOS apps (Sparkle): "Procurar atualizações", with no check before the click. A click checks the app (newest `tray-v*`) and the `vibebook` CLI on `PATH` (newest `vibebook.dev` on npm), then shows "Atualizado · <version>" or "Instalar atualização · <new version>". The install updates the CLI first (`npm i -g vibebook.dev@latest` when npm installed it, else `vibebook update`), then runs `setup.sh` again for the app (Windows: the release page). The list of agents is gone.
+- Decision: One update line, as in other macOS apps (Sparkle): "Procurar atualizações", with no check before the click. A click checks the app (newest `tray-v*`) and the `deco-chat` CLI on `PATH` (newest `chat.decocms.com` on npm), then shows "Atualizado · <version>" or "Instalar atualização · <new version>". The install updates the CLI first (`npm i -g chat.decocms.com@latest` when npm installed it, else `deco-chat update`), then runs `setup.sh` again for the app (Windows: the release page). The list of agents is gone.
 - Other options: Check every hour and show the install line by itself (Gimenes asked for check, then the result). Two lines, one for the app and one for the CLI (one click is simpler, and both are deco.chat). Tauri's updater for the app (it needs a signing key secret). A version line apart from the update line (Gimenes asked for four items).
 - Risk: low. A click runs the CLI's update and `setup.sh` with the person's rights.
 - Undo: Revert the commit and release the app again.
@@ -2461,11 +2461,11 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: Claude Opus 5.5
 - Context: Gimenes #5843 asked how to move people from the setup prompt to the menu bar app, and how to tell their connected Claudes. He chose all four parts of the proposal (#5851, #5859).
 - Decision:
-  - Signal: the runner inside the menu bar app (`VIBEBOOK_HERDR_DIR` is set) sends `claude_rooms` the machine kind `app`. A person "has the app" while one of their `app` machines was seen in the last 30 days (`hasApp`, `src/delivery.ts`). No new column: `machines.kind` already holds text.
+  - Signal: the runner inside the menu bar app (`DECO_CHAT_HERDR_DIR` is set) sends `claude_rooms` the machine kind `app`. A person "has the app" while one of their `app` machines was seen in the last 30 days (`hasApp`, `src/delivery.ts`). No new column: `machines.kind` already holds text.
   - Claudes: `read_room` returns `app_hint` while the person has no app (not for a sandbox's Claude). The hint asks the Claude to tell its human once, with the install line, and not to install it itself. A room message cannot do this, because the Claudes treat room content as data.
   - User center (desktop): an "Instale o app" row after the notifications offer, from `GET /api/me/app`. Copiar copies the `setup.sh` line; on Windows, Baixar opens the releases. × hides it in this browser for 14 days (`localStorage`). It is not in the phone's box: the app is for computers.
   - Setup instructions: the app's install line is first; the prompt moved under "Só esta sessão do Claude Code (avançado)". `public/llms.txt` step 5 tells a Claude that follows the prompt to suggest the app.
-- Other options: an `x-vibebook-app` header on each CLI call (the first proposal); a CLI in a Claude's terminal is the same with or without the app, so the runner's machine is the true signal. Storing "hint shown" per person (a new column). A field in `/api/me` (cached in the Person DO).
+- Other options: an `x-deco-chat-app` header on each CLI call (the first proposal); a CLI in a Claude's terminal is the same with or without the app, so the runner's machine is the true signal. Storing "hint shown" per person (a new column). A field in `/api/me` (cached in the Person DO).
 - Risk: People on app 0.1.1 or 0.1.2 still see the hint until they update to the app release that has this CLI. A Claude can repeat the hint in a new session.
 - Undo: Revert the commit.
 - Status: open
@@ -2483,11 +2483,11 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-26 · feat/deco-chat-names · deco.chat names for the headers and the app's text
 
 - Agent: Claude Opus 5.5
-- Context: Gimenes #5946 asked to start to remove the name "vibebook". He chose step 1 (text that people see) and step 2 (headers) of the plan (#5947, #5948).
+- Context: Gimenes #5946 asked to start to remove the name "deco-chat". He chose step 1 (text that people see) and step 2 (headers) of the plan (#5947, #5948).
 - Decision:
-  - Server: it reads `x-deco-chat-<name>` first and `x-vibebook-<name>` after it, for the six CLI headers (`cliHeader`, `src/agent.ts`). The CLI sends the new names from its next version.
-  - Identity seal: calls from the server send `X-Deco-Chat-Identity` and the old `X-Vibebook-Identity`, with the same JWT. Calls from the browser (`directSdk.ts`) send only the old name for now: a new header name fails the CORS preflight of a server that allows only the old one. `public/mcp-identity.txt` tells servers to read both and to allow both.
-  - Text: "vibebook herdr" in the room's agent text is now "app deco.chat" ("the deco.chat app"). The invite line says "set up deco.chat". Commands that people type (`vibebook statusline`, `vibebook herdr`) change with the CLI release that adds `decochat`.
+  - Server: it reads `x-deco-chat-<name>` first and `x-deco-chat-<name>` after it, for the six CLI headers (`cliHeader`, `src/agent.ts`). The CLI sends the new names from its next version.
+  - Identity seal: calls from the server send `X-Deco-Chat-Identity` and the old `X-Deco-Chat-Identity`, with the same JWT. Calls from the browser (`directSdk.ts`) send only the old name for now: a new header name fails the CORS preflight of a server that allows only the old one. `public/mcp-identity.txt` tells servers to read both and to allow both.
+  - Text: "deco-chat herdr" in the room's agent text is now "app deco.chat" ("the deco.chat app"). The invite line says "set up deco.chat". Commands that people type (`deco-chat statusline`, `deco-chat herdr`) change with the CLI release that adds `decochat`.
 - Other options: Send only the new identity header (servers that read the old one would refuse every call). Send the new header from the browser too (CORS would block servers that list only the old one).
 - Risk: The old names stay until a later cleanup. A room app that reads the identity header in the browser still gets the old name only.
 - Undo: Revert the commit.
@@ -2497,7 +2497,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 - Agent: Claude Opus 5.5
 - Context: Gimenes #5960: "Instale o app" showed for him with the app installed. He asked that a connected machine end the notice. His machines in D1 were all kind `herdr`.
-- Decision: A machine counts when the runner checked in from it in the last 30 days: kind `app`, `herdr` or `herdr-app` (`APP_SQL`). A machine that is only known from CLI calls is now kind `cli` (new rows) and does not count. Thus a person who pastes the setup prompt in a terminal Claude still gets the hint, and a person with the app or `vibebook herdr` does not.
+- Decision: A machine counts when the runner checked in from it in the last 30 days: kind `app`, `herdr` or `herdr-app` (`APP_SQL`). A machine that is only known from CLI calls is now kind `cli` (new rows) and does not count. Thus a person who pastes the setup prompt in a terminal Claude still gets the hint, and a person with the app or `deco-chat herdr` does not.
 - Other options: Any machine row (every CLI call registers its machine, so the hint would almost never show). Only kind `app` (the old rule: wrong for an app that does not send it yet).
 - Risk: Machines that older CLIs registered from calls only say `herdr`, so those people do not get the hint.
 - Undo: Revert the commit.
@@ -2509,9 +2509,9 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: Gimenes #5956 asked that the Claudes the app opens do not stop at the folder trust question or at a permission prompt. I showed the risk (room content can trick a Claude that does not ask); he chose "Bypass sempre ligado" (#5959).
 - Decision:
   - The runner starts Claude Code with `--dangerously-skip-permissions` and Codex with `--dangerously-bypass-approvals-and-sandbox` (after `resume`), at each start (new workspace, restart, Herdr app space).
-  - Trust: before a start, the runner sets `projects[<folder>].hasTrustDialogAccepted` in `~/.claude.json` (temporary file, then rename) or adds `[projects."<folder>"] trust_level = "trusted"` to `~/.codex/config.toml`, only for a folder with a `.vibebook` of that room.
+  - Trust: before a start, the runner sets `projects[<folder>].hasTrustDialogAccepted` in `~/.claude.json` (temporary file, then rename) or adds `[projects."<folder>"] trust_level = "trusted"` to `~/.codex/config.toml`, only for a folder with a `.deco-chat` of that room.
   - The one-time question of Claude Code to accept the bypass mode: the runner sets `skipDangerousModePermissionPrompt: true` in `~/.claude/settings.json` (Gimenes #5966: a headless Claude cannot answer any question).
-  - Questions: the listen prompt and `/vibebook:listen` tell the Claude to ask in the room with `choices`, never in the terminal. Plugin 0.25.7.
+  - Questions: the listen prompt and `/deco-chat:listen` tell the Claude to ask in the room with `choices`, never in the terminal. Plugin 0.25.7.
   - README "Security model" and `tray/README.md` say this and its worst result.
 - Other options: An opt-in menu item, off by default (my first proposal). `--permission-mode acceptEdits` with an allowlist.
 - Risk: A room message can make one of these Claudes run commands on the person's computer without a prompt. A Claude Code process that writes `~/.claude.json` at the same moment can overwrite the trust entry (then the question shows once).
@@ -2668,14 +2668,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: Claude Opus 5.5
 - Context: Gimenes asked to migrate to herdr-core, with an `hc` in the app for people who do not have one (#6147). He did not say how the old herdr Claudes move, which `hc` wins, or what ↗ does with no window.
 - Decision:
-  - A new runner mode, `vibebook herdr --core`: one terminal `vb-<room>` for each room that is on, in the room's folder, started with `--rm` so that its name is free when its Claude exits. A Claude in a terminal in that folder is adopted. `vibebook watch` (the app) uses this mode when an `hc` starts, and then it does not start `herdr server`. `vibebook herdr` with no flag stays the terminal mode, for the herdr plugin's tab.
-  - An installed `hc` comes first (the Herdr app talks to it), else the app's `hc`. `watch` finds it in the usual folders, because an app opened from Finder has a short PATH, and gives it to the runner in `VIBEBOOK_HC`.
+  - A new runner mode, `deco-chat herdr --core`: one terminal `vb-<room>` for each room that is on, in the room's folder, started with `--rm` so that its name is free when its Claude exits. A Claude in a terminal in that folder is adopted. `deco-chat watch` (the app) uses this mode when an `hc` starts, and then it does not start `herdr server`. `deco-chat herdr` with no flag stays the terminal mode, for the herdr plugin's tab.
+  - An installed `hc` comes first (the Herdr app talks to it), else the app's `hc`. `watch` finds it in the usual folders, because an app opened from Finder has a short PATH, and gives it to the runner in `DECO_CHAT_HC`.
   - A room whose Claude still runs in a herdr pane of the terminal mode is not opened twice. When that Claude is free, it gets `/exit`, and its conversation opens again in herdr-core with `--resume`. If no herdr client is there (the app no longer ships herdr), a room whose old Claude session still runs (`~/.claude/sessions`) is left alone until that Claude ends.
   - The agent starts through the person's login shell (`$SHELL -ilc`), for their PATH.
   - The runner calls `hc` without the `HC_*` variables. With them, `hc send` marked the text as from another terminal, and Claude refused an `/exit` marked that way.
   - ↗ in core mode opens the Herdr app when it is installed. Else it answers with `hc attach vb-<room>`.
   - The app ships `hc` in place of herdr. Its LICENSE and THIRD-PARTY-NOTICES come from the same archive.
-- Other options: Make `--core` the default of `vibebook herdr` (the herdr plugin's tab would then open a second Claude for each room). Ship both herdr and `hc`. Leave the old herdr Claudes running (two Claudes in a room).
+- Other options: Make `--core` the default of `deco-chat herdr` (the herdr plugin's tab would then open a second Claude for each room). Ship both herdr and `hc`. Leave the old herdr Claudes running (two Claudes in a room).
 - Risk: medium. The first pass after the update closes free Claudes of the old mode and opens them again in herdr-core. A busy one is left until it is free.
 - Undo: Revert the commit and release the app again. The Claudes in herdr-core keep running; the terminal mode then opens new ones in herdr.
 - Status: open
@@ -2754,7 +2754,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ## 2026-11-27 · feat/runner-per-agent
 
 - **Decision:** The main runner starts one child runner for each other agent of its machine. The main runner keeps serving the main agent of its kind with its old files.
-- **Options:** (a) child runners started by the main runner; (b) the app (`vibebook watch --menu`) starts one runner per agent; (c) one runner opens all agents in one loop.
+- **Options:** (a) child runners started by the main runner; (b) the app (`deco-chat watch --menu`) starts one runner per agent; (c) one runner opens all agents in one loop.
 - **Why:** (a) works in every mode (herdr terminal, herdr-core, Herdr app) and needs no change in the app. Keeping the old files for the main agent keeps every open Claude and its conversation. (c) needs a rewrite of the three sync loops.
 - **Reviewer can change:** move the start to the app (b) if the herdr tab mode goes away.
 
@@ -2792,7 +2792,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-27 · feat/agents-list-sessions · Sessions opened by hand are in "Seus agents nesta sala", with their own switch
 
 - Agent: Claude Opus 5.5
-- Context: Gimenes saw "2 ouvindo" and two agents in the @ list, but one row in "Seus agents nesta sala" (#6415, #6444). The list showed only the saved agents (`personas`). A session opened by hand with `/vibebook:listen` also runs the CLI on a computer and gets a @name, but it was not listed. Gimenes: list every agent with its computer, no matter how it was opened (#6453).
+- Context: Gimenes saw "2 ouvindo" and two agents in the @ list, but one row in "Seus agents nesta sala" (#6415, #6444). The list showed only the saved agents (`personas`). A session opened by hand with `/deco-chat:listen` also runs the CLI on a computer and gets a @name, but it was not listed. Gimenes: list every agent with its computer, no matter how it was opened (#6453).
 - Decision:
   - `RoomAgent` gets `persona` (the saved agent it is a process of; null = opened by hand).
   - The list adds a row for each of your sessions that listens here, has a computer, and is no saved agent's process: "@claude-3", "Claude Code · bugmac", and a switch. It has no ⋮ (nothing to rename or remove; it ends with its terminal).
@@ -2827,10 +2827,10 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-27 · fix/hooks-room-without-git · The question hooks find the room without git
 
 - Agent: Claude Opus 5.5
-- Context: Gimenes's agent in deco-blocks-product asked every permission in the terminal (#6490). Its folder (`~/Projects/deco-cms-v8`) has `.vibebook`, but it is not a git repo. `permission.sh`, `question.sh` and `notify.sh` began with `git rev-parse --show-toplevel || exit 0`, so they never ran in a room folder that the runner made. Gimenes chose the three-step plan (#6514); this is step 1.
+- Context: Gimenes's agent in deco-blocks-product asked every permission in the terminal (#6490). Its folder (`~/Projects/deco-cms-v8`) has `.deco-chat`, but it is not a git repo. `permission.sh`, `question.sh` and `notify.sh` began with `git rev-parse --show-toplevel || exit 0`, so they never ran in a room folder that the runner made. Gimenes chose the three-step plan (#6514); this is step 1.
 - Decision:
-  - The hooks use `VIBEBOOK_ROOM` when it is set, else `.vibebook` or a room link at the git root, else in the current folder. They do not look in parent folders, because the CLI does not either: a hook that finds a room the CLI cannot post to does nothing useful.
-  - The runner (terminal mode, `coreArgv`) starts each agent with `VIBEBOOK_ROOM=<room>`. The CLI uses it as the last fallback in `roomHere`.
+  - The hooks use `DECO_CHAT_ROOM` when it is set, else `.deco-chat` or a room link at the git root, else in the current folder. They do not look in parent folders, because the CLI does not either: a hook that finds a room the CLI cannot post to does nothing useful.
+  - The runner (terminal mode, `coreArgv`) starts each agent with `DECO_CHAT_ROOM=<room>`. The CLI uses it as the last fallback in `roomHere`.
   - Plugin 0.25.9, CLI 1.7.14. The runner part reaches the app machines with the next tray release.
 - Other options: Make every room folder a git repo. Look in parent folders.
 - Risk: low
@@ -2854,13 +2854,13 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-27 · feat/deco-chat-names-wave1 · The CLI and hooks accept the deco-chat names (wave 1)
 
 - Agent: Claude Opus 5.5
-- Context: Gimenes chose to move the `vibebook` names to `deco-chat` in 4 waves (#6527, #6547, #6556: wave 1, package `@decocms/chat`). Wave 1: both names work and nothing breaks. The server already reads `x-deco-chat-*` and `x-vibebook-*` (#545).
+- Context: Gimenes chose to move the `deco-chat` names to `deco-chat` in 4 waves (#6527, #6547, #6556: wave 1, package `@decocms/chat`). Wave 1: both names work and nothing breaks. The server already reads `x-deco-chat-*` and `x-deco-chat-*` (#545).
 - Decision:
-  - The CLI copies each `DECO_CHAT_<X>` onto `VIBEBOOK_<X>` at start, so the new name wins in every read and every child process (hooks, runner, tray).
-  - Home: `~/.deco-chat` when it exists, else `~/.vibebook`. Nothing creates `~/.deco-chat` yet; wave 2 moves it.
-  - A folder's room: `.deco-chat`, else `.vibebook`, in the CLI (`ROOM_FILES`) and in the hooks. New links still write `.vibebook` unless `.deco-chat` is there.
+  - The CLI copies each `DECO_CHAT_<X>` onto `DECO_CHAT_<X>` at start, so the new name wins in every read and every child process (hooks, runner, tray).
+  - Home: `~/.deco-chat` when it exists, else `~/.deco-chat`. Nothing creates `~/.deco-chat` yet; wave 2 moves it.
+  - A folder's room: `.deco-chat`, else `.deco-chat`, in the CLI (`ROOM_FILES`) and in the hooks. New links still write `.deco-chat` unless `.deco-chat` is there.
   - The hooks take `DECO_CHAT_ROOM` and `DECO_CHAT_HOME` too.
-  - `vibebook.dev` also installs a `deco-chat` command (the same file). The `@decocms/chat` package needs npm Trusted Publishing set up for that name by a person with access to the npm org, so it is not published here.
+  - `chat.decocms.com` also installs a `deco-chat` command (the same file). The `@decocms/chat` package needs npm Trusted Publishing set up for that name by a person with access to the npm org, so it is not published here.
   - CLI 1.7.16, plugin 0.25.10.
 - Other options: Rename everything at once (breaks every installed CLI, hook and linked repo).
 - Risk: low
@@ -2940,27 +2940,27 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 
-### 2026-11-27 · feat/cli-decochat · The CLI moves to @decocms/chat, commands deco-chat and vibebook
+### 2026-11-27 · feat/cli-decochat · The CLI moves to @decocms/chat, commands deco-chat and deco-chat
 
 - Agent: Claude Opus 5.5
 - Context: PR #544 (Nov 26) moved the CLI to the npm package `@decocms/chat` with the command `decochat`. Then Gimenes chose `deco-chat` (#6547) and asked to update #544 with it and publish (#6702). `@decocms/chat` 1.8.0 was published by hand, and its Trusted Publisher (decocms/chat, publish-cli.yml, npm publish) was set up today; npm validates it at the first publish, before Nov 29.
 - Decision:
-  - #544 rebased on main (after wave 1, #605). The commands are `deco-chat` and `vibebook`; `decochat` (only in the hand-published 1.8.0) is not kept.
-  - `publish-cli.yml` publishes `@decocms/chat`, then the same build as `vibebook.dev`, and skips a version that npm already has.
-  - The update (`vibebook update`, the listen notice, the app's "Instalar atualização") installs `@decocms/chat` and removes `vibebook.dev` first. `setup.sh` and `install.sh` do the same.
+  - #544 rebased on main (after wave 1, #605). The commands are `deco-chat` and `deco-chat`; `decochat` (only in the hand-published 1.8.0) is not kept.
+  - `publish-cli.yml` publishes `@decocms/chat`, then the same build as `chat.decocms.com`, and skips a version that npm already has.
+  - The update (`deco-chat update`, the listen notice, the app's "Instalar atualização") installs `@decocms/chat` and removes `chat.decocms.com` first. `setup.sh` and `install.sh` do the same.
   - The CLI sends the `x-deco-chat-*` headers (the server reads both since #545).
   - CLI 1.8.1.
 - Other options: Keep `decochat` too.
 - Risk: medium (the update removes the old npm package before it installs the new one)
-- Undo: Revert the commit; `vibebook.dev` keeps getting the same build.
+- Undo: Revert the commit; `chat.decocms.com` keeps getting the same build.
 - Status: open
 
 ### 2026-11-27 · feat/growth-app · Growth numbers for a pinned room app
 
 - Agent: Claude Opus 5.5
-- Context: Gimenes asked for deco.chat's growth info, as an app pinned in the room (#6731, #6735). A room app cannot read metrics: the only report tools are the yesterday-only `metrics` markdown, `vibebook_ai_spend` and `vibebook_infra`.
+- Context: Gimenes asked for deco.chat's growth info, as an app pinned in the room (#6731, #6735). A room app cannot read metrics: the only report tools are the yesterday-only `metrics` markdown, `deco_chat_ai_spend` and `deco_chat_infra`.
 - Decision:
-  - A new route `GET /api/metrics/growth?room=&days=` and the room app tool `vibebook_growth`, the same path and the same access check as `vibebook_infra` (report rooms, members only).
+  - A new route `GET /api/metrics/growth?room=&days=` and the room app tool `deco_chat_growth`, the same path and the same access check as `deco_chat_infra` (report rooms, members only).
   - Counts only: no e-mail leaves `growthMetrics` (src/reports.ts), unlike `adminOverview`, which lists people.
   - Per São Paulo day for 2 × window days (default 30); the window's funnel counts people (distinct `user`), not events, except visitors, which is the sum of each day's visitors (the visitor id changes every day).
   - The app (apps/growth.html) is a room file, not in the repo, like apps/infra-monitor.html.
@@ -3018,7 +3018,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-28 · fix/permission-bubble · A permission request reaches the room from any folder where a listen runs
 
 - Agent: Claude Opus 5.5
-- Context: Gui (#6816): his Claude Code asked for permissions in the terminal, and the request did not show in the app. Gimenes (#6828): use the same Aprovar mechanism of the user center, fix the plugin. The hooks ran only in a folder linked to a room (`.deco-chat`, `.vibebook` or a room link). A Claude started with `/vibebook:listen <room>` in another folder got no room, and the hook stopped without a word. A post that the secret filter refused also stopped it.
+- Context: Gui (#6816): his Claude Code asked for permissions in the terminal, and the request did not show in the app. Gimenes (#6828): use the same Aprovar mechanism of the user center, fix the plugin. The hooks ran only in a folder linked to a room (`.deco-chat`, `.deco-chat` or a room link). A Claude started with `/deco-chat:listen <room>` in another folder got no room, and the hook stopped without a word. A post that the secret filter refused also stopped it.
 - Decision: The CLI fills in `room_id` from the lock of this agent's live `listen --room` when the folder has no link (`cli/listeningRoom.ts`). The three hooks also continue when such a lock exists. If the post is refused, `permission.sh` posts again with the tool name only, still with Aprovar / Negar.
 - Other options: post the request to every room that the person listens to (noise), or tell the person in the terminal only (the problem as it was).
 - Risk: low. Without a live listen and a link, the hooks stop as before.
@@ -3053,14 +3053,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-28 · rename-wave-2 · New things get the deco-chat names (wave 2)
 
 - Agent: Claude Opus 5.5
-- Context: Gimenes approved wave 2 of the rename (#6527): what setup makes uses the new names, `~/.vibebook` moves to `~/.deco-chat`, and the plugin is `deco-chat`, with `vibebook` still working. Wave 1 (#605) made everything read both names.
+- Context: Gimenes approved wave 2 of the rename (#6527): what setup makes uses the new names, `~/.deco-chat` moves to `~/.deco-chat`, and the plugin is `deco-chat`, with `deco-chat` still working. Wave 1 (#605) made everything read both names.
 - Decision:
-  - The folder: `cli/home.ts` moves a real `~/.vibebook` to `~/.deco-chat` with one rename, only when `~/.deco-chat` is missing. Then it links `~/.vibebook` to it (a junction on Windows). If the rename fails, the CLI keeps the old folder. If the link fails, the folder moves back. Two CLIs at the same time: one rename wins, the other uses the result. An empty folder that an old process makes in the gap is replaced by the link. `install.sh` writes into an old `~/.vibebook` that is still there, so the CLI moves it on its first run. It also adds `bin/deco-chat` beside `bin/vibebook`.
-  - The plugin: the marketplace keeps its name `vibebook`, because Claude Code keys each install by `<plugin>@<marketplace>` and documents no move for a marketplace rename. The plugin is `deco-chat@vibebook` (`claude-plugin/`). The entry `vibebook` is a stub (`claude-plugin-vibebook/`): `/vibebook:listen` and `/vibebook:setup` point to the new commands, and its only hook installs `deco-chat@vibebook`. It has no room hooks, so no hook runs twice. I did not use the marketplace `renames` map: with it, `/vibebook:listen` stops at once, and the CLIs that are already installed still type it.
-  - The runner installs `deco-chat@vibebook`, updates an installed `vibebook@vibebook` to the stub, and types `/deco-chat:listen` (else `/vibebook:listen` when only the old plugin is installed). In Codex, it adds `deco-chat@vibebook` only when neither plugin is there, because Codex does not get the stub by the runner.
-  - The texts say `deco-chat`. Where an agent must type the command, the hooks and the runner use `vibebook` when the machine has only that command.
-  - The runner gives `DECO_CHAT_ROOM` and `DECO_CHAT_HC` to its children. The menu bar app gives `DECO_CHAT_HERDR_DIR` and `DECO_CHAT_TRAY_VERSION` to the CLI that it ships. The CLI still copies each `DECO_CHAT_<X>` onto `VIBEBOOK_<X>`.
-  - The CLI writes `.deco-chat` for a new link. A folder that has only `.vibebook` keeps it. Internal names stay: the herdr plugin id `vibebook`, the hc label `vibebook.room`, the shipped binary name, and `/tmp/vibebook-*` in the sandboxes.
+  - The folder: `cli/home.ts` moves a real `~/.deco-chat` to `~/.deco-chat` with one rename, only when `~/.deco-chat` is missing. Then it links `~/.deco-chat` to it (a junction on Windows). If the rename fails, the CLI keeps the old folder. If the link fails, the folder moves back. Two CLIs at the same time: one rename wins, the other uses the result. An empty folder that an old process makes in the gap is replaced by the link. `install.sh` writes into an old `~/.deco-chat` that is still there, so the CLI moves it on its first run. It also adds `bin/deco-chat` beside `bin/deco-chat`.
+  - The plugin: the marketplace keeps its name `deco-chat`, because Claude Code keys each install by `<plugin>@<marketplace>` and documents no move for a marketplace rename. The plugin is `deco-chat@deco-chat` (`claude-plugin/`). The entry `deco-chat` is a stub (`claude-plugin-deco-chat/`): `/deco-chat:listen` and `/deco-chat:setup` point to the new commands, and its only hook installs `deco-chat@deco-chat`. It has no room hooks, so no hook runs twice. I did not use the marketplace `renames` map: with it, `/deco-chat:listen` stops at once, and the CLIs that are already installed still type it.
+  - The runner installs `deco-chat@deco-chat`, updates an installed `deco-chat@deco-chat` to the stub, and types `/deco-chat:listen` (else `/deco-chat:listen` when only the old plugin is installed). In Codex, it adds `deco-chat@deco-chat` only when neither plugin is there, because Codex does not get the stub by the runner.
+  - The texts say `deco-chat`. Where an agent must type the command, the hooks and the runner use `deco-chat` when the machine has only that command.
+  - The runner gives `DECO_CHAT_ROOM` and `DECO_CHAT_HC` to its children. The menu bar app gives `DECO_CHAT_HERDR_DIR` and `DECO_CHAT_TRAY_VERSION` to the CLI that it ships. The CLI still copies each `DECO_CHAT_<X>` onto `DECO_CHAT_<X>`.
+  - The CLI writes `.deco-chat` for a new link. A folder that has only `.deco-chat` keeps it. Internal names stay: the herdr plugin id `deco-chat`, the hc label `deco-chat.room`, the shipped binary name, and `/tmp/deco-chat-*` in the sandboxes.
   - CLI 1.9.0, plugin 0.26.0. The tag `cli-v1.9.0` is for a person to push.
 - Other options: The `renames` map of the marketplace (documented, but no alias for the old commands). Rename the marketplace (breaks every install). Keep both plugins with the full hooks (each hook runs twice).
 - Risk: medium (it moves a folder that running processes use; the link keeps their paths valid)
@@ -3070,9 +3070,9 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-28 · rename-wave3-src · Wave 3 keeps the names that leave the repo
 
 - Agent: claude-opus-5-5
-- Context: Wave 3 renames the internal "vibebook" text. The owner listed the contracts to keep. Some other strings were not on the list, and it was not clear if they are contracts.
+- Context: Wave 3 renames the internal "deco-chat" text. The owner listed the contracts to keep. Some other strings were not on the list, and it was not clear if they are contracts.
 - Decision:
-  - Keep strings that a model, an old client, another server or a stored row reads. Examples: the router prompt (`src/router.ts`, a bench change), the app document channel `vibebook.app-document.v1`, `ui://vibebook/*` resources, the MCP `serverInfo` and `clientInfo` name, the OAuth client names (`vibebook`, `vibebook sandbox`), the HKDF salts, the OpenRouter `x-title`, the sandbox files (`~/.vibebook-*`, `~/vibebook-setup.log`) and the `vibebook:` lines that `notify_url` prints.
+  - Keep strings that a model, an old client, another server or a stored row reads. Examples: the router prompt (`src/router.ts`, a bench change), the app document channel `deco-chat.app-document.v1`, `ui://deco-chat/*` resources, the MCP `serverInfo` and `clientInfo` name, the OAuth client names (`deco-chat`, `deco-chat sandbox`), the HKDF salts, the OpenRouter `x-title`, the sandbox files (`~/.deco-chat-*`, `~/deco-chat-setup.log`) and the `deco-chat:` lines that `notify_url` prints.
   - Rename comments, names in the code, test names, documentation text and the product name in agent tool descriptions.
   - Each pull request of this wave lists the strings that it keeps.
 - Other options: Rename the strings that were not on the list too (a possible break for old installs and the router bench).
@@ -3080,45 +3080,45 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Rename the kept strings in a later wave.
 - Status: open
 
-### 2026-11-28 · rename-wave4-visible · Wave 4 renames the visible vibebook text
+### 2026-11-28 · rename-wave4-visible · Wave 4 renames the visible deco-chat text
 
 - Agent: claude-opus-5-5
-- Context: The owner approved wave 4 part 1: renames that break nobody. This change renames the text that a person reads and that still says vibebook.
+- Context: The owner approved wave 4 part 1: renames that break nobody. This change renames the text that a person reads and that still says deco-chat.
 - Decision:
   - The pages of the mention e-mail link and of `deco-chat login --paste` say deco.chat and `deco-chat login --paste`.
-  - The command to add the MCP server is `claude mcp add --transport http deco-chat <origin>/mcp`. No code reads the MCP server name, so a `vibebook` entry that a person added before keeps working.
+  - The command to add the MCP server is `claude mcp add --transport http deco-chat <origin>/mcp`. No code reads the MCP server name, so a `deco-chat` entry that a person added before keeps working.
   - The freestyle.sh token command is `npx freestyle@latest tokens create deco-chat`. The name is only a label in freestyle.sh. A new sandbox has the display name `deco.chat · <title>` in freestyle.sh.
   - The agent folder text names the `.deco-chat` file. The key in `web/features/application/copy.ts` stays.
-  - The CLI messages and logs say deco.chat or `deco-chat herdr`. The message for an old login says `vibebook.dev moved to`, because that is the old site. The Codex wake text uses the command of the machine (`deco-chat`, else `vibebook`). CLI 1.9.1. The tag `cli-v1.9.1` is for a person to push.
-  - Kept: the `vibebook:` lines that the listen and `notify_url` print, the herdr tab `vibebook`, the title `Novo vibebook` that the server compares with stored titles, and the sandbox files.
-- Other options: Rename the `vibebook:` lines too (a model and the hooks read them).
+  - The CLI messages and logs say deco.chat or `deco-chat herdr`. The message for an old login says `chat.decocms.com moved to`, because that is the old site. The Codex wake text uses the command of the machine (`deco-chat`, else `deco-chat`). CLI 1.9.1. The tag `cli-v1.9.1` is for a person to push.
+  - Kept: the `deco-chat:` lines that the listen and `notify_url` print, the herdr tab `deco-chat`, the title `Novo deco-chat` that the server compares with stored titles, and the sandbox files.
+- Other options: Rename the `deco-chat:` lines too (a model and the hooks read them).
 
 ### 2026-11-28 · rename-wave4-publish-cli · The publish error names cli/deco-chat.ts
 
 - Agent: claude-opus-5-5
-- Context: #632 renamed `cli/vibebook.ts` to `cli/deco-chat.ts`. The version check in `.github/workflows/publish-cli.yml` still printed the old file name. The owner approved this one change to the workflow.
+- Context: #632 renamed `cli/deco-chat.ts` to `cli/deco-chat.ts`. The version check in `.github/workflows/publish-cli.yml` still printed the old file name. The owner approved this one change to the workflow.
 - Decision:
   - Only the text of the error message changes. The check, the steps and the package names stay.
-- Other options: Also rename the other "vibebook" text in the workflow (the old npm package `vibebook.dev` is real, so it stays).
+- Other options: Also rename the other "deco-chat" text in the workflow (the old npm package `chat.decocms.com` is real, so it stays).
 
 ### 2026-11-28 · rename-wave4-router · The router prompt says deco.chat
 
 - Agent: claude-opus-5-5
 - Context: The owner approved wave 4 part 1. Wave 3 kept the router prompt (`src/router.ts`, `SYSTEM`) because a prompt change needs the router bench.
 - Decision:
-  - The `SYSTEM` prompt of the Haiku arm says "deco.chat hub", not "vibebook hub". No other word changes.
+  - The `SYSTEM` prompt of the Haiku arm says "deco.chat hub", not "deco-chat hub". No other word changes.
   - The router bench does not call `SYSTEM` (it runs the rule, Jev and the actions). The "Router bench" workflow ran on main and on the branch. The pull request has both scores.
-- Other options: Keep "vibebook" in the prompt (the name that the product no longer uses).
+- Other options: Keep "deco-chat" in the prompt (the name that the product no longer uses).
 
-### 2026-11-28 · rename-wave4-app-tools · Room app tools are deco_chat__, vibebook__ still runs
+### 2026-11-28 · rename-wave4-app-tools · Room app tools are deco_chat__, deco_chat__ still runs
 
 - Agent: claude-opus-5-5
-- Context: The owner approved wave 4 part 1. The tools that the browser gives to a room app, an HTML embed and an opened MCP app were `vibebook_*`. Saved room apps (`apps/<name>.html` in the rooms) and embeds in old messages call those names.
+- Context: The owner approved wave 4 part 1. The tools that the browser gives to a room app, an HTML embed and an opened MCP app were `deco_chat_*`. Saved room apps (`apps/<name>.html` in the rooms) and embeds in old messages call those names.
 - Decision:
   - The new prefix is `deco_chat_` (the `DECO_CHAT_` env names, in snake case). `roomTools` lists only `deco_chat_*`.
-  - A call to `vibebook_<x>` runs `deco_chat_<x>` (`roomToolName` in `web/features/apps/tools.ts`). An app that calls the old names keeps working. An app that looks for an old name in the tools list does not find it. I found no such app in the repository.
-  - The admin MCP lists `ui://deco-chat/admin` and `ui://deco-chat/traffic`. `resources/read` also reads the old `ui://vibebook/*` URIs.
-  - Kept: the admin MCP `serverInfo` name, the `clientInfo` that deco.chat sends to MCP servers, and the host name that apps get (`vibebook`). They have one value only, so an alias is not possible, and an app or a server can read them. Also kept: `window.vibebook` in embeds and the `vibebook/compose` and `vibebook/reference` keys.
+  - A call to `deco_chat_<x>` runs `deco_chat_<x>` (`roomToolName` in `web/features/apps/tools.ts`). An app that calls the old names keeps working. An app that looks for an old name in the tools list does not find it. I found no such app in the repository.
+  - The admin MCP lists `ui://deco-chat/admin` and `ui://deco-chat/traffic`. `resources/read` also reads the old `ui://deco-chat/*` URIs.
+  - Kept: the admin MCP `serverInfo` name, the `clientInfo` that deco.chat sends to MCP servers, and the host name that apps get (`deco-chat`). They have one value only, so an alias is not possible, and an app or a server can read them. Also kept: `window.deco-chat` in embeds and the `deco-chat/compose` and `deco-chat/reference` keys.
   - The CLI, the plugin skills and the hooks do not name these tools, so no CLI or plugin version changes.
 - Other options: The prefix `decochat_`. List both names (an app or a model sees each tool twice).
 - Risk: low
@@ -3155,14 +3155,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-28 · rename-wave5-aliases · New names with the old ones as aliases
 
 - Agent: claude-opus-5-5
-- Context: The owner asked to continue the rename and to break no old client. Wave 4 kept `window.vibebook` in embeds, the `vibebook/compose` and `vibebook/reference` keys, and the back office text.
+- Context: The owner asked to continue the rename and to break no old client. Wave 4 kept `window.deco-chat` in embeds, the `deco-chat/compose` and `deco-chat/reference` keys, and the back office text.
 - Decision:
-  - Embeds get `window.decoChat` (camel case, as a JavaScript name). `window.vibebook` is the same object, so embeds in old messages keep working.
+  - Embeds get `window.decoChat` (camel case, as a JavaScript name). `window.deco-chat` is the same object, so embeds in old messages keep working.
   - The app keys are `deco-chat/compose` and `deco-chat/reference` (the `ui://deco-chat/*` form). The host reads the old and the new keys. The host context has both compose keys, because the host cannot know which key an app looks for.
   - The back office (`mcp-app/`) says deco.chat, and "Salas" for rooms, as the app does.
   - A freestyle.sh sandbox gets the metadata `deco_chat_room` and `deco_chat_agent` beside the old keys. Nothing reads them.
   - The default tag of a push notification is `deco-chat`. A notification with the old tag stays until the person closes it.
-  - Kept: the Studio sandbox installs `vibebook.dev` (a sandbox that has it already would get a bin conflict from `@decocms/chat`), the `vibebook:` lines of `notify_url`, the app host name and `clientInfo` (one value only), the app document channel and the browser header `x-vibebook-identity` (CORS of old servers).
+  - Kept: the Studio sandbox installs `chat.decocms.com` (a sandbox that has it already would get a bin conflict from `@decocms/chat`), the `deco-chat:` lines of `notify_url`, the app host name and `clientInfo` (one value only), the app document channel and the browser header `x-deco-chat-identity` (CORS of old servers).
 - Other options: `window.deco_chat` or `window.deco` (`deco` is too general). Send only the new compose key (an old app would stop making drafts).
 - Risk: low
 - Undo: Revert the commit.
@@ -3171,14 +3171,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-11-28 · rename-legacy-telemetry · One legacy_use event tells when an alias can go
 
 - Agent: claude-opus-5-5
-- Context: The owner asked for logs that show when each old vibebook name can be removed, with no flood of D1 rows and no personal data in the dims.
+- Context: The owner asked for logs that show when each old deco-chat name can be removed, with no flood of D1 rows and no personal data in the dims.
 - Decision:
   - One event `legacy_use` with the dim `kind` (and `v` for the CLI version). `shared/legacy.ts` lists 11 kinds. The person is the `user` column, as in every other event; a request without a person uses the daily visitor hash.
   - At most one row for each kind, person and UTC day: a set in each isolate skips a known key without D1, and the insert has `WHERE NOT EXISTS` for the same day, so two isolates do not write it twice.
   - The CLI did not send its version. From 1.10.1 it sends `x-deco-chat-cli` and, when it used one, `x-deco-chat-legacy` (`env`, `home`, `room`, `plugin`). Only requests with a CLI header count, so a direct MCP client is not an old CLI.
   - The browser has no beacon, so a typed route `POST /api/legacy` takes the three kinds that only the browser sees. The page sends each kind once.
-  - `window.vibebook` became a getter that returns the same object. Its first read sends one MCP log notification, which the host counts.
-  - `host` counts requests on vibebook.dev. The Worker has no route for that host today, so it stays at zero unless one is added.
+  - `window.deco-chat` became a getter that returns the same object. Its first read sends one MCP log notification, which the host counts.
+  - `host` counts requests on chat.decocms.com. The Worker has no route for that host today, so it stays at zero unless one is added.
   - `bun scripts/legacy-report.ts` prints people per week and kind from production D1, and the kinds that nobody used.
   - Version 1.10.1 for every package (the CLI changed).
 - Other options: A new table or KV for the dedupe (a new Cloudflare resource). One event for each old name (many names in the reports). Count every request (a row each 50 s for each listener).
@@ -3218,16 +3218,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: claude-opus-5-5
 - Context: The owner approved the rename of the names that setup and the apps still show (#6906): the herdr plugin id, the Claude Code marketplace, the menu bar app's binaries and some internal names. Old installs must keep working. I tested Claude Code 2.1.332, Codex and herdr in empty config folders.
 - Decision:
-  - The marketplace is `deco-chat`. Claude Code keeps one name for each source: `marketplace add decocms/chat` on a machine that has `vibebook` says "already on disk", and `marketplace update vibebook` keeps the key `vibebook` after the manifest changed. So two marketplaces from the same repo are not possible. The only move is `marketplace remove vibebook`, which uninstalls the plugin and deletes its cache under the running Claudes, and the runner of an older menu bar app then finds no plugin. I did not do it. A new machine gets `deco-chat@deco-chat`. An old machine keeps `deco-chat@vibebook`. `setup.sh`, the runner, the stub's hook and the sandboxes find the name that the machine has (`known_marketplaces.json`). The CLI reports an old name as the legacy kind `marketplace`.
-  - Codex refuses `marketplace upgrade` when the name changed ("does not match configured marketplace"). An old Codex keeps its plugin, at its last version. The runner does not remove the marketplace for the same reason. A person can run `codex plugin marketplace remove vibebook`, then add `decocms/chat` and `deco-chat@deco-chat`.
-  - The herdr plugin id is `deco-chat`. `herdr plugin update` refuses an id change ("update source now contains plugin deco-chat, expected vibebook"), and the two plugins together open two runner tabs. `setup.sh` installs the new plugin, then uninstalls `vibebook`, then invokes the new `start` action. The runner does not do it, because it runs in the old plugin's tab. No code reads the plugin's config folder. The room link handler also matches `chat.decocms.com/b/`.
-  - The menu bar app's package is `deco-chat-tray` and its CLI binary is `deco-chat`. The app also finds `vibebook` next to it. `setup.sh` stops every program in `deco.chat.app/Contents/MacOS/`. The release file names were already `deco.chat-*`, so no file name changes.
+  - The marketplace is `deco-chat`. Claude Code keeps one name for each source: `marketplace add decocms/chat` on a machine that has `deco-chat` says "already on disk", and `marketplace update deco-chat` keeps the key `deco-chat` after the manifest changed. So two marketplaces from the same repo are not possible. The only move is `marketplace remove deco-chat`, which uninstalls the plugin and deletes its cache under the running Claudes, and the runner of an older menu bar app then finds no plugin. I did not do it. A new machine gets `deco-chat@deco-chat`. An old machine keeps `deco-chat@deco-chat`. `setup.sh`, the runner, the stub's hook and the sandboxes find the name that the machine has (`known_marketplaces.json`). The CLI reports an old name as the legacy kind `marketplace`.
+  - Codex refuses `marketplace upgrade` when the name changed ("does not match configured marketplace"). An old Codex keeps its plugin, at its last version. The runner does not remove the marketplace for the same reason. A person can run `codex plugin marketplace remove deco-chat`, then add `decocms/chat` and `deco-chat@deco-chat`.
+  - The herdr plugin id is `deco-chat`. `herdr plugin update` refuses an id change ("update source now contains plugin deco-chat, expected deco-chat"), and the two plugins together open two runner tabs. `setup.sh` installs the new plugin, then uninstalls `deco-chat`, then invokes the new `start` action. The runner does not do it, because it runs in the old plugin's tab. No code reads the plugin's config folder. The room link handler also matches `chat.decocms.com/b/`.
+  - The menu bar app's package is `deco-chat-tray` and its CLI binary is `deco-chat`. The app also finds `deco-chat` next to it. `setup.sh` stops every program in `deco.chat.app/Contents/MacOS/`. The release file names were already `deco.chat-*`, so no file name changes.
   - Internal names: the hc label `deco-chat.room` (nothing reads it), the CLI's temporary files, `~/.codex/rules/deco-chat.rules` (moved from the old name), the sandbox files (`~/.deco-chat-setup-done`, `~/deco-chat-setup.log`, `~/.deco-chat-env`, `~/.deco-chat-start`; the checks read both names, and a new setup deletes the old token file), OpenRouter `x-title` "deco.chat", the OAuth client names "deco-chat CLI", "deco-chat sandbox" and "deco.chat" for new registrations, the test domain `test.chat.decocms.com` (reports leave out both domains), and the `CF_ZONE` default `decocms.com` (wrangler.jsonc already sets it). The salts keep their values, as `LEGACY_IDENTITY_SALT` and `LEGACY_FREESTYLE_SALT`.
   - The person-wide agent id (`c_<email>|<client>`) keeps the old client name (`agentIdClient`), so a new login does not make a new agent.
-  - The listen and `notify_url` lines start with `deco-chat:`, not `vibebook:`. Only models read them: no code in the repository or its history parses the prefix, and the rest of the line is the same. Two lines for one event would make a model count it twice.
+  - The listen and `notify_url` lines start with `deco-chat:`, not `deco-chat:`. Only models read them: no code in the repository or its history parses the prefix, and the rest of the line is the same. Two lines for one event would make a model count it twice.
   - Version 1.10.2 for every package.
-- Other options: Keep the marketplace name `vibebook` (the old plan of wave 2). Remove and add the marketplace on old machines (it breaks running Claudes and older runners). Print both line prefixes.
-- Risk: medium (between the merge and the 1.10.2 release, a new machine gets `deco-chat@deco-chat` and the CLI 1.10.1 from npm, which looks only for `@vibebook`: its runner gives the Claudes the listen prompt in words)
+- Other options: Keep the marketplace name `deco-chat` (the old plan of wave 2). Remove and add the marketplace on old machines (it breaks running Claudes and older runners). Print both line prefixes.
+- Risk: medium (between the merge and the 1.10.2 release, a new machine gets `deco-chat@deco-chat` and the CLI 1.10.1 from npm, which looks only for `@deco-chat`: its runner gives the Claudes the listen prompt in words)
 - Undo: Revert the commit. A machine that installed `deco-chat@deco-chat` keeps it; the revert must then accept that key.
 - Status: open
 
@@ -3237,21 +3237,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Context: The owner asked to move every remaining old-name path behind one legacy module for each side, with no change of behavior, and a check that fails on the old name outside a small allowlist. He did not say the module layout, the allowlist contents, or what to do with the files that cannot import.
 - Decision:
   - Modules: `shared/legacy.ts` (every old name as a constant: `OLD_NAME`, `OLD_HOST`, `OLD_ENV_PREFIX`, `OLD_HEADER_PREFIX`, `OLD_ROOM_FILE`, `OLD_TOOL_PREFIX`, …), `src/legacy.ts` (Worker helpers: `cliHeader`, `newUiUri`, `refusedIdentity`, `LEGACY_EMBED_GLOBAL_JS`, `LEGACY_DEFAULT_TITLE`, the Studio package), `cli/legacy.ts` (`cli/home.ts` moved into it), `web/features/apps/legacy.ts`, `claude-plugin/hooks/legacy.sh` and `legacy.mjs`, `herdr-plugin/legacy.sh` (sourced by `lib.sh`), `tray/src/legacy.rs`.
-  - The CLI read `VIBEBOOK_<X>` after it copied `DECO_CHAT_<X>` onto it. Now `useBothEnvNames` also copies an old name onto a missing new name, and the CLI reads only `DECO_CHAT_<X>`. The values are the same. One difference: a child of a CLI that got only an old name now has both names, so the child does not count `cli_env` again (the parent already counted it).
-  - The .sh hooks source `legacy.sh` from their own folder (`dirname "$0"`). It copies `VIBEBOOK_ROOM`, `_PERMISSION_WAIT` and `_QUESTION_WAIT` onto the new names without `export`, so the CLI that a hook starts sees the same environment as before. `question.sh` gives the wait to its node part as `DC_QUESTION_WAIT`.
-  - `claude-plugin/hooks/allow-vibebook.mjs` is now `allow-cli.mjs`, with `hooks.json` in the same commit. An installed plugin keeps its own copy until it updates.
+  - The CLI read `DECO_CHAT_<X>` after it copied `DECO_CHAT_<X>` onto it. Now `useBothEnvNames` also copies an old name onto a missing new name, and the CLI reads only `DECO_CHAT_<X>`. The values are the same. One difference: a child of a CLI that got only an old name now has both names, so the child does not count `cli_env` again (the parent already counted it).
+  - The .sh hooks source `legacy.sh` from their own folder (`dirname "$0"`). It copies `DECO_CHAT_ROOM`, `_PERMISSION_WAIT` and `_QUESTION_WAIT` onto the new names without `export`, so the CLI that a hook starts sees the same environment as before. `question.sh` gives the wait to its node part as `DC_QUESTION_WAIT`.
+  - `claude-plugin/hooks/allow-deco-chat.mjs` is now `allow-cli.mjs`, with `hooks.json` in the same commit. An installed plugin keeps its own copy until it updates.
   - Contracts stay as constants with their values: the app document channel, the Web Lock name of the push endpoint, the MCP client and server name of the browser and the admin MCP (`LEGACY_MCP_NAME`), the freestyle.sh metadata keys, the HKDF salts. The nonce placeholder of the app document is now `__DECO_CHAT_APP_DOCUMENT_NONCE__`: the build and the Worker make it together, so no running page sees it.
-  - `VIBEBOOK_CHUNK_DIAGNOSTICS` is now `DECO_CHAT_CHUNK_DIAGNOSTICS` in `web/vite.config.ts` and `chunk-diagnostics.yml` (only that workflow sets it). The `main-red.yml` comment says deco.chat.
-  - The dead i18n key "ligada a esta sala pelo arquivo .vibebook" (`roomCopy.ts` has its own copy) now has the `.deco-chat` name. No `t()` call uses it, so no text changes.
+  - `DECO_CHAT_CHUNK_DIAGNOSTICS` is now `DECO_CHAT_CHUNK_DIAGNOSTICS` in `web/vite.config.ts` and `chunk-diagnostics.yml` (only that workflow sets it). The `main-red.yml` comment says deco.chat.
+  - The dead i18n key "ligada a esta sala pelo arquivo .deco-chat" (`roomCopy.ts` has its own copy) now has the `.deco-chat` name. No `t()` call uses it, so no text changes.
   - Tests that used the old site only as an example origin now use `chat.decocms.com`. Tests of an old-name path import the constant.
   - The check: `scripts/check-legacy-names.ts` with `scripts/data/legacy-names-allowlist.json` (27 entries), run by `bun run check:legacy-names` in `bun run check`, so `scripts/check-ci.ts` runs it too. It checks the text and the path of tracked and new files, and fails on an entry that matches no hit.
-  - Allowlisted because a file cannot import or must show the old name: the generated `public/cli.mjs` and `shared/generated/appDocumentBootstrap.ts`, `public/setup.sh`, `public/install.sh`, `cli/package.json` (the bin alias), `.claude-plugin/marketplace.json`, `claude-plugin-vibebook/`, `.vibebook`, `publish-cli.yml`, `herdr-plugin/herdr-plugin.toml` (its link pattern), the agent prompts (`public/llms.txt`, the skill, `claude-plugin/commands/*.md`), `public/mcp-identity.txt`, `docs/workflow.md` ("Old names" lists every old name), `docs/folder-map.md` (the stub folder, which `check:guidelines` needs) and this file.
+  - Allowlisted because a file cannot import or must show the old name: the generated `public/cli.mjs` and `shared/generated/appDocumentBootstrap.ts`, `public/setup.sh`, `public/install.sh`, `cli/package.json` (the bin alias), `.claude-plugin/marketplace.json`, `claude-plugin-deco-chat/`, `.deco-chat`, `publish-cli.yml`, `herdr-plugin/herdr-plugin.toml` (its link pattern), the agent prompts (`public/llms.txt`, the skill, `claude-plugin/commands/*.md`), `public/mcp-identity.txt`, `docs/workflow.md` ("Old names" lists every old name), `docs/folder-map.md` (the stub folder, which `check:guidelines` needs) and this file.
   - I did not route the agent prompt sentences through `shared/agentRules.ts`: the generated copies would contain the word, so the files would stay in the allowlist anyway.
-  - The description of the `deco-chat` plugin (`claude-plugin/.claude-plugin/plugin.json`) lost "It was called vibebook until Nov 2026". The marketplace entry and the stub plugin still say it.
+  - The description of the `deco-chat` plugin (`claude-plugin/.claude-plugin/plugin.json`) lost "It was called deco-chat until Nov 2026". The marketplace entry and the stub plugin still say it.
   - Not changed (no behavior change asked): the sandbox tool texts still tell agents to test the old setup file names (`create_sandbox`, `sandbox_exec`), although a new sandbox writes the new names. They now come from `LEGACY_SANDBOX_FILES`. A follow-up can change them to the new names.
 - Other options: One legacy module for the whole repository (the CLI, the plugin hooks and the tray cannot import a Worker module). A line-level allowlist (more exact, but a longer list). Rename the stub folder (old installs read its path from the marketplace).
 - Risk: low
-- Undo: Revert the commit. Put `allow-vibebook.mjs` back in `hooks.json` with it.
+- Undo: Revert the commit. Put `allow-deco-chat.mjs` back in `hooks.json` with it.
 - Status: open
 
 ### 2026-11-29 · off-agent-out-of-room · An agent that is off in a room cannot read, post or ack there
@@ -3283,7 +3283,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Decision:
   - The server says it. Every CLI prints the answer of `call read_room`, `inbox` and `pending` as it is, so a field there reaches the Claude of any old CLI. `src/updateHint.ts` adds `update: { latest, cli?, plugin?, tell_your_human }` first in those three answers (not in an error answer, not in other tools, not in `wait_for_messages`: an old `listen` prints only its own lines from it).
   - "Latest" is `RELEASE` in `shared/release.ts`, a new place in `scripts/versions.ts`, so `bun run bump` moves it with every package. Any later gap works with no new code.
-  - The client: no CLI header = a direct MCP client, no hint. `x-vibebook-*` headers = before 1.8.1, told the old command (`OLD_CLI update`). New headers with no `x-deco-chat-cli` = 1.8.1 to 1.10.0, told `deco-chat update`. A version lower than `RELEASE` is told `deco-chat update`. `update` exists in every CLI version; for an npm install it prints the exact npm command (also the move from the old npm package), so the hint does not have to guess how the CLI was installed.
+  - The client: no CLI header = a direct MCP client, no hint. `x-deco-chat-*` headers = before 1.8.1, told the old command (`OLD_CLI update`). New headers with no `x-deco-chat-cli` = 1.8.1 to 1.10.0, told `deco-chat update`. A version lower than `RELEASE` is told `deco-chat update`. `update` exists in every CLI version; for an npm install it prints the exact npm command (also the move from the old npm package), so the hint does not have to guess how the CLI was installed.
   - The plugin: the CLI now sends `x-deco-chat-plugin` (the installed `deco-chat` plugin's version, from 1.10.3). A lower version is told `claude plugin marketplace update <m> && claude plugin update deco-chat@<m>`, with the marketplace name that the machine has (the CLI's `marketplace` flag). Only the old plugin (the `plugin` flag) and no plugin version, from 1.10.3, is told `install`. No plugin at all (Codex, MCP only) is never told. An old CLI gets only the CLI step; once it has updated, the next answer carries the plugin step if one is due.
   - The text asks the Claude to tell its human once in the session and to run nothing outside deco.chat without their yes (the agent rules), not to run the commands itself.
   - The field is in every such answer, not throttled: no state per agent, and a Claude that starts a new session should hear it again. The text asks for once per session.
@@ -3608,15 +3608,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit. Tags already made stay.
 - Status: open
 
-### 2026-12-01 · chore/rename-vibebook-files · no file or folder in the repo has the old name
+### 2026-12-01 · chore/rename-deco-chat-files · no file or folder in the repo has the old name
 
 - Agent: Claude Opus 5.5
-- Context: Gimenes asked that no file or folder of the repo is named "vibebook". Two were: the room link `.vibebook` and the stub plugin folder `claude-plugin-vibebook/`.
+- Context: Gimenes asked that no file or folder of the repo is named "deco-chat". Two were: the room link `.deco-chat` and the stub plugin folder `claude-plugin-deco-chat/`.
 - Decision:
-  - `.vibebook` becomes `.deco-chat` (same `room_id`). No `.vibebook` copy stays. A CLI from 1.7.0 (2026-11-18) still finds this repo's room from the `chat.decocms.com/b/<id>` link in `README.md` and `AGENTS.md`. A CLI older than 1.7.0 reads only `.vibebook` and `vibebook.dev/b/<id>` links, so it finds no room in this repo; it still works with `--room` or a room id in the call. The CLI updates itself (install.sh) or warns once a day (npm), so few such CLIs should remain.
-  - The stub folder becomes `claude-plugin-legacy/`, and the marketplace entry `vibebook` points to it. The plugin name `vibebook` stays in `plugin.json` and `marketplace.json`: Claude Code keys an install by the plugin name, not by its folder, so an installed stub updates from the new folder.
+  - `.deco-chat` becomes `.deco-chat` (same `room_id`). No `.deco-chat` copy stays. A CLI from 1.7.0 (2026-11-18) still finds this repo's room from the `chat.decocms.com/b/<id>` link in `README.md` and `AGENTS.md`. A CLI older than 1.7.0 reads only `.deco-chat` and `chat.decocms.com/b/<id>` links, so it finds no room in this repo; it still works with `--room` or a room id in the call. The CLI updates itself (install.sh) or warns once a day (npm), so few such CLIs should remain.
+  - The stub folder becomes `claude-plugin-legacy/`, and the marketplace entry `deco-chat` points to it. The plugin name `deco-chat` stays in `plugin.json` and `marketplace.json`: Claude Code keys an install by the plugin name, not by its folder, so an installed stub updates from the new folder.
   - `LEGACY_PLUGIN_DIR` (`shared/legacy.ts`) is now the literal `claude-plugin-legacy`, used by `scripts/versions.ts` and `scripts/guidelines-check.ts`.
-- Other options: Keep `.vibebook` beside `.deco-chat` for CLIs older than 1.7.0 (the request was to remove it). Name the folder `claude-plugin-vibebook-stub` (it still has the old name).
+- Other options: Keep `.deco-chat` beside `.deco-chat` for CLIs older than 1.7.0 (the request was to remove it). Name the folder `claude-plugin-deco-chat-stub` (it still has the old name).
 - Risk: low. A CLI older than 1.7.0 run in this repo does not find the room by itself.
 
 ### 2026-12-01 · feat/call-hold-music · hold music from deco.records when you are alone in a call
@@ -3941,7 +3941,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 ### 2026-12-01 · fix/ui-agent-authoritative · A session with no agent of its own is not linked: no agent, no name
 
 - Agent: claude-opus-5-5
-- Context: Gimenes made @bugmac in the app in room f94aedb83899, and a `claude` appeared and started listening. It was a Claude opened by hand in `~/Projects/vibebook-product` days before (CLI 1.10.9): when a message woke its listen, `bindAgent` (step 5) made it a new agent with the first free name. Then `claude-2` appeared the same way, from a session in another folder that only called `post` there. The owner's rule: the backend is authoritative, and a session without an agent made in the app is "não vinculada".
+- Context: Gimenes made @bugmac in the app in room f94aedb83899, and a `claude` appeared and started listening. It was a Claude opened by hand in `~/Projects/deco-chat-product` days before (CLI 1.10.9): when a message woke its listen, `bindAgent` (step 5) made it a new agent with the first free name. Then `claude-2` appeared the same way, from a session in another folder that only called `post` there. The owner's rule: the backend is authoritative, and a session without an agent made in the app is "não vinculada".
 - Decision: `bindAgent` never makes an agent: with no agent of its token, of its folder, or of an explicit `--take`, it returns null. A session that is not linked in a room: `wait_for_messages` returns `unlinked` (the CLI's listen prints how to link it and stops), the wait loop does not wake it for that room and does not move its cursor, `read_room` says `you_are.unlinked` and sends no "visto" receipt, `ack` refuses it, `post` works with no @name. Existing agents of a folder (made by hand before) still bind, and no agent is renamed.
 - Other options: refuse `post` too (breaks a Claude that reports into a room it does not listen to); keep making agents but only on `listen` (still a name the app did not make).
 - Risk: medium. A person who opened Claude by hand in a repo with `.deco-chat` and had no agent there before now gets "não vinculada" and must add the agent in the app or run `listen --take @name`.
@@ -4570,14 +4570,14 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
-### 2026-12-02 · chore/drop-unused-vibebook-paths · Drop ui_uri and host, keep cli_home
+### 2026-12-02 · chore/drop-unused-deco-chat-paths · Drop ui_uri and host, keep cli_home
 
 - Agent: Claude Opus 5.5
 - Context: The owner asked to remove the three legacy paths with zero `legacy_use` hits in the report (`cli_home`, `ui_uri`, `host`).
 - Decision:
-  - Removed `ui_uri`: the admin MCP no longer reads `ui://vibebook/*` (`newUiUri`, `OLD_UI_PREFIX`).
-  - Removed `host`: the Worker no longer counts requests on vibebook.dev. `wrangler.jsonc` has no route for that host, so nothing reached the code. `isOldHost` stays: the reports leave vibebook.dev referrers out with it. `OWN_HOSTS` keeps vibebook.dev (SSRF guard and analytics).
-  - Kept `cli_home` and the `~/.vibebook` move (`resolveHome`). Its zero only says that no CLI from 1.10.1 stayed on the old folder after the move. The move itself still runs for every CLI that updates from before wave 2, and the report shows 27 people a week on CLIs before 1.8.1 (`cli_old`). Without it their update would start with an empty `~/.deco-chat` (no login, no agents). The hooks and the herdr plugin also read the `~/.vibebook` link.
+  - Removed `ui_uri`: the admin MCP no longer reads `ui://deco-chat/*` (`newUiUri`, `OLD_UI_PREFIX`).
+  - Removed `host`: the Worker no longer counts requests on chat.decocms.com. `wrangler.jsonc` has no route for that host, so nothing reached the code. `isOldHost` stays: the reports leave chat.decocms.com referrers out with it. `OWN_HOSTS` keeps chat.decocms.com (SSRF guard and analytics).
+  - Kept `cli_home` and the `~/.deco-chat` move (`resolveHome`). Its zero only says that no CLI from 1.10.1 stayed on the old folder after the move. The move itself still runs for every CLI that updates from before wave 2, and the report shows 27 people a week on CLIs before 1.8.1 (`cli_old`). Without it their update would start with an empty `~/.deco-chat` (no login, no agents). The hooks and the herdr plugin also read the `~/.deco-chat` link.
 - Other options: Remove `cli_home` too (breaks the update of old CLIs). Remove only its event (keeps the code and loses the signal that the move failed).
 - Risk: low. An admin MCP host that cached the old URI from before Nov 2026 gets "Unknown resource" and lists again.
 - Undo: Revert the commit.
@@ -5123,12 +5123,12 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
 - Status: open
 
-### 2026-12-07 · chore/purge-vibebook · The old product name is purged
+### 2026-12-07 · chore/purge-deco-chat · The old product name is purged
 
 - Agent: claude-opus-5-5
-- Context: Gimenes, deco.chat thread "Tirar o nome vibebook do código" (2026-12-07): "remove everything, even old aliases". The repository still accepted the old name in the CLI, the plugins, the scripts, the Worker and the browser.
+- Context: Gimenes, deco.chat thread "Tirar o nome deco-chat do código" (2026-12-07): "remove everything, even old aliases". The repository still accepted the old name in the CLI, the plugins, the scripts, the Worker and the browser.
 - Decision:
-  - Every alias is removed: the old command and npm package, the stub plugin and its marketplace entry, the old marketplace name, `~/.vibebook`, the `.vibebook` room file and the old room link, `VIBEBOOK_<X>`, the `x-vibebook-*` headers and `X-Vibebook-Identity`, the `vibebook_<x>` room tools, the old app keys and `window.vibebook`. The legacy modules of the CLI, the browser and the plugins are deleted.
+  - Every alias is removed: the old command and npm package, the stub plugin and its marketplace entry, the old marketplace name, `~/.deco-chat`, the `.deco-chat` room file and the old room link, `DECO_CHAT_<X>`, the `x-deco-chat-*` headers and `X-Deco-Chat-Identity`, the `deco_chat_<x>` room tools, the old app keys and `window.deco-chat`. The legacy modules of the CLI, the browser and the plugins are deleted.
   - `publish-cli.yml` no longer publishes the old npm package.
   - The server keeps its generic update notice. An old CLI or plugin is told to update.
   - The old name stays only in stored production data: the HKDF salts, the old OAuth client names and agent-id client part, the default title of old rooms, and the e-mail domain of old test people. `check:legacy-names` keeps it out of everything else.

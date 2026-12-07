@@ -61,8 +61,7 @@ const LATEST_WINS = new Set<string>([
 export const DATAFLOW_FLUSH_MS = 150;
 import "server-only";
 import { caughtMessage } from "./providerMetadata";
-/** The default title of a room made before Nov 2026. Rooms in D1 still have it (stored data): it counts as untitled. */
-const LEGACY_DEFAULT_TITLE = "Novo vibebook";
+import { LEGACY_DEFAULT_TITLE } from "../shared/legacyProduct";
 import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { messageThreadTitle } from "../shared/messageThreadTitle";

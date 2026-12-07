@@ -19,8 +19,7 @@ import type { Env } from "./index";
 import { bookStub, storeFile } from "./rooms";
 import { OrgSlug, StudioTarget, startStudioChat, studioAgentTitle, studioAuth, studioConnected, studioExec, studioOrgs, studioSetupCommand } from "./studioSandbox";
 
-/** The HKDF salt of the vault key. Sealed rows in D1 depend on it: a new salt is a new key. Never change it. */
-const LEGACY_FREESTYLE_SALT = "vibebook-freestyle";
+import { LEGACY_FREESTYLE_SALT } from "../shared/legacyProduct";
 
 let API = "https://api.freestyle.sh"; // FREESTYLE_API overrides it in local dev (a mock)
 const enc = new TextEncoder();
