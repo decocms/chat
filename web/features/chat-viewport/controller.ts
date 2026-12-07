@@ -9,7 +9,7 @@ import {
   threadBody,
 } from "../composer/asks";
 import { replyIndex } from "../chat-interactive/eligibility";
-import { askAgent } from "../chat/model";
+import { askAgent, presenceJoins } from "../chat/model";
 
 export const CHAT_WINDOW = 60,
   /** A phone shows 3-5 messages: it draws 8, then 8 more while they do not fill the chat or the person scrolls up (Gimenes #6050, #6064). */
@@ -22,7 +22,7 @@ export const CHAT_WINDOW = 60,
   JUMP_SETTLE_MS = 900;
 export type KeepChat = "stay" | boolean | undefined;
 /** Where a window that ends at `end` starts, so it holds `count` rows as the chat draws them: messages that `joins`
- *  folds into the row before them (a run of approvals, chat/model.ts foldMessages) count as that one row, and the
+ *  folds into the row before them (a run of approvals or of presence lines, chat/model.ts foldMessages) count as that one row, and the
  *  window never starts inside such a run. A run of 22 approvals is one row, not 22: else it filled the window and the
  *  chat drew one line. */
 export function windowStart<M>(
@@ -124,9 +124,10 @@ export function createChatViewport(options: {
         end,
         count,
         (previous, current) =>
-          askAgent(previous) === askAgent(current) &&
-          approved(current) &&
-          approved(previous),
+          presenceJoins(previous, current) ||
+          (askAgent(previous) === askAgent(current) &&
+            approved(current) &&
+            approved(previous)),
       ),
       end,
     };
