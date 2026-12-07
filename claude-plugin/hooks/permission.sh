@@ -3,18 +3,16 @@
 # room, ask the person in the room instead (Aprovar / Negar, only they can pick) and hand the answer back to Claude.
 # No answer within DECO_CHAT_PERMISSION_WAIT seconds (default 600, Gui Nov 2026: time to answer from the phone), or anything failing: no decision, and the usual
 # terminal prompt shows. Only the tool's name and a short summary go to the room; the secret filter refuses the rest.
-# The old names that the hooks still accept (legacy.sh): the CLI's old command, room file, site and variables.
-d=$(dirname "$0"); [ -f "$d/legacy.sh" ] && . "$d/legacy.sh"
 # The CLI: deco-chat, or its old command (a machine that has only that one).
-VB=$(dc_cli) || exit 0
+VB=$(command -v deco-chat) || exit 0
 command -v node >/dev/null 2>&1 || exit 0
 # The room of this folder: the runner names it (DECO_CHAT_ROOM), else `.deco-chat` (or its old name) or a room link at the repo root, else in
 # this folder. A room folder the runner made is not a git repo, and a git-only check skipped every question there, so it
 # stayed in the terminal (Gimenes #6490, #6508).
 if [ -z "$DECO_CHAT_ROOM" ]; then
   root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd)
-  [ -f "$root/.deco-chat" ] || [ -f "$root/$OLD_ROOM_FILE" ] || grep -qsE "($ROOM_HOSTS)/b/" "$root/README.md" "$root/AGENTS.md" "$root/CLAUDE.md" \
-    || ls "$DC_HOME"/listen-*.pid "$HOME/.deco-chat"/listen-*.pid 2>/dev/null | grep -qv -- '-all\.pid$' || exit 0
+  [ -f "$root/.deco-chat" ] || grep -qsE "chat\.decocms\.com/b/" "$root/README.md" "$root/AGENTS.md" "$root/CLAUDE.md" \
+    || ls "${DECO_CHAT_HOME:-$HOME/.deco-chat}"/listen-*.pid 2>/dev/null | grep -qv -- '-all\.pid$' || exit 0
   # No link, but a `listen --room` runs on this computer (a Claude started with /deco-chat:listen <room> in any folder,
   # Gui #6816): the CLI fills in the room that this session listens to, or the post fails and the terminal asks.
 fi

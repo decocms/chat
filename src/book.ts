@@ -61,7 +61,8 @@ const LATEST_WINS = new Set<string>([
 export const DATAFLOW_FLUSH_MS = 150;
 import "server-only";
 import { caughtMessage } from "./providerMetadata";
-import { LEGACY_DEFAULT_TITLE } from "./legacy";
+/** The default title of a room made before Nov 2026. Rooms in D1 still have it (stored data): it counts as untitled. */
+const LEGACY_DEFAULT_TITLE = "Novo vibebook";
 import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { messageThreadTitle } from "../shared/messageThreadTitle";
@@ -3935,10 +3936,10 @@ export class Book extends DurableObject<Env> {
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
   }
-  /** Does this thread exist (a webhook is made on one)? */
+  /** Does this thread exist (a webhook is made on one)? Not the call's chat: it is no thread a person opens. */
   async threadExists(bookId: string, thread: string) {
     this.bind(bookId);
-    return this.knownThread(thread);
+    return thread !== CALL_THREAD && this.knownThread(thread);
   }
   /** An old client sent without a client_id: counted, so we see when they are gone. */
   noClientId(email: string, via: "ws" | "http" | "mcp") {
@@ -3994,12 +3995,13 @@ export class Book extends DurableObject<Env> {
       human && this.isDm
         ? members.filter((e) => e !== m.author)
         : mentioned(
-            flatText(m.text),
+            m.text, // raw-text: a mention link names its uid, not its label
             members,
             await this.names(),
             m.author,
             human,
             await this.handles(),
+            await this.uids(),
           );
     if (!who.length) return;
     // No push here: the mention made the conversation unread for them, and that change pushes (pingUnread).
@@ -11158,9 +11160,10 @@ export class Book extends DurableObject<Env> {
         since,
       )
       .toArray()
-      .map((m) => ({ ...m, text: flatText(m.text) }));
+      .map((m) => ({ ...m, raw: m.text, text: flatText(m.text) }));
     if (!msgs.length) return;
     const w = await this.waitNames();
+    const uids = await this.uids();
     const live = new Set<number>(JSON.parse(this.get("waits_live") ?? "[]"));
     const DB = this.env.DB;
     let cost = 0;
@@ -11231,7 +11234,8 @@ export class Book extends DurableObject<Env> {
         // A person who @mentions someone says who it is for: only the people tagged wait on it, not whoever Jev also
         // reads into it. An agent's message has no tags of its own.
         const tagged = person
-          ? mentioned(m.text, w.members, w.names, m.author, false, w.handles) // raw-text: msgs are flattened when read (findWaits)
+          ? // raw-text: a mention link names its uid, not its label
+            mentioned(m.raw, w.members, w.names, m.author, false, w.handles, uids)
           : [];
         const asked = others.filter((e, i) =>
           tagged.length

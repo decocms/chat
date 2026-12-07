@@ -1,6 +1,5 @@
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
-import type { LegacyClientKind } from "../../../shared/legacy";
 import {
   UNAUTHENTICATED,
   AiSpend,
@@ -113,18 +112,6 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
   };
 }
 export type AppsApi = ReturnType<typeof createAppsApi>;
-
-/** The old names that this page already reported (once per kind and page; the Worker keeps one a day). */
-const legacySent = new Set<LegacyClientKind>();
-/** Reports that an app used an old name (POST /api/legacy, shared/legacy.ts). Never throws. */
-export function createLegacyReport(fetcher?: FetchLike) {
-  const legacy = client("/", fetcher).api.legacy;
-  return (kind: LegacyClientKind) => {
-    if (legacySent.has(kind)) return;
-    legacySent.add(kind);
-    void legacy.$post({ json: { kind } }).catch(() => {});
-  };
-}
 
 /** The report numbers a room app can read (deco_chat_ai_spend, deco_chat_router_stats, deco_chat_infra, deco_chat_growth, deco_chat_costs). */
 export type AppMetric = "spend" | "router" | "infra" | "growth" | "costs";

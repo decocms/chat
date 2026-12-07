@@ -4,30 +4,29 @@
 # the deco-chat CLI, the deco-chat plugin in Claude Code, herdr (herdr.dev), the login, and the deco.chat menu bar app
 # (decocms/chat-desktop, docs/app.md; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
 # in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
-# DECO_CHAT_NO_TRAY=1 skips the app (VIBEBOOK_NO_TRAY=1, the old name, too).
+# DECO_CHAT_NO_TRAY=1 skips the app.
 # macOS (Dec 2026): the app is the deco.chat desktop client (decocms/chat-desktop, a native window for the rooms) and
 # the menu bar app in one; same release files, same ~/Applications/deco.chat.app. At login it starts in the menu bar only.
 # macOS with the app (Dec 2026): the app's own binary is the deco-chat CLI. ~/.local/bin/deco-chat links to it, a bun
 # or npm install of the CLI is removed, and the CLI updates only with the app (the menu, or setup.sh again).
 set -e
-ORIGIN="${DECO_CHAT_ORIGIN:-${VIBEBOOK_ORIGIN:-https://chat.decocms.com}}"
+ORIGIN="${DECO_CHAT_ORIGIN:-https://chat.decocms.com}"
 # The repo of the app's releases when the server gives no link for a file (it always does since Dec 2026: the app is
 # released by decocms/chat-desktop, v<version>; up to 1.10.59 by this repo, tray-v<version>). The server's link wins:
 # only it knows which repo has that tag.
-TRAY_REPO="${DECO_CHAT_TRAY_REPO:-${VIBEBOOK_TRAY_REPO:-}}"
+TRAY_REPO="${DECO_CHAT_TRAY_REPO:-}"
 LOCAL="$HOME/.local/bin"
 PATH_BEFORE="$PATH"
-export PATH="$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$LOCAL:$PATH"
-# The CLI command: deco-chat, or its old name vibebook (a CLI from before 1.8.1 has only that one). On macOS with the
-# app: the app's binary, through its link.
+export PATH="$HOME/.deco-chat/bin:$LOCAL:$PATH"
+# The CLI command: deco-chat. On macOS with the
 # app: the app's binary (the new app's, unpacked in step 1, until step 6 puts it in place and links it).
 APP_CLI=""
-vb() { if [ -n "$APP_CLI" ]; then echo "$APP_CLI"; else command -v deco-chat 2>/dev/null || command -v vibebook 2>/dev/null; fi; }
+vb() { if [ -n "$APP_CLI" ]; then echo "$APP_CLI"; else command -v deco-chat 2>/dev/null; fi; }
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$1" >&2; exit 1; }
 
-# Before 1.7.0 the CLI talks to vibebook.dev, which is gone: every call gives "unreachable (410)", and its own
-# `vibebook update` can't reach a server to update from (Pedro, tray beta). An older one is replaced, not kept.
+# Before 1.7.0 the CLI talks to the old server, which is gone: every call gives "unreachable (410)", and its own
+# update can't reach a server to update from (Pedro, tray beta). An older one is replaced, not kept.
 MIN_CLI=1.7.0
 # True when version $1 is older than $2 (x.y.z).
 older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]; }
@@ -35,7 +34,7 @@ cli_version() { "$(vb)" --version 2>/dev/null | head -1 | grep -E '^[0-9]+\.[0-9
 
 # The app for this computer, if there is one: the file name after deco.chat- in a release.
 ASSET=""
-if [ -z "${DECO_CHAT_NO_TRAY:-${VIBEBOOK_NO_TRAY:-}}" ]; then
+if [ -z "${DECO_CHAT_NO_TRAY:-}" ]; then
   case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) ASSET=macos-aarch64.app.tar.gz;;
     Darwin-x86_64) ASSET=macos-x86_64.app.tar.gz;;
@@ -91,14 +90,13 @@ local_on_path() {
 one_cli() {
   printf '%s:%s\n' "$(login_path)" "$PATH" | tr ':' '\n' | while read -r d; do
     [ -n "$d" ] && [ "$d" != "$LOCAL" ] || continue
-    for name in deco-chat vibebook; do
+    for name in deco-chat; do
       f="$d/$name"
       [ -e "$f" ] || [ -L "$f" ] || continue
       t=$(readlink "$f" 2>/dev/null || true)
       [ "$t" != "$APP_BIN" ] || continue
       case "$t" in
         *node_modules/@decocms/chat/*) pkg=@decocms/chat;;
-        *node_modules/vibebook.dev/*) pkg=vibebook.dev;;
         *) pkg="";;
       esac
       if [ -n "$pkg" ]; then
@@ -108,7 +106,7 @@ one_cli() {
         esac
         if "$@" >/dev/null 2>&1; then echo "removed $pkg ($*): the app's deco-chat is the CLI now"
         else echo "warning: couldn't remove $f. Run: $*"; fi
-      elif [ "$d" = "$HOME/.deco-chat/bin" ] || [ "$d" = "$HOME/.vibebook/bin" ]; then
+      elif [ "$d" = "$HOME/.deco-chat/bin" ]; then
         ln -sf "$APP_BIN" "$f" && echo "linked $f to the app"
       else echo "warning: $f is another deco-chat, and it can come before the app's on PATH. Remove it."
       fi
@@ -160,10 +158,7 @@ elif [ -n "$(vb)" ]; then
   if older "$V" "$MIN_CLI"; then
     echo "deco-chat $V at $(vb) is too old (it talks to the old server, which is gone): updating"
     # Installed with npm: update it there, so the old one doesn't stay first in PATH. Else the standalone install.
-    # The npm package is @decocms/chat; the old one (vibebook.dev) is removed first, as both own the vibebook command.
-    if command -v npm >/dev/null 2>&1 && npm ls -g vibebook.dev >/dev/null 2>&1; then
-      { npm rm -g vibebook.dev && npm i -g @decocms/chat@latest; } >/dev/null 2>&1 || fail "Couldn't update deco-chat. Run: npm rm -g vibebook.dev && npm i -g @decocms/chat"
-    elif command -v npm >/dev/null 2>&1 && npm ls -g @decocms/chat >/dev/null 2>&1; then
+    if command -v npm >/dev/null 2>&1 && npm ls -g @decocms/chat >/dev/null 2>&1; then
       npm i -g @decocms/chat@latest >/dev/null 2>&1 || fail "Couldn't update deco-chat. Run: npm i -g @decocms/chat@latest"
     else curl -fsSL "$ORIGIN/install.sh" | sh; fi
     hash -r 2>/dev/null || true
@@ -176,15 +171,10 @@ else step "1/6 deco-chat CLI"; curl -fsSL "$ORIGIN/install.sh" | sh; fi
 step "2/6 deco-chat in Claude Code"
 command -v claude >/dev/null 2>&1 || fail "Claude Code not found. Install it (https://claude.com/claude-code), then run this line again."
 claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
-# The marketplace is deco-chat. Claude Code keeps one name for each source, so a machine that added the repo before
-# Nov 2026 keeps its old name, and its plugin stays deco-chat@<that name>. Renaming it would remove the plugin first.
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 MK=deco-chat
-grep -qs '"deco-chat": *{' "$CLAUDE_DIR/plugins/known_marketplaces.json" || ! grep -qs '"vibebook": *{' "$CLAUDE_DIR/plugins/known_marketplaces.json" || MK=vibebook
 claude plugin marketplace update "$MK" >/dev/null 2>&1 || true
 claude plugin install "deco-chat@$MK" >/dev/null 2>&1 || fail "Couldn't install the deco-chat plugin. Run: claude plugin install deco-chat@$MK"
-# The old plugin (vibebook@<marketplace>) becomes its stub: commands that point to deco-chat and no room hooks.
-claude plugin list 2>/dev/null | grep -q "vibebook@$MK" && { claude plugin update "vibebook@$MK" >/dev/null 2>&1 || true; }
 echo "ok"
 
 step "3/6 herdr (where your Claudes open, herdr.dev)"
@@ -193,19 +183,17 @@ else curl -fsSL https://herdr.dev/install.sh | sh; command -v herdr >/dev/null 2
 
 step "4/6 herdr-core (the terminals your agents run in)"
 # The deco.chat plugin in herdr ran a second kind of runner in a herdr tab. Since 1.10.10 only `deco-chat watch` (the
-# app, or deco-chat.service) runs the runner, in herdr-core: the plugin (and its old id) is removed.
-for p in deco-chat vibebook; do
+# app, or deco-chat.service) runs the runner, in herdr-core: the plugin is removed.
+for p in deco-chat; do
   if herdr plugin list --plugin "$p" 2>/dev/null | grep -q "^- $p "; then herdr plugin uninstall "$p" >/dev/null 2>&1 || true; fi
 done
 if command -v hc >/dev/null 2>&1; then echo "ok: $(command -v hc)"
 else echo "the deco.chat app ships herdr-core (hc). Without the app, install herdr-core from https://herdr.dev"; fi
 
 step "5/6 Connect this computer"
-# The CLI moved its folder to ~/.deco-chat (step 1 ran it once, which moves an old ~/.vibebook).
-CLI_HOME="${DECO_CHAT_HOME:-${VIBEBOOK_HOME:-}}"
-[ -n "$CLI_HOME" ] || { CLI_HOME="$HOME/.deco-chat"; [ -e "$CLI_HOME" ] || [ ! -d "$HOME/.vibebook" ] || CLI_HOME="$HOME/.vibebook"; }
+CLI_HOME="${DECO_CHAT_HOME:-$HOME/.deco-chat}"
 SESSION="$CLI_HOME/session.json"
-# A session made for another server (vibebook.dev, before CLI 1.7.0) is no connection here: set aside, log in again.
+# A session made for another server (before CLI 1.7.0) is no connection here: set aside, log in again.
 if [ -f "$SESSION" ] && grep -q "\"origin\": *\"$ORIGIN\"" "$SESSION"; then echo "ok: already connected"
 else
   if [ -f "$SESSION" ]; then
@@ -240,10 +228,10 @@ tray_mac() {
   rm -rf "$APP"
   mv "$APP_TMP/deco.chat.app" "$APP"
   rm -rf "$APP_TMP"
-  # The app's binary is the CLI: ~/.local/bin/deco-chat (and the old name) link to it, ~/.local/bin is on the login
+  # The app's binary is the CLI: ~/.local/bin/deco-chat links to it, ~/.local/bin is on the login
   # shell's PATH, and no other deco-chat comes first. The app links them again on each start.
   mkdir -p "$LOCAL"
-  for name in deco-chat vibebook; do ln -sfn "$APP_BIN" "$LOCAL/$name"; done
+  ln -sfn "$APP_BIN" "$LOCAL/deco-chat"
   APP_CLI="$LOCAL/deco-chat"
   echo "linked $LOCAL/deco-chat to $APP_BIN"
   local_on_path
@@ -291,7 +279,7 @@ PartOf=$TARGET
 
 [Service]
 ExecStart=$RUN
-Environment=PATH=$HOME/.deco-chat/bin:$HOME/.vibebook/bin:$LOCAL:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$HOME/.deco-chat/bin:$LOCAL:/usr/local/bin:/usr/bin:/bin
 $FUSE
 # Stop only the app or deco-chat watch: herdr-core keeps the Claudes.
 KillMode=process
@@ -309,7 +297,7 @@ UNIT
 }
 
 step "6/6 deco.chat app (menu bar)"
-if [ -n "${DECO_CHAT_NO_TRAY:-${VIBEBOOK_NO_TRAY:-}}" ]; then echo "skipped (DECO_CHAT_NO_TRAY)"
+if [ -n "${DECO_CHAT_NO_TRAY:-}" ]; then echo "skipped (DECO_CHAT_NO_TRAY)"
 elif [ -z "$ASSET" ]; then echo "skipped: no app for $(uname -s) $(uname -m) yet"
 elif [ -n "$MAC_APP" ]; then tray_mac
 else

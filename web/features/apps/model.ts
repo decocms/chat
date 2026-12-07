@@ -1,6 +1,5 @@
 import type { Room, Attachment } from "../../../shared/room";
 import type { Connection } from "../../../shared/schemas";
-import { OLD_APP_COMPOSE, OLD_APP_REFERENCE } from "./legacy";
 export type AppTarget = { connection: string; tool: string };
 /** OAuth returns identify a connection catalog, not an invented tool to run. */
 export type AppRouteTarget = { connection: string; tool?: string };
@@ -119,20 +118,14 @@ export function appDraft(content: readonly AppMessageBlock[]): AppDraft | null {
   const blocks = content.filter((block) => block.type === "text");
   if (
     !blocks.length ||
-    !blocks.every(
-      (block) =>
-        block._meta?.[APP_COMPOSE] === true ||
-        block._meta?.[OLD_APP_COMPOSE] === true,
-    )
+    !blocks.every((block) => block._meta?.[APP_COMPOSE] === true)
   )
     return null;
   let room = 4000;
   const quotes: AppDraft["quotes"] = [],
     lines: string[] = [];
   for (const block of blocks) {
-    const label = referenceLabel(
-        block._meta?.[APP_REFERENCE] ?? block._meta?.[OLD_APP_REFERENCE],
-      ),
+    const label = referenceLabel(block._meta?.[APP_REFERENCE]),
       text = (block.text ?? "").slice(0, room);
     room -= text.length;
     if (label && text.trim()) quotes.push({ label, text: text.trim() });

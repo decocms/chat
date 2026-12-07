@@ -1,30 +1,12 @@
 {
-  "about": "The only files that may contain the old name (scripts/check-legacy-names.ts, docs/workflow.md \"Old names\"). Each entry needs a reason. The final purge deletes the legacy modules and their entries.",
+  "about": "The only files that may contain the old product name (scripts/check-legacy-names.ts, docs/workflow.md \"The old name\"): stored production data that must keep its value, the history, and this check. Each entry needs a reason.",
   "allow": [
-    { "path": "shared/legacy.ts", "reason": "legacy module: the shared old names and the legacy_use kinds" },
-    { "path": "src/legacy.ts", "reason": "legacy module: the Worker (old headers, host, salts, sandbox files, client names)" },
-    { "path": "cli/legacy.ts", "reason": "legacy module: the CLI (old env names, command, room file, plugin, the ~/.vibebook move)" },
-    { "path": "web/features/apps/legacy.ts", "reason": "legacy module: the browser (old app keys, tool prefix, embed global)" },
-    { "path": "claude-plugin/hooks/legacy.sh", "reason": "legacy module: the .sh hooks of the plugin" },
-    { "path": "claude-plugin/hooks/legacy.mjs", "reason": "legacy module: the .mjs hooks of the plugin" },
-    { "path": "herdr-plugin/legacy.sh", "reason": "legacy module: the herdr plugin scripts" },
-    { "path": "scripts/legacy*.test.ts", "reason": "tests of the legacy modules (the old names are their input)" },
-    { "path": "scripts/data/legacy-names-allowlist.json", "reason": "this list names the old name in its reasons" },
-    { "path": "claude-plugin-legacy/", "reason": "the stub plugin with the old name: old installs update from it" },
-    { "path": ".claude-plugin/marketplace.json", "reason": "the stub plugin's entry in the marketplace" },
-    { "path": "cli/package.json", "reason": "the old command as a bin alias of the npm package" },
-    { "path": "shared/generated/appDocumentBootstrap.ts", "reason": "generated (bun run build:app-document): it bundles the old app document channel" },
-    { "path": "public/install.sh", "reason": "a curl | sh script: it cannot import a legacy module (old folder, command, variables)" },
-    { "path": "public/setup.sh", "reason": "a curl | sh script: it cannot import a legacy module (old folder, command, package, plugin)" },
-    { "path": ".github/workflows/publish-cli.yml", "reason": "publishes the same build as the old npm package" },
-    { "path": ".github/workflows/release-on-main.yml", "reason": "checks whether the old npm package has the version (publish-cli.yml publishes it)" },
-    { "path": "herdr-plugin/herdr-plugin.toml", "reason": "the link pattern of the old site: a .toml file cannot import" },
-    { "path": "public/llms.txt", "reason": "agent prompt: tells an agent on an old machine the old command, room file and names" },
-    { "path": "public/mcp-identity.txt", "reason": "for MCP server authors: the old identity header and the old issuer, which servers must still accept" },
-    { "path": "claude-plugin/skills/deco-chat/SKILL.md", "reason": "agent prompt: the old command and room file on an old machine" },
-    { "path": "claude-plugin/commands/*.md", "reason": "agent prompts: the old command and room file on an old machine" },
-    { "path": "docs/workflow.md", "reason": "\"Old names\": the one place that lists the old names, and the final purge" },
-    { "path": "docs/folder-map.md", "reason": "lists the top-level folder of the stub plugin (check:guidelines needs it)" },
-    { "path": "docs/agents_deliberate_decisions.md", "reason": "the history of decisions" }
+    { "path": "docs/agents_deliberate_decisions.md", "reason": "the history of decisions" },
+    { "path": "src/mcpauth.ts", "reason": "stored data: the HKDF salt of the identity signing key (a new salt is a new key)" },
+    { "path": "src/sandbox.ts", "reason": "stored data: the HKDF salt of the freestyle keys" },
+    { "path": "src/sandboxRows.ts", "reason": "stored data: the OAuth client name of old sandbox logins and the client part of old person-wide agent ids" },
+    { "path": "src/book.ts", "reason": "stored data: the default title of old rooms (still untitled)" },
+    { "path": "shared/testPeople.ts", "reason": "stored data: the e-mail domain of old test people (reports leave them out)" },
+    { "path": "scripts/check-legacy-names.ts", "reason": "this check names the old name" }
   ]
 }

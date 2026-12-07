@@ -28,7 +28,6 @@ const kindsOf = (raw: unknown) => {
 };
 import type { HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
-import type { LegacyClientKind } from "../shared/legacy";
 import {
   SttQuery,
   SttResult,
@@ -162,7 +161,6 @@ import {
   RoomOrderBody,
   RailBody,
   RailFolderBody,
-  LegacyBody,
   type RailItem,
   TINTS,
   TintBody,
@@ -278,8 +276,6 @@ export interface ApiServices {
     name: string,
     dims?: Record<string, string | number | boolean | undefined>,
   ): void;
-  /** The browser saw an old name (shared/legacy.ts): at most one event per kind, person and day. */
-  legacy(kind: LegacyClientKind): void;
   /** Tell the person's tabs and devices to refetch /api/me, and mark its cached copy stale. Await it before answering a
    *  change the app reads back at once (it also runs after the response if not awaited). */
   pokeMe(): Promise<void>;
@@ -900,11 +896,6 @@ export const api = roomPosts
     svc.track("rail_saved", {
       folders: items.filter((item) => "folder" in item).length,
     });
-    return c.json(ok, 200);
-  })
-  // The browser saw an old name: a room tool, an app key or the embed global (shared/legacy.ts, LEGACY_CLIENT_KINDS).
-  .post("/api/legacy", body(LegacyBody), (c) => {
-    c.get("svc").legacy(c.req.valid("json").kind);
     return c.json(ok, 200);
   })
   // "Configurações da pasta": a folder's name and color (yours only).
@@ -2449,33 +2440,35 @@ export const connectionsApi = sandboxApi
 
 // A thread's incoming webhooks: any member lists, makes, rotates and revokes them.
 const hookFail = (r: HookFail) => ({ error: r.error }) satisfies ErrorBody;
+// The hook's url holds its bearer token: no cache keeps it beyond the session.
+const noStore = { "cache-control": "private, no-store" };
 export const hooksApi = connectionsApi
   .get("/api/books/:id/threads/:thread/hooks", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    return c.json(HooksResult.parse(await svc.hooks.list(id, c.req.param("thread"))), 200);
+    return c.json(HooksResult.parse(await svc.hooks.list(id, c.req.param("thread"))), 200, noStore);
   })
   .post("/api/books/:id/threads/:thread/hooks", body(CreateHookBody), async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.hooks.create(id, c.req.param("thread"), c.req.valid("json").name);
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
   })
   .post("/api/books/:id/threads/:thread/hooks/:hookId/rotate", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.hooks.rotate(id, c.req.param("thread"), c.req.param("hookId"));
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
   })
   .patch("/api/books/:id/threads/:thread/hooks/:hookId", body(PatchHookBody), async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.hooks.rename(id, c.req.param("thread"), c.req.param("hookId"), c.req.valid("json").name);
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
   })
   // The bot's picture: raw bytes, content-type png, jpeg or webp (like /api/me/avatar); DELETE clears it.
   .put("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
@@ -2493,14 +2486,14 @@ export const hooksApi = connectionsApi
     }
     if (!(await svc.allowUpload())) return c.json({ error: "Too many uploads. Wait a minute." } satisfies ErrorBody, 429);
     const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), { type, body: bytes });
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
   })
   .delete("/api/books/:id/threads/:thread/hooks/:hookId/avatar", async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.hooks.setAvatar(id, c.req.param("thread"), c.req.param("hookId"), null);
-    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200);
+    return "status" in r ? c.json(hookFail(r), r.status) : c.json(r satisfies Hook, 200, noStore);
   })
   .delete("/api/books/:id/threads/:thread/hooks/:hookId", async (c) => {
     const svc = c.get("svc"),

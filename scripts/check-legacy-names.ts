@@ -1,12 +1,14 @@
-// The old product name (shared/legacy.ts, OLD_NAME) only where it must be: the legacy module of each side, their
-// tests, and the few files in scripts/data/legacy-names-allowlist.json, each with its reason. The check fails on the
-// name (in any case) in another tracked or new file, or in its path, and on an allowlist entry that matches no file
-// with the name, so the list stays small (docs/workflow.md, "Old names").
+// The old product name (before deco.chat, Nov 2026) was purged in Dec 2026. It stays only in the few files of
+// scripts/data/legacy-names-allowlist.json: stored production data that must keep its value, and the history. The
+// check fails on the name (in any case) in another tracked or new file, or in its path, and on an allowlist entry that
+// matches no file with the name, so the list stays small (docs/workflow.md, "The old name").
 //   bun scripts/check-legacy-names.ts
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OLD_NAME } from "../shared/legacy";
+
+/** The old product name. */
+export const OLD_NAME = "vibebook";
 
 export type Entry = { path: string; reason: string };
 export type Hit = { file: string; line: number; text: string };
@@ -71,8 +73,8 @@ if (import.meta.main) {
   for (const e of unused) console.error(`${list}: "${e.path}" matches no file with the old name: remove it`);
   if (bad.length)
     console.error(
-      `\n${bad.length} old name(s) outside the legacy modules. Use the names and helpers of the legacy module of that side (docs/workflow.md, "Old names").`,
+      `\n${bad.length} old name(s) outside the allowlist. Use the deco.chat name (docs/workflow.md, "The old name").`,
     );
   if (bad.length || unused.length) process.exit(1);
-  console.log(`legacy names: only in the ${allow.length} allowed places`);
+  console.log(`old name: only in the ${allow.length} allowed places`);
 }

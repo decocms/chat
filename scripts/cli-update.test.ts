@@ -6,7 +6,6 @@ import { mkdirSync, mkdtempSync, readlinkSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inApp, linkCli, ownerApp } from "../cli/cliUpdate";
-import { OLD_CLI } from "../shared/legacy";
 
 const APP = "/Users/ana/Applications/deco.chat.app/Contents/MacOS";
 
@@ -46,18 +45,16 @@ test("the macOS app in ~/Applications or /Applications owns the CLI; a dev build
 });
 
 
-test("the app links ~/.local/bin/deco-chat and the old name to its binary, over install.sh's link", () => {
+test("the app links ~/.local/bin/deco-chat to its binary, over install.sh's link", () => {
   const home = mkdtempSync(join(tmpdir(), "deco-chat-links-"));
   const bin = `${home}/Applications/deco.chat.app/Contents/MacOS/deco-chat`;
   mkdirSync(`${home}/.local/bin`, { recursive: true });
   symlinkSync(`${home}/.deco-chat/bin/deco-chat`, `${home}/.local/bin/deco-chat`);
-  writeFileSync(`${home}/.local/bin/${OLD_CLI}`, "#!/bin/sh\n");
-  expect(linkCli(bin, home)).toEqual([`${home}/.local/bin/deco-chat`, `${home}/.local/bin/${OLD_CLI}`]);
+  expect(linkCli(bin, home)).toEqual([`${home}/.local/bin/deco-chat`]);
   expect(readlinkSync(`${home}/.local/bin/deco-chat`)).toBe(bin);
-  expect(readlinkSync(`${home}/.local/bin/${OLD_CLI}`)).toBe(bin);
   // Already linked: nothing changes. No ~/.local/bin yet: it is made.
   expect(linkCli(bin, home)).toEqual([]);
   const fresh = mkdtempSync(join(tmpdir(), "deco-chat-links-"));
-  expect(linkCli(bin, fresh)).toHaveLength(2);
+  expect(linkCli(bin, fresh)).toHaveLength(1);
   expect(readlinkSync(`${fresh}/.local/bin/deco-chat`)).toBe(bin);
 });
