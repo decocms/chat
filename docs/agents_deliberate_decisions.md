@@ -5082,3 +5082,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-07 · fix/resume-thread-recent · An old visit reopens main, not its thread
+
+- Agent: claude-opus-5-5
+- Context: A room opened without a thread link reopened the thread of the last visit on the device, also a week later. A person typed a new question into an old review thread.
+- Decision:
+  - `visits.last` gives null after `RESUME_THREAD_MS` (30 minutes), so the room opens main.
+  - `visits.enter` writes `at` again also when the thread is the same, so `at` is the newest visit.
+  - The status of the thread (review, done) is not read: the room is not loaded at that point.
+- Other options: Read the thread status from the saved room copy (async, more code). Keep `at` as the first entry into the thread (a room that you visit often goes to main).
+- Risk: low.
+- Undo: Revert the commit.
+- Status: open

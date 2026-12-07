@@ -19,7 +19,10 @@ import type {
   ApplicationRoomIntent,
 } from "../web/features/application/types";
 import { homeApi, me, manualClock, settle, deferred } from "./home-fixtures";
-import { createRoomVisits } from "../web/features/navigation/recent";
+import {
+  createRoomVisits,
+  RESUME_THREAD_MS,
+} from "../web/features/navigation/recent";
 import type { RoomCache } from "../web/features/room-cache/store";
 
 function canonical(id = "aaaaaa", account = "me@test.com"): Room {
@@ -978,6 +981,18 @@ test("the Inbox's peek reads and saves the room's saved copy, for the signed-in 
   expect([...saved.keys()]).toEqual(["aaaaaa"]);
   expect((await h.services.peekReplica.load("aaaaaa"))?.id).toBe("aaaaaa");
   expect(loads).toEqual([`${account}/aaaaaa`]);
+});
+
+test("a room reopens the thread you left only soon after; later it opens main", () => {
+  let clock = 0;
+  const visits = createRoomVisits(null, () => clock);
+  visits.enter("a@test.com", "aaaaaa", "e1");
+  clock = RESUME_THREAD_MS;
+  expect(visits.last("a@test.com", "aaaaaa")).toBe("e1");
+  // Coming back to the same thread counts as a new visit.
+  visits.enter("a@test.com", "aaaaaa", "e1");
+  clock += RESUME_THREAD_MS + 1;
+  expect(visits.last("a@test.com", "aaaaaa")).toBeNull();
 });
 
 test("the places you had on screen: newest first, once each, ten kept, saved on the device per account", () => {
