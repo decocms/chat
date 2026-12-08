@@ -906,3 +906,30 @@ test("a UTC time in a title or preview reads in the device's zone, with no zone 
   expect(chatMoment("en-US", ms)).not.toMatch(/UTC|GMT|AM|PM/);
   expect(localTimes("no time here")).toBe("no time here");
 });
+
+test("the device's locale is read once: a list of titles makes no Intl.DateTimeFormat per row", async () => {
+  const { localTimes, deviceLocale, resetChatTime } =
+    await import("../web/features/chat/time");
+  const Real = Intl.DateTimeFormat;
+  let made = 0;
+  const Counting = function (...args: ConstructorParameters<typeof Real>) {
+    made++;
+    return new Real(...args);
+  } as unknown as typeof Intl.DateTimeFormat;
+  Counting.supportedLocalesOf = Real.supportedLocalesOf;
+  Intl.DateTimeFormat = Counting;
+  try {
+    resetChatTime();
+    // A title with no time does not ask for the locale at all.
+    for (let i = 0; i < 1000; i++) localTimes(`Thread ${i}`);
+    expect(made).toBe(0);
+    for (let i = 0; i < 1000; i++)
+      localTimes(`Call ${i} · 2026-11-25 17:30 UTC`);
+    for (let i = 0; i < 1000; i++) deviceLocale();
+    // One to read the locale, one for the moment's format.
+    expect(made).toBe(2);
+  } finally {
+    Intl.DateTimeFormat = Real;
+    resetChatTime();
+  }
+});

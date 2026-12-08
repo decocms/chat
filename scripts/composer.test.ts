@@ -835,6 +835,62 @@ test("the unsent drafts of a room, by thread: typed text, quotes and files count
   again.dispose();
 });
 
+test("the thread list hears of a draft in an open composer only when it starts or ends, not on each key", () => {
+  const storage = memoryStorage();
+  const r = room();
+  const scope = { account: r.me, roomId: r.id, thread: "epic" };
+  const drafts = createComposerDrafts(undefined, storageDrafts(storage));
+  let unsentTicks = 0,
+    sendingTicks = 0;
+  drafts.unsentChanges.subscribe(() => unsentTicks++);
+  drafts.sendingChanges.subscribe(() => sendingTicks++);
+  const entry = drafts.entry(scope);
+  const detach = entry.attachFocus(() => {});
+  const start = { unsent: unsentTicks, sending: sendingTicks };
+  entry.edit("h");
+  expect(unsentTicks).toBe(start.unsent + 1);
+  for (const text of ["he", "hel", "hell", "hello", "hello world"])
+    entry.edit(text);
+  expect(unsentTicks).toBe(start.unsent + 1);
+  // A read while nothing changed gives the same Map: a list that reads it again does not draw its rows again.
+  const shown = drafts.unsent(r.me, r.id);
+  expect(shown.get("epic")).toBe("hello world");
+  expect(drafts.unsent(r.me, r.id)).toBe(shown);
+  expect(sendingTicks).toBe(start.sending);
+  entry.edit("");
+  expect(unsentTicks).toBe(start.unsent + 2);
+  expect(drafts.unsent(r.me, r.id).has("epic")).toBe(false);
+  detach();
+  drafts.dispose();
+});
+
+test("after you leave a thread, its row shows the draft as you left it", () => {
+  const r = room();
+  const scope = { account: r.me, roomId: r.id, thread: "epic" };
+  const drafts = createComposerDrafts();
+  let ticks = 0;
+  drafts.unsentChanges.subscribe(() => ticks++);
+  const entry = drafts.entry(scope);
+  const detach = entry.attachFocus(() => {});
+  entry.edit("h");
+  entry.edit("half a\nthought");
+  const before = ticks;
+  // The open thread's composer goes (you open another thread): the list reads the text again.
+  detach();
+  expect(ticks).toBe(before + 1);
+  expect(drafts.unsent(r.me, r.id).get("epic")).toBe("half a thought");
+  // A draft with no composer on screen (a forward, an app's prompt) is told on each change of its line.
+  entry.edit("half a thought, more");
+  expect(ticks).toBe(before + 2);
+  expect(drafts.unsent(r.me, r.id).get("epic")).toBe("half a thought, more");
+  // Back in the thread: its row hides the draft, and keys are quiet again.
+  entry.attachFocus(() => {});
+  const back = ticks;
+  entry.edit("half a thought, more and more");
+  expect(ticks).toBe(back);
+  drafts.dispose();
+});
+
 test("an app's quotes are chips: sent before the typed text, put back when the room refuses the text, kept in storage", async () => {
   const h = harness();
   const quote = {
@@ -1304,14 +1360,21 @@ test("optimistic send: the box empties at once, the message waits in the outbox,
 test("sending: the thread you just sent in, with when, until the room's copy arrives; each change ticks", async () => {
   const h = sendHarness();
   let ticks = 0;
-  h.drafts.changes.subscribe(() => ticks++);
+  h.drafts.sendingChanges.subscribe(() => ticks++);
   expect([...h.drafts.sending(h.scope.account, h.scope.roomId)]).toEqual([]);
   h.entry.edit("post me");
+  // Typing is not a send: no tick.
+  expect(ticks).toBe(1);
   const pending = h.entry.submit();
+  expect(ticks).toBe(2);
   const [item] = get(h.entry.outbox);
   expect([...h.drafts.sending(h.scope.account, h.scope.roomId)]).toEqual([
     ["main", item.ts],
   ]);
+  // The same Map while nothing changed.
+  expect(h.drafts.sending(h.scope.account, h.scope.roomId)).toBe(
+    h.drafts.sending(h.scope.account, h.scope.roomId),
+  );
   expect([...h.drafts.sending("other@test", h.scope.roomId)]).toEqual([]);
   h.replies[0].resolve({ ok: true });
   await pending;

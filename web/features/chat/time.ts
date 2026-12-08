@@ -4,6 +4,7 @@ let cached: { locale: string; formatter: Intl.DateTimeFormat } | undefined;
 let cachedDate: { locale: string; formatter: Intl.DateTimeFormat } | undefined;
 export function resetChatTime() {
   cached = undefined;
+  device = undefined;
   cachedMoment = undefined;
   cachedDate = undefined;
 }
@@ -60,19 +61,22 @@ export function chatMoment(locale: string, ts: number): string {
   return cachedMoment.formatter.format(ts).replace(",", "");
 }
 
-/** The device's locale, for times outside a localized view. */
+let device: string | undefined;
+/** The device's locale, for times outside a localized view. Read once: each read makes an Intl.DateTimeFormat, and a
+ *  big room's sidebar asked for it twice per row on each render. */
 export const deviceLocale = () =>
-  Intl.DateTimeFormat().resolvedOptions().locale;
+  (device ??= Intl.DateTimeFormat().resolvedOptions().locale);
 
 /** `text` (a title, a preview the server flattened) with each short UTC form of a time token ("2026-11-25 17:30 UTC",
  *  shared/inline/time.ts utcLabel) in this device's time zone, with no zone name. */
-export function localTimes(text: string, locale = deviceLocale()): string {
+export function localTimes(text: string, locale?: string): string {
   if (!text.includes(" UTC")) return text;
+  const at = locale ?? deviceLocale();
   return text.replace(
     /\b(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) UTC\b/g,
     (whole, y, mo, d, h, mi) => {
       const ms = Date.UTC(+y, +mo - 1, +d, +h, +mi);
-      return Number.isFinite(ms) ? chatMoment(locale, ms) : whole;
+      return Number.isFinite(ms) ? chatMoment(at, ms) : whole;
     },
   );
 }
