@@ -105,7 +105,7 @@ import {
   createSandbox,
   redoSetup,
 } from "./sandbox";
-import { agentIdClient } from "./sandboxRows";
+import { clientName, legacyAgentId } from "./sandboxRows";
 import { EMAIL_RE } from "./auth";
 import { track } from "./track";
 import { findSecret } from "./secrets";
@@ -3876,11 +3876,27 @@ export async function handleAgentMcp(
     if (owner && owner !== props.email)
       sid = await ownSession(sid, props.email);
   }
-  const agentId = /^s_[a-f0-9]{32}$/.test(sid)
+  const client = clientName(props.client);
+  let agentId = /^s_[a-f0-9]{32}$/.test(sid)
     ? sid
-    : `c_${props.email}|${agentIdClient(props.client)}`;
+    : `c_${props.email}|${client}`;
   if (agentOwner.get(agentId) !== props.email) {
-    await ensureAgent(env.DB, agentId, props.email, props.client);
+    // TEMPORARY (removed by the follow-up of chore/migrate-legacy-values): until
+    // scripts/oneoff/migrate-legacy-values.ts renames it, a person-wide agent keeps its old id.
+    const old = agentId.startsWith("c_")
+      ? legacyAgentId(props.email, props.client)
+      : null;
+    if (
+      old &&
+      (await env.DB.prepare(
+        `SELECT (SELECT 1 FROM agents WHERE id = ?1) AS n, (SELECT 1 FROM agents WHERE id = ?2) AS o`,
+      )
+        .bind(agentId, old)
+        .first<{ n: number | null; o: number | null }>()
+        .then((r) => !r?.n && !!r?.o))
+    )
+      agentId = old;
+    await ensureAgent(env.DB, agentId, props.email, client);
     // A sandbox's Claude is that sandbox's agent: its switch in the room covers it (src/delivery.ts).
     if (props.sandbox)
       await env.DB.prepare(

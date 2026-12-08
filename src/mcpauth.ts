@@ -10,7 +10,7 @@
 import type { Env } from "./index";
 import { checkUrl } from "./reader";
 import { seal, unseal } from "./sandbox";
-import { LEGACY_IDENTITY_SALT } from "../shared/legacyProduct";
+import { IDENTITY_SALT, LEGACY_IDENTITY_SALT } from "../shared/legacyProduct";
 import { protectedResourceMetadata, authorizationServerMetadata, clientRegistration, providerGrant, providerOAuthError, type AuthorizationServerMetadata, type ProviderGrant } from "./mcpOAuthResponses";
 
 const te = new TextEncoder();
@@ -18,21 +18,27 @@ const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Ui
 const rand = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 
 // ---- identity seal ----
-let keyP: Promise<{ priv: CryptoKey; jwk: Record<string, string> }> | null = null;
-function identityKey(env: Pick<Env, "SESSION_SECRET">) {
-  return (keyP ??= (async () => {
+// TEMPORARY (chore/migrate-legacy-values): the key rotates in two deploys. This one publishes the new key next to the
+// old one and still signs with the old one, so every server's JWKS cache (an hour, public/mcp-identity.txt) has the new
+// `kid` before a seal names it. The follow-up signs with IDENTITY_SALT and drops the old key.
+const SIGNING_SALT = LEGACY_IDENTITY_SALT;
+const keyP = new Map<string, Promise<{ priv: CryptoKey; jwk: Record<string, string> }>>();
+function identityKey(env: Pick<Env, "SESSION_SECRET">, salt = SIGNING_SALT) {
+  let p = keyP.get(salt);
+  if (!p) keyP.set(salt, (p = (async () => {
     const base = await crypto.subtle.importKey("raw", te.encode(env.SESSION_SECRET), "HKDF", false, ["deriveBits"]);
-    const seed = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: te.encode(LEGACY_IDENTITY_SALT), info: te.encode("identity-seal v1") }, base, 256));
+    const seed = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: te.encode(salt), info: te.encode("identity-seal v1") }, base, 256));
     // PKCS#8 wrapper for a raw Ed25519 seed (RFC 8410).
     const pkcs8 = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20, ...seed]);
     const priv = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
     const x = String(((await crypto.subtle.exportKey("jwk", priv)) as JsonWebKey).x);
     const kid = b64u(await crypto.subtle.digest("SHA-256", te.encode(x))).slice(0, 16);
     return { priv, jwk: { kty: "OKP", crv: "Ed25519", x, kid, alg: "EdDSA", use: "sig" } };
-  })());
+  })()));
+  return p;
 }
 export async function jwks(env: Pick<Env, "SESSION_SECRET">) {
-  return { keys: [(await identityKey(env)).jwk] };
+  return { keys: [(await identityKey(env)).jwk, (await identityKey(env, IDENTITY_SALT)).jwk] };
 }
 export async function identityJwt(env: Pick<Env, "SESSION_SECRET">, origin: string, o: { email: string; room: string; aud: string }) {
   const k = await identityKey(env);
