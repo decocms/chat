@@ -64,7 +64,7 @@ export type SidebarProps = {
    *  just sent in moves to the top before the room's copy arrives. */
   drafts?: Pick<
     import("../features/composer/drafts").ComposerDrafts,
-    "changes" | "unsent" | "sending"
+    "unsentChanges" | "sendingChanges" | "unsent" | "sending"
   >;
   send: SendRoomCommand;
   request: RequestRoomCommand;

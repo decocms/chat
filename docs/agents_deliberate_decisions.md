@@ -4750,6 +4750,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Keep only ids and read the titles from the saved rooms in IndexedDB when the dialog opens (an async read on each Cmd+K). Make the list from `vb.visits` (it keeps one thread for each room, so two threads of one room cannot alternate). Leave out a room that `/api/me` does not list (this breaks the back and forth with an archived room). Keep the list on the server, for each account on all devices (not asked: the request is about this screen).
 - Risk: low. A thread or a room that changed its name shows the old one until you open it again, for a room only when `/api/me` does not list it.
 - Undo: Revert the commit. The `vb.places.<email>` keys stay in the browsers and nothing reads them.
+
 ### 2026-12-04 · fix/message-reference-links · A room message is `#m<id>`, never a bare `#<id>`
 
 - Agent: Claude Fable 5.2
@@ -4781,7 +4782,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Show the digit only while ⌘ is down. Put the digit at the end of the title line (it moves the time). Number the pinned items first. Use Alt with a digit as the second binding (on a Mac it types a character in the composer).
 - Risk: low. On a Mac with the system shortcut "Switch to Desktop N" turned on (off by default), macOS takes ⌃ with a digit and the second binding does nothing. The menu of the deco.chat app (decocms/chat-desktop) was not checked for ⌘ with a digit.
 - Undo: Revert the commit.
-
 
 ### 2026-12-04 · notif-unread-1 · "Unread for you" lives in the Book (`thread_reads.ping_id`); details the plan did not fix
 
@@ -4828,6 +4828,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The keys, the tooltip's line and `aria-keyshortcuts` do not change.
 - Other options: Remove the hint and keep only the tooltip's line (the feedback permits a hint on hover, and it teaches the keys faster than a tooltip with a delay). Show the hint while the modifier is down (it blinks on each ⌘C). Put the hint at the end of the title line (it covers or moves the time).
 - Risk: low. Outside a Mac, "Ctrl+3" is wider than the old digit and covers more of the avatar while the pointer is on the row.
+
 ### 2026-12-04 · notif-unread-2 · The number is the unread conversations; the badge has three states
 
 - Agent: Claude Opus 5.5
@@ -5235,4 +5236,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: one event for each phase (more rows, and the reports join them); count on the server only (it does not see a request that never arrived); a `Proxy` inside the `Book` (the run inside the object, not the wait for it).
 - Risk: low. The records add one D1 row for each send, and a few more for a bad send.
 - Undo: revert the commit. To stop only the records, pass `noSendRecorder` in `web/features/application/roomResources.ts`.
+- Status: open
+
+### 2026-12-08 · perf/composer-sidebar-lag · The room's thread list does not hear each key of the composer
+
+- Agent: claude-opus-5-5
+- Context: In a big room (about 620 threads), each key in the composer took about 80 ms. Each change of a draft woke the room sidebar, which made new `unsent` and `sending` Maps. The inbox then built all its rows again, and each row read the device's locale twice (a new `Intl.DateTimeFormat` for each read).
+- Decision:
+  - `composer/drafts.ts` has two new stores: `unsentChanges` and `sendingChanges`. `Sidebar.svelte` reads `unsent` again on `unsentChanges` and on a change of the open thread, and `sending` only on `sendingChanges`. `changes` (each change) stays for the orphan drafts.
+  - A draft with a composer on screen (`attachFocus`) tells only that it starts or ends. Its thread is the open thread, whose row does not show its draft. When its composer goes (you open another thread), the list reads its text again. A draft with no composer on screen (a forward, an app's prompt) tells each change of its line.
+  - `unsent` and `sending` give the same Map while nothing in it changed.
+  - `deviceLocale()` reads the locale once. `localTimes` reads it only for a text with " UTC".
+- Other options: Keep each change and compare the Maps in the sidebar (each key still reads all the stored drafts). Mask the open thread's text in `unsent`.
+- Risk: low. If two composers of one room are on screen at once, the row of the one that is not the open thread shows its first letter until that composer goes. Drafts written in another tab were never live in the list; the list now reads them again when you change thread, not on each key.
+- Undo: revert the commit.
 - Status: open

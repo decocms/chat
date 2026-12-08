@@ -79,16 +79,20 @@
   function openMain() {
     open("main");
   }
-  // The threads of this room with an unsent draft on this device (composer/drafts.ts `unsent`), read again on each
-  // change of a draft: the inbox marks their rows, and the room's name marks the main thread.
-  const draftChanges = untrack(() => drafts?.changes);
+  // The threads of this room with an unsent draft on this device (composer/drafts.ts `unsent`): the inbox marks their
+  // rows, and the room's name marks the main thread. Read again only when what they show changes (a draft starts or
+  // ends, a composer leaves the screen) or the open thread changes, not on each key: the same Map comes back while
+  // nothing changed, so the inbox does not draw its rows again.
+  const unsentChanges = untrack(() => drafts?.unsentChanges);
   const unsent = $derived.by(() => {
-    void $draftChanges;
+    void $unsentChanges;
+    void thread;
     return drafts?.unsent(room.me, room.id);
   });
   // When you last sent in each thread, before the room echoes it: the inbox moves that row to the top at once.
+  const sendingChanges = untrack(() => drafts?.sendingChanges);
   const sending = $derived.by(() => {
-    void $draftChanges;
+    void $sendingChanges;
     return drafts?.sending(room.me, room.id);
   });
   /** The main conversation has a message you have not seen: its name is bolder, like a thread's (Valls). */
