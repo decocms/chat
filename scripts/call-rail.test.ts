@@ -158,14 +158,14 @@ async function world() {
         in_call: string | null;
       }
     ).in_call;
-  const listed = async (email: string) => {
+  const listed = async (email: string, lang: "pt" | "en" = "pt") => {
     const me = MeResult.parse(
       await meFor(
         env,
         { waitUntil: () => {} },
         email,
         new Request("https://x.test/api/me", {
-          headers: { cookie: "vb_lang=pt" },
+          headers: { cookie: `vb_lang=${lang}` },
         }),
       ),
     );
@@ -184,6 +184,25 @@ test("who is in a call: people only, each once, in a stable order", () => {
     ]),
   ).toEqual([ANA, BIA]);
   expect(callRoster([{ email: recorderEmail(ROOM) }])).toEqual([]);
+});
+
+// This file's world is the real Book over the real D1 schema with /api/me on top: the room list's last line too.
+test("a deleted last line reads 'Mensagem apagada' in the room list, in your language, until the next post", async () => {
+  const w = await world();
+  w.book.addMessage("main", BIA, "antes");
+  const id = w.book.addMessage("main", ANA, "https://chat.example.test/x").id;
+  await w.settle();
+  expect((await w.listed(BIA)).last_text).toBe("https://chat.example.test/x");
+  await w.book.changeMessage(id, { email: ANA, agent: false }, null);
+  await w.settle();
+  expect(await w.listed(BIA)).toMatchObject({
+    last_by: ANA,
+    last_text: "Mensagem apagada",
+  });
+  expect((await w.listed(BIA, "en")).last_text).toBe("Message deleted");
+  w.book.addMessage("main", BIA, "depois");
+  await w.settle();
+  expect((await w.listed(ANA)).last_text).toBe("depois");
 });
 
 test("a call on in a room puts who is in it in the room list (/api/me), live, and its end takes it off", async () => {

@@ -5313,8 +5313,12 @@ export class Book extends DurableObject<Env> {
         card: string | null;
         deleted: number | null;
         private_to: string | null;
+        for_who: string | null;
+        quiet_line: number | null;
+        agent_name: string | null;
+        agent_id: string | null;
       }>(
-        `SELECT author, kind, text, files, card, deleted, private_to FROM messages WHERE id = ?`,
+        `SELECT author, kind, text, files, card, deleted, private_to, for_who, quiet_line, agent_name, agent_id FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -5365,7 +5369,9 @@ export class Book extends DurableObject<Env> {
           removed: gone,
           filesN: this.filesCount(),
         });
-      this.ctx.waitUntil(this.relast(id));
+      // A line the list could show (as addMessage's touch picks it): its tombstone, when it was the newest one.
+      const listed = !row.private_to && !row.for_who && !row.quiet_line;
+      this.ctx.waitUntil(this.relast(id, listed ? row : undefined));
       return { ok: true };
     }
     if (!author)
@@ -5402,14 +5408,24 @@ export class Book extends DurableObject<Env> {
   }
   /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one): the newest
    *  line still standing, as addMessage's touch wrote it (without this, the list of rooms kept showing a deleted
-   *  message's text). Nothing when a standing line is newer than `changed`: the list never showed it. No guard against
+   *  message's text). `gone`, a deleted message the list could show: when it was the newest, its author with
+   *  last_deleted, and /api/me shows "Mensagem apagada" (a deleted thread falls back to the line before it).
+   *  Nothing when a standing line is newer than `changed`: the list never showed it. No guard against
    *  a newer post: one already in the table is the line picked here, and its touch's D1 write was sent at the post
    *  (synchronously, in addMessage), before this one; a later post's touch is sent after this one and wins.
    *  Quiet lines from before quiet_line existed are not told apart. */
-  async relast(changed: number) {
+  async relast(
+    changed: number,
+    gone?: {
+      author: string;
+      kind: string | null;
+      agent_name: string | null;
+      agent_id: string | null;
+    },
+  ) {
     const id = this.get("book_id");
     if (!id) return;
-    const m = this.sql
+    const standing = this.sql
       .exec<{
         id: number;
         author: string;
@@ -5424,21 +5440,22 @@ export class Book extends DurableObject<Env> {
          WHERE deleted IS NULL AND private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL ORDER BY id DESC LIMIT 1`,
       )
       .toArray()[0];
-    if (m && m.id > changed) return;
+    if (standing && standing.id > changed) return;
+    const m = gone ?? standing;
     const agent = m?.kind === "agent";
     await this.env.DB.prepare(
       // raw-text: flattened where bound (flatText below)
-      `UPDATE books SET last_by = ?1, last_text = ?2, last_agent = ?3, last_agent_name = ?4, last_agent_agent_id = ?5
+      `UPDATE books SET last_by = ?1, last_text = ?2, last_agent = ?3, last_agent_name = ?4, last_agent_agent_id = ?5, last_deleted = ?7
          WHERE id = ?6`,
     )
       .bind(
         m?.author ?? null,
-        m
+        !gone && standing
           ? flatText(
               previewText(
-                m.text, // raw-text: the stored line, flattened as touch does
-                storedCard(m.card, id) ?? undefined,
-                storedFileRefs(m.files),
+                standing.text, // raw-text: the stored line, flattened as touch does
+                storedCard(standing.card, id) ?? undefined,
+                storedFileRefs(standing.files),
               ),
               this.namesNow(),
             )
@@ -5447,6 +5464,7 @@ export class Book extends DurableObject<Env> {
         agent ? m.agent_name : null,
         agent ? m.agent_id : null,
         id,
+        gone ? 1 : null,
       )
       .run();
     this.pokeMembers(true);
@@ -6091,6 +6109,7 @@ export class Book extends DurableObject<Env> {
       `UPDATE books SET updated_at = ?1, title = COALESCE(?2, title), folder = COALESCE(?3, folder), summary = COALESCE(?4, summary),
          last_by = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?9 ELSE last_by END,
          last_text = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?10 ELSE last_text END,
+         last_deleted = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN NULL ELSE last_deleted END,
          last_agent = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?11 ELSE last_agent END,
          last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
          last_agent_agent_id = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?13 ELSE last_agent_agent_id END,

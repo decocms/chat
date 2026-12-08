@@ -226,19 +226,22 @@ test("the room list's last line follows an edit and a delete: never a deleted me
   const lastLine = () =>
     d1.filter((x) => x.query.includes("UPDATE books SET last_by = ?1")).at(-1)
       ?.values;
+  // [last_by, last_text, last_deleted]
+  const shown = (v?: unknown[]) => v && [v[0], v[1], v[6]];
   await book.changeMessage(last, { email, agent: false }, "edited line");
-  expect(lastLine()?.slice(0, 2)).toEqual([email, "edited line"]);
+  expect(shown(lastLine())).toEqual([email, "edited line", null]);
+  // Deleted: its author with no text and last_deleted (/api/me shows "Mensagem apagada").
   await book.changeMessage(last, { email, agent: false }, null);
-  expect(lastLine()?.slice(0, 2)).toEqual([other, "the line before"]);
+  expect(shown(lastLine())).toEqual([email, null, 1]);
   expect(JSON.stringify(lastLine())).not.toContain("chat.example.test");
-  // Nothing left: the list shows no line at all.
+  // The only message: the same tombstone.
   const { book: lone, d1: d1b } = fixture();
   const only = lone.addMessage("main", email, "only one").id;
   await lone.changeMessage(only, { email, agent: false }, null);
   const empty = d1b
     .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
     .at(-1)?.values;
-  expect(empty?.slice(0, 2)).toEqual([null, null]);
+  expect(shown(empty)).toEqual([email, null, 1]);
 });
 
 test("the last line skips quiet lines, ignores old messages and follows a deleted thread (#1054 review)", async () => {
@@ -251,9 +254,10 @@ test("the last line skips quiet lines, ignores old messages and follows a delete
   // An older message edited or deleted: the list never showed it, nothing is written.
   await book.changeMessage(old, { email: other, agent: false }, "old, fixed");
   expect(writes()).toHaveLength(0);
-  // The newest is a quiet line: the line before it is the last one, never the quiet one.
+  // The newest is a quiet line: the deleted one before it was the list's line, so its tombstone.
   await book.changeMessage(said, { email, agent: false }, null);
-  expect(writes().at(-1)?.values.slice(0, 2)).toEqual([other, "old, fixed"]);
+  const v = writes().at(-1)?.values;
+  expect(v && [v[0], v[1], v[6]]).toEqual([email, null, 1]);
   // A deleted thread whose message was the newest: the main chat's line again.
   const { book: b2, db, d1: d2 } = fixture();
   const from = b2.addMessage("main", other, "in the chat").id;
@@ -266,13 +270,13 @@ test("the last line skips quiet lines, ignores old messages and follows a delete
   const last = d2
     .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
     .at(-1)?.values;
-  expect(last?.slice(0, 2)).toEqual([other, "in the chat"]);
+  expect(last && [last[0], last[1], last[6]]).toEqual([other, "in the chat", null]);
   // The thread held the room's newest ids: deleting the main line after it still clears it (review round 2).
   await b2.changeMessage(from, { email: other, agent: false }, null);
   const after = d2
     .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
     .at(-1)?.values;
-  expect(after?.slice(0, 2)).toEqual([null, null]);
+  expect(after && [after[0], after[1], after[6]]).toEqual([other, null, 1]);
   // The fake D1 runs no SQL: the write must not be gated on last_msg_id, which a deleted thread left above max(id).
   expect(
     d2.some(

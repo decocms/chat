@@ -12,7 +12,7 @@ import type { Env } from "./index";
 import * as z from "zod/mini";
 import { LISTEN_FRESH, poke, pokeRoom, pokeRoommates } from "./person";
 import { EMAIL_RE } from "./auth";
-import { cookieLang, reqLang } from "./lang";
+import { asLang, cookieLang, reqLang } from "./lang";
 import {
   MeBook,
   MeData,
@@ -174,7 +174,7 @@ export async function meFor(
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
         `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
-         coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_agent,
+         coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
          coalesce((SELECT ra.name FROM room_agents ra WHERE ra.book_id = b.id AND ra.agent_id = b.last_agent_agent_id ORDER BY ra.removed_at IS NULL DESC LIMIT 1), b.last_agent_name) AS last_agent_name,
          (SELECT u.name FROM users u WHERE u.email = b.last_by) AS last_by_name,
@@ -269,6 +269,12 @@ export async function meFor(
         .bind(lang, email)
         .run(),
     );
+  // A room whose last line was deleted (Book.relast): its tombstone in your language, as the chat shows it.
+  const tombstone =
+    asLang(cookieLang(req) ?? me?.lang ?? reqLang(req)) === "en"
+      ? "Message deleted"
+      : "Mensagem apagada";
+  for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
   // Every D1 column is nullable: the columns a legacy row may leave empty get their neutral value, then each row is
   // checked on its own. A row that still doesn't fit is dropped and logged (never served or cached unchecked), so one
   // bad row costs that row, not the whole home.
