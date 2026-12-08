@@ -168,7 +168,9 @@
     ]}
   >
     <!-- Desktop: Home is the Caixa de entrada (Gimenes #3967), one row with its count. -->
-    <li data-home-inbox-desk class="max-md:hidden">
+    <!-- As wide as a DM row's highlight (their li's -mx-2, less the row's before:inset-x-1): the hover reaches
+         the same x edges and the icon keeps the DM rows' inner padding. Height untouched. -->
+    <li data-home-inbox-desk class="-mx-1 max-md:hidden">
       <InboxRow
         selected={!current}
         waiting={needsYouHere($personal.me)}
