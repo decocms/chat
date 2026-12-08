@@ -1106,3 +1106,94 @@ test("at most 3 people are mentioned in one line", async () => {
   expect(text.match(/\]\(https:\/\/chat\.decocms\.com\/u\//g)).toHaveLength(3);
   expect(text).toContain("@​dani");
 });
+
+test("a webhook's card is news: at unread and push the thread is unread (with the push only at push), at silent it is not, and a poll's card still is not", async () => {
+  const f = fixture();
+  const ana = "ana@example.test";
+  f.book.members = async () => [ana];
+  const seen: { push: unknown }[] = [];
+  f.book.pingUnread = (async (
+    _to: string[],
+    _t: string,
+    _id: number,
+    _row: unknown,
+    opts: { push?: unknown },
+  ) => void seen.push({ push: opts.push })) as never;
+  const { h, path } = await made(f);
+  const lines = () =>
+    f.store.query(`SELECT * FROM messages ORDER BY id DESC LIMIT 1`).get() as {
+      id: number;
+      thread: string;
+      author: string;
+      kind: string;
+      tag: null;
+      for_who: null;
+      text: string;
+      reply_to: null;
+      agent_name: string;
+      ts: number;
+    };
+  const waits = async (withPush: boolean) => {
+    seen.length = 0;
+    await f.book.unreadWaits(lines() as never, [ana], withPush);
+    return seen.length;
+  };
+  // Silent: the line is stored quiet; the card never reaches here, and a cardless quiet line is not unread either.
+  await f.post(path, { card: linkCard });
+  expect(f.events.at(-1)).toEqual({ quiet: true });
+  await setNotify(f, h.id, "unread");
+  await f.post(path, { card: linkCard });
+  expect(await waits(false)).toBe(1);
+  expect(seen[0]!.push).toBeUndefined();
+  await setNotify(f, h.id, "push");
+  await f.post(path, { text: "pedido", card: linkCard });
+  expect(await waits(true)).toBe(1);
+  expect(seen[0]!.push).toMatchObject({ body: "pedido" });
+  // A card with no text pushes the card's title.
+  await f.post(path, { card: linkCard });
+  expect(await waits(true)).toBe(1);
+  expect(seen[0]!.push).toMatchObject({ body: "Pedido 123" });
+  // A card of anyone else (a poll, an app) is still no news.
+  f.store
+    .query(`UPDATE messages SET agent_kind = NULL WHERE id = ?`)
+    .run(lines().id);
+  expect(await waits(true)).toBe(0);
+});
+
+test("a notifying webhook line never moves books.last_msg_id (wait_for_messages and the agent inbox read it), and never wakes an agent", async () => {
+  const f = fixture();
+  const touched: Record<string, unknown>[] = [];
+  f.book.touch = (async (fields: Record<string, unknown>) =>
+    void touched.push(fields)) as never;
+  const { h, path } = await made(f);
+  for (const level of ["unread", "push"] as const) {
+    await setNotify(f, h.id, level);
+    await f.post(path, { text: `deploy ${level}` });
+  }
+  expect(touched).toHaveLength(2);
+  for (const t of touched) {
+    expect(t.lastId).toBeUndefined();
+    expect(t.agent).toBeUndefined();
+    expect(t.wake).toBe(false);
+  }
+  // A person's line still advances it.
+  f.book.addMessage("main", creator, "oi", {});
+  await new Promise((r) => setTimeout(r, 10));
+  expect(touched.at(-1)!.lastId).toBeGreaterThan(0);
+});
+
+test("a post that fails to store spends none of the hourly notifications", async () => {
+  const f = fixture();
+  const { h, path } = await made(f);
+  await setNotify(f, h.id, "push");
+  const addMessage = f.book.addMessage.bind(f.book);
+  f.book.addMessage = (() => {
+    throw Error("insert failed");
+  }) as never;
+  await f.post(path, { text: "boom" }).catch(() => {});
+  f.book.addMessage = addMessage;
+  const key = `hook_notify:${webhookBotEmail(h.id)}`;
+  expect(f.book.get(key) ?? "[]").toBe("[]");
+  await f.post(path, { text: "ok" });
+  expect(JSON.parse(f.book.get(key)!)).toHaveLength(1);
+});

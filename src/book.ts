@@ -1,4 +1,8 @@
-import { HOOK_NOTIFY_PER_HOUR, type HookNotify } from "../shared/webhookBot";
+import {
+  HOOK_NOTIFY_PER_HOUR,
+  WEBHOOK_KIND,
+  type HookNotify,
+} from "../shared/webhookBot";
 import { roomListenAt } from "./agentEntity";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
@@ -394,6 +398,11 @@ const DOC_QUIET_MS = 10_000,
   DOC_VERSIONS_MAX = 200;
 const CLASSIFY_MIN_NEW_MSGS = 3; // after the first classification
 /** A message's first line for the list of rooms: its text, else its card's title, else its first file's name. */
+const parseCard = (json: string): Card | undefined => {
+  try {
+    return JSON.parse(json) as Card;
+  } catch {}
+};
 export const previewText = (
   text: string,
   card?: Card,
@@ -3764,9 +3773,11 @@ export class Book extends DurableObject<Env> {
     if (!extra.quiet && !privateTo)
       this.ctx.waitUntil(
         this.touch({
-          lastId: id,
+          // A webhook's line never moves books.last_msg_id: wait_for_messages and the agent inbox read it
+          // (unreadRooms), so a notifying hook line (unread, push) would hand every agent a "new message".
+          lastId: extra.noWake ? undefined : id,
           human: byPerson ? id : undefined,
-          agent: byPerson ? undefined : id,
+          agent: byPerson || extra.noWake ? undefined : id,
           last,
           msg: {
             id,
@@ -6400,10 +6411,11 @@ export class Book extends DurableObject<Env> {
         reactions: string | null;
         refs: string | null;
         card: string | null;
+        agent_kind: string | null;
         text: string | null;
       }>(
         // raw-text: only an unresolved message's mention links are and @tags are read (textPeople), never shown
-        `SELECT id, author, kind, reactions, refs, card, CASE WHEN refs IS NULL THEN text END AS text FROM messages WHERE thread = ? AND deleted IS NULL AND private_to IS NULL AND ${main ? "id = ?" : "id <= ?"}`,
+        `SELECT id, author, kind, reactions, refs, card, agent_kind, CASE WHEN refs IS NULL THEN text END AS text FROM messages WHERE thread = ? AND deleted IS NULL AND private_to IS NULL AND ${main ? "id = ?" : "id <= ?"}`,
         m.thread,
         m.id,
       )
@@ -6415,14 +6427,14 @@ export class Book extends DurableObject<Env> {
       ? []
       : this.sql
           .exec<(typeof rows)[number]>(
-            `SELECT m.id, m.author, m.kind, m.reactions, m.refs, m.card, CASE WHEN m.refs IS NULL THEN m.text END AS text FROM epics e JOIN messages m ON m.id = e.from_msg
+            `SELECT m.id, m.author, m.kind, m.reactions, m.refs, m.card, m.agent_kind, CASE WHEN m.refs IS NULL THEN m.text END AS text FROM epics e JOIN messages m ON m.id = e.from_msg
              WHERE e.id = ? AND m.thread != e.id AND m.deleted IS NULL AND m.private_to IS NULL`,
             m.thread,
           )
           .toArray();
     const self = rows.find((r) => r.id === m.id);
-    // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads).
-    if (!self || self.card) return;
+    // A card (a poll, an app's line) is no news, like the room's unread dot (unreadThreads); a webhook's card is its news.
+    if (!self || (self.card && self.agent_kind !== WEBHOOK_KIND)) return;
     const seen = new Set(this.threadViewers(m.thread));
     // Your own message is not news to you; your agent's is (its author is you, with kind "agent").
     const allowed = members.filter(
@@ -6445,7 +6457,10 @@ export class Book extends DurableObject<Env> {
           room: null,
           en,
         }),
-      body: flatText(m.text ?? "").replace(/\s+/g, " "), // raw-text: flattened here
+      // raw-text: flattened here. A webhook's card with no text pushes its title.
+      body: flatText(
+        m.text || (self.card ? previewText("", parseCard(self.card)) : ""),
+      ).replace(/\s+/g, " "),
       msg: m.id,
     };
     // A reminder is for one person only (its for_who), as its bold is.
@@ -6551,11 +6566,12 @@ export class Book extends DurableObject<Env> {
         kind: string | null;
         for_who: string | null;
         card: string | null;
+        agent_kind: string | null;
         tag: string | null;
         deleted: number | null;
         private_to: string | null;
       }>(
-        `SELECT author, kind, for_who, card, tag, deleted, private_to FROM messages WHERE thread = ? AND id > ? ORDER BY id`,
+        `SELECT author, kind, for_who, card, agent_kind, tag, deleted, private_to FROM messages WHERE thread = ? AND id > ? ORDER BY id`,
         thread,
         Math.max(start, reads.get(thread) ?? 0),
       ))
@@ -7674,7 +7690,7 @@ export class Book extends DurableObject<Env> {
    *  any 60 minutes for one bot (its owner email is one per hook). Counted here, in the room's own storage: the
    *  Durable Object runs one request at a time, so the count is exact. The Cloudflare rate limits only have periods of
    *  10 and 60 seconds, and a new one changes wrangler.jsonc. */
-  hookBudget(email: string): boolean {
+  hookBudget(email: string, spend = true): boolean {
     const k = `hook_notify:${email}`;
     const now = Date.now();
     let recent: number[] = [];
@@ -7686,7 +7702,7 @@ export class Book extends DurableObject<Env> {
         );
     } catch {}
     if (recent.length >= HOOK_NOTIFY_PER_HOUR) return false;
-    this.set(k, JSON.stringify([...recent, now]));
+    if (spend) this.set(k, JSON.stringify([...recent, now]));
     return true;
   }
 
@@ -7837,9 +7853,9 @@ export class Book extends DurableObject<Env> {
         paused: true,
         error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.`,
       };
-    // Counted only now, after every refusal: a refused post spends no notification.
+    // Checked here, after every refusal, and spent only once the line is stored: a refused or failed post spends none.
     const notify: HookNotify | undefined = hook
-      ? hook.notify !== "silent" && this.hookBudget(email)
+      ? hook.notify !== "silent" && this.hookBudget(email, false)
         ? hook.notify
         : "silent"
       : undefined;
@@ -7861,7 +7877,10 @@ export class Book extends DurableObject<Env> {
       agentId: agentId || undefined,
       sentVia: app,
     });
-    if (notify) return { ok: true, id: m.id, notify };
+    if (notify) {
+      if (notify !== "silent") this.hookBudget(email);
+      return { ok: true, id: m.id, notify };
+    }
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
     if (

@@ -4,6 +4,7 @@
 // mention, a DM or your agent's message. Browser-safe.
 import { mentionTags } from "./refs";
 import { mentionLinks } from "./inline/mention";
+import { WEBHOOK_KIND } from "./webhookBot";
 
 /** A thread's message as the rule reads it. */
 export type ThreadLine = {
@@ -27,7 +28,7 @@ export const myAgentReacted = (line: ThreadLine, me: string) =>
   );
 
 /** A message that makes its conversation unread (bold) for `me`: not your own words, not a quiet line, a card (a
- *  poll, an app's line), an issue, call or presence line, a deleted one, a reminder for someone else or someone else's private
+ *  poll, an app's line; not a webhook's), an issue, call or presence line, a deleted one, a reminder for someone else or someone else's private
  *  line. An agent's line counts, your own Claude's too. The one rule of the room (src/book.ts unreadThreads) and the
  *  replica (shared/replica/reduce.ts). */
 export function unreadLine(
@@ -35,6 +36,7 @@ export function unreadLine(
     quiet?: boolean | null;
     for_who?: string | null;
     card?: string | null;
+    agent_kind?: string | null;
     tag?: string | null;
     deleted?: number | null;
     private_to?: string | null;
@@ -44,7 +46,8 @@ export function unreadLine(
   if (message.author === me && !message.kind) return false;
   return (
     !message.quiet &&
-    !message.card &&
+    // A webhook's card (a link to the order) is its news, unlike a poll; the hook's notify level is its gate.
+    (!message.card || message.agent_kind === WEBHOOK_KIND) &&
     !message.deleted &&
     message.tag !== "issue" &&
     message.tag !== "call" &&
