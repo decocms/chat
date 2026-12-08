@@ -267,6 +267,20 @@ test("the last line skips quiet lines, ignores old messages and follows a delete
     .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
     .at(-1)?.values;
   expect(last?.slice(0, 2)).toEqual([other, "in the chat"]);
+  // The thread held the room's newest ids: deleting the main line after it still clears it (review round 2).
+  await b2.changeMessage(from, { email: other, agent: false }, null);
+  const after = d2
+    .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
+    .at(-1)?.values;
+  expect(after?.slice(0, 2)).toEqual([null, null]);
+  // The fake D1 runs no SQL: the write must not be gated on last_msg_id, which a deleted thread left above max(id).
+  expect(
+    d2.some(
+      (x) =>
+        x.query.includes("UPDATE books SET last_by = ?1") &&
+        x.query.includes("last_msg_id"),
+    ),
+  ).toBe(false);
 });
 
 test("a message that a thread started from is not deleted, by its author, the owner or an agent (Gimenes #4621)", async () => {

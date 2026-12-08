@@ -4514,16 +4514,16 @@ export class Book extends DurableObject<Env> {
           }).catch((e) => console.error("router feedback", String(e))),
         );
     }
-    // Its newest line may be the room list's last line: relast below, with the ids from before the delete.
-    const ids = this.sql
-      .exec<{ top: number | null; newest: number | null }>(
-        `SELECT (SELECT max(id) FROM messages WHERE thread = ?) AS top, (SELECT max(id) FROM messages) AS newest`,
+    // Its newest line may be the room list's last line: relast below, with its id from before the delete.
+    const top = this.sql
+      .exec<{ top: number | null }>(
+        `SELECT max(id) AS top FROM messages WHERE thread = ?`,
         id,
       )
-      .toArray()[0];
+      .toArray()[0]?.top;
     this.sql.exec(`DELETE FROM tasks WHERE epic_id = ?`, id);
     this.sql.exec(`DELETE FROM messages WHERE thread = ?`, id);
-    if (ids?.top) this.ctx.waitUntil(this.relast(ids.top, ids.newest ?? ids.top));
+    if (top) this.ctx.waitUntil(this.relast(top));
     this.sql.exec(`DELETE FROM epics WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM meta WHERE k = ?`, `doc:${id}`);
     // The deleted relay is no longer among the epics that membership changes kick.
@@ -5402,16 +5402,13 @@ export class Book extends DurableObject<Env> {
   }
   /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one): the newest
    *  line still standing, as addMessage's touch wrote it (without this, the list of rooms kept showing a deleted
-   *  message's text). Nothing when a standing line is newer than `changed`: the list never showed it. Only while no
-   *  newer post reached D1 (`newest`: the room's max id before the change): that post's touch wins. Its D1 write was
-   *  sent at the post, so it lands before this one. Quiet lines from before quiet_line existed are not told apart. */
-  async relast(changed: number, newest?: number) {
+   *  message's text). Nothing when a standing line is newer than `changed`: the list never showed it. No guard against
+   *  a newer post: one already in the table is the line picked here, and its touch's D1 write was sent at the post
+   *  (synchronously, in addMessage), before this one; a later post's touch is sent after this one and wins.
+   *  Quiet lines from before quiet_line existed are not told apart. */
+  async relast(changed: number) {
     const id = this.get("book_id");
     if (!id) return;
-    newest ??=
-      this.sql
-        .exec<{ n: number | null }>(`SELECT max(id) AS n FROM messages`)
-        .toArray()[0]?.n ?? 0;
     const m = this.sql
       .exec<{
         id: number;
@@ -5432,7 +5429,7 @@ export class Book extends DurableObject<Env> {
     await this.env.DB.prepare(
       // raw-text: flattened where bound (flatText below)
       `UPDATE books SET last_by = ?1, last_text = ?2, last_agent = ?3, last_agent_name = ?4, last_agent_agent_id = ?5
-         WHERE id = ?6 AND coalesce(last_msg_id, 0) <= ?7`,
+         WHERE id = ?6`,
     )
       .bind(
         m?.author ?? null,
@@ -5450,7 +5447,6 @@ export class Book extends DurableObject<Env> {
         agent ? m.agent_name : null,
         agent ? m.agent_id : null,
         id,
-        newest,
       )
       .run();
     this.pokeMembers(true);
