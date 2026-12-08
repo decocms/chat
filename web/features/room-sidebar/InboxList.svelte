@@ -7,6 +7,7 @@
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
   import { epicStatusLook } from "./model";
+  import { isWebhook } from "../chat/model";
   import InboxRow from "./InboxRow.svelte";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
@@ -141,6 +142,8 @@
     ts: number;
     text: string;
     kind?: string | null;
+    agent_name?: string | null;
+    agent_kind?: string | null;
   };
   let remote = $state<Hit[]>([]),
     searchLoading = $state(false);
@@ -180,6 +183,8 @@
             ts: m.ts,
             text: m.snippet,
             kind: m.by_agent ? "agent" : null,
+            agent_name: m.agent_name,
+            agent_kind: m.agent_kind,
           }));
         },
         () => {
@@ -673,7 +678,9 @@
                         ><b class="font-medium"
                           >{hit.author === room.me && hit.kind !== "agent"
                             ? vb.t("Você")
-                            : vb.name(hit.author)}:</b
+                            : isWebhook(hit)
+                              ? hit.agent_name || vb.t("Webhook")
+                              : vb.name(hit.author)}:</b
                         >{" "}{@render marked(hit.text)}</span
                       ><span class="shrink-0 text-[11px] text-muted-foreground"
                         >{vb.ago(hit.ts)}</span

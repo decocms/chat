@@ -5292,9 +5292,8 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `inboxRows` takes a per-room cache (`inboxCache`). A thread keeps its row object while its epic, its messages, its origin, its unread state (and the read line, only when unread), its wait, its send, its `forYou` and its count are the same objects or values. A room switch drops the cache.
 - Other options: A virtual list dependency (no dependency is needed for one fixed row height). Draw rows in pages of 50 as you scroll (no style change, but the DOM grows again after a long scroll). Rows positioned one by one (each needs its own runtime style). Measure each row (no row has another height).
 - Risk: medium. Tab goes only through the drawn rows. A row more than 60 rows away from the window loses its focus. If a row gets another height (a new line), the padding is wrong by that difference per row until the code changes.
-||||||| parent of 5bda0e17 (feat(webhooks): open the main thread's webhooks from the room menus)
-
-||||||| parent of 23658b79 (feat(webhooks): open the main thread's webhooks from the room menus)
+- Undo: revert the commit.
+- Status: open
 
 ### 2026-12-08 · feat/main-thread-webhooks · Main-thread webhooks from the room menus
 
@@ -5340,5 +5339,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `emojiTyped` (the `:sho` autocomplete) keeps the fixed set.
 - Other options: `unicode-emoji-json` (English only). emojibase-data as a dependency (large install, and the browser would bundle full files). A list without the newest emojis (they work on new systems).
 - Risk: low. The picker is 2.7 KB gzip larger in the app's shared chunk (`favicon-*.js`). The data loads only on the first open.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · fix/webhook-post-identity · A webhook's line is not work and keeps its name
+
+- Agent: claude-opus-5-5
+- Context: A human asked for two fixes. A webhook's post made the thread show the orange "working" bar with the bot's handle and its `@webhook.invalid` address. The phone search and other views showed the bot's lowercase handle, not the name that the webhook was given.
+- Decision:
+  - Causes. `threadWorkers` (web/features/chat/model.ts) shows the last agent line of a thread as "working" for 3 minutes when no ack says otherwise, and a webhook's line is an agent line. `rosterRoom` (shared/callable.ts) changes the name of each agent line to the roster's @name, found by agent id. For a webhook's bot, that @name is the slug of its name (src/hooks.ts). The server already shows the hook's own name for these rows (src/roomAgents.ts `agentNamesById`).
+  - A webhook's line is never the last agent line of a thread, so it never makes the "working" bar, the sidebar's "working" text or the doc's worker.
+  - `rosterRoom` does not rename a webhook's line. The line keeps the name that the server sent.
+  - The views that named a webhook's line by its author's address now use its name: the inbox search (the remote hits now keep `agent_name` and `agent_kind`), the reply bar of the composer, and the tooltip of a message link.
+  - New screens step `--webhook-identity`, next to `--webhook-message` (#1046). `--webhook-message` checks the tag; `--webhook-identity` checks the name in each view and that no "working" bar shows.
+- Other options: send the hook's name as the roster name of the bot from the server (`/api/books/:id/agents`). That is one fix for all clients, but it changes an API value that the native clients read, and AGENTS.md asks for a chat-ux update and a note to the native rooms first. Mark a webhook's post as "done" on the server. That writes an ack for a bot that does no work.
+- Risk: low. A webhook that is renamed after it posted shows its new name only after a reload, because the old lines keep the name that the server sent.
 - Undo: revert the commit.
 - Status: open

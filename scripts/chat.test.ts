@@ -770,6 +770,50 @@ test("an agent that is not in the room's roster shows nowhere: no 'working' line
   );
   expect(inRoster(roster, { email: "x@test", name: "bugmac" })).toBe(false);
 });
+// A webhook (src/hooks.ts) posts as a bot with a synthetic address: its line is a delivery, not an agent at work.
+test("a webhook's line never makes its thread read as working, and keeps the name it was posted with", () => {
+  const BOT = "a_hook";
+  const hook: Message = {
+    ...message(2, "Pagamento conciliado", "e"),
+    author: "hook-0123456789abcdef@webhook.invalid",
+    kind: "agent",
+    agent_id: BOT,
+    agent_name: "Contas a pagar",
+    agent_kind: "webhook",
+  };
+  const r: Room = {
+    ...room([message(1, "Alguém confere?", "e"), hook]),
+    epics: [{ id: "e", title: "Fechamento", from_msg: 1, tasks: [] }],
+  };
+  // No "<name> de hook-…@webhook.invalid está trabalhando nisso" bar.
+  expect(threadWorkers(r, "e", 2500)).toEqual([]);
+  // A person's agent with the same line still reads as working (the 3-minute fallback).
+  const agent = { ...hook, agent_kind: "claude", agent_name: "claude-2" };
+  expect(
+    threadWorkers({ ...r, messages: [message(1, "x", "e"), agent] }, "e", 2500),
+  ).toEqual([
+    { who: "Agent", email: hook.author, name: "claude-2", kind: "claude" },
+  ]);
+  // The roster knows the bot only by its @name handle; the line keeps the name a person gave the webhook.
+  const roster = [
+    {
+      email: hook.author,
+      name: "contas-a-pagar",
+      agent_id: BOT,
+      removed: true,
+    },
+  ];
+  const shown = rosterRoom(r, roster);
+  expect(shown.messages.find((m) => m.id === 2)?.agent_name).toBe(
+    "Contas a pagar",
+  );
+  // Another agent of the same roster is still renamed by id.
+  const other = rosterRoom(
+    { ...r, messages: [{ ...agent, agent_id: BOT }] },
+    roster,
+  );
+  expect(other.messages[0]?.agent_name).toBe("contas-a-pagar");
+});
 // Gimenes (thread c9941b41): an agent is its id everywhere; a rename changes every place at once.
 test("a rename keeps the agent's acks and receipts (by id), and every name of it (messages, acks, receipts) is the new one", () => {
   const A = "a_renamed";

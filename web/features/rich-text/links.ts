@@ -6,6 +6,7 @@ import type { LinkTarget, RichContext, RichNode } from "./types";
 import { collectRoomFiles, roomFileFingerprint } from "./roomFiles";
 import { appLink } from "../../../shared/inline/urls";
 import { flatText } from "../../../shared/inline/flatten";
+import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 const protocols = new Set(
   "http: https: ftp: ftps: mailto: tel: callto: sms: cid: xmpp:".split(" "),
 );
@@ -145,12 +146,15 @@ export function messageHint(
   const who =
     message.author === "ai"
       ? "@vibe"
-      : message.kind === "agent"
-        ? t("{via} de {who}", {
-            via: message.agent_name || message.via || "agent",
-            who: person,
-          })
-        : person;
+      : message.agent_kind === WEBHOOK_KIND
+        ? // A webhook's own name: its bot's address is not a person.
+          message.agent_name || t("Webhook")
+        : message.kind === "agent"
+          ? t("{via} de {who}", {
+              via: message.agent_name || message.via || "agent",
+              who: person,
+            })
+          : person;
   const said = (
     flatText(message.text, null, undefined, (ms) =>
       chatMoment(deviceLocale(), ms),
