@@ -19,26 +19,17 @@ import type { Env } from "./index";
 import { bookStub, storeFile } from "./rooms";
 import { OrgSlug, StudioTarget, startStudioChat, studioAgentTitle, studioAuth, studioConnected, studioExec, studioOrgs, studioSetupCommand } from "./studioSandbox";
 
-import { LEGACY_FREESTYLE_SALT, VAULT_SALT } from "../shared/legacyProduct";
+import { VAULT_SALT } from "../shared/legacyProduct";
 
 let API = "https://api.freestyle.sh"; // FREESTYLE_API overrides it in local dev (a mock)
 const enc = new TextEncoder();
 
-async function vaultKey(env: Pick<Env, "SESSION_SECRET">, salt = VAULT_SALT) {
+async function vaultKey(env: Pick<Env, "SESSION_SECRET">) {
   const base = await crypto.subtle.importKey("raw", enc.encode(env.SESSION_SECRET), "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: enc.encode(salt), info: enc.encode("v1") }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: enc.encode(VAULT_SALT), info: enc.encode("v1") }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-/** TEMPORARY (removed by the follow-up of chore/migrate-legacy-values): a row sealed before the migration has the old
- *  salt until scripts/oneoff/migrate-legacy-values.ts seals it again with the new one. */
-async function openSealed(env: Pick<Env, "SESSION_SECRET">, ct: string, iv: string) {
-  const data = { name: "AES-GCM", iv: unb64(iv) } as const;
-  const pt = await crypto.subtle
-    .decrypt(data, await vaultKey(env), unb64(ct))
-    .catch(async () => crypto.subtle.decrypt(data, await vaultKey(env, LEGACY_FREESTYLE_SALT), unb64(ct)));
-  return new TextDecoder().decode(pt);
-}
 
 /** Encrypt/decrypt one secret with the vault key (MCP connection tokens use it too). */
 export async function seal(env: Pick<Env, "SESSION_SECRET">, text: string) {
@@ -47,7 +38,7 @@ export async function seal(env: Pick<Env, "SESSION_SECRET">, text: string) {
   return { enc: b64(ct), iv: b64(iv) };
 }
 export async function unseal(env: Pick<Env, "SESSION_SECRET">, ct: string, iv: string) {
-  return openSealed(env, ct, iv);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, await vaultKey(env), unb64(ct)));
 }
 
 // Two secrets per person, same vault: their freestyle API key and their Claude subscription token (`claude setup-token`).
@@ -62,7 +53,7 @@ export async function saveKey(env: Env, email: string, key: string, table: Vault
 export async function loadKey(env: Env, email: string, table: Vault = "freestyle_keys") {
   const r = await env.DB.prepare(`SELECT enc, iv FROM ${table} WHERE email = ?`).bind(email).first<{ enc: string; iv: string }>();
   if (!r) return null;
-  return openSealed(env, r.enc, r.iv);
+  return unseal(env, r.enc, r.iv);
 }
 
 /** Does freestyle accept this API key? null = yes, else its reason (POST /api/freestyle, before sealing it). */
