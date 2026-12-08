@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2448,6 +2448,7 @@ try {
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
+  if (flag("emoji")) await emojiScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -7320,4 +7321,96 @@ async function livePinScreens(
     `the live window fits the viewport: ${JSON.stringify(box)}`,
   );
   await page.close();
+}
+
+/**
+ * The emoji picker with every emoji (--emoji): the composer's 🙂 at 1440 px in Portuguese (the full list by category
+ * and its jump bar, the jump to Animais e natureza, a search in Portuguese and in English, Recentes after a pick) and at 390 px
+ * in English (the sheet, and a jump to Comida e bebida). The run fails if the list has fewer than 1900 emojis or if "gato"
+ * does not find a cat first.
+ */
+async function emojiScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  // The desktop in Portuguese (the names and the categories), the phone in English.
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const popover = desk.locator('[data-emoji-picker="popover"]');
+  const openDesk = async () => {
+    const started = Date.now();
+    await desk.locator("[data-composer-emoji]").click();
+    await popover.locator("[data-emoji-grid][data-emoji-loaded]").waitFor();
+    return Date.now() - started;
+  };
+  const opened = await openDesk();
+  const count = await popover.locator("[data-emoji]").count();
+  console.log(`emoji picker: ${count} emojis, open to full list ${opened} ms`);
+  assert.ok(count > 1900, `the picker lists every emoji (${count})`);
+  await desk.mouse.move(0, 0);
+  await shot(desk, "emoji-1440.png");
+  await popover.locator('[data-emoji-jump-to="nature"]').click();
+  await shot(desk, "emoji-nature-1440.png");
+  // Scroll the whole list: the frames that the browser drew while it scrolled 1900 emojis.
+  const frames = await desk.evaluate(async () => {
+    const grid = document.querySelector<HTMLElement>(
+      '[data-emoji-picker="popover"] [data-emoji-grid]',
+    )!;
+    grid.scrollTop = 0;
+    let count = 0;
+    const end = performance.now() + 1500;
+    await new Promise<void>((done) => {
+      const step = () => {
+        count++;
+        grid.scrollTop += (grid.scrollHeight - grid.clientHeight) / 90;
+        if (performance.now() < end) requestAnimationFrame(step);
+        else done();
+      };
+      requestAnimationFrame(step);
+    });
+    return Math.round(count / 1.5);
+  });
+  console.log(`emoji picker: ${frames} frames per second while it scrolls`);
+  const search = popover.locator("input");
+  await search.fill("gato");
+  assert.equal(
+    await popover.locator("[data-emoji]").first().getAttribute("data-emoji"),
+    "🐈",
+    '"gato" finds a cat first',
+  );
+  await shot(desk, "emoji-search-gato-1440.png");
+  await search.fill("dog");
+  await shot(desk, "emoji-search-dog-1440.png");
+  await search.fill("coração");
+  await search.press("Enter");
+  await popover.waitFor({ state: "detached" });
+  await openDesk();
+  await popover.locator('[data-emoji-category="recent"]').waitFor();
+  await desk.mouse.move(0, 0);
+  await shot(desk, "emoji-recent-1440.png");
+  await desk.keyboard.press("Escape");
+  await desk.close();
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await phone.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await phone.locator("[data-composer-emoji]").click();
+  const sheet = phone.locator('[data-emoji-picker="sheet"]');
+  await sheet.locator("[data-emoji-grid][data-emoji-loaded]").waitFor();
+  await phone.waitForTimeout(250);
+  await shot(phone, "emoji-sheet-390.png");
+  await sheet.locator('[data-emoji-jump-to="food"]').click();
+  await shot(phone, "emoji-sheet-food-390.png");
+  await phone.close();
 }

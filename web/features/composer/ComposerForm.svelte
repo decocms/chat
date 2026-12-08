@@ -577,6 +577,7 @@
     </p>{/if}
   <ChatField
     bind:this={field}
+    account={room.me}
     bind:textarea
     bind:caret
     bind:selectionEnd

@@ -309,22 +309,6 @@ export function enterSends(
     event.key === "Enter" && !event.shiftKey && !event.isComposing && !touch
   );
 }
-export function emojiPicks(query: string) {
-  const needle = query.trim().toLowerCase().replace(/:/g, "");
-  return [
-    ...new Map(
-      Object.entries(EMOJI).map(([name, value]) => [value, name]),
-    ).entries(),
-  ]
-    .filter(
-      ([emoji]) =>
-        !needle ||
-        Object.entries(EMOJI).some(
-          ([name, value]) => value === emoji && name.includes(needle),
-        ),
-    )
-    .map(([emoji, name]) => ({ emoji, name }));
-}
 /** Slack-style `:sho` before the caret (2+ letters, after a space or the start, not closed with
  *  a second `:`): the emoji whose :shortcode: matches, names that start with it first, one row per emoji. */
 export function emojiTyped(text: string, caret: number) {

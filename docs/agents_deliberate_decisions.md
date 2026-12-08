@@ -5324,3 +5324,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Only the look of the tag changes.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · feat/full-emoji-picker · The picker lists every emoji from emojibase-data
+
+- Agent: claude-opus-5-5
+- Context: The emoji picker showed only the fixed `:shortcode:` set of `shared/emoji.ts` (about 120 emojis). The request was every emoji, by category, with a search in Portuguese and English, loaded only when the picker opens.
+- Decision:
+  - The data comes from emojibase-data 18.0.0 (MIT, names from Unicode CLDR): `en/data.json`, `pt/compact.json` and the Slack shortcodes (`en/shortcodes/iamcal.json`). `scripts/emoji-catalog.ts` copies these files from jsDelivr at the pinned version, checks their SHA-256 and writes `web/features/composer/emojiData.json`. emojibase-data is not a dependency (52 MB unpacked for 3 files). The JSON keeps only the emoji, the two names, the tags that the names do not have, the Slack codes and the version of the newest emojis (216 KB, 70 KB gzip). No skin tones.
+  - The JSON is its own chunk (`import()` on the first open). Until it loads, or if it fails, the picker shows the fixed set. `shared/emoji.ts` does not change, so the CLI does not change.
+  - The categories are in the order of Slack and Discord (Atividades before Viagens), not the Unicode order. The jump bar uses Untitled UI icons: `feather` for animals and nature, `shopping-cart-01` for food (Untitled UI has no food icon), `plane`, `lightbulb-02` and `heart` are new in `icons.ts`.
+  - An emoji of version 13 or later shows only if the system draws it as one color picture (a canvas test, once per session). Other systems would show an empty box.
+  - The search ranks an exact name or shortcode first, then a name that starts with the text, a word of a name, a shortcode, a tag, and any part. Among equals, the emojis of `shared/emoji.ts` go first, in its order ("coração" gives ❤️, not 💔).
+  - The grid has 8 emojis per row, each row with `content-visibility: auto`. The emoji cells are plain `<button>` elements, not `Button`: 1900 components are slow to mount. The arrows move between the cells.
+  - Recentes (16 emojis, per account, in `localStorage`) shows where the picker knows the account: the composer and the reactions. The message editor and the home's ask box show no Recentes.
+  - `emojiTyped` (the `:sho` autocomplete) keeps the fixed set.
+- Other options: `unicode-emoji-json` (English only). emojibase-data as a dependency (large install, and the browser would bundle full files). A list without the newest emojis (they work on new systems).
+- Risk: low. The picker is 2.7 KB gzip larger in the app's shared chunk (`favicon-*.js`). The data loads only on the first open.
+- Undo: revert the commit.
+- Status: open

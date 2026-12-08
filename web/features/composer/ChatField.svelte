@@ -69,6 +69,7 @@
     above,
     ready = undefined,
     dock = false,
+    account,
     speechFactory,
     captureFactory,
     transcribe,
@@ -126,6 +127,8 @@
     /** The phone home's docked ask (HomePanel): 40px controls with 22px glyphs, a 48px row, and no empty mic
      *  slot when this browser cannot dictate. */
     dock?: boolean;
+    /** Whose recent emojis the emoji picker shows first. */
+    account?: string;
     speechFactory?: SpeechFactory | null;
     captureFactory?: FireCaptureFactory | null;
     transcribe?: (audio: Blob, signal: AbortSignal) => Promise<string>;
@@ -801,6 +804,7 @@
     <EmojiPicker
       {t}
       bind:open={emoji}
+      {account}
       onpick={insert}
       keepFocusOnPick
       side="top"

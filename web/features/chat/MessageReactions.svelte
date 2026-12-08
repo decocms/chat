@@ -242,6 +242,7 @@
   <EmojiPicker
     t={vb.t}
     bind:open
+    account={me}
     onpick={react}
     side="top"
     align="start"
