@@ -344,6 +344,18 @@ const EN: Readonly<Record<string, string>> = {
   "O que vamos fazer agora?": "What should we do next?",
   "Nada esperando você nesta sala. ✓": "Nothing waiting on you in this room. ✓",
   "Buscar emoji…": "Search emoji…",
+  // The emoji picker's categories (web/features/composer/EmojiGrid.svelte).
+  Recentes: "Recent",
+  "Rostos e emoções": "Smileys & emotion",
+  "Animais e natureza": "Animals & nature",
+  "Comida e bebida": "Food & drink",
+  Atividades: "Activities",
+  "Viagens e lugares": "Travel & places",
+  Objetos: "Objects",
+  Símbolos: "Symbols",
+  Bandeiras: "Flags",
+  "Categorias de emoji": "Emoji categories",
+  "Nenhum emoji encontrado": "No emoji found",
   Emoji: "Emoji",
   "Não consegui abrir este arquivo.": "Couldn't open this file.",
   Desafixar: "Unpin",
@@ -716,6 +728,7 @@ const EN: Readonly<Record<string, string>> = {
   "Copiar link da thread": "Copy thread link",
   Webhooks: "Webhooks",
   Webhook: "Webhook",
+  "Mensagem enviada por webhook": "Message sent by a webhook",
   "Nome do webhook": "Webhook name",
   Financeiro: "Finance",
   "Novo webhook": "New webhook",
@@ -726,6 +739,10 @@ const EN: Readonly<Record<string, string>> = {
     "Create a webhook and use its URL to post here from finance, a store or CI. Its messages do not wake agents.",
   "Qualquer pessoa com esta URL pode postar nesta thread. Trate como senha; se vazar, gire o token.":
     "Anyone with this URL can post in this thread. Treat it like a password; if it leaks, rotate the token.",
+  "Um endereço que outro sistema usa para postar na conversa principal da sala, sem conta.":
+    "An address that another system uses to post in the room's main conversation, with no account.",
+  "Qualquer pessoa com esta URL pode postar na conversa principal da sala. Trate como senha; se vazar, gire o token.":
+    "Anyone with this URL can post in the room's main conversation. Treat it like a password; if it leaks, rotate the token.",
   "usado {when}": "used {when}",
   "nunca usado": "never used",
   Girar: "Rotate",

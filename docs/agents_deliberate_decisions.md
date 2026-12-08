@@ -5236,6 +5236,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: one event for each phase (more rows, and the reports join them); count on the server only (it does not see a request that never arrived); a `Proxy` inside the `Book` (the run inside the object, not the wait for it).
 - Risk: low. The records add one D1 row for each send, and a few more for a bad send.
 - Undo: revert the commit. To stop only the records, pass `noSendRecorder` in `web/features/application/roomResources.ts`.
+
+### 2026-12-08 · fix/presence-react-spacing · Runs keep the line rhythm, one row under
+
+- Agent: claude-opus-5-5
+- Context: Gimenes: the seen faces under a message sit on the next message, and the reaction chips are too far from their message. Then: "two messages in a row should have the spacing of a normal line height of the text; the react and the presence should be aligned vertically."
+- Decision:
+  - A follow-up in a run has `pt-0` (was `pt-1.5`): its first line comes one line height (24px) after the last line of the message before it, like a new line of the same message.
+  - What sits under a message is one 24px row, right under the text (the body drops its `space-y` margin before it): chips on the left, faces on the right, on one middle line. Faces alone use the same row, right-aligned. Before, faces alone hung with no height in the gap and touched the next message.
+  - Under attachments (`[data-message-attachments]`) or an interactive body (`[data-interactive-state]`: choices, cards, polls, permission asks), the row keeps `mt-2`.
+  - The next message's hover bar (`z-10`, later in the DOM) is drawn over the faces. This did not change. `bun run screens -- --spacing` checks it.
+- Other options: keep the faces absolute and only add space when the next message is a reply (the overlap stays for a plain next message); pull the faces up into the last line's leading (closer to the text, but not on the chips' middle line).
+- Risk: low. A message with only faces under it is 24px taller than before, the height of the row.
+- Undo: revert the commit.
 - Status: open
 
 ### 2026-12-08 · perf/composer-sidebar-lag · The room's thread list does not hear each key of the composer
@@ -5249,5 +5262,97 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `deviceLocale()` reads the locale once. `localTimes` reads it only for a text with " UTC".
 - Other options: Keep each change and compare the Maps in the sidebar (each key still reads all the stored drafts). Mask the open thread's text in `unsent`.
 - Risk: low. If two composers of one room are on screen at once, the row of the one that is not the open thread shows its first letter until that composer goes. Drafts written in another tab were never live in the list; the list now reads them again when you change thread, not on each key.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · perf/cheap-rail-cube · The rail cube turns as a compositor animation
+
+- Agent: claude-opus-5-5
+- Context: The rail cube drew each frame with WebGL in `requestAnimationFrame` (about 115 a second) while an agent worked, which is almost always. Each frame made Chrome check the about 620 `content-visibility: auto` rows of the sidebar again: in a 14 s trace of a big room, 3.8 s of that check and 3.7 s of Commit, 0.2 s idle. It helps to crash the tab ("Aw, Snap").
+- Decision:
+  - The cube's turn is drawn once into a strip: 96 frames of one turn (16 frames a second at one turn every 6 s), side by side on one 2D canvas. Frame 0 (the rest pose) is drawn at mount, the others the first time it turns, and all of them again when the theme changes.
+  - A Web Animations transform (`translateX`, `steps(96)`) moves the strip in a 48px box with `overflow-hidden`, `isolate`, `[contain:strict]`, and `will-change-transform` on the strip. The compositor runs it, so no frame wakes the main thread.
+  - It pauses while the tab is hidden (`visibilitychange`). Reduced motion never starts it. Stopping still finishes the turn it is in (the last iteration) and rests on frame 0.
+- Other options: A pure CSS 2D transform cannot draw a 3D turn of the shaded cube. A JavaScript loop at 15 to 20 frames a second still wakes the main thread, and Chrome checks the rows on each of those frames. A grid sprite (two axes) uses less texture width but needs two nested animations.
+- Risk: low. The turn is 16 frames a second, not the display's rate: a little less smooth. The strip is one texture of 96 tiles (about 2 MB at 2x).
+
+### 2026-12-08 · perf/sidebar-virtual · The room's thread list draws only its window
+
+- Agent: claude-opus-5-5
+- Context: In a big room (622 threads), the sidebar drew every thread row once and hid the rows of the other chips with a class (#861, "a chip switch makes no row"). That was 12.5k of the page's 16k DOM nodes and 625 avatars, and Chrome crashed ("Aw, Snap"). Each room update also built all 622 rows again. Gimenes approved to virtualize the list. He did not give the details below.
+- Decision:
+  - `InboxList` draws only the rows on screen and 8 more on each side (`inboxWindow` in `inbox.ts`). With no visible part (a closed drawer, no layout) it draws the first 30 rows. The rows that are not drawn are the list's top and bottom padding.
+  - The padding heights are two custom properties (`--inbox-before`, `--inbox-after`) that `windowStyle.ts` sets, read by Tailwind classes. `scripts/style-policy.ts` allows this one file and these two names, as for the image zoom (`ZOOM_SOURCE`). The ban on inline styles does not let a list set a height in another way.
+  - Every thread row has one height: InboxRow's lines have fixed heights. The list measures it on a drawn row's button (68px on a computer, 72px on a phone). It does not measure each row.
+  - A chip filters the rows' data and draws about 30 rows. This replaces the "every row drawn once, hidden by class" rule of #861. `content-visibility` on the rows is gone.
+  - A row that goes out keeps its place in the chip's list (it was the place in the list of every chip).
+  - The focused row and the row whose menu is open stay drawn while they are at most 60 rows away.
+  - New: when the open thread changes, when the list first shows (also when the phone's drawer opens) and when the search closes, an open thread that is not fully in view scrolls to the middle of the list. A thread in view does not scroll. The list does not scroll when the open row moves because of a new message.
+  - The scroller has `overflow-anchor: none`: a row that moves to the top changes only the padding, and the browser does not move the scroll.
+  - `inboxRows` takes a per-room cache (`inboxCache`). A thread keeps its row object while its epic, its messages, its origin, its unread state (and the read line, only when unread), its wait, its send, its `forYou` and its count are the same objects or values. A room switch drops the cache.
+- Other options: A virtual list dependency (no dependency is needed for one fixed row height). Draw rows in pages of 50 as you scroll (no style change, but the DOM grows again after a long scroll). Rows positioned one by one (each needs its own runtime style). Measure each row (no row has another height).
+- Risk: medium. Tab goes only through the drawn rows. A row more than 60 rows away from the window loses its focus. If a row gets another height (a new line), the padding is wrong by that difference per row until the code changes.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · feat/main-thread-webhooks · Main-thread webhooks from the room menus
+
+- Agent: claude-opus-5-5
+- Context: A person asked for webhooks on the room's main thread (`main`). The server already took `main` as a webhook's thread (`threadExists`, `agentPost`), but no screen opened the Webhooks dialog for it. The request named two places: a right-click on the room's name on top of the room sidebar, and the room's menu in the rail.
+- Decision:
+  - No new menu component. `ThreadMenu.svelte` takes the main thread too: for `main` it shows "Copiar link da sala" and "Webhooks", and no status item (main is never done). `Sidebar.svelte` puts the same `roomMenuTrigger` (right-click, long press, Shift+F10) on the room's name (`data-room-home`). A DM has no such menu.
+  - The rail's room menu (`RoomMenu.svelte`) gets "Webhooks" under "Copiar link da sala", for rooms only (not DMs). It opens the same `HooksDialog` with `thread="main"`. `RoomMenu` loads the dialog with a dynamic import on first use, so the rail does not carry it. The dialog lives in `RoomMenu`, not in the navigation dialogs (`AppNavigationDialogs`), to keep the change small.
+  - For `main`, the dialog text says "the room's main conversation" in place of "this thread".
+  - The server change is only a `thread: "main" | "epic"` dim on the `hook_created` event (rule 9), to see where people make webhooks.
+- Other options: a ⋮ button next to the room's name (rule 14 keeps ⋮ for secondary actions, and the request asked for a right-click); a new `RoomHeaderMenu` component (the request asked to reuse `ThreadMenu`); a `hooksId` in the navigation controller with the dialog in `AppNavigationDialogs` (more code for the same result).
+- Risk: low. The phone has no room name on top of the sidebar (it is hidden under 768 px), so on a phone only the rail's menu opens main's webhooks.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · fix/webhook-bot-badge · A webhook's tag is "BOT", a new atom
+
+- Agent: claude-opus-5-5
+- Context: A human asked to replace the "Webhook" badge next to a webhook's name with a small "BOT" tag as in Discord: uppercase, about 10px, semibold, tight padding. After the first screens, they asked for the purple of the mention chips instead of the brand lime, and for a pill shape like the other badges.
+- Decision:
+  - A new component, `web/features/hooks/BotTag.svelte`. `Badge` cannot do it: every badge is the same white pill with an edge, and a tone colors only a dot. A solid fill would fight its rules for all the badges.
+  - Colors: `bg-brand-purple-text` with `text-background`. `brand-purple-text` is the purple of the mention chips in the composer and of app links (`ChatField`, `AppLinkChip`). In light it is a deep purple (`#6a58d6`) with near-white text, as Discord's tag. In dark it is the light purple (`#a595ff`) with dark text. Both pairs are above 4.5:1.
+  - Shape: `rounded-full`. Size: `text-[0.625rem]` (10px), as in `AgentStatusMark`, with `leading-3` and `px-1.5 py-px` (one step more side padding than a square tag, so the round ends do not touch the letters).
+  - A screen reader reads "Mensagem enviada por webhook" ("Message sent by a webhook"), not "BOT". The same text is the tooltip.
+  - The chat's message head and the room search (`RoomSearch`) show the tag. The sidebar's inbox search shows no badge for any author, so it did not change.
+- Other options: the light purple with dark text in both themes (`bg-brand-purple text-brand-purple-dark`), less near to Discord in light; the tint of the mention chips (`bg-brand-purple/15`), too weak for a 10px tag; a `bot` variant of `Badge` that removes its edge.
+- Risk: low. Only the look of the tag changes.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · feat/full-emoji-picker · The picker lists every emoji from emojibase-data
+
+- Agent: claude-opus-5-5
+- Context: The emoji picker showed only the fixed `:shortcode:` set of `shared/emoji.ts` (about 120 emojis). The request was every emoji, by category, with a search in Portuguese and English, loaded only when the picker opens.
+- Decision:
+  - The data comes from emojibase-data 18.0.0 (MIT, names from Unicode CLDR): `en/data.json`, `pt/compact.json` and the Slack shortcodes (`en/shortcodes/iamcal.json`). `scripts/emoji-catalog.ts` copies these files from jsDelivr at the pinned version, checks their SHA-256 and writes `web/features/composer/emojiData.json`. emojibase-data is not a dependency (52 MB unpacked for 3 files). The JSON keeps only the emoji, the two names, the tags that the names do not have, the Slack codes and the version of the newest emojis (216 KB, 70 KB gzip). No skin tones.
+  - The JSON is its own chunk (`import()` on the first open). Until it loads, or if it fails, the picker shows the fixed set. `shared/emoji.ts` does not change, so the CLI does not change.
+  - The categories are in the order of Slack and Discord (Atividades before Viagens), not the Unicode order. The jump bar uses Untitled UI icons: `feather` for animals and nature, `shopping-cart-01` for food (Untitled UI has no food icon), `plane`, `lightbulb-02` and `heart` are new in `icons.ts`.
+  - An emoji of version 13 or later shows only if the system draws it as one color picture (a canvas test, once per session). Other systems would show an empty box.
+  - The search ranks an exact name or shortcode first, then a name that starts with the text, a word of a name, a shortcode, a tag, and any part. Among equals, the emojis of `shared/emoji.ts` go first, in its order ("coração" gives ❤️, not 💔).
+  - The grid has 8 emojis per row, each row with `content-visibility: auto`. The emoji cells are plain `<button>` elements, not `Button`: 1900 components are slow to mount. The arrows move between the cells.
+  - Recentes (16 emojis, per account, in `localStorage`) shows where the picker knows the account: the composer and the reactions. The message editor and the home's ask box show no Recentes.
+  - `emojiTyped` (the `:sho` autocomplete) keeps the fixed set.
+- Other options: `unicode-emoji-json` (English only). emojibase-data as a dependency (large install, and the browser would bundle full files). A list without the newest emojis (they work on new systems).
+- Risk: low. The picker is 2.7 KB gzip larger in the app's shared chunk (`favicon-*.js`). The data loads only on the first open.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · fix/webhook-post-identity · A webhook's line is not work and keeps its name
+
+- Agent: claude-opus-5-5
+- Context: A human asked for two fixes. A webhook's post made the thread show the orange "working" bar with the bot's handle and its `@webhook.invalid` address. The phone search and other views showed the bot's lowercase handle, not the name that the webhook was given.
+- Decision:
+  - Causes. `threadWorkers` (web/features/chat/model.ts) shows the last agent line of a thread as "working" for 3 minutes when no ack says otherwise, and a webhook's line is an agent line. `rosterRoom` (shared/callable.ts) changes the name of each agent line to the roster's @name, found by agent id. For a webhook's bot, that @name is the slug of its name (src/hooks.ts). The server already shows the hook's own name for these rows (src/roomAgents.ts `agentNamesById`).
+  - A webhook's line is never the last agent line of a thread, so it never makes the "working" bar, the sidebar's "working" text or the doc's worker.
+  - `rosterRoom` does not rename a webhook's line. The line keeps the name that the server sent.
+  - The views that named a webhook's line by its author's address now use its name: the inbox search (the remote hits now keep `agent_name` and `agent_kind`), the reply bar of the composer, and the tooltip of a message link.
+  - New screens step `--webhook-identity`, next to `--webhook-message` (#1046). `--webhook-message` checks the tag; `--webhook-identity` checks the name in each view and that no "working" bar shows.
+- Other options: send the hook's name as the roster name of the bot from the server (`/api/books/:id/agents`). That is one fix for all clients, but it changes an API value that the native clients read, and AGENTS.md asks for a chat-ux update and a note to the native rooms first. Mark a webhook's post as "done" on the server. That writes an ack for a bot that does no work.
+- Risk: low. A webhook that is renamed after it posted shows its new name only after a reload, because the old lines keep the name that the server sent.
 - Undo: revert the commit.
 - Status: open

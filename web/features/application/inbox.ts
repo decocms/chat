@@ -488,12 +488,13 @@ export function createApplicationInbox(
       const data = get(state).data,
         hidden = new Set(get(state).hidden);
       // A message's row is its thread (roomInboxModel): its ✓ also takes the thread's older messages on the server,
-      // the ones this list never loaded (src/resolveWaits.ts).
+      // the ones this list never loaded (src/resolveWaits.ts). A thread's news (u<thread>) is cleared too: the room
+      // reads that thread for you (src/resolveWaits.ts resolvedReads). Without it, ✓ on a news row did nothing.
       const picked: Cleared[] = [
         ...waits
           .filter(
             (wait) =>
-              /^(?:[mabr]\d|t)/.test(wait.ref) &&
+              /^(?:[mabr]\d|[tu])/.test(wait.ref) &&
               data.waits.includes(wait) &&
               canonical(wait),
           )

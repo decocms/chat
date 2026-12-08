@@ -162,38 +162,97 @@ export type RailCube = {
   spin(on: boolean): void;
   stop(): void;
 };
-/** The rail's small cube: one frame at rest, frames only while it turns (never with reduced motion). */
-export function mountRailCube(canvas: HTMLCanvasElement): RailCube {
-  const paint = cubePainter(canvas);
-  if (!paint) return { spin() {}, stop() {} };
-  const SPEED = TURN / 6; // one turn every 6 s
-  let angle = 0,
-    spinning = false,
-    frame = 0,
-    last = 0;
-  const render = () => paint(mul(rotY(angle), CUBE.rest), 0);
-  const draw = (now: number) => {
-    frame = 0;
-    if (!canvas.isConnected) return;
-    const dt = last ? Math.min((now - last) / 1000, 0.05) : 0;
-    last = now;
-    angle += SPEED * dt;
-    // Stopping finishes the turn it is in, so the cube rests in its pose.
-    if (!spinning && angle >= TURN) {
-      angle = 0;
-      last = 0;
-      return render();
+/** Frames in one turn of the rail cube's strip: 16 a second at one turn every 6 s. `RailCube.svelte` makes the strip this many tiles wide. */
+export const RAIL_FRAMES = 96;
+/** One turn of the rail cube, in ms. */
+export const RAIL_TURN_MS = 6000;
+
+/**
+ * Turns the strip (one turn of the cube, frame by frame) with a transform
+ * animation in `steps()`. The compositor runs it: no frame wakes the main
+ * thread, so no style, layout or paint of the page runs while the cube turns.
+ * It pauses while the tab is hidden. With reduced motion it never starts.
+ */
+export function turnStrip(
+  strip: Element,
+  frames: number = RAIL_FRAMES,
+  duration: number = RAIL_TURN_MS,
+): RailCube {
+  let turning: Animation | null = null;
+  const follow = () => {
+    if (!turning) return;
+    if (document.hidden) turning.pause();
+    else if (turning.playState === "paused") turning.play();
+  };
+  document.addEventListener("visibilitychange", follow);
+  return {
+    spin(on) {
+      if (on && !reducedMotion()) {
+        if (turning) turning.effect?.updateTiming({ iterations: Infinity });
+        else {
+          const animation = strip.animate(
+            [
+              { transform: "translateX(0)" },
+              { transform: "translateX(-100%)" },
+            ],
+            { duration, iterations: Infinity, easing: `steps(${frames})` },
+          );
+          animation.onfinish = () => {
+            if (turning === animation) turning = null;
+          };
+          turning = animation;
+        }
+        follow();
+      } else if (turning) {
+        // Stopping finishes the turn it is in, so the cube rests in its pose (frame 0).
+        const at = Number(turning.currentTime ?? 0);
+        turning.effect?.updateTiming({
+          iterations: Math.floor(at / duration) + 1,
+        });
+      }
+    },
+    stop() {
+      turning?.cancel();
+      turning = null;
+      document.removeEventListener("visibilitychange", follow);
+    },
+  };
+}
+
+/**
+ * The rail's small cube. `strip` is a canvas as wide as RAIL_FRAMES tiles of
+ * `size` px: frame 0 (the rest pose) is drawn at once, the turn's other frames
+ * the first time it spins; turnStrip moves the strip. It used to draw each
+ * frame with WebGL in requestAnimationFrame (about 115 a second), and each
+ * frame made Chrome check the page again (see docs/agents_deliberate_decisions.md).
+ */
+export function mountRailCube(
+  strip: HTMLCanvasElement,
+  size: number,
+): RailCube {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = size;
+  const paint = cubePainter(tile);
+  const context = strip.getContext("2d");
+  if (!paint || !context) return { spin() {}, stop() {} };
+  strip.width = size * RAIL_FRAMES;
+  strip.height = size;
+  let drawn = 0; // frames on the strip for the current theme
+  const draw = (count: number) => {
+    const dark = darkTheme();
+    for (let frame = drawn; frame < count; frame++) {
+      paint(mul(rotY((frame / RAIL_FRAMES) * TURN), CUBE.rest), 0, dark);
+      context.clearRect(frame * size, 0, size, size);
+      context.drawImage(tile, frame * size, 0);
     }
-    render();
-    frame = requestAnimationFrame(draw);
+    drawn = Math.max(drawn, count);
   };
-  const run = () => {
-    if (!frame) frame = requestAnimationFrame(draw);
-  };
-  // The cube's colours follow the theme: a still cube repaints when it changes.
+  // The cube's colours follow the theme: draw the frames again when it changes.
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   const repaint = () => {
-    if (!frame) render();
+    const count = drawn;
+    drawn = 0;
+    draw(count);
   };
   const observer = new MutationObserver(repaint);
   observer.observe(document.documentElement, {
@@ -201,15 +260,15 @@ export function mountRailCube(canvas: HTMLCanvasElement): RailCube {
     attributeFilter: ["class", "data-theme"],
   });
   scheme.addEventListener("change", repaint);
-  render();
+  draw(1);
+  const turn = turnStrip(strip);
   return {
     spin(on) {
-      spinning = on && !reducedMotion();
-      if (spinning) run();
+      if (on && !reducedMotion()) draw(RAIL_FRAMES);
+      turn.spin(on);
     },
     stop() {
-      cancelAnimationFrame(frame);
-      frame = 0;
+      turn.stop();
       observer.disconnect();
       scheme.removeEventListener("change", repaint);
     },

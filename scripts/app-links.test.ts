@@ -138,7 +138,7 @@ const links = (
     ...("children" in node ? links(node.children) : []),
   ]);
 
-test("in a message: a bare app URL is a chip, a labelled one an in-app link, others unchanged", () => {
+test("in a message: a bare app URL is a chip, a labelled room or message an in-app link, others unchanged", () => {
   for (const mode of ["human", "markdown"] as const) {
     const found = links(
       richText(
@@ -165,22 +165,72 @@ test("in a message: a bare app URL is a chip, a labelled one an in-app link, oth
       },
     ]);
   }
-  const [labelled] = links(
+  const labelled = links(
     richText(
-      "[a sala](https://example.test/b/abc123?t=e1)",
+      "[a sala](https://example.test/b/abc123) [a mensagem](https://example.test/b/abc123?t=e1#m3)",
       "markdown",
       context,
     ),
   );
-  expect(labelled!.target).toMatchObject({
-    kind: "app",
-    chip: false,
-    link: { room: "abc123", thread: "e1" },
-  });
+  expect(labelled.map((node) => node.target)).toMatchObject([
+    { kind: "app", chip: false, link: { room: "abc123" } },
+    { kind: "app", chip: false, link: { room: "abc123", message: 3 } },
+  ]);
   // The room's own short links keep their own kinds.
   expect(links(richText("[x](#m3)", "markdown", context))[0]!.target.kind).toBe(
     "message",
   );
+});
+
+test("a thread link is its chip, bare or labelled, by URL or by #e<id> of the open room (chat-desktop#124)", () => {
+  const dex = {
+    ...context,
+    room: {
+      ...room,
+      epics: [
+        ...room.epics,
+        { id: "86f0a8a7", title: "Construção do Dex", tasks: [] },
+      ],
+    },
+  };
+  const chips = (source: string, mode: "human" | "markdown" | "inline") =>
+    links(richText(source, mode, dex)).map((node) => node.target);
+  const own = {
+    kind: "app",
+    href: "https://example.test/b/abc123?t=86f0a8a7",
+    link: { room: "abc123", thread: "86f0a8a7", path: "/b/abc123?t=86f0a8a7" },
+    chip: true,
+  };
+  // Inline text (a title, a preview) links only the bare `#e<id>`.
+  expect(chips("veja #e86f0a8a7", "inline")).toEqual([own]);
+  for (const mode of ["human", "markdown"] as const) {
+    // `#e<id>` bare and `[text](#e<id>)`, the form start_thread hands an agent.
+    expect(chips("veja #e86f0a8a7 e [Dex](#e86f0a8a7)", mode)).toEqual([
+      own,
+      own,
+    ]);
+    // Thread URLs, `?t=` or `#e`, bare or labelled, this room or another.
+    for (const url of [
+      "https://example.test/b/abc123?t=e1",
+      "https://chat.decocms.com/b/f94aedb83899#e86f0a8a7",
+    ])
+      for (const source of [url, `[Lançamento](${url})`])
+        expect(chips(source, mode)).toMatchObject([
+          { kind: "app", chip: true, link: { thread: expect.any(String) } },
+        ]);
+  }
+  // A thread the room doesn't have keeps its plain thread link (a label) or stays text (bare).
+  expect(chips("[velho](#eabcdef12)", "markdown")).toEqual([
+    { kind: "thread", id: "abcdef12", href: "#eabcdef12" },
+  ]);
+  expect(chips("veja #eabcdef12", "human")).toEqual([]);
+  // A room or a message with its own label stays a link; as the bare URL it is a chip.
+  expect(
+    chips(
+      "[a sala](https://example.test/b/abc123) https://example.test/b/abc123 [os botões](#m3)",
+      "markdown",
+    ).map((target) => ("chip" in target ? target.chip : target.kind)),
+  ).toEqual([false, true, "message"]);
 });
 
 test("the open room answers its own messages and threads without a request", () => {

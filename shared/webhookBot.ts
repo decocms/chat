@@ -2,7 +2,7 @@
 // the CLI bundle and its kinds are for machines.
 
 /** The kind of a webhook's bot (its `agents` / `room_agents` rows) and the `agent_kind` of its lines. The UI draws the
- *  "Webhook" badge from it. */
+ *  "BOT" tag from it. */
 export const WEBHOOK_KIND = "webhook";
 
 /** The owner of a webhook's bot: one synthetic email for each hook, so every mechanism that counts or limits per email

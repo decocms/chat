@@ -757,7 +757,7 @@ test("a code block's copy button copies the code without the last line break (Vi
   expect(en("Copiado")).toBe("Copied");
 });
 
-test("#e<epic id> of a thread of the room is a link to that thread; an unknown id, code and link text stay text", () => {
+test("#e<epic id> of a thread of the room is that thread's chip; an unknown id, code and link text stay text", () => {
   const room = {
     ...context.room,
     epics: [{ id: "86f0a8a7", title: "Links de thread", tasks: [] }],
@@ -765,8 +765,11 @@ test("#e<epic id> of a thread of the room is a link to that thread; an unknown i
   const withEpic = { ...context, room };
   const threads = (nodes: readonly RichNode[]) =>
     walk(nodes).flatMap((node) =>
-      node.kind === "link" && node.target.kind === "thread"
-        ? [[node.target.id, text(node.children), node.title]]
+      node.kind === "link" &&
+      node.target.kind === "app" &&
+      node.target.chip &&
+      node.target.link.room === room.id
+        ? [[node.target.link.thread, text(node.children), node.title]]
         : [],
     );
   const said = "veja #e86f0a8a7, e (#e86f0a8a7). Não: #e9a30521d x#e86f0a8a7";
@@ -887,6 +890,16 @@ test("a message link's tooltip is the author and the start of the text, only for
       },
       { id: 7, thread: "main", author: "ai", ts: 3, text: "lembrete" },
       {
+        id: 9,
+        thread: "main",
+        author: "hook-0123456789abcdef@webhook.invalid",
+        kind: "agent",
+        agent_name: "Contas a pagar",
+        agent_kind: "webhook",
+        ts: 6,
+        text: "Pagamento conciliado",
+      },
+      {
         id: 8,
         thread: "main",
         author: "other@test.com",
@@ -902,6 +915,8 @@ test("a message link's tooltip is the author and the start of the text, only for
     `Bia Souza's claude-2: ${"a".repeat(120)}…`,
   );
   expect(messageHint(room, 7, t)).toBe("@vibe: lembrete");
+  // A webhook's line: its own name, never its bot's address.
+  expect(messageHint(room, 9, t)).toBe("Contas a pagar: Pagamento conciliado");
   expect(messageHint(room, 8, t)).toBeUndefined();
   expect(messageHint(room, 99, t)).toBeUndefined();
   expect(messageHint(null, 5, t)).toBeUndefined();

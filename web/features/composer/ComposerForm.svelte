@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { visibleMessage } from "../chat/privacy";
-  import { lastEditable } from "../chat/model";
+  import { isWebhook, lastEditable } from "../chat/model";
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
   import { COMPOSER_FRAME } from "./shape";
@@ -577,6 +577,7 @@
     </p>{/if}
   <ChatField
     bind:this={field}
+    account={room.me}
     bind:textarea
     bind:caret
     bind:selectionEnd
@@ -671,12 +672,14 @@
                 ><b class="font-semibold text-foreground"
                   >{reply.author === "ai"
                     ? "@vibe"
-                    : reply.kind === "agent"
-                      ? vb.t("{via} de {who}", {
-                          via: "Agent",
-                          who: vb.name(reply.author),
-                        })
-                      : vb.name(reply.author)}</b
+                    : isWebhook(reply)
+                      ? reply.agent_name || vb.t("Webhook")
+                      : reply.kind === "agent"
+                        ? vb.t("{via} de {who}", {
+                            via: "Agent",
+                            who: vb.name(reply.author),
+                          })
+                        : vb.name(reply.author)}</b
                 ></span
               ><span class="min-w-0 truncate"
                 >· {!reply.text && reply.poll

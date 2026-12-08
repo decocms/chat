@@ -20,7 +20,13 @@ import {
   REFERENCE_ATTRIBUTES,
 } from "./allowlist";
 import { markdownTree } from "./markdownTree";
-import { fileTarget, linkTarget, mentionTarget, safeUrl } from "./links";
+import {
+  fileTarget,
+  linkTarget,
+  mentionTarget,
+  safeUrl,
+  threadChip,
+} from "./links";
 import type {
   RichContext,
   RichPolicy,
@@ -145,9 +151,9 @@ function linkChip(
       }
     : null;
 }
-/** `#e<epic id>` in a message (what start_thread returns as `link`): a link that opens that thread of the room. An id
- *  that the room does not have stays text. `#m<message id>` (what read_room writes, and what the agent rules teach):
- *  a link to that message, also when the message is not loaded (the click loads it). Only with the letter: a bare
+/** `#e<epic id>` in a message (what start_thread returns as `link`): that thread's chip (links.ts threadChip), which
+ *  opens it. An id that the room does not have stays text. `#m<message id>` (what read_room writes, and what the agent
+ *  rules teach): a link to that message, also when the message is not loaded (the click loads it). Only with the letter: a bare
  *  `#<number>` is a pull request or an issue, never a message, and stays text. */
 const reference = /(^|[^\w#&/])#(?:e([0-9a-f]{8})|m(\d{1,15}))(?![\w-])/g;
 function references(text: string, context: RichContext): RichNode[] {
@@ -165,7 +171,11 @@ function references(text: string, context: RichContext): RichNode[] {
     out.push({
       kind: "link",
       target: epic
-        ? { kind: "thread", id: epic.id, href }
+        ? (threadChip(epic.id, context) ?? {
+            kind: "thread",
+            id: epic.id,
+            href,
+          })
         : { kind: "message", id: Number(match[3]), href },
       namespace: HTML_NS,
       // A message link's tooltip comes from the loaded room when it is drawn (messageHint).

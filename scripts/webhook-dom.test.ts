@@ -1,4 +1,4 @@
-// Webhooks (web/features/hooks): a message from a webhook shows its own name, a "Webhook" badge and a plain tile, never
+// Webhooks (web/features/hooks): a message from a webhook shows its own name, a "BOT" tag and a plain tile, never
 // the person-owned-agent look; the thread's Webhooks dialog lists, creates, rotates and revokes against a fake server.
 // Run with: bun test --conditions=browser scripts/webhook-dom.test.ts
 import { afterEach, expect, test } from "bun:test";
@@ -198,7 +198,7 @@ const hook = (id: number, name: string, text: string): Message => ({
 const row = (target: HTMLElement, id: number) =>
   target.querySelector(`[data-chat-message='${id}']`)!;
 
-test("a webhook message shows its name, the Webhook badge and a plain tile", async () => {
+test("a webhook message shows its name, the BOT tag and a plain tile", async () => {
   const h = render(
     room([
       hook(1, "Financeiro", "Pagamento #4821 conciliado"),
@@ -215,11 +215,17 @@ test("a webhook message shows its name, the Webhook badge and a plain tile", asy
     const m = row(h.target, id);
     // Its own name, not "<name> de You".
     expect(m.querySelector("[data-message-author]")?.textContent).toBe(name);
-    expect(m.querySelector("[data-webhook-mark]")?.textContent).toBe("Webhook");
+    // The tag reads "BOT"; a screen reader and the tooltip get the full label.
+    const mark = m.querySelector("[data-webhook-mark]")!;
+    expect(mark.querySelector('[aria-hidden="true"]')?.textContent).toBe("BOT");
+    expect(mark.querySelector(".sr-only")?.textContent).toBe(
+      "Mensagem enviada por webhook",
+    );
+    expect(mark.getAttribute("title")).toBe("Mensagem enviada por webhook");
     expect(m.querySelector('[data-avatar="webhook"]')).not.toBeNull();
     expect(m.querySelector('[data-avatar="person"]')).toBeNull();
   }
-  // A person's own agent keeps its look and gets no badge.
+  // A person's own agent keeps its look and gets no tag.
   const agent = row(h.target, 3);
   expect(agent.querySelector("[data-webhook-mark]")).toBeNull();
   expect(agent.querySelector("[data-message-author]")?.textContent).toBe(

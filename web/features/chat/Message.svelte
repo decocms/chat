@@ -43,6 +43,7 @@
   } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
   import HookAvatar from "../hooks/HookAvatar.svelte";
+  import BotTag from "../hooks/BotTag.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -402,19 +403,15 @@
   onclickcapture={pickClick}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
-    // previous message's last line, its text or choices, or the row of reaction chips under it (the faces of who saw
-    // it sit in the text's gutter and never change it). 24px, one line of text: the middle of the 8px a message with
-    // nothing under it had and the 36px one with the faces row had (Valls liked that one more). A follow-up in a run,
-    // 6px (pt-1.5), less than the 8px between paragraphs of one message, so a run still reads as one person.
+    // previous message's last line, its text or choices, or the row of reaction chips under it. 24px, one line of
+    // text: the middle of the 8px a message with nothing under it had and the 36px one with the faces row had (Valls
+    // liked that one more). A follow-up in a run has no gap at all (pt-0): its first line comes one line height after
+    // the last line of the message before it, like a new line of the same message (Gimenes).
     compact
       ? "group relative rounded-control py-0.5 pr-3 font-sans text-xs text-muted-foreground max-md:text-sm transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
       : continuous
-        ? "group relative rounded-control pt-1.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
+        ? "group relative rounded-control pt-0 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
         : "group relative mt-5 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
-    // Right after a message whose seen faces hang in the gap under it: a notice or a follow-up leaves them the group's
-    // gap too (only a run's last message has faces, so a follow-up never does).
-    (compact || continuous) &&
-      "[[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-5",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -552,14 +549,16 @@
           >{vb.hhmm(m.ts)}</time
         >{/if}
     </div>
-    <!-- With faces only under the message (facesOnly), the row hangs below the body, right-aligned, in the 24px gap to
-         the next message, and takes no height: the gap is the same with or without faces (Valls). The text has the
-         full width. The block above the row keeps no bottom margin (space-y), so the message ends at its content. -->
+    <!-- The row under the message (chips on the left, faces on the right, on one middle line) is one 24px line right
+         under the text, like one more line of it: it takes its own place, so the faces never sit on the next message
+         (Gimenes). -->
     <div
       data-message-body
       class={[
         "min-w-0 flex-1 space-y-1",
-        facesOnly && "relative [&>:has(+[data-faces-only])]:mb-0",
+        // The block above the row under the message keeps no bottom margin (space-y): the chips and the faces hug the
+        // text they belong to, and the gap comes after them (Gimenes).
+        "[&>:has(+[data-reaction-row])]:mb-0",
       ]}
     >
       {#if !continuous && !compact}<div
@@ -580,12 +579,9 @@
               agent={agentCard}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
               ondm={actions.openPerson}>{@render name()}</CardPopover
-            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if isWebhook(m)}<Badge
-              size="sm"
-              class="select-none"
-              variant="muted"
-              data-webhook-mark>{vb.t("Webhook")}</Badge
-            >{/if}{#if m.tag === "done"}<Badge
+            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if isWebhook(m)}<BotTag
+              label={vb.t("Mensagem enviada por webhook")}
+            />{/if}{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge
@@ -746,19 +742,21 @@
           />{/each}{/if}
       <!-- One bar under the message (Gui #2761): reactions on the left, acks and seen on the right. Only when there
            is something in it (chips or acks): the quick reactions are in the hover toolbar, with reply (Valls), so a
-           hover adds nothing under a message and covers nothing below it. 8px above it (mt-2, which the body's 4px
-           space-y collapses into), the gap a question leaves between its text and its pills, so the chips do not
-           stick to the text or the choices (Gimenes). Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
+           hover adds nothing under a message and covers nothing below it. Under text, no margin: the line's own 4px
+           leading is the whole gap, so the chips hug their message and the gap to the next one comes after them
+           (Gimenes). Under an image or a question's choices (or any
+           card), 8px (mt-2), so the chips do not touch them. Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
       {#if !origin && !outgoing && !editing && (footer || reacted)}<div
           data-reaction-row={m.id}
           data-faces-only={facesOnly || undefined}
           class={[
-            "mt-2 flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
+            "flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
+            "[[data-message-attachments]+&]:mt-2 [[data-interactive-state]+&]:mt-2",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
-            // Faces only: under the message, in the gap (top-full, 24px high, the faces centered in it), right-aligned.
-            facesOnly && "absolute top-full right-0 mt-0 h-6",
+            // Faces only: the same 24px row, the faces right-aligned on the same middle line as chips would be.
+            facesOnly && "justify-end",
           ]}
         >
           <!-- The chips and their 🙂 only once there is a reaction: a row with only acks or "seen" offers none (the
@@ -779,7 +777,7 @@
         </div>{/if}
     </div>
   </div>
-  {#if outgoing?.status === "sending"}<!-- "enviando…" hangs in the gap under the message, right-aligned, as the faces of who saw it do:
+  {#if outgoing?.status === "sending"}<!-- "enviando…" hangs in the gap under the message, right-aligned:
        it takes no height, so the room's copy (the same row) does not move anything when it takes its place. -->
     {#if !quiet}<span
         data-outgoing-status="sending"

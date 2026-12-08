@@ -19,6 +19,11 @@ import {
   inboxView,
   mentionsMe,
   digitRow,
+  inboxCache,
+  inboxReveal,
+  inboxWindow,
+  INBOX_HIDDEN_ROWS,
+  INBOX_ROW_HEIGHT,
 } from "../web/features/room-sidebar/inbox";
 
 const ME = "gimenes@deco.cx";
@@ -522,4 +527,166 @@ test("digitRow: ⌘1..⌘8 and ⌃1..⌃8 on a Mac, Ctrl+1..8 elsewhere, by the 
   ).toBeNull();
   // The Windows key is not a shortcut key outside a Mac.
   expect(digitRow(key("Digit1", { metaKey: true }), false)).toBeNull();
+});
+
+test("window: only the visible rows and the overscan are drawn; the rest is padding", () => {
+  // 600 rows of 68px, 800px visible from 6800px (row 100).
+  const at = inboxWindow({
+    count: 600,
+    rowHeight: 68,
+    offset: 6800,
+    viewport: 800,
+  });
+  expect(at.first).toBe(92);
+  expect(at.last).toBe(100 + Math.ceil(800 / 68) + 8);
+  expect(at.before).toBe(92 * 68);
+  expect(at.after).toBe((600 - at.last) * 68);
+  expect(at.last - at.first).toBeLessThan(40);
+  // The top: no negative first; the end: no last past the count.
+  expect(
+    inboxWindow({ count: 600, rowHeight: 68, offset: 0, viewport: 800 }).first,
+  ).toBe(0);
+  const end = inboxWindow({
+    count: 600,
+    rowHeight: 68,
+    offset: 600 * 68 - 800,
+    viewport: 800,
+  });
+  expect(end.last).toBe(600);
+  expect(end.after).toBe(0);
+  // Fewer rows than the screen: all of them.
+  expect(
+    inboxWindow({ count: 5, rowHeight: 68, offset: 0, viewport: 800 }),
+  ).toEqual({
+    first: 0,
+    last: 5,
+    before: 0,
+    after: 0,
+  });
+  // Nothing visible (a closed drawer, no layout): the first rows; a 0 height falls back to the default.
+  const hidden = inboxWindow({
+    count: 600,
+    rowHeight: 0,
+    offset: 0,
+    viewport: 0,
+  });
+  expect(hidden).toEqual({
+    first: 0,
+    last: INBOX_HIDDEN_ROWS,
+    before: 0,
+    after: (600 - INBOX_HIDDEN_ROWS) * INBOX_ROW_HEIGHT,
+  });
+  // A row the list keeps (focus, open menu) stays drawn when near, not when far.
+  const near = inboxWindow({
+    count: 600,
+    rowHeight: 68,
+    offset: 6800,
+    viewport: 800,
+    keep: [60],
+  });
+  expect(near.first).toBe(60);
+  const far = inboxWindow({
+    count: 600,
+    rowHeight: 68,
+    offset: 6800,
+    viewport: 800,
+    keep: [5, 400, -1],
+  });
+  expect(far.first).toBe(92);
+  expect(far.last).toBe(at.last);
+});
+
+test("reveal: a row in view does not scroll; one out of view goes to the middle", () => {
+  const v = { rowHeight: 68, viewport: 680 };
+  expect(inboxReveal({ ...v, index: 3, offset: 0 })).toBe(0);
+  expect(inboxReveal({ ...v, index: 9, offset: 0 })).toBe(0);
+  expect(inboxReveal({ ...v, index: 500, offset: 0 })).toBe(500 * 68 - 306);
+  expect(inboxReveal({ ...v, index: 2, offset: 1000 })).toBe(
+    2 * 68 - 306 - 1000,
+  );
+  expect(inboxReveal({ ...v, index: -1, offset: 0 })).toBe(0);
+  expect(inboxReveal({ ...v, index: 500, offset: 0, viewport: 0 })).toBe(0);
+});
+
+test("incremental rows: a room update rebuilds only the threads whose inputs changed", () => {
+  const epics = Array.from({ length: 50 }, (_, i) =>
+    epic(`e${i}`, { created: i }),
+  );
+  const messages = epics.map((e) => msg(e.id, "ana@deco.cx", `hi ${e.id}`));
+  const cache = inboxCache();
+  const room = { me: ME, epics, messages, unread: ["e1"], receipts: [] };
+  const never = () => false;
+  /** The rows after `next`, against the rows of `room` just before: only `changed` are new objects. */
+  const only = (
+    changed: string[],
+    next: Parameters<typeof inboxRows>[0],
+    waiting: (id: string) => boolean = never,
+    sending?: ReadonlyMap<string, number>,
+  ) => {
+    const before = inboxRows(room, never, undefined, cache);
+    const after = inboxRows(next, waiting, sending, cache);
+    after.forEach((row, index) =>
+      expect([row.epic.id, row === before[index]]).toEqual([
+        row.epic.id,
+        !changed.includes(row.epic.id),
+      ]),
+    );
+  };
+  // A new room object with the same parts: every row is the same object.
+  only([], { ...room });
+  // A new message in e7; a deleted message in e8.
+  only(["e7"], {
+    ...room,
+    messages: [...messages, msg("e7", "ana@deco.cx", "new")],
+  });
+  only(["e8"], {
+    ...room,
+    messages: messages.map((m) =>
+      m.thread === "e8" ? { ...m, deleted: 1 } : m,
+    ) as Message[],
+  });
+  // A changed epic, unread, wait, send, forYou and count: only that thread each time.
+  only(["e3"], {
+    ...room,
+    epics: epics.map((e) => (e.id === "e3" ? { ...e, title: "x" } : e)),
+  });
+  only(["e4"], { ...room, unread: ["e1", "e4"] });
+  only(["e5"], room, (id) => id === "e5");
+  only(["e6"], room, never, new Map([["e6", 99]]));
+  only(["e9"], { ...room, forYou: { e9: ["wrote"] } } as never);
+  only(["e10"], { ...room, counts: { e10: 3 } });
+  // A new read line changes only the unread threads.
+  only(["e1"], { ...room, receipts: [{ email: ME, read: 5 }] as never });
+  // A removed thread leaves the cache.
+  inboxRows({ ...room, epics: epics.slice(1) }, never, undefined, cache);
+  expect(cache.has("e0")).toBe(false);
+  expect(cache.size).toBe(49);
+  // keepForYou keeps one copy per row, so a kept row stays the same object too.
+  const rows = inboxRows(room, never);
+  const kept = new Set(["e2"]);
+  const a = keepForYou(rows, kept),
+    b = keepForYou(rows, kept);
+  expect(a[2]!.forYou).toBe(true);
+  expect(a[2]).toBe(b[2]!);
+});
+
+test("incremental rows: the same result as a full rebuild", () => {
+  const epics = Array.from({ length: 20 }, (_, i) =>
+    epic(`f${i}`, { created: i }),
+  );
+  const messages = epics.flatMap((e, i) => [
+    msg(e.id, i % 2 ? ME : "ana@deco.cx", `@gimenes look ${i}`),
+    msg(e.id, "ai", "ok", { kind: "agent" }),
+  ]);
+  const room = { me: ME, epics, messages, unread: ["f1", "f2"], receipts: [] };
+  const cache = inboxCache();
+  inboxRows(room, () => false, undefined, cache);
+  const more = {
+    ...room,
+    messages: [...messages, msg("f3", "bob@deco.cx", "late")],
+    unread: ["f1", "f3"],
+  };
+  expect(inboxRows(more, (id) => id === "f4", undefined, cache)).toEqual(
+    inboxRows(more, (id) => id === "f4"),
+  );
 });
