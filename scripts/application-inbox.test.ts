@@ -467,3 +467,29 @@ test("a resolved thread row sends its thread and its held @mention stays gone be
   await settle();
   h.dispose();
 });
+test("✓ (Ciente) on a thread's news (u<thread>) sends it and the row stays gone", async () => {
+  const news = { ...wait, ref: "uep1", thread: "ep1", text: "News" };
+  const sent: unknown[][] = [];
+  const h = await fixture(async (...args) => {
+    sent.push(args.filter((arg) => arg !== undefined));
+    return { ok: true };
+  });
+  h.canonical(me({ waits: [news] }));
+  h.services.personal.invalidate();
+  await h.services.personal.refresh();
+  h.inbox.open();
+  await settle();
+  const binding = get(h.inbox.state).binding!;
+  const data = get(h.inbox.state).data;
+  expect(data.waits.map((row) => row.ref)).toEqual(["uep1"]);
+  h.inbox.resolveLater(binding, data.waits);
+  expect(get(h.inbox.state).hidden).toEqual(["aaaaaa/uep1"]);
+  h.canonical(me({ waits: [] }));
+  h.timer.advance(5000);
+  await settle();
+  expect(sent).toEqual([["aaaaaa", "uep1"]]);
+  const after = get(h.inbox.state);
+  expect(after.hidden).toEqual([]);
+  expect(after.data.waits).toEqual([]);
+  h.dispose();
+});
