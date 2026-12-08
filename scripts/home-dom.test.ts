@@ -10,6 +10,7 @@ import { createRoomsSession } from "../web/features/rooms/session";
 import { createNewRoomSession } from "../web/features/home/session";
 import { createAccountSession } from "../web/features/account/session";
 import { createApplicationInbox } from "../web/features/application/inbox";
+import { createComposerDrafts } from "../web/features/composer/drafts";
 import type { HomeApi } from "../web/features/home/api";
 import type { AccountApi } from "../web/features/account/api";
 import type { RoomTarget } from "../web/features/home/model";
@@ -1719,7 +1720,14 @@ async function homeInbox(overrides: Partial<HomeApi> = {}) {
   const target = document.createElement("div");
   document.body.append(target);
   const component = flushSync(() =>
-    mount(HomeInbox, { target, props: { owner: inbox, services: h.services } }),
+    mount(HomeInbox, {
+      target,
+      props: {
+        owner: inbox,
+        services: h.services,
+        drafts: createComposerDrafts(),
+      },
+    }),
   );
   cleanups.push(() => {
     flushSync(() => {
@@ -1857,6 +1865,66 @@ test("home Inbox old connected question controls cannot act on a same-ID canonic
   expect(h.href()).toBe(before);
   h.target.querySelector<HTMLButtonElement>("[data-task-open-room]")!.click();
   expect(h.href() !== before).toBe(true);
+});
+
+test("home Inbox workspace: a link to another thread in the item's thread opens it, as in the room", async () => {
+  const item = {
+    book_id: "aaaaaa",
+    room: "Room",
+    ref: "m1",
+    thread: "main",
+    topic: null,
+    author: "friend@test",
+    author_name: "Friend",
+    text: "Olha a outra thread",
+    ts: 1,
+  };
+  const h = await homeInbox({
+    inbox: async () => ({ waits: [item], mentions: [], tasks: [] }),
+  });
+  h.inbox.open();
+  await flush();
+  await waitForView(h.target, "[data-room-inbox-message] button");
+  const before = h.href();
+  // The item opens beside the list (the Home stays), its thread read over a peek of its own.
+  h.target
+    .querySelector<HTMLButtonElement>("[data-room-inbox-message] button")!
+    .click();
+  await flush();
+  expect(h.href()).toBe(before);
+  const room: Room = {
+    id: "aaaaaa",
+    me: "me@test.com",
+    book: { title: "Room", owner: "me@test.com" },
+    members: ["me@test.com", "friend@test"],
+    messages: [
+      {
+        id: 1,
+        thread: "main",
+        author: "friend@test",
+        text: "Olha [a outra thread](#e86f0a8a7)",
+        ts: 1,
+      },
+    ],
+    epics: [{ id: "86f0a8a7", title: "Domínios", tasks: [] }],
+    typing: {},
+    online: [],
+    suggestions: [],
+  };
+  const { id: _id, typing: _typing, ...state } = room;
+  for (let i = 0; i < 20 && !h.connectionCallbacks.length; i++) await flush();
+  h.connectionCallbacks.at(-1)!.onEvent({ t: "state", ...state });
+  await flush();
+  // `[texto](#e<id>)` is the thread's purple chip: a click leaves the Home for that thread (Pamela, deco.chat).
+  await waitForView(h.target, '[data-task-workspace] a[data-rich-link="app"]');
+  h.target
+    .querySelector<HTMLAnchorElement>(
+      '[data-task-workspace] a[data-rich-link="app"]',
+    )!
+    .click();
+  expect(h.href() !== before).toBe(true);
+  expect(h.href()).toContain("aaaaaa");
+  expect(h.href()).toContain("86f0a8a7");
 });
 
 test("real RoomShell rejects connected card-A intent after same-ID canonical msgCard replacement", async () => {
