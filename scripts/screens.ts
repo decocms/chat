@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2422,6 +2422,7 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
+  if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
@@ -3684,6 +3685,111 @@ async function webhookScreens(
     });
   await shot("webhooks-rail-dialog-1440.png");
   await context.close();
+}
+
+/**
+ * A message from a webhook in its thread (--webhook-message): a real hook on the local Worker posts a test line, next
+ * to a person's message. It saves the thread at 1440 px and 390 px, light and dark, a close-up of the message, and
+ * the room search with the hit at 390 px. The run fails if the message has no tag, or (without `--before`) if the tag does not
+ * read "BOT" with its full label for the tooltip and a screen reader.
+ */
+async function webhookMessageScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const thread = "c0000002";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const id = await threadRoom(
+    "Sala com webhook",
+    [{ id: thread, title: "Fechamento de hoje", status: "doing" }],
+    setup,
+    "bia@example.test",
+  );
+  await setup.close();
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(
+      path.startsWith("http") ? path : `${base}${path}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { url?: string };
+  };
+  await post(`/api/books/${id}/post`, {
+    text: "Alguém confere o pagamento do fornecedor?",
+    thread,
+  });
+  const { url } = await post(`/api/books/${id}/threads/${thread}/hooks`, {
+    name: "Contas a pagar",
+  });
+  if (!url) throw new Error("webhook-message: the new hook has no URL");
+  await post(url, {
+    text: "Pagamento #4821 conciliado. Saldo do dia: R$ 12.400,00.",
+  });
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${id}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      const row = page
+        .locator("[data-chat-message]", { hasText: "Pagamento #4821" })
+        .first();
+      const mark = row.locator("[data-webhook-mark]");
+      await mark.waitFor();
+      if (!flag("before")) {
+        const label = "Mensagem enviada por webhook";
+        if (
+          (await mark.locator('[aria-hidden="true"]').textContent()) !==
+            "BOT" ||
+          (await mark.locator(".sr-only").textContent()) !== label ||
+          (await mark.getAttribute("title")) !== label
+        )
+          throw new Error(`webhook-message ${width}: the tag is not BOT`);
+      }
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const file = `webhook-message-${scheme}-${width}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      const close = `webhook-message-row-${scheme}-${width}.png`;
+      await row.screenshot({ path: join(out, close) });
+      shots.push(close);
+      if (phone && scheme === "light") {
+        // The search pane (RoomSearch) is the phone's, from the top bar of main; a computer searches in the inbox.
+        await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+        await page.locator("[data-phone-search]").tap();
+        await page
+          .locator("[data-room-search] [data-room-search-field] input")
+          .fill("conciliado");
+        const hit = page.locator("[data-search-hit]").first();
+        await (
+          flag("before") ? hit : hit.locator("[data-webhook-mark]")
+        ).waitFor();
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: join(out, "webhook-search-390.png") });
+        shots.push("webhook-search-390.png");
+        await hit.screenshot({ path: join(out, "webhook-search-hit-390.png") });
+        shots.push("webhook-search-hit-390.png");
+      }
+      await context.close();
+    }
 }
 
 /**
