@@ -219,6 +219,28 @@ test("the author or the room owner deletes; the content goes to the owner only",
   expect(read).toContain("[message deleted]");
 });
 
+test("the room list's last line follows an edit and a delete: never a deleted message's text", async () => {
+  const { book, d1 } = fixture();
+  book.addMessage("main", other, "the line before");
+  const last = book.addMessage("main", email, "https://chat.example.test/x").id;
+  const lastLine = () =>
+    d1.filter((x) => x.query.includes("UPDATE books SET last_by = ?1")).at(-1)
+      ?.values;
+  await book.changeMessage(last, { email, agent: false }, "edited line");
+  expect(lastLine()?.slice(0, 2)).toEqual([email, "edited line"]);
+  await book.changeMessage(last, { email, agent: false }, null);
+  expect(lastLine()?.slice(0, 2)).toEqual([other, "the line before"]);
+  expect(JSON.stringify(lastLine())).not.toContain("chat.example.test");
+  // Nothing left: the list shows no line at all.
+  const { book: lone, d1: d1b } = fixture();
+  const only = lone.addMessage("main", email, "only one").id;
+  await lone.changeMessage(only, { email, agent: false }, null);
+  const empty = d1b
+    .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
+    .at(-1)?.values;
+  expect(empty?.slice(0, 2)).toEqual([null, null]);
+});
+
 test("a message that a thread started from is not deleted, by its author, the owner or an agent (Gimenes #4621)", async () => {
   const { book, run, db } = fixture();
   const id = book.addMessage("main", email, "vamos fazer X").id;

@@ -396,7 +396,7 @@ const CLASSIFY_MIN_NEW_MSGS = 3; // after the first classification
 export const previewText = (
   text: string,
   card?: Card,
-  files: readonly FileMeta[] = [],
+  files: readonly Pick<FileMeta, "name">[] = [],
 ) => {
   const root = card?.elements[card.root]?.props;
   const title = root && "title" in root ? root.title : undefined;
@@ -5354,6 +5354,7 @@ export class Book extends DurableObject<Env> {
           removed: gone,
           filesN: this.filesCount(),
         });
+      this.ctx.waitUntil(this.relast());
       return { ok: true };
     }
     if (!author)
@@ -5385,7 +5386,59 @@ export class Book extends DurableObject<Env> {
       id,
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
+    this.ctx.waitUntil(this.relast());
     return { ok: true };
+  }
+  /** books.last_* again after an edit or a delete: the newest line still standing, as addMessage's touch wrote it
+   *  (without this, the list of rooms kept showing a deleted message's text). Only while no newer post reached D1:
+   *  that post's touch wins. A quiet line is not told apart in the table, so it can become the room's last line here. */
+  async relast() {
+    const id = this.get("book_id");
+    if (!id) return;
+    const newest =
+      this.sql
+        .exec<{ n: number | null }>(`SELECT max(id) AS n FROM messages`)
+        .toArray()[0]?.n ?? 0;
+    const m = this.sql
+      .exec<{
+        author: string;
+        kind: string | null;
+        text: string;
+        card: string | null;
+        files: string | null;
+        agent_name: string | null;
+        agent_id: string | null;
+      }>(
+        `SELECT author, kind, text, card, files, agent_name, agent_id FROM messages
+         WHERE deleted IS NULL AND private_to IS NULL AND for_who IS NULL ORDER BY id DESC LIMIT 1`,
+      )
+      .toArray()[0];
+    const agent = m?.kind === "agent";
+    await this.env.DB.prepare(
+      // raw-text: flattened where bound (flatText below)
+      `UPDATE books SET last_by = ?1, last_text = ?2, last_agent = ?3, last_agent_name = ?4, last_agent_agent_id = ?5
+         WHERE id = ?6 AND coalesce(last_msg_id, 0) <= ?7`,
+    )
+      .bind(
+        m?.author ?? null,
+        m
+          ? flatText(
+              previewText(
+                m.text, // raw-text: the stored line, flattened as touch does
+                storedCard(m.card, id) ?? undefined,
+                storedFileRefs(m.files),
+              ),
+              this.namesNow(),
+            )
+          : null,
+        agent ? 1 : 0,
+        agent ? m.agent_name : null,
+        agent ? m.agent_id : null,
+        id,
+        newest,
+      )
+      .run();
+    this.pokeMembers(true);
   }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
   async fileHidden(bookId: string, fileId: string, email: string) {
