@@ -83,12 +83,44 @@ export function inboxOrder(a: Pick<InboxRow, "at">, b: Pick<InboxRow, "at">) {
   return b.at - a.at;
 }
 
+/** The rows of one room, kept between draws (InboxList makes one per room and drops it on a room switch): a thread
+ *  whose inputs did not change keeps its row object, so a room update rebuilds only the threads it touched. The
+ *  replica keeps unchanged messages and epics as the same objects (shared/replica/reduce.ts). */
+export type InboxCache = Map<string, { key: unknown[]; row: InboxRow }>;
+export const inboxCache = (): InboxCache => new Map();
+const sameKey = (a: readonly unknown[], b: readonly unknown[]) =>
+  a.length === b.length &&
+  a.every((value, index) => Object.is(value, b[index]));
+// A message with its mentions as the server reads them, made once per message object (and per reader).
+const mentionLines = new WeakMap<
+  Message,
+  { who: string; line: Message & { mentions: string[] } }
+>();
+function withMentions(
+  message: Message,
+  me: string,
+  handle?: string,
+  uid?: string,
+) {
+  const who = `${me}\u0000${handle ?? ""}\u0000${uid ?? ""}`;
+  const known = mentionLines.get(message);
+  if (known?.who === who) return known.line;
+  const line = {
+    ...message,
+    mentions: mentionedIn(message, me, handle, uid) ? [me] : [],
+  };
+  mentionLines.set(message, { who, line });
+  return line;
+}
+
 /** Every thread's row. `waiting(id)` = something waits on me there (the waits store with its optimistic overlay).
- *  `sending` = when I last sent in each thread, from the sends the room has not echoed yet (composer/drafts.ts). */
+ *  `sending` = when I last sent in each thread, from the sends the room has not echoed yet (composer/drafts.ts).
+ *  `cache` (inboxCache): reuse the rows of the threads that did not change since the last call. */
 export function inboxRows(
   room: RoomPart,
   waiting: (thread: string) => boolean,
   sending?: ReadonlyMap<string, number>,
+  cache?: InboxCache,
 ): InboxRow[] {
   const me = room.me,
     handle = room.handles?.[me],
@@ -104,14 +136,53 @@ export function inboxRows(
     if (list) list.push(message);
     else byThread.set(message.thread, [message]);
   }
-  const byId = new Map(room.messages.map((m) => [m.id, m]));
-  return room.epics.map((epic) => {
-    const messages = (byThread.get(epic.id) ?? []).filter((m) => !m.deleted);
+  let byId: Map<number, Message> | undefined;
+  const message = (id: number) =>
+    (byId ??= new Map(room.messages.map((m) => [m.id, m]))).get(id);
+  const rows = room.epics.map((epic) => {
+    const all = byThread.get(epic.id) ?? [];
     const origin =
       epic.from_msg == null
         ? undefined
-        : (byId.get(epic.from_msg) ??
+        : (message(epic.from_msg) ??
           room.origins?.find((m) => m.id === epic.from_msg));
+    const isUnread = unreadIds.has(epic.id);
+    // Everything the row reads. The read line counts only for an unread thread (a new receipt would change every row).
+    const key = [
+      epic,
+      origin,
+      isUnread,
+      isUnread ? read : -1,
+      waiting(epic.id),
+      sending?.get(epic.id),
+      room.forYou?.[epic.id],
+      room.counts?.[epic.id],
+      me,
+      handle,
+      uid,
+      ...all,
+    ];
+    const known = cache?.get(epic.id);
+    if (known && sameKey(known.key, key)) return known.row;
+    const row = threadRow(epic, all, origin, isUnread, read, key[4] as boolean);
+    cache?.set(epic.id, { key, row });
+    return row;
+  });
+  if (cache && cache.size > rows.length) {
+    const ids = new Set(room.epics.map((epic) => epic.id));
+    for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+  }
+  return rows;
+
+  function threadRow(
+    epic: Epic,
+    all: Message[],
+    origin: Message | undefined,
+    isUnread: boolean,
+    read: number,
+    need: boolean,
+  ): InboxRow {
+    const messages = all.filter((m) => !m.deleted);
     // The message the thread started from (mostly in main) is its first line: a mention or a line of yours there
     // makes the thread for you (Gimenes #9477), as the server reads it (Book.forYouThreads).
     const lines =
@@ -120,10 +191,7 @@ export function inboxRows(
         : messages;
     // Who it mentions, as the server reads it (refs.people, src/book.ts unreadWaits); an older message has no refs.
     const loaded = threadReasons(
-      lines.map((message) => ({
-        ...message,
-        mentions: mentionedIn(message, me, handle, uid) ? [me] : [],
-      })),
+      lines.map((line) => withMentions(line, me, handle, uid)),
       me,
     );
     // The room open read every message of the thread (Book.forYouThreads): the app holds only the newest few of a
@@ -134,21 +202,19 @@ export function inboxRows(
       agentWrote = loaded.agentWrote || told.includes("agent");
     let unread = 0;
     for (const message of messages)
-      if (message.author !== me && message.id > read && unreadIds.has(epic.id))
-        unread++;
-    if (!unread && unreadIds.has(epic.id)) unread = 1;
+      if (message.author !== me && message.id > read && isUnread) unread++;
+    if (!unread && isUnread) unread = 1;
     const status = epicStatus(epic) as InboxRow["status"];
     const done = !!epic.done || status === "done";
-    const need = waiting(epic.id);
     // A mention I already read no longer shows its @ (it stays "for you").
-    const mentionedNow = mentioned && unreadIds.has(epic.id);
+    const mentionedNow = mentioned && isUnread;
     const last = messages[messages.length - 1] ?? null;
     const first = origin ?? messages[0];
     const creator = {
       author: epic.owner ?? first?.author ?? null,
       agent: first && isAgent(first) ? first : null,
     };
-    const row = {
+    return {
       epic,
       status,
       done,
@@ -174,14 +240,11 @@ export function inboxRows(
           agentWrote && "agent",
         ] as const
       ).filter((x): x is InboxReason => !!x),
-    };
-    return {
-      ...row,
       // Its messages are not loaded (a done thread, or one the room open did not send): the row shows what the epic
       // has and how many replies, never a skeleton that waits for a fetch that may never come.
       unloaded: last ? 0 : (room.counts?.[epic.id] ?? 0),
     };
-  });
+  }
 }
 export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   const counts = {
@@ -285,9 +348,14 @@ export function keepForYou<
       kept.add(row.epic.id);
       return row;
     }
-    return kept.has(row.epic.id) ? { ...row, forYou: true } : row;
+    if (!kept.has(row.epic.id)) return row;
+    // The same copy for the same row: an unchanged thread stays the same object (inboxRows' cache).
+    let copy = keptCopies.get(row) as T | undefined;
+    if (!copy) keptCopies.set(row, (copy = { ...row, forYou: true }));
+    return copy;
   });
 }
+const keptCopies = new WeakMap<object, object>();
 
 export type WaitKind = "question" | "review" | "agent" | "thread" | "answer";
 /** What a wait on you is, from its ref (MeWait.ref): m an ask, t a task in review, a/b your agent waiting, e your open
@@ -375,4 +443,77 @@ export function digitRow(
     return null;
   const digit = /^Digit([1-8])$/.exec(event.code);
   return digit ? Number(digit[1]) - 1 : null;
+}
+
+/** A thread row's height before one is measured: py-2.5 around a 20px title, an 18px preview and the 2px bar (4px
+ *  margin), with gap-0.5 between them (InboxRow). A phone row is 72px (py-3); InboxList measures the drawn row. */
+export const INBOX_ROW_HEIGHT = 68;
+/** Rows drawn past each edge of the visible part, so a scroll shows drawn rows before the window moves. */
+export const INBOX_OVERSCAN = 8;
+/** Rows drawn when the list has no visible part (a closed phone drawer, no layout): the first ones. */
+export const INBOX_HIDDEN_ROWS = 30;
+/** A focused row or the row whose menu is open stays drawn while it is at most this many rows away. */
+export const INBOX_KEEP_REACH = 60;
+
+/**
+ * The rows the list draws (InboxList): from `first` to `last` (not included), out of `count` rows of `rowHeight` px.
+ * `offset` is how far the visible part starts below the list's top, `viewport` its height (0 or less: nothing shows).
+ * `keep` are indexes that stay drawn when near (focus, an open menu). `before` and `after` are the heights of the rows
+ * that are not drawn.
+ */
+export function inboxWindow({
+  count,
+  rowHeight,
+  offset,
+  viewport,
+  overscan = INBOX_OVERSCAN,
+  keep = [],
+}: {
+  count: number;
+  rowHeight: number;
+  offset: number;
+  viewport: number;
+  overscan?: number;
+  keep?: readonly number[];
+}) {
+  const h = rowHeight > 0 ? rowHeight : INBOX_ROW_HEIGHT;
+  let first = 0,
+    last = Math.min(count, INBOX_HIDDEN_ROWS);
+  if (viewport > 0) {
+    first = Math.min(
+      count,
+      Math.max(0, Math.floor(Math.max(0, offset) / h) - overscan),
+    );
+    last = Math.min(
+      count,
+      Math.max(first, Math.ceil((offset + viewport) / h) + overscan),
+    );
+  }
+  for (const index of keep) {
+    if (index < 0 || index >= count) continue;
+    if (index < first && first - index <= INBOX_KEEP_REACH) first = index;
+    if (index >= last && index - last < INBOX_KEEP_REACH) last = index + 1;
+  }
+  return { first, last, before: first * h, after: (count - last) * h };
+}
+
+/** How far to scroll so row `index` shows: 0 when it is already whole in view, else to the middle of the visible
+ *  part (a sidebar that gets shorter just after, as its foot comes in, still shows it). Negative is up. */
+export function inboxReveal({
+  index,
+  rowHeight,
+  offset,
+  viewport,
+}: {
+  index: number;
+  rowHeight: number;
+  offset: number;
+  viewport: number;
+}) {
+  if (index < 0 || viewport <= 0) return 0;
+  const h = rowHeight > 0 ? rowHeight : INBOX_ROW_HEIGHT;
+  const top = index * h,
+    bottom = top + h;
+  if (top >= offset && bottom <= offset + viewport) return 0;
+  return Math.round(top - offset - Math.max(0, viewport - h) / 2);
 }

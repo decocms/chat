@@ -76,6 +76,8 @@ plugin({
 const { mount, unmount, flushSync } = await import("svelte");
 const { default: InboxList } =
   await import("../web/features/room-sidebar/InboxList.svelte");
+const { default: InboxListFixture } =
+  await import("./inbox-list-fixture.svelte");
 
 const ME = "gimenes@deco.cx";
 const vb = {
@@ -443,21 +445,14 @@ test("v7: the pin button shows the pinned items at the top, remembered per room"
   unmount(again.app);
 });
 
-test("a chip switch keeps the rows: nothing is created or destroyed, only shown or hidden", () => {
-  const epics = Array.from({ length: 200 }, (_, i) => ({
+/** A room of `count` threads, all written in by the test email (all "Pra você"); every third one is done. The order
+ *  is newest first, so row i is thread e(count-1-i). */
+function bigRoom(count: number) {
+  const epics = Array.from({ length: count }, (_, i) => ({
     id: `e${i}`,
     title: `Thread ${i}`,
-    tasks: [
-      {
-        id: `t${i}`,
-        title: "x",
-        done: i % 3 === 0,
-        status: i % 3 === 0 ? "done" : "todo",
-        owner: null,
-        due: null,
-      },
-    ],
-    owner: i % 2 ? ME : "ana@deco.cx",
+    tasks: [],
+    owner: ME,
     from_msg: null,
     parent: null,
     status: i % 3 === 0 ? "done" : null,
@@ -475,39 +470,159 @@ test("a chip switch keeps the rows: nothing is created or destroyed, only shown 
         text: `m${i}`,
       }) as Room["messages"][number],
   );
-  const view = render(
-    baseRoom({ at: 1, epics: epics as unknown as Room["epics"], messages }),
+  return baseRoom({
+    at: 1,
+    epics: epics as unknown as Room["epics"],
+    messages,
+  });
+}
+const drawnIds = (target: Element) =>
+  [...target.querySelectorAll("[data-inbox-wrap]")].map((el) =>
+    el.getAttribute("data-inbox-wrap")!,
   );
-  const rowsNow = () =>
-    new Set(view.target.querySelectorAll("[data-inbox-row]"));
-  const visible = () =>
-    [...view.target.querySelectorAll("[data-inbox-wrap]")].filter(
-      (el) => !classes(el).has("hidden"),
-    ).length;
-  const keys = [...view.target.querySelectorAll("[data-inbox-chip]")].map((c) =>
-    c.getAttribute("data-inbox-chip")!,
+/** Layout for happy-dom (it has none): the scroller shows 680px at the top of the window, a row is 68px tall, and the
+ *  list moves up as the scroller scrolls. */
+function layout(target: Element) {
+  const scroller = target.querySelector("[data-inbox-scroll]") as HTMLElement;
+  const rect = (top: number, height: number) =>
+    ({
+      top,
+      bottom: top + height,
+      height,
+      left: 0,
+      right: 300,
+      width: 300,
+      x: 0,
+      y: top,
+    }) as DOMRect;
+  Object.defineProperty(scroller, "clientHeight", {
+    value: 680,
+    configurable: true,
+  });
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    if (this === scroller) return rect(0, 680);
+    if (this.hasAttribute("data-inbox-list"))
+      return rect(-scroller.scrollTop, 68 * 600);
+    if (this.hasAttribute("data-inbox-row")) return rect(0, 68);
+    return original.call(this);
+  };
+  return {
+    scroller,
+    restore: () => (HTMLElement.prototype.getBoundingClientRect = original),
+  };
+}
+const frame = () => new Promise((done) => setTimeout(done, 40));
+
+test("a 600-thread room draws a bounded window of rows; a chip filters the data, never hidden rows", () => {
+  const view = render(bigRoom(600));
+  // No layout (happy-dom, a closed drawer): the first INBOX_HIDDEN_ROWS rows of "Pra você" (the open threads).
+  expect(drawnIds(view.target)).toEqual(
+    Array.from({ length: 600 }, (_, i) => 599 - i)
+      .filter((i) => i % 3 !== 0)
+      .slice(0, 30)
+      .map((i) => `e${i}`),
   );
-  expect(keys.length).toBeGreaterThan(1);
-  let created = 0;
+  expect(view.target.querySelectorAll("[data-inbox-row]").length).toBe(30);
+  expect(view.target.querySelectorAll("[data-inbox-wrap].hidden").length).toBe(
+    0,
+  );
+  expect(view.target.querySelector("[content-visibility]")).toBeNull();
   const start = performance.now();
-  for (let round = 0; round < 10; round++)
-    for (const key of keys) {
-      const before = rowsNow();
-      (
-        view.target.querySelector(`[data-inbox-chip="${key}"]`) as HTMLElement
-      ).click();
-      flushSync();
-      for (const row of rowsNow()) if (!before.has(row)) created++;
-    }
-  const per = (performance.now() - start) / (10 * keys.length);
+  let switches = 0;
+  for (const key of ["done", "all", "you", "done"]) {
+    (
+      view.target.querySelector(`[data-inbox-chip="${key}"]`) as HTMLElement
+    ).click();
+    flushSync();
+    switches++;
+    const ids = drawnIds(view.target);
+    expect(ids.length).toBe(30);
+    // The chip's own rows, in order: Done has only the done threads (every third).
+    if (key === "done")
+      expect(ids).toEqual(
+        Array.from({ length: 600 }, (_, i) => 599 - i)
+          .filter((i) => i % 3 === 0)
+          .slice(0, 30)
+          .map((i) => `e${i}`),
+      );
+    else expect(ids[0]).toBe("e599");
+  }
   console.log(
-    `chip switch: ${per.toFixed(2)} ms each, ${created} rows created over ${10 * keys.length} switches, ${visible()} visible`,
+    `chip switch (600 threads, happy-dom): ${((performance.now() - start) / switches).toFixed(1)} ms each, ${drawnIds(view.target).length} rows drawn`,
   );
-  expect(created).toBe(0);
-  // The last chip shows only its own rows; the others stay drawn, hidden.
-  expect(keys.at(-1)).toBe("done");
-  expect(visible()).toBe(epics.filter((e) => e.status === "done").length);
+  // The rows not drawn are the list's padding: their height in the custom property.
+  const list = view.target.querySelector("[data-inbox-list]") as HTMLElement;
+  expect(list.style.getPropertyValue("--inbox-before")).toBe("0.00px");
+  expect(list.style.getPropertyValue("--inbox-after")).toBe(
+    `${((200 - 30) * 68).toFixed(2)}px`,
+  );
+  expect(list.className).toContain("pt-(--inbox-before)");
   view.done();
+});
+
+test("scrolling moves the window; the open thread scrolls into view when it changes", async () => {
+  const target = document.createElement("div");
+  document.body.append(target);
+  let open = (_thread: string) => {};
+  const app = mount(InboxListFixture, {
+    target,
+    props: {
+      room: bigRoom(600),
+      vb: vb as never,
+      expose: (setter: (thread: string) => void) => (open = setter),
+    },
+  });
+  flushSync();
+  const { scroller, restore } = layout(target);
+  try {
+    (target.querySelector('[data-inbox-chip="all"]') as HTMLElement).click();
+    flushSync();
+    window.dispatchEvent(new Event("resize"));
+    await frame();
+    flushSync();
+    // 680px of 68px rows: 10 visible and 8 more below.
+    expect(drawnIds(target)).toEqual(
+      Array.from({ length: 18 }, (_, i) => `e${599 - i}`),
+    );
+    // Scrolled to row 300: rows 292 to 318 only.
+    scroller.scrollTop = 300 * 68;
+    scroller.dispatchEvent(new Event("scroll"));
+    await frame();
+    flushSync();
+    const ids = drawnIds(target);
+    expect(ids[0]).toBe(`e${599 - 292}`);
+    expect(ids.length).toBe(26);
+    // Opening thread e99 (row 500): the list scrolls it to the middle, and draws it.
+    open("e99");
+    flushSync();
+    await frame();
+    flushSync();
+    expect(scroller.scrollTop).toBe(500 * 68 - 306);
+    scroller.dispatchEvent(new Event("scroll"));
+    await frame();
+    flushSync();
+    expect(drawnIds(target)).toContain("e99");
+    expect(
+      target
+        .querySelector('[data-inbox-row="e99"]')!
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    // A row already in view does not scroll.
+    open("e100");
+    flushSync();
+    await frame();
+    expect(scroller.scrollTop).toBe(500 * 68 - 306);
+    // A thread not in the chip does nothing.
+    open("nope");
+    flushSync();
+    await frame();
+    expect(scroller.scrollTop).toBe(500 * 68 - 306);
+  } finally {
+    restore();
+    unmount(app);
+    target.remove();
+  }
 });
 
 test("a picture shown before paints in the first frame of a remount (no blank, no fallback)", async () => {
@@ -804,11 +919,9 @@ test("digits: the first 8 rows as drawn carry 1 to 8, and the modifier with a di
     },
   });
   flushSync();
-  // The rows a person sees, in the order of the page.
-  const drawn = () =>
-    [...target.querySelectorAll("[data-inbox-wrap]")]
-      .filter((el) => !classes(el).has("hidden"))
-      .map((el) => el.getAttribute("data-inbox-wrap")!);
+  // The rows a person sees, in the order of the page (only the window is drawn: no hidden rows).
+  expect(target.querySelectorAll("[data-inbox-wrap].hidden").length).toBe(0);
+  const drawn = () => drawnIds(target);
   const digits = () =>
     [...target.querySelectorAll("[data-inbox-digit]")].map((el) => [
       el.closest("[data-inbox-wrap]")!.getAttribute("data-inbox-wrap"),
