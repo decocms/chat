@@ -9,9 +9,11 @@
 // salt, write back with a compare-and-set on the old ciphertext (idempotent, safe to re-run, safe against a concurrent
 // Worker reseal). It returns ONLY counts; it never returns or logs plaintext or the secret.
 //
-// Scope: only the three vault tables whose dry-run found old-salt rows (freestyle_keys, claude_tokens, mcp_grants).
-// Everything else that the dual-read deploy introduced (src/sandbox.ts openSealed) keeps reading both salts until this
-// has run, after which the follow-up removes the legacy salt, this file, and the route.
+// Scope: all six vault tables that scripts/oneoff/migrate-legacy-values.ts seals (freestyle_keys, claude_tokens,
+// mcp_grants, mcp_oauth_clients, mcp_connections, thread_hooks). The dry-run found old-salt rows only in the first three,
+// but we sweep all six for safety — it is idempotent, so the empty ones just report alreadyNew. Everything else the
+// dual-read deploy introduced (src/sandbox.ts openSealed) keeps reading both salts until this has run, after which the
+// follow-up removes the legacy salt, this file, and the route.
 //
 // Call it (dry-run first, then apply):
 //   curl -sS -X POST 'https://<worker-host>/api/_ops/reseal-vault?dry_run=1' -H "Authorization: Bearer $MCP_AUTH_TOKEN"
@@ -80,6 +82,17 @@ const SEALED: Sealed[] = [
     enc: "refresh_enc",
     iv: "refresh_iv",
   },
+  // The other three vault tables scripts/oneoff/migrate-legacy-values.ts covers. The dry-run found 0 old-salt rows in
+  // them, but we sweep them too for safety: idempotent, so a table with nothing to do just reports every row as
+  // alreadyNew.
+  {
+    table: "mcp_oauth_clients",
+    key: ["issuer", "redirect"],
+    enc: "secret_enc",
+    iv: "secret_iv",
+  },
+  { table: "mcp_connections", key: ["id"], enc: "enc", iv: "iv" },
+  { table: "thread_hooks", key: ["id"], enc: "enc", iv: "iv" },
 ];
 
 type Counts = {

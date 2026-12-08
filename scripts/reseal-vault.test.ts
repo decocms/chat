@@ -145,6 +145,10 @@ test("dry-run counts old-salt rows without writing; apply re-seals them and is i
   const already = await sealWith(VAULT_SALT, "claude-token-2"); // already migrated
   const access = await sealWith(LEGACY_FREESTYLE_SALT, "access-token-1");
   const refresh = await sealWith(LEGACY_FREESTYLE_SALT, "refresh-token-1");
+  const oauth = await sealWith(LEGACY_FREESTYLE_SALT, "oauth-secret-1");
+  const conn = await sealWith(LEGACY_FREESTYLE_SALT, "conn-token-1");
+  const connNew = await sealWith(VAULT_SALT, "conn-token-2"); // already migrated
+  const hook = await sealWith(LEGACY_FREESTYLE_SALT, "hook-token-1");
   const tables = {
     freestyle_keys: [{ email: "a@x.test", enc: fk.enc, iv: fk.iv }],
     claude_tokens: [
@@ -170,6 +174,21 @@ test("dry-run counts old-salt rows without writing; apply re-seals them and is i
         refresh_iv: null,
       },
     ],
+    // The three tables swept for safety: they usually hold nothing on the old salt, so cover one old-salt row (gets
+    // resealed), the composite-key table, and one already-new row (stays put).
+    mcp_oauth_clients: [
+      {
+        issuer: "https://idp.test",
+        redirect: "https://app.test/cb",
+        secret_enc: oauth.enc,
+        secret_iv: oauth.iv,
+      },
+    ],
+    mcp_connections: [
+      { id: "conn-1", enc: conn.enc, iv: conn.iv },
+      { id: "conn-2", enc: connNew.enc, iv: connNew.iv }, // already on the new salt
+    ],
+    thread_hooks: [{ id: "hook-1", enc: hook.enc, iv: hook.iv }],
   };
   // The second grant's access_enc/iv were produced by two separate seals above; fix them to a consistent pair.
   const a2 = await sealWith(LEGACY_FREESTYLE_SALT, "access-2");
@@ -208,6 +227,25 @@ test("dry-run counts old-salt rows without writing; apply re-seals them and is i
     alreadyNew: 0,
     failed: 0,
   });
+  // The swept-for-safety tables (composite key, single key, already-new row).
+  expect(dry.tables["mcp_oauth_clients.secret_enc"]).toEqual({
+    scanned: 1,
+    resealed: 1,
+    alreadyNew: 0,
+    failed: 0,
+  });
+  expect(dry.tables["mcp_connections.enc"]).toEqual({
+    scanned: 2,
+    resealed: 1,
+    alreadyNew: 1,
+    failed: 0,
+  });
+  expect(dry.tables["thread_hooks.enc"]).toEqual({
+    scanned: 1,
+    resealed: 1,
+    alreadyNew: 0,
+    failed: 0,
+  });
 
   // Apply: re-seals every old-salt row.
   const applyDb = fakeDb(tables);
@@ -216,6 +254,9 @@ test("dry-run counts old-salt rows without writing; apply re-seals them and is i
   expect(applied.tables["freestyle_keys.enc"].resealed).toBe(1);
   expect(applied.tables["mcp_grants.access_enc"].resealed).toBe(2);
   expect(applied.tables["mcp_grants.refresh_enc"].resealed).toBe(1);
+  expect(applied.tables["mcp_oauth_clients.secret_enc"].resealed).toBe(1);
+  expect(applied.tables["mcp_connections.enc"].resealed).toBe(1);
+  expect(applied.tables["thread_hooks.enc"].resealed).toBe(1);
 
   // Every sealed row now opens with the NEW salt and still holds its plaintext; none opens with the old salt.
   const g = tables.mcp_grants[0];
@@ -232,6 +273,13 @@ test("dry-run counts old-salt rows without writing; apply re-seals them and is i
       tables.freestyle_keys[0].iv!,
     ),
   ).toBe("freestyle-key-1");
+  // A newly swept table: its composite-key row opens with the new salt and keeps its plaintext.
+  const oc = tables.mcp_oauth_clients[0];
+  expect(await open(VAULT_SALT, oc.secret_enc!, oc.secret_iv!)).toBe(
+    "oauth-secret-1",
+  );
+  const c1 = tables.mcp_connections[0];
+  expect(await open(VAULT_SALT, c1.enc!, c1.iv!)).toBe("conn-token-1");
 
   // Idempotent: a second apply re-seals nothing (all already-new) and writes nothing.
   const again = await callJson({ method: "POST", headers: admin }, applyDb);
