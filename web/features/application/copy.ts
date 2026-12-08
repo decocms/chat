@@ -1227,6 +1227,7 @@ const EN: Readonly<Record<string, string>> = {
   "{a} e {b}": "{a} and {b}",
   "começaram a ouvir": "started listening",
   "pararam de ouvir": "stopped listening",
+  "ver mensagem": "see message",
   "entraram na sala": "joined the room",
   "outros avisos": "other notices",
   "última há {ago}": "last {ago} ago",

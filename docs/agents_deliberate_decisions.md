@@ -5178,3 +5178,44 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The menu entry is easy to miss, and it is not on the main thread.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-07 · fix/pinned-app-popover · The live pin window goes to body
+
+- Agent: claude-opus-5-5
+- Context: The live pin's window (`LiveFrame`, `position: fixed`) is drawn inside the "Fixados" slide of the room sidebar. The slide has a `translate`, so it is the containing block of the window, and the sidebar's `overflow-hidden` clips the window to the sidebar column. On a wide window, the left part of the window was cut off. The report said that the pin was a room app, but a pinned room app (`kind: "app"`) opens in the apps pane through `onopenapp`. The only floating window from a pin is `LiveFrame`.
+- Decision: Portal `LiveFrame` to `<body>` (the bits-ui `Portal`), so it is fixed to the viewport again on desktop and phones (the phone drawer also moves its content). The slide keeps its motion. A DOM test checks that the window is a child of `<body>` and that a pinned app calls `onopenapp` and opens no window.
+- Other options: Remove the `translate` from the slide (the slide loses part of its motion, and the phone drawer has the same problem). Open a live pin that points to a room app in the apps pane (a guess about the URL; no data showed that shape).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-07 · fix/move-message-visible · A moved message leaves a quiet presence line
+
+- Agent: Claude Opus 5.5
+- Context: Gui's agent moved two of his messages from main into an older thread with `move_message`, and nothing in the room showed it (thread d7191809). Gui approved "every move leaves a visible trace" and asked to reuse the presence line if it fits. He did not say who writes the line, how it links the message, or how it behaves while @vibe's posts are off.
+- Decision:
+  - The line is a presence line (tag `presence`, author `ai`, quiet) written by `Book.vibeSay` with a new kind `move`. `move` is in `VIBE_POSTS_ALWAYS`, so the line posts while `VIBE_POSTS` is `false`. The row shows no @vibe name or avatar.
+  - The line goes in the thread that the message left. Its `reply_to` is the moved message, so the app shows a "ver mensagem" / "see message" link that goes to it in its new thread. A move to the same thread, or a move that fails, writes no line.
+  - A move line does not fold with other presence lines (the folded row has no link).
+  - No "movida de <origin>" mark on the moved message (it was optional).
+  - Only `move_message` moves a message, and only an agent calls it, so the text always names the agent ("＠claude de Ana").
+  - `track("message_moved")` on each move.
+- Other options: a line written as the agent's own message (it wakes listeners and counts as unread); a new message tag (more code in the app for the same row).
+- Risk: low
+- Undo: remove `move` from `VIBE_POSTS_ALWAYS`, or remove the `vibeSay("move", …)` call in `Book.agentEdit` `move_message`.
+- Status: open
+
+### 2026-12-07 · fix/auto-approve-no-message · "Aprovar tudo" stores no message for an approval
+
+- Agent: claude-opus-5-5
+- Context: Dex: with "Aprovar tudo" on, each approved permission was still a line "⏸ Seu Claude pede permissão: …" in the DM. A browser task made dozens of them in minutes. He asked for no chat message, "at most a collapsed record, or a log outside the feed". This replaces the closed record of fix/approve-all-silent (above).
+- Decision:
+  - `Book.agentPost` stores no message for a permission ask that "Aprovar tudo" approved. It only does what any agent post does for the work: a blocked ack goes back to doing, a doing ack stays live, and the room shows ✻.
+  - The answer is `{ ok: true, id: AUTO_APPROVED_ID, auto_approved: true }` (`src/privateAsk.ts`, `-1`, never a real message). `permission.sh` 1.10.14 and later allows at once. An older hook calls `permission_wait` with that id: it answers `allow` while the setting is on, and `closeAsk` finds no message.
+  - The only trace is the analytics event `permission_auto_approved` (`at: "post"`). No new interface.
+  - The server decides, so every plugin version and every app (web, Android, iOS) gets the change. The hook is not changed, so no release is necessary. Its comment still says "a quiet closed record": correct it with the next change to the plugin.
+  - Unchanged: an ask that the server could not approve at the post goes out as the usual ask, with push, chime and user center row. Then `permission_wait` closes it as approved (`closed: "auto"`), and the app shows it as before. Records stored before this change stay in the rooms.
+- Other options: keep the row and hide it from every read (state, pages, live sync, search, `read_room`), which is many paths for one row that nobody reads; hide `closed: "auto"` rows only in the web app (Android and iOS still show them, and it also hides the asks that failed to auto-approve); a collapsed line in the chat (new interface, and each other app must draw it too).
+- Risk: low. It changes only the asks of a person who turned the setting on. That person can no longer see in the room which tools ran without a question.
+- Undo: revert the commit.
+- Status: open

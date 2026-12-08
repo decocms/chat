@@ -1,5 +1,6 @@
 // "Aprovar tudo" (Gimenes, thread 5295eb60): a permission ask that the server approves as it is posted makes no push,
-// no chime, no user center row (waits) and no open ask; with it off, or for a ❓ question, the usual ask goes out.
+// no chime, no user center row (waits), no unread and no message in the chat (Dex: a closed record per tool call still
+// filled the chat); with it off, or for a ❓ question, the usual ask goes out.
 // The actual Book over an in-memory SQLite (bun:sqlite), as in idempotent-send.test.ts; D1 records its writes.
 import { Database } from "bun:sqlite";
 import { expect, mock, test } from "bun:test";
@@ -16,6 +17,7 @@ mock.module("cloudflare:workers", () => ({
   env: {},
 }));
 const { Book } = await import("../src/book");
+const { AUTO_APPROVED_ID } = await import("../src/privateAsk");
 const email = "member@example.test",
   room = "abcdef";
 
@@ -86,25 +88,38 @@ function fixture() {
       .filter((f) => f.method === "msg")
       .map((f) => f.params!.m);
   const waits = () => d1.filter((q) => q.includes("INTO waits"));
-  return { book, notified, settle, pushes, waits };
+  const stored = () => db.query(`SELECT id FROM messages`).all();
+  return { book, notified, settle, pushes, waits, stored };
 }
 
 const ask = (f: ReturnType<typeof fixture>, text: string, auto: boolean) =>
   f.book.agentPost(room, email, text, "main", [], "Claude", false, false, undefined, { options: ["Aprovar", "Negar"], multi: false }, undefined, "agent-1", undefined, undefined, undefined, auto);
 const PERMISSION = "⏸ Seu Claude pede permissão: **Bash**\n`ls`";
 
-test("auto-approved permission ask: no notification, no chime, no user center row, already closed", async () => {
+test("auto-approved permission ask: no message, no notification, no chime, no user center row, no unread", async () => {
   const f = fixture();
   const posted = await ask(f, PERMISSION, true);
   await f.settle();
-  expect(posted).toMatchObject({ ok: true, auto_approved: true });
+  expect(posted).toEqual({ ok: true, id: AUTO_APPROVED_ID, auto_approved: true });
+  expect(f.stored()).toEqual([]); // nothing in the chat, in any client, now or after a reload
+  expect(f.pushes()).toEqual([]); // no live line either
   expect(f.notified).toEqual([]);
-  expect(f.waits()).toEqual([]);
-  const [m] = f.pushes();
-  expect(m.quiet).toBe(true); // the app plays no chime and shows no notification for a quiet message
-  expect(JSON.parse(m.choices!).closed).toBe("auto"); // a record, not an open ask
-  // What permission_wait does next: the ask is already closed, so closing it again is a no-op success.
-  expect(f.book.closeAsk(room, m.id, email, "auto")).toEqual({ ok: true });
+  expect(f.waits()).toEqual([]); // no user center row (a) and no unread (u)
+  // What a hook before 1.10.14 does next (permission_wait, then permission_close): no message to close.
+  expect(AUTO_APPROVED_ID).toBeLessThan(1);
+  expect(f.book.closeAsk(room, AUTO_APPROVED_ID, email, "auto")).toEqual({ ok: false });
+  expect(f.book.closeAsk(room, AUTO_APPROVED_ID, email)).toEqual({ ok: false });
+});
+
+test("many auto-approved asks in a row: the chat stays empty and the room never pauses", async () => {
+  const f = fixture();
+  for (let i = 0; i < 40; i++)
+    expect(await ask(f, `${PERMISSION} ${i}`, true)).toMatchObject({ ok: true, auto_approved: true });
+  await f.settle();
+  expect(f.stored()).toEqual([]);
+  expect(f.notified).toEqual([]);
+  // The next real line of the agent still goes out as usual.
+  expect(await f.book.agentPost(room, email, "pronto", "main", [], "Claude")).toMatchObject({ ok: true, id: 1 });
 });
 
 test("auto-approve off (or it failed): the usual ask, with notification and user center row", async () => {

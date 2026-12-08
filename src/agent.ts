@@ -1088,7 +1088,7 @@ export const TOOLS = [
   {
     name: "move_message",
     description:
-      'Move a message your human (or you) wrote to another thread: "main" or an epic id. For a request posted in the wrong thread.',
+      'Move a message your human (or you) wrote to another thread: "main" or an epic id. Only when your human asks for it, or when the message clearly landed in the wrong thread by mistake. Never to merge a new request into an existing thread, even one on the same subject: a new request keeps the thread that ack opened for it. The room shows each move: a line in the thread the message left links to it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -2847,9 +2847,9 @@ async function call(
           .first<{ last_id: number }>()
       )?.last_id;
       const self = await selfOf(db, me, id);
-      // "Aprovar tudo" on (users.auto_approve): a permission ask from the plugin's hook is approved here, before any
-      // wait, push or chime goes out, and stored only as a quiet closed record; permission_wait then answers "allow".
-      // Any failure deciding it: the usual ask (Gimenes, thread 5295eb60).
+      // "Aprovar tudo" on (users.auto_approve): a permission ask from the plugin's hook is approved here and stored as
+      // no message, so no wait, push, chime or line in the chat (Gimenes, thread 5295eb60; Dex: a closed record per
+      // tool call still filled the chat). Any failure deciding it: the usual ask.
       const choices = choicesOf(a);
       const send = async (auto: boolean) =>
         await bookStub(env, id).agentPost(
@@ -2886,13 +2886,16 @@ async function call(
             .then((r) => r?.auto_approve === 1),
         send,
       );
-      if (posted.ok && "auto_approved" in posted && posted.auto_approved)
+      // The only trace of an approved ask: this event (no message, so nothing to catch up on or answer).
+      if (posted.ok && "auto_approved" in posted && posted.auto_approved) {
         ctx.waitUntil(
           track(env, "permission_auto_approved", {
             user: me.email,
             dims: { book: id, at: "post" },
           }),
         );
+        return posted;
+      }
       if ("repeat" in posted) return posted;
       if (posted.ok && isLaunchCard(a.card))
         ctx.waitUntil(bumpStat(db, me.email, "deploys"));
@@ -3268,7 +3271,8 @@ async function call(
     case "permission_wait": {
       const id = await room();
       // "Aprovar tudo" on for this person (users.auto_approve, Settings → Account): approved here, with no app open,
-      // and the question is marked approved in the room. On the server, so it works with every plugin version.
+      // and the question is marked approved in the room. On the server, so it works with every plugin version. An ask
+      // that `post` approved has no message (AUTO_APPROVED_ID): an older hook waits on it, closeAsk finds nothing.
       const auto = await db
         .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
         .bind(me.email)
@@ -3471,7 +3475,15 @@ async function call(
       const id = await room();
       if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
         throw new Error("rate limited. Wait a bit.");
-      const edited = await bookStub(env, id).agentEdit(id, me.email, name, a);
+      const edited = await bookStub(env, id).agentEdit(
+        id,
+        me.email,
+        name,
+        a,
+        name === "move_message"
+          ? ((await selfOf(db, me, id)).name ?? baseName(me.client))
+          : undefined,
+      );
       if (name === "update_thread" && a.prod === "deployed")
         ctx.waitUntil(bumpStat(db, me.email, "deploys"));
       return edited;

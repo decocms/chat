@@ -245,6 +245,7 @@ import {
   OFF_GRACE,
   type PendingOffs,
   presenceText,
+  moveText,
   type PresenceEvent,
 } from "../shared/presenceLine";
 import { mailFrom, publicOrigin } from "./host";
@@ -277,6 +278,7 @@ import {
 import {
   ASK_OPENER,
   BACKFILL_SQL,
+  AUTO_APPROVED_ID,
   isPermissionAsk,
   PUBLIC_SQL,
   VISIBLE_SQL,
@@ -2107,16 +2109,16 @@ export class Book extends DurableObject<Env> {
     for (const event of due) await this.postPresence(event);
     if (next) await this.wakeAt(next);
   }
-  private async postPresence(event: PresenceEvent) {
+  /** A person's first name as a presence line writes it: no markup, no @, at most 40 characters. */
+  private async lineName() {
     const names = await this.names();
-    const text = presenceText(
-      event,
-      (email) =>
-        ((names[email] ?? email.split("@")[0] ?? "").split(/\s+/)[0] ?? "")
-          .replace(/[<>\[\]`*_@\p{Cc}]/gu, "")
-          .slice(0, 40),
-      this.en,
-    );
+    return (email: string) =>
+      ((names[email] ?? email.split("@")[0] ?? "").split(/\s+/)[0] ?? "")
+        .replace(/[<>\[\]`*_@\p{Cc}]/gu, "")
+        .slice(0, 40);
+  }
+  private async postPresence(event: PresenceEvent) {
+    const text = presenceText(event, await this.lineName(), this.en);
     this.vibeSay("presence", "main", text, { tag: "presence", quiet: true });
   }
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
@@ -7669,11 +7671,27 @@ export class Book extends DurableObject<Env> {
       clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
       email,
     );
+    // "Aprovar tudo" already approved this permission ask (src/agent.ts post): no message at all. A closed record per
+    // tool call still filled the chat (Dex: dozens in minutes in a browser task), and each was a push, chime and user
+    // center row before (Gimenes, thread 5295eb60). Only what a post means for the Claude's work stays: a blocked ack
+    // goes back to doing, a doing ack stays live, and the room shows ✻. The hook gets no message id to wait on:
+    // AUTO_APPROVED_ID, which permission_wait answers "allow" (setting on) and closeAsk ignores.
+    if (autoApproved && !!choices && isPermissionAsk(text)) {
+      this.unblock(email);
+      const now = Date.now();
+      if (
+        this.sql.exec(
+          `UPDATE acks SET ts = ? WHERE email = ? AND status = 'doing'`,
+          now,
+          email,
+        ).rowsWritten
+      )
+        this.pushAcks(`email = ? AND ts = ?`, email, now);
+      this.ctx.waitUntil(this.markBusy(true));
+      return { ok: true, id: AUTO_APPROVED_ID, auto_approved: true as const };
+    }
     // Read before the repeat checks, so no wait comes between them and the insert.
     const app = await this.sentViaFor(email, sentVia);
-    // "Aprovar tudo" already approved this permission ask (src/agent.ts post): it is stored closed "auto" and quiet, a
-    // record only. No wait, no user center row, no push, no chime (Gimenes, thread 5295eb60).
-    const silent = autoApproved && !!choices && isPermissionAsk(text);
     // embed: the file is HTML the agent posted inline (checked by checkEmbed); the app draws it inside the message.
     const files = (
       fileIds.length ? this.files().filter((f) => fileIds.includes(f.id)) : []
@@ -7772,8 +7790,8 @@ export class Book extends DurableObject<Env> {
       via: model,
       tag: done ? "done" : undefined,
       replyTo,
-      choices: silent && choices ? { ...choices, closed: "auto" } : choices,
-      quiet: silent || quiet || undefined,
+      choices,
+      quiet: quiet || undefined,
       card,
       clientId: clientKey,
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
@@ -7798,22 +7816,18 @@ export class Book extends DurableObject<Env> {
     }
     // A hook's question with buttons is the person's Claude waiting on them: an "a<id>" wait (orange in the app, not
     // the yellow of people waiting), gone once they answer in the room or it goes to the terminal (closeAsk).
-    // Auto-approved (silent): nothing waits on the person, but the rest below (the doing ack's keep-alive, ✻ busy,
-    // stats) still runs: the Claude is working.
-    if (!silent) {
-      if (choices && ASK_OPENER.test(text))
-        this.ctx.waitUntil(
-          this.askWait(
-            email,
-            m.id,
-            thread,
-            text,
-            m.choices,
-            m.agent_kind ?? m.via ?? null,
-          ),
-        );
-      // Anything else it says is unread for its human (unreadWaits: your agent's line, in any conversation).
-    }
+    // Anything else it says is unread for its human (unreadWaits: your agent's line, in any conversation).
+    if (choices && ASK_OPENER.test(text))
+      this.ctx.waitUntil(
+        this.askWait(
+          email,
+          m.id,
+          thread,
+          text,
+          m.choices,
+          m.agent_kind ?? m.via ?? null,
+        ),
+      );
     // The delivery puts the thread in review: it waits on a person, who marks it done (Gimenes #4249).
     if (thread !== "main" && done && this.delivered(thread))
       this.epicsChanged();
@@ -7879,9 +7893,7 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(bumpStat(this.env.DB, email, "messages"));
     this.ctx.waitUntil(this.markBusy(!done));
     await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
-    return silent
-      ? { ok: true, id: m.id, auto_approved: true as const }
-      : { ok: true, id: m.id };
+    return { ok: true, id: m.id };
   }
 
   /** One agent_latency event (shared/agentLatency.ts) for each message of `email` in `ids` that reaches this stage for
@@ -8285,7 +8297,7 @@ export class Book extends DurableObject<Env> {
         message_id: id,
         ...claimed,
         thread: work,
-        how: `This request now has its thread (${work}). Work there: start_thread with from_message_id=${id} returns it (pass the tasks, and a title "Objeto: problema", 3-7 words), and post with thread=${work}. Never in main.`,
+        how: `This request now has its thread (${work}). Answer and work in that thread: start_thread with from_message_id=${id} returns it (pass the tasks, and a title "Objeto: problema", 3-7 words), and post with thread=${work}. Never in main. Do not move your human's message into another thread (move_message), not even one on the same subject: this thread is its place.`,
       };
     return { ok: true, message_id: id, ...claimed };
   }
@@ -9523,6 +9535,8 @@ export class Book extends DurableObject<Env> {
     email: string,
     op: string,
     a: Record<string, unknown>,
+    /** The calling agent's @name in the room (move_message's trace line). */
+    agent?: string,
   ) {
     this.bind(bookId);
     const s = (k: string) =>
@@ -9626,6 +9640,15 @@ export class Book extends DurableObject<Env> {
           const to = s("thread") === "main" ? "main" : epic(s("thread"));
           if (!to)
             return { ok: false, error: 'thread must be "main" or an epic id' };
+          const from = this.sql
+            .exec<{
+              thread: string;
+            }>(
+              `SELECT thread FROM messages WHERE id = ? AND author = ?`,
+              id,
+              email,
+            )
+            .toArray()[0]?.thread;
           if (
             !this.sql.exec(
               `UPDATE messages SET thread = ? WHERE id = ? AND author = ?`,
@@ -9639,6 +9662,33 @@ export class Book extends DurableObject<Env> {
               error: "message not found, or not your human's",
             };
           this.broadcastAbout(id, { t: "moved", id, thread: to });
+          // A move is never silent (Gui, thread d7191809): a quiet line in the thread it left links the message.
+          if (from !== undefined && from !== to) {
+            const title =
+              to === "main"
+                ? null
+                : (this.epics().find((e) => e.id === to)?.title ?? to);
+            this.vibeSay(
+              "move",
+              from,
+              moveText(
+                (await this.lineName())(email),
+                agent || "claude",
+                title,
+                this.en,
+              ),
+              { tag: "presence", quiet: true, replyTo: id },
+            );
+            this.ctx.waitUntil(
+              track(this.env, "message_moved", {
+                user: email,
+                dims: {
+                  book: this.get("book_id") ?? "",
+                  to: to === "main" ? "main" : "thread",
+                },
+              }),
+            );
+          }
           return { ok: true };
         }
         case "update_thread": {
