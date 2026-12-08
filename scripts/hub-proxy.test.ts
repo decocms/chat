@@ -103,7 +103,7 @@ test("tools/list: one request to deco.chat per caller identity for TOOLS_TTL_MS,
   );
 });
 
-test("the hub's own errors: no session is fatal with its message, deco.chat unreachable is transient", async () => {
+test("the hub's own errors: no session is login with its message, deco.chat unreachable is transient", async () => {
   const none = fixture({
     session: async () => {
       throw new Error(
@@ -112,7 +112,7 @@ test("the hub's own errors: no session is fatal with its message, deco.chat unre
     },
   });
   const a = await none.proxy.mcp(req(1, "tools/call"), {});
-  expect(a).toMatchObject({ upstream: false, error: "fatal", status: 502 });
+  expect(a).toMatchObject({ upstream: false, error: "login", status: 502 });
   expect(JSON.parse(a.body).error).toContain("Not logged in");
   const off = fixture({ fail: true });
   expect(await off.proxy.mcp(req(1, "tools/call"), {})).toMatchObject({
@@ -147,13 +147,13 @@ test("a session refresh that is only for a moment is transient: a listen waits i
     ).toMatchObject({ error: "transient", status: 503 });
     expect(f.calls).toHaveLength(0);
   }
-  // A login a person must redo stays fatal (die's default code 1).
+  // A login a person must redo is "login": the CLI exits NEEDS_LOGIN, not 75 (watch restarted 75 at once).
   const refused = fixture({
     session: async () => {
       throw Object.assign(new Error("Could not refresh the session."), { code: 1 });
     },
   });
-  expect(await refused.proxy.mcp(req(1, "tools/call"), {})).toMatchObject({ error: "fatal", status: 502 });
+  expect(await refused.proxy.mcp(req(1, "tools/call"), {})).toMatchObject({ error: "login", status: 502 });
 });
 
 test("put: only a one-time URL on the session's deco.chat", async () => {

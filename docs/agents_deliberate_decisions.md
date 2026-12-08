@@ -5356,3 +5356,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A webhook that is renamed after it posted shows its new name only after a reload, because the old lines keep the name that the server sent.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · fix/cli-runner-needs-login · A refused login exits 77 and waits
+
+- Agent: claude-opus-5-5
+- Context: A human asked for this fix. deco.chat refused the CLI's refresh token. Then the runner exited 75 (`RUNNER_UPDATED`), and `deco-chat watch` started it again after 1 s. Each start sent a refresh to `/oauth/token`, about 8000 times in one day.
+- Decision:
+  - A missing or refused login exits 77 (`NEEDS_LOGIN`, `EX_NOPERM` of sysexits.h). No other code of the CLI uses 77. The constants are in `cli/runnerExit.ts`.
+  - The hub answers a session error with the new hub error `login`, not `fatal`. The CLI exits 77 on `login`, and 1 on `fatal` (before: 75 on both).
+  - `watch` does not start a runner that exited 77. It writes one warning, then reads the time of `session.json` each 15 s. It starts the runner when that time changes.
+- Other options: keep one hub error `fatal` and exit 77 on it. Then a bad request (not JSON, a bad upload URL) also stops the runner until a new login. Exit 1 on a refused login. Then `watch` sends a refresh each 15 s, without end.
+- Risk: low. A hub of an older CLI still answers `fatal` for a refused login: the new CLI exits 1, and `watch` tries again each 15 s until the hub is replaced.
+- Undo: revert the commit.
+- Status: open
