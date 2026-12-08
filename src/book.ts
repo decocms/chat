@@ -5313,12 +5313,8 @@ export class Book extends DurableObject<Env> {
         card: string | null;
         deleted: number | null;
         private_to: string | null;
-        for_who: string | null;
-        quiet_line: number | null;
-        agent_name: string | null;
-        agent_id: string | null;
       }>(
-        `SELECT author, kind, text, files, card, deleted, private_to, for_who, quiet_line, agent_name, agent_id FROM messages WHERE id = ?`,
+        `SELECT author, kind, text, files, card, deleted, private_to FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -5369,9 +5365,7 @@ export class Book extends DurableObject<Env> {
           removed: gone,
           filesN: this.filesCount(),
         });
-      // A line the list could show (as addMessage's touch picks it): its tombstone, when it was the newest one.
-      const listed = !row.private_to && !row.for_who && !row.quiet_line;
-      this.ctx.waitUntil(this.relast(id, listed ? row : undefined));
+      this.ctx.waitUntil(this.relast(id));
       return { ok: true };
     }
     if (!author)
@@ -5406,26 +5400,17 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(this.relast(id));
     return { ok: true };
   }
-  /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one): the newest
-   *  line still standing, as addMessage's touch wrote it (without this, the list of rooms kept showing a deleted
-   *  message's text). `gone`, a deleted message the list could show: when it was the newest, its author with
-   *  last_deleted, and /api/me shows "Mensagem apagada" (a deleted thread falls back to the line before it).
-   *  Nothing when a standing line is newer than `changed`: the list never showed it. No guard against
-   *  a newer post: one already in the table is the line picked here, and its touch's D1 write was sent at the post
-   *  (synchronously, in addMessage), before this one; a later post's touch is sent after this one and wins.
+  /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one), from the
+   *  room's newest line the list can show, as addMessage's touch picks it (without this, the list of rooms kept
+   *  showing a deleted message's text). A deleted one keeps its author: no text and last_deleted, and /api/me shows
+   *  "Mensagem apagada". Nothing when that line is newer than `changed`: the list never showed `changed`. No guard
+   *  against a newer post: one already in the table is the line picked here, and its touch's D1 write was sent at the
+   *  post (synchronously, in addMessage), before this one; a later post's touch is sent after this one and wins.
    *  Quiet lines from before quiet_line existed are not told apart. */
-  async relast(
-    changed: number,
-    gone?: {
-      author: string;
-      kind: string | null;
-      agent_name: string | null;
-      agent_id: string | null;
-    },
-  ) {
+  async relast(changed: number) {
     const id = this.get("book_id");
     if (!id) return;
-    const standing = this.sql
+    const m = this.sql
       .exec<{
         id: number;
         author: string;
@@ -5435,13 +5420,13 @@ export class Book extends DurableObject<Env> {
         files: string | null;
         agent_name: string | null;
         agent_id: string | null;
+        deleted: number | null;
       }>(
-        `SELECT id, author, kind, text, card, files, agent_name, agent_id FROM messages
-         WHERE deleted IS NULL AND private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL ORDER BY id DESC LIMIT 1`,
+        `SELECT id, author, kind, text, card, files, agent_name, agent_id, deleted FROM messages
+         WHERE private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL ORDER BY id DESC LIMIT 1`,
       )
       .toArray()[0];
-    if (standing && standing.id > changed) return;
-    const m = gone ?? standing;
+    if (m && m.id > changed) return;
     const agent = m?.kind === "agent";
     await this.env.DB.prepare(
       // raw-text: flattened where bound (flatText below)
@@ -5450,12 +5435,12 @@ export class Book extends DurableObject<Env> {
     )
       .bind(
         m?.author ?? null,
-        !gone && standing
+        m && !m.deleted
           ? flatText(
               previewText(
-                standing.text, // raw-text: the stored line, flattened as touch does
-                storedCard(standing.card, id) ?? undefined,
-                storedFileRefs(standing.files),
+                m.text, // raw-text: the stored line, flattened as touch does
+                storedCard(m.card, id) ?? undefined,
+                storedFileRefs(m.files),
               ),
               this.namesNow(),
             )
@@ -5464,7 +5449,7 @@ export class Book extends DurableObject<Env> {
         agent ? m.agent_name : null,
         agent ? m.agent_id : null,
         id,
-        gone ? 1 : null,
+        m?.deleted ? 1 : null,
       )
       .run();
     this.pokeMembers(true);

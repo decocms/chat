@@ -244,6 +244,22 @@ test("the room list's last line follows an edit and a delete: never a deleted me
   expect(shown(empty)).toEqual([email, null, 1]);
 });
 
+test("a tombstone stays the last line: an older line edited or deleted under it changes nothing (#1054 review 4)", async () => {
+  const { book, d1 } = fixture();
+  const writes = () =>
+    d1.filter((x) => x.query.includes("UPDATE books SET last_by = ?1"));
+  const a = book.addMessage("main", other, "A").id;
+  const b = book.addMessage("main", other, "B").id;
+  const c = book.addMessage("main", email, "C").id;
+  await book.changeMessage(c, { email, agent: false }, null);
+  const v = writes().at(-1)?.values;
+  expect(v && [v[0], v[1], v[6]]).toEqual([email, null, 1]);
+  const n = writes().length;
+  await book.changeMessage(a, { email: other, agent: false }, "A edited");
+  await book.changeMessage(b, { email: other, agent: false }, null);
+  expect(writes()).toHaveLength(n);
+});
+
 test("the last line skips quiet lines, ignores old messages and follows a deleted thread (#1054 review)", async () => {
   const { book, d1 } = fixture();
   const writes = () =>
