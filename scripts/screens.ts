@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--railnames] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2451,6 +2451,7 @@ try {
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
+  if (flag("railnames")) await railNamesScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -7047,6 +7048,72 @@ async function receiptsScreens(
   await crop(desk, "receipts-only-people-crop.png");
   await desk.mouse.move(0, 0);
   await desk.context().close();
+}
+
+/**
+ * The rail with names (--railnames, Hugo; app-navigation/railNames.ts): at 1440 px the rail with its icons, then the
+ * rail's "Mostrar nomes" button: each room's name beside its tile (the whole page and the rail). After a reload the
+ * names stay (per device). At 1000 px (under RAIL_NAMES_QUERY) the rail has its icons and no button. Back at 1440 px,
+ * Cmd/Ctrl+Shift+D turns the names off. The run fails if no name shows, if the test room's tile moves, if the names
+ * do not stay after a reload, if a name or the button shows at 1000 px, or if the keys do not turn the names off.
+ */
+async function railNamesScreens(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  shots: string[],
+  room: string,
+) {
+  const { email } = (await me.clone().json()) as { email: string };
+  const desk = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
+  const page = await desk.newPage();
+  await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const tile = page.locator(`[data-room-id="${room}"] a`).first();
+  await tile.waitFor();
+  await page.waitForTimeout(400);
+  const before = await tile.boundingBox();
+  await page.screenshot({ path: join(out, "rail-icons-1440.png") });
+  await page.locator("[data-rail-names]").click();
+  await page.locator("[data-rail-name]").first().waitFor();
+  await page.waitForTimeout(400);
+  const after = await tile.boundingBox();
+  await page.screenshot({ path: join(out, "rail-names-1440.png") });
+  await page.screenshot({
+    path: join(out, "rail-names-corner.png"),
+    clip: { x: 0, y: 0, width: 520, height: 600 },
+  });
+  shots.push(
+    "rail-icons-1440.png",
+    "rail-names-1440.png",
+    "rail-names-corner.png",
+  );
+  if (!before || !after || Math.abs(before.x - after.x) > 1)
+    throw new Error(
+      `railnames: the room's tile moved (${before?.x} -> ${after?.x})`,
+    );
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(400);
+  if (!(await page.locator("[data-rail-name]").count()))
+    throw new Error("railnames: the names did not stay after a reload");
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, "rail-names-1000.png") });
+  shots.push("rail-names-1000.png");
+  const narrow = await page.locator("[data-rail-name]:visible").count();
+  const button = await page.locator("[data-rail-names]:visible").count();
+  if (narrow || button)
+    throw new Error(
+      `railnames: at 1000 px, ${narrow} names and ${button} buttons show`,
+    );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator("[data-rail-name]").first().waitFor();
+  await page.keyboard.press("ControlOrMeta+Shift+KeyD");
+  await page.waitForTimeout(400);
+  const left = await page.locator("[data-rail-name]").count();
+  await desk.close();
+  if (left)
+    throw new Error("railnames: Cmd/Ctrl+Shift+D did not turn the names off");
 }
 
 /**

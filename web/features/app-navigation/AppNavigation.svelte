@@ -51,12 +51,14 @@
   import { get } from "svelte/store";
   import { untrack } from "svelte";
   import type { AppNavigationSession } from "./controller";
-  import { searchShortcut } from "./shortcut";
+  import { railNamesShortcut, searchShortcut } from "./shortcut";
+  import { railNamesChosen, toggleRailNames } from "./railNames";
   let {
     controller,
     lang,
     onreload = () => location.reload(),
     inRoom = false,
+    named = false,
     accountInSidebar = false,
     onback,
     loadDialogs = () =>
@@ -66,6 +68,9 @@
     lang: HomeLanguage;
     onreload?: () => void;
     inRoom?: boolean;
+    /** Desktop: the rail with names beside its tiles (railNames.ts; AppShell gives it the 232px column). The tiles
+     *  stay where they are without names: the cube, the rooms and the buttons keep their column at the left. */
+    named?: boolean;
     /** Desktop: you sit at the foot of the page's own sidebar (the home's DM list), so the rail leaves you out. */
     accountInSidebar?: boolean;
     /** Phones: the bar is only this back (Settings, Gimenes #4068). */
@@ -124,6 +129,16 @@
   });
   onMount(() => {
     const shortcut = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        event.key.toLowerCase() === "d" &&
+        $personal.me
+      ) {
+        event.preventDefault();
+        toggleRailNames();
+        return;
+      }
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === "k" &&
@@ -337,13 +352,18 @@
     studioType,
     "col-start-1 row-start-1 min-h-0 min-w-0 w-full items-center gap-2 bg-sidebar px-3 py-2 text-sm text-sidebar-foreground sticky top-0 z-40 md:flex md:h-dvh md:flex-col md:px-2 md:pt-2 md:pb-3",
     inRoom ? "hidden" : "flex flex-row",
+    named && "md:items-start",
     // A phone's list of conversations draws its own bar (HomePanel), like a chat app's.
     "max-md:group-has-[[data-home-layout=chats]]/shell:hidden",
   )}
 >
   <!-- Desktop: the logo sits in a band as tall as a room's header, so the divider below it meets the header's line. -->
   <!-- The cube opens the Caixa de entrada (the desktop's Home) and carries what waits on you (Gimenes #3967); it turns while an agent works. -->
-  <span class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
+  <span
+    class={cn(
+      "max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center",
+      named && "md:pl-2",
+    )}
     ><span class="relative flex"
       ><RailButton
         bind:ref={homeButton}
@@ -364,27 +384,40 @@
   >
   <span
     aria-hidden="true"
-    class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:-mt-2 md:h-px md:w-6"
+    class={cn(
+      "h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:-mt-2 md:h-px md:w-6",
+      named && "md:mx-2 md:w-auto md:self-stretch",
+    )}
   ></span>
   <!-- Desktop: DMs with something new, right under Home (like Discord); the room tiles follow. -->
   {#if freshDms.length}<div
       data-rail-dms
-      class="flex shrink-0 flex-col items-center gap-2.5 py-1.5 max-md:hidden"
+      class={cn(
+        "flex shrink-0 flex-col items-center gap-2.5 py-1.5 max-md:hidden",
+        named && "self-stretch items-stretch pl-2",
+      )}
     >
       <div
         role="list"
         aria-label={text("dms")}
-        class="flex flex-col items-center gap-2.5"
+        class={cn(
+          "flex flex-col items-center gap-2.5",
+          named && "items-stretch",
+        )}
       >
         {#each freshDms as entry (entry.room.id)}<RailDm
             {entry}
             count={entry.count}
             {lang}
+            {named}
             onnavigate={controller.callbacks.navigate}
             onmenu={controller.openMenu}
           />{/each}
       </div>
-      <span aria-hidden="true" class="h-px w-6 bg-sidebar-border"></span>
+      <span
+        aria-hidden="true"
+        class={cn("h-px w-6 bg-sidebar-border", named && "mr-2 w-auto")}
+      ></span>
     </div>{/if}
   {#if onback}<IconButton
       label={text("back")}
@@ -407,7 +440,11 @@
       /></Button
     >{/if}
   <div
-    class="flex min-h-0 min-w-0 flex-1 flex-row items-center self-stretch overflow-x-auto max-md:hidden px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:-mx-2 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:px-2"
+    class={cn(
+      "flex min-h-0 min-w-0 flex-1 flex-row items-center self-stretch overflow-x-auto max-md:hidden px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:-mx-2 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:px-2",
+      // the tiles' column as without names: 10 + a room's 6 (or a folder's own 6) = 16 from the rail's edge
+      named && "md:items-stretch md:pl-2.5",
+    )}
     role="list"
     aria-label={text("home")}
     bind:this={railList}
@@ -422,6 +459,7 @@
           data-tint-run={tile.tint ? "" : undefined}
           class={cn(
             "shrink-0",
+            named && tile.entry.kind === "room" && "px-1.5",
             !tile.first && !tile.joinsBefore && "mt-2.5",
             tile.tint && [tile.tint, "px-1.5"],
             tile.tint && !tile.joinsBefore && "rounded-t-2xl pt-1.5",
@@ -444,6 +482,7 @@
                 selected={$nav.roomId === tile.entry.room.id}
                 seen={$personal.seen[tile.entry.room.id] ?? 0}
                 waiting={needsYouHere($personal.me, tile.entry.room.id)}
+                {named}
                 onnavigate={controller.callbacks.navigate}
                 onmenu={controller.openMenu}
               />
@@ -452,6 +491,7 @@
               {folder}
               rooms={tile.entry.rooms}
               {open}
+              {named}
               {lang}
               seen={$personal.seen}
               me={$personal.me}
@@ -480,6 +520,7 @@
                     selected={$nav.roomId === room.id}
                     seen={$personal.seen[room.id] ?? 0}
                     waiting={needsYouHere($personal.me, room.id)}
+                    {named}
                     onnavigate={controller.callbacks.navigate}
                     onmenu={controller.openMenu}
                   />
@@ -491,6 +532,7 @@
   <div
     class={cn(
       "flex shrink-0 flex-row items-center gap-1 md:flex-col",
+      named && "md:pl-2.5",
       onback && "max-md:hidden",
     )}
   >
@@ -525,14 +567,28 @@
           controller.openCreate(event.currentTarget);
       }}
     />
+    <!-- Names beside the tiles (railNames.ts), offered only on a window that can show them (lib/breakpoints.ts RAIL_NAMES_QUERY). -->
+    <span class="hidden min-[1084px]:contents"
+      ><RailButton
+        icon="layout-left"
+        data-rail-names
+        label={text($railNamesChosen ? "hideNames" : "showNames")}
+        hint={railNamesShortcut}
+        onclick={() => toggleRailNames()}
+      /></span
+    >
   </div>
   {#if $personal.me}<!-- In a room, and on the home's desktop, your account row (a link to Settings) sits in the user center. -->{#if !inRoom}{#if !accountInSidebar}<span
           aria-hidden="true"
-          class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6"
+          class={cn(
+            "h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6",
+            named && "md:mx-2 md:w-auto md:self-stretch",
+          )}
         ></span>{/if}
       <div
         class={cn(
           "flex shrink-0", // phones: after search and +, at the right
+          named && "md:pl-2",
           accountInSidebar && "md:hidden",
           onback && "max-md:hidden",
         )}

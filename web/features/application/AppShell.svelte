@@ -31,7 +31,8 @@
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
   import type { HomeBridge } from "../home/types";
   import { MediaQuery } from "svelte/reactivity";
-  import { MOBILE_QUERY } from "../../lib/breakpoints";
+  import { MOBILE_QUERY, RAIL_NAMES_QUERY } from "../../lib/breakpoints";
+  import { railNamesChosen } from "../app-navigation/railNames";
   import IncomingCall from "../call/IncomingCall.svelte";
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
@@ -126,6 +127,9 @@
   // keeps the Home, for its first-room and connect-agent steps. A phone keeps
   // its list of conversations at `/`.
   const phone = new MediaQuery(MOBILE_QUERY);
+  // The rail with names (railNames.ts): chosen, and only on a window that holds them beside a room.
+  const roomyRail = new MediaQuery(RAIL_NAMES_QUERY, false);
+  const railNames = $derived($railNamesChosen && roomyRail.current);
   const homeInbox = $derived(
     $application.route.kind === "home" &&
       (!!$application.route.inbox ||
@@ -296,16 +300,24 @@
     $application.route.kind === "room"
       ? [
           "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
-          dmRoute
-            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-            : "md:grid-cols-[68px_minmax(0,1fr)]",
+          railNames
+            ? dmRoute
+              ? "md:grid-cols-[232px_273px_minmax(0,1fr)]"
+              : "md:grid-cols-[232px_minmax(0,1fr)]"
+            : dmRoute
+              ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
+              : "md:grid-cols-[68px_minmax(0,1fr)]",
         ]
       : // Desktop: the same frame as a room, the rail outside it and the page scrolling inside; the home has your DM list beside it.
         [
           "grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] md:h-dvh md:grid-rows-[minmax(0,1fr)] md:overflow-hidden md:bg-sidebar",
-          paged
-            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-            : "md:grid-cols-[68px_minmax(0,1fr)]",
+          railNames
+            ? paged
+              ? "md:grid-cols-[232px_273px_minmax(0,1fr)]"
+              : "md:grid-cols-[232px_minmax(0,1fr)]"
+            : paged
+              ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
+              : "md:grid-cols-[68px_minmax(0,1fr)]",
         ],
     "group/shell bg-background text-sm leading-6 text-foreground",
     // Inter as the rail and a room's sidebar set it (cv08: the capital I with its bars): the Home and Settings too,
@@ -319,6 +331,7 @@
   {#if !$application.sessionDenied}
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
+        named={railNames}
         inRoom={$application.route.kind === "room"}
         accountInSidebar={framed}
         onback={settings ? settingsBack : undefined}

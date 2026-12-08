@@ -19,12 +19,15 @@
     entry,
     count,
     lang,
+    named = false,
     onnavigate,
     onmenu,
   }: {
     entry: DmEntry;
     count: number;
     lang: HomeLanguage;
+    /** The rail with names (railNames.ts): the whole row is the link, the person's name (bold: news) beside the face. */
+    named?: boolean;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the DM's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
@@ -49,7 +52,11 @@
           {...props}
           href={targetHref({ roomId: entry.room.id })}
           aria-label={label}
-          class="relative flex size-9 shrink-0 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          class={cn(
+            "relative flex size-9 shrink-0 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            named &&
+              "h-9 w-full min-w-0 items-center gap-2.5 rounded-xl pr-2 text-foreground no-underline hover:bg-sidebar-accent/70",
+          )}
           onclick={(event) => {
             if (
               !event.currentTarget.isConnected ||
@@ -64,14 +71,24 @@
             onnavigate({ roomId: entry.room.id });
           }}
         >
-          <PersonAvatar size="md" email={entry.email} version={entry.version} />
-          <span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
-            ><Count
-              value={count}
-              {label}
-              class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
-            /></span
+          <!-- the face and its number in their own 36px box, so a row with names keeps the number on the face -->
+          <span class="relative flex size-9 shrink-0"
+            ><PersonAvatar
+              size="md"
+              email={entry.email}
+              version={entry.version}
+            /><span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
+              ><Count
+                value={count}
+                {label}
+                class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
+              /></span
+            ></span
           >
+          {#if named}<span
+              data-rail-name
+              class="min-w-0 truncate text-sm font-semibold">{entry.name}</span
+            >{/if}
         </a>
       {/snippet}
     </TooltipTrigger>

@@ -30,6 +30,7 @@
     folder,
     rooms,
     open,
+    named = false,
     lang,
     seen,
     me,
@@ -42,6 +43,8 @@
     folder: RailFolder;
     rooms: readonly RoomSummary[];
     open: boolean;
+    /** The rail with names (railNames.ts): the folder spans the row, its name beside its tile. */
+    named?: boolean;
     lang: HomeLanguage;
     seen: Readonly<Record<string, number>>;
     /** Your waits and their counts (/api/me): the folder's StateBadge sums its rooms. */
@@ -93,6 +96,7 @@
   class={cn(
     "flex w-12 flex-col items-center rounded-2xl outline-offset-2 transition-colors duration-200 ease-out motion-reduce:transition-none",
     open ? "bg-sidebar-accent py-1.5" : "bg-transparent",
+    named && "w-full items-stretch px-1.5",
     target && "outline-2 outline-solid outline-foreground",
   )}
 >
@@ -113,35 +117,54 @@
             aria-label={[name, ...details].join(" · ")}
             aria-keyshortcuts={onmenu ? "Shift+F10" : undefined}
             class={cn(
-              "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 p-0 outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-              open
-                ? "bg-transparent hover:bg-sidebar"
-                : "bg-sidebar-accent hover:bg-muted",
+              "group relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent p-0 outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+              named &&
+                "h-9 w-full min-w-0 justify-start gap-2.5 pr-2 text-left text-sidebar-foreground",
+              named && !open && "hover:bg-sidebar-accent/70",
             )}
             onclick={(event) => {
               if (event.currentTarget.isConnected) ontoggle();
             }}
           >
             <RailPill state={pill} />
-            {#if open}<Icon
-                icon="folder"
-                class={cn("size-5", tintText(knownTint(folder.tint)))}
-              />{:else}<span
-                data-rail-folder-icons
-                class="grid grid-cols-2 grid-rows-2 gap-1 p-1"
-                >{#each rooms.slice(0, 4) as room (room.id)}<RoomMark
-                    title={room.title ?? "deco.chat"}
-                    src={roomIcon(room)}
-                    size="3xs"
-                  />{/each}</span
+            <!-- the 36px tile (its fill, its icons, its badges), so a row with names keeps them on the tile -->
+            <span
+              class={cn(
+                "relative flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 motion-reduce:transition-none",
+                open
+                  ? "bg-transparent group-hover:bg-sidebar"
+                  : "bg-sidebar-accent group-hover:bg-muted",
+              )}
+            >
+              {#if open}<Icon
+                  icon="folder"
+                  class={cn("size-5", tintText(knownTint(folder.tint)))}
+                />{:else}<span
+                  data-rail-folder-icons
+                  class="grid grid-cols-2 grid-rows-2 gap-1 p-1"
+                  >{#each rooms.slice(0, 4) as room (room.id)}<RoomMark
+                      title={room.title ?? "deco.chat"}
+                      src={roomIcon(room)}
+                      size="3xs"
+                    />{/each}</span
+                >{/if}
+              {#if !open}<StateBadge
+                  input={waiting}
+                  {lang}
+                  size="tray"
+                  class={RAIL_COUNT_AT}
+                />{/if}
+              {#if !open && call}<CallBadge label={call} corner="top" />{/if}
+            </span>
+            {#if named}<span
+                data-rail-name
+                class={cn(
+                  "min-w-0 truncate text-sm",
+                  !open && (signals.unread === "human" || signals.count)
+                    ? "font-semibold text-foreground"
+                    : "text-muted-foreground",
+                )}>{name}</span
               >{/if}
-            {#if !open}<StateBadge
-                input={waiting}
-                {lang}
-                size="tray"
-                class={RAIL_COUNT_AT}
-              />{/if}
-            {#if !open && call}<CallBadge label={call} corner="top" />{/if}
           </button>
         {/snippet}
       </TooltipTrigger>
@@ -169,6 +192,7 @@
       aria-label={name}
       class={cn(
         "flex min-h-0 flex-col items-center",
+        named && "items-stretch",
         open ? "overflow-visible" : "overflow-hidden",
       )}
     >
