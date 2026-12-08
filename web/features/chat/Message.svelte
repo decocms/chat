@@ -43,6 +43,7 @@
   } from "../../lib/components/agent";
   import Badge from "../../lib/studio/Badge.svelte";
   import HookAvatar from "../hooks/HookAvatar.svelte";
+  import BotTag from "../hooks/BotTag.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -578,12 +579,9 @@
               agent={agentCard}
               lang={vb.locale?.startsWith("en") ? "en" : "pt"}
               ondm={actions.openPerson}>{@render name()}</CardPopover
-            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if isWebhook(m)}<Badge
-              size="sm"
-              class="select-none"
-              variant="muted"
-              data-webhook-mark>{vb.t("Webhook")}</Badge
-            >{/if}{#if m.tag === "done"}<Badge
+            >{/if}<!-- No "agent" pill: the agent's name and color already say it (Gimenes #4264). -->{#if isWebhook(m)}<BotTag
+              label={vb.t("Mensagem enviada por webhook")}
+            />{/if}{#if m.tag === "done"}<Badge
               size="sm"
               class="select-none"
               variant="success">{vb.t("entregue")}</Badge

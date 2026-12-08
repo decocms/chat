@@ -22,6 +22,7 @@
   } from "./roomSearch";
   import RoomSearchField from "./RoomSearchField.svelte";
   import HookAvatar from "../hooks/HookAvatar.svelte";
+  import BotTag from "../hooks/BotTag.svelte";
   import { isWebhook } from "./model";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
@@ -252,9 +253,9 @@
                           who: vb.name(hit.author),
                         })
                       : vb.name(hit.author)}</b
-              >{#if isWebhook(hit)}<Badge size="sm" variant="muted"
-                  >{vb.t("Webhook")}</Badge
-                >{:else if hit.kind === "agent"}<Badge size="sm">agent</Badge
+              >{#if isWebhook(hit)}<BotTag
+                  label={vb.t("Mensagem enviada por webhook")}
+                />{:else if hit.kind === "agent"}<Badge size="sm">agent</Badge
                 >{/if}<span class="shrink-0 text-muted-foreground"
                 >{vb.ago(hit.ts)}</span
               >{#if hit.thread !== "main" && epicTitle(hit.thread)}<span

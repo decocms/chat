@@ -32,7 +32,7 @@ const MAX_PER_THREAD = 10;
 const NAME_MAX = 40;
 const ID_RE = /^[0-9a-f]{16}$/;
 /** Names a webhook may not take: they would read as the room's own @vibe. Another name that looks like a person's is
- *  allowed: the "Webhook" badge tells them apart. */
+ *  allowed: the "BOT" tag tells them apart. */
 const RESERVED = /^@?(vibe|ai)$/i;
 const AVATAR_MAX = 256_000;
 /** The first bytes of the image types allowed (no SVG): the declared type must match the content. */
