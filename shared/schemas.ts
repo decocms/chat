@@ -539,6 +539,8 @@ export const RoomAgentRow = z.object({
   /** A session bound it after its switch was turned on (it ran in this turn on), and that session ended since. */
   ran: z.optional(z.boolean()),
   ended: z.optional(z.boolean()),
+  /** When its session ended (a runner's agent has STAGE_WAIT.starting from it to be opened again). */
+  ended_at: z.optional(z.nullable(z.number())),
   /** Since when its machine's hub is down, when it is (shared/agentStage.ts reconnecting). */
   down_at: z.optional(z.nullable(z.number())),
   /** Why the server turned its switch off (src/switchSettle.ts); absent when its person did, or it is on. */

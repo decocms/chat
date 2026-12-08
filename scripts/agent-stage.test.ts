@@ -61,3 +61,18 @@ test("stages from an earlier turn on do not count; off and listening win", () =>
 test("a client clock behind the server's still times out", () => {
   expect(agentStage({ ...base, server_now: T + STAGE_WAIT.sending + 1 }, T)).toEqual({ stage: "failed", reason: "runner" });
 });
+
+test("a runner's Claude that ends (an app restart or update) has STAGE_WAIT.starting from its end to come back", () => {
+  const ended = { ...base, runner_at: T, started_at: T, ran: true, ended: true, ended_at: T + 60_000 };
+  // Its runner did not reopen it yet: it waits, then it fails.
+  expect(agentStage(ended, T + 61_000)).toEqual({ stage: "starting" });
+  expect(agentStage(ended, T + 60_000 + STAGE_WAIT.starting + 1)).toEqual({ stage: "failed", reason: "ended" });
+  // The machine is offline: no runner reopens it.
+  expect(agentStage({ ...ended, online: false }, T + 61_000)).toEqual({ stage: "failed", reason: "ended" });
+  // Its runner reopened the terminal after the end (started_at > ended_at): it starts, with the time of that start.
+  const reopened = { ...ended, started_at: T + 66_000 };
+  expect(agentStage(reopened, T + 60_000 + STAGE_WAIT.starting + 1)).toEqual({ stage: "starting" });
+  expect(agentStage(reopened, T + 66_000 + STAGE_WAIT.starting + 1)).toEqual({ stage: "failed", reason: "ended" });
+  // A session opened by hand has no runner to reopen it: it fails at once.
+  expect(agentStage({ ...ended, managed: false }, T + 61_000)).toEqual({ stage: "failed", reason: "ended" });
+});

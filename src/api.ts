@@ -2215,6 +2215,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           // the server's settleSwitches (src/switchSettle.ts), which turned a failed one off before this read.
           ran: !!p.bound_at && p.bound_at >= (p.switched_at ?? 0),
           ended: p.state === "ended" || (p.state === "idle" && !!p.ended_at),
+          ended_at: p.ended_at,
           down_at: p.state === "down" ? (p.ended_at ?? now) : downSince,
           switched_at: p.switched_at ?? null,
           server_now: now,

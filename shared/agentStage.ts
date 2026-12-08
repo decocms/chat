@@ -79,6 +79,8 @@ export type StageInput = {
   ran?: boolean;
   /** Its session ended (its Claude exited, went quiet, or moved to another agent); never set for one that never ran. */
   ended?: boolean;
+  /** When its session ended, when it did. */
+  ended_at?: number | null;
   /** Since when its machine's hub is down (the socket closed, or it stopped answering pings), when it is. */
   down_at?: number | null;
   switched_at?: number | null;
@@ -101,8 +103,23 @@ export function agentStage(
     return { stage: "reconnecting" };
   // Its session stopped: it fell (caiu). For a runner's agent only a session of this turn on counts (an older one that
   // exits after a new launch does not fail it); a session opened by hand has no launch, any of its sessions counts.
-  if (p.ended && (p.ran || p.managed === false))
-    return { stage: "failed", reason: "ended" };
+  // A runner's agent on a machine that is online has STAGE_WAIT.starting from its end for its runner to open it again:
+  // a restart or an update of the desktop app ends every Claude, and the runner opens them again in seconds (Dec 2026).
+  // A runner that opened it again (started_at after ended_at) goes on to the "starting" stage below.
+  if (p.ended && (p.ran || p.managed === false)) {
+    const end = p.ended_at ?? 0;
+    const reopened = !!end && !!p.started_at && p.started_at > end;
+    if (!reopened) {
+      const grace =
+        p.managed !== false &&
+        p.online &&
+        !!end &&
+        age(end) <= STAGE_WAIT.starting;
+      return grace
+        ? { stage: "starting" }
+        : { stage: "failed", reason: "ended" };
+    }
+  }
   const sw = p.switched_at ?? 0;
   if (p.managed === false)
     return sw && age(sw) <= STAGE_WAIT.waiting

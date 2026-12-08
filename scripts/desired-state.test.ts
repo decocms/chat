@@ -432,7 +432,7 @@ test("an agent the runner does not open in time goes off with the reason, and le
   expect((await desiredFor(w.db as never, ME, MAC))[0]).toMatchObject({ agent_id: a.id, epoch: 1 });
 });
 
-test("listening or working holds the switch; a Claude that ran and exited turns it off ('ended'), and the runner does not reopen it", async () => {
+test("listening or working holds the switch; a Claude that ran, exited and did not come back turns it off ('ended'), and the runner does not reopen it", async () => {
   const w = world();
   const t = Date.now();
   online(w, t);
@@ -446,11 +446,35 @@ test("listening or working holds the switch; a Claude that ran and exited turns 
   // It works on a message (no wait for an hour): its hub says its Claude lives, so it holds.
   online(w, t + 3600_000);
   expect(await settle(w, t + 3600_000)).toBe(0);
-  // Its Claude exits: the hub's list has no session for it.
+  // Its Claude exits: the hub's list has no session for it. Its runner has STAGE_WAIT.starting to open it again.
   await applyLiveSessions(w.db as never, ME, MAC, [], t + 3600_000);
-  expect(await settle(w, t + 3600_001)).toBe(1);
+  expect(await settle(w, t + 3600_001)).toBe(0);
+  const late = t + 3600_000 + STAGE_WAIT.starting + 1;
+  online(w, late);
+  expect(await settle(w, late)).toBe(1);
   expect(offRow(w, a.id)).toEqual({ on_: 0, off_reason: "ended" });
   expect(await desiredFor(w.db as never, ME, MAC)).toEqual([]);
+});
+
+test("a restart of the desktop app ends its Claude and the runner opens it again: the switch stays on", async () => {
+  const w = world();
+  const t = Date.now();
+  online(w, t);
+  const a = await add(w);
+  const [d] = await desiredFor(w.db as never, ME, MAC);
+  const report = (state: string) => parseReport({ v: "1.10.24", agents: [{ agent_id: a.id, epoch: d.epoch, state, terminal: "t1" }] })!;
+  await applyRunnerReport(w.db as never, ME, MAC, report("opening"), t + 1_000);
+  w.conn("s_1");
+  await selfIn(w.db, call("s_1", { token: d.token }), ROOM);
+  // The app restarts: the hub's list has no session for it, and 6 s later the runner opens its terminal again.
+  online(w, t + 60_000);
+  await applyLiveSessions(w.db as never, ME, MAC, [], t + 60_000);
+  expect(await settle(w, t + 60_001)).toBe(0);
+  await applyRunnerReport(w.db as never, ME, MAC, report("opening"), t + 66_000);
+  const later = t + 60_000 + STAGE_WAIT.starting + 1;
+  online(w, later);
+  expect(await settle(w, later)).toBe(0);
+  expect(offRow(w, a.id)).toEqual({ on_: 1, off_reason: null });
 });
 
 test("a machine whose hub dropped (a laptop that sleeps): reconnecting for a while, then off as 'offline'", async () => {

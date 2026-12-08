@@ -5367,5 +5367,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `watch` does not start a runner that exited 77. It writes one warning, then reads the time of `session.json` each 15 s. It starts the runner when that time changes.
 - Other options: keep one hub error `fatal` and exit 77 on it. Then a bad request (not JSON, a bad upload URL) also stops the runner until a new login. Exit 1 on a refused login. Then `watch` sends a refresh each 15 s, without end.
 - Risk: low. A hub of an older CLI still answers `fatal` for a refused login: the new CLI exits 1, and `watch` tries again each 15 s until the hub is replaced.
+
+### 2026-12-08 · fix/auto-off-app-restart · An ended Claude has time to come back
+
+- Agent: claude-opus-5-5
+- Context: A human asked for a fix. A restart or an update of the desktop app ends each Claude. The hub then reports no session for it, and `settleSwitches` turned its switch off at once ("ended"), also when its runner opened it again 6 seconds later.
+- Decision:
+  - `agentStage` gives a runner's agent that ran and ended `STAGE_WAIT.starting` (120 s), counted from `ended_at`, while its machine is online. The stage is "starting". After that time with no new start, the stage is "failed" with reason "ended", as before.
+  - If the runner opened its terminal after the end (`started_at` > `ended_at`), the stage is the normal "starting" stage of that start.
+  - The machine is offline, or the session was opened by hand: the stage fails at once, as before.
+  - `ended_at` goes into `StageInput`, `settleReason` and the app's agent row (`RoomAgentRow`), so the app and the server show the same stage.
+- Other options: wait only when the hub restarted. The server cannot tell an app restart from a Claude that exited.
+- Risk: medium. A person who exits a Claude with `/exit` sees its switch on for 120 s more. If its runner opens a terminal again in that time (it ends a shell after 2 minutes and opens the agent again), the agent stays on.
 - Undo: revert the commit.
 - Status: open
