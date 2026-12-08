@@ -3012,7 +3012,7 @@ describe("chat", () => {
     for (const column of columns)
       expect(column.classList).toContain("max-h-10");
   });
-  test("seen faces hang under the message in the group gap (no row of height, no gutter); chips or a status keep the row", () => {
+  test("seen faces get a short line of their own under the message (no gutter); chips or a status keep the row", () => {
     const pass = (msg_id: number, email = "agent@test") => ({
       msg_id,
       email,
@@ -3055,10 +3055,10 @@ describe("chat", () => {
       target.querySelector<HTMLElement>(`[data-reaction-row="${id}"]`)!;
     for (const id of [1, 4]) {
       expect(row(id).hasAttribute("data-faces-only")).toBe(true);
-      // Under the message, right-aligned, in the 24px gap: no height of its own.
-      expect(row(id).classList).toContain("absolute");
-      expect(row(id).classList).toContain("top-full");
-      expect(row(id).classList).toContain("right-0");
+      // A short line of its own under the text, right-aligned: it does not hang over the next message (Gimenes).
+      expect(row(id).className).not.toContain("absolute");
+      expect(row(id).classList).toContain("h-5");
+      expect(row(id).classList).toContain("justify-end");
     }
     for (const id of [2, 3]) {
       expect(row(id).hasAttribute("data-faces-only")).toBe(false);
@@ -3213,9 +3213,16 @@ describe("chat", () => {
     expect(row?.className).toContain("min-h-6");
     expect(row?.className.split(/\s+/)).not.toContain("absolute");
     expect(row?.className.split(/\s+/)).not.toContain("hidden");
-    // 8px above it, like a question's text and its pills: it does not stick to the text or the choices.
-    expect(row?.className.split(/\s+/)).toContain("mt-2");
+    // Under text, only the body's 4px (no mt-2, Gimenes); under an image or a question's choices (or any card), 8px,
+    // so the chips do not touch them.
+    expect(row?.className.split(/\s+/)).not.toContain("mt-2");
     expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
+    expect(row?.className.split(/\s+/)).toContain(
+      "[[data-message-attachments]+&]:mt-2",
+    );
+    expect(row?.className.split(/\s+/)).toContain(
+      "[[data-interactive-state]+&]:mt-2",
+    );
     // A click reacts; on yours it takes it back (the same toggle).
     bar(10).querySelector<HTMLElement>('[data-quick-react="😂"]')!.click();
     bar(12).querySelector<HTMLElement>('[data-quick-react="🚀"]')!.click();

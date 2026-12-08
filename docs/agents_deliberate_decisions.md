@@ -5236,6 +5236,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: one event for each phase (more rows, and the reports join them); count on the server only (it does not see a request that never arrived); a `Proxy` inside the `Book` (the run inside the object, not the wait for it).
 - Risk: low. The records add one D1 row for each send, and a few more for a bad send.
 - Undo: revert the commit. To stop only the records, pass `noSendRecorder` in `web/features/application/roomResources.ts`.
+
+### 2026-12-08 · fix/presence-react-spacing · Seen faces get a line, reactions tighter
+
+- Agent: claude-opus-5-5
+- Context: Gimenes: the seen faces under a message sit on the next message, and the reaction chips are too far below the text. Remove the 8px above the chips, but the chips must not touch an image or a question.
+- Decision:
+  - Faces alone under a message are a 20px line in the flow, right-aligned, right under the text. The next row starts 8px below them (`mt-1` + `pt-1`), not 24px. Before, the faces hung with no height in the 24px gap and touched the next message's quote line. Text to next message is now 28px, not 24px.
+  - The reaction row has no `mt-2`: under text, only the body's 4px. Under attachments (`[data-message-attachments]`) or an interactive body (`[data-interactive-state]`: choices, cards, polls, permission asks), `mt-2` stays.
+  - The next message's hover bar (`z-10`, later in the DOM) is drawn over the faces. This did not change. `bun run screens -- --spacing` now checks it.
+- Other options: keep the faces absolute and only add space when the next message is a reply (the overlap stays for a plain next message); `mb-2` on images and choices (it also adds space at the end of a message without chips).
+- Risk: low. A message with only faces under it is 4px taller than before.
+- Undo: revert the commit.
 - Status: open
 
 ### 2026-12-08 · perf/composer-sidebar-lag · The room's thread list does not hear each key of the composer

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2432,6 +2432,7 @@ try {
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
+  if (flag("spacing")) await spacingScreens(browser, shots);
   if (flag("enter")) await enterScreens(browser, shots, room);
   if (flag("optimistic")) await optimisticScreens(browser, shots, room);
   if (flag("tweet")) await tweetScreens(browser, shots, room);
@@ -4376,6 +4377,229 @@ async function connectTestAgent(
         post: async (path, body) => void (await http(path, body)),
       }),
   });
+}
+
+/** --spacing: what sits under a message and the message after it (Gimenes). Reaction chips under a text, an image and
+ *  an agent's choices; seen faces under a message that a reply follows (its quote line); then the hover bar of that
+ *  reply, next to the faces. At 1440 px, with close-ups. The run fails if the faces overlap the next message, if the
+ *  chips touch the image or the choices, or if the faces are drawn over the hover bar. */
+async function spacingScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  await post("/api/me", { name: "Ana Souza" });
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  await post("/api/me/read-receipts", { on: true }, bruno);
+  const { id: room } = await post("/api/books", { title: "Espaçamento" });
+  await post(`/api/books/${room}/members`, { email: bruno });
+  await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+  // Carla only reads: her face stays under the last message she saw, the one the reply then follows.
+  const carla = `carla-${Date.now().toString(36)}@example.test`;
+  await post("/api/me", { name: "Carla Dias" }, carla);
+  await post("/api/me/read-receipts", { on: true }, carla);
+  await post(`/api/books/${room}/members`, { email: carla });
+  await post(`/api/books/${room}/invite`, { yes: true }, carla);
+  const say = (text: string, email = ana) =>
+    post(`/api/books/${room}/post`, { text, thread: "main" }, email);
+  const context = async (email: string) => {
+    const made = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      deviceScaleFactor: 2,
+    });
+    await made.addCookies([
+      { name: "dev_as", value: encodeURIComponent(email), url: base },
+    ]);
+    return made;
+  };
+  const desk = await (await context(ana)).newPage();
+  const other = await (await context(bruno)).newPage();
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await say("Bom dia! Hoje fecho a home nova.", bruno);
+  // Ana's message with an image (drawn here: test data only).
+  const image = await desk.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 270;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "#e8f5d0";
+    g.fillRect(0, 0, 480, 270);
+    g.fillStyle = "#1f2a10";
+    g.font = "bold 32px sans-serif";
+    g.fillText("Home nova", 32, 70);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  });
+  await desk.locator('[data-composer] input[type="file"]').setInputFiles({
+    name: "home-nova.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(image, "base64"),
+  });
+  await desk.waitForTimeout(1500);
+  await send(desk, "Segue o print da home.");
+  const agent = await connectTestAgent(ana, "Claude Code");
+  await agent.switchOn(room!);
+  await agent("post", {
+    room_id: room,
+    text: "Qual vai ser o código do cupom?",
+    choices: ["BLACK15", "LOJA15"],
+  });
+  await say("Vou revisar o PR hoje à tarde.", bruno);
+  await say("Alguém viu se o deploy de hoje subiu?");
+  const read = (await agent("read_room", { room_id: room })) as {
+    messages?: { id: number; text: string }[];
+  };
+  const idOf = (text: string) => {
+    const found = (read.messages ?? []).find((m) => m.text.includes(text));
+    if (!found) throw new Error(`spacing: no message "${text}"`);
+    return found.id;
+  };
+  // Bruno reacts and reads the room (his face under Ana's last message), then answers it with a quote.
+  await other.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(other, room!, [
+    { t: "react", id: idOf("print da home"), emoji: "👍" },
+    { t: "react", id: idOf("código do cupom"), emoji: "🎉" },
+    { t: "react", id: idOf("revisar o PR"), emoji: "❤️" },
+  ]);
+  await other.waitForTimeout(1500);
+  await other.context().close();
+  const reader = await (await context(carla)).newPage();
+  await reader.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await reader.waitForTimeout(1500);
+  await reader.context().close();
+  await commands(desk, room!, [
+    { t: "react", id: idOf("revisar o PR"), emoji: "👍" },
+  ]);
+  const replier = await (await context(bruno)).newPage();
+  await replier.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(replier, room!, [
+    {
+      t: "msg",
+      text: "Subiu sim, às 10h. Já conferi na home nova e está tudo certo por lá.",
+      thread: "main",
+      reply_to: idOf("deploy de hoje"),
+    },
+  ]);
+  await replier.context().close();
+  await desk.reload({ waitUntil: "networkidle" });
+  const banner = desk
+    .locator("[data-agent-banners]")
+    .getByRole("button", { name: /Fechar|Close/ })
+    .first();
+  if (await banner.isVisible()) await banner.click();
+  // The first match: the reply's quote line repeats the text it answers.
+  const row = (text: string) =>
+    desk.locator("[data-chat-message]", { hasText: text }).first();
+  await row("Subiu sim").waitFor();
+  const faces = row("deploy de hoje").locator("[data-faces-only]");
+  for (let i = 0; i < 20 && !(await faces.count()); i++)
+    await desk.waitForTimeout(300);
+  if (!(await faces.count()))
+    throw new Error("spacing: no seen faces under the message");
+  await desk.mouse.move(0, 0);
+  await desk.waitForTimeout(400);
+  const close = async (file: string, boxes: Locator[]) => {
+    let x = Infinity,
+      y = Infinity,
+      right = 0,
+      bottom = 0;
+    for (const box of boxes) {
+      const b = await box.boundingBox();
+      if (!b) continue;
+      x = Math.min(x, b.x);
+      y = Math.min(y, b.y);
+      right = Math.max(right, b.x + b.width);
+      bottom = Math.max(bottom, b.y + b.height);
+    }
+    await desk.screenshot({
+      path: join(out, file),
+      clip: {
+        x: x - 16,
+        y: y - 16,
+        width: right - x + 32,
+        height: bottom - y + 32,
+      },
+    });
+    shots.push(file);
+  };
+  await desk.screenshot({ path: join(out, "spacing-1440.png") });
+  shots.push("spacing-1440.png");
+  await close("spacing-image-crop.png", [row("print da home")]);
+  await close("spacing-choices-crop.png", [row("código do cupom")]);
+  await close("spacing-text-crop.png", [row("revisar o PR")]);
+  await close("spacing-faces-crop.png", [
+    row("deploy de hoje"),
+    row("Subiu sim"),
+  ]);
+  // The chips keep a gap from the image and the choices above them.
+  for (const [text, above] of [
+    ["print da home", "[data-message-attachments]"],
+    ["código do cupom", "[data-choices]"],
+  ] as const) {
+    const top = (
+      await row(text).locator("[data-message-reactions]").boundingBox()
+    )?.y;
+    const bottom = await row(text)
+      .locator(above)
+      .last()
+      .evaluate((el) => el.getBoundingClientRect().bottom);
+    if (top === undefined || top - bottom < 4)
+      throw new Error(`spacing: the chips touch what is above them (${text})`);
+  }
+  // The faces end before the next message starts.
+  const facesBox = await faces.boundingBox();
+  const next = await row("Subiu sim").boundingBox();
+  if (!facesBox || !next || facesBox.y + facesBox.height > next.y)
+    throw new Error("spacing: the seen faces overlap the next message");
+  // The reply's hover bar opens next to the faces, and it is drawn over them.
+  await row("Subiu sim").hover();
+  await desk.waitForTimeout(400);
+  await close("spacing-hover-crop.png", [
+    row("deploy de hoje"),
+    row("Subiu sim"),
+  ]);
+  await desk.screenshot({ path: join(out, "spacing-hover-1440.png") });
+  shots.push("spacing-hover-1440.png");
+  const bar = await row("Subiu sim")
+    .locator("[data-message-toolbar]")
+    .boundingBox();
+  if (bar && facesBox) {
+    // The middle of where the two boxes overlap.
+    const left = Math.max(bar.x, facesBox.x),
+      right = Math.min(bar.x + bar.width, facesBox.x + facesBox.width),
+      top = Math.max(bar.y, facesBox.y),
+      bottom = Math.min(bar.y + bar.height, facesBox.y + facesBox.height);
+    const x = (left + right) / 2,
+      y = (top + bottom) / 2;
+    if (right > left && bottom > top) {
+      const onTop = await desk.evaluate(
+        ([x, y]) =>
+          !!document
+            .elementFromPoint(x!, y!)
+            ?.closest("[data-message-toolbar]"),
+        [x, y],
+      );
+      if (!onTop)
+        throw new Error("spacing: the seen faces cover the hover bar");
+    }
+  }
+  await desk.context().close();
 }
 
 /** --footer: what an agent leaves under a message (Valls). One message the agent finished: no "✓ claude did it" line

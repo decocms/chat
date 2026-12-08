@@ -402,19 +402,19 @@
   onclickcapture={pickClick}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
-    // previous message's last line, its text or choices, or the row of reaction chips under it (the faces of who saw
-    // it sit in the text's gutter and never change it). 24px, one line of text: the middle of the 8px a message with
-    // nothing under it had and the 36px one with the faces row had (Valls liked that one more). A follow-up in a run,
-    // 6px (pt-1.5), less than the 8px between paragraphs of one message, so a run still reads as one person.
+    // previous message's last line, its text or choices, or the row of reaction chips under it. 24px, one line of
+    // text: the middle of the 8px a message with nothing under it had and the 36px one with the faces row had (Valls
+    // liked that one more). A follow-up in a run, 6px (pt-1.5), less than the 8px between paragraphs of one message,
+    // so a run still reads as one person.
     compact
       ? "group relative rounded-control py-0.5 pr-3 font-sans text-xs text-muted-foreground max-md:text-sm transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
       : continuous
         ? "group relative rounded-control pt-1.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
         : "group relative mt-5 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
-    // Right after a message whose seen faces hang in the gap under it: a notice or a follow-up leaves them the group's
-    // gap too (only a run's last message has faces, so a follow-up never does).
-    (compact || continuous) &&
-      "[[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-5",
+    // Right after a message with only seen faces under it: the faces' 20px row already takes most of the gap, so the
+    // next message starts 8px (mt-1 + pt-1) under them. The faces stay with their message and do not sit on the
+    // next one's quote line (Gimenes).
+    "[[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-1",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -552,14 +552,14 @@
           >{vb.hhmm(m.ts)}</time
         >{/if}
     </div>
-    <!-- With faces only under the message (facesOnly), the row hangs below the body, right-aligned, in the 24px gap to
-         the next message, and takes no height: the gap is the same with or without faces (Valls). The text has the
-         full width. The block above the row keeps no bottom margin (space-y), so the message ends at its content. -->
+    <!-- With faces only under the message (facesOnly), the row is a short 20px line under the body, right-aligned,
+         right under the text (the block above it keeps no bottom margin from space-y): the faces take their own
+         place, so they do not sit on the next message (Gimenes). -->
     <div
       data-message-body
       class={[
         "min-w-0 flex-1 space-y-1",
-        facesOnly && "relative [&>:has(+[data-faces-only])]:mb-0",
+        facesOnly && "[&>:has(+[data-faces-only])]:mb-0",
       ]}
     >
       {#if !continuous && !compact}<div
@@ -746,19 +746,20 @@
           />{/each}{/if}
       <!-- One bar under the message (Gui #2761): reactions on the left, acks and seen on the right. Only when there
            is something in it (chips or acks): the quick reactions are in the hover toolbar, with reply (Valls), so a
-           hover adds nothing under a message and covers nothing below it. 8px above it (mt-2, which the body's 4px
-           space-y collapses into), the gap a question leaves between its text and its pills, so the chips do not
-           stick to the text or the choices (Gimenes). Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
+           hover adds nothing under a message and covers nothing below it. Under text, only the body's 4px (space-y):
+           the line's own leading is the rest of the gap (Gimenes). Under an image or a question's choices (or any
+           card), 8px (mt-2), so the chips do not touch them. Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
       {#if !origin && !outgoing && !editing && (footer || reacted)}<div
           data-reaction-row={m.id}
           data-faces-only={facesOnly || undefined}
           class={[
-            "mt-2 flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
+            "flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
+            "[[data-message-attachments]+&]:mt-2 [[data-interactive-state]+&]:mt-2",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
-            // Faces only: under the message, in the gap (top-full, 24px high, the faces centered in it), right-aligned.
-            facesOnly && "absolute top-full right-0 mt-0 h-6",
+            // Faces only: a 20px line under the text, the faces centered in it, right-aligned.
+            facesOnly && "min-h-5 h-5 justify-end",
           ]}
         >
           <!-- The chips and their 🙂 only once there is a reaction: a row with only acks or "seen" offers none (the
@@ -779,7 +780,7 @@
         </div>{/if}
     </div>
   </div>
-  {#if outgoing?.status === "sending"}<!-- "enviando…" hangs in the gap under the message, right-aligned, as the faces of who saw it do:
+  {#if outgoing?.status === "sending"}<!-- "enviando…" hangs in the gap under the message, right-aligned:
        it takes no height, so the room's copy (the same row) does not move anything when it takes its place. -->
     {#if !quiet}<span
         data-outgoing-status="sending"
