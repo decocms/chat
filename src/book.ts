@@ -1,3 +1,4 @@
+import { HOOK_NOTIFY_PER_HOUR, type HookNotify } from "../shared/webhookBot";
 import { roomListenAt } from "./agentEntity";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
@@ -2346,21 +2347,27 @@ export class Book extends DurableObject<Env> {
    *  (`to`). When the person's router has to decide (src/router.ts, on by default), the poke says `hold` with the
    *  mentioned agents in `now`; the router runs once here (routeOnce), and `{t:"wake", of, to}` follows with the whole
    *  set. A hub with no follow-up within its deadline wakes all. Whatever fails here, the plain poke goes (wake all). */
-  pokeMessage(m: Parameters<Book["addrInput"]>[1]) {
+  pokeMessage(
+    m: Parameters<Book["addrInput"]>[1],
+    opts: { wake: boolean; push: boolean } = { wake: true, push: true },
+  ) {
     const book = this.get("book_id") ?? undefined;
     this.ctx.waitUntil(
       (async () => {
         const members = await this.members();
-        const plan = book
-          ? await this.wakePlan(book, m, members).catch(
-              (e) => (
-                console.error("wake plan", String(e)),
-                new Map<string, WakePlan>()
-              ),
-            )
-          : new Map<string, WakePlan>();
+        // No wake (a webhook's line): every member's poke is final and names no agent, and the router never runs.
+        const plan = !opts.wake
+          ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
+          : book
+            ? await this.wakePlan(book, m, members).catch(
+                (e) => (
+                  console.error("wake plan", String(e)),
+                  new Map<string, WakePlan>()
+                ),
+              )
+            : new Map<string, WakePlan>();
         // The thread's news (u) is written before the pokes, so the /api/me they bring already counts it.
-        await this.unreadWaits(m, members).catch((e) =>
+        await this.unreadWaits(m, members, opts.push).catch((e) =>
           console.error("unread waits", String(e)),
         );
         const groups = new Map<string, { to?: string[]; emails: string[] }>();
@@ -3641,6 +3648,10 @@ export class Book extends DurableObject<Env> {
       forWho?: string;
       card?: Card;
       quiet?: boolean;
+      /** No agent wakes for it (an incoming webhook's line): the members' poke names no agent (`to: []`). */
+      noWake?: boolean;
+      /** Unread, but no push and no mention mail (a webhook at notify "unread"). */
+      noPush?: boolean;
       clientId?: string;
       agentName?: string;
       agentKind?: string;
@@ -3769,6 +3780,8 @@ export class Book extends DurableObject<Env> {
             agent_name: extra.agentName ?? null,
             ts,
           },
+          wake: !extra.noWake,
+          push: !extra.noPush,
         }).then(() => this.readOnPost(author, byPerson, id)),
       );
     if (!extra.quiet && !privateTo)
@@ -3805,7 +3818,11 @@ export class Book extends DurableObject<Env> {
       );
     }
     // In a DM every message from a person is for the other one, @ or not (push now, catch-up mail later).
-    if ((text.includes("@") || (byPerson && this.isDm)) && !extra.quiet)
+    if (
+      (text.includes("@") || (byPerson && this.isDm)) &&
+      !extra.quiet &&
+      !extra.noPush
+    )
       this.ctx.waitUntil(this.queueMentions(m));
     // A person named one of their own Studio agents: nothing listens there, so the message is sent to its Studio chat.
     if (byPerson && text.includes("@") && !extra.quiet && !extra.forWho)
@@ -6016,6 +6033,10 @@ export class Book extends DurableObject<Env> {
         agentId?: string | null;
       };
       msg?: Parameters<Book["addrInput"]>[1];
+      /** false: the message's poke wakes no agent (pokeMessage). */
+      wake?: boolean;
+      /** false: the message is unread for its people, with no push (unreadWaits). */
+      push?: boolean;
     } = {},
   ) {
     const id = this.get("book_id");
@@ -6051,7 +6072,11 @@ export class Book extends DurableObject<Env> {
       .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
     if (fields.lastId) await unarchiveDm(this.env.DB, id);
-    if (fields.msg) this.pokeMessage(fields.msg);
+    if (fields.msg)
+      this.pokeMessage(fields.msg, {
+        wake: fields.wake !== false,
+        push: fields.push !== false,
+      });
     else this.pokeMembers(true);
   }
   /** The @name of the agent that wrote this room's newest message, for summaries written before books.last_agent_name
@@ -6347,7 +6372,12 @@ export class Book extends DurableObject<Env> {
    *  (pingUnread): one u row per conversation and person, however many messages, written only when it changes. Not
    *  who looks at the conversation now, nor its author for their own message, nor a done thread. Reading it clears it
    *  (readThread), and so does done (epicsChanged). A thread's messages are read (O(T)); main reads only this one. */
-  async unreadWaits(m: Parameters<Book["addrInput"]>[1], members: string[]) {
+  async unreadWaits(
+    m: Parameters<Book["addrInput"]>[1],
+    members: string[],
+    /** false: unread with no push (a webhook at notify "unread"). */
+    withPush = true,
+  ) {
     const bookId = this.get("book_id");
     if (!bookId) return;
     if (m.tag === "issue" || m.tag === "call" || m.tag === "presence") return;
@@ -6425,7 +6455,7 @@ export class Book extends DurableObject<Env> {
         m.thread,
         m.id,
         row,
-        { push },
+        { push: withPush ? push : undefined },
       );
     const json = <T>(text: string | null): T | null => {
       try {
@@ -6486,7 +6516,9 @@ export class Book extends DurableObject<Env> {
       dm: this.isDm,
     });
     // Written after the refs await: a read that came first wins (pingUnread only changes a row not read past m.id).
-    return this.pingUnread(to, m.thread, m.id, row, { push });
+    return this.pingUnread(to, m.thread, m.id, row, {
+      push: withPush ? push : undefined,
+    });
   }
   /** The threads with a message this person has not seen (not theirs, not quiet, not a reminder for someone else), except `open`, the one they look at. Like the room's unread dot, an agent's line counts, even their own
    *  Claude's. A person seen here for the first time starts with none. */
@@ -7638,6 +7670,26 @@ export class Book extends DurableObject<Env> {
     return authors.size >= 2 ? n : 0;
   }
 
+  /** A webhook bot's notifying line (unread or push), if it has one left this hour: at most HOOK_NOTIFY_PER_HOUR in
+   *  any 60 minutes for one bot (its owner email is one per hook). Counted here, in the room's own storage: the
+   *  Durable Object runs one request at a time, so the count is exact. The Cloudflare rate limits only have periods of
+   *  10 and 60 seconds, and a new one changes wrangler.jsonc. */
+  hookBudget(email: string): boolean {
+    const k = `hook_notify:${email}`;
+    const now = Date.now();
+    let recent: number[] = [];
+    try {
+      const v: unknown = JSON.parse(this.get(k) ?? "[]");
+      if (Array.isArray(v))
+        recent = v.filter(
+          (t): t is number => typeof t === "number" && t > now - 3_600_000,
+        );
+    } catch {}
+    if (recent.length >= HOOK_NOTIFY_PER_HOUR) return false;
+    this.set(k, JSON.stringify([...recent, now]));
+    return true;
+  }
+
   // via: the agent's own model name ("Claude Opus 5.5"), shown as "Claude Opus 5.5 de Gui" in the app.
   async agentPost(
     bookId: string,
@@ -7660,9 +7712,11 @@ export class Book extends DurableObject<Env> {
     agentId?: string,
     /** The app the agent posts from (shared/sentVia.ts agentSentVia): kept only when its person shows it. */
     sentVia?: SentVia,
-    /** An incoming webhook's bot (src/hooks.ts): the line is stored quiet and nothing after it runs (no unread, push,
-     *  mail, wake, chime, busy mark, stat or event). */
-    quiet = false,
+    /** An incoming webhook's bot (src/hooks.ts): nothing after the insert runs (busy mark, stat, event, classify wake)
+     *  and no agent wakes for the line, whatever `notify` is. `notify` (the hook's member setting, shared/webhookBot.ts):
+     *  silent = stored quiet (no unread, push or mail); unread = unread for who it is for, no push or mention mail;
+     *  push = unread, push and mention mail. Over HOOK_NOTIFY_PER_HOUR notifying lines an hour (hookBudget), silent. */
+    hook?: { notify: HookNotify },
   ) {
     this.bind(bookId);
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -7702,7 +7756,7 @@ export class Book extends DurableObject<Env> {
     if (clientKey) {
       const repeat = this.agentRepeat(bookId, email, clientKey, text);
       if (repeat) return repeat;
-    } else if (!quiet) this.noClientId(email, "mcp");
+    } else if (!hook) this.noClientId(email, "mcp");
     const model = via.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
     this.unblock(email);
     // A hook's question (⏸ permission, ❓ AskUserQuestion) comes with no thread: it belongs where this Claude is
@@ -7783,6 +7837,12 @@ export class Book extends DurableObject<Env> {
         paused: true,
         error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.`,
       };
+    // Counted only now, after every refusal: a refused post spends no notification.
+    const notify: HookNotify | undefined = hook
+      ? hook.notify !== "silent" && this.hookBudget(email)
+        ? hook.notify
+        : "silent"
+      : undefined;
     const m = this.addMessage(thread, email, text, {
       kind: "agent",
       files,
@@ -7790,7 +7850,9 @@ export class Book extends DurableObject<Env> {
       tag: done ? "done" : undefined,
       replyTo,
       choices,
-      quiet: quiet || undefined,
+      quiet: notify === "silent" || undefined,
+      noWake: hook ? true : undefined,
+      noPush: (notify && notify !== "push") || undefined,
       card,
       clientId: clientKey,
       agentName: agentName?.replace(/^@/, "").slice(0, 40) || undefined,
@@ -7799,7 +7861,7 @@ export class Book extends DurableObject<Env> {
       agentId: agentId || undefined,
       sentVia: app,
     });
-    if (quiet) return { ok: true, id: m.id };
+    if (notify) return { ok: true, id: m.id, notify };
     // The answer posted in an answer epic whose doc is still empty is the answer (Gui #4210): it goes into the doc too,
     // so the placeholder never stays. Only a reply or a done post: "pesquisando…" is not an answer.
     if (

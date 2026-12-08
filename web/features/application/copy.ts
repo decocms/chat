@@ -760,6 +760,23 @@ const EN: Readonly<Record<string, string>> = {
   "Nome que aparece nas mensagens": "The name shown on messages",
   "Como usar": "How to use",
   "Olá do webhook": "Hello from the webhook",
+  Silencioso: "Silent",
+  "Só aparece na thread": "Only shows in the thread",
+  "Não lida": "Unread",
+  "Marca a thread como não lida, sem push":
+    "Marks the thread unread, with no push",
+  Push: "Push",
+  "Não lida e notificação no celular e no computador":
+    "Unread, and a notification on the phone and the computer",
+  "No máximo 10 avisos por hora; depois disso as mensagens chegam em silêncio. Um webhook nunca acorda agents.":
+    "At most 10 notifications an hour; after that, its messages arrive silent. A webhook never wakes agents.",
+  "Quem o webhook pode mencionar": "Who the webhook can mention",
+  "Até 10 pessoas da sala. O texto usa o @ da pessoa; no máximo 3 por mensagem. Agents nunca são mencionados. A menção só avisa se as notificações não estiverem em Silencioso.":
+    "Up to 10 people of the room. The text uses the person's @handle; at most 3 in one message. Agents are never mentioned. A mention notifies only when notifications are not Silent.",
+  "Não deu pra salvar as notificações. Tente de novo.":
+    "Couldn't save the notifications. Try again.",
+  "Não deu pra salvar quem pode ser mencionado. Tente de novo.":
+    "Couldn't save who can be mentioned. Try again.",
   "Trocar imagem": "Change image",
   "Remover imagem": "Remove image",
   Renomear: "Rename",

@@ -432,6 +432,7 @@
         thread={hooksFor}
         t={vb.t}
         ago={vb.ago}
+        people={room.members.map((email) => ({ email, name: vb.name(email) }))}
       />{/if}
     <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
     <!-- Desktop: your Claude, then you (the account menu), at the foot of the sidebar; you're not in People. -->

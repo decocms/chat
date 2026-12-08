@@ -1,7 +1,9 @@
 // Incoming webhooks, one per thread (Discord style): `POST /hooks/<id>/<token>` writes one line into the thread, no
 // session. Each hook is a BOT: a real `agents` + `room_agents` row (kind "webhook", no machine, switch off, owned by
 // its own synthetic email hook-<id>@webhook.invalid, no person), and the post goes through the same Book.agentPost as any agent's, with the bot's agent_id, name
-// and kind, quiet (docs/agents_deliberate_decisions.md). D1 holds thread_hooks (src/index.ts SCHEMA): it only links
+// and kind (docs/agents_deliberate_decisions.md). The line never wakes an agent. A member sets what it does for people
+// (`notify`: silent, unread or push, at most HOOK_NOTIFY_PER_HOUR notifying lines an hour) and which people it may
+// @mention (`mentions`). The body may carry a native card with links and local state only (hookCard). D1 holds thread_hooks (src/index.ts SCHEMA): it only links
 // hook -> thread -> bot and keeps the token, because the public route knows the id, not the room. The token is stored
 // twice: its sha256 (the lookup, compared in constant time) and sealed with the vault key (seal, src/sandbox.ts) so a
 // member can see the URL again. Rotate = a new token. Revoke = the bot leaves the room (removed_at) and the hook is marked.
@@ -9,13 +11,25 @@
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
-import { WEBHOOK_KIND, webhookBotEmail } from "../shared/webhookBot";
+import {
+  HOOK_MENTIONS_MAX,
+  HOOK_MENTIONS_PER_POST,
+  hookNotifyOf,
+  WEBHOOK_KIND,
+  webhookBotEmail,
+} from "../shared/webhookBot";
 import {
   AVATAR_TYPES,
   type Hook,
   type HookFail,
   HookPostBody,
+  type PatchHookBody,
 } from "../shared/schemas";
+import { type Card, cardOf, cardText } from "../shared/card";
+import { link } from "../shared/inline/mention";
+import { parseRefs } from "../shared/refs/parse";
+import { foldHandle } from "../shared/mention";
+import { publicOrigin } from "./host";
 import { removeAgent, renameAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
 import { LIVE_SEAT } from "./liveSeat";
@@ -27,7 +41,8 @@ import { seal, unseal } from "./sandbox";
 import { track } from "./track";
 import type { Ctx, Env } from "./index";
 
-const MAX_BODY = 16 * 1024;
+/** 32 KB: room for a card and its state (cardOf allows 20 KB of state). */
+const MAX_BODY = 32 * 1024;
 const MAX_PER_THREAD = 10;
 const NAME_MAX = 40;
 const ID_RE = /^[0-9a-f]{16}$/;
@@ -73,6 +88,10 @@ type Row = {
   name: string;
   agent_id: string;
   avatar: number | null;
+  /** shared/webhookBot.ts HOOK_NOTIFY; NULL = silent (rows from before the column). */
+  notify: string | null;
+  /** JSON array of the emails that its lines may @mention; NULL = none. */
+  mentions: string | null;
   token_hash: string;
   enc: string;
   iv: string;
@@ -97,6 +116,94 @@ const newToken = () =>
 /** A hook whose bot is still in the room (a bot removed from the room, by revoke or in the agents pane, is a dead hook). */
 const LIVE = `FROM thread_hooks h JOIN room_agents ra ON ra.agent_id = h.agent_id AND ${LIVE_SEAT("ra")} WHERE h.revoked_at IS NULL`;
 
+const mentionsOf = (raw: string | null): string[] => {
+  try {
+    const v: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(v)
+      ? v.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+};
+/** Handles that read as "everyone": never a mention of a webhook, whoever has the handle. */
+const EVERYONE = /^(all|everyone|here|room|sala|todos)$/i;
+
+/** A webhook's text with its mentions decided: `@handle` of a person in `people` (the hook's allowed list, still members
+ *  now) becomes a mention link to that person's uid, at most HOOK_MENTIONS_PER_POST people; every other `@` gets a
+ *  zero-width space, so it links, mails and wakes no one (agents, @vibe, @todos, emails, people not on the list). A
+ *  caller's own mention link (`[@x](…/u/…)` or `…/a/…`) is broken too. Nothing in code becomes a mention. */
+export function hookText(
+  text: string,
+  people: { handle: string; uid: string }[],
+  origin: string,
+) {
+  const byKey = new Map(
+    people
+      .filter((p) => !EVERYONE.test(p.handle))
+      .map((p) => [foldHandle(p.handle), p]),
+  );
+  // Text that is no kept mention: each "@" gets a zero-width space after it, and one right after "[" also gets one
+  // before it, so a caller's `[@x](…)` is no mention link either.
+  const inert = (part: string) =>
+    part.replaceAll("[@", "[\u200b@").replaceAll("@", "@\u200b");
+  const kept = new Set<string>();
+  let out = "",
+    at = 0;
+  // parseRefs (shared/refs) owns the tag grammar: not after a letter or digit (an email), not in code, not a link label.
+  for (const tag of parseRefs(text)) {
+    const person = byKey.get(tag.key);
+    if (
+      !person ||
+      (!kept.has(person.uid) && kept.size >= HOOK_MENTIONS_PER_POST)
+    )
+      continue;
+    kept.add(person.uid);
+    out +=
+      inert(text.slice(at, tag.start)) +
+      link("person", person.uid, person.handle, origin);
+    at = tag.end;
+  }
+  return { text: out + inert(text.slice(at)), mentioned: [...kept] };
+}
+
+const LINK_OK = /^(https?:\/\/\S+|#m\d{1,9}|#e[a-z0-9]{4,16})$/i;
+/** A card a webhook may post: cardOf's card, with only what needs no room access and posts nothing as a person. A
+ *  Button must have a `setState` action (a Button with no action, or `reply`, posts as the person who clicks; `callTool`
+ *  calls a tool); a LinkButton goes to an http(s) URL, a message (#m) or a thread (#e); no Image (it must be a file of
+ *  the room) and no `state.$file` (it reads a file of the room). Throws a message the caller can act on. */
+export function hookCard(raw: unknown, room: string): Card {
+  const card = cardOf(raw, room);
+  if (card.state && Object.hasOwn(card.state, "$file"))
+    throw new Error("state.$file reads a room file; a webhook card cannot");
+  for (const [id, el] of Object.entries(card.elements)) {
+    if (el.type === "Image")
+      throw new Error(
+        `${id}: an Image must be a file of the room; a webhook card cannot have one`,
+      );
+    if (el.type === "Button") {
+      const action = el.dyn ? el.dyn.action : el.props.action;
+      if (
+        !action ||
+        typeof action !== "object" ||
+        Array.isArray(action) ||
+        Object.keys(action).join() !== "setState"
+      )
+        throw new Error(
+          `${id}: a webhook's Button may only have a {setState} action (reply and callTool are refused); use a LinkButton for a link`,
+        );
+    }
+    if (el.type === "LinkButton") {
+      const url = String((el.dyn ? el.dyn.url : el.props.url) ?? "");
+      if (!LINK_OK.test(url))
+        throw new Error(
+          `${id}: a webhook's LinkButton.url must be http(s), #m<message id> or #e<thread id>`,
+        );
+    }
+  }
+  return card;
+}
+
 /** The management side (session auth: the route checked that the person is a member of the room). */
 export function hookOps(env: Env, email: string, origin: string) {
   const out = async (r: Row): Promise<Hook> => ({
@@ -110,6 +217,8 @@ export function hookOps(env: Env, email: string, origin: string) {
     created_by: r.created_by,
     created_at: r.created_at,
     last_used_at: r.last_used_at,
+    notify: hookNotifyOf(r.notify),
+    allowed_mentions: mentionsOf(r.mentions),
   });
   const find = (room: string, thread: string, id: string) =>
     env.DB.prepare(
@@ -126,7 +235,7 @@ export function hookOps(env: Env, email: string, origin: string) {
       return { error: "this name is reserved", status: 400 };
     return { name };
   };
-  return {
+  const ops = {
     async list(room: string, thread: string) {
       const { results } = await env.DB.prepare(
         `SELECT h.* ${LIVE} AND h.book_id = ? AND h.thread = ? ORDER BY h.created_at`,
@@ -176,6 +285,8 @@ export function hookOps(env: Env, email: string, origin: string) {
         name,
         agent_id: bot.id,
         avatar: null,
+        notify: null,
+        mentions: null,
         token_hash: await sha(token),
         enc: sealed.enc,
         iv: sealed.iv,
@@ -254,6 +365,73 @@ export function hookOps(env: Env, email: string, origin: string) {
         .run();
       return out({ ...row, name: checked.name });
     },
+    /** A member's change (PATCH): the name (rename), the notify level, the allowed mentions. Each mention is the email of
+     *  a person of the room now (members; never an agent or a bot, which are in no `members`), at most HOOK_MENTIONS_MAX. */
+    async update(
+      room: string,
+      thread: string,
+      id: string,
+      patch: PatchHookBody,
+    ): Promise<Hook | HookFail> {
+      if (
+        patch.name === undefined &&
+        patch.notify === undefined &&
+        patch.allowed_mentions === undefined
+      )
+        return {
+          error: "send name, notify or allowed_mentions",
+          status: 400,
+        };
+      let row = await find(room, thread, id);
+      if (!row) return missing;
+      let mentions: string[] | undefined;
+      if (patch.allowed_mentions) {
+        mentions = [...new Set(patch.allowed_mentions.map((e) => e.trim()))];
+        if (mentions.length > HOOK_MENTIONS_MAX)
+          return {
+            error: `allowed_mentions: at most ${HOOK_MENTIONS_MAX} people`,
+            status: 400,
+          };
+        const { results } = await env.DB.prepare(
+          `SELECT email FROM members WHERE book_id = ? AND email IN (SELECT value FROM json_each(?))`,
+        )
+          .bind(room, JSON.stringify(mentions))
+          .all<{ email: string }>();
+        const members = new Set(results.map((r) => r.email));
+        const stranger = mentions.find((e) => !members.has(e));
+        if (stranger !== undefined)
+          return {
+            error: `allowed_mentions: ${stranger} is not a person of this room`,
+            status: 400,
+          };
+      }
+      if (patch.name !== undefined) {
+        const renamed = await ops.rename(room, thread, id, patch.name);
+        if ("status" in renamed) return renamed;
+        row = { ...row, name: renamed.name };
+      }
+      const next: Row = {
+        ...row,
+        notify: patch.notify ?? row.notify,
+        mentions: mentions ? JSON.stringify(mentions) : row.mentions,
+      };
+      if (patch.notify !== undefined || mentions)
+        await env.DB.prepare(
+          `UPDATE thread_hooks SET notify = ?, mentions = ? WHERE id = ?`,
+        )
+          .bind(next.notify, next.mentions, id)
+          .run();
+      if (patch.notify !== undefined || mentions)
+        await track(env, "hook_settings", {
+          user: email,
+          dims: {
+            book: room,
+            notify: hookNotifyOf(next.notify),
+            mentions: mentionsOf(next.mentions).length,
+          },
+        });
+      return out(next);
+    },
     /** The bot's picture (png, jpeg or webp, up to 256 KB, our own store only), or `null` to clear it. */
     async setAvatar(
       room: string,
@@ -330,6 +508,7 @@ export function hookOps(env: Env, email: string, origin: string) {
       return { ok: true };
     },
   };
+  return ops;
 }
 
 /** `POST /hooks/:id/:token`, or `POST /hooks/:id` with `Authorization: Bearer <token>`. Public: the token is the key. */
@@ -375,24 +554,51 @@ export async function hookRoute(c: Context<Ctx>) {
     return fail("body must be JSON", 400);
   }
   const body = HookPostBody.safeParse(json);
-  if (!body.success) return fail('body: {"text": string}', 400);
-  const { text, client_id } = body.data;
-  if (!text.trim()) return fail('body: {"text": string}', 400);
+  const usage = 'body: {"text": string} and/or {"card": {root, elements}}';
+  if (!body.success) return fail(usage, 400);
+  const { client_id } = body.data;
+  const text = body.data.text ?? ""; // raw-text: the caller's input, before it is stored
+  // A webhook cannot read answers, and the buttons of choices post as the person who clicks.
+  if (body.data.choices !== undefined)
+    return fail(
+      "choices are not allowed in a webhook post; use a card with LinkButtons",
+      400,
+    );
+  let card: Card | undefined;
+  if (body.data.card !== undefined)
+    try {
+      card = hookCard(body.data.card, row.book_id);
+    } catch (e) {
+      return fail(`card: ${e instanceof Error ? e.message : String(e)}`, 400);
+    }
+  if (!text.trim() && !card) return fail(usage, 400);
   const clientId = client_id ?? c.req.header("idempotency-key");
   if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
     return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
-  const secret = findSecret(text);
+  const secret = findSecret([text, card ? cardText(card) : ""].join("\n"));
   if (secret)
     return fail(
       `blocked: looks like a secret (${secret}). Never post secrets in a room.`,
       422,
     );
-  // The same path as any agent's post, as the hook's bot. No "@" survives as a mention (a zero-width space), so nothing
-  // links, mails or wakes; quiet: no unread, push, wake or streak.
+  // The allowed mentions that are still people of the room now, with a @handle and a uid (the mention link's id).
+  const allowed = mentionsOf(row.mentions);
+  const people = allowed.length
+    ? (
+        await c.env.DB.prepare(
+          `SELECT u.handle, u.uid FROM members m JOIN users u ON u.email = m.email WHERE m.book_id = ? AND m.email IN (SELECT value FROM json_each(?)) AND u.handle IS NOT NULL AND u.uid IS NOT NULL`,
+        )
+          .bind(row.book_id, JSON.stringify(allowed))
+          .all<{ handle: string; uid: string }>()
+      ).results
+    : [];
+  // The same path as any agent's post, as the hook's bot. Only an allowed person's @handle survives as a mention; every
+  // other "@" gets a zero-width space, so it links, mails and wakes no one. `notify` is the member's setting, never the
+  // caller's; the Book stores the line silent above the hourly cap and never wakes an agent for it.
   const posted = await bookStub(c.env, row.book_id).agentPost(
     row.book_id,
     webhookBotEmail(id),
-    text.replaceAll("@", "@\u200b"),
+    hookText(text, people, publicOrigin(c.env)).text, // raw-text: the input to store, not a stored message
     row.thread,
     [],
     "",
@@ -400,7 +606,7 @@ export async function hookRoute(c: Context<Ctx>) {
     false,
     undefined,
     undefined,
-    undefined,
+    card,
     undefined,
     clientId ? `hook:${id}:${clientId}` : undefined,
     row.name,
@@ -409,7 +615,7 @@ export async function hookRoute(c: Context<Ctx>) {
     false,
     row.agent_id,
     undefined,
-    true,
+    { notify: hookNotifyOf(row.notify) },
   );
   if (!posted.ok) {
     if (posted.error?.startsWith("unknown thread"))
@@ -435,6 +641,7 @@ export async function hookRoute(c: Context<Ctx>) {
       ok: true,
       id: posted.id,
       ...("repeat" in posted ? { repeat: true } : {}),
+      ...("notify" in posted ? { notify: posted.notify } : {}),
     },
     200,
     headers,

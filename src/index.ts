@@ -375,6 +375,10 @@ const ALTERS = [
   // A person's opaque id (mentions-as-links plan): 26 hex, the /u/:uid in a mention link. Never their email.
   `ALTER TABLE users ADD COLUMN uid TEXT`,
   `ALTER TABLE members ADD COLUMN favorite_at INTEGER`,
+  // An incoming webhook's member settings (src/hooks.ts): notify (silent | unread | push; NULL = silent) and the
+  // emails its lines may @mention (JSON array; NULL = none).
+  `ALTER TABLE thread_hooks ADD COLUMN notify TEXT`,
+  `ALTER TABLE thread_hooks ADD COLUMN mentions TEXT`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [

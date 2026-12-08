@@ -4750,6 +4750,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Keep only ids and read the titles from the saved rooms in IndexedDB when the dialog opens (an async read on each Cmd+K). Make the list from `vb.visits` (it keeps one thread for each room, so two threads of one room cannot alternate). Leave out a room that `/api/me` does not list (this breaks the back and forth with an archived room). Keep the list on the server, for each account on all devices (not asked: the request is about this screen).
 - Risk: low. A thread or a room that changed its name shows the old one until you open it again, for a room only when `/api/me` does not list it.
 - Undo: Revert the commit. The `vb.places.<email>` keys stay in the browsers and nothing reads them.
+
 ### 2026-12-04 · fix/message-reference-links · A room message is `#m<id>`, never a bare `#<id>`
 
 - Agent: Claude Fable 5.2
@@ -4781,7 +4782,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Show the digit only while ⌘ is down. Put the digit at the end of the title line (it moves the time). Number the pinned items first. Use Alt with a digit as the second binding (on a Mac it types a character in the composer).
 - Risk: low. On a Mac with the system shortcut "Switch to Desktop N" turned on (off by default), macOS takes ⌃ with a digit and the second binding does nothing. The menu of the deco.chat app (decocms/chat-desktop) was not checked for ⌘ with a digit.
 - Undo: Revert the commit.
-
 
 ### 2026-12-04 · notif-unread-1 · "Unread for you" lives in the Book (`thread_reads.ping_id`); details the plan did not fix
 
@@ -4828,6 +4828,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The keys, the tooltip's line and `aria-keyshortcuts` do not change.
 - Other options: Remove the hint and keep only the tooltip's line (the feedback permits a hint on hover, and it teaches the keys faster than a tooltip with a delay). Show the hint while the modifier is down (it blinks on each ⌘C). Put the hint at the end of the title line (it covers or moves the time).
 - Risk: low. Outside a Mac, "Ctrl+3" is wider than the old digit and covers more of the avatar while the pointer is on the row.
+
 ### 2026-12-04 · notif-unread-2 · The number is the unread conversations; the badge has three states
 
 - Agent: Claude Opus 5.5
@@ -5235,4 +5236,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: one event for each phase (more rows, and the reports join them); count on the server only (it does not see a request that never arrived); a `Proxy` inside the `Book` (the run inside the object, not the wait for it).
 - Risk: low. The records add one D1 row for each send, and a few more for a bad send.
 - Undo: revert the commit. To stop only the records, pass `noSendRecorder` in `web/features/application/roomResources.ts`.
+- Status: open
+
+### 2026-12-08 · feat/webhook-notify-card-mentions · Webhook notify level, link-only cards, allowed mentions
+
+- Agent: claude-opus-5-5
+- Context: Pelinsari asked (deco.chat room deco-chat-product, thread f2c5f8df) to lift three limits of the incoming webhooks: every line is quiet, the body takes only text, and every `@` is inert. This revisits "Incoming webhooks are bots that post the way agents post" (2026-12-07, Jonas and Gimenes). The request set the shape: a per-hook `notify` (silent, unread, push; default silent), a cap of about 10 notifying lines a hook an hour, a card with link buttons and `setState` only, a per-hook list of people it may mention (max 3 a line, no @all), and no agent wake in any case. The choices below were not in it.
+- Decision:
+  - `quiet` in `Book.agentPost` became `hook: { notify }`. "Skip the agent side effects" (busy mark, stats, events, classify wake) stays on for every hook. A new `noWake` on `addMessage` makes the members' poke `to: []` and skips `wakePlan` (no router call), for every level. A hub older than 1.10.24 ignores `to` and wakes its listeners; the router `rule` then skips the line (an agent's post that names none of your agents), as before.
+  - `unread` = the unread marks only: no push and no mention mail. The mention mail goes only at `push`. An open tab still chimes for a line that mentions you at `unread` (the client's rule for agent lines); the client did not change.
+  - The cap is counted in the room's own storage (`Book.hookBudget`, `meta` key `hook_notify:<bot email>`, a 60-minute sliding window of 10), not with `AGENT_LIMIT` and a second key. The Cloudflare rate limits only take periods of 10 or 60 seconds, and a new binding changes `wrangler.jsonc` (stop and ask a human). The Durable Object runs one request at a time, so the count is exact. It is spent after every refusal, so a refused post costs nothing. Over the cap the line is stored silent, not refused.
+  - The allowed list holds emails (a handle can change). A kept mention is written as a mention link to the person's `uid` (`[@ana](…/u/<uid>)`), not as a plain `@ana` for the Book to resolve: the link names exactly that person, and a plain tag could resolve to someone else. So a person with no `@handle` or no `uid` cannot be mentioned. A trailing `.`, `_` or `-` is not part of the handle (`@ana.`). An `@` in code, after a word character (`x@ana`) or after `[` stays inert.
+  - The neutralizer now also breaks a mention link that the caller wrote (`[@x](…/a/<id>)`): the old zero-width space after the `@` kept such a link valid, because its label still started with `@`. Today that was harmless (the line was quiet and woke nothing), with notify on it would not be.
+  - Cards: `Select`, `TextInput` and `Toggle` (local state) are allowed. A `LinkButton` may go to http(s), `#m<id>` and `#e<id>` only (`#doc` and `#app:` are refused, to keep to the request). `state.$file` is refused (it reads a room file, like `Image`). `text` is optional when a card is there. The body cap is 32 KB.
+  - The public answer carries `notify` (the level the line got), so a caller can see that it hit the cap.
+  - The dialog lists the room's people as `Checkbox` rows in a scrolling box, not with `MultiSelect`: `MultiSelect` has fixed English text ("Search...", "(Select All)") and a "select all" that would break the max of 10. The notify level is a `Select` with a description for each level.
+- Other options: Refuse posts over the cap with 429 (a caller would lose its line). A new rate-limit binding of 10 an hour (not possible: periods are 10 or 60 seconds). Keep plain `@handle` text and let the Book resolve it (ambiguous names). Mail at `unread` too (a mail is a notification, and `unread` is "no push").
+- Risk: medium. A member can now make a webhook push people and mention up to 3 listed people a line, 10 times an hour. The caller still writes the text, so a leaked URL can push a misleading line to those people (only to listed people, and never to an agent).
+- Undo: Revert the commit. The columns `thread_hooks.notify` and `thread_hooks.mentions` can stay (NULL = today's behavior).
 - Status: open

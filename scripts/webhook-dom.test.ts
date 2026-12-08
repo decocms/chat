@@ -244,9 +244,14 @@ const seed = [
     created_by: "me@test",
     created_at: 1_000,
     last_used_at: null,
+    notify: "silent" as const,
+    allowed_mentions: [] as string[],
   },
 ];
-async function hooksDialog(fake = fakeHooksFetch(seed)) {
+async function hooksDialog(
+  fake = fakeHooksFetch(seed),
+  people: { email: string; name: string }[] = [],
+) {
   const { mount } = await import("svelte");
   const { default: HooksDialog } =
     await import("../web/features/hooks/HooksDialog.svelte");
@@ -258,6 +263,7 @@ async function hooksDialog(fake = fakeHooksFetch(seed)) {
       thread: "t",
       t: vb("claude").t,
       ago: () => "há 1 min",
+      people,
       api: createHooksApi("r", "t", fake),
     },
   });
@@ -530,4 +536,52 @@ test("Copiar URL copies from a field inside the open dialog (a modal traps focus
   expect(copied!.inDialog).toBe(true);
   expect(copied!.text).toBe(q("[data-hook-url]").textContent ?? "");
   expect(q("[data-hook-copy]").getAttribute("aria-label")).toBe("Copiado");
+});
+
+test("the card shows the notify level (Silencioso by default) and the room's people; a checked person is saved as an allowed mention", async () => {
+  const people = Array.from({ length: 11 }, (_, i) => ({
+    email: `p${i}@example.test`,
+    name: `Pessoa ${i}`,
+  }));
+  await hooksDialog(fakeHooksFetch(seed), people);
+  await click("[data-hook-toggle=wh_1]");
+  expect(q("[data-hook-notify=wh_1]").textContent).toContain("Silencioso");
+  expect(q("[data-hook-mentions=wh_1]").textContent).toContain(
+    "Quem o webhook pode mencionar",
+  );
+  expect(q("[data-hook-mentions=wh_1]").textContent).toContain("Pessoa 0");
+  expect(q("[data-hook-mentions=wh_1]").textContent).toContain(
+    "no máximo 3 por mensagem",
+  );
+  await click('[data-hook-mention="p0@example.test"]');
+  expect(
+    q('[data-hook-mention="p0@example.test"]').getAttribute("data-state"),
+  ).toBe("checked");
+  // Ten checked: the eleventh can not be checked.
+  for (let i = 1; i < 10; i++)
+    await click(`[data-hook-mention="p${i}@example.test"]`);
+  expect(
+    q('[data-hook-mention="p10@example.test"]').hasAttribute("disabled"),
+  ).toBe(true);
+  // Unchecking one saves the shorter list.
+  await click('[data-hook-mention="p0@example.test"]');
+  expect(
+    q('[data-hook-mention="p0@example.test"]').getAttribute("data-state"),
+  ).toBe("unchecked");
+  expect(
+    q('[data-hook-mention="p10@example.test"]').hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("a webhook set to push shows Push; the fake applies notify and allowed mentions as the server does", async () => {
+  await hooksDialog(fakeHooksFetch([{ ...seed[0]!, notify: "push" }]));
+  await click("[data-hook-toggle=wh_1]");
+  expect(q("[data-hook-notify=wh_1]").textContent).toContain("Push");
+  const api = createHooksApi("r", "t", fakeHooksFetch(seed));
+  expect(await api.update("wh_1", { notify: "unread" })).toMatchObject({
+    notify: "unread",
+  });
+  expect(
+    await api.update("wh_1", { allowed_mentions: ["a@x.test", "a@x.test"] }),
+  ).toMatchObject({ allowed_mentions: ["a@x.test"] });
 });

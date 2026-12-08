@@ -3,22 +3,36 @@
   import Alert from "../../lib/studio/Alert.svelte";
   import AlertDescription from "../../lib/studio/AlertDescription.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import Checkbox from "../../lib/studio/Checkbox.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Input from "../../lib/studio/Input.svelte";
+  import Label from "../../lib/studio/Label.svelte";
+  import Select from "../../lib/studio/Select.svelte";
+  import SelectContent from "../../lib/studio/SelectContent.svelte";
+  import SelectItem from "../../lib/studio/SelectItem.svelte";
+  import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
+  import SelectValue from "../../lib/studio/SelectValue.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import Field from "../../lib/components/Field.svelte";
   import PaneEmpty from "../../lib/components/PaneEmpty.svelte";
   import TitledDialog from "../../lib/components/TitledDialog.svelte";
   import { copyChatText } from "../chat/clipboard";
-  import { avatarProblem, createHooksApi, type Hook } from "./api";
+  import {
+    avatarProblem,
+    createHooksApi,
+    HOOK_MENTIONS_MAX,
+    type Hook,
+    type HookNotify,
+  } from "./api";
   import HookAvatar, { forgetPicture } from "./HookAvatar.svelte";
 
   /**
    * The webhooks of one thread (Discord-style): a URL that another system posts to, with no account. "Novo webhook"
    * makes one at once with a default name ("Webhook", "Webhook 2"…) and opens its card: name, picture (optional; the
-   * default tile otherwise), URL with copy and the warning, a curl example, rotate and revoke. The URL is the
+   * default tile otherwise), notifications (silent, unread or push), who it may @mention (`people`: the room's people),
+   * URL with copy and the warning, a curl example, rotate and revoke. The URL is the
    * credential, so it is always shown (the server keeps it sealed). `api` is injectable so tests and screens can use
    * a fake server.
    */
@@ -29,6 +43,7 @@
     thread,
     t,
     ago,
+    people = [],
     api = createHooksApi(roomId, thread),
   }: {
     open?: boolean;
@@ -37,6 +52,8 @@
     thread: string;
     t: (text: string, vars?: Record<string, string | number>) => string;
     ago: (ts: number) => string;
+    /** The room's people (never agents), for the allowed mentions. */
+    people?: { email: string; name: string }[];
     api?: ReturnType<typeof createHooksApi>;
   } = $props();
 
@@ -180,6 +197,45 @@
     } finally {
       busy = false;
       confirmOpen = false;
+    }
+  }
+  const notifyItems = $derived<
+    { value: HookNotify; label: string; description: string }[]
+  >([
+    {
+      value: "silent",
+      label: t("Silencioso"),
+      description: t("Só aparece na thread"),
+    },
+    {
+      value: "unread",
+      label: t("Não lida"),
+      description: t("Marca a thread como não lida, sem push"),
+    },
+    {
+      value: "push",
+      label: t("Push"),
+      description: t("Não lida e notificação no celular e no computador"),
+    },
+  ]);
+  async function saveNotify(hook: Hook, notify: HookNotify) {
+    if (notify === hook.notify) return;
+    try {
+      replace(await api.update(hook.id, { notify }));
+      error = "";
+    } catch {
+      error = t("Não deu pra salvar as notificações. Tente de novo.");
+    }
+  }
+  async function toggleMention(hook: Hook, email: string, on: boolean) {
+    const next = on
+      ? [...new Set([...hook.allowed_mentions, email])]
+      : hook.allowed_mentions.filter((item) => item !== email);
+    try {
+      replace(await api.update(hook.id, { allowed_mentions: next }));
+      error = "";
+    } catch {
+      error = t("Não deu pra salvar quem pode ser mencionado. Tente de novo.");
     }
   }
   const lastUsed = (hook: Hook) =>
@@ -327,6 +383,83 @@
                     />
                   {/snippet}
                 </Field>
+                <Field
+                  id={`hook-notify-${hook.id}`}
+                  label={t("Notificações")}
+                  hint={t(
+                    "No máximo 10 avisos por hora; depois disso as mensagens chegam em silêncio. Um webhook nunca acorda agents.",
+                  )}
+                >
+                  {#snippet children(props)}
+                    <Select
+                      items={notifyItems}
+                      bind:value={
+                        () => hook.notify,
+                        (value) => void saveNotify(hook, value as HookNotify)
+                      }
+                    >
+                      <SelectTrigger
+                        {...props}
+                        data-hook-notify={hook.id}
+                        class="w-full"><SelectValue /></SelectTrigger
+                      >
+                      <SelectContent class="font-sans">
+                        {#each notifyItems as item (item.value)}<SelectItem
+                            value={item.value}
+                            label={item.label}
+                            description={item.description}
+                            >{item.label}</SelectItem
+                          >{/each}
+                      </SelectContent>
+                    </Select>
+                  {/snippet}
+                </Field>
+                <div
+                  class="grid gap-1.5 font-sans text-sm"
+                  role="group"
+                  aria-labelledby={`hook-mentions-${hook.id}`}
+                  data-hook-mentions={hook.id}
+                >
+                  <Label id={`hook-mentions-${hook.id}`}
+                    >{t("Quem o webhook pode mencionar")}</Label
+                  >
+                  {#if people.length}
+                    <ul
+                      class="m-0 grid max-h-40 list-none gap-2 overflow-y-auto rounded-control border border-border p-3"
+                    >
+                      {#each people as person (person.email)}
+                        {@const on = hook.allowed_mentions.includes(
+                          person.email,
+                        )}
+                        <li>
+                          <label
+                            class="flex cursor-pointer items-center gap-2 text-sm"
+                          >
+                            <Checkbox
+                              checked={on}
+                              disabled={!on &&
+                                hook.allowed_mentions.length >=
+                                  HOOK_MENTIONS_MAX}
+                              data-hook-mention={person.email}
+                              onCheckedChange={(value) =>
+                                void toggleMention(
+                                  hook,
+                                  person.email,
+                                  value === true,
+                                )}
+                            />
+                            <span class="min-w-0 truncate">{person.name}</span>
+                          </label>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                  <p class="m-0 text-xs leading-4 text-muted-foreground">
+                    {t(
+                      "Até 10 pessoas da sala. O texto usa o @ da pessoa; no máximo 3 por mensagem. Agents nunca são mencionados. A menção só avisa se as notificações não estiverem em Silencioso.",
+                    )}
+                  </p>
+                </div>
                 <div class="grid gap-2">
                   <div class="flex items-center gap-2">
                     <code
