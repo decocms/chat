@@ -5236,6 +5236,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: one event for each phase (more rows, and the reports join them); count on the server only (it does not see a request that never arrived); a `Proxy` inside the `Book` (the run inside the object, not the wait for it).
 - Risk: low. The records add one D1 row for each send, and a few more for a bad send.
 - Undo: revert the commit. To stop only the records, pass `noSendRecorder` in `web/features/application/roomResources.ts`.
+
+### 2026-12-08 · fix/presence-react-spacing · Runs keep the line rhythm, one row under
+
+- Agent: claude-opus-5-5
+- Context: Gimenes: the seen faces under a message sit on the next message, and the reaction chips are too far from their message. Then: "two messages in a row should have the spacing of a normal line height of the text; the react and the presence should be aligned vertically."
+- Decision:
+  - A follow-up in a run has `pt-0` (was `pt-1.5`): its first line comes one line height (24px) after the last line of the message before it, like a new line of the same message.
+  - What sits under a message is one 24px row, right under the text (the body drops its `space-y` margin before it): chips on the left, faces on the right, on one middle line. Faces alone use the same row, right-aligned. Before, faces alone hung with no height in the gap and touched the next message.
+  - Under attachments (`[data-message-attachments]`) or an interactive body (`[data-interactive-state]`: choices, cards, polls, permission asks), the row keeps `mt-2`.
+  - The next message's hover bar (`z-10`, later in the DOM) is drawn over the faces. This did not change. `bun run screens -- --spacing` checks it.
+- Other options: keep the faces absolute and only add space when the next message is a reply (the overlap stays for a plain next message); pull the faces up into the last line's leading (closer to the text, but not on the chips' middle line).
+- Risk: low. A message with only faces under it is 24px taller than before, the height of the row.
+- Undo: revert the commit.
 - Status: open
 
 ### 2026-12-08 · perf/composer-sidebar-lag · The room's thread list does not hear each key of the composer

@@ -343,7 +343,7 @@
              top of the one to its left, then +X, then the ✓✓ on top, tucked into
              the last one's bottom-right. Each face's agent badge sits at its
              bottom-left, so the face to its right never covers it. -->
-        <!-- On a phone, one face and "+N": less to cover on a narrow screen. 16px faces (xs): they hang in the 24px gap under the message (Message). -->
+        <!-- On a phone, one face and "+N": less to cover on a narrow screen. 16px faces (xs): alone under a message, they are a 16px line (Message). -->
         <AvatarStack
           size="xs"
           class="max-md:hidden"
