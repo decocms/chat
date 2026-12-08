@@ -411,10 +411,10 @@
       : continuous
         ? "group relative rounded-control pt-1.5 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
         : "group relative mt-5 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
-    // Right after a message with only seen faces under it: the faces' 20px row already takes most of the gap, so the
-    // next message starts 8px (mt-1 + pt-1) under them. The faces stay with their message and do not sit on the
+    // Right after a message with only seen faces under it: the faces' line already takes part of the gap, so the
+    // next message starts 12px (mt-2 + pt-1) under it, 8px under the faces themselves. The faces stay with their message and do not sit on the
     // next one's quote line (Gimenes).
-    "[[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-1",
+    "[[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-2",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -552,7 +552,7 @@
           >{vb.hhmm(m.ts)}</time
         >{/if}
     </div>
-    <!-- With faces only under the message (facesOnly), the row is a short 20px line under the body, right-aligned,
+    <!-- With faces only under the message (facesOnly), the row is a short 16px line under the body, right-aligned,
          right under the text (the block above it keeps no bottom margin from space-y): the faces take their own
          place, so they do not sit on the next message (Gimenes). -->
     <div
@@ -754,12 +754,13 @@
           data-reaction-row={m.id}
           data-faces-only={facesOnly || undefined}
           class={[
-            "flex min-h-6 flex-wrap items-center justify-between gap-x-3 select-none",
+            "flex flex-wrap items-center justify-between gap-x-3 select-none",
             "[[data-message-attachments]+&]:mt-2 [[data-interactive-state]+&]:mt-2",
             // Right under a thread card it keeps a gap instead of pulling up into it (Gimenes #5477).
             "[[data-thread-card]+&]:mt-1.5",
-            // Faces only: a 20px line under the text, the faces centered in it, right-aligned.
-            facesOnly && "min-h-5 h-5 justify-end",
+            // Faces only: a 16px line, right-aligned, pulled 8px up into the last line's 24px leading: the faces (4px
+            // down in their button) start where the letters end, close to the text (Gimenes).
+            facesOnly ? "-mt-2 h-4 justify-end" : "min-h-6",
           ]}
         >
           <!-- The chips and their 🙂 only once there is a reaction: a row with only acks or "seen" offers none (the

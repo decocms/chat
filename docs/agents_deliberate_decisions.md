@@ -5242,11 +5242,11 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Agent: claude-opus-5-5
 - Context: Gimenes: the seen faces under a message sit on the next message, and the reaction chips are too far below the text. Remove the 8px above the chips, but the chips must not touch an image or a question.
 - Decision:
-  - Faces alone under a message are a 20px line in the flow, right-aligned, right under the text. The next row starts 8px below them (`mt-1` + `pt-1`), not 24px. Before, the faces hung with no height in the 24px gap and touched the next message's quote line. Text to next message is now 28px, not 24px.
+  - Faces alone under a message are a 16px line in the flow (as tall as the faces), right-aligned, pulled 8px up (`-mt-2`) into the last text line's 24px leading, so the faces start where the letters end. The next message starts 12px below the line (`mt-2` + `pt-1`), 8px below the faces, not 24px. Before, the faces hung with no height in the 24px gap and touched the next message's quote line. Text line to next message is now 20px, not 24px. Gimenes found a first 20px line with no pull-up too low.
   - The reaction row has no `mt-2`: under text, only the body's 4px. Under attachments (`[data-message-attachments]`) or an interactive body (`[data-interactive-state]`: choices, cards, polls, permission asks), `mt-2` stays.
   - The next message's hover bar (`z-10`, later in the DOM) is drawn over the faces. This did not change. `bun run screens -- --spacing` now checks it.
 - Other options: keep the faces absolute and only add space when the next message is a reply (the overlap stays for a plain next message); `mb-2` on images and choices (it also adds space at the end of a message without chips).
-- Risk: low. A message with only faces under it is 4px taller than before.
+- Risk: low. When the last line of text reaches the right edge, the top of the faces can touch its descenders.
 - Undo: revert the commit.
 - Status: open
 

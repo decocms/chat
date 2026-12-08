@@ -3057,7 +3057,8 @@ describe("chat", () => {
       expect(row(id).hasAttribute("data-faces-only")).toBe(true);
       // A short line of its own under the text, right-aligned: it does not hang over the next message (Gimenes).
       expect(row(id).className).not.toContain("absolute");
-      expect(row(id).classList).toContain("h-5");
+      expect(row(id).classList).toContain("h-4");
+      expect(row(id).classList).toContain("-mt-2");
       expect(row(id).classList).toContain("justify-end");
     }
     for (const id of [2, 3]) {
