@@ -30,6 +30,8 @@
   import { reduceRoom } from "../../app/roomStore";
   import { resumeOf } from "../../../shared/replica/sync";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
+  import type { RichNavigation } from "../rich-text/types";
+  import type { AppLink } from "../../../shared/inline/urls";
   import type { Attachment, Room, RoomEvent } from "../../../shared/room";
   import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
   import type { ComposerDrafts } from "../composer/drafts";
@@ -360,6 +362,28 @@
   }
   const leave = (messageId?: number, target = selected) =>
     services.actions.navigate({ roomId, thread: target, messageId });
+  /** A link in the thread to a thread or its doc (`#e…`, `[texto](#e…)`, `#doc:…`): the Home leaves for it, as the
+   *  room's own links go there (room-scope/controller.ts richNavigate). This thread itself: already here. */
+  function navigateRich(target: RichNavigation) {
+    const to = target.id ?? selected;
+    if (target.kind === "document")
+      services.actions.navigate({ roomId, thread: to, document: true });
+    else if (to !== selected) leave(undefined, to);
+  }
+  /** A link to this app (a thread's purple chip, a room, a message): another room is a navigation; a place of this
+   *  room opens like its links do (room-scope/controller.ts openAppLink). */
+  function openAppLink(link: AppLink) {
+    if (link.room !== roomId) services.actions.navigate(link.path);
+    else if (link.message !== undefined)
+      actions.navigate(
+        link.message,
+        link.thread ??
+          (room
+            ? roomMessages(room).find((m) => m.id === link.message)?.thread
+            : undefined),
+      );
+    else navigateRich({ kind: "thread", id: link.thread ?? "main" });
+  }
   const actions: ChatActions = {
     request,
     reply: (id) => replyTo(id),
@@ -370,6 +394,8 @@
       else leave(id, target);
     },
     openThread: (id) => leave(undefined, id),
+    navigateRich,
+    openAppLink,
     openFile,
     // A link to a room file (in a message, a thread card or the doc) opens in the same dialog (Gimenes #5689).
     openFileReference: (file) => void openFile(file.id, undefined, file.name),
@@ -441,6 +467,8 @@
   });
   const richActions = {
     navigate: actions.navigate,
+    navigateRich,
+    openAppLink,
     openFile,
     openFileReference: actions.openFileReference,
   };
