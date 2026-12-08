@@ -47,6 +47,7 @@ import {
   codexNewsKey,
   codexWakeFallbackDelay,
   deliverCodexWake,
+  listenerPresencePid,
 } from "./codexWake";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
@@ -91,8 +92,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.98" */
-const VERSION = "1.10.98";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.99" */
+const VERSION = "1.10.99";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -3065,9 +3066,8 @@ To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
-/** The pid of the Claude Code or Codex process that runs this listen (an ancestor named claude or codex), else the parent:
- *  the hub keeps the session live while it runs. */
-function claudePid(): number {
+/** The pid of the Claude Code or Codex process that runs this command (an ancestor named claude or codex), if any. */
+function agentAncestorPid(): number | undefined {
   let pid = process.ppid;
   try {
     for (let i = 0; i < 8 && pid > 1; i++) {
@@ -3082,7 +3082,12 @@ function claudePid(): number {
       pid = Number(ppid);
     }
   } catch {}
-  return process.ppid;
+  return undefined;
+}
+/** The pid of the Claude Code or Codex process that runs this listen, else the parent: the hub keeps the session live
+ *  while it runs. */
+function claudePid(): number {
+  return agentAncestorPid() ?? process.ppid;
 }
 // ---- The hub: one WebSocket per machine for every listening Claude ----
 
@@ -3409,9 +3414,16 @@ async function hub() {
             contentType: "application/json",
           });
         try {
-          const { thread, cwd, room, model, role, take, env } = JSON.parse(
-            b.toString("utf8"),
-          );
+          const {
+            thread,
+            cwd,
+            room,
+            model,
+            role,
+            take,
+            env,
+            codex_pid: codexPid,
+          } = JSON.parse(b.toString("utf8"));
           if (
             typeof thread !== "string" ||
             !/^[\w-]{8,80}$/.test(thread) ||
@@ -3430,6 +3442,10 @@ async function hub() {
           })) {
             if (typeof value === "string") args.push("--" + key + "=" + value);
           }
+          // The Codex process that asked for this listener: the listener registers it with the hub, so the session
+          // lives as long as the Codex, not as long as one listener process.
+          if (Number.isSafeInteger(codexPid) && codexPid > 1)
+            args.push("--codex-pid=" + codexPid);
           const childEnv: NodeJS.ProcessEnv = {
             ...process.env,
             CODEX_THREAD_ID: thread,
@@ -4017,6 +4033,7 @@ async function main() {
                 model: flag("model"),
                 role: flag("role"),
                 take: flag("take"),
+                codex_pid: agentAncestorPid(),
                 env: Object.fromEntries(
                   CODEX_LISTENER_ENV.map((key) => [key, process.env[key]]),
                 ),
@@ -4348,9 +4365,15 @@ async function main() {
       // it) is waited for, not an exit (cli/hubGrace.ts).
       hubGrace = HUB_GRACE_MS;
       if (readJson<{ socket?: boolean } | null>(HUB, null)?.socket !== false) {
-        // agent + pid: the hub tells the server which sessions live on this machine while their Claude lives
-        // (src/agentPresence.ts).
-        const me = `&agent=${encodeURIComponent(agent)}&pid=${wake ? process.pid : claudePid()}`;
+        // agent + pid: the hub tells the server which sessions live on this machine while their Claude or Codex
+        // lives (src/agentPresence.ts).
+        const pid = listenerPresencePid(
+          !!wake,
+          flag("codex-pid"),
+          process.pid,
+          claudePid,
+        );
+        const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}`;
         const wait = async (since: number) =>
           (await (
             await hubFetch(

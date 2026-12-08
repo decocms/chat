@@ -22,3 +22,18 @@ export async function deliverCodexWake(
 ): Promise<boolean> {
   return (retryPending || await poll()) && await deliver();
 }
+
+/** The pid that the hub watches for this listen's session (src/agentPresence.ts). A Claude's listen gives its Claude.
+ * The detached Codex listener gives the Codex pid that the foreground listen found (--codex-pid): a listener that
+ * dies or is replaced does not end the session, only the end of the Codex does. Without a valid pid (an older hub
+ * that does not pass it, or no Codex ancestor), it gives its own pid. */
+export function listenerPresencePid(
+  wake: boolean,
+  codexPid: string | undefined,
+  self: number,
+  claude: () => number,
+): number {
+  if (!wake) return claude();
+  const pid = Number(codexPid);
+  return Number.isSafeInteger(pid) && pid > 1 ? pid : self;
+}
