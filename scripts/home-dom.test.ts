@@ -1548,6 +1548,7 @@ test("a right-click on a rail room opens its menu at the pointer; a tint and Arc
     "Edit room…",
     "Move",
     "Copy room link",
+    "Webhooks",
     "Archive",
   ]);
   // Nothing unread: "Mark as read" is off.
@@ -1568,6 +1569,54 @@ test("a right-click on a rail room opens its menu at the pointer; a tint and Arc
   code.resolve(NavigationDialogs);
   await flush();
   await waitForView(document, '[role="dialog"]');
+});
+
+test("a rail room's menu opens the Webhooks dialog of the room's main thread; a DM's menu has no Webhooks", async () => {
+  const dm = "dm00000000000000000bb1";
+  const { h, controller } = await pendingNavigation();
+  h.canonical(
+    me({
+      books: [room("aaaaaa"), room(dm, { dm: 1, owner: "other@test.com" })],
+    }),
+  );
+  await h.services.personal.refresh();
+  await flush();
+  const asked: string[] = [];
+  const fetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      asked.push(new URL(String(input), "http://x").pathname);
+      return Response.json({ hooks: [] });
+    },
+    { preconnect: () => {} },
+  ) as typeof globalThis.fetch;
+  cleanups.push(() => (globalThis.fetch = fetch));
+  const items = async (id: string) => {
+    controller.openMenu(id, undefined, { x: 0, y: 0 });
+    await flush();
+    await waitForView(document, `[data-room-menu="${id}"]`);
+    return [
+      ...document
+        .querySelector(`[data-room-menu="${id}"]`)!
+        .querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+  };
+  const label = (item: HTMLElement) => item.textContent?.trim();
+  expect((await items(dm)).map(label)).not.toContain("Webhooks");
+  controller.closeMenu();
+  await flush();
+  const hooks = (await items("aaaaaa")).find(
+    (item) => label(item) === "Webhooks",
+  )!;
+  expect(hooks.hasAttribute("data-room-menu-hooks")).toBe(true);
+  hooks.click();
+  await flush();
+  expect(get(controller.state).menu).toBeNull();
+  await waitForView(document, "[data-hooks]");
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("Webhooks");
+  expect(dialog.textContent).toContain("the room's main conversation");
+  expect(asked).toEqual(["/api/books/aaaaaa/threads/main/hooks"]);
 });
 
 test("Shift+F10 on a rail room opens the menu under it; a newer opening replaces the old one", async () => {

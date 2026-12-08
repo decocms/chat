@@ -32,7 +32,7 @@ Gui decided this (#6295). Being obvious is more important than being clean.
 
 A test (`scripts/home-dom.test.ts`, "the room's top bar shows Doc and Pessoas as buttons") fails when the Doc or Pessoas button leaves the bar.
 
-A right-click, a long press or Shift+F10 on a thread row in the sidebar opens the row's menu (`ThreadMenu`). It has "Copiar link da thread", then "Marcar como feita" (an open thread) or "Reabrir thread" (a done thread). The two status items send `epic.status`, as the status pill does. The room's notice confirms each item.
+A right-click, a long press or Shift+F10 on a thread row in the sidebar opens the row's menu (`ThreadMenu`). It has "Copiar link da thread", then "Marcar como feita" (an open thread) or "Reabrir thread" (a done thread), then "Webhooks" (the thread's `HooksDialog`). The two status items send `epic.status`, as the status pill does. The room's notice confirms each item. The same trigger on the room's name on top of the sidebar opens the menu for the main thread: "Copiar link da sala" and "Webhooks" (the main thread's webhooks), with no status item. The room's menu in the rail (`RoomMenu`) also has "Webhooks" for the main thread (not in a DM).
 
 ## Favoritos
 

@@ -10,7 +10,9 @@
   /**
    * A thread row's menu in the room's inbox (like the room's menu in the rail): a
    * right-click, a long press or Shift+F10 on the row opens it at the pointer,
-   * or under the row from the keyboard. One menu for the whole list.
+   * or under the row from the keyboard. One menu for the whole list. The room's
+   * name on top of the sidebar opens it for the main thread ("main"): the room's
+   * link and its webhooks, no status (main is never done).
    */
   let {
     epic,
@@ -21,13 +23,14 @@
     onstatus,
     onhooks,
   }: {
-    epic: Epic;
+    epic: Pick<Epic, "id" | "title" | "done">;
     point: MenuPoint;
     t: (text: string, vars?: Record<string, string | number>) => string;
     /** The menu closed (Escape, a click outside, or an item). */
     onclose: () => void;
     oncopy: () => void;
-    onstatus: () => void;
+    /** Done or open again; absent for the main thread. */
+    onstatus?: () => void;
     /** Open the thread's webhooks (HooksDialog). */
     onhooks: () => void;
   } = $props();
@@ -47,6 +50,7 @@
     },
   });
   const itemClass = "gap-2";
+  const main = $derived(epic.id === "main");
 </script>
 
 <!-- No scroll lock (preventScroll): it turns off the pointer on the page, so the finger lifting after a long
@@ -70,18 +74,20 @@
     onCloseAutoFocus={(event) => event.preventDefault()}
   >
     <DropdownMenuItem class={itemClass} data-thread-menu-link onSelect={oncopy}
-      ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
+      ><Icon icon="link-01" />{main
+        ? t("Copiar link da sala")
+        : t("Copiar link da thread")}</DropdownMenuItem
     >
-    <DropdownMenuItem
-      class={itemClass}
-      data-thread-menu-status={epic.done ? "reopen" : "done"}
-      onSelect={onstatus}
-      >{#if epic.done}<Icon icon="refresh-cw-01" />{t(
-          "Reabrir thread",
-        )}{:else}<Icon icon="check-circle" />{t(
-          "Marcar como feita",
-        )}{/if}</DropdownMenuItem
-    >
+    {#if onstatus && !main}<DropdownMenuItem
+        class={itemClass}
+        data-thread-menu-status={epic.done ? "reopen" : "done"}
+        onSelect={onstatus}
+        >{#if epic.done}<Icon icon="refresh-cw-01" />{t(
+            "Reabrir thread",
+          )}{:else}<Icon icon="check-circle" />{t(
+            "Marcar como feita",
+          )}{/if}</DropdownMenuItem
+      >{/if}
     <DropdownMenuItem
       class={itemClass}
       data-thread-menu-hooks
