@@ -120,6 +120,9 @@ function stripRefs(value: unknown): unknown {
   );
 }
 
+/** Pages with a route handler: their requests still in flight must not fail after the browser closes. */
+const routed: Page[] = [];
+
 async function run(name: string, fn: () => Promise<unknown>) {
   try {
     const detail = await fn();
@@ -163,6 +166,7 @@ try {
   /** A fresh browser (no replica) whose every read comes without refs, as an old cached message has none. */
   async function withoutRefs(who: string) {
     const page = await person(who);
+    routed.push(page);
     await page.route(`${base}/api/**`, async (route) => {
       const response = await route.fetch();
       const type = response.headers()["content-type"] ?? "";
@@ -765,6 +769,8 @@ try {
     `${output}/results.json`,
     JSON.stringify(results, null, 2) + "\n",
   );
+  for (const page of routed)
+    await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
   await browser.close();
 }
 console.log(JSON.stringify(results, null, 2));
