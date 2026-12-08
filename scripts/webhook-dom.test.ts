@@ -508,3 +508,26 @@ test("the fake keeps hooks per thread and applies the server's name rule", async
   await expect(a.create("vibe")).rejects.toThrow();
   await expect(a.rename(made.id, "x".repeat(41))).rejects.toThrow();
 });
+
+test("Copiar URL copies from a field inside the open dialog (a modal traps focus) and says Copiado", async () => {
+  let copied: { text: string; inDialog: boolean } | null = null;
+  Object.defineProperty(document, "execCommand", {
+    configurable: true,
+    value: (command: string) => {
+      const field = document.activeElement;
+      if (command !== "copy" || !(field instanceof HTMLTextAreaElement))
+        return false;
+      copied = {
+        text: field.value,
+        inDialog: !!field.closest('[role="dialog"]'),
+      };
+      return true;
+    },
+  });
+  await hooksDialog(fakeHooksFetch([]));
+  await click("[data-hook-new]");
+  await click("[data-hook-copy]");
+  expect(copied!.inDialog).toBe(true);
+  expect(copied!.text).toBe(q("[data-hook-url]").textContent ?? "");
+  expect(q("[data-hook-copy]").getAttribute("aria-label")).toBe("Copiado");
+});
