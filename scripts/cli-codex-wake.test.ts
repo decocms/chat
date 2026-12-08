@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codexNewsKey, codexWakeFallbackDelay, deliverCodexWake } from "../cli/codexWake";
+import { codexNewsKey, codexWakeFallbackDelay, deliverCodexWake, listenerPresencePid } from "../cli/codexWake";
 
 test("the no-socket listener backs off while Codex reads an already-queued message", () => {
   expect(codexWakeFallbackDelay("room:42", "room:42", 100, 101)).toBe(60_000);
@@ -33,4 +33,13 @@ test("a failed queue attempt retries the consumed brief before polling again", a
   await deliverCodexWake(pending, poll, deliver);
   expect(delivered).toEqual(["brief", "brief"]);
   expect(polls).toBe(2);
+});
+
+test("the Codex listener registers the Codex pid with the hub, else its own pid", () => {
+  const claude = () => 4242;
+  expect(listenerPresencePid(true, "777", 100, claude)).toBe(777);
+  expect(listenerPresencePid(true, undefined, 100, claude)).toBe(100);
+  for (const bad of ["", "0", "1", "-5", "12.5", "abc", "777x"])
+    expect(listenerPresencePid(true, bad, 100, claude)).toBe(100);
+  expect(listenerPresencePid(false, "777", 100, claude)).toBe(4242);
 });
