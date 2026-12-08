@@ -26,14 +26,18 @@ import type { Env } from "./index";
 export const RESEAL_PATH = "/api/_ops/reseal-vault";
 
 // The same admin guard the app already uses for its privileged /mcp endpoint: the static bearer MCP_AUTH_TOKEN
-// (src/mcp.ts isAdminMcp). Not a new bearer — the identical token and constant-time compare, inlined here so this whole
-// temporary feature deletes with one file.
+// (src/mcp.ts isAdminMcp), inlined here so this whole temporary feature deletes with one file. It ALSO accepts a
+// one-time RESEAL_ONCE_TOKEN secret: a brand-new secret set only for the migration run and deleted right after, so the
+// operator can drive the re-seal without touching (and disrupting) the shared MCP_AUTH_TOKEN that deco Studio's
+// back-office uses. Unset by default; the follow-up deletes this file and the secret together.
 const isAdmin = (request: Request, env: Pick<Env, "MCP_AUTH_TOKEN">) => {
   const auth = request.headers.get("authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return false;
+  const bearer = auth.slice(7).trim();
+  const once = (env as { RESEAL_ONCE_TOKEN?: string }).RESEAL_ONCE_TOKEN;
   return (
-    !!env.MCP_AUTH_TOKEN &&
-    auth.startsWith("Bearer ") &&
-    safeEqual(auth.slice(7).trim(), env.MCP_AUTH_TOKEN)
+    (!!env.MCP_AUTH_TOKEN && safeEqual(bearer, env.MCP_AUTH_TOKEN)) ||
+    (!!once && safeEqual(bearer, once))
   );
 };
 
