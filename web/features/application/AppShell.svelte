@@ -332,6 +332,7 @@
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
         named={railNames}
+        namesFit={roomyRail.current}
         inRoom={$application.route.kind === "room"}
         accountInSidebar={framed}
         onback={settings ? settingsBack : undefined}

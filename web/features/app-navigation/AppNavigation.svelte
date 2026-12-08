@@ -59,6 +59,7 @@
     onreload = () => location.reload(),
     inRoom = false,
     named = false,
+    namesFit = false,
     accountInSidebar = false,
     onback,
     loadDialogs = () =>
@@ -71,6 +72,8 @@
     /** Desktop: the rail with names beside its tiles (railNames.ts; AppShell gives it the 232px column). The tiles
      *  stay where they are without names: the cube, the rooms and the buttons keep their column at the left. */
     named?: boolean;
+    /** The window can show the names (lib/breakpoints.ts RAIL_NAMES_QUERY): only then the button and the keys work. */
+    namesFit?: boolean;
     /** Desktop: you sit at the foot of the page's own sidebar (the home's DM list), so the rail leaves you out. */
     accountInSidebar?: boolean;
     /** Phones: the bar is only this back (Settings, Gimenes #4068). */
@@ -136,7 +139,8 @@
         $personal.me
       ) {
         event.preventDefault();
-        toggleRailNames();
+        // a window too narrow for the names: nothing would show, so the choice does not change behind your back
+        if (namesFit && !event.repeat) toggleRailNames();
         return;
       }
       if (
@@ -567,16 +571,15 @@
           controller.openCreate(event.currentTarget);
       }}
     />
-    <!-- Names beside the tiles (railNames.ts), offered only on a window that can show them (lib/breakpoints.ts RAIL_NAMES_QUERY). -->
-    <span class="hidden min-[1084px]:contents"
-      ><RailButton
+    <!-- Names beside the tiles (railNames.ts), offered only on a window that can show them (namesFit). -->
+    {#if namesFit}<RailButton
         icon="layout-left"
         data-rail-names
+        aria-pressed={$railNamesChosen}
         label={text($railNamesChosen ? "hideNames" : "showNames")}
         hint={railNamesShortcut}
         onclick={() => toggleRailNames()}
-      /></span
-    >
+      />{/if}
   </div>
   {#if $personal.me}<!-- In a room, and on the home's desktop, your account row (a link to Settings) sits in the user center. -->{#if !inRoom}{#if !accountInSidebar}<span
           aria-hidden="true"
