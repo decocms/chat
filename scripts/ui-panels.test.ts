@@ -3214,8 +3214,11 @@ describe("chat", () => {
     expect(row?.className).toContain("min-h-6");
     expect(row?.className.split(/\s+/)).not.toContain("absolute");
     expect(row?.className.split(/\s+/)).not.toContain("hidden");
-    // Under text, only the body's 4px (no mt-2, Gimenes); under an image or a question's choices (or any card), 8px,
-    // so the chips do not touch them.
+    // Under text, no margin (the body drops its space-y before the row, Gimenes); under an image or a question's
+    // choices (or any card), 8px, so the chips do not touch them.
+    expect(
+      target.querySelector<HTMLElement>("#m9 [data-message-body]")!.className,
+    ).toContain("[&>:has(+[data-reaction-row])]:mb-0");
     expect(row?.className.split(/\s+/)).not.toContain("mt-2");
     expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
     expect(row?.className.split(/\s+/)).toContain(

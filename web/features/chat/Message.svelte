@@ -415,6 +415,10 @@
     // next message starts 12px (mt-2 + pt-1) under it, 8px under the faces themselves. The faces stay with their message and do not sit on the
     // next one's quote line (Gimenes).
     "[[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-2",
+    // A follow-up right under the chips of the message before it: 10px (pt-2.5), not 6px, so the chips hug their own
+    // message and the gap comes after them (Gimenes).
+    continuous &&
+      "[[data-chat-row]:has([data-reaction-row])+[data-chat-row]>*>&:first-child]:pt-2.5",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
@@ -559,7 +563,9 @@
       data-message-body
       class={[
         "min-w-0 flex-1 space-y-1",
-        facesOnly && "[&>:has(+[data-faces-only])]:mb-0",
+        // The block above the row under the message keeps no bottom margin (space-y): the chips and the faces hug the
+        // text they belong to, and the gap comes after them (Gimenes).
+        "[&>:has(+[data-reaction-row])]:mb-0",
       ]}
     >
       {#if !continuous && !compact}<div
@@ -746,8 +752,9 @@
           />{/each}{/if}
       <!-- One bar under the message (Gui #2761): reactions on the left, acks and seen on the right. Only when there
            is something in it (chips or acks): the quick reactions are in the hover toolbar, with reply (Valls), so a
-           hover adds nothing under a message and covers nothing below it. Under text, only the body's 4px (space-y):
-           the line's own leading is the rest of the gap (Gimenes). Under an image or a question's choices (or any
+           hover adds nothing under a message and covers nothing below it. Under text, no margin: the line's own 4px
+           leading is the whole gap, so the chips hug their message and the gap to the next one comes after them
+           (Gimenes). Under an image or a question's choices (or any
            card), 8px (mt-2), so the chips do not touch them. Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
       {#if !origin && !outgoing && !editing && (footer || reacted)}<div
