@@ -1299,3 +1299,22 @@ test("the header's on/off follows your rows, not the room's old switch (Gimenes 
   const listening = agentPresence(data(true, false, true), "me@x.com", 60e3);
   expect(agentStatus(listening, true, 0, 60e3)).toBe("listening");
 });
+
+test("the Your agents row says working, not opening, while its agent's session works", async () => {
+  // A Codex woken by `deco-chat listen --codex-wake` works on a message: its row's stage is "working" (no listen
+  // wait now), and the row above it said "Opening Codex…" until it listened again.
+  const { footState } = await import("../web/features/agents/model");
+  const mac = (working: boolean, online = true) => ({
+    online,
+    working,
+    kind: "computer",
+  });
+  expect(footState(false, [mac(true)], 0, false)).toBe("working");
+  expect(footState(false, [mac(false)], 0, false)).toBe("opening");
+  expect(footState(false, [mac(false), mac(true)], 0, false)).toBe("working");
+  expect(footState(false, [mac(false, false)], 0, false)).toBe("down");
+  expect(footState(false, [mac(true)], 1, false)).toBe("listening");
+  expect(footState(false, [mac(false)], 1, true)).toBe("working");
+  expect(footState(false, [], 0, false)).toBe("off");
+  expect(footState(true, [], 0, false)).toBe("none");
+});
