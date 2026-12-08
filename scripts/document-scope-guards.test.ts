@@ -244,6 +244,8 @@ test("actual epic deletion removes its data and kicks only the captured exact re
   expect(h.names).toEqual(["aaaaaa~live"]);
   expect(h.kicks).toEqual(["aaaaaa~live"]);
   expect(h.sql.map((item) => item.query)).toEqual([
+    // the room list's last line (relast) needs the thread's newest id from before the delete
+    "SELECT max(id) AS top FROM messages WHERE thread = ?",
     "DELETE FROM tasks WHERE epic_id = ?",
     "DELETE FROM messages WHERE thread = ?",
     "DELETE FROM epics WHERE id = ?",
