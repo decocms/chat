@@ -3,18 +3,23 @@
   /**
    * The rail's home mark: the agent's cube, small. It stands still, and turns
    * slowly while `working` (an agent is busy in one of your rooms). Reduced
-   * motion keeps it still. The canvas is a little larger than the 36px tile:
-   * the shader leaves room around the cube, so this way it fills the tile.
+   * motion keeps it still. The tile is a little larger than the 36px button:
+   * the shader leaves room around the cube, so this way it fills the button.
+   *
+   * The canvas is a strip of RAIL_FRAMES tiles (one turn, `w-[9600%]`: keep it
+   * equal to RAIL_FRAMES × 100%) that a compositor animation moves. The tile is
+   * its own layer and contains its paint, so the turn never makes the page
+   * recalculate styles or paint, and it does not wake the main thread.
    */
   let { working = false }: { working?: boolean } = $props();
   let canvas = $state<HTMLCanvasElement | null>(null),
     cube = $state<RailCube | null>(null);
   $effect(() => {
     if (!canvas) return;
-    canvas.width = canvas.height = Math.round(
-      36 * (globalThis.devicePixelRatio || 1),
+    const mounted = mountRailCube(
+      canvas,
+      Math.round(36 * (globalThis.devicePixelRatio || 1)),
     );
-    const mounted = mountRailCube(canvas);
     cube = mounted;
     return () => {
       mounted.stop();
@@ -26,10 +31,13 @@
   });
 </script>
 
-<canvas
-  bind:this={canvas}
-  data-rail-cube
-  data-working={working ? "" : undefined}
+<span
   aria-hidden="true"
-  class="pointer-events-none absolute -inset-1.5 size-12 max-w-none"
-></canvas>
+  class="pointer-events-none absolute -inset-1.5 isolate size-12 overflow-hidden [contain:strict]"
+  ><canvas
+    bind:this={canvas}
+    data-rail-cube
+    data-working={working ? "" : undefined}
+    class="block h-full w-[9600%] max-w-none will-change-transform"
+  ></canvas></span
+>

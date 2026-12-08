@@ -5264,3 +5264,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. If two composers of one room are on screen at once, the row of the one that is not the open thread shows its first letter until that composer goes. Drafts written in another tab were never live in the list; the list now reads them again when you change thread, not on each key.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · perf/cheap-rail-cube · The rail cube turns as a compositor animation
+
+- Agent: claude-opus-5-5
+- Context: The rail cube drew each frame with WebGL in `requestAnimationFrame` (about 115 a second) while an agent worked, which is almost always. Each frame made Chrome check the about 620 `content-visibility: auto` rows of the sidebar again: in a 14 s trace of a big room, 3.8 s of that check and 3.7 s of Commit, 0.2 s idle. It helps to crash the tab ("Aw, Snap").
+- Decision:
+  - The cube's turn is drawn once into a strip: 96 frames of one turn (16 frames a second at one turn every 6 s), side by side on one 2D canvas. Frame 0 (the rest pose) is drawn at mount, the others the first time it turns, and all of them again when the theme changes.
+  - A Web Animations transform (`translateX`, `steps(96)`) moves the strip in a 48px box with `overflow-hidden`, `isolate`, `[contain:strict]`, and `will-change-transform` on the strip. The compositor runs it, so no frame wakes the main thread.
+  - It pauses while the tab is hidden (`visibilitychange`). Reduced motion never starts it. Stopping still finishes the turn it is in (the last iteration) and rests on frame 0.
+- Other options: A pure CSS 2D transform cannot draw a 3D turn of the shaded cube. A JavaScript loop at 15 to 20 frames a second still wakes the main thread, and Chrome checks the rows on each of those frames. A grid sprite (two axes) uses less texture width but needs two nested animations.
+- Risk: low. The turn is 16 frames a second, not the display's rate: a little less smooth. The strip is one texture of 96 tiles (about 2 MB at 2x).
+- Undo: revert the commit.
+- Status: open
