@@ -8,7 +8,9 @@
 // machine. None = off, except a sandbox in its own room (on).
 //
 // No row = off (Gimenes, 29/11/2026): a new room, a room you join and a DM start with no agent on, and your human turns
-// agents on per room in the web app (the agents list, "Ligar Claude", switch_claude).
+// agents on per room in the web app (the agents list, "Ligar Claude", switch_claude). A session with no machine and no
+// runner (Claude.ai, a service on the person's own grant) has no switch in the app: switch_claude makes its own seat,
+// bound to it and on (src/seatSwitch.ts server), and later sessions of its kind with no machine follow that seat.
 //
 // Before PR 5, four tables decided this (persona_rooms, machine_rooms, agent_rooms.delivery and members.claude_on).
 // Nothing reads or writes them now, and the cleanup PR drops the three tables.

@@ -5251,3 +5251,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. If two composers of one room are on screen at once, the row of the one that is not the open thread shows its first letter until that composer goes. Drafts written in another tab were never live in the list; the list now reads them again when you change thread, not on each key.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · server-agent-seat · switch_claude turns on a machine-less session's own agent
+
+- Agent: claude-opus-5-5
+- Context: A service on a person's own `rooms` grant (no machine, no runner, no Claude session) got "this agent is off in this room" from every room tool. `seatSwitch.mine` flips only seats that `CAN_TURN_ON`, and the app shows no switch for such a session. A human asked to let it switch its own seat on through `switch_claude`.
+- Decision:
+  - `switch_claude` with `on: true`, after `seatSwitch.mine`: if the caller has no runner token, no sandbox and no machine, and `offIn` still says off, it calls `selfIn` and then `seatSwitch.server`. `seatSwitch.server` reuses `seatSwitch.agent` (the app's per-session switch): the agent bound to this session, made with `ensureSeat` when it has none, on.
+  - The rule is "no machine", not "a server". Thus Claude.ai and other MCP clients without a machine also switch their own agent on with `switch_claude`.
+  - `selfIn` runs first: a seat that the server turned off (`settleSwitches`) is live again (`rearm`), and a seat that its human removed stays removed (`AgentRefused`).
+  - `on: false` is unchanged: `seatSwitch.mine` turns off every seat of the person in the room, this one too.
+- Other options: Show a switch for such a session in the app's agents list (a UI change, and the person still has to sign in to the app as the service account). Make a seat with no session (`ensureSeat` without `agent`): it is `idle`, so `CAN_TURN_ON` refuses it after the first off.
+- Risk: low. Only the caller's own seat, only in a room where its person is a member (`room()` checks it), and only on an explicit `switch_claude`. While that seat is on and its session called recently, the router decides for that person on each new message in the room (`wakePlan`), as for any live agent.
+- Undo: Revert the commit. The seats it made stay; their person turns them off or removes them in the app.
+- Status: open

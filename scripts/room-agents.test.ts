@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 import { expect, mock, test } from "bun:test";
 import { AgentRefused, bindAgent, createRoomAgent, evictedIn, removedIn, type Conn } from "../src/agentEntity";
 import { addAgent, removeAgent, renameAgent } from "../src/agentAdmin";
+import { offIn } from "../src/delivery";
+import { seatSwitch } from "../src/seatSwitch";
 import { desiredFor } from "../src/desiredState";
 import { ROOM_AGENTS_SCHEMA, seatOf, sessionOf } from "../src/roomAgents";
 import { NAME_KEEP } from "../shared/agentNames";
@@ -363,4 +365,56 @@ test("rename: the session's next read says the old name once, then nothing", asy
   await renameAgent(w.db as never, ME, ROOM, made.id, "boss");
   await renameAgent(w.db as never, ME, ROOM, made.id, "claude");
   expect(await readRoom()).toEqual({ name: "claude", was: undefined });
+});
+
+// A server agent: the person's own MCP grant used by their own service, with no machine and no runner (room
+// 7da3365314b1, Dec 2026). No switch of the app reaches it, and switch_claude only flips seats that a runner opens or
+// whose session lives, so every room tool said "off". switch_claude now turns on its own agent (src/agent.ts).
+test("a session with no machine switches its own agent on and off with switch_claude, and only its own", async () => {
+  const w = world();
+  // What src/agent.ts switch_claude does for a session with no machine and no runner token.
+  const switchClaude = async (conn: string, on: boolean, book = ROOM) => {
+    await seatSwitch.mine(w.db as never, ME, book, on);
+    if (on && (await offIn(w.db as never, conn, book))) {
+      await selfIn(w.db, { ...call(conn), client: "autonomous-support" }, book);
+      await seatSwitch.server(w.db as never, ME, conn, book);
+    }
+  };
+  w.agent("s_srv", "autonomous-support", null);
+  expect(await offIn(w.db as never, "s_srv", ROOM)).toEqual({ name: null });
+  // The person's "Ligar Claude" alone: no computer ran a runner, so nothing turns on.
+  await seatSwitch.mine(w.db as never, ME, ROOM, true);
+  expect(await offIn(w.db as never, "s_srv", ROOM)).toEqual({ name: null });
+  // switch_claude on: its own agent, bound to this session, on. The room tools stop saying "off".
+  await switchClaude("s_srv", true);
+  expect(await offIn(w.db as never, "s_srv", ROOM)).toBeNull();
+  expect(w.agents().map((a) => [a.name, a.conn_id, a.state, a.machine_id])).toEqual([["claude", "s_srv", "live", null]]);
+  expect(w.sqlite.query(`SELECT on_ FROM room_agents WHERE book_id = ?`).all(ROOM)).toEqual([{ on_: 1 }]);
+  expect((await selfIn(w.db, call("s_srv"), ROOM))?.name).toBe("claude");
+  // Again: the same agent, no second one.
+  await switchClaude("s_srv", true);
+  expect(w.agents().map((a) => a.name)).toEqual(["claude"]);
+  // Off, then on again (its session lives, so the switch may turn it on).
+  await switchClaude("s_srv", false);
+  expect(await offIn(w.db as never, "s_srv", ROOM)).toEqual({ name: "claude" });
+  await switchClaude("s_srv", true);
+  expect(await offIn(w.db as never, "s_srv", ROOM)).toBeNull();
+  // The server turned it off because it did not listen (src/switchSettle.ts): switch_claude brings it back.
+  w.sqlite.run(`UPDATE room_agents SET on_ = 0, off_reason = 'session', off_at = 1 WHERE book_id = ?`, [ROOM]);
+  w.sqlite.run(`UPDATE agents SET state = 'ended', end_reason = 'quiet' WHERE conn_id = 's_srv'`);
+  expect(await offIn(w.db as never, "s_srv", ROOM)).toEqual({ name: "claude" });
+  await switchClaude("s_srv", true);
+  expect(await offIn(w.db as never, "s_srv", ROOM)).toBeNull();
+  expect(w.agents().map((a) => [a.name, a.state])).toEqual([["claude", "live"]]);
+  // A new MCP session of the same service follows that agent (src/delivery.ts seatOn: a seat of its kind with no machine).
+  w.agent("s_srv2", "autonomous-support", null);
+  expect(await offIn(w.db as never, "s_srv2", ROOM)).toBeNull();
+  // Not for a session on a machine, not for another person's session, not for an agent id.
+  w.agent("s_mac");
+  expect(await seatSwitch.server(w.db as never, ME, "s_mac", ROOM_B)).toBe(false);
+  w.sqlite.run(`INSERT INTO agents (id, email, client, machine_id, seen_at, created_at) VALUES ('s_theirs', ?, 'claude-code', NULL, 1, 1)`, [OTHER]);
+  expect(await seatSwitch.server(w.db as never, ME, "s_theirs", ROOM)).toBe(false);
+  expect(await seatSwitch.server(w.db as never, ME, w.agents()[0].id, ROOM_B)).toBe(false);
+  expect(w.agents(ROOM_B)).toEqual([]);
+  expect(w.agents().map((a) => a.name)).toEqual(["claude"]);
 });

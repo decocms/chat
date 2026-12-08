@@ -361,7 +361,7 @@ export const TOOLS = [
   {
     name: "switch_claude",
     description:
-      'Switch "Meu Claude" on or off in a room for your human (same as the toggle in the app\'s room header): on opens a Claude Code for that room on their machine through deco-chat watch and delivers the room messages to the Claudes on their machines; off stops delivering (the Claude stays open with its context). Only when your human asked for it.',
+      "Switch \"Meu Claude\" on or off in a room for your human (same as the toggle in the app's room header): on opens a Claude Code for that room on their machine through deco-chat watch and delivers the room messages to the Claudes on their machines; off stops delivering (the Claude stays open with its context). A session with no machine (Claude.ai, a service on your human's grant) turns on its own agent in the room. Only when your human asked for it.",
     inputSchema: {
       type: "object",
       properties: { room_id: { type: "string" }, on: { type: "boolean" } },
@@ -2356,6 +2356,19 @@ async function call(
       const id = await room();
       // Explicit, like "Ligar Claude" in the app: the person's seats here (src/seatSwitch.ts.mine).
       await seatSwitch.mine(db, me.email, id, !!a.on);
+      // A session with no machine and no runner (Claude.ai, a service on the person's own grant) is still off: no
+      // switch of the app reaches it, so it turns on its own agent here (src/seatSwitch.ts server). selfIn first: the
+      // agent it ran here is live again, and one that the server turned off comes back on (src/agentEntity.ts rearm).
+      if (
+        a.on &&
+        !me.seat &&
+        !me.sandbox &&
+        !me.machine &&
+        (await offIn(db, me.agent, id))
+      ) {
+        await selfIn(db, me, id);
+        await seatSwitch.server(db, me.email, me.agent, id);
+      }
       ctx.waitUntil(poke(env, [me.email], { t: "agents", book: id }));
       ctx.waitUntil(
         track(env, a.on ? "claude_on" : "claude_off", {

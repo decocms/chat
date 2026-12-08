@@ -122,6 +122,17 @@ export const seatSwitch = {
     if (!n) await ensureSeat(db, { email, book, name: ag.role || baseName(ag.client), kind: baseName(ag.client), machine: ag.machine_id, agent, role: ag.role, on });
     return true;
   },
+  /** switch_claude on, from a session with no machine (an MCP client of the person with no runner: Claude.ai, a service
+   *  on the person's own grant). No switch of the app reaches it, so it turns on its own agent here: the one bound to
+   *  this session, made when it has none (seatSwitch.agent). Never a session on a machine or a sandbox, never another
+   *  person's. False: not such a session. */
+  async server(db: SeatDb, email: string, conn: string, book: string): Promise<boolean | "down"> {
+    if (conn.startsWith("a_")) return false;
+    const ag = await db.prepare(`SELECT 1 AS x FROM agents WHERE id = ? AND email = ? AND machine_id IS NULL`).bind(conn, email).first();
+    if (!ag) return false;
+    const r = await seatSwitch.agent(db, email, conn, book, true);
+    return r === "sandbox" ? false : r;
+  },
   /** "Ligar Claude" / "Desligar" (POST /api/books/:id/claude, switch_claude): every agent of the person in the room but
    *  a sandbox (`every`: the sandboxes too). On with no agent here: a new agent (claude) on the person's computer whose
    *  runner checked in last, which that runner opens. */
