@@ -347,6 +347,10 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       },
     },
     reportRoom: (room) => room === "report",
+    recordSends: (sends) => {
+      for (const r of sends)
+        saved.push({ table: "send", value: `${r.sid}:${r.outcome}` });
+    },
     infraMonitor: async (window) => ({
       window,
       days: [
@@ -1873,6 +1877,52 @@ test("infra monitor: only in the report rooms, for their members, 7/14/30 days",
   expect(
     (await outsider.app.request("/api/metrics/infra?room=report")).status,
   ).toBe(403);
+});
+
+test("send records: JSON from the app and text/plain from the beacon; anything else is a 400", async () => {
+  const record = {
+    sid: "send-0001",
+    v: 2,
+    book: "room",
+    at: 1,
+    ws: "open",
+    online: true,
+    hidden: false,
+    rpc: "ok",
+    rpc_ms: 80,
+    confirm_ms: 120,
+    outcome: "confirmed",
+    attempts: 1,
+    clicks: 0,
+  };
+  const f = fixture();
+  expect((await f.json("/api/metrics/sends", { sends: [record] })).status).toBe(
+    200,
+  );
+  const beacon = await f.app.request("/api/metrics/sends", {
+    method: "POST",
+    headers: { "content-type": "text/plain;charset=UTF-8" },
+    body: JSON.stringify({ sends: [{ ...record, sid: "send-0002" }] }),
+  });
+  expect(beacon.status).toBe(200);
+  expect(f.saved.filter((x) => x.table === "send")).toEqual([
+    { table: "send", value: "send-0001:confirmed" },
+    { table: "send", value: "send-0002:confirmed" },
+  ]);
+  expect((await f.json("/api/metrics/sends", { sends: [] })).status).toBe(400);
+  expect(
+    (
+      await f.json("/api/metrics/sends", {
+        sends: [{ ...record, outcome: "maybe" }],
+      })
+    ).status,
+  ).toBe(400);
+  const junk = await f.app.request("/api/metrics/sends", {
+    method: "POST",
+    headers: { "content-type": "text/plain" },
+    body: "not json",
+  });
+  expect(junk.status).toBe(400);
 });
 
 test("costs: only in the report rooms, for their members, 30 days by default", async () => {

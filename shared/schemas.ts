@@ -1212,6 +1212,78 @@ export const AiSpend = z.object({
 });
 export type AiSpend = z.infer<typeof AiSpend>;
 
+const ms = z.int().check(z.minimum(0), z.maximum(86_400_000));
+/** One message send as the browser saw it (web/features/composer/sendMetrics.ts), phase by phase. The browser sends a
+ *  new copy of the record at each phase. The reports keep the newest copy of each send (`sid`, then `v`).
+ *  No message text. `at` is the submit time on the browser's clock. */
+export const SendRecord = z.object({
+  /** The send's client_id (random, the same on each retry). */
+  sid: ClientIdSchema,
+  /** The record's version: it goes up at each change, so the newest copy wins. */
+  v: z.int().check(z.minimum(0), z.maximum(1000)),
+  book: z.string().check(z.maxLength(64)),
+  at: z.number(),
+  /** The realtime socket at submit, navigator.onLine at submit, the page hidden at submit, and hidden later. */
+  ws: z.enum(["open", "connecting", "closed", "unknown"]),
+  online: z.boolean(),
+  hidden: z.boolean(),
+  bg: z.optional(z.boolean()),
+  /** The first attempt's command: pending (no answer yet), ok, refused (the room said no) or lost (timeout, network,
+   *  HTTP error: it may have run). `err` is the reason, `status` the HTTP status when there was one. */
+  rpc: z.enum(["pending", "ok", "refused", "lost"]),
+  err: z.optional(z.string().check(z.maxLength(80))),
+  status: z.optional(z.int()),
+  /** submit → the command left; the command's round trip (or the time it waited so far); its answer → the room's
+   *  copy (0 when the copy came first); submit → the room's copy. */
+  start_ms: z.optional(ms),
+  rpc_ms: z.optional(ms),
+  copy_ms: z.optional(ms),
+  confirm_ms: z.optional(ms),
+  outcome: z.enum([
+    "pending",
+    "confirmed",
+    "unconfirmed",
+    "failed",
+    "discarded",
+  ]),
+  /** Commands sent for this message, and how many of them were a click on "Tentar de novo". */
+  attempts: z.int().check(z.minimum(0), z.maximum(1000)),
+  clicks: z.int().check(z.minimum(0), z.maximum(1000)),
+});
+export type SendRecord = z.infer<typeof SendRecord>;
+/** POST /api/metrics/sends: a batch of send records (also the body of the page's beacon). */
+export const SEND_REPORT_MAX = 50;
+export const SendReportBody = z.object({
+  sends: z
+    .array(SendRecord)
+    .check(z.minLength(1), z.maxLength(SEND_REPORT_MAX)),
+});
+const quantiles = z.object({
+  p50: z.nullable(z.number()),
+  p95: z.nullable(z.number()),
+});
+/** The sends of one window (shared/sendMetrics.ts sendHealth). Counts are sends, not records. bad = no_answer +
+ *  no_confirm + retried, each send counted once; bad_pct = bad / sends (null without sends). */
+export const SendHealth = z.object({
+  from: z.string(),
+  sends: z.number(),
+  confirmed: z.number(),
+  /** The command never answered (lost, or still pending at the newest copy). */
+  no_answer: z.number(),
+  /** The command answered ok, but the room's copy did not arrive within CONFIRM_MS. */
+  no_confirm: z.number(),
+  /** Sent more than once (an automatic retry or a click). */
+  retried: z.number(),
+  /** The room refused it (not slowness: a block, a bad command). */
+  refused: z.number(),
+  bad: z.number(),
+  bad_pct: z.nullable(z.number()),
+  rpc_ms: quantiles,
+  copy_ms: quantiles,
+  confirm_ms: quantiles,
+});
+export type SendHealth = z.infer<typeof SendHealth>;
+
 /** The infra monitor's windows (days). */
 export const InfraWindow = z.union([
   z.literal(7),
@@ -1235,6 +1307,12 @@ export const InfraMonitor = z.object({
     }),
   ),
   worker_error: z.nullable(z.string()),
+  /** Message sends as the browsers saw them, per UTC hour for the last 24 hours, oldest first; `send_alert`: the last
+   *  15 minutes pass the alert threshold (shared/sendMetrics.ts). Missing when D1 failed (`send_error`). */
+  send_hours: z.optional(z.array(SendHealth)),
+  send_last15: z.optional(SendHealth),
+  send_alert: z.optional(z.boolean()),
+  send_error: z.optional(z.nullable(z.string())),
   generated_at: z.string(),
 });
 export type InfraMonitor = z.infer<typeof InfraMonitor>;

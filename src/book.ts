@@ -202,7 +202,7 @@ import {
   tagsOf,
   unsubscribeUrl,
 } from "./mentionmail";
-import { DECLINE_HOLD_MS, docRoomStub } from "./rooms";
+import { DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
 import { mentionInvites } from "./mentionInvite";
 import { dismissReviews, reviewWaits } from "./reviewWaits";
 import { sendInviteEmail } from "./invite-mail";
@@ -11320,6 +11320,14 @@ export class Book extends DurableObject<Env> {
   }
 
   async alarm() {
+    const start = Date.now();
+    try {
+      await this.alarmWork();
+    } finally {
+      logSlowBook("alarm", Date.now() - start);
+    }
+  }
+  private async alarmWork() {
     this.ringTimeout();
     this.dropGhosts();
     await this.presenceOffs().catch((e) =>

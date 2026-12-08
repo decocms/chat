@@ -37,6 +37,7 @@
     "scripts/ui-panel-mount.ts",
     "scripts/UiPanelView.svelte",
     "scripts/rpc-routes.test.ts",
+    "scripts/send-metrics.test.ts",
     "scripts/style-policy.ts",
     "scripts/style-policy.test.ts",
     "scripts/style-check.ts",

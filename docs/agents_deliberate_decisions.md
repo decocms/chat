@@ -5219,3 +5219,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. It changes only the asks of a person who turned the setting on. That person can no longer see in the room which tools ran without a question.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · feat/send-monitoring · Send metrics come from the browser
+
+- Agent: claude-opus-5-5
+- Context: Sends were slow and many showed "Tentar de novo". The request asked for send monitoring, then said that the browser is the main source: a request can fail before it reaches the Worker or the `Book`. It did not say how to store the records, how to count a bad send, or how to post the alert.
+- Decision:
+  - The browser keeps one record for each send (`web/features/composer/sendMetrics.ts`): context at submit, the first command's answer and its time, the time to the room's copy, the attempts, the retry clicks and the outcome. It sends a new copy of the record at each end of a phase. Each copy has a higher `v`, and the reports keep the newest copy (`shared/sendMetrics.ts`). One D1 `send` event for each copy.
+  - The records stay in localStorage until the server takes them. They go by the typed client, and by `navigator.sendBeacon` when the page is hidden. The beacon posts `text/plain` (a JSON Blob is not CORS-safelisted), so `POST /api/metrics/sends` also reads a `text/plain` body with the same schema. The beacon is the only call outside `hc`; it takes its URL from `hc`'s `$url()`.
+  - A bad send: the command did not answer (lost, or still pending at the newest copy), or it answered but the copy came after `CONFIRM_MS`, or it was sent more than once. A copy within `CONFIRM_MS` clears the command's trouble. A refusal by the room is counted apart (it is not slowness). For the metrics, `offline` (no socket, no answer from the Worker) is a lost command, though the composer treats it as not sent.
+  - The record has the room id, as the `message` event has. No message text.
+  - The HTTP path keeps the transport's reason (`network`, `http 502`) in a `transport` field of its answer. `CommandOutcome` in `shared/commands.ts` does not change, because that file is in the CLI bundle.
+  - Server: `bookStub` times each `Book` call from the Worker, and `Book.alarm` times itself. A call of 3 s or more is one `console.warn` line, `{"event":"slow_book_call","method","ms"}`, with no room id. No D1 counter.
+  - Alert: not posted. `report_issue` lands through `vibeSay("issue")`, which is off while `VIBE_POSTS` is `false`. A new kind in `VIBE_POSTS_ALWAYS` puts an automated @vibe line back in a room. A 15-minute schedule needs a cron in `wrangler.jsonc` (stop and ask). The infra monitor has `send_last15` and `send_alert` (the threshold, tested), so a reminder or a follow-up can read it.
+- Other options: one event for each phase (more rows, and the reports join them); count on the server only (it does not see a request that never arrived); a `Proxy` inside the `Book` (the run inside the object, not the wait for it).
+- Risk: low. The records add one D1 row for each send, and a few more for a bad send.
+- Undo: revert the commit. To stop only the records, pass `noSendRecorder` in `web/features/application/roomResources.ts`.
+- Status: open
