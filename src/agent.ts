@@ -105,7 +105,6 @@ import {
   createSandbox,
   redoSetup,
 } from "./sandbox";
-import { clientName } from "./sandboxRows";
 import { EMAIL_RE } from "./auth";
 import { track } from "./track";
 import { findSecret } from "./secrets";
@@ -3876,7 +3875,7 @@ export async function handleAgentMcp(
     if (owner && owner !== props.email)
       sid = await ownSession(sid, props.email);
   }
-  const client = clientName(props.client);
+  const client = props.client;
   const agentId = /^s_[a-f0-9]{32}$/.test(sid)
     ? sid
     : `c_${props.email}|${client}`;
