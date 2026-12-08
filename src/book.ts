@@ -396,7 +396,7 @@ const CLASSIFY_MIN_NEW_MSGS = 3; // after the first classification
 export const previewText = (
   text: string,
   card?: Card,
-  files: readonly FileMeta[] = [],
+  files: readonly Pick<FileMeta, "name">[] = [],
 ) => {
   const root = card?.elements[card.root]?.props;
   const title = root && "title" in root ? root.title : undefined;
@@ -603,6 +603,8 @@ export class Book extends DurableObject<Env> {
       ["thread_reads", "ping_id INTEGER"],
       // The app a message was sent from (shared/sentVia.ts), only when its author shows it. Written once, at the insert.
       ["messages", "sent_via TEXT"],
+      // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
+      ["messages", "quiet_line INTEGER"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -3679,7 +3681,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via, quiet_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3700,6 +3702,7 @@ export class Book extends DurableObject<Env> {
         extra.shipped ? 1 : null,
         extra.agentId ?? null,
         extra.sentVia ?? null,
+        extra.quiet ? 1 : null,
       )
       .one().id as number;
     const m: Msg = {
@@ -4511,8 +4514,16 @@ export class Book extends DurableObject<Env> {
           }).catch((e) => console.error("router feedback", String(e))),
         );
     }
+    // Its newest line may be the room list's last line: relast below, with its id from before the delete.
+    const top = this.sql
+      .exec<{ top: number | null }>(
+        `SELECT max(id) AS top FROM messages WHERE thread = ?`,
+        id,
+      )
+      .toArray()[0]?.top;
     this.sql.exec(`DELETE FROM tasks WHERE epic_id = ?`, id);
     this.sql.exec(`DELETE FROM messages WHERE thread = ?`, id);
+    if (top) this.ctx.waitUntil(this.relast(top));
     this.sql.exec(`DELETE FROM epics WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM meta WHERE k = ?`, `doc:${id}`);
     // The deleted relay is no longer among the epics that membership changes kick.
@@ -5354,6 +5365,7 @@ export class Book extends DurableObject<Env> {
           removed: gone,
           filesN: this.filesCount(),
         });
+      this.ctx.waitUntil(this.relast(id));
       return { ok: true };
     }
     if (!author)
@@ -5385,7 +5397,62 @@ export class Book extends DurableObject<Env> {
       id,
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
+    this.ctx.waitUntil(this.relast(id));
     return { ok: true };
+  }
+  /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one), from the
+   *  room's newest line the list can show, as addMessage's touch picks it (without this, the list of rooms kept
+   *  showing a deleted message's text). A deleted one keeps its author: no text and last_deleted, and /api/me shows
+   *  "Mensagem apagada". Nothing when that line is newer than `changed`: the list never showed `changed`. No guard
+   *  against a newer post: one already in the table is the line picked here, and its touch's D1 write was sent at the
+   *  post (synchronously, in addMessage), before this one; a later post's touch is sent after this one and wins.
+   *  Quiet lines from before quiet_line existed are not told apart. */
+  async relast(changed: number) {
+    const id = this.get("book_id");
+    if (!id) return;
+    const m = this.sql
+      .exec<{
+        id: number;
+        author: string;
+        kind: string | null;
+        text: string;
+        card: string | null;
+        files: string | null;
+        agent_name: string | null;
+        agent_id: string | null;
+        deleted: number | null;
+      }>(
+        `SELECT id, author, kind, text, card, files, agent_name, agent_id, deleted FROM messages
+         WHERE private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL ORDER BY id DESC LIMIT 1`,
+      )
+      .toArray()[0];
+    if (m && m.id > changed) return;
+    const agent = m?.kind === "agent";
+    await this.env.DB.prepare(
+      // raw-text: flattened where bound (flatText below)
+      `UPDATE books SET last_by = ?1, last_text = ?2, last_agent = ?3, last_agent_name = ?4, last_agent_agent_id = ?5, last_deleted = ?7
+         WHERE id = ?6`,
+    )
+      .bind(
+        m?.author ?? null,
+        m && !m.deleted
+          ? flatText(
+              previewText(
+                m.text, // raw-text: the stored line, flattened as touch does
+                storedCard(m.card, id) ?? undefined,
+                storedFileRefs(m.files),
+              ),
+              this.namesNow(),
+            )
+          : null,
+        agent ? 1 : 0,
+        agent ? m.agent_name : null,
+        agent ? m.agent_id : null,
+        id,
+        m?.deleted ? 1 : null,
+      )
+      .run();
+    this.pokeMembers(true);
   }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
   async fileHidden(bookId: string, fileId: string, email: string) {
@@ -6027,6 +6094,7 @@ export class Book extends DurableObject<Env> {
       `UPDATE books SET updated_at = ?1, title = COALESCE(?2, title), folder = COALESCE(?3, folder), summary = COALESCE(?4, summary),
          last_by = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?9 ELSE last_by END,
          last_text = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?10 ELSE last_text END,
+         last_deleted = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN NULL ELSE last_deleted END,
          last_agent = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?11 ELSE last_agent END,
          last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
          last_agent_agent_id = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?13 ELSE last_agent_agent_id END,
