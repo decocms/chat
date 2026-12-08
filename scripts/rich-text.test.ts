@@ -757,7 +757,7 @@ test("a code block's copy button copies the code without the last line break (Vi
   expect(en("Copiado")).toBe("Copied");
 });
 
-test("#e<epic id> of a thread of the room is a link to that thread; an unknown id, code and link text stay text", () => {
+test("#e<epic id> of a thread of the room is that thread's chip; an unknown id, code and link text stay text", () => {
   const room = {
     ...context.room,
     epics: [{ id: "86f0a8a7", title: "Links de thread", tasks: [] }],
@@ -765,8 +765,11 @@ test("#e<epic id> of a thread of the room is a link to that thread; an unknown i
   const withEpic = { ...context, room };
   const threads = (nodes: readonly RichNode[]) =>
     walk(nodes).flatMap((node) =>
-      node.kind === "link" && node.target.kind === "thread"
-        ? [[node.target.id, text(node.children), node.title]]
+      node.kind === "link" &&
+      node.target.kind === "app" &&
+      node.target.chip &&
+      node.target.link.room === room.id
+        ? [[node.target.link.thread, text(node.children), node.title]]
         : [],
     );
   const said = "veja #e86f0a8a7, e (#e86f0a8a7). Não: #e9a30521d x#e86f0a8a7";

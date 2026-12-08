@@ -93,7 +93,10 @@ export function linkTarget(
   )
     return { kind: "message", id: Number(message[1]), href };
   const epic = /^#e([\w-]+)$/.exec(href);
-  if (epic) return { kind: "thread", id: epic[1], href };
+  if (epic)
+    return (
+      threadChip(epic[1]!, context) ?? { kind: "thread", id: epic[1], href }
+    );
   if (/^#doc[\w:-]*$/.test(href))
     return { kind: "document", id: href.split(":")[1], href };
   const file = fileTarget(href, label, context);
@@ -104,7 +107,13 @@ export function linkTarget(
       kind: "app",
       href,
       link: app,
-      chip: !label || label === href || label === decodeHTML(value).trim(),
+      // A thread is its chip whatever the label says (the desktop's chat-desktop#124): the agent's `[title](url)`
+      // reads like the composer's `#` pick. A room or a message keeps its label unless the label is the URL.
+      chip:
+        (app.thread !== undefined && app.message === undefined) ||
+        !label ||
+        label === href ||
+        label === decodeHTML(value).trim(),
     };
   const gh =
     /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)(?:\/(pull|issues|commit)\/(\w+))?\/?(?:[?#].*)?$/.exec(
@@ -128,6 +137,21 @@ export function linkTarget(
     };
   }
   return { kind: "url", href, external: true };
+}
+/** `#e<id>` of a thread of the open room as that thread's chip (`/b/<room>?t=<id>`, what the composer's `#` picker
+ *  writes): an agent writes `#e<id>` or `[title](#e<id>)` (start_thread's `link`), and both read like the pick, under
+ *  the thread's real title. A thread the room doesn't have: null (the caller keeps its plain thread link). */
+export function threadChip(
+  id: string,
+  context: RichContext,
+): Extract<LinkTarget, { kind: "app" }> | null {
+  if (!context.room.epics.some((epic) => epic.id === id)) return null;
+  const href = new URL(
+      `/b/${encodeURIComponent(context.room.id)}?t=${encodeURIComponent(id)}`,
+      context.pageUrl,
+    ).href,
+    link = appLink(href, context.pageUrl);
+  return link?.thread === id ? { kind: "app", href, link, chip: true } : null;
 }
 const HINT_TEXT_MAX = 120;
 /** The tooltip of a link to a message of the open room: who wrote it and the start of its text. Undefined when the

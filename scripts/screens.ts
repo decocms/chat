@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2442,6 +2442,7 @@ try {
   if (flag("tilde")) await tildeScreens(browser, shots);
   if (flag("callnotes")) await callNotesScreens(browser, shots);
   if (flag("msgref")) await messageReferenceScreens(browser, shots);
+  if (flag("threadlink")) await threadLinkScreens(browser, shots);
   if (flag("moved")) await movedScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
@@ -5611,6 +5612,76 @@ async function messageReferenceScreens(
   await phone.screenshot({ path: join(out, "msgref-390.png") });
   shots.push("msgref-390.png");
   await phone.close();
+}
+
+/** --threadlink: a test agent opens a thread and names it in main as `[title](#e<id>)`, the form start_thread hands
+ *  it, at 1440 px in Portuguese and 390 px in English, light and dark at 1440 px. The run fails if the link is not the
+ *  thread's chip (its title, not a plain link) or if a click does not open the thread. `--before` takes the same
+ *  screens without the checks. */
+async function threadLinkScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const { epic_id } = (await tool("start_thread", {
+    room_id,
+    title: "Vitrine de verão",
+    why: "O banner e a vitrine da coleção de verão.",
+  })) as { epic_id: string };
+  const said = "para o banner da home.";
+  await tool("post", {
+    room_id,
+    text: `Abri [Vitrine de verão](#e${epic_id}) ${said}`,
+  });
+  const before = flag("before");
+  const shoot = async (
+    width: number,
+    height: number,
+    locale: string,
+    scheme: "light" | "dark",
+  ) => {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale,
+      colorScheme: scheme,
+      ...(width < 768 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    const row = page.locator("[data-chat-message]", { hasText: said });
+    await row.first().waitFor({ timeout: 10000 });
+    const chip = row.first().locator('a[data-app-link="thread"]');
+    if (!before) {
+      await chip.waitFor({ timeout: 5000 });
+      const text = (await chip.textContent()) ?? "";
+      if (!text.includes("Vitrine de verão"))
+        throw new Error(`threadlink ${width}: chip ${JSON.stringify(text)}`);
+    }
+    await page.waitForTimeout(400);
+    const file = `threadlink${before ? "-before" : ""}-${width}-${scheme}.png`;
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+    return { page, chip };
+  };
+  const { page, chip } = await shoot(1440, 900, "pt-BR", "light");
+  if (!before) {
+    await chip.click();
+    await page.waitForURL((url) => url.searchParams.get("t") === epic_id, {
+      timeout: 5000,
+    });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, "threadlink-clicked-1440.png") });
+    shots.push("threadlink-clicked-1440.png");
+  }
+  await page.close();
+  await (await shoot(1440, 900, "pt-BR", "dark")).page.close();
+  await (await shoot(390, 844, "en-US", "light")).page.close();
 }
 
 /** --moved: a test agent moves a message from main into a thread (move_message). Main keeps a quiet line that names

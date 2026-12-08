@@ -147,6 +147,16 @@
         event.preventDefault();
         event.stopPropagation();
         actions.openAppLink(target.link);
+      } else if (
+        actions.navigateRich &&
+        target.link.room === room?.id &&
+        target.link.thread !== undefined &&
+        target.link.message === undefined
+      ) {
+        // A thread of the open room (an `#e<id>` chip) where only thread navigation is wired.
+        event.preventDefault();
+        event.stopPropagation();
+        actions.navigateRich({ kind: "thread", id: target.link.thread });
       }
     } else if (target.kind === "file") {
       if (target.attachment) {
