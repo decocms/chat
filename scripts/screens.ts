@@ -3526,7 +3526,9 @@ async function searchScreens(
 
 /**
  * A thread's Webhooks dialog (--webhooks), at 1440 px: the thread row's menu with "Webhooks", the empty state, "Novo webhook" (made at once, card open), the list
- * with its URL and warning, and the revoke confirmation. The Worker has no /hooks routes before feat/webhook-server,
+ * with its URL and warning, and the revoke confirmation. Then the main thread's menu (a right-click on the room's name
+ * on top of the sidebar) and its dialog, and the room's menu in the rail opening the same main-thread dialog.
+ * The Worker has no /hooks routes before feat/webhook-server,
  * so the four routes are answered by the in-memory fake (web/features/hooks/fake.ts); drop `page.route` when it lands.
  * The run fails if the new webhook's URL is not on screen or the revoke leaves it in the list.
  */
@@ -3638,6 +3640,49 @@ async function webhookScreens(
     .getByRole("button", { name: "Revogar" })
     .click();
   await page.locator("[data-hook]").waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await page.locator("[data-hooks]").waitFor({ state: "detached" });
+  // The main thread: a right-click on the room's name on top of the sidebar opens its menu (the room's link and
+  // Webhooks), and its dialog says "the room's main conversation".
+  await page.locator("[data-room-home]").click({ button: "right" });
+  await page.locator('[data-thread-menu="main"]').waitFor();
+  await shot("webhooks-main-menu-1440.png");
+  await page
+    .locator('[data-thread-menu="main"] [data-thread-menu-hooks]')
+    .click();
+  await page
+    .locator("[data-hooks]")
+    .getByText("Nenhum webhook ainda")
+    .waitFor();
+  await page.getByText("conversa principal da sala, sem conta").waitFor();
+  await shot("webhooks-main-empty-1440.png");
+  await page.locator("[data-hook-new]").click();
+  await page.locator("[data-hook] [data-hook-url]").waitFor();
+  await page.locator("[data-hook-name]").fill("Deploys");
+  await page.locator("[data-hook-name]").blur();
+  await page.locator("[data-hook-toggle]").getByText("Deploys").waitFor();
+  await shot("webhooks-main-created-1440.png");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-hooks]").waitFor({ state: "detached" });
+  // The same dialog from the room's menu in the rail: it lists the main thread's webhook made above.
+  await page
+    .locator(`[data-room-id="${id}"]`)
+    .first()
+    .click({ button: "right" });
+  await page.locator(`[data-room-menu="${id}"]`).waitFor();
+  await shot("webhooks-rail-menu-1440.png");
+  await page.locator("[data-room-menu-hooks]").click();
+  await page.locator("[data-hooks]").waitFor();
+  await page
+    .locator("[data-hooks] [data-hook-toggle]")
+    .getByText("Deploys")
+    .waitFor({ timeout: 5_000 })
+    .catch(() => {
+      throw new Error(
+        "webhooks: the rail's Webhooks is not the main thread's (its webhook is not listed)",
+      );
+    });
+  await shot("webhooks-rail-dialog-1440.png");
   await context.close();
 }
 

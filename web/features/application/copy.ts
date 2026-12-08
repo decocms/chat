@@ -726,6 +726,10 @@ const EN: Readonly<Record<string, string>> = {
     "Create a webhook and use its URL to post here from finance, a store or CI. Its messages do not wake agents.",
   "Qualquer pessoa com esta URL pode postar nesta thread. Trate como senha; se vazar, gire o token.":
     "Anyone with this URL can post in this thread. Treat it like a password; if it leaks, rotate the token.",
+  "Um endereço que outro sistema usa para postar na conversa principal da sala, sem conta.":
+    "An address that another system uses to post in the room's main conversation, with no account.",
+  "Qualquer pessoa com esta URL pode postar na conversa principal da sala. Trate como senha; se vazar, gire o token.":
+    "Anyone with this URL can post in the room's main conversation. Treat it like a password; if it leaks, rotate the token.",
   "usado {when}": "used {when}",
   "nunca usado": "never used",
   Girar: "Rotate",

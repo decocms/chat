@@ -5292,5 +5292,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - `inboxRows` takes a per-room cache (`inboxCache`). A thread keeps its row object while its epic, its messages, its origin, its unread state (and the read line, only when unread), its wait, its send, its `forYou` and its count are the same objects or values. A room switch drops the cache.
 - Other options: A virtual list dependency (no dependency is needed for one fixed row height). Draw rows in pages of 50 as you scroll (no style change, but the DOM grows again after a long scroll). Rows positioned one by one (each needs its own runtime style). Measure each row (no row has another height).
 - Risk: medium. Tab goes only through the drawn rows. A row more than 60 rows away from the window loses its focus. If a row gets another height (a new line), the padding is wrong by that difference per row until the code changes.
+||||||| parent of 5bda0e17 (feat(webhooks): open the main thread's webhooks from the room menus)
+
+||||||| parent of 23658b79 (feat(webhooks): open the main thread's webhooks from the room menus)
+
+### 2026-12-08 · feat/main-thread-webhooks · Main-thread webhooks from the room menus
+
+- Agent: claude-opus-5-5
+- Context: A person asked for webhooks on the room's main thread (`main`). The server already took `main` as a webhook's thread (`threadExists`, `agentPost`), but no screen opened the Webhooks dialog for it. The request named two places: a right-click on the room's name on top of the room sidebar, and the room's menu in the rail.
+- Decision:
+  - No new menu component. `ThreadMenu.svelte` takes the main thread too: for `main` it shows "Copiar link da sala" and "Webhooks", and no status item (main is never done). `Sidebar.svelte` puts the same `roomMenuTrigger` (right-click, long press, Shift+F10) on the room's name (`data-room-home`). A DM has no such menu.
+  - The rail's room menu (`RoomMenu.svelte`) gets "Webhooks" under "Copiar link da sala", for rooms only (not DMs). It opens the same `HooksDialog` with `thread="main"`. `RoomMenu` loads the dialog with a dynamic import on first use, so the rail does not carry it. The dialog lives in `RoomMenu`, not in the navigation dialogs (`AppNavigationDialogs`), to keep the change small.
+  - For `main`, the dialog text says "the room's main conversation" in place of "this thread".
+  - The server change is only a `thread: "main" | "epic"` dim on the `hook_created` event (rule 9), to see where people make webhooks.
+- Other options: a ⋮ button next to the room's name (rule 14 keeps ⋮ for secondary actions, and the request asked for a right-click); a new `RoomHeaderMenu` component (the request asked to reuse `ThreadMenu`); a `hooksId` in the navigation controller with the dialog in `AppNavigationDialogs` (more code for the same result).
+- Risk: low. The phone has no room name on top of the sidebar (it is hidden under 768 px), so on a phone only the rail's menu opens main's webhooks.
 - Undo: revert the commit.
 - Status: open

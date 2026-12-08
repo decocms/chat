@@ -222,7 +222,11 @@ export function hookOps(env: Env, email: string, origin: string) {
           status: 400,
         };
       }
-      await track(env, "hook_created", { user: email, dims: { book: room } });
+      // thread: main (the room's own conversation) or an epic, to see where people put webhooks.
+      await track(env, "hook_created", {
+        user: email,
+        dims: { book: room, thread: thread === "main" ? "main" : "epic" },
+      });
       return out(row);
     },
     /** A new name. The bot's @name follows when the new one is free (the name drawn on a line is the hook's). */

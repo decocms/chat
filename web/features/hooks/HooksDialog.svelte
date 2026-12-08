@@ -40,6 +40,8 @@
     api?: ReturnType<typeof createHooksApi>;
   } = $props();
 
+  // The room's main thread: the text says "the room's main conversation", not "this thread".
+  const main = $derived(thread === "main");
   let hooks = $state<Hook[] | null>(null);
   let loadFailed = $state(false);
   let creating = $state(false);
@@ -212,9 +214,13 @@
   bind:open
   {onOpenChange}
   title={t("Webhooks")}
-  description={t(
-    "Um endereço que outro sistema usa para postar nesta thread, sem conta.",
-  )}
+  description={main
+    ? t(
+        "Um endereço que outro sistema usa para postar na conversa principal da sala, sem conta.",
+      )
+    : t(
+        "Um endereço que outro sistema usa para postar nesta thread, sem conta.",
+      )}
   closeLabel={t("Fechar")}
   class="max-w-xl"
 >
@@ -349,9 +355,13 @@
                   <Alert variant="warning" data-hooks-warning>
                     <Icon icon="alert-triangle" />
                     <AlertDescription
-                      >{t(
-                        "Qualquer pessoa com esta URL pode postar nesta thread. Trate como senha; se vazar, gire o token.",
-                      )}</AlertDescription
+                      >{main
+                        ? t(
+                            "Qualquer pessoa com esta URL pode postar na conversa principal da sala. Trate como senha; se vazar, gire o token.",
+                          )
+                        : t(
+                            "Qualquer pessoa com esta URL pode postar nesta thread. Trate como senha; se vazar, gire o token.",
+                          )}</AlertDescription
                     >
                   </Alert>
                 </div>

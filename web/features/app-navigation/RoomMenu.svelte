@@ -15,6 +15,7 @@
   import { homeIssue, type HomeLanguage } from "../home/copy";
   import { dmEntry, targetHref, unread } from "../home/model";
   import { knownTint, tintText } from "./tints";
+  import { shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
   /**
    * A room's menu (like Discord's server menu): a right-click, a long press or
@@ -22,7 +23,8 @@
    * opens it at the pointer (controller.openMenu). One menu for the whole
    * app; "Editar sala…" opens the dialog with the name, icon and color (Gimenes #6163).
    * A DM gets the items that apply to it: mark as read, copy its link and
-   * archive it (not "Você").
+   * archive it (not "Você"). "Webhooks" opens the room's main-thread webhooks
+   * (the thread menu's HooksDialog, loaded on first use).
    */
   let {
     controller,
@@ -82,6 +84,22 @@
     say(homeIssue(lang, issue));
   });
   onDestroy(() => clearTimeout(noticeTimer));
+  // The room whose main-thread Webhooks dialog is open. The dialog is loaded on first use: the rail stays light.
+  let hooksFor = $state<string | null>(null);
+  let HooksDialog = $state<
+    typeof import("../hooks/HooksDialog.svelte").default | null
+  >(null);
+  async function openHooks(id: string) {
+    hooksFor = id;
+    if (HooksDialog) return;
+    try {
+      HooksDialog = (await import("../hooks/HooksDialog.svelte")).default;
+    } catch {
+      if (hooksFor === id) hooksFor = null;
+      say(t("Não deu pra carregar os webhooks."));
+    }
+  }
+  const ago = (ts: number) => shortAgo(ts, Date.now(), lang === "en");
   async function copyLink(id: string) {
     try {
       await copyChatText(
@@ -207,6 +225,12 @@
             room.dm ? "Copiar link da conversa" : "Copiar link da sala",
           )}</DropdownMenuItem
         >
+        {#if !room.dm}<DropdownMenuItem
+            class={itemClass}
+            data-room-menu-hooks
+            onSelect={() => void openHooks(id)}
+            ><Icon icon="link-01" />{t("Webhooks")}</DropdownMenuItem
+          >{/if}
         {#if !room.dm}<DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
@@ -230,6 +254,16 @@
       </DropdownMenuContent>
     </DropdownMenu>
   {/if}{/key}
+{#if hooksFor && HooksDialog}{#key hooksFor}<HooksDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) hooksFor = null;
+      }}
+      roomId={hooksFor}
+      thread="main"
+      {t}
+      {ago}
+    />{/key}{/if}
 {#if notice}<p
     role="status"
     data-room-menu-notice
