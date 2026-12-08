@@ -15,6 +15,7 @@ import { askReplyText } from "./asks";
 import { get, writable, type Readable, type Writable } from "svelte/store";
 import type { Room, Message, Attachment, Poll } from "../../../shared/room";
 import type { RequestRoomCommand } from "../../app/roomConnection";
+import type { CommandOutcome } from "../../../shared/commands";
 import type { ComposerQuote, ComposerScope, ComposerUpload } from "./types";
 import type { DraftStore } from "./draftStore";
 import {
@@ -37,6 +38,7 @@ import {
 import { answeredBy, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { attempt, CONFIRM_MS, createAction } from "../optimistic";
+import { noSendRecorder, type SendRecorder } from "./sendMetrics";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
   question: string;
@@ -147,6 +149,27 @@ export interface ComposerEntry {
   reviewPoll(): void;
   dispose(): void;
 }
+/** A send's answer as the send metrics read it: a command that never reached the room (no socket, no answer from
+ *  the Worker) is lost there, though the composer treats "offline" as surely not sent. The reason is the transport's
+ *  when the HTTP path gave one (`transport`, ws-me-dataflow/dataflow.ts: "network", "http 502"). */
+export function sendAnswer(
+  outcome: "ok" | "refused" | "lost",
+  answer: CommandOutcome | undefined,
+  error: unknown,
+): ["ok" | "refused" | "lost", string | undefined] {
+  const transport =
+    answer && !answer.ok && "transport" in answer
+      ? String(answer.transport || "")
+      : "";
+  const reason =
+    answer && !answer.ok
+      ? transport || answer.error
+      : error instanceof Error
+        ? error.message
+        : undefined;
+  const lost = outcome === "refused" && (reason === "offline" || !!transport);
+  return [lost ? "lost" : outcome, reason];
+}
 /** No persistence: the drafts live in memory only (tests, and a browser without storage). */
 const memoryOnly: DraftStore = {
   read: () => undefined,
@@ -162,6 +185,8 @@ export function createComposerDrafts(
   clock = clientClock,
   store: DraftStore = memoryOnly,
   outboxStore: OutboxStore = memoryOutbox,
+  /** Each send's phases, for the send metrics (sendMetrics.ts). */
+  metrics: SendRecorder = noSendRecorder,
 ) {
   let active = true,
     epoch = 0,
@@ -327,7 +352,10 @@ export function createComposerDrafts(
       const echoed = get(outbox).filter((item) => echoOf(item));
       if (!echoed.length) return;
       const ids = new Set(echoed.map((item) => item.clientId));
-      for (const id of ids) forget(id);
+      for (const id of ids) {
+        metrics.confirmed(id);
+        forget(id);
+      }
       outbox.update((list) => list.filter((item) => !ids.has(item.clientId)));
       // A plain send needs no line under the chat (its row says it): "Enviado" is for screen readers only.
       state.update((s) => (s.notice ? s : { ...s, notice: "sent" }));
@@ -407,6 +435,7 @@ export function createComposerDrafts(
     function fail(clientId: string, error: string) {
       const item = get(outbox).find((one) => one.clientId === clientId);
       if (!item) return;
+      metrics.failed(clientId, error);
       const s = get(state);
       if (
         !retryable(error) &&
@@ -447,6 +476,7 @@ export function createComposerDrafts(
       const hidden = optimisticWaits.hide(
         answeredBy(scope.roomId, item.thread, item.replyId),
       );
+      metrics.request(clientId, scope.roomId, item.ts);
       const { outcome, answer, error } = await attempt(() => {
         if (!send) throw new Error("offline");
         return send({
@@ -462,6 +492,7 @@ export function createComposerDrafts(
       });
       // Settled by what the room said, whoever owns the send now.
       hidden.settle(outcome);
+      metrics.answer(clientId, ...sendAnswer(outcome, answer, error));
       if (!own()) return;
       if (outcome !== "ok")
         return fail(
@@ -803,12 +834,14 @@ export function createComposerDrafts(
             ),
           );
         }
+        metrics.click(clientId, id);
         void deliver(id);
       },
       discard(clientId: string) {
         if (!alive || !active) return;
         const item = get(outbox).find((one) => one.clientId === clientId);
         if (!item || item.status !== "failed") return;
+        metrics.discard(clientId);
         forget(clientId);
         outbox.update((list) =>
           list.filter((one) => one.clientId !== clientId),

@@ -186,6 +186,8 @@ import {
   type CostsReport,
   type GrowthMetrics,
   InfraWindow,
+  SendReportBody,
+  type SendRecord,
 } from "../shared/schemas";
 import type { RoomStateEvent } from "../shared/events";
 import { LIVE_SEAT } from "./liveSeat";
@@ -533,6 +535,8 @@ export interface ApiServices {
   aiSpend(): Promise<AiSpend>;
   /** The Worker and the site per day (src/reports.ts infraMonitor), same rooms and people as aiSpend. */
   infraMonitor(window: InfraWindow): Promise<InfraMonitor>;
+  /** The send records of the signed-in person's browser (shared/sendMetrics.ts): D1 `send` events. */
+  recordSends(sends: SendRecord[]): void;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
   growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
@@ -582,6 +586,24 @@ const body = <S extends z.ZodMiniType>(schema: S, error = "bad request") =>
       ? (r.data as z.output<S>)
       : c.json({ error } satisfies ErrorBody, 400);
   });
+/** The send metrics' beacon (web/features/composer/sendMetrics.ts) posts text/plain: a JSON Blob type is not
+ *  CORS-safelisted. The body is the same JSON, read here when the json validator saw none. */
+const SEND_BODY_MAX = 64 * 1024;
+const sendReport = validator("json", async (value, c) => {
+  let raw: unknown = value;
+  if (!(c.req.header("content-type") ?? "").includes("json")) {
+    if (Number(c.req.header("content-length") ?? 0) > SEND_BODY_MAX)
+      return c.json({ error: "too large" } satisfies ErrorBody, 413);
+    try {
+      const text = await c.req.text();
+      raw = text.length > SEND_BODY_MAX ? null : JSON.parse(text);
+    } catch {
+      raw = null;
+    }
+  }
+  const r = SendReportBody.safeParse(raw);
+  return r.success ? r.data : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+});
 /** The Android devices one person can register (fcm_tokens rows). */
 export const FCM_MAX_DEVICES = 20;
 /** The test push when you turn notifications on, in your language, with your first name if we know it. */
@@ -2698,6 +2720,12 @@ export const uploadsApi = meApi
     if (!svc.reportRoom(room) || !(await svc.isMember(room)))
       return c.json(forbidden, 403);
     return c.json((await svc.aiSpend()) satisfies AiSpend, 200);
+  })
+  // Message sends as this browser saw them (web/features/composer/sendMetrics.ts): JSON from the app, text/plain from
+  // its beacon. Its own small route: it works when the send path (/api/rpc, the Book) does not.
+  .post("/api/metrics/sends", sendReport, (c) => {
+    c.get("svc").recordSends(c.req.valid("json").sends);
+    return c.json(ok, 200);
   })
   // The Worker and the site per day, for the report rooms' app apps/infra-monitor.html (deco_chat_infra).
   .get("/api/metrics/infra", async (c) => {

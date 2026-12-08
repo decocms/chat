@@ -122,8 +122,36 @@ export async function invitesFor(db: D1Database, email: string) {
   ).results;
 }
 
+/** A Book call (or alarm) slower than this is logged as one line (`wrangler tail` / Workers Logs: filter
+ *  "slow_book_call"). Sends saved fast while the calls after them waited 4–24 s with no CPU (Dec 2026). */
+export const SLOW_BOOK_MS = 3000;
+export function logSlowBook(method: string, ms: number) {
+  if (ms >= SLOW_BOOK_MS)
+    console.warn(JSON.stringify({ event: "slow_book_call", method, ms }));
+}
+/** The Book's stub, each method call timed from this Worker: the wait for the object and its run. The room id is not
+ *  logged. The call's promise goes back as it is (pipelining and disposal stay the caller's); the timer only
+ *  watches it. */
+function timed<T extends object>(stub: T): T {
+  return new Proxy(stub, {
+    get(target, prop) {
+      const value: unknown = Reflect.get(target, prop);
+      if (typeof prop !== "string" || typeof value !== "function")
+        return value;
+      return (...args: unknown[]) => {
+        const start = Date.now();
+        const out: unknown = Reflect.apply(value, target, args);
+        if (out && typeof (out as PromiseLike<unknown>).then === "function") {
+          const done = () => logSlowBook(prop, Date.now() - start);
+          (out as PromiseLike<unknown>).then(done, done);
+        }
+        return out;
+      };
+    },
+  });
+}
 export const bookStub = (env: Env, id: string) =>
-  env.BOOK.get(env.BOOK.idFromName(id));
+  timed(env.BOOK.get(env.BOOK.idFromName(id)));
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>
   epic ? `${id}~${epic}` : id;

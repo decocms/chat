@@ -1,5 +1,6 @@
 import { parsePersonEvent } from "../../../shared/person";
 import { authClock, type AuthClock } from "../auth/owner";
+import { noteRealtime } from "./realtimeState";
 export type PresenceUpdate = {
   people: { email: string; online: boolean }[];
   /** The full list a new socket gets first: it replaces what the app knew. */
@@ -117,10 +118,12 @@ export function createPersonalConnection(options: {
       return;
     const current = createSocket(options.url());
     socket = current;
+    noteRealtime("connecting");
     let opened = false;
     current.onopen = () => {
       if (!active || socket !== current || opened) return;
       opened = true;
+      noteRealtime("open");
       options.onConnected?.();
       clear(stable);
       stable = clock.schedule(() => {
@@ -160,6 +163,7 @@ export function createPersonalConnection(options: {
     current.onclose = () => {
       if (!active || socket !== current) return;
       socket = null;
+      noteRealtime("closed");
       clear(stable);
       stable = null;
       options.onDisconnected?.();

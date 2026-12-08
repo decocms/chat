@@ -71,7 +71,7 @@ import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
-import { aiSpend, growthMetrics, infraMonitor } from "./reports";
+import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
 import { addAgent, removeAgent, renameAgent } from "./agentAdmin";
@@ -999,6 +999,7 @@ export function services(
         .includes(room),
     aiSpend: () => aiSpend(env),
     infraMonitor: (window) => infraMonitor(env, window),
+    recordSends: (sends) => ctx.waitUntil(recordSends(env, email, sends)),
     growthMetrics: (window) => growthMetrics(env, window),
     costs: (window) => costsReport(env, window),
   };

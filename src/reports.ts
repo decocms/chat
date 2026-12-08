@@ -4,9 +4,12 @@
 // - product: Cloudflare's GraphQL analytics for the Worker `chat` (requests, errors, CPU/wall time, response bytes)
 //   and, in the zone CF_ZONE, only the requests to our own host (by kind, bandwidth by route, 5xx). The zone holds
 //   other sites too, so the zone-wide daily totals are not used. Needs CF_ANALYTICS_TOKEN (Account Analytics: Read,
-//   Zone Analytics: Read, Zone: Read); without it the report says so instead of showing numbers.
+//   Zone Analytics: Read, Zone: Read); without it the report says so instead of showing numbers. It also has the
+//   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
-import { AiSpend, type GrowthMetrics, type InfraMonitor, type InfraWindow } from "../shared/schemas";
+import { AiSpend, SendRecord, type GrowthMetrics, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
+import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
+import { fitDims } from "./track";
 import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
@@ -288,9 +291,26 @@ async function agentCallLine(env: Env, start: number, end: number) {
   return `\n- Chamadas de tool dos Claudes (últimas 24h, sem as escutas wait_for_messages/claude_rooms): **${total.n}** · ${r.results.map((x) => `${x.tool}/${x.client || "?"} ${x.n}`).join(" · ")}${cap}`;
 }
 
+/** Message sends as the browsers saw them (shared/sendMetrics.ts), the last 24 hours: the share that went wrong by
+ *  phase, p50 / p95 per phase, and the worst hour. */
+export async function sendsLine(env: Env, now: number) {
+  const rows = await sendRows(env, now - DAY, now);
+  const all = sendHealth(newestSends(rows).map((r) => r.rec), new Date(now - DAY).toISOString());
+  if (!all.sends) return "";
+  const share = (n: number) => `${n} (${((n / all.sends) * 100).toFixed(1)}%)`;
+  const q = (x: SendHealth["rpc_ms"]) => `${x.p50 ?? "?"} / ${x.p95 ?? "?"} ms`;
+  const worst = sendHours(rows, now)
+    .filter((h) => h.sends >= SEND_ALERT.minSends)
+    .sort((a, b) => (b.bad_pct ?? 0) - (a.bad_pct ?? 0))[0];
+  return `\n- Envios de mensagem vistos pelo navegador (últimas 24h): **${all.sends}**, com problema **${all.bad_pct}%**` +
+    `\n  - Comando sem resposta: ${share(all.no_answer)} · respondeu mas a cópia não chegou em 10 s: ${share(all.no_confirm)} · reenviados: ${share(all.retried)} · recusados pela sala: ${all.refused}` +
+    `\n  - p50 / p95: comando ${q(all.rpc_ms)} · resposta → cópia ${q(all.copy_ms)} · envio → cópia ${q(all.confirm_ms)}` +
+    (worst ? `\n  - Pior hora: ${worst.from.slice(11, 16)} UTC, ${worst.bad_pct}% de ${worst.sends}` : "");
+}
+
 export async function productReport(env: Env, now = Date.now()) {
   const { start, end } = yesterday(now);
-  const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
+  const head = `**⚙️ Produto · ${day(end - 1)}** (ontem, vs média diária dos 7 dias antes)\n\n${await issuesLine(env, start, end).catch((e: unknown) => `- Falhas reportadas pelos Claudes: não consegui ler (${reportError(e).slice(0, 160)})`)}${await sendsLine(env, now).catch((e: unknown) => `\n- Envios de mensagem: não consegui ler (${reportError(e).slice(0, 160)})`)}${await unblockLine(env, start, end).catch(() => "")}${await wsStateLine(env, now - DAY, now).catch(() => "")}${await agentCallLine(env, now - DAY, now).catch(() => "")}`;
   if (!env.CF_ANALYTICS_TOKEN) return `${head}\n\nSem números da Cloudflare ainda: falta o token de analytics (secret \`CF_ANALYTICS_TOKEN\`, leitura de analytics da conta e da zona ${env.CF_ZONE || "decocms.com"}).`;
   try {
     const iso = (ms: number) => new Date(ms).toISOString();
@@ -477,7 +497,42 @@ export async function infraMonitor(env: Env, window: InfraWindow, now = Date.now
     const n = (v: number | undefined) => (worker_error ? null : (v ?? 0));
     return { day, requests: n(w?.requests), errors: n(w?.errors), bytes: n(w?.bytes), cpu_p50_ms: w?.cpu ?? null, wall_p50_ms: w?.wall ?? null, visitors: visitors.get(day) ?? 0 };
   });
-  const result: InfraMonitor = { window, days, worker_error, generated_at: new Date(now).toISOString() };
+  let sends: Pick<InfraMonitor, "send_hours" | "send_last15" | "send_alert" | "send_error"> = { send_error: null };
+  try {
+    const rows = await sendRows(env, now - DAY, now);
+    const last15 = sendHealth(newestSends(rows.filter((r) => r.ts >= now - SEND_ALERT.windowMs)).map((r) => r.rec), new Date(now - SEND_ALERT.windowMs).toISOString());
+    sends = { send_hours: sendHours(rows, now), send_last15: last15, send_alert: sendAlert(last15), send_error: null };
+  } catch (e) {
+    sends = { send_error: reportError(e).slice(0, 300) };
+  }
+  const result: InfraMonitor = { window, days, worker_error, ...sends, generated_at: new Date(now).toISOString() };
   await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${worker_error ? 60 : 600}` } }));
   return result;
+}
+
+// ponytail: raw rows parsed in JS (one row per copy of a send); move to SQL if a day ever passes this.
+const SEND_ROWS_MAX = 100_000;
+/** The send records stored in [from, to), oldest first (test people left out). A row that is not a record is skipped. */
+export async function sendRows(env: Env, from: number, to: number) {
+  const r = await env.DB.prepare(`SELECT ts, dims FROM events WHERE name = ? AND ts >= ? AND ts < ? AND ${NOT_TEST} ORDER BY ts LIMIT ${SEND_ROWS_MAX}`)
+    .bind(SEND_EVENT, from, to)
+    .all<{ ts: number; dims: string | null }>();
+  return r.results.flatMap((x) => {
+    try {
+      const rec = SendRecord.safeParse(JSON.parse(x.dims ?? "null"));
+      return rec.success ? [{ ts: x.ts, rec: rec.data }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** POST /api/metrics/sends: one D1 `send` event per record copy (one batch). Never throws: the numbers are best effort. */
+export async function recordSends(env: Pick<Env, "DB">, email: string, sends: readonly SendRecord[]) {
+  const now = Date.now();
+  try {
+    await env.DB.batch(sends.map((r) => env.DB.prepare(`INSERT INTO events (name, user, dims, ts) VALUES (?, ?, ?, ?)`).bind(SEND_EVENT, email, fitDims(r), now)));
+  } catch (error) {
+    console.error("send records failed", { error: String(error) });
+  }
 }

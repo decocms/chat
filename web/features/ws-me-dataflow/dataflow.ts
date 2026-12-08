@@ -78,8 +78,11 @@ export {
   type Resume,
 } from "../../../shared/replica/sync";
 type CallEvent = Extract<RoomEvent, { t: "call" }>;
+/** `transport`: the request did not get an answer from the Worker (the content client's reason: "network",
+ *  "http 502", "no answer"); `error` is then "offline", as before. */
 export type CommandAnswer =
-  { ok: true; events: RoomEvent[] } | { ok: false; error: string };
+  | { ok: true; events: RoomEvent[] }
+  | { ok: false; error: string; transport?: string };
 export type DataflowApi = {
   byIds(roomId: string, ids: readonly number[]): Promise<MessagesByIds | null>;
   /** room.get: the room's state event, or null (it failed). */
@@ -88,7 +91,7 @@ export type DataflowApi = {
     thread: string,
     resume?: Resume,
   ): Promise<RoomStateEvent | null>;
-  /** room.command: null = no answer (offline). */
+  /** room.command: `error: "offline"` with `transport` (or null) = no answer. */
   command(roomId: string, command: RoomCommand): Promise<CommandAnswer | null>;
   /** room.here (best effort). peek: only a look from the Home (not online, reads nothing). */
   here(
@@ -115,9 +118,10 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
       const out = await client.call("room.command", { room: roomId, command });
       if (out.ok)
         return { ok: true, events: out.result.events.filter(isRoomEventValue) };
-      // Our own errors (not a member, refused, invalid) are an answer; a transport error is "offline".
+      // Our own errors (not a member, refused, invalid) are an answer; a transport error is "offline", with its
+      // reason for the send metrics (composer/sendMetrics.ts).
       return out.error.code === -32603
-        ? null
+        ? { ok: false, error: "offline", transport: out.error.message }
         : { ok: false, error: out.error.message };
     },
     async here(roomId, thread, here, peek) {

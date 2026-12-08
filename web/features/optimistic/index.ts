@@ -1,5 +1,6 @@
 import { writable } from "svelte/store";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
+import { CONFIRM_MS } from "../../../shared/sendMetrics";
 /**
  * The one optimistic primitive. Every action that changes the screen before the server answers (a hidden wait, a
  * reaction chip, a room marked read, a dismissed agent ask) goes through it the same way:
@@ -11,8 +12,9 @@ import { clientClock, type ClientClock } from "../../lib/client/clock";
  *   they settle together.
  */
 type Outcome = "ok" | "refused" | "lost";
-/** How long an answered (or lost) change stays drawn without the server's copy confirming it. */
-export const CONFIRM_MS = 10_000;
+/** How long an answered (or lost) change stays drawn without the server's copy confirming it (the send metrics read
+ *  the same value). */
+export { CONFIRM_MS };
 /** Errors that say the answer was lost, not that the change was refused: it may have run. */
 const LOST = new Set([
   "timeout",
