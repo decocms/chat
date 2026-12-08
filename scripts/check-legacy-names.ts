@@ -5,10 +5,8 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
-import { LEGACY_PRODUCT } from "../shared/legacyProduct";
-
-/** The old product name, built without spelling it (shared/legacyProduct.ts). */
-export const OLD_NAME = LEGACY_PRODUCT;
+/** The old product name, built from char codes so the literal never appears in the repo. */
+export const OLD_NAME = String.fromCharCode(118, 105, 98, 101, 98, 111, 111, 107);
 
 export type Hit = { file: string; line: number; text: string };
 

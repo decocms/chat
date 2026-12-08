@@ -41,7 +41,7 @@ test("original email/client grants and independent optional historical scopes re
     { email: "a@example.test", client: "CLI", sandbox: "legacy-name" },
     {
       email: "a@example.test",
-      client: SANDBOX_CLIENTS[1],
+      client: SANDBOX_CLIENTS[0],
       gid: "grant",
       sandbox: "worker",
       room: "room-id",

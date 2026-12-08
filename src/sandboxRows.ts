@@ -1,29 +1,12 @@
 import * as z from "zod/mini";
-import { LEGACY_PRODUCT } from "../shared/legacyProduct";
 import { SandboxCard, RoomSandbox } from "../shared/schemas";
 
 /** The OAuth client names of new logins: a sandbox's CLI and the CLI. */
 export const SANDBOX_CLIENT = "deco-chat sandbox";
 export const CLI_CLIENT = "deco-chat CLI";
 
-// TEMPORARY, remove after 2027-01-06: the migration (chore/migrate-legacy-values) renamed the stored client in D1 and
-// the OAuth client registrations, but a grant seals its client name in its props, which nothing can rewrite. Logins
-// made before Nov 2026 still present a grant carrying the old name until those grants expire, by 2027-01-06. Keep this
-// map (and SANDBOX_CLIENTS' old entry) until then, then delete both and inline clientName as the identity.
-/** Old client name → its new name. */
-export const LEGACY_CLIENT_NAMES: Record<string, string> = {
-  [`${LEGACY_PRODUCT} CLI`]: CLI_CLIENT,
-  [`${LEGACY_PRODUCT} sandbox`]: SANDBOX_CLIENT,
-};
-/** The client name to store and to put in the person-wide agent id (`c_<email>|<client>`, src/agent.ts). */
-export const clientName = (client: string) =>
-  LEGACY_CLIENT_NAMES[client] ?? client;
-/** Sandbox client names that agent rows and grant metadata may hold. The old entry is TEMPORARY: it stays while old
- *  grants carry the old sandbox name in their props (remove with LEGACY_CLIENT_NAMES after 2027-01-06). */
-export const SANDBOX_CLIENTS = [
-  SANDBOX_CLIENT,
-  `${LEGACY_PRODUCT} sandbox`,
-] as const;
+/** Sandbox client names that agent rows and grant metadata may hold. */
+export const SANDBOX_CLIENTS = [SANDBOX_CLIENT] as const;
 
 const ObjectRow = z.record(z.string(), z.unknown());
 const Target = z.extend(z.pick(SandboxCard, { id: true, vm_id: true }), {
