@@ -529,9 +529,6 @@ const EN: Readonly<Record<string, string>> = {
   "Um pedido, uma ideia, uma tarefa pra alguém… eu acho a sala e a thread certas.":
     "A request, an idea, a task for someone… I'll find the right room and thread.",
   "Achar a sala →": "Find the room →",
-  "Como seus amigos te chamam?": "What do your friends call you?",
-  "O pessoal e os agents vão te chamar assim.":
-    "People and agents will call you that.",
   "Seu nome": "Your name",
   Salvar: "Save",
   "Coloque sua foto": "Add your photo",
@@ -621,7 +618,6 @@ const EN: Readonly<Record<string, string>> = {
   "Tarefa sua esperando OK:": "Your task waiting for OK:",
   "Já resolvi (respondi em outro lugar, ou não é comigo)":
     "Done (I answered elsewhere, or it's not for me)",
-  "Seu agent conectou.": "Your agent is connected.",
   "Ele já enxerga esta sala. Liga ele aqui com ✻ Ligar agent no topo.":
     "It can already see this room. Turn it on here with ✻ Turn on agent at the top.",
   "Ele já enxerga as suas salas.": "It can already see your rooms.",
@@ -1406,7 +1402,6 @@ const EN: Readonly<Record<string, string>> = {
   "Sair de todos os aparelhos? Todo navegador e celular onde você entrou vai pedir login de novo, este também. Seus agents conectados continuam.":
     "Sign out everywhere? Every browser and phone you signed in on will ask you to log in again, this one too. Your connected agents stay.",
   remover: "remove",
-  "Conecte seu Claude": "Connect your Claude",
   "Salvando…": "Saving…",
   "Remover o token do Claude? Sandboxes que já têm o token continuam logados até você apagá-los.":
     "Remove the Claude token? Sandboxes that already have it stay logged in until you delete them.",
@@ -1540,24 +1535,71 @@ const EN: Readonly<Record<string, string>> = {
   "Encaminhado de {from}": "Forwarded from {from}",
   "Anexo: {name}": "Attachment: {name}",
   "Anexos: {names}": "Attachments: {names}",
-  // The first-run dialog over the home (web/features/onboarding).
-  "Passo {n} de 3": "Step {n} of 3",
+  // The guided onboarding (web/features/onboarding), word for word the deco.chat app's (decocms/chat-desktop#111).
   Continuar: "Continue",
   "Trocar foto": "Change photo",
-  "Adicionar foto (opcional)": "Add a photo (optional)",
   "Solte a imagem aqui": "Drop the image here",
-  "No deco.chat cada pessoa traz o próprio Claude: ele lê a sala, trabalha nas tarefas e te pergunta antes de agir. Cole isto no Claude Code, dentro da pasta do projeto:":
-    "In deco.chat everyone brings their own Claude: it reads the room, works on the tasks and asks you before acting. Paste this into Claude Code, inside the project folder:",
-  "Sua primeira sala": "Your first room",
-  "Uma sala por projeto: conversa, doc e tarefas. Diga o que é e com quem; quem você citar é convidado.":
-    "One room per project: chat, doc and tasks. Say what it is and with whom; anyone you name gets invited.",
-  "Criar a sala": "Create the room",
-  "Não foi possível salvar. Confira os dados e tente novamente.":
-    "Could not save. Check the details and try again.",
   "Ainda sem confirmação. Confira o estado atual antes de tentar novamente.":
     "Not confirmed yet. Review the current state before trying again.",
   "Conferi o estado atual": "I reviewed the current state",
-  "Fechar e ver a home": "Close and see the home",
+  "Passo {n} de 2": "Step {n} of 2",
+  "Antes de começar": "Before you start",
+  "Aqui você trabalha com seu time e com os agents. Cada projeto ganha uma sala, e seu Claude trabalha nela com você.":
+    "Here you work with your team and your agents. Each project gets a room, and your Claude works in it with you.",
+  "Cada sala tem conversa, doc e tarefas":
+    "Every room has chat, a doc and tasks",
+  "Use @ pra chamar uma pessoa ou um agent":
+    "Use @ to call a person or an agent",
+  "O que precisa de você aparece na caixa de entrada":
+    "What needs you shows up in your inbox",
+  "Nome e sobrenome": "First and last name",
+  "Seu @": "Your @",
+  "Nas mensagens, te chamam de @{handle}. Esse @ é só seu.":
+    "In messages, people call you @{handle}. That @ is yours alone.",
+  "É como te chamam nas mensagens. Esse @ é só seu.":
+    "It's how people call you in messages. That @ is yours alone.",
+  "Use 2 a 24 letras, números, ponto, _ ou -.":
+    "Use 2 to 24 letters, numbers, dots, _ or -.",
+  "Alguém já usa esse @.": "Someone already has that @.",
+  "Salas da sua empresa": "Your company's rooms",
+  "Quem tem e-mail @{domain} pode entrar nestas salas. Entre nas que fazem sentido pra você.":
+    "Anyone with an @{domain} email can join these rooms. Join the ones that matter to you.",
+  "Buscar sala": "Search rooms",
+  "Nenhuma sala com “{q}”.": "No room matches “{q}”.",
+  "Na sala": "Joined",
+  "Entrando…": "Joining…",
+  "Não deu pra entrar.": "Couldn't sign in.",
+  "Sua primeira sala": "Your first room",
+  "Conte o que é o projeto e com quem. Quem você citar recebe o convite.":
+    "Say what the project is and who's in it. Anyone you name gets invited.",
+  "Carregando salas…": "Loading rooms…",
+  "Criar uma sala": "Create a room",
+  "Criar e continuar": "Create and continue",
+  "aberta por {name}": "opened by {name}",
+  "{n} de {total}": "{n} of {total}",
+  "Pular tour": "Skip tour",
+  "Menções, pedidos e respostas dos agents, de todas as salas, chegam aqui.":
+    "Mentions, requests and agent replies from every room land here.",
+  "Cada quadrado é uma sala. Clique com o botão direito pra editar, mover pra uma pasta ou arquivar.":
+    "Each tile is a room. Right-click to edit it, move it to a folder or archive it.",
+  Tópicos: "Topics",
+  "Cada assunto da sala vira um tópico, com dono e status.":
+    "Each subject in the room becomes a topic, with an owner and a status.",
+  "Escreva aqui": "Write here",
+  "Sua mensagem vai pra sala toda. Com @, você chama uma pessoa ou um agent.":
+    "Your message goes to the whole room. Use @ to call a person or an agent.",
+  "O doc da sala": "The room's doc",
+  "O que a sala decidiu fica escrito aqui. Pessoas e agents editam o mesmo doc.":
+    "What the room decided is written down here. People and agents edit the same doc.",
+  "Um projeto novo começa aqui. Quem você citar recebe o convite.":
+    "Start a new project here. Anyone you name gets an invite.",
+  "Procure salas, mensagens e pessoas. Atalho: {key}K.":
+    "Search rooms, messages and people. Shortcut: {key}K.",
+  "Guia e tour": "Guide and tour",
+  "Aqui ficam o guia do deco.chat e este tour, se quiser ver de novo.":
+    "The deco.chat guide lives here, and so does this tour if you want it again.",
+  "Abrir o guia": "Open the guide",
+  "Ver o tour": "Show the tour",
   // Where a message was sent from (shared/sentVia.ts): the app's name is the same in both languages.
   "via {app}": "via {app}",
   "Mostrar de onde envio minhas mensagens": "Show where I send messages from",

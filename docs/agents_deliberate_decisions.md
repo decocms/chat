@@ -5486,3 +5486,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The column is per room, not per person: only your own DM reads it, where you are the only person. A deleted done post keeps the column until you read the room.
 - Undo: revert the commit (the column stays unused).
 - Status: open
+
+### 2026-12-08 · feat/onboarding-parity-desktop · The web onboarding is the app's, 1:1
+
+- Agent: claude-opus-5-5
+- Context: Rafael asked for the same onboarding on the web as in the deco.chat app (decocms/chat-desktop#111), "1:1": the login on the deco green, "Antes de começar" with the name and the @, the company's rooms, and an 8-stop tour. The web already had a first run (name and photo, "Conecte seu Claude", "Sua primeira sala") and a plain login card. He did not say what happens to the web's own steps, or how the web, which has no browser window of its own, knows a login is new.
+- Decision:
+  - The web's first run is replaced, not extended. The photo and "Conecte seu Claude" steps are gone; a photo is in Settings, and the Home still shows "Conecte seu agent". "Sua primeira sala" is now the field of the rooms step, as in the app.
+  - Who sees it: the same people as before (a person with no room, who did not finish or skip it on this browser, `vb.obDone`). The app shows it after a login made in its window; the web cannot tell, and this keeps the people who already use the web out of it.
+  - The dialog lives in `AppShell`, not in the Home: joining a room turns the Home into the Inbox, which unmounted the old dialog.
+  - Joining a room in the list does not open it (the app's one-tap Entrar). When the dialog ends, the first room joined in it opens, so the tour can show a room's topics, composer and doc. A created room opens as before.
+  - The tour stands for the room's own welcome (`vb.welcomed.<email>`, agents/room.ts), which is marked as seen when the onboarding ends, so two tours do not show at once.
+  - The rail's guide button is now a menu: "Abrir o guia" (the old click) and "Ver o tour", as the app's 📖 menu.
+  - The login page says why a sign-in failed in the app's words. For that, `/auth/studio/callback` adds the failed step to the login URL (`?error=studio&step=<step>`, also `denied` when the person said no on Studio), `GET /auth/context` returns it as `step`, and "Ver detalhes" shows it. An unverified email keeps the web's own message, which says what to do.
+  - The brand pictures (bolt, Dex, the two deco marks) are the app's files from Figma (`public/onboarding/`).
+  - No `track()`: the browser app has no event path (as the earlier entries). The routes it calls track themselves (`org_room_joined`, `book_created`).
+- Other options: keep the web's steps and add the app's around them (not 1:1); show it to everyone once (every current web user would get it on the next load); a new route to check if an @ is free as you type (the app has none either: it says "taken" when Continuar saves).
+- Risk: low. It shows only to new people. The guide button needs one more click.
+- Undo: revert the commit.
+- Status: open

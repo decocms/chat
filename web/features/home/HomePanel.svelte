@@ -48,9 +48,7 @@
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
-  import Onboarding from "../onboarding/Onboarding.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
-  import { createOnboardingSession } from "../onboarding/session";
   import RoomRow from "../app-navigation/RoomRow.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { createApplicationCopy } from "../application/copy";
@@ -70,7 +68,6 @@
     pwa,
     personal,
     rooms,
-    profile,
     creator,
     lang,
     ago,
@@ -101,16 +98,6 @@
     }),
   );
   const mobile = new MediaQuery(MOBILE_QUERY);
-  const onboarding = untrack(() => {
-      let storage: Storage | null = null;
-      try {
-        storage = localStorage;
-      } catch {
-        /* Browser storage may be disabled. */
-      }
-      return createOnboardingSession(personal, profile, creator, { storage });
-    }),
-    onboardingView = onboarding.state;
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -367,16 +354,12 @@
   let mounted = false,
     agentTimer: ReturnType<typeof setTimeout> | undefined,
     copyStatus = $state("");
-  onDestroy(() => {
-    onboarding.dispose();
-  });
   onMount(() => {
     mounted = true;
     void personal.refresh();
     const poll = () => {
       if (!mounted) return;
-      if (!$onboardingView.visible && !$account.agents?.agents.length)
-        void personal.refreshAgents();
+      if (!$account.agents?.agents.length) void personal.refreshAgents();
       agentTimer = setTimeout(poll, 15_000);
     };
     poll();
@@ -445,8 +428,6 @@
 <svelte:head
   ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
 >
-<!-- The first run is a dialog over this Home, not a page of its own (Valls). -->
-<Onboarding owner={onboarding} {lang} />
 {#if mobile.current && !$account.me && !$account.error}
   <!-- A phone while your account loads: the list's bar, title on the left (Gimenes #3878). -->
   <HomeSkeleton label={text("loading")} title={text("chatsTitle")} chats />

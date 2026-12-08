@@ -20,10 +20,22 @@ export const ZOOM_PROPERTIES = ["--zoom-x", "--zoom-y", "--zoom-s", "--zoom-w"];
  *  and below the drawn ones, the same way. Nothing else. */
 export const INBOX_WINDOW_SOURCE = "web/features/room-sidebar/windowStyle.ts";
 export const INBOX_WINDOW_PROPERTIES = ["--inbox-before", "--inbox-after"];
+/** The onboarding's tour (Rafael, the deco.chat app's tour, decocms/chat-desktop#111): this one file may place the lit
+ *  area and its card over the page the same way. Nothing else. */
+export const TOUR_SOURCE = "web/features/onboarding/tourStyle.ts";
+export const TOUR_PROPERTIES = [
+  "--tour-x",
+  "--tour-y",
+  "--tour-w",
+  "--tour-h",
+  "--tour-card-x",
+  "--tour-card-y",
+];
 const STYLE_PROPERTY_SOURCES: Record<string, string[]> = {
   [HOLO_SOURCE]: HOLO_PROPERTIES,
   [ZOOM_SOURCE]: ZOOM_PROPERTIES,
   [INBOX_WINDOW_SOURCE]: INBOX_WINDOW_PROPERTIES,
+  [TOUR_SOURCE]: TOUR_PROPERTIES,
 };
 import ts from "typescript";
 import { parse } from "svelte/compiler";
