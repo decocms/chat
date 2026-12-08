@@ -106,7 +106,8 @@
 
   type Tone = "on" | "warn" | "off" | "bad";
   const STATUS_TONE: Record<Tone, string> = {
-    on: "font-medium text-success",
+    // Listening and working: the lime dot carries the tone. Lime as small text fails WCAG AA on light: the label is gray.
+    on: "font-medium text-foreground",
     // The warning colour as small text on the sidebar fails WCAG AA (axe color-contrast): its dot carries the tone.
     warn: "font-medium text-foreground",
     off: "text-muted-foreground",

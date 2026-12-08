@@ -83,7 +83,7 @@
         mark="✻"
         tint={false}
         class={presence.live
-          ? "text-sm font-normal text-success"
+          ? "text-sm font-normal text-foreground"
           : presence.on
             ? "text-sm font-normal text-warning"
             : "text-sm font-normal text-muted-foreground"}
