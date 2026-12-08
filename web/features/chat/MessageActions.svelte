@@ -303,6 +303,7 @@
         {#if floating}<EmojiPicker
             t={vb.t}
             bind:open={picking}
+            account={me}
             onpick={(emoji) => react(emoji)}
             side="top"
             align="end"

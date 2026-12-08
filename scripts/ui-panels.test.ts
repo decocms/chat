@@ -28,6 +28,11 @@ import { createFilesSession } from "../web/features/files/session";
 import type { FilesProps } from "../web/features/files/types";
 import type { PeopleAction } from "../web/features/people/model";
 import { createComposerDrafts } from "../web/features/composer/drafts";
+import {
+  loadEmojiCatalog,
+  resetEmojiCatalog,
+} from "../web/features/composer/emojiCatalog";
+import { EMOJI } from "../shared/emoji";
 import { editingMessage, startEditing } from "../web/features/chat/editing";
 import { appFocusRequest } from "../web/features/room-layout/focus";
 
@@ -7290,7 +7295,7 @@ describe("composer ownership and interactions", () => {
     expect(picker?.dataset.emojiPicker).toBe("popover");
     expect(picker?.dataset.slot).toBe("popover-content");
     const fire = picker!.querySelector<HTMLButtonElement>(
-      'button[aria-label=":fire:"]',
+      'button[data-emoji="🔥"]',
     )!;
     expect(fire !== null).toBe(true);
     fire.click();
@@ -7458,6 +7463,174 @@ describe("composer ownership and interactions", () => {
     } finally {
       happy.setViewport({ width: 1024, height: 768 });
     }
+  }, 30_000);
+  test("before the full list loads the picker shows the fixed :shortcode: set; then every emoji by category with a jump bar, a search in Portuguese and English (Enter picks the first) and your recent emojis first", async () => {
+    resetEmojiCatalog();
+    const room = fixture();
+    let desk = renderComposer(room);
+    const open = async () => {
+      desk.target
+        .querySelector<HTMLButtonElement>("[data-composer-emoji]")!
+        .click();
+      flushSync();
+      await tick();
+      // The last one: a picker that just closed may still be on its way out.
+      return [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-emoji-picker="popover"]',
+        ),
+      ].at(-1)!;
+    };
+    let popover = await open();
+    let grid = popover.querySelector<HTMLElement>("[data-emoji-grid]")!;
+    // Still loading: the fixed set, flat, with no jump bar.
+    expect(grid.hasAttribute("data-emoji-loaded")).toBe(false);
+    expect(popover.querySelectorAll("[data-emoji]").length).toBe(
+      new Set(Object.values(EMOJI)).size,
+    );
+    expect(popover.querySelector("[data-emoji-jump]")).toBeNull();
+    expect(
+      popover.querySelector('[data-emoji="🔥"]')?.getAttribute("aria-label"),
+    ).toBe(":fire:");
+    await loadEmojiCatalog();
+    flushSync();
+    expect(grid.hasAttribute("data-emoji-loaded")).toBe(true);
+    const categories = () =>
+      [...popover.querySelectorAll<HTMLElement>("[data-emoji-category]")].map(
+        (section) => section.dataset.emojiCategory,
+      );
+    expect(categories()).toEqual([
+      "smileys",
+      "people",
+      "nature",
+      "food",
+      "activities",
+      "travel",
+      "objects",
+      "symbols",
+      "flags",
+    ]);
+    expect(
+      [...popover.querySelectorAll("[data-emoji-category] h3")].map((h) =>
+        h.textContent?.trim(),
+      ),
+    ).toEqual([
+      "Rostos e emoções",
+      "Pessoas",
+      "Animais e natureza",
+      "Comida e bebida",
+      "Atividades",
+      "Viagens e lugares",
+      "Objetos",
+      "Símbolos",
+      "Bandeiras",
+    ]);
+    expect(
+      [...popover.querySelectorAll("[data-emoji-jump-to]")].map((b) =>
+        b.getAttribute("aria-label"),
+      ),
+    ).toEqual([
+      "Rostos e emoções",
+      "Pessoas",
+      "Animais e natureza",
+      "Comida e bebida",
+      "Atividades",
+      "Viagens e lugares",
+      "Objetos",
+      "Símbolos",
+      "Bandeiras",
+    ]);
+    expect(popover.querySelectorAll("[data-emoji]").length).toBeGreaterThan(
+      1900,
+    );
+    // Rows of eight; a row off screen skips layout and paint.
+    const row = grid.querySelector<HTMLElement>("[data-emoji-row]")!;
+    expect(row.children).toHaveLength(8);
+    expect(row.className).toContain("[content-visibility:auto]");
+    const cat = popover.querySelector('[data-emoji="🐱"]')!;
+    expect(cat.getAttribute("aria-label")).toBe("rosto de gato");
+    expect(cat.getAttribute("title")).toContain("rosto de gato :");
+    const search = popover.querySelector<HTMLInputElement>("input")!;
+    const type = (value: string) => {
+      search.value = value;
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      flushSync();
+      return [...popover.querySelectorAll<HTMLElement>("[data-emoji]")].map(
+        (cell) => cell.dataset.emoji,
+      );
+    };
+    expect(type("gato")[0]).toBe("🐈");
+    expect(popover.querySelector("[data-emoji-jump]")).toBeNull();
+    expect(type("cachorro")[0]).toBe("🐕");
+    expect(type("dog").slice(0, 2).sort()).toEqual(["🐕", "🐶"].sort());
+    expect(type(":tada:")[0]).toBe("🎉");
+    expect(type("zzzz-nada")).toEqual([]);
+    expect(popover.textContent).toContain("Nenhum emoji encontrado");
+    expect(type("coração")[0]).toBe("❤️");
+    search.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await tick();
+    flushSync();
+    await dialogClosed();
+    expect(desk.target.querySelector("textarea")!.value).toBe("❤️");
+    // A new picker: the full list right away, Recentes first with the emoji you picked.
+    desk.destroy();
+    desk.target.remove();
+    document.body.innerHTML = "";
+    desk = renderComposer(room);
+    popover = await open();
+    grid = popover.querySelector<HTMLElement>("[data-emoji-grid]")!;
+    expect(grid.hasAttribute("data-emoji-loaded")).toBe(true);
+    expect(categories()[0]).toBe("recent");
+    expect(
+      popover.querySelector<HTMLElement>(
+        '[data-emoji-category="recent"] [data-emoji]',
+      )?.dataset.emoji,
+    ).toBe("❤️");
+    expect(
+      popover
+        .querySelector('[data-emoji-jump-to="recent"]')
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    // The arrows move between the emojis: right to the next, down a row.
+    const cells = [...popover.querySelectorAll<HTMLElement>("[data-emoji]")];
+    search.focus();
+    popover.querySelector("input")!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(document.activeElement).toBe(cells[0]);
+    cells[0].dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    // Recentes has one emoji: down goes to the first row of Rostos e emoções.
+    expect((document.activeElement as HTMLElement).dataset.emoji).toBe("😀");
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect((document.activeElement as HTMLElement).dataset.emoji).toBe("😃");
+    // A recent emoji is kept per account.
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(`vb.emoji.recent.${room.me}`) ?? "[]",
+      ),
+    ).toEqual(["❤️"]);
   }, 30_000);
   test("# suggests rooms then this room's threads, filters as you type, inserts the link, and the sent link is the room's chip", async () => {
     const room: Room = { ...fixture(), id: "abcdef12" };

@@ -16,7 +16,6 @@ import {
   mentionSegments,
   mentionKey,
   emojiTyped,
-  emojiPicks,
   insertAt,
   matchingMessage,
   enterSends,
@@ -208,9 +207,6 @@ test("mention aliases exclude self, include own sandbox, match labels and cap ei
       ?.items.filter((item) => item.agent)
       .map((item) => item.handle),
   ).toEqual(["me-claude", "jose-claude"]);
-  expect(emojiPicks(":thumbsup:").some((item) => item.emoji === "👍")).toBe(
-    true,
-  );
   expect(insertAt("hello world", 6, 11, "🔥")).toEqual({
     text: "hello 🔥",
     caret: 8,
