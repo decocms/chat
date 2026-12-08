@@ -185,6 +185,7 @@ function fixture() {
     }[];
   return {
     book,
+    store,
     d1,
     files,
     ops,
@@ -237,6 +238,29 @@ test("a good token posts one quiet line named after the webhook, as a webhook an
   expect(
     (await f.ops.list(room, "main")).hooks[0]!.last_used_at,
   ).toBeGreaterThan(0);
+});
+
+test("a webhook on the main thread posts a plain main line: thread main, no new thread, and only main lists it", async () => {
+  const f = fixture();
+  const epic = f.book.createEpic("Release", [], [creator]);
+  const onEpic = await f.ops.create(room, epic, "Epic hook");
+  if ("status" in onEpic) throw Error(onEpic.error);
+  const { h, path } = await made(f);
+  expect(h.thread).toBe("main");
+  const before = f.book.epics().length;
+  expect((await f.post(path, { text: "nightly ok" })).status).toBe(200);
+  const line = f.store
+    .query(`SELECT thread, agent_kind FROM messages WHERE text = 'nightly ok'`)
+    .get();
+  expect(line).toEqual({ thread: "main", agent_kind: "webhook" });
+  // A post in main is not a thread start: no epic is made from it.
+  expect(f.book.epics().length).toBe(before);
+  expect((await f.ops.list(room, "main")).hooks.map((x) => x.name)).toEqual([
+    "Deploys",
+  ]);
+  expect((await f.ops.list(room, epic)).hooks.map((x) => x.name)).toEqual([
+    "Epic hook",
+  ]);
 });
 
 test("the token also works as a Bearer header on /hooks/<id>", async () => {

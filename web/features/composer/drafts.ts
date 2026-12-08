@@ -178,6 +178,30 @@ const memoryOnly: DraftStore = {
   all: () => [],
   clear: () => {},
 };
+/** The one line a list shows for a draft: the typed text, else the name of its first quote or file ("" for no draft:
+ *  only spaces, or a reply alone). */
+function draftLine(
+  text: string,
+  quotes: readonly ComposerQuote[],
+  files: readonly PendingAttachment[] = [],
+) {
+  return (
+    flatText(text, null, undefined, (ms) => chatMoment(deviceLocale(), ms))
+      .replace(/\s+/g, " ")
+      .trim() ||
+    quotes[0]?.label ||
+    quotes[0]?.text ||
+    files[0]?.name ||
+    ""
+  );
+}
+/** `next`, or `previous` when it holds the same pairs: a list that reads it does not draw again for nothing. */
+function same<V>(previous: Map<string, V> | undefined, next: Map<string, V>) {
+  if (!previous || previous.size !== next.size) return next;
+  for (const [key, value] of next)
+    if (!previous.has(key) || previous.get(key) !== value) return next;
+  return previous;
+}
 /** Account-owned drafts. A component attaches only a focus callback; it does not own canonical room data. The text
  *  and the reply of each draft are also kept in `store` (localStorage in the app), so they come back after the person
  *  leaves the room or the thread, reloads, or closes the app (Gimenes #4172). */
@@ -193,9 +217,37 @@ export function createComposerDrafts(
     nextAttachment = 0,
     uploads = 0;
   const entries = new Map<string, ComposerEntry>();
+  // Every change of a draft or an outbox (each keystroke too).
   const changes = writable(0);
+  // Only what a room's thread list shows (Sidebar.svelte): `unsent` and `sending`. A keystroke in an open composer
+  // costs the list nothing; a big room drew its ~600 rows again on each one (80 ms a key).
+  const unsentChanges = writable(0);
+  const sendingChanges = writable(0);
   const subscriptions = new Map<string, () => void>();
   const changed = () => changes.update((value) => value + 1);
+  const unsentChanged = () => unsentChanges.update((value) => value + 1);
+  const sendingChanged = () => sendingChanges.update((value) => value + 1);
+  // What `unsent` shows of each entry, as last told. A draft with a composer on screen tells only that it is there:
+  // its thread is the open one, whose row hides the draft (InboxList). Its text counts again when the composer goes.
+  const marks = new Map<string, string>();
+  const onScreen = new Set<string>();
+  const markOf = (id: string, entry: ComposerEntry) => {
+    const s = get(entry.state);
+    if (!onScreen.has(id)) return draftLine(s.text, s.quotes, s.attachments);
+    return s.text.trim() || s.quotes.length || s.attachments.length
+      ? "\u0000"
+      : "";
+  };
+  function remark(id: string) {
+    const entry = entries.get(id);
+    const next = entry ? markOf(id, entry) : "";
+    if ((marks.get(id) ?? "") === next) return;
+    if (next) marks.set(id, next);
+    else marks.delete(id);
+    unsentChanged();
+  }
+  let lastUnsent: { at: string; map: Map<string, string> } | undefined;
+  let lastSending: { at: string; map: Map<string, number> } | undefined;
   const orphaned = (scope: ComposerScope, room: Room) =>
     scope.account === room.me &&
     scope.roomId === room.id &&
@@ -270,6 +322,8 @@ export function createComposerDrafts(
     inputScope: ComposerScope,
     storageAvailable = true,
     saved: readonly OutboxItem[] = [],
+    /** A composer came on screen for this draft (`true`) or left it. */
+    onscreen?: (shown: boolean) => void,
   ): ComposerEntry {
     const scope = Object.freeze({ ...inputScope });
     const state = writable<ComposerState>(
@@ -622,8 +676,10 @@ export function createComposerDrafts(
         const token = Symbol();
         focusToken = token;
         focus = callback;
+        onscreen?.(true);
         return () => {
           if (focusToken === token) {
+            onscreen?.(false);
             focus = undefined;
             focusToken = undefined;
             room = undefined;
@@ -922,6 +978,8 @@ export function createComposerDrafts(
   }
   return {
     changes: { subscribe: changes.subscribe },
+    unsentChanges: { subscribe: unsentChanges.subscribe },
+    sendingChanges: { subscribe: sendingChanges.subscribe },
     orphans(room: Room): OrphanDraft[] {
       return [...entries.values()]
         .filter((entry) => {
@@ -957,27 +1015,19 @@ export function createComposerDrafts(
       entry.dispose();
       // Its unsent messages go with it, also from the browser.
       outboxStore.write(id, []);
+      onScreen.delete(id);
       changed();
+      remark(id);
+      sendingChanged();
       return true;
     },
     /** The threads of a room that hold an unsent draft on this device, each with the one line a list shows for it:
      *  the typed text, else the name of its first quote or file. Only spaces, or a reply alone, is not a draft. A
      *  composer that was opened (an entry) answers for its thread, with its files; the browser's copy answers for the
-     *  other threads (after a reload). `changes` tells when to read it again. */
+     *  other threads (after a reload). `unsentChanges` tells when to read it again; the same Map comes back while
+     *  nothing in it changed. */
     unsent(account: string, roomId: string): Map<string, string> {
       const out = new Map<string, string>();
-      const line = (
-        text: string,
-        quotes: readonly ComposerQuote[],
-        files: readonly PendingAttachment[] = [],
-      ) =>
-        flatText(text, null, undefined, (ms) => chatMoment(deviceLocale(), ms))
-          .replace(/\s+/g, " ")
-          .trim() ||
-        quotes[0]?.label ||
-        quotes[0]?.text ||
-        files[0]?.name ||
-        "";
       const add = (thread: string, value: string) => {
         if (value) out.set(thread, value);
       };
@@ -995,19 +1045,22 @@ export function createComposerDrafts(
           scope[1] === roomId &&
           typeof scope[2] === "string"
         )
-          add(scope[2], line(draft.text, draft.quotes));
+          add(scope[2], draftLine(draft.text, draft.quotes));
       }
       for (const entry of entries.values()) {
         if (entry.scope.account !== account || entry.scope.roomId !== roomId)
           continue;
         const s = get(entry.state);
-        add(entry.scope.thread, line(s.text, s.quotes, s.attachments));
+        add(entry.scope.thread, draftLine(s.text, s.quotes, s.attachments));
       }
-      return out;
+      const at = JSON.stringify([account, roomId]);
+      const map = same(lastUnsent?.at === at ? lastUnsent.map : undefined, out);
+      lastUnsent = { at, map };
+      return map;
     },
     /** When you last sent in each thread of a room, from the messages the room has not echoed yet (outbox.ts): the
      *  room's inbox moves that thread to the top at once, before the room's copy arrives. `changes` tells when to read
-     *  it again. */
+     *  it again (`sendingChanges` only for this). */
     sending(account: string, roomId: string): Map<string, number> {
       const out = new Map<string, number>();
       for (const entry of entries.values()) {
@@ -1016,7 +1069,13 @@ export function createComposerDrafts(
         for (const item of get(entry.outbox))
           out.set(item.thread, Math.max(out.get(item.thread) ?? 0, item.ts));
       }
-      return out;
+      const at = JSON.stringify([account, roomId]);
+      const map = same(
+        lastSending?.at === at ? lastSending.map : undefined,
+        out,
+      );
+      lastSending = { at, map };
+      return map;
     },
     entry(scope: ComposerScope) {
       const id = key(scope);
@@ -1042,9 +1101,15 @@ export function createComposerDrafts(
             subscriptions.delete(key(empty.scope));
             empty.dispose();
             entries.delete(key(empty.scope));
+            onScreen.delete(key(empty.scope));
+            remark(key(empty.scope));
           } else return makeEntry(scope, false);
         }
-        entry = makeEntry(scope, true, outboxStore.read(id));
+        entry = makeEntry(scope, true, outboxStore.read(id), (shown) => {
+          if (shown) onScreen.add(id);
+          else onScreen.delete(id);
+          remark(id);
+        });
         entries.set(id, entry);
         const saved = store.read(id);
         if (
@@ -1062,8 +1127,12 @@ export function createComposerDrafts(
           saved?.quotes ?? [],
           saved?.replyId,
         ]);
+        // What the list showed for this thread (from the browser's copy) stays: no change to tell.
+        marks.set(id, markOf(id, entry));
+        if (!marks.get(id)) marks.delete(id);
         const unsubscribe = entry.state.subscribe((s) => {
           changed();
+          remark(id);
           const now = JSON.stringify([s.text, s.quotes, s.replyId]);
           if (now === last) return;
           last = now;
@@ -1083,6 +1152,7 @@ export function createComposerDrafts(
             return;
           }
           changed();
+          sendingChanged();
           outboxStore.write(id, items);
         });
         subscriptions.set(id, () => {
@@ -1102,7 +1172,11 @@ export function createComposerDrafts(
       uploadQueue.length = 0;
       for (const controller of controllers) controller.abort();
       controllers.clear();
+      marks.clear();
+      onScreen.clear();
       changed();
+      unsentChanged();
+      sendingChanged();
     },
     dispose() {
       active = false;

@@ -22,6 +22,7 @@
     side = "top",
     align = "end",
     keepFocusOnPick = false,
+    account,
     ...data
   }: {
     t: (text: string) => string;
@@ -35,6 +36,8 @@
     align?: "start" | "center" | "end";
     /** The pick moves focus itself (into a text field): closing after a pick leaves it there, not on the button. */
     keepFocusOnPick?: boolean;
+    /** Whose recent emojis to show first (Recentes). */
+    account?: string;
     [key: `data-${string}`]: string | undefined;
   } = $props();
   const narrow = new MediaQuery(MOBILE_QUERY),
@@ -109,7 +112,7 @@
       class="gap-2 px-3 pb-3 font-sans text-sm text-foreground"
     >
       <SheetTitle class="sr-only">{t("Emoji")}</SheetTitle>
-      <EmojiGrid {t} bind:search bind:grid onpick={choose} />
+      <EmojiGrid {t} {account} sheet bind:search bind:grid onpick={choose} />
     </DrawerContent>
   </Drawer>{:else}<Popover bind:open>
     {#if trigger}<PopoverTrigger>
@@ -126,8 +129,8 @@
       {...data}
       onOpenAutoFocus={focusSearch}
       onCloseAutoFocus={closeFocus}
-      class="flex w-80 max-w-[calc(100vw-16px)] flex-col gap-2 p-3 font-sans text-sm text-foreground duration-150 ease-out data-instant:animate-none"
+      class="flex w-88 max-w-[calc(100vw-16px)] flex-col gap-2 p-3 font-sans text-sm text-foreground duration-150 ease-out data-instant:animate-none"
     >
-      <EmojiGrid {t} bind:search bind:grid onpick={choose} />
+      <EmojiGrid {t} {account} bind:search bind:grid onpick={choose} />
     </PopoverContent>
   </Popover>{/if}

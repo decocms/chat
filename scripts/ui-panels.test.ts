@@ -28,6 +28,11 @@ import { createFilesSession } from "../web/features/files/session";
 import type { FilesProps } from "../web/features/files/types";
 import type { PeopleAction } from "../web/features/people/model";
 import { createComposerDrafts } from "../web/features/composer/drafts";
+import {
+  loadEmojiCatalog,
+  resetEmojiCatalog,
+} from "../web/features/composer/emojiCatalog";
+import { EMOJI } from "../shared/emoji";
 import { editingMessage, startEditing } from "../web/features/chat/editing";
 import { appFocusRequest } from "../web/features/room-layout/focus";
 
@@ -3012,7 +3017,7 @@ describe("chat", () => {
     for (const column of columns)
       expect(column.classList).toContain("max-h-10");
   });
-  test("seen faces hang under the message in the group gap (no row of height, no gutter); chips or a status keep the row", () => {
+  test("seen faces get a short line of their own under the message (no gutter); chips or a status keep the row", () => {
     const pass = (msg_id: number, email = "agent@test") => ({
       msg_id,
       email,
@@ -3055,10 +3060,10 @@ describe("chat", () => {
       target.querySelector<HTMLElement>(`[data-reaction-row="${id}"]`)!;
     for (const id of [1, 4]) {
       expect(row(id).hasAttribute("data-faces-only")).toBe(true);
-      // Under the message, right-aligned, in the 24px gap: no height of its own.
-      expect(row(id).classList).toContain("absolute");
-      expect(row(id).classList).toContain("top-full");
-      expect(row(id).classList).toContain("right-0");
+      // The same 24px row as chips, under the text, right-aligned: it does not hang over the next message (Gimenes).
+      expect(row(id).className).not.toContain("absolute");
+      expect(row(id).classList).toContain("min-h-6");
+      expect(row(id).classList).toContain("justify-end");
     }
     for (const id of [2, 3]) {
       expect(row(id).hasAttribute("data-faces-only")).toBe(false);
@@ -3098,7 +3103,7 @@ describe("chat", () => {
     });
     const article = (id: number) =>
       target.querySelector<HTMLElement>(`#m${id}`)!.classList;
-    expect(article(2).contains("pt-1.5")).toBe(true);
+    expect(article(2).contains("pt-0")).toBe(true);
     expect(article(2).contains("mt-5")).toBe(false);
     for (const id of [1, 3, 4, 5]) {
       expect(article(id).contains("mt-5")).toBe(true);
@@ -3213,9 +3218,19 @@ describe("chat", () => {
     expect(row?.className).toContain("min-h-6");
     expect(row?.className.split(/\s+/)).not.toContain("absolute");
     expect(row?.className.split(/\s+/)).not.toContain("hidden");
-    // 8px above it, like a question's text and its pills: it does not stick to the text or the choices.
-    expect(row?.className.split(/\s+/)).toContain("mt-2");
+    // Under text, no margin (the body drops its space-y before the row, Gimenes); under an image or a question's
+    // choices (or any card), 8px, so the chips do not touch them.
+    expect(
+      target.querySelector<HTMLElement>("#m9 [data-message-body]")!.className,
+    ).toContain("[&>:has(+[data-reaction-row])]:mb-0");
+    expect(row?.className.split(/\s+/)).not.toContain("mt-2");
     expect(row?.className.split(/\s+/)).not.toContain("-mt-1");
+    expect(row?.className.split(/\s+/)).toContain(
+      "[[data-message-attachments]+&]:mt-2",
+    );
+    expect(row?.className.split(/\s+/)).toContain(
+      "[[data-interactive-state]+&]:mt-2",
+    );
     // A click reacts; on yours it takes it back (the same toggle).
     bar(10).querySelector<HTMLElement>('[data-quick-react="😂"]')!.click();
     bar(12).querySelector<HTMLElement>('[data-quick-react="🚀"]')!.click();
@@ -6496,6 +6511,112 @@ describe("stable sidebar integration", () => {
     }
     rendered.destroy();
   }, 30_000);
+  test("the room's name on top opens the main thread's menu: the room's link and Webhooks, which opens the dialog bound to main", async () => {
+    const notices: string[] = [];
+    const rendered = sidebar(fixture(), {
+      vb: {
+        ...vb,
+        epicBusy: () => null,
+        waitsIn: () => [],
+        needsYouIn: () => 0,
+        notice: (text) => notices.push(text),
+      },
+    });
+    const asked: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        asked.push(new URL(String(input), "http://x").pathname);
+        return Response.json({ hooks: [] });
+      },
+      { preconnect: () => {} },
+    ) as typeof fetch;
+    const copied: string[] = [];
+    window.navigator.clipboard.writeText = async (text) => {
+      copied.push(text);
+    };
+    const header =
+      rendered.target.querySelector<HTMLElement>("[data-room-home]")!;
+    expect(header.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
+    const open = async (via: "pointer" | "keyboard" | "touch") => {
+      if (via === "keyboard") {
+        header.focus();
+        header.dispatchEvent(
+          new window.KeyboardEvent("keydown", {
+            key: "F10",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      } else if (via === "touch") {
+        header.dispatchEvent(
+          new window.PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerType: "touch",
+            clientX: 20,
+            clientY: 20,
+          }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 550));
+      } else
+        header.dispatchEvent(
+          new window.MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 20,
+            clientY: 20,
+          }),
+        );
+      for (let frame = 0; frame < 10; frame++) {
+        await settleMenu();
+        if (window.document.querySelector('[data-thread-menu="main"]')) break;
+      }
+      const menu = window.document.querySelector<HTMLElement>(
+        '[data-thread-menu="main"]',
+      )!;
+      expect(menu).not.toBeNull();
+      const items = [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")];
+      return {
+        labels: items.map((item) => item.textContent!.trim()),
+        item: (label: string) =>
+          items.find((item) => item.textContent!.trim() === label)!,
+      };
+    };
+    let menu = await open("pointer");
+    // No status: main is never done.
+    expect(menu.labels).toEqual(["Copiar link da sala", "Webhooks"]);
+    menu.item("Copiar link da sala").click();
+    await settleMenu();
+    expect(copied).toEqual([`${window.location.origin}/b/r`]);
+    expect(notices).toEqual(["Copiado"]);
+    // The menu did not open the main thread.
+    expect(rendered.opened).toEqual([]);
+    // A touch long press opens it too, and the finger's lift is not a tap on the name.
+    menu = await open("touch");
+    header.dispatchEvent(
+      new window.MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+      }),
+    );
+    expect(rendered.opened).toEqual([]);
+    window.document.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await settleMenu();
+    menu = await open("keyboard");
+    menu.item("Webhooks").click();
+    for (let frame = 0; frame < 10; frame++) {
+      await settleMenu();
+      if (window.document.querySelector("[data-hooks]")) break;
+    }
+    const dialog = window.document.querySelector<HTMLElement>("[role=dialog]")!;
+    expect(dialog.querySelector("[data-hooks]")).not.toBeNull();
+    expect(dialog.textContent).toContain("conversa principal da sala");
+    expect(asked).toEqual(["/api/books/r/threads/main/hooks"]);
+    rendered.destroy();
+  }, 30_000);
 });
 
 describe("People interactions", () => {
@@ -7174,7 +7295,7 @@ describe("composer ownership and interactions", () => {
     expect(picker?.dataset.emojiPicker).toBe("popover");
     expect(picker?.dataset.slot).toBe("popover-content");
     const fire = picker!.querySelector<HTMLButtonElement>(
-      'button[aria-label=":fire:"]',
+      'button[data-emoji="🔥"]',
     )!;
     expect(fire !== null).toBe(true);
     fire.click();
@@ -7342,6 +7463,174 @@ describe("composer ownership and interactions", () => {
     } finally {
       happy.setViewport({ width: 1024, height: 768 });
     }
+  }, 30_000);
+  test("before the full list loads the picker shows the fixed :shortcode: set; then every emoji by category with a jump bar, a search in Portuguese and English (Enter picks the first) and your recent emojis first", async () => {
+    resetEmojiCatalog();
+    const room = fixture();
+    let desk = renderComposer(room);
+    const open = async () => {
+      desk.target
+        .querySelector<HTMLButtonElement>("[data-composer-emoji]")!
+        .click();
+      flushSync();
+      await tick();
+      // The last one: a picker that just closed may still be on its way out.
+      return [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-emoji-picker="popover"]',
+        ),
+      ].at(-1)!;
+    };
+    let popover = await open();
+    let grid = popover.querySelector<HTMLElement>("[data-emoji-grid]")!;
+    // Still loading: the fixed set, flat, with no jump bar.
+    expect(grid.hasAttribute("data-emoji-loaded")).toBe(false);
+    expect(popover.querySelectorAll("[data-emoji]").length).toBe(
+      new Set(Object.values(EMOJI)).size,
+    );
+    expect(popover.querySelector("[data-emoji-jump]")).toBeNull();
+    expect(
+      popover.querySelector('[data-emoji="🔥"]')?.getAttribute("aria-label"),
+    ).toBe(":fire:");
+    await loadEmojiCatalog();
+    flushSync();
+    expect(grid.hasAttribute("data-emoji-loaded")).toBe(true);
+    const categories = () =>
+      [...popover.querySelectorAll<HTMLElement>("[data-emoji-category]")].map(
+        (section) => section.dataset.emojiCategory,
+      );
+    expect(categories()).toEqual([
+      "smileys",
+      "people",
+      "nature",
+      "food",
+      "activities",
+      "travel",
+      "objects",
+      "symbols",
+      "flags",
+    ]);
+    expect(
+      [...popover.querySelectorAll("[data-emoji-category] h3")].map((h) =>
+        h.textContent?.trim(),
+      ),
+    ).toEqual([
+      "Rostos e emoções",
+      "Pessoas",
+      "Animais e natureza",
+      "Comida e bebida",
+      "Atividades",
+      "Viagens e lugares",
+      "Objetos",
+      "Símbolos",
+      "Bandeiras",
+    ]);
+    expect(
+      [...popover.querySelectorAll("[data-emoji-jump-to]")].map((b) =>
+        b.getAttribute("aria-label"),
+      ),
+    ).toEqual([
+      "Rostos e emoções",
+      "Pessoas",
+      "Animais e natureza",
+      "Comida e bebida",
+      "Atividades",
+      "Viagens e lugares",
+      "Objetos",
+      "Símbolos",
+      "Bandeiras",
+    ]);
+    expect(popover.querySelectorAll("[data-emoji]").length).toBeGreaterThan(
+      1900,
+    );
+    // Rows of eight; a row off screen skips layout and paint.
+    const row = grid.querySelector<HTMLElement>("[data-emoji-row]")!;
+    expect(row.children).toHaveLength(8);
+    expect(row.className).toContain("[content-visibility:auto]");
+    const cat = popover.querySelector('[data-emoji="🐱"]')!;
+    expect(cat.getAttribute("aria-label")).toBe("rosto de gato");
+    expect(cat.getAttribute("title")).toContain("rosto de gato :");
+    const search = popover.querySelector<HTMLInputElement>("input")!;
+    const type = (value: string) => {
+      search.value = value;
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      flushSync();
+      return [...popover.querySelectorAll<HTMLElement>("[data-emoji]")].map(
+        (cell) => cell.dataset.emoji,
+      );
+    };
+    expect(type("gato")[0]).toBe("🐈");
+    expect(popover.querySelector("[data-emoji-jump]")).toBeNull();
+    expect(type("cachorro")[0]).toBe("🐕");
+    expect(type("dog").slice(0, 2).sort()).toEqual(["🐕", "🐶"].sort());
+    expect(type(":tada:")[0]).toBe("🎉");
+    expect(type("zzzz-nada")).toEqual([]);
+    expect(popover.textContent).toContain("Nenhum emoji encontrado");
+    expect(type("coração")[0]).toBe("❤️");
+    search.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await tick();
+    flushSync();
+    await dialogClosed();
+    expect(desk.target.querySelector("textarea")!.value).toBe("❤️");
+    // A new picker: the full list right away, Recentes first with the emoji you picked.
+    desk.destroy();
+    desk.target.remove();
+    document.body.innerHTML = "";
+    desk = renderComposer(room);
+    popover = await open();
+    grid = popover.querySelector<HTMLElement>("[data-emoji-grid]")!;
+    expect(grid.hasAttribute("data-emoji-loaded")).toBe(true);
+    expect(categories()[0]).toBe("recent");
+    expect(
+      popover.querySelector<HTMLElement>(
+        '[data-emoji-category="recent"] [data-emoji]',
+      )?.dataset.emoji,
+    ).toBe("❤️");
+    expect(
+      popover
+        .querySelector('[data-emoji-jump-to="recent"]')
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    // The arrows move between the emojis: right to the next, down a row.
+    const cells = [...popover.querySelectorAll<HTMLElement>("[data-emoji]")];
+    search.focus();
+    popover.querySelector("input")!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(document.activeElement).toBe(cells[0]);
+    cells[0].dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    // Recentes has one emoji: down goes to the first row of Rostos e emoções.
+    expect((document.activeElement as HTMLElement).dataset.emoji).toBe("😀");
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect((document.activeElement as HTMLElement).dataset.emoji).toBe("😃");
+    // A recent emoji is kept per account.
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(`vb.emoji.recent.${room.me}`) ?? "[]",
+      ),
+    ).toEqual(["❤️"]);
   }, 30_000);
   test("# suggests rooms then this room's threads, filters as you type, inserts the link, and the sent link is the room's chip", async () => {
     const room: Room = { ...fixture(), id: "abcdef12" };

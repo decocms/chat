@@ -471,8 +471,9 @@ function roomIndex(room: Room) {
     ...(room.origins || []).filter((o) => !loaded.has(o.id)),
   ])
     byThread.get(m.thread)?.push(m) ?? byThread.set(m.thread, [m]);
+  // A webhook's line is a delivery, not an agent at work: it never makes the thread read as "working".
   for (const m of room.messages)
-    if (m.kind === "agent") lastAgent.set(m.thread, m);
+    if (m.kind === "agent" && !isWebhook(m)) lastAgent.set(m.thread, m);
   // Newest first; a stable sort, so acks with the same time keep their order.
   [...(room.acks || [])]
     .sort((a, b) => b.ts - a.ts)

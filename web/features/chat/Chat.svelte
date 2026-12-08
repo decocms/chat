@@ -337,7 +337,7 @@
           replies,
         )}<!-- Each row in a grid of one track: a row that arrives opens its height from 0
              (grid-template-rows), fades in and grows from 96%, as a new row in the user center (arrivals.ts). It is
-             clipped only while it opens: the faces under a message hang below it. -->
+             clipped only while it opens. -->
         <div
           data-chat-row={message.id}
           data-chat-arrive={arriving || undefined}
@@ -353,7 +353,7 @@
             {#if newDay(before, message)}<div
                 data-day-divider
                 role="separator"
-                class="my-3 [[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-6 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+                class="my-3 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
               >
                 {dayLabel(message.ts, Date.now(), vb.locale, (text) =>
                   vb.t(text),
@@ -372,12 +372,11 @@
                 {room}
                 {vb}
               />{:else if message.tag === "presence"}<!-- Who joined, whose agent started or stopped listening
-                   (shared/presenceLine.ts): a small system line, one per event; lines in a row (anyone's) are one line: the same text ×N, or who and ×N per kind, opening into each line. Lines in a row sit closer; after a
-                   message whose seen faces hang in the gap under it, the group's 24px, so the faces stay clear. -->{#if message.text}<p
+                   (shared/presenceLine.ts): a small system line, one per event; lines in a row (anyone's) are one line: the same text ×N, or who and ×N per kind, opening into each line. Lines in a row sit closer. -->{#if message.text}<p
                   id={`m${message.id}`}
                   data-chat-message={message.id}
                   data-presence-line
-                  class="m-0 mt-3 px-3 py-1 text-center font-sans text-xs text-muted-foreground [[data-chat-row]:has([data-faces-only])+[data-chat-row]>*>&:first-child]:mt-6 [[data-chat-row]:has(>*>[data-presence-line])+[data-chat-row]>*>&:first-child]:mt-0"
+                  class="m-0 mt-3 px-3 py-1 text-center font-sans text-xs text-muted-foreground [[data-chat-row]:has(>*>[data-presence-line])+[data-chat-row]>*>&:first-child]:mt-0"
                 >
                   {#if message.presence}{@const last =
                       message.presence.at(-1)!}{@const sum = presenceSummary(
@@ -484,8 +483,6 @@
         data-agent-tile={agentProvider(workers[0].kind || workers[0].who)}
         class={[
           "mx-3 mt-4 flex items-center gap-3 rounded-surface px-4 py-3",
-          // After a message whose seen faces hang in the gap under it (Message.svelte): the group's 24px.
-          "[[data-chat-row]:has([data-faces-only])+&]:mt-6",
           AGENT_TILES[agentProvider(workers[0].kind || workers[0].who)],
         ]}
       >

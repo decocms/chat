@@ -24,7 +24,10 @@
   import HooksDialog from "../hooks/HooksDialog.svelte";
   import { epicStatus, threadLink, threadMenuStatus } from "./model";
   import { copyChatText } from "../chat/clipboard";
-  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
+  import {
+    roomMenuTrigger,
+    type MenuPoint,
+  } from "../app-navigation/roomMenuTrigger";
   import type { Epic } from "../../../shared/room";
   import { dmPeer } from "../room-scope/model";
   import type { SidebarProps } from "../../app/sidebar";
@@ -79,16 +82,20 @@
   function openMain() {
     open("main");
   }
-  // The threads of this room with an unsent draft on this device (composer/drafts.ts `unsent`), read again on each
-  // change of a draft: the inbox marks their rows, and the room's name marks the main thread.
-  const draftChanges = untrack(() => drafts?.changes);
+  // The threads of this room with an unsent draft on this device (composer/drafts.ts `unsent`): the inbox marks their
+  // rows, and the room's name marks the main thread. Read again only when what they show changes (a draft starts or
+  // ends, a composer leaves the screen) or the open thread changes, not on each key: the same Map comes back while
+  // nothing changed, so the inbox does not draw its rows again.
+  const unsentChanges = untrack(() => drafts?.unsentChanges);
   const unsent = $derived.by(() => {
-    void $draftChanges;
+    void $unsentChanges;
+    void thread;
     return drafts?.unsent(room.me, room.id);
   });
   // When you last sent in each thread, before the room echoes it: the inbox moves that row to the top at once.
+  const sendingChanges = untrack(() => drafts?.sendingChanges);
   const sending = $derived.by(() => {
-    void $draftChanges;
+    void $sendingChanges;
     return drafts?.sending(room.me, room.id);
   });
   /** The main conversation has a message you have not seen: its name is bolder, like a thread's (Valls). */
@@ -96,13 +103,14 @@
     thread !== "main" && !!room.unread?.includes("main"),
   );
   // A thread row's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the row (roomMenuTrigger).
+  // The room's name on top opens the same menu for the main thread.
   let menu = $state<{
     id: string;
     trigger: HTMLElement;
     point: MenuPoint;
     keyboard: boolean;
   } | null>(null);
-  // The thread whose Webhooks dialog is open (ThreadMenu's "Webhooks").
+  // The thread whose Webhooks dialog is open (ThreadMenu's "Webhooks"), "main" for the room's own conversation.
   let hooksFor = $state<string | null>(null);
   let announcement = $state("");
   // The threads as drawn: a state the menu just set shows in the inbox at once (optimistic), before the room's copy.
@@ -119,6 +127,12 @@
     const epic = menu && drawnRoom.epics.find((item) => item.id === menu!.id);
     return epic ? { ...epic, done: epicStatus(epic) === "done" } : undefined;
   });
+  // What the menu is about: that thread, or the room's main thread (never done).
+  const menuTarget = $derived(
+    menu?.id === "main"
+      ? { id: "main", title: room.book.title, done: false }
+      : menuEpic,
+  );
   const openMenu =
     (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
       if (!active) return;
@@ -131,6 +145,8 @@
         keyboard: !point,
       };
     };
+  // The main thread's menu: the room's link and its webhooks. A DM has none (it is a conversation, not a room).
+  const mainMenu = $derived(dm ? undefined : openMenu("main"));
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
   // tooltip opens on focus and stays open over the list.
   function closeMenu() {
@@ -286,8 +302,15 @@
         ><button
           type="button"
           data-room-home
+          use:roomMenuTrigger={mainMenu}
+          aria-keyshortcuts={mainMenu ? "Shift+F10" : undefined}
           aria-current={thread === "main" ? "page" : undefined}
-          class="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left font-sans text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class={cn(
+            "flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left font-sans text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            mainMenu &&
+              "pointer-coarse:select-none [-webkit-touch-callout:none]",
+            menu?.id === "main" && "bg-sidebar-accent",
+          )}
           title={room.book.summary
             ? `${room.book.title}\n${room.book.summary}`
             : room.book.title}
@@ -414,13 +437,14 @@
         t={vb.t}
       />{/snippet}
     <MutationStatus {owner} t={vb.t} />
-    {#key menu}{#if menu && menuEpic}{@const target = menuEpic}<ThreadMenu
+    {#key menu}{#if menu && menuTarget}{@const target =
+          menuTarget}{@const epic = menuEpic}<ThreadMenu
           epic={target}
           point={menu.point}
           t={vb.t}
           onclose={closeMenu}
           oncopy={() => void copyThreadLink(target.id)}
-          onstatus={() => void toggleDone(target)}
+          onstatus={epic ? () => void toggleDone(epic) : undefined}
           onhooks={() => (hooksFor = target.id)}
         />{/if}{/key}
     {#if hooksFor}<HooksDialog

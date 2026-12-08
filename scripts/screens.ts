@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--topbar] [--choices] [--receipts] [--footer] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2422,6 +2422,8 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
+  if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
+  if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("drafts")) await draftScreens(browser, shots);
   if (flag("topbar")) await topbarScreens(browser, shots);
@@ -2432,6 +2434,7 @@ try {
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
+  if (flag("spacing")) await spacingScreens(browser, shots);
   if (flag("enter")) await enterScreens(browser, shots, room);
   if (flag("optimistic")) await optimisticScreens(browser, shots, room);
   if (flag("tweet")) await tweetScreens(browser, shots, room);
@@ -2439,6 +2442,7 @@ try {
   if (flag("tilde")) await tildeScreens(browser, shots);
   if (flag("callnotes")) await callNotesScreens(browser, shots);
   if (flag("msgref")) await messageReferenceScreens(browser, shots);
+  if (flag("threadlink")) await threadLinkScreens(browser, shots);
   if (flag("moved")) await movedScreens(browser, shots);
   if (flag("agentgroups")) await agentGroupsScreens(browser, shots);
   if (flag("holdmusic")) await holdMusicScreens(browser, shots);
@@ -2446,6 +2450,7 @@ try {
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
+  if (flag("emoji")) await emojiScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -3525,7 +3530,9 @@ async function searchScreens(
 
 /**
  * A thread's Webhooks dialog (--webhooks), at 1440 px: the thread row's menu with "Webhooks", the empty state, "Novo webhook" (made at once, card open), the list
- * with its URL and warning, and the revoke confirmation. The Worker has no /hooks routes before feat/webhook-server,
+ * with its URL and warning, and the revoke confirmation. Then the main thread's menu (a right-click on the room's name
+ * on top of the sidebar) and its dialog, and the room's menu in the rail opening the same main-thread dialog.
+ * The Worker has no /hooks routes before feat/webhook-server,
  * so the four routes are answered by the in-memory fake (web/features/hooks/fake.ts); drop `page.route` when it lands.
  * The run fails if the new webhook's URL is not on screen or the revoke leaves it in the list.
  */
@@ -3637,7 +3644,290 @@ async function webhookScreens(
     .getByRole("button", { name: "Revogar" })
     .click();
   await page.locator("[data-hook]").waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await page.locator("[data-hooks]").waitFor({ state: "detached" });
+  // The main thread: a right-click on the room's name on top of the sidebar opens its menu (the room's link and
+  // Webhooks), and its dialog says "the room's main conversation".
+  await page.locator("[data-room-home]").click({ button: "right" });
+  await page.locator('[data-thread-menu="main"]').waitFor();
+  await shot("webhooks-main-menu-1440.png");
+  await page
+    .locator('[data-thread-menu="main"] [data-thread-menu-hooks]')
+    .click();
+  await page
+    .locator("[data-hooks]")
+    .getByText("Nenhum webhook ainda")
+    .waitFor();
+  await page.getByText("conversa principal da sala, sem conta").waitFor();
+  await shot("webhooks-main-empty-1440.png");
+  await page.locator("[data-hook-new]").click();
+  await page.locator("[data-hook] [data-hook-url]").waitFor();
+  await page.locator("[data-hook-name]").fill("Deploys");
+  await page.locator("[data-hook-name]").blur();
+  await page.locator("[data-hook-toggle]").getByText("Deploys").waitFor();
+  await shot("webhooks-main-created-1440.png");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-hooks]").waitFor({ state: "detached" });
+  // The same dialog from the room's menu in the rail: it lists the main thread's webhook made above.
+  await page
+    .locator(`[data-room-id="${id}"]`)
+    .first()
+    .click({ button: "right" });
+  await page.locator(`[data-room-menu="${id}"]`).waitFor();
+  await shot("webhooks-rail-menu-1440.png");
+  await page.locator("[data-room-menu-hooks]").click();
+  await page.locator("[data-hooks]").waitFor();
+  await page
+    .locator("[data-hooks] [data-hook-toggle]")
+    .getByText("Deploys")
+    .waitFor({ timeout: 5_000 })
+    .catch(() => {
+      throw new Error(
+        "webhooks: the rail's Webhooks is not the main thread's (its webhook is not listed)",
+      );
+    });
+  await shot("webhooks-rail-dialog-1440.png");
   await context.close();
+}
+
+/**
+ * A message from a webhook in its thread (--webhook-message): a real hook on the local Worker posts a test line, next
+ * to a person's message. It saves the thread at 1440 px and 390 px, light and dark, a close-up of the message, and
+ * the room search with the hit at 390 px. The run fails if the message has no tag, or (without `--before`) if the tag does not
+ * read "BOT" with its full label for the tooltip and a screen reader.
+ */
+async function webhookMessageScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const thread = "c0000002";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const id = await threadRoom(
+    "Sala com webhook",
+    [{ id: thread, title: "Fechamento de hoje", status: "doing" }],
+    setup,
+    "bia@example.test",
+  );
+  await setup.close();
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(
+      path.startsWith("http") ? path : `${base}${path}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { url?: string };
+  };
+  await post(`/api/books/${id}/post`, {
+    text: "Alguém confere o pagamento do fornecedor?",
+    thread,
+  });
+  const { url } = await post(`/api/books/${id}/threads/${thread}/hooks`, {
+    name: "Contas a pagar",
+  });
+  if (!url) throw new Error("webhook-message: the new hook has no URL");
+  await post(url, {
+    text: "Pagamento #4821 conciliado. Saldo do dia: R$ 12.400,00.",
+  });
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${id}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      const row = page
+        .locator("[data-chat-message]", { hasText: "Pagamento #4821" })
+        .first();
+      const mark = row.locator("[data-webhook-mark]");
+      await mark.waitFor();
+      if (!flag("before")) {
+        const label = "Mensagem enviada por webhook";
+        if (
+          (await mark.locator('[aria-hidden="true"]').textContent()) !==
+            "BOT" ||
+          (await mark.locator(".sr-only").textContent()) !== label ||
+          (await mark.getAttribute("title")) !== label
+        )
+          throw new Error(`webhook-message ${width}: the tag is not BOT`);
+      }
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const file = `webhook-message-${scheme}-${width}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      const close = `webhook-message-row-${scheme}-${width}.png`;
+      await row.screenshot({ path: join(out, close) });
+      shots.push(close);
+      if (phone && scheme === "light") {
+        // The search pane (RoomSearch) is the phone's, from the top bar of main; a computer searches in the inbox.
+        await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+        await page.locator("[data-phone-search]").tap();
+        await page
+          .locator("[data-room-search] [data-room-search-field] input")
+          .fill("conciliado");
+        const hit = page.locator("[data-search-hit]").first();
+        await (
+          flag("before") ? hit : hit.locator("[data-webhook-mark]")
+        ).waitFor();
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: join(out, "webhook-search-390.png") });
+        shots.push("webhook-search-390.png");
+        await hit.screenshot({ path: join(out, "webhook-search-hit-390.png") });
+        shots.push("webhook-search-hit-390.png");
+      }
+      await context.close();
+    }
+}
+
+/**
+ * Who a webhook's line is, everywhere (--webhook-identity): a real hook on the local Worker posts a test line in a
+ * thread, next to a message of the test email. At 1440 px and 390 px, light and dark, it saves the thread; at 1440 px
+ * the inbox row and the inbox search, at 390 px the room search. Without `--before`, the run fails if the thread shows
+ * the "working" bar, if a view shows the bot's handle or its `@webhook.invalid` address, or if a view does not show
+ * the name the webhook was given.
+ */
+async function webhookIdentityScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const thread = "c0000003";
+  const name = "Contas a pagar";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  const id = await threadRoom(
+    "Sala com webhook",
+    [{ id: thread, title: "Fechamento de hoje", status: "doing" }],
+    setup,
+    "bia@example.test",
+  );
+  await setup.close();
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(
+      path.startsWith("http") ? path : `${base}${path}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { url?: string };
+  };
+  await post(`/api/books/${id}/post`, {
+    text: "Alguém confere o pagamento do fornecedor?",
+    thread,
+  });
+  const { url } = await post(`/api/books/${id}/threads/${thread}/hooks`, {
+    name,
+  });
+  if (!url) throw new Error("webhook-identity: the new hook has no URL");
+  await post(url, {
+    text: "Pagamento #4821 conciliado. Saldo do dia: R$ 12.400,00.",
+  });
+  /** The text of a view: the webhook's name and never its bot's handle or address. */
+  const named = async (where: string, locator: Locator) => {
+    const text = (await locator.innerText()).replace(/\s+/g, " ");
+    if (flag("before")) return;
+    if (/webhook\.invalid|contas-a-pagar/.test(text) || !text.includes(name))
+      throw new Error(`webhook-identity ${where}: ${JSON.stringify(text)}`);
+  };
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const shot = async (file: string) => {
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      await page.goto(`${base}/b/${id}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      const row = page
+        .locator("[data-chat-message]", { hasText: "Pagamento #4821" })
+        .first();
+      await row.waitFor();
+      // The "working" bar would come in at once: give it the time of a room event.
+      await page.waitForTimeout(1200);
+      await named(`message ${width}`, row);
+      if (
+        !flag("before") &&
+        (await page.locator("[data-chat-working]").count())
+      )
+        throw new Error(
+          `webhook-identity ${width}: ${await page.locator("[data-chat-working]").innerText()}`,
+        );
+      if (
+        !flag("before") &&
+        /webhook\.invalid/.test(await page.locator("body").innerText())
+      )
+        throw new Error(
+          `webhook-identity ${width}: the page shows the bot's address`,
+        );
+      await shot(`webhook-identity-thread-${scheme}-${width}.png`);
+      if (scheme !== "light") {
+        await context.close();
+        continue;
+      }
+      if (!phone) {
+        const inboxRow = page.locator(
+          `[data-room-sidebar] [data-inbox-row="${thread}"]`,
+        );
+        await named("inbox row", inboxRow);
+        await inboxRow.screenshot({
+          path: join(out, "webhook-identity-inbox-row-1440.png"),
+        });
+        shots.push("webhook-identity-inbox-row-1440.png");
+        await page.locator("[data-inbox-search-open]").click();
+        await page.locator("[data-inbox-search-input]").fill("conciliado");
+        const hit = page.locator("[data-inbox-hit-message]").first();
+        await hit.waitFor();
+        await page.waitForTimeout(700);
+        await named("inbox search", hit);
+        await shot("webhook-identity-inbox-search-1440.png");
+      } else {
+        // The phone's search pane (RoomSearch), from the top bar of main.
+        await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+        await page.locator("[data-phone-search]").tap();
+        await page
+          .locator("[data-room-search] [data-room-search-field] input")
+          .fill("conciliado");
+        const hit = page.locator("[data-search-hit]").first();
+        await hit.waitFor();
+        await page.waitForTimeout(700);
+        await named("phone search", hit);
+        await shot("webhook-identity-search-390.png");
+      }
+      await context.close();
+    }
 }
 
 /**
@@ -4378,6 +4668,287 @@ async function connectTestAgent(
   });
 }
 
+/** --spacing: what sits under a message and the message after it (Gimenes). Reaction chips under a text, an image and
+ *  an agent's choices; seen faces under a message that a reply follows (its quote line); then the hover bar of that
+ *  reply, next to the faces. At 1440 px, with close-ups. The run fails if the faces overlap the next message, if the
+ *  chips touch the image or the choices, or if the faces are drawn over the hover bar. */
+async function spacingScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const post = async (path: string, body: unknown, email = ana) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  await post("/api/me", { name: "Ana Souza" });
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  await post("/api/me/read-receipts", { on: true }, bruno);
+  const { id: room } = await post("/api/books", { title: "Espaçamento" });
+  await post(`/api/books/${room}/members`, { email: bruno });
+  await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+  // Carla only reads: her face stays under the last message she saw, the one the reply then follows.
+  const carla = `carla-${Date.now().toString(36)}@example.test`;
+  await post("/api/me", { name: "Carla Dias" }, carla);
+  await post("/api/me/read-receipts", { on: true }, carla);
+  await post(`/api/books/${room}/members`, { email: carla });
+  await post(`/api/books/${room}/invite`, { yes: true }, carla);
+  const say = (text: string, email = ana) =>
+    post(`/api/books/${room}/post`, { text, thread: "main" }, email);
+  const context = async (email: string) => {
+    const made = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      deviceScaleFactor: 2,
+    });
+    await made.addCookies([
+      { name: "dev_as", value: encodeURIComponent(email), url: base },
+    ]);
+    return made;
+  };
+  const desk = await (await context(ana)).newPage();
+  const other = await (await context(bruno)).newPage();
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await say("Bom dia! Hoje fecho a home nova.", bruno);
+  // Ana's message with an image (drawn here: test data only).
+  const image = await desk.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 270;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "#e8f5d0";
+    g.fillRect(0, 0, 480, 270);
+    g.fillStyle = "#1f2a10";
+    g.font = "bold 32px sans-serif";
+    g.fillText("Home nova", 32, 70);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  });
+  await desk.locator('[data-composer] input[type="file"]').setInputFiles({
+    name: "home-nova.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(image, "base64"),
+  });
+  await desk.waitForTimeout(1500);
+  await send(desk, "Segue o print da home.");
+  const agent = await connectTestAgent(ana, "Claude Code");
+  await agent.switchOn(room!);
+  await agent("post", {
+    room_id: room,
+    text: "Qual vai ser o código do cupom?",
+    choices: ["BLACK15", "LOJA15"],
+  });
+  await say("Vou revisar o PR hoje à tarde.", bruno);
+  await say("Depois olho o banner.", bruno);
+  // Two runs of one person: plain text, then one with chips under its first message.
+  await say("Ah, e o banner da home também.");
+  await say("Alguém viu se o deploy de hoje subiu?");
+  const read = (await agent("read_room", { room_id: room })) as {
+    messages?: { id: number; text: string }[];
+  };
+  const idOf = (text: string) => {
+    const found = (read.messages ?? []).find((m) => m.text.includes(text));
+    if (!found) throw new Error(`spacing: no message "${text}"`);
+    return found.id;
+  };
+  // Bruno reacts and reads the room (his face under Ana's last message), then answers it with a quote.
+  await other.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(other, room!, [
+    { t: "react", id: idOf("print da home"), emoji: "👍" },
+    { t: "react", id: idOf("código do cupom"), emoji: "🎉" },
+    { t: "react", id: idOf("revisar o PR"), emoji: "❤️" },
+  ]);
+  await other.waitForTimeout(1500);
+  await other.context().close();
+  const reader = await (await context(carla)).newPage();
+  await reader.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await reader.waitForTimeout(1500);
+  await reader.context().close();
+  await commands(desk, room!, [
+    { t: "react", id: idOf("revisar o PR"), emoji: "👍" },
+  ]);
+  const replier = await (await context(bruno)).newPage();
+  await replier.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(replier, room!, [
+    {
+      t: "msg",
+      text: "Subiu sim, às 10h. Já conferi na home nova e está tudo certo por lá.",
+      thread: "main",
+      reply_to: idOf("deploy de hoje"),
+    },
+  ]);
+  await replier.context().close();
+  await desk.reload({ waitUntil: "networkidle" });
+  const banner = desk
+    .locator("[data-agent-banners]")
+    .getByRole("button", { name: /Fechar|Close/ })
+    .first();
+  if (await banner.isVisible()) await banner.click();
+  // The first match: the reply's quote line repeats the text it answers.
+  const row = (text: string) =>
+    desk.locator("[data-chat-message]", { hasText: text }).first();
+  await row("Subiu sim").waitFor();
+  const faces = row("deploy de hoje").locator("[data-faces-only]");
+  for (let i = 0; i < 20 && !(await faces.count()); i++)
+    await desk.waitForTimeout(300);
+  if (!(await faces.count()))
+    throw new Error("spacing: no seen faces under the message");
+  await desk.mouse.move(0, 0);
+  await desk.waitForTimeout(400);
+  const close = async (file: string, boxes: Locator[]) => {
+    let x = Infinity,
+      y = Infinity,
+      right = 0,
+      bottom = 0;
+    for (const box of boxes) {
+      const b = await box.boundingBox();
+      if (!b) continue;
+      x = Math.min(x, b.x);
+      y = Math.min(y, b.y);
+      right = Math.max(right, b.x + b.width);
+      bottom = Math.max(bottom, b.y + b.height);
+    }
+    await desk.screenshot({
+      path: join(out, file),
+      clip: {
+        x: x - 16,
+        y: y - 16,
+        width: right - x + 32,
+        height: bottom - y + 32,
+      },
+    });
+    shots.push(file);
+  };
+  await desk.screenshot({ path: join(out, "spacing-1440.png") });
+  shots.push("spacing-1440.png");
+  await close("spacing-image-crop.png", [row("print da home")]);
+  await close("spacing-choices-crop.png", [row("código do cupom")]);
+  await close("spacing-text-crop.png", [row("revisar o PR")]);
+  await close("spacing-faces-crop.png", [
+    row("deploy de hoje"),
+    row("Subiu sim"),
+  ]);
+  // The chips keep a gap from the image and the choices above them.
+  for (const [text, above] of [
+    ["print da home", "[data-message-attachments]"],
+    ["código do cupom", "[data-choices]"],
+  ] as const) {
+    const top = (
+      await row(text).locator("[data-message-reactions]").boundingBox()
+    )?.y;
+    const bottom = await row(text)
+      .locator(above)
+      .last()
+      .evaluate((el) => el.getBoundingClientRect().bottom);
+    if (top === undefined || top - bottom < 4)
+      throw new Error(`spacing: the chips touch what is above them (${text})`);
+  }
+  // A run keeps the line rhythm of one message: the next message's first line comes one line height (24px) after
+  // the last line before it, or right under the row of chips (Gimenes).
+  const glyphs = (text: string, edge: "first" | "last") =>
+    row(text).evaluate((el, edge) => {
+      const tops: number[] = [];
+      const body = el.querySelector("[data-message-body]")!;
+      const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const parent = n.parentElement;
+        if (
+          !n.textContent?.trim() ||
+          parent?.closest("[data-reaction-row], [data-message-head], time")
+        )
+          continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) if (r.height) tops.push(r.top);
+      }
+      return edge === "first" ? Math.min(...tops) : Math.max(...tops);
+    }, edge);
+  const step =
+    (await glyphs("deploy de hoje", "first")) -
+    (await glyphs("banner da home", "last"));
+  if (Math.abs(step - 24) > 1)
+    throw new Error(`spacing: a run's next line is ${step}px down, not 24px`);
+  const chipsBottom = await row("revisar o PR")
+    .locator("[data-reaction-row]")
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  const under = (await glyphs("Depois olho o banner", "first")) - chipsBottom;
+  if (under < 1 || under > 6)
+    throw new Error(
+      `spacing: the run's next line is ${under}px under the chips`,
+    );
+  // Chips and faces in one row sit on one middle line.
+  for (const centers of await desk
+    .locator("[data-reaction-row]")
+    .evaluateAll((rows) =>
+      rows.map((r) => {
+        const mid = (el: Element | null | undefined) => {
+          if (!el) return undefined;
+          const b = el.getBoundingClientRect();
+          return b.top + b.height / 2;
+        };
+        return [
+          mid(r.querySelector("[data-message-reactions] button")),
+          mid(r.querySelector("[data-message-footer] button")),
+        ];
+      }),
+    ))
+    if (
+      centers[0] !== undefined &&
+      centers[1] !== undefined &&
+      Math.abs(centers[0] - centers[1]) > 1
+    )
+      throw new Error("spacing: the chips and the faces are not on one line");
+  // The faces end before the next message starts.
+  const facesBox = await faces.boundingBox();
+  const next = await row("Subiu sim").boundingBox();
+  if (!facesBox || !next || facesBox.y + facesBox.height > next.y)
+    throw new Error("spacing: the seen faces overlap the next message");
+  // The reply's hover bar opens next to the faces, and it is drawn over them.
+  await row("Subiu sim").hover();
+  await desk.waitForTimeout(400);
+  await close("spacing-hover-crop.png", [
+    row("deploy de hoje"),
+    row("Subiu sim"),
+  ]);
+  await desk.screenshot({ path: join(out, "spacing-hover-1440.png") });
+  shots.push("spacing-hover-1440.png");
+  const bar = await row("Subiu sim")
+    .locator("[data-message-toolbar]")
+    .boundingBox();
+  if (bar && facesBox) {
+    // The middle of where the two boxes overlap.
+    const left = Math.max(bar.x, facesBox.x),
+      right = Math.min(bar.x + bar.width, facesBox.x + facesBox.width),
+      top = Math.max(bar.y, facesBox.y),
+      bottom = Math.min(bar.y + bar.height, facesBox.y + facesBox.height);
+    const x = (left + right) / 2,
+      y = (top + bottom) / 2;
+    if (right > left && bottom > top) {
+      const onTop = await desk.evaluate(
+        ([x, y]) =>
+          !!document
+            .elementFromPoint(x!, y!)
+            ?.closest("[data-message-toolbar]"),
+        [x, y],
+      );
+      if (!onTop)
+        throw new Error("spacing: the seen faces cover the hover bar");
+    }
+  }
+  await desk.context().close();
+}
+
 /** --footer: what an agent leaves under a message (Valls). One message the agent finished: no "✓ claude did it" line
  *  under it, its face beside the receipts, "ended" on hover. One a line long that it stopped on: hovering its face opens
  *  the seen popover alone, without the message's hover bar peeking out from under it. At 1440 px, with close-ups.
@@ -5041,6 +5612,76 @@ async function messageReferenceScreens(
   await phone.screenshot({ path: join(out, "msgref-390.png") });
   shots.push("msgref-390.png");
   await phone.close();
+}
+
+/** --threadlink: a test agent opens a thread and names it in main as `[title](#e<id>)`, the form start_thread hands
+ *  it, at 1440 px in Portuguese and 390 px in English, light and dark at 1440 px. The run fails if the link is not the
+ *  thread's chip (its title, not a plain link) or if a click does not open the thread. `--before` takes the same
+ *  screens without the checks. */
+async function threadLinkScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de teste",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const { epic_id } = (await tool("start_thread", {
+    room_id,
+    title: "Vitrine de verão",
+    why: "O banner e a vitrine da coleção de verão.",
+  })) as { epic_id: string };
+  const said = "para o banner da home.";
+  await tool("post", {
+    room_id,
+    text: `Abri [Vitrine de verão](#e${epic_id}) ${said}`,
+  });
+  const before = flag("before");
+  const shoot = async (
+    width: number,
+    height: number,
+    locale: string,
+    scheme: "light" | "dark",
+  ) => {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      locale,
+      colorScheme: scheme,
+      ...(width < 768 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    const row = page.locator("[data-chat-message]", { hasText: said });
+    await row.first().waitFor({ timeout: 10000 });
+    const chip = row.first().locator('a[data-app-link="thread"]');
+    if (!before) {
+      await chip.waitFor({ timeout: 5000 });
+      const text = (await chip.textContent()) ?? "";
+      if (!text.includes("Vitrine de verão"))
+        throw new Error(`threadlink ${width}: chip ${JSON.stringify(text)}`);
+    }
+    await page.waitForTimeout(400);
+    const file = `threadlink${before ? "-before" : ""}-${width}-${scheme}.png`;
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+    return { page, chip };
+  };
+  const { page, chip } = await shoot(1440, 900, "pt-BR", "light");
+  if (!before) {
+    await chip.click();
+    await page.waitForURL((url) => url.searchParams.get("t") === epic_id, {
+      timeout: 5000,
+    });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, "threadlink-clicked-1440.png") });
+    shots.push("threadlink-clicked-1440.png");
+  }
+  await page.close();
+  await (await shoot(1440, 900, "pt-BR", "dark")).page.close();
+  await (await shoot(390, 844, "en-US", "light")).page.close();
 }
 
 /** --moved: a test agent moves a message from main into a thread (move_message). Main keeps a quiet line that names
@@ -6887,4 +7528,96 @@ async function livePinScreens(
     `the live window fits the viewport: ${JSON.stringify(box)}`,
   );
   await page.close();
+}
+
+/**
+ * The emoji picker with every emoji (--emoji): the composer's 🙂 at 1440 px in Portuguese (the full list by category
+ * and its jump bar, the jump to Animais e natureza, a search in Portuguese and in English, Recentes after a pick) and at 390 px
+ * in English (the sheet, and a jump to Comida e bebida). The run fails if the list has fewer than 1900 emojis or if "gato"
+ * does not find a cat first.
+ */
+async function emojiScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  // The desktop in Portuguese (the names and the categories), the phone in English.
+  const desk = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+  });
+  await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  const popover = desk.locator('[data-emoji-picker="popover"]');
+  const openDesk = async () => {
+    const started = Date.now();
+    await desk.locator("[data-composer-emoji]").click();
+    await popover.locator("[data-emoji-grid][data-emoji-loaded]").waitFor();
+    return Date.now() - started;
+  };
+  const opened = await openDesk();
+  const count = await popover.locator("[data-emoji]").count();
+  console.log(`emoji picker: ${count} emojis, open to full list ${opened} ms`);
+  assert.ok(count > 1900, `the picker lists every emoji (${count})`);
+  await desk.mouse.move(0, 0);
+  await shot(desk, "emoji-1440.png");
+  await popover.locator('[data-emoji-jump-to="nature"]').click();
+  await shot(desk, "emoji-nature-1440.png");
+  // Scroll the whole list: the frames that the browser drew while it scrolled 1900 emojis.
+  const frames = await desk.evaluate(async () => {
+    const grid = document.querySelector<HTMLElement>(
+      '[data-emoji-picker="popover"] [data-emoji-grid]',
+    )!;
+    grid.scrollTop = 0;
+    let count = 0;
+    const end = performance.now() + 1500;
+    await new Promise<void>((done) => {
+      const step = () => {
+        count++;
+        grid.scrollTop += (grid.scrollHeight - grid.clientHeight) / 90;
+        if (performance.now() < end) requestAnimationFrame(step);
+        else done();
+      };
+      requestAnimationFrame(step);
+    });
+    return Math.round(count / 1.5);
+  });
+  console.log(`emoji picker: ${frames} frames per second while it scrolls`);
+  const search = popover.locator("input");
+  await search.fill("gato");
+  assert.equal(
+    await popover.locator("[data-emoji]").first().getAttribute("data-emoji"),
+    "🐈",
+    '"gato" finds a cat first',
+  );
+  await shot(desk, "emoji-search-gato-1440.png");
+  await search.fill("dog");
+  await shot(desk, "emoji-search-dog-1440.png");
+  await search.fill("coração");
+  await search.press("Enter");
+  await popover.waitFor({ state: "detached" });
+  await openDesk();
+  await popover.locator('[data-emoji-category="recent"]').waitFor();
+  await desk.mouse.move(0, 0);
+  await shot(desk, "emoji-recent-1440.png");
+  await desk.keyboard.press("Escape");
+  await desk.close();
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await phone.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await phone.locator("[data-composer-emoji]").click();
+  const sheet = phone.locator('[data-emoji-picker="sheet"]');
+  await sheet.locator("[data-emoji-grid][data-emoji-loaded]").waitFor();
+  await phone.waitForTimeout(250);
+  await shot(phone, "emoji-sheet-390.png");
+  await sheet.locator('[data-emoji-jump-to="food"]').click();
+  await shot(phone, "emoji-sheet-food-390.png");
+  await phone.close();
 }
