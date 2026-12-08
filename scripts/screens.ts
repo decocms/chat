@@ -4461,6 +4461,9 @@ async function spacingScreens(
     choices: ["BLACK15", "LOJA15"],
   });
   await say("Vou revisar o PR hoje à tarde.", bruno);
+  await say("Depois olho o banner.", bruno);
+  // Two runs of one person: plain text, then one with chips under its first message.
+  await say("Ah, e o banner da home também.");
   await say("Alguém viu se o deploy de hoje subiu?");
   const read = (await agent("read_room", { room_id: room })) as {
     messages?: { id: number; text: string }[];
@@ -4562,6 +4565,61 @@ async function spacingScreens(
     if (top === undefined || top - bottom < 4)
       throw new Error(`spacing: the chips touch what is above them (${text})`);
   }
+  // A run keeps the line rhythm of one message: the next message's first line comes one line height (24px) after
+  // the last line before it, or right under the row of chips (Gimenes).
+  const glyphs = (text: string, edge: "first" | "last") =>
+    row(text).evaluate((el, edge) => {
+      const tops: number[] = [];
+      const body = el.querySelector("[data-message-body]")!;
+      const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const parent = n.parentElement;
+        if (
+          !n.textContent?.trim() ||
+          parent?.closest("[data-reaction-row], [data-message-head], time")
+        )
+          continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) if (r.height) tops.push(r.top);
+      }
+      return edge === "first" ? Math.min(...tops) : Math.max(...tops);
+    }, edge);
+  const step =
+    (await glyphs("deploy de hoje", "first")) -
+    (await glyphs("banner da home", "last"));
+  if (Math.abs(step - 24) > 1)
+    throw new Error(`spacing: a run's next line is ${step}px down, not 24px`);
+  const chipsBottom = await row("revisar o PR")
+    .locator("[data-reaction-row]")
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  const under = (await glyphs("Depois olho o banner", "first")) - chipsBottom;
+  if (under < 1 || under > 6)
+    throw new Error(
+      `spacing: the run's next line is ${under}px under the chips`,
+    );
+  // Chips and faces in one row sit on one middle line.
+  for (const centers of await desk
+    .locator("[data-reaction-row]")
+    .evaluateAll((rows) =>
+      rows.map((r) => {
+        const mid = (el: Element | null | undefined) => {
+          if (!el) return undefined;
+          const b = el.getBoundingClientRect();
+          return b.top + b.height / 2;
+        };
+        return [
+          mid(r.querySelector("[data-message-reactions] button")),
+          mid(r.querySelector("[data-message-footer] button")),
+        ];
+      }),
+    ))
+    if (
+      centers[0] !== undefined &&
+      centers[1] !== undefined &&
+      Math.abs(centers[0] - centers[1]) > 1
+    )
+      throw new Error("spacing: the chips and the faces are not on one line");
   // The faces end before the next message starts.
   const facesBox = await faces.boundingBox();
   const next = await row("Subiu sim").boundingBox();

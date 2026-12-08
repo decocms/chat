@@ -5237,16 +5237,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. The records add one D1 row for each send, and a few more for a bad send.
 - Undo: revert the commit. To stop only the records, pass `noSendRecorder` in `web/features/application/roomResources.ts`.
 
-### 2026-12-08 · fix/presence-react-spacing · Seen faces get a line, reactions tighter
+### 2026-12-08 · fix/presence-react-spacing · Runs keep the line rhythm, one row under
 
 - Agent: claude-opus-5-5
-- Context: Gimenes: the seen faces under a message sit on the next message, and the reaction chips are too far below the text. Remove the 8px above the chips, but the chips must not touch an image or a question.
+- Context: Gimenes: the seen faces under a message sit on the next message, and the reaction chips are too far from their message. Then: "two messages in a row should have the spacing of a normal line height of the text; the react and the presence should be aligned vertically."
 - Decision:
-  - Faces alone under a message are a 16px line in the flow (as tall as the faces), right-aligned, pulled 8px up (`-mt-2`) into the last text line's 24px leading, so the faces start where the letters end. The next message starts 12px below the line (`mt-2` + `pt-1`), 8px below the faces, not 24px. Before, the faces hung with no height in the 24px gap and touched the next message's quote line. Text line to next message is now 20px, not 24px. Gimenes found a first 20px line with no pull-up too low.
-  - The reaction row has no `mt-2`, and the body drops its `space-y` margin before it: under text, only the line's 4px leading (chips 4px under the letters, 12px on main). In a run of messages the chips now sit 4px under their text and 13px over the next message (main: 12px and 9px, so they looked like the next message's). Under attachments (`[data-message-attachments]`) or an interactive body (`[data-interactive-state]`: choices, cards, polls, permission asks), `mt-2` stays.
-  - The next message's hover bar (`z-10`, later in the DOM) is drawn over the faces. This did not change. `bun run screens -- --spacing` now checks it.
-- Other options: keep the faces absolute and only add space when the next message is a reply (the overlap stays for a plain next message); `mb-2` on images and choices (it also adds space at the end of a message without chips).
-- Risk: low. When the last line of text reaches the right edge, the top of the faces can touch its descenders.
+  - A follow-up in a run has `pt-0` (was `pt-1.5`): its first line comes one line height (24px) after the last line of the message before it, like a new line of the same message.
+  - What sits under a message is one 24px row, right under the text (the body drops its `space-y` margin before it): chips on the left, faces on the right, on one middle line. Faces alone use the same row, right-aligned. Before, faces alone hung with no height in the gap and touched the next message.
+  - Under attachments (`[data-message-attachments]`) or an interactive body (`[data-interactive-state]`: choices, cards, polls, permission asks), the row keeps `mt-2`.
+  - The next message's hover bar (`z-10`, later in the DOM) is drawn over the faces. This did not change. `bun run screens -- --spacing` checks it.
+- Other options: keep the faces absolute and only add space when the next message is a reply (the overlap stays for a plain next message); pull the faces up into the last line's leading (closer to the text, but not on the chips' middle line).
+- Risk: low. A message with only faces under it is 24px taller than before, the height of the row.
 - Undo: revert the commit.
 - Status: open
 

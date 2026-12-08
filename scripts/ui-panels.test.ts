@@ -3055,10 +3055,9 @@ describe("chat", () => {
       target.querySelector<HTMLElement>(`[data-reaction-row="${id}"]`)!;
     for (const id of [1, 4]) {
       expect(row(id).hasAttribute("data-faces-only")).toBe(true);
-      // A short line of its own under the text, right-aligned: it does not hang over the next message (Gimenes).
+      // The same 24px row as chips, under the text, right-aligned: it does not hang over the next message (Gimenes).
       expect(row(id).className).not.toContain("absolute");
-      expect(row(id).classList).toContain("h-4");
-      expect(row(id).classList).toContain("-mt-2");
+      expect(row(id).classList).toContain("min-h-6");
       expect(row(id).classList).toContain("justify-end");
     }
     for (const id of [2, 3]) {
@@ -3099,7 +3098,7 @@ describe("chat", () => {
     });
     const article = (id: number) =>
       target.querySelector<HTMLElement>(`#m${id}`)!.classList;
-    expect(article(2).contains("pt-1.5")).toBe(true);
+    expect(article(2).contains("pt-0")).toBe(true);
     expect(article(2).contains("mt-5")).toBe(false);
     for (const id of [1, 3, 4, 5]) {
       expect(article(id).contains("mt-5")).toBe(true);
