@@ -32,8 +32,6 @@ import {
 import type { Book } from "./book";
 import { connect, providerFor } from "./connect";
 import { handleMcp, isAdminMcp } from "./mcp";
-// TEMPORARY (chore/migrate-legacy-values follow-up deletes this import and the route below, with src/reseal.ts).
-import { routeReseal, RESEAL_PATH } from "./reseal";
 import { routeMessage } from "./route-home";
 import { startRoom } from "./start-room";
 import { growthReport, productReport } from "./reports";
@@ -1364,10 +1362,6 @@ export default {
     }
     if (url.pathname === "/mcp" && isAdminMcp(request, env))
       return handleMcp(request, env);
-    // TEMPORARY (chore/migrate-legacy-values follow-up removes this route and src/reseal.ts): the admin-only, in-Worker
-    // vault re-seal. Same admin bearer as /mcp (MCP_AUTH_TOKEN); 404 to anyone else so the route stays invisible. It
-    // re-seals the ~17 legacy vault rows from the old HKDF salt to the new one, so SESSION_SECRET never leaves prod.
-    if (url.pathname === RESEAL_PATH) return routeReseal(request, env);
     return providerFor(url.origin, appHandler).fetch(request, env, ctx);
   },
   // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.

@@ -61,7 +61,6 @@ const LATEST_WINS = new Set<string>([
 export const DATAFLOW_FLUSH_MS = 150;
 import "server-only";
 import { caughtMessage } from "./providerMetadata";
-import { LEGACY_DEFAULT_TITLE } from "../shared/legacyProduct";
 import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
 import { messageThreadTitle } from "../shared/messageThreadTitle";
@@ -11458,9 +11457,7 @@ export class Book extends DurableObject<Env> {
         .first<{ title: string; summary: string | null }>();
       const title =
         this.get("title_locked") ||
-        (current &&
-          current.title !== DEFAULT_TITLE &&
-          current.title !== LEGACY_DEFAULT_TITLE) ||
+        (current && current.title !== DEFAULT_TITLE) ||
         summaryProblem(output.title, source)
           ? undefined
           : plainLine(output.title, 80);
