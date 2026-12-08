@@ -5275,5 +5275,22 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - It pauses while the tab is hidden (`visibilitychange`). Reduced motion never starts it. Stopping still finishes the turn it is in (the last iteration) and rests on frame 0.
 - Other options: A pure CSS 2D transform cannot draw a 3D turn of the shaded cube. A JavaScript loop at 15 to 20 frames a second still wakes the main thread, and Chrome checks the rows on each of those frames. A grid sprite (two axes) uses less texture width but needs two nested animations.
 - Risk: low. The turn is 16 frames a second, not the display's rate: a little less smooth. The strip is one texture of 96 tiles (about 2 MB at 2x).
+
+### 2026-12-08 · perf/sidebar-virtual · The room's thread list draws only its window
+
+- Agent: claude-opus-5-5
+- Context: In a big room (622 threads), the sidebar drew every thread row once and hid the rows of the other chips with a class (#861, "a chip switch makes no row"). That was 12.5k of the page's 16k DOM nodes and 625 avatars, and Chrome crashed ("Aw, Snap"). Each room update also built all 622 rows again. Gimenes approved to virtualize the list. He did not give the details below.
+- Decision:
+  - `InboxList` draws only the rows on screen and 8 more on each side (`inboxWindow` in `inbox.ts`). With no visible part (a closed drawer, no layout) it draws the first 30 rows. The rows that are not drawn are the list's top and bottom padding.
+  - The padding heights are two custom properties (`--inbox-before`, `--inbox-after`) that `windowStyle.ts` sets, read by Tailwind classes. `scripts/style-policy.ts` allows this one file and these two names, as for the image zoom (`ZOOM_SOURCE`). The ban on inline styles does not let a list set a height in another way.
+  - Every thread row has one height: InboxRow's lines have fixed heights. The list measures it on a drawn row's button (68px on a computer, 72px on a phone). It does not measure each row.
+  - A chip filters the rows' data and draws about 30 rows. This replaces the "every row drawn once, hidden by class" rule of #861. `content-visibility` on the rows is gone.
+  - A row that goes out keeps its place in the chip's list (it was the place in the list of every chip).
+  - The focused row and the row whose menu is open stay drawn while they are at most 60 rows away.
+  - New: when the open thread changes, when the list first shows (also when the phone's drawer opens) and when the search closes, an open thread that is not fully in view scrolls to the middle of the list. A thread in view does not scroll. The list does not scroll when the open row moves because of a new message.
+  - The scroller has `overflow-anchor: none`: a row that moves to the top changes only the padding, and the browser does not move the scroll.
+  - `inboxRows` takes a per-room cache (`inboxCache`). A thread keeps its row object while its epic, its messages, its origin, its unread state (and the read line, only when unread), its wait, its send, its `forYou` and its count are the same objects or values. A room switch drops the cache.
+- Other options: A virtual list dependency (no dependency is needed for one fixed row height). Draw rows in pages of 50 as you scroll (no style change, but the DOM grows again after a long scroll). Rows positioned one by one (each needs its own runtime style). Measure each row (no row has another height).
+- Risk: medium. Tab goes only through the drawn rows. A row more than 60 rows away from the window loses its focus. If a row gets another height (a new line), the padding is wrong by that difference per row until the code changes.
 - Undo: revert the commit.
 - Status: open

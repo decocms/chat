@@ -11,6 +11,7 @@
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
   import { tick, untrack, type Snippet } from "svelte";
+  import { windowStyle } from "./windowStyle";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import {
@@ -23,7 +24,11 @@
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import {
     DIGIT_ROWS,
+    INBOX_ROW_HEIGHT,
     digitRow,
+    inboxCache,
+    inboxReveal,
+    inboxWindow,
     inboxDiff,
     inboxChips,
     inboxLoading,
@@ -76,28 +81,31 @@
   // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
   let keptRoom = "";
   let kept = new Set<string>();
+  // The rows of this room only (inboxCache): a room update rebuilds the threads it touched, not all of them. A room
+  // switch drops it, so no other room's rows stay in memory.
+  let cache = inboxCache();
   const allRows = $derived.by(() => {
     if (keptRoom !== room.id) {
       keptRoom = room.id;
       kept = new Set();
+      cache = inboxCache();
     }
     return keepForYou(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0, sending),
+      inboxRows(room, (id) => vb.waitsIn(id).length > 0, sending, cache),
       kept,
     );
   });
+  // Every row in one order (inboxOrder) and each chip's count.
+  const whole = $derived(inboxView(allRows, "all"));
   // v7: "Pra você" and "Done" show only with threads; a chip that went away hands over to "Pra você", then "Todas".
-  const chipState = $derived(
-    inboxChips(inboxView(allRows, "all").counts, filter),
-  );
+  const chipState = $derived(inboxChips(whole.counts, filter));
   const active = $derived(chipState.selected);
-  // Every row in one order, drawn once: a chip only shows or hides rows by class (no row is made or dropped on a
-  // switch, Gimenes: the chips felt slow). Each filter is a subset of this order (inboxView sorts by inboxOrder).
-  const everyRow = $derived(inboxView(allRows, "all").rows);
+  // A chip filters the rows' data, and the list draws only the part on screen (inboxWindow): a switch makes about 30
+  // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
   const passes = (row: InboxRowData, key: InboxFilter) =>
     key === "all" ? true : key === "done" ? row.done : row.forYou;
   const view = $derived({
-    rows: everyRow.filter((row) => passes(row, active)),
+    rows: whole.rows.filter((row) => passes(row, active)),
   });
 
   // The pinned items at the top, on or off per room (this browser).
@@ -323,17 +331,15 @@
     room: string;
     filter: InboxFilter;
     rows: InboxRowData[];
-    every: InboxRowData[];
   } | null = null;
   $effect(() => {
     const rows = view.rows,
-      every = everyRow,
       key = active,
       id = room.id;
     if (loading) return;
     untrack(() => {
       const before = drawn;
-      drawn = { room: id, filter: key, rows, every };
+      drawn = { room: id, filter: key, rows };
       if (!before || before.filter !== key || before.room !== id) {
         leaving = new Map();
         fresh = new Set();
@@ -347,10 +353,10 @@
       if (!left.length || reduced()) return;
       const next = new Map(leaving);
       for (const id of left) {
-        // Its place in the whole list: the rows of every chip are drawn, the others hidden.
-        const index = before.every.findIndex((row) => row.epic.id === id);
+        // Its place in the chip's list as it was drawn.
+        const index = before.rows.findIndex((row) => row.epic.id === id);
         if (index < 0) continue;
-        next.set(id, { row: before.every[index]!, index });
+        next.set(id, { row: before.rows[index]!, index });
         setTimeout(() => {
           const after = new Map(leaving);
           after.delete(id);
@@ -360,9 +366,118 @@
       leaving = next;
     });
   });
-  const shown = $derived(withLeaving(everyRow, leaving));
-  // Long lists: rows off screen skip layout and paint (content-visibility), at a row's height until drawn.
-  const long = $derived(everyRow.length > 50);
+  const shown = $derived(withLeaving(view.rows, leaving));
+
+  // The window: only the rows on screen, and INBOX_OVERSCAN more on each side, are drawn; the others are the list's
+  // padding (windowStyle). Every thread row has one height (InboxRow's lines are fixed), measured on a drawn row.
+  let scroller = $state<HTMLElement | null>(null),
+    list = $state<HTMLElement | null>(null);
+  let rowHeight = $state(INBOX_ROW_HEIGHT),
+    offset = $state(0),
+    viewport = $state(0);
+  // The focused row stays drawn when it scrolls a little out of the window (its focus is not lost).
+  let focusId = $state<string | null>(null);
+  function measure() {
+    if (!scroller || !list) return;
+    const box = scroller.getBoundingClientRect(),
+      top = Math.max(box.top, 0),
+      bottom = Math.min(box.bottom, window.innerHeight);
+    // The button, not its wrapper: a wrapper that comes in or goes out animates its height.
+    const row = list.querySelector(
+      ":scope > [data-inbox-wrap]:not([data-leaving]) [data-inbox-row]",
+    );
+    const height = row?.getBoundingClientRect().height ?? 0;
+    if (height > 0 && Math.abs(height - rowHeight) > 0.01) rowHeight = height;
+    // The visible part of the list, also when a parent scrolls instead (a DM's threads).
+    offset = top - list.getBoundingClientRect().top;
+    viewport = bottom - top;
+  }
+  let frame = 0;
+  function schedule() {
+    if (frame || typeof requestAnimationFrame !== "function") return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      measure();
+    });
+  }
+  $effect(() => {
+    const node = scroller;
+    if (!node) return;
+    // Its own scroll or a parent's; another part of the page that scrolls (the chat) does not move the list.
+    const onscroll = (event: Event) => {
+      const target = event.target;
+      if (
+        target === document ||
+        (target instanceof Node && target.contains(node))
+      )
+        schedule();
+    };
+    window.addEventListener("scroll", onscroll, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("resize", schedule);
+    const observer =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(schedule)
+        : null;
+    observer?.observe(node);
+    return () => {
+      window.removeEventListener("scroll", onscroll, { capture: true });
+      window.removeEventListener("resize", schedule);
+      observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    };
+  });
+  // Measure again when the rows change (the first draw, a chip, the search closed).
+  $effect(() => {
+    void shown.length;
+    void list;
+    schedule();
+  });
+  const range = $derived(
+    inboxWindow({
+      count: shown.length,
+      rowHeight,
+      offset,
+      viewport,
+      keep: [focusId, menuThread]
+        .filter((id): id is string => !!id)
+        .map((id) => shown.findIndex((row) => row.epic.id === id)),
+    }),
+  );
+  const drawnRows = $derived(shown.slice(range.first, range.last));
+  // The open thread scrolls into view when it changes, when the list first shows (also the phone's drawer that
+  // opens) and when the search closes: never when its row moves because of a new message. A thread that is not in
+  // the chip does nothing.
+  const onScreen = $derived(viewport > 0);
+  let revealed = "";
+  $effect(() => {
+    const id = thread;
+    if (loading || searching || !onScreen) {
+      revealed = "";
+      return;
+    }
+    if (revealed === id) return;
+    revealed = id;
+    untrack(() =>
+      tick().then(() => {
+        measure();
+        if (!scroller || !list) return;
+        // The scroller's own box, not the part on screen: a drawer that still slides in shows only a part of it.
+        const by = inboxReveal({
+          index: shown.findIndex((row) => row.epic.id === id),
+          rowHeight,
+          offset:
+            scroller.getBoundingClientRect().top -
+            list.getBoundingClientRect().top,
+          viewport: scroller.clientHeight,
+        });
+        if (by) scroller.scrollTop += by;
+      }),
+    );
+  });
   const chips = $derived([
     ["you", vb.t("Pra você")],
     ["all", vb.t("Todas")],
@@ -496,7 +611,8 @@
   <!-- The one part that scrolls (desktop and phone): the bar and Fixados above stay in place. -->
   <div
     data-inbox-scroll
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2"
+    bind:this={scroller}
+    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none]"
   >
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
     {#key searching}<div
@@ -569,124 +685,135 @@
                       ></span
                     ></span
                   ></button
-                >{/each}{/if}{/if}{:else if loading}<InboxSkeleton />{:else}
-          {#each shown as row (row.epic.id)}
-            {@const look = epicStatusLook(row.status)}
-            {@const tip = tipLines(row)}
-            {@const agent = row.last?.kind === "agent"}
-            {@const youLast =
-              !!row.last && row.last.author === room.me && !agent}
-            {@const out = leaving.has(row.epic.id)}
-            {@const draft =
-              thread === row.epic.id ? undefined : drafts?.get(row.epic.id)}
-            <div
-              data-inbox-wrap={row.epic.id}
-              data-leaving={out || undefined}
-              class={cn(
-                long &&
-                  "[contain-intrinsic-size:auto_60px] [content-visibility:auto]",
-                "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-                out
-                  ? "pointer-events-none grid-rows-[0fr] opacity-0"
-                  : "grid-rows-[1fr] opacity-100",
-                fresh.has(row.epic.id) &&
-                  "animate-row-arrive motion-reduce:animate-none",
-                // Last: tailwind-merge keeps the later display class (grid would win over hidden).
-                !out && !passes(row, active) && "hidden",
-              )}
-            >
-              <div class="min-h-0 overflow-hidden">
-                <InboxRow
-                  data-inbox-row={row.epic.id}
-                  selected={thread === row.epic.id}
-                  title={row.epic.title}
-                  time={row.at ? vb.ago(row.at) : null}
-                  strong={!!row.unread}
-                  muted={row.done}
-                  done={row.done}
-                  draft={draft
-                    ? { label: vb.t("Rascunho"), text: draft }
-                    : null}
-                  preview={row.last
-                    ? {
-                        text: row.last.text,
-                        who: youLast
-                          ? { kind: "you" }
-                          : agent
-                            ? {
-                                kind: "agent",
-                                name: row.last.agent_name || "agent",
-                                via: agentVia(row.last),
-                              }
-                            : {
-                                kind: "person",
-                                name: vb.name(row.last.author),
-                              },
-                      }
-                    : row.unloaded
-                      ? {
-                          text:
-                            row.unloaded === 1
-                              ? vb.t("1 resposta")
-                              : vb.t("{n} respostas", { n: row.unloaded }),
-                          who: null,
-                        }
+                >{/each}{/if}{/if}{:else if loading}<InboxSkeleton
+          />{:else if !shown.length}<p
+            data-inbox-empty
+            class="px-3 py-6 text-center text-[13px] text-muted-foreground"
+          >
+            {!room.epics.length
+              ? vb.t("Nenhuma conversa ainda")
+              : active === "you"
+                ? vb.t("Nada pra você agora.")
+                : vb.t("Nenhuma thread aqui.")}
+          </p>{:else}<div
+            bind:this={list}
+            data-inbox-list
+            use:windowStyle={{ before: range.before, after: range.after }}
+            class="flex min-w-0 flex-col pt-(--inbox-before) pb-(--inbox-after)"
+            onfocusin={(event) => {
+              focusId =
+                (event.target as HTMLElement)
+                  .closest("[data-inbox-wrap]")
+                  ?.getAttribute("data-inbox-wrap") ?? null;
+            }}
+            onfocusout={(event) => {
+              if (!list?.contains(event.relatedTarget as Node | null))
+                focusId = null;
+            }}
+          >
+            {#each drawnRows as row (row.epic.id)}
+              {@const look = epicStatusLook(row.status)}
+              {@const tip = tipLines(row)}
+              {@const agent = row.last?.kind === "agent"}
+              {@const youLast =
+                !!row.last && row.last.author === room.me && !agent}
+              {@const out = leaving.has(row.epic.id)}
+              {@const draft =
+                thread === row.epic.id ? undefined : drafts?.get(row.epic.id)}
+              <div
+                data-inbox-wrap={row.epic.id}
+                data-leaving={out || undefined}
+                class={cn(
+                  "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+                  out
+                    ? "pointer-events-none grid-rows-[0fr] opacity-0"
+                    : "grid-rows-[1fr] opacity-100",
+                  fresh.has(row.epic.id) &&
+                    "animate-row-arrive motion-reduce:animate-none",
+                )}
+              >
+                <div class="min-h-0 overflow-hidden">
+                  <InboxRow
+                    data-inbox-row={row.epic.id}
+                    selected={thread === row.epic.id}
+                    title={row.epic.title}
+                    time={row.at ? vb.ago(row.at) : null}
+                    strong={!!row.unread}
+                    muted={row.done}
+                    done={row.done}
+                    draft={draft
+                      ? { label: vb.t("Rascunho"), text: draft }
                       : null}
-                  badge={row.done
-                    ? null
-                    : {
-                        waits: vb.waitsIn(row.epic.id),
-                        count: vb.needsYouIn(row.epic.id),
-                        // A thread for you has its news (u) in its number; any other is only bold, so the
-                        // room's number stays the sum of its threads.
-                        news: row.unread > 0,
-                      }}
-                  t={vb.t}
-                  progress={{ value: row.progress.width, color: look.text }}
-                  {tip}
-                  labels={{ you: vb.t("Você") }}
-                  onopen={() => onopen(row.epic.id)}
-                  menu={out ? undefined : onmenu?.(row.epic.id)}
-                  menuOpen={menuThread === row.epic.id}
-                  shortcut={digits.has(row.epic.id)
-                    ? digitKeys(digits.get(row.epic.id)!)
-                    : null}
-                >
-                  {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
-                      <span class="relative block size-8 max-md:size-10"
-                        ><AgentMark
-                          via={agentVia(row.creator.agent)}
-                          tint
-                          size="base"
-                          class="size-8 text-base max-md:size-10 max-md:text-lg"
-                        /><PersonAvatar
-                          size="xs"
-                          email={row.creator.author}
-                          version={vb.avatarVersion(row.creator.author)}
-                          class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
-                        /></span
-                      >{:else}<PersonAvatar
-                        email={row.creator.author ?? undefined}
-                        version={row.creator.author
-                          ? vb.avatarVersion(row.creator.author)
-                          : undefined}
-                        class="size-8 max-md:size-10"
-                      />{/if}{/snippet}
-                </InboxRow>
+                    preview={row.last
+                      ? {
+                          text: row.last.text,
+                          who: youLast
+                            ? { kind: "you" }
+                            : agent
+                              ? {
+                                  kind: "agent",
+                                  name: row.last.agent_name || "agent",
+                                  via: agentVia(row.last),
+                                }
+                              : {
+                                  kind: "person",
+                                  name: vb.name(row.last.author),
+                                },
+                        }
+                      : row.unloaded
+                        ? {
+                            text:
+                              row.unloaded === 1
+                                ? vb.t("1 resposta")
+                                : vb.t("{n} respostas", { n: row.unloaded }),
+                            who: null,
+                          }
+                        : null}
+                    badge={row.done
+                      ? null
+                      : {
+                          waits: vb.waitsIn(row.epic.id),
+                          count: vb.needsYouIn(row.epic.id),
+                          // A thread for you has its news (u) in its number; any other is only bold, so the
+                          // room's number stays the sum of its threads.
+                          news: row.unread > 0,
+                        }}
+                    t={vb.t}
+                    progress={{ value: row.progress.width, color: look.text }}
+                    {tip}
+                    labels={{ you: vb.t("Você") }}
+                    onopen={() => onopen(row.epic.id)}
+                    menu={out ? undefined : onmenu?.(row.epic.id)}
+                    menuOpen={menuThread === row.epic.id}
+                    shortcut={digits.has(row.epic.id)
+                      ? digitKeys(digits.get(row.epic.id)!)
+                      : null}
+                  >
+                    {#snippet avatar()}{#if row.creator.agent && row.creator.author}<!-- The chat's agent avatar (Message.svelte): its tile, the person it speaks for in the corner. -->
+                        <span class="relative block size-8 max-md:size-10"
+                          ><AgentMark
+                            via={agentVia(row.creator.agent)}
+                            tint
+                            size="base"
+                            class="size-8 text-base max-md:size-10 max-md:text-lg"
+                          /><PersonAvatar
+                            size="xs"
+                            email={row.creator.author}
+                            version={vb.avatarVersion(row.creator.author)}
+                            class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
+                          /></span
+                        >{:else}<PersonAvatar
+                          email={row.creator.author ?? undefined}
+                          version={row.creator.author
+                            ? vb.avatarVersion(row.creator.author)
+                            : undefined}
+                          class="size-8 max-md:size-10"
+                        />{/if}{/snippet}
+                  </InboxRow>
+                </div>
               </div>
-            </div>
-          {:else}
-            <p
-              data-inbox-empty
-              class="px-3 py-6 text-center text-[13px] text-muted-foreground"
-            >
-              {!room.epics.length
-                ? vb.t("Nenhuma conversa ainda")
-                : active === "you"
-                  ? vb.t("Nada pra você agora.")
-                  : vb.t("Nenhuma thread aqui.")}
-            </p>
-          {/each}{/if}
+            {/each}
+          </div>{/if}
       </div>{/key}
   </div>
 </div>
