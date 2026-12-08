@@ -1,6 +1,7 @@
 // Every @name you can call in a room, one row per name (Gimenes #6546). The server sends these rows in
 // GET /api/books/:id/agents (`callable`), and the app's list, footer, count and @ list read only them, so they agree.
 import { baseName } from "./agentNames";
+import { WEBHOOK_KIND } from "./webhookBot";
 import type { AgentsResult, CallableAgent, RosterAgent } from "./schemas";
 
 type Input = Pick<AgentsResult, "sandboxes" | "agents"> &
@@ -194,6 +195,7 @@ export function rosterRoom<
     messages?: readonly {
       agent_id?: string | null;
       agent_name?: string | null;
+      agent_kind?: string | null;
     }[];
   },
 >(
@@ -233,6 +235,9 @@ export function rosterRoom<
     (() => {
       let changed = false;
       const out = room.messages!.map((m) => {
+        // A webhook's line keeps the name it was posted with (the name a person gave the webhook). The roster has
+        // only the bot's @name, a lowercase handle made from that name (src/hooks.ts slug), not a name to show.
+        if (m.agent_kind === WEBHOOK_KIND) return m;
         const next = renamed(m, "agent_name");
         if (next !== m) changed = true;
         return next;

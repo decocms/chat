@@ -887,6 +887,16 @@ test("a message link's tooltip is the author and the start of the text, only for
       },
       { id: 7, thread: "main", author: "ai", ts: 3, text: "lembrete" },
       {
+        id: 9,
+        thread: "main",
+        author: "hook-0123456789abcdef@webhook.invalid",
+        kind: "agent",
+        agent_name: "Contas a pagar",
+        agent_kind: "webhook",
+        ts: 6,
+        text: "Pagamento conciliado",
+      },
+      {
         id: 8,
         thread: "main",
         author: "other@test.com",
@@ -902,6 +912,8 @@ test("a message link's tooltip is the author and the start of the text, only for
     `Bia Souza's claude-2: ${"a".repeat(120)}…`,
   );
   expect(messageHint(room, 7, t)).toBe("@vibe: lembrete");
+  // A webhook's line: its own name, never its bot's address.
+  expect(messageHint(room, 9, t)).toBe("Contas a pagar: Pagamento conciliado");
   expect(messageHint(room, 8, t)).toBeUndefined();
   expect(messageHint(room, 99, t)).toBeUndefined();
   expect(messageHint(null, 5, t)).toBeUndefined();
