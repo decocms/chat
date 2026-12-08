@@ -111,6 +111,11 @@ test("actual existing-ID epic deletion retains exact SQL scope, canonical notifi
     ]);
     await Promise.all(h.jobs);
     expect(h.queries).toEqual([
+      // the room list's last line (relast) needs the ids from before the delete
+      {
+        sql: "SELECT (SELECT max(id) FROM messages WHERE thread = ?) AS top, (SELECT max(id) FROM messages) AS newest",
+        args: ["known"],
+      },
       { sql: "DELETE FROM tasks WHERE epic_id = ?", args: ["known"] },
       { sql: "DELETE FROM messages WHERE thread = ?", args: ["known"] },
       { sql: "DELETE FROM epics WHERE id = ?", args: ["known"] },

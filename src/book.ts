@@ -603,6 +603,8 @@ export class Book extends DurableObject<Env> {
       ["thread_reads", "ping_id INTEGER"],
       // The app a message was sent from (shared/sentVia.ts), only when its author shows it. Written once, at the insert.
       ["messages", "sent_via TEXT"],
+      // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
+      ["messages", "quiet_line INTEGER"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -3679,7 +3681,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via, quiet_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3700,6 +3702,7 @@ export class Book extends DurableObject<Env> {
         extra.shipped ? 1 : null,
         extra.agentId ?? null,
         extra.sentVia ?? null,
+        extra.quiet ? 1 : null,
       )
       .one().id as number;
     const m: Msg = {
@@ -4511,8 +4514,16 @@ export class Book extends DurableObject<Env> {
           }).catch((e) => console.error("router feedback", String(e))),
         );
     }
+    // Its newest line may be the room list's last line: relast below, with the ids from before the delete.
+    const ids = this.sql
+      .exec<{ top: number | null; newest: number | null }>(
+        `SELECT (SELECT max(id) FROM messages WHERE thread = ?) AS top, (SELECT max(id) FROM messages) AS newest`,
+        id,
+      )
+      .toArray()[0];
     this.sql.exec(`DELETE FROM tasks WHERE epic_id = ?`, id);
     this.sql.exec(`DELETE FROM messages WHERE thread = ?`, id);
+    if (ids?.top) this.ctx.waitUntil(this.relast(ids.top, ids.newest ?? ids.top));
     this.sql.exec(`DELETE FROM epics WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM meta WHERE k = ?`, `doc:${id}`);
     // The deleted relay is no longer among the epics that membership changes kick.
@@ -5354,7 +5365,7 @@ export class Book extends DurableObject<Env> {
           removed: gone,
           filesN: this.filesCount(),
         });
-      this.ctx.waitUntil(this.relast());
+      this.ctx.waitUntil(this.relast(id));
       return { ok: true };
     }
     if (!author)
@@ -5386,21 +5397,24 @@ export class Book extends DurableObject<Env> {
       id,
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
-    this.ctx.waitUntil(this.relast());
+    this.ctx.waitUntil(this.relast(id));
     return { ok: true };
   }
-  /** books.last_* again after an edit or a delete: the newest line still standing, as addMessage's touch wrote it
-   *  (without this, the list of rooms kept showing a deleted message's text). Only while no newer post reached D1:
-   *  that post's touch wins. A quiet line is not told apart in the table, so it can become the room's last line here. */
-  async relast() {
+  /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one): the newest
+   *  line still standing, as addMessage's touch wrote it (without this, the list of rooms kept showing a deleted
+   *  message's text). Nothing when a standing line is newer than `changed`: the list never showed it. Only while no
+   *  newer post reached D1 (`newest`: the room's max id before the change): that post's touch wins. Its D1 write was
+   *  sent at the post, so it lands before this one. Quiet lines from before quiet_line existed are not told apart. */
+  async relast(changed: number, newest?: number) {
     const id = this.get("book_id");
     if (!id) return;
-    const newest =
+    newest ??=
       this.sql
         .exec<{ n: number | null }>(`SELECT max(id) AS n FROM messages`)
         .toArray()[0]?.n ?? 0;
     const m = this.sql
       .exec<{
+        id: number;
         author: string;
         kind: string | null;
         text: string;
@@ -5409,10 +5423,11 @@ export class Book extends DurableObject<Env> {
         agent_name: string | null;
         agent_id: string | null;
       }>(
-        `SELECT author, kind, text, card, files, agent_name, agent_id FROM messages
-         WHERE deleted IS NULL AND private_to IS NULL AND for_who IS NULL ORDER BY id DESC LIMIT 1`,
+        `SELECT id, author, kind, text, card, files, agent_name, agent_id FROM messages
+         WHERE deleted IS NULL AND private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL ORDER BY id DESC LIMIT 1`,
       )
       .toArray()[0];
+    if (m && m.id > changed) return;
     const agent = m?.kind === "agent";
     await this.env.DB.prepare(
       // raw-text: flattened where bound (flatText below)

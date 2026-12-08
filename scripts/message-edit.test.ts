@@ -98,7 +98,7 @@ function fixture(flags = "other@example.test") {
       },
       DOC_ROOMS: {
         idFromName: () => "doc",
-        get: () => ({ setText: async () => {} }),
+        get: () => ({ setText: async () => {}, kickAll: async () => {} }),
       },
     } as unknown as ConstructorParameters<typeof Book>[1],
   );
@@ -239,6 +239,34 @@ test("the room list's last line follows an edit and a delete: never a deleted me
     .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
     .at(-1)?.values;
   expect(empty?.slice(0, 2)).toEqual([null, null]);
+});
+
+test("the last line skips quiet lines, ignores old messages and follows a deleted thread (#1054 review)", async () => {
+  const { book, d1 } = fixture();
+  const writes = () =>
+    d1.filter((x) => x.query.includes("UPDATE books SET last_by = ?1"));
+  const old = book.addMessage("main", other, "old line").id;
+  const said = book.addMessage("main", email, "said").id;
+  book.addMessage("main", "ai", "Bia entrou na sala", { quiet: true });
+  // An older message edited or deleted: the list never showed it, nothing is written.
+  await book.changeMessage(old, { email: other, agent: false }, "old, fixed");
+  expect(writes()).toHaveLength(0);
+  // The newest is a quiet line: the line before it is the last one, never the quiet one.
+  await book.changeMessage(said, { email, agent: false }, null);
+  expect(writes().at(-1)?.values.slice(0, 2)).toEqual([other, "old, fixed"]);
+  // A deleted thread whose message was the newest: the main chat's line again.
+  const { book: b2, db, d1: d2 } = fixture();
+  const from = b2.addMessage("main", other, "in the chat").id;
+  db.query(
+    `INSERT INTO epics (id, title, ts, from_msg) VALUES ('t1', 'T', 1, ?)`,
+  ).run(from);
+  b2.addMessage("t1", email, "thread secret");
+  b2.deleteEpic("t1");
+  await Promise.resolve();
+  const last = d2
+    .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
+    .at(-1)?.values;
+  expect(last?.slice(0, 2)).toEqual([other, "in the chat"]);
 });
 
 test("a message that a thread started from is not deleted, by its author, the owner or an agent (Gimenes #4621)", async () => {
