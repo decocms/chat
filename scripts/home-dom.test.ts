@@ -713,6 +713,21 @@ test("the room's top bar shows Doc and Pessoas as buttons, not only in ⋮ (Gui 
     expect(button!.closest('[role="menu"]')).toBe(null);
   }
 });
+/** Opens the room's link menu (bits-ui DropdownMenu opens on pointerdown). */
+async function openShare(button: HTMLElement) {
+  button.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerType: "mouse",
+    }),
+  );
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await flush();
+  return document.querySelector<HTMLElement>("[data-room-share-menu]");
+}
 test("the room's star, link and webhooks are always in the sidebar's top row after its name; the main top bar has no name and no buttons (Gimenes 9111186c, 10161)", async () => {
   const favorites: [string, boolean][] = [];
   const h = await actualRoomShell({
@@ -742,6 +757,12 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
     ).toBe(null);
     return actions;
   };
+  // The link button opens its menu; "Copiar link" copies and the menu stays open with ✓ "Copiado".
+  const copyFromShare = async (button: HTMLElement) => {
+    await openShare(button);
+    document.querySelector<HTMLElement>("[data-room-share-copy]")!.click();
+    await flush();
+  };
   // The main thread: no name and no buttons in the top bar (not "Main thread" either).
   let actions = placed();
   expect(bar().querySelector("[data-thread-title]")).toBe(null);
@@ -749,12 +770,12 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
   const star = actions.querySelector<HTMLButtonElement>(
       '[data-favorite-star="aaaaaa"]',
     )!,
-    link = actions.querySelector<HTMLButtonElement>("[data-main-copy-link]")!,
+    link = actions.querySelector<HTMLButtonElement>("[data-room-share]")!,
     hooks = actions.querySelector<HTMLButtonElement>("[data-main-hooks]")!;
   expect(star.getAttribute("aria-label")).toBe(h.services.t("Favoritar sala"));
   expect(star.getAttribute("aria-pressed")).toBe("false");
   expect(link.getAttribute("aria-label")).toBe(
-    h.services.t("Copiar link da sala"),
+    h.services.t("Compartilhar sala"),
   );
   expect(hooks.getAttribute("aria-label")).toBe(h.services.t("Webhooks"));
   const icon = (button: Element) =>
@@ -793,10 +814,18 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
     });
     document.execCommand = execCommand;
   });
-  link.click();
-  await flush();
+  await copyFromShare(link);
   expect(copied).toEqual([new URL("/b/aaaaaa", location.href).href]);
   expect(document.body.textContent).toContain(h.services.t("Copiado"));
+  expect(
+    document
+      .querySelector('[data-room-share-copy="done"]')!
+      .textContent!.trim(),
+  ).toBe(h.services.t("Copiado"));
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await flush();
   // Webhooks: the main thread's dialog, as the room's menus open it.
   const asked: string[] = [];
   const fetch = globalThis.fetch;
@@ -828,8 +857,9 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
   );
   actions = placed();
   copied.length = 0;
-  actions.querySelector<HTMLButtonElement>("[data-main-copy-link]")!.click();
-  await flush();
+  await copyFromShare(
+    actions.querySelector<HTMLButtonElement>("[data-room-share]")!,
+  );
   expect(copied).toEqual([new URL("/b/aaaaaa", location.href).href]);
   asked.length = 0;
   actions.querySelector<HTMLButtonElement>("[data-main-hooks]")!.click();
