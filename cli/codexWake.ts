@@ -75,3 +75,18 @@ export function codexPidIn(
   }
   return undefined;
 }
+
+/** A Codex that a person has open, from the lines of `ps -axo command=`: the desktop app, or a `codex` program (also
+ * run by node) whose subcommand is not a background one. The app-server daemon, which runs the queued turns, stays up
+ * after the person closes Codex, so it does not count. Only the program and its subcommand are read, not the rest of
+ * the line: the runner opens `codex resume <thread> "<prompt>"` and that prompt says `deco-chat listen`, so reading the
+ * whole line took every runner Codex for a deco-chat process, and its listener left every 15 minutes (Dec 2026). */
+export function codexOpenIn(commands: readonly string[]): boolean {
+  return commands.some((line) => {
+    if (/Codex\.app\/Contents\/MacOS\//.test(line)) return true;
+    const words = line.trim().split(/\s+/);
+    const at = words.slice(0, 2).findIndex((word) => /(^|\/)codex$/.test(word));
+    if (at < 0 || /app-server|exec-server|code-mode/.test(words[at])) return false;
+    return !/^(app-server|exec-server|code-mode|queue|exec|e|mcp|plugin|features|login|doctor)$/.test(words[at + 1] ?? "");
+  });
+}
