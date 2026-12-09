@@ -56,6 +56,10 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("brief.dismiss"), id: num }),
   /** The tab now shows this thread: it is read (the sidebar's bold names). */
   z.object({ t: z.literal("thread.open"), thread: z.string() }),
+  // The typing indicator: you type in this thread (sent again every few seconds while you type), or you stopped.
+  // Never stored: the room passes it on as typingStart / typingEnd to the others who have it open.
+  z.object({ t: z.literal("typing.start"), thread: z.string() }),
+  z.object({ t: z.literal("typing.end"), thread: z.string() }),
   z.object({ t: z.literal("title"), title: z.string() }),
   // A new thread (Gimenes #4123): from a message (`from`), or from the sidebar. The client may pick its id, so it can
   // open it and a retry with the same id does not make a second one.

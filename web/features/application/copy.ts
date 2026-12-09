@@ -1285,6 +1285,9 @@ const EN: Readonly<Record<string, string>> = {
   "Essa mensagem está mais acima: role o chat pra carregar.":
     "That message is further up: scroll the chat to load it.",
   "pensando…": "thinking…",
+  "{name} está digitando…": "{name} is typing…",
+  "{a} e {b} estão digitando…": "{a} and {b} are typing…",
+  "Várias pessoas estão digitando…": "Several people are typing…",
   Responder: "Reply",
   "Responder a esta mensagem": "Reply to this message",
   "Ações desta mensagem": "Actions for this message",

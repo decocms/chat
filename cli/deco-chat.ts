@@ -52,6 +52,8 @@ import { hubWake } from "./hubWake";
 import {
   codexNewsKey,
   codexWakeFallbackDelay,
+  codexListenerArgs,
+  codexPidIn,
   deliverCodexWake,
   listenerPresencePid,
 } from "./codexWake";
@@ -98,8 +100,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.102" */
-const VERSION = "1.10.102";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.105" */
+const VERSION = "1.10.105";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1688,6 +1690,10 @@ type Tended = {
   closing_at?: number;
   blocked_since?: number;
   session?: string;
+  /** When the runner last checked its Codex's detached listener (ensureCodexListener). */
+  listener_checked_at?: number;
+  /** What that check found: a listener runs. */
+  listener_live?: boolean;
   ask?: { id: number; sig: string; options: string[] };
 };
 const tended = new Map<string, Tended>();
@@ -2403,6 +2409,101 @@ function placeKept(
     );
   }
 }
+/** The live detached listener of this Codex thread in this room, from its lock (listen-<agent>-<room>.pid). */
+function codexListenerLive(thread: string, room: string): boolean {
+  const agent = `s_${createHash("sha256").update(`codex:${thread}`).digest("hex").slice(0, 32)}`;
+  try {
+    const pid = Number(
+      readFileSync(join(HOME, `listen-${agent}-${room}.pid`), "utf8"),
+    );
+    return (
+      pid > 1 &&
+      /(deco-chat|cli\.mjs).*listen.*--codex-wake/.test(
+        execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+          encoding: "utf8",
+        }),
+      )
+    );
+  } catch {
+    return false; // no lock, or its process ended (ps exits 1)
+  }
+}
+/** The Codex process of a runner terminal (its program, its foreground, or a child of theirs named codex). */
+function terminalCodexPid(address: string): number | undefined {
+  const info = hc("get", address) as {
+    pid?: unknown;
+    foreground?: { pid?: unknown } | null;
+  };
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,comm="], {
+    encoding: "utf8",
+  })
+    .split("\n")
+    .flatMap((line) => {
+      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+      return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] }] : [];
+    });
+  return codexPidIn(rows, [Number(info.foreground?.pid), Number(info.pid)]);
+}
+/** A Codex the runner runs has its detached listener (`listen --codex-wake <thread> --codex-pid=<pid>`), the one a
+ *  foreground listen inside it would ask the hub for. A resumed Codex often took "listen to the room" as already done
+ *  and never ran listen: no listener, no presence, and after a hub blip the desired list came without it and the runner
+ *  closed its terminal. So the runner starts it itself, once the thread and the Codex pid are known; a listener already
+ *  there (its lock) is left alone, and a new one replaces an older one by the lock (SIGUSR2). At most every 30 s.
+ *  True when a listener runs (it was there, or was just started). */
+function ensureCodexListener(
+  d: DesiredAgent,
+  t: CoreTerminal,
+  e: Tended,
+  label: string,
+): boolean {
+  const thread = agentCallSession(
+    "codex",
+    e.session,
+    d.session,
+    !!d.session && heldElsewhere.has(d.session),
+  );
+  if (!thread || !/^[\w-]{8,80}$/.test(thread)) return false;
+  if (Date.now() - (e.listener_checked_at ?? 0) < 30_000)
+    return !!e.listener_live;
+  e.listener_checked_at = Date.now();
+  e.listener_live = codexListenerLive(thread, d.room_id);
+  if (e.listener_live) return true;
+  const codexPid = terminalCodexPid(t.address);
+  if (!codexPid) return false;
+  e.listener_live = true;
+  const env = agentCallEnv(process.env, {
+    kind: "codex",
+    session: thread,
+    room: d.room_id,
+    token: d.token,
+  });
+  // `codex queue` from the listener: the Codex the runner found, also when the runner's PATH is short (an app).
+  const codex = findAgent("codex");
+  if (codex)
+    env.PATH = [dirname(codex), env.PATH].filter(Boolean).join(delimiter);
+  const child = spawnCodexListener(
+    thread,
+    t.cwd ?? folderFor(d.room_id, d.title),
+    codexListenerArgs(thread, { room: d.room_id }, codexPid),
+    env,
+  );
+  child.once("error", (err) => {
+    e.listener_live = false;
+    log(
+      "warn",
+      "reconcile",
+      `${label}: could not start its Codex listener: ${err.message}`,
+      { room: d.room_id },
+    );
+  });
+  log(
+    "info",
+    "reconcile",
+    `${label}: its Codex had no listener, started one (listen --codex-wake ${short(thread, 8)} --codex-pid=${codexPid})`,
+    { room: d.room_id, terminal: t.address, pid: child.pid },
+  );
+  return true;
+}
 /** A kept terminal: its agent's program ended (a shell is left), a question nobody sees, a full context, or a free
  *  agent that does not listen. */
 function tend(d: DesiredAgent, t: CoreTerminal) {
@@ -2513,6 +2614,9 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       );
       return;
     }
+    // A Codex's listener is the runner's to start (ensureCodexListener): typed words are only the fallback, when its
+    // thread or its pid is not known yet.
+    if (d.kind === "codex" && ensureCodexListener(d, t, e, label)) return;
     // Free and not listening (its listen ended): ask it to listen again, at most every 3 minutes.
     if (
       !d.listening &&
@@ -3258,6 +3362,35 @@ const CODEX_LISTENER_ENV = [
   "DECO_CHAT_ROLE",
 ] as const;
 
+/** Start the detached Codex listener (`listen --codex-wake <thread>`, args from codexListenerArgs) in `cwd`, its
+ *  lines in ~/.deco-chat/codex-wake.log. `env`: its env before the thread's (CODEX_THREAD_ID, DECO_CHAT_HOME). */
+function spawnCodexListener(
+  thread: string,
+  cwd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+) {
+  const childEnv: NodeJS.ProcessEnv = {
+    ...env,
+    CODEX_THREAD_ID: thread,
+    DECO_CHAT_HOME: HOME,
+  };
+  delete childEnv.CLAUDE_CODE_SESSION_ID;
+  const log = runnerLog("codex-wake");
+  try {
+    const child = spawn(process.execPath, [...SELF, ...args], {
+      cwd,
+      env: childEnv,
+      detached: true,
+      stdio: ["ignore", log, log],
+    });
+    child.unref();
+    return child;
+  } finally {
+    if (log !== "ignore") closeSync(log);
+  }
+}
+
 async function hub() {
   if (hubPort()) return; // one per machine
   dieThrows = true;
@@ -3445,45 +3578,21 @@ async function hub() {
               (typeof room !== "string" || !/^[a-z0-9]{6,40}$/.test(room)))
           )
             return send(400, { error: "invalid listener registration" });
-          const args = ["listen", "--codex-wake", thread];
-          for (const [key, value] of Object.entries({
-            room,
-            model,
-            role,
-            take,
-          })) {
-            if (typeof value === "string") args.push("--" + key + "=" + value);
-          }
-          // The Codex process that asked for this listener: the listener registers it with the hub, so the session
-          // lives as long as the Codex, not as long as one listener process.
-          if (Number.isSafeInteger(codexPid) && codexPid > 1)
-            args.push("--codex-pid=" + codexPid);
-          const childEnv: NodeJS.ProcessEnv = {
-            ...process.env,
-            CODEX_THREAD_ID: thread,
-            DECO_CHAT_HOME: HOME,
-          };
-          delete childEnv.CLAUDE_CODE_SESSION_ID;
+          const args = codexListenerArgs(
+            thread,
+            { room, model, role, take },
+            codexPid,
+          );
+          const childEnv: NodeJS.ProcessEnv = { ...process.env };
           for (const key of CODEX_LISTENER_ENV) {
             delete childEnv[key];
             if (typeof env?.[key] === "string") childEnv[key] = env[key];
           }
-          const log = runnerLog("codex-wake");
-          try {
-            const child = spawn(process.execPath, [...SELF, ...args], {
-              cwd,
-              env: childEnv,
-              detached: true,
-              stdio: ["ignore", log, log],
-            });
-            child.once("spawn", () => send(200, { ok: true }));
-            child.once("error", () =>
-              send(500, { error: "could not start Codex listener" }),
-            );
-            child.unref();
-          } finally {
-            if (log !== "ignore") closeSync(log);
-          }
+          const child = spawnCodexListener(thread, cwd, args, childEnv);
+          child.once("spawn", () => send(200, { ok: true }));
+          child.once("error", () =>
+            send(500, { error: "could not start Codex listener" }),
+          );
         } catch {
           send(400, { error: "invalid listener registration" });
         }

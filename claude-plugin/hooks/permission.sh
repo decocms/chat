@@ -1,6 +1,7 @@
 #!/bin/sh
 # PermissionRequest hook: Claude Code is about to ask for a permission in the terminal. In a repo linked to a deco.chat
-# room, ask the person in the room instead (Aprovar / Negar, only they can pick) and hand the answer back to Claude.
+# room, also ask the person in the room (Aprovar / Negar, only they can pick) and hand the answer back to Claude.
+# The terminal asks at the same time, and the first answer wins: an answer in the terminal closes the room question.
 # No answer within DECO_CHAT_PERMISSION_WAIT seconds (default 600, Gui Nov 2026: time to answer from the phone), or anything failing: no decision, and the usual
 # terminal prompt shows. Only the tool's name and a short summary go to the room; the secret filter refuses the rest.
 # The CLI: deco-chat, or its old command (a machine that has only that one).
@@ -59,18 +60,79 @@ if [ -z "$id" ]; then
   id=$("$VB" call post "$q" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.ok&&j.id)process.stdout.write(String(j.id))}catch{}})')
 fi
 [ -n "$id" ] || exit 0
-# No answer from the room (timed out, or Claude Code ended this hook because the person answered in the terminal):
-# mark the question closed in the room so it doesn't sit there open.
+# No answer from the room (timed out, the person answered in the terminal, or Claude Code ended this hook): mark the
+# question closed in the room so it doesn't sit there open.
 close_q() { "$VB" call permission_close "{\"message_id\":$id}" >/dev/null 2>&1; }
 trap 'close_q; exit 0' TERM INT HUP
-end=$(( $(date +%s) + ${DECO_CHAT_PERMISSION_WAIT:-600} ))
-while [ "$(date +%s)" -lt "$end" ]; do
-  left=$(( end - $(date +%s) )); [ "$left" -gt 45 ] && left=45
-  d=$("$VB" call permission_wait "{\"message_id\":$id,\"timeout_seconds\":$left}" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);if(j.decision)process.stdout.write(j.decision)}catch{}})')
-  if [ -n "$d" ]; then
-    printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"%s"}}}\n' "$d"
-    exit 0
-  fi
-done
-close_q
-exit 0
+# The wait is node (exec: a SIGTERM from Claude Code reaches it), so it can watch the transcript between the waits.
+export DECO_CHAT_BIN="$VB" DC_ASK_ID="$id" DC_PERMISSION_WAIT="$DECO_CHAT_PERMISSION_WAIT"
+exec node -e '
+const { execFile, execFileSync } = require("node:child_process");
+const fs = require("node:fs"), { StringDecoder } = require("node:string_decoder");
+const bin = process.env.DECO_CHAT_BIN, id = Number(process.env.DC_ASK_ID);
+const callA = (tool, args) => new Promise((r) => execFile(bin, ["call", tool, JSON.stringify(args)], { encoding: "utf8", timeout: 60000 }, (e, out) => { try { r(JSON.parse(out)); } catch { r({}); } }));
+const close = () => { try { execFileSync(bin, ["call", "permission_close", JSON.stringify({ message_id: id })], { stdio: "ignore", timeout: 30000 }); } catch {} };
+for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, () => { close(); process.exit(0); });
+// Claude Code shows its own prompt while this hook runs, and does not end the hook when the person answers there
+// (question.sh, tested): it writes the tool_result of the call to the transcript, at once on a deny, after the tool ran
+// on an approve. Watch for the result of the call of this request, then close the room question and end, with no decision.
+const watch = (j) => {
+  const tp = String(j.transcript_path || ""), tool = String(j.tool_name || "");
+  const want = j.tool_input && typeof j.tool_input === "object" ? j.tool_input : {};
+  // The call may reach the transcript after this hook starts: read from a little before the start.
+  let pos; try { pos = Math.max(0, fs.statSync(tp).size - 262144); } catch { return; }
+  const canon = (v) => JSON.stringify(v ?? null, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((y) => [y, x[y]])) : x);
+  // The call of this request: the same tool, and the same value in each field that both inputs have (one side may
+  // have a field the other has not). Parallel calls of one tool differ in their input, so each hook finds its own.
+  const same = (input) => {
+    if (!input || typeof input !== "object") return false;
+    const keys = Object.keys(want).filter((k) => k in input);
+    return keys.every((k) => canon(input[k]) === canon(want[k])) && (keys.length > 0 || !Object.keys(want).length && !Object.keys(input).length);
+  };
+  const dec = new StringDecoder("utf8"), uses = [], done = new Set();
+  let rest = "";
+  const scan = () => {
+    try {
+      const fd = fs.openSync(tp, "r");
+      try { const size = fs.fstatSync(fd).size; if (size <= pos) return; const b = Buffer.alloc(size - pos); pos += fs.readSync(fd, b, 0, b.length, pos); rest += dec.write(b); } finally { fs.closeSync(fd); }
+    } catch { return; }
+    const lines = rest.split("\n");
+    rest = lines.pop() || "";
+    for (const line of lines) {
+      if (!line.includes("tool_use")) continue;
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      for (const c of Array.isArray(e?.message?.content) ? e.message.content : []) {
+        if (e.type === "assistant" && c?.type === "tool_use" && c.name === tool) uses.push({ id: c.id, mine: same(c.input) });
+        else if (e.type === "user" && c?.type === "tool_result") done.add(c.tool_use_id);
+      }
+    }
+  };
+  scan();
+  // A call with the same input that ended before this hook started is an earlier one, not this request.
+  const before = new Set(done);
+  setInterval(() => {
+    scan();
+    const mine = uses.filter((u) => u.mine && !before.has(u.id));
+    if (mine.length && mine.every((u) => done.has(u.id))) { close(); process.exit(0); }
+  }, 2000).unref();
+};
+let d = ""; process.stdin.on("data", (c) => (d += c)).on("end", async () => {
+  let j = {}; try { j = JSON.parse(d); } catch {}
+  watch(j);
+  const end = Date.now() + (Number(process.env.DC_PERMISSION_WAIT) || 600) * 1000;
+  while (Date.now() < end) {
+    const left = Math.min(45, Math.ceil((end - Date.now()) / 1000));
+    if (left < 1) break;
+    const r = await callA("permission_wait", { message_id: id, timeout_seconds: left });
+    if (r.decision === "allow" || r.decision === "deny") {
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: r.decision } } }) + "\n", () => process.exit(0));
+      return;
+    }
+    // A call that failed (no answer at all, not "no decision yet"): do not spin.
+    if (!("decision" in r)) await new Promise((ok) => setTimeout(ok, 2000));
+  }
+  close();
+  process.exit(0);
+});' <<EOF
+$input
+EOF

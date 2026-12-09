@@ -157,6 +157,25 @@ export function agentPresence(
     switched: data?.claude_on ?? false,
   };
 }
+/** The "Your agents" row's state (AgentFoot): the agents of yours that are on (yours by runner or by hand, and your
+ *  sandboxes), how many of your names listen, and whether one works on your queue. An agent whose session works (it
+ *  called recently and is not in a wait now: shared/agentStage.ts "working", its row says "working") is working, not
+ *  opening: it listens again when its turn ends. */
+export type FootState =
+  "none" | "off" | "working" | "listening" | "opening" | "down" | "paused";
+export function footState(
+  empty: boolean,
+  on: readonly { online: boolean; working?: boolean; kind: string }[],
+  live: number,
+  busy: boolean,
+): FootState {
+  if (empty) return "none";
+  if (!on.length) return "off";
+  if (live) return busy ? "working" : "listening";
+  if (on.some((m) => m.working)) return "working";
+  if (on.some((m) => m.online)) return "opening";
+  return on.some((m) => m.kind !== "sandbox") ? "down" : "paused";
+}
 export const preparing = (state: string, ready: boolean) =>
   !ready || (state !== "running" && /ing$/.test(state));
 /** A create/setup error can follow external VM effects. Only these established pre-handler/pre-create refusals are definite. */
