@@ -11,8 +11,8 @@
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import RailButton from "./RailButton.svelte";
+  import CompanyRoomRow from "./CompanyRoomRow.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import type { OrgRoom } from "../../../shared/schemas";
   /**
@@ -136,46 +136,29 @@
     >
       {#each sorted as room (room.id)}{@const who =
           room.opened_by_name || room.opened_by || ""}
-        <li
-          data-company-room={room.id}
-          class="flex min-h-14 min-w-0 items-center gap-3 rounded-lg px-2 py-2.5"
+        <CompanyRoomRow
+          {room}
+          {lang}
+          sub={homeText(lang, room.people === 1 ? "openedByOne" : "openedBy", {
+            who,
+            n: room.people,
+          })}
+          failed={failed === room.id ? homeText(lang, "requestFailed") : ""}
         >
-          <RoomAvatar
-            size="sm"
-            title={room.title}
-            {lang}
-            surface="background"
-          />
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span class="flex min-w-0 items-center gap-1.5"
-              ><span class="truncate text-sm font-medium">{room.title}</span
-              >{#if isNew(room)}<Badge
-                  variant="default"
-                  size="sm"
-                  data-company-room-new
-                  class="shrink-0">{homeText(lang, "newRoom")}</Badge
-                >{/if}</span
-            >
-            <span class="truncate text-xs leading-4 text-muted-foreground"
-              >{homeText(lang, room.people === 1 ? "openedByOne" : "openedBy", {
-                who,
-                n: room.people,
-              })}</span
-            >
-            {#if failed === room.id}<span
-                role="alert"
-                class="text-xs leading-4 text-destructive"
-                >{homeText(lang, "requestFailed")}</span
-              >{/if}
-          </span>
-          <Button
-            size="xs"
-            class="shrink-0"
-            disabled={!!busy || !onjoin}
-            aria-busy={busy === room.id || undefined}
-            onclick={() => join(room.id)}>{homeText(lang, "join")}</Button
-          >
-        </li>{/each}
+          {#snippet badge()}{#if isNew(room)}<Badge
+                variant="default"
+                size="sm"
+                data-company-room-new
+                class="shrink-0">{homeText(lang, "newRoom")}</Badge
+              >{/if}{/snippet}
+          {#snippet action()}<Button
+              size="xs"
+              class="shrink-0"
+              disabled={!!busy || !onjoin}
+              aria-busy={busy === room.id || undefined}
+              onclick={() => join(room.id)}>{homeText(lang, "join")}</Button
+            >{/snippet}
+        </CompanyRoomRow>{/each}
     </ul>{/if}{/snippet}
 
 {#if mobile.current}{@render trigger({

@@ -840,6 +840,9 @@ export const MeBook = z.object({
   opened_at: num,
   last_human_id: z.number(),
   last_agent_id: z.number(),
+  /** The newest agent line that is news to its own person: a done post, or a reply to their message (src/book.ts
+   *  addMessage). Your own DM ("Você") is on the rail's unread DMs only while this is past read_id. */
+  last_news_id: z.optional(z.number()),
   read_id: z.number(),
   sandboxes_running: z.number(),
   /** The room's members' emails, comma-separated (D1 group_concat). */
@@ -1062,9 +1065,25 @@ export type GlobalFailure = {
 
 // Public auth routes (/auth/*, src/api.ts authApi): what the login page needs, before anyone is signed in.
 /** The login page's context: where to go after (already made safe), and whether sign-in with deco Studio failed. */
+/** Where a sign-in with deco Studio failed (src/auth.ts): denied = the person said no on Studio; state = the
+ *  round trip came back without its cookie (it took over 10 minutes, or another tab); client, token, id_token, aud,
+ *  userinfo = Studio did not answer as a login needs; unverified = the account's email is not confirmed. */
+export const LOGIN_STEPS = [
+  "denied",
+  "state",
+  "client",
+  "token",
+  "id_token",
+  "aud",
+  "userinfo",
+  "unverified",
+] as const;
+export type LoginStep = (typeof LOGIN_STEPS)[number];
 export const LoginContext = z.object({
   next: z.string(),
   error: z.nullable(z.literal("studio")),
+  /** Where it failed, when `error` is set and the step is known. */
+  step: z.optional(z.nullable(z.enum(LOGIN_STEPS))),
 });
 export type LoginContext = z.infer<typeof LoginContext>;
 /** The newest deco.chat app release (GET /api/tray/latest and the download page's /auth/app; src/trayLatest.ts). */
@@ -1081,6 +1100,7 @@ export type AppRelease = z.infer<typeof AppRelease>;
 export const LoginContextQuery = z.object({
   next: z.optional(z.string()),
   error: z.optional(z.string()),
+  step: z.optional(z.string()),
 });
 /** A room link's page for someone who may not be in it (the access page): the title is readable by whoever holds the
  *  link, on purpose (the shared card). state: missing room, signed out, can ask, already asked, or already a member. */

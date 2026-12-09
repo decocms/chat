@@ -5493,3 +5493,34 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: medium. The native clients (iOS, desktop) get two new events on the room socket and in `{ t: "live" }`. A client that refuses an unknown event can log an error. Each person who types sends one `room.command` each 3 s (the limit is 600 a minute). The room's sockets cost no more requests: a Durable Object's outgoing WebSocket message has no charge. On the data flow, each `typingStart` and `typingEnd` goes to the `Person` of each HTTP viewer on that thread (`http_here`, not `peek`, not the sender). The outbox sends one `Person` call for each viewer each 150 ms at most (`DATAFLOW_FLUSH_MS`). For each thread t, with V_t such viewers and P_t people who type there, it is about V_t × min(P_t / 3, 6.7) `Person` calls a second. On the sender's side, each `typing.start` and `typing.end` over HTTP is one Worker request, one D1 read (`isMember`) and one call to the `Book`: about 20 a minute for each person who types. Example, at $0.15 for each million Durable Object requests and $0.30 for each million Worker requests: a room with 100 viewers on one thread and 3 people who type all the time for 8 h a day. That is about 100 `Person` calls a second, 2.9 million a day ($0.43), plus about 1 command a second from the senders, 28,800 Worker requests ($0.009) and 28,800 `Book` requests ($0.004) a day. Total: about $0.45 a day, $13 a month (30 days). It is the highest value: the cost is linear with the time that people type, and a viewer on another thread or a look costs nothing. Durable Object duration and D1 reads are not included. A human must accept this cost before merge.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-09 · fix/dm-own-agent-unread · Você on the rail: a books column
+
+- Agent: claude-opus-5-5
+- Context: A human asked that your own DM ("Você") shows on the rail's unread DMs only when one of your agents posts a done post or a reply to a message that you typed, and the message is unread for you. Nobody said where to keep that signal or which number the rail shows.
+- Decision:
+  - A new D1 column `books.last_news_id`: the id of the newest agent message in the room that is a done post (`tag = 'done'`) or a reply to a message of the agent's person (`reply_to` → a message with the same author and no `kind`). `Book.addMessage` sets it in the `touch` that already writes `last_agent_id`, from the reply row that it already reads, so there is no new query and no new write. `/api/me` sends it as `last_news_id` on each room. The rail (`unreadDms`) shows your own DM while `last_news_id` is past your read point (`read_id`, or the app's `seen`), and not while it is open. Other DMs and the rooms do not change.
+  - The number on its picture is the same as for the other DMs: the new messages since your read point, routine lines included. RailDm names it "Você" / "You", not with your name.
+- Other options: a flag on the `u` wait row (the room writes D1 only when the conversation becomes unread, so a done post after a routine line would not set it); a call to the room's Durable Object on each `/api/me` (a cost on each refresh); a number of 1 for Você.
+- Risk: low. The column is per room, not per person: only your own DM reads it, where you are the only person. A deleted done post keeps the column until you read the room.
+- Undo: revert the commit (the column stays unused).
+- Status: open
+
+### 2026-12-08 · feat/onboarding-parity-desktop · The web onboarding is the app's, 1:1
+
+- Agent: claude-opus-5-5
+- Context: Rafael asked for the same onboarding on the web as in the deco.chat app (decocms/chat-desktop#111), "1:1": the login on the deco green, "Antes de começar" with the name and the @, the company's rooms, and an 8-stop tour. The web already had a first run (name and photo, "Conecte seu Claude", "Sua primeira sala") and a plain login card. He did not say what happens to the web's own steps, or how the web, which has no browser window of its own, knows a login is new.
+- Decision:
+  - The web's first run is replaced, not extended. The photo and "Conecte seu Claude" steps are gone; a photo is in Settings, and the Home still shows "Conecte seu agent". "Sua primeira sala" is now the field of the rooms step, as in the app.
+  - Who sees it: the same people as before (a person with no room, who did not finish or skip it on this browser, `vb.obDone`). The app shows it after a login made in its window; the web cannot tell, and this keeps the people who already use the web out of it.
+  - The dialog lives in `AppShell`, not in the Home: joining a room turns the Home into the Inbox, which unmounted the old dialog.
+  - Joining a room in the list does not open it (the app's one-tap Entrar). When the dialog ends, the first room joined in it opens, so the tour can show a room's topics, composer and doc. A created room opens as before.
+  - The tour stands for the room's own welcome (`vb.welcomed.<email>`, agents/room.ts), which is marked as seen when the onboarding ends, so two tours do not show at once.
+  - The rail's guide button is now a menu: "Abrir o guia" (the old click) and "Ver o tour", as the app's 📖 menu.
+  - The login page says why a sign-in failed in the app's words. For that, `/auth/studio/callback` adds the failed step to the login URL (`?error=studio&step=<step>`, also `denied` when the person said no on Studio), `GET /auth/context` returns it as `step`, and "Ver detalhes" shows it. An unverified email keeps the web's own message, which says what to do.
+  - The brand pictures (bolt, Dex, the two deco marks) are the app's files from Figma (`public/onboarding/`).
+  - No `track()`: the browser app has no event path (as the earlier entries). The routes it calls track themselves (`org_room_joined`, `book_created`).
+- Other options: keep the web's steps and add the app's around them (not 1:1); show it to everyone once (every current web user would get it on the next load); a new route to check if an @ is free as you type (the app has none either: it says "taken" when Continuar saves).
+- Risk: low. It shows only to new people. The guide button needs one more click.
+- Undo: revert the commit.
+- Status: open

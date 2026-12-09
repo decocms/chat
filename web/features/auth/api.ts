@@ -57,6 +57,7 @@ export function createAuthApi(fetcher?: FetchLike) {
             query: {
               next: query.get("next") ?? undefined,
               error: query.get("error") ?? undefined,
+              step: query.get("step") ?? undefined,
             },
           },
           { init: { signal } },

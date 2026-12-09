@@ -157,20 +157,38 @@ function input(selector: string, value: string) {
   flushSync();
   return element;
 }
-test("login renders one deco sign-in link with a safe next and keeps the server error", async () => {
+test("login renders the deco sign-in with a safe next, and a failed one says why with its details", async () => {
   const { target, navigations } = await render(
     "login",
-    api({ login: async () => ({ ...login, error: "studio" }) }),
+    api({
+      login: async () => ({ ...login, error: "studio", step: "token" }),
+    }),
   );
   expect(target.querySelector('[data-view="auth"]')).not.toBeNull();
+  expect(target.textContent).toContain("Welcome to deco.chat");
+  // "Entrar com a deco" and the error's "Tentar de novo": both start the same Studio round trip.
   const links = target.querySelectorAll<HTMLAnchorElement>('a[href^="/auth/"]');
-  expect(links).toHaveLength(1);
-  expect(links[0]!.getAttribute("href")).toBe(
-    `/auth/studio/start?next=${encodeURIComponent("/b/abcdef")}`,
-  );
+  expect([...links].map((link) => link.textContent?.trim())).toEqual([
+    "Sign in with deco",
+    "Try again",
+  ]);
+  for (const link of links)
+    expect(link.getAttribute("href")).toBe(
+      `/auth/studio/start?next=${encodeURIComponent("/b/abcdef")}`,
+    );
   expect(target.querySelector("form")).toBeNull();
   expect(target.querySelector("input")).toBeNull();
-  expect(target.querySelector('[role="alert"]')?.textContent).toContain("deco");
+  const alert = target.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain(
+    "deco.chat is having trouble. Try again in a bit.",
+  );
+  expect(alert.textContent).not.toContain("studio login failed");
+  const details = [...alert.querySelectorAll("button")].find(
+    (button) => button.textContent === "Show details",
+  )!;
+  details.click();
+  flushSync();
+  expect(alert.textContent).toContain("studio login failed: token");
   expect(navigations).toEqual([]);
 });
 test("access escapes room data and never requests membership from a bare link", async () => {

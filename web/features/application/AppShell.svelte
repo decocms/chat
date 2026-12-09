@@ -26,6 +26,11 @@
   import AskRow from "../user-center/AskRow.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import DeviceLockScreen from "../account/DeviceLockScreen.svelte";
+  import Onboarding from "../onboarding/Onboarding.svelte";
+  import Tour from "../onboarding/Tour.svelte";
+  import { tour } from "../onboarding/tour";
+  import { createOnboardingApi } from "../onboarding/api";
+  import { createOnboardingSession } from "../onboarding/session";
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
@@ -215,6 +220,28 @@
   const language = (value: "pt" | "en") => {
     if (current() && value !== services.language) effects.setLanguage(value);
   };
+  // The guided onboarding lives here, not in the Home: joining a room turns the Home into the Inbox, and the dialog
+  // must stay through it.
+  const onboarding = untrack(() => {
+    let storage: Storage | null = null;
+    try {
+      storage = localStorage;
+    } catch {
+      /* Browser storage may be disabled. */
+    }
+    return createOnboardingSession(
+      services.personal,
+      services.navigation.creator,
+      createOnboardingApi(),
+      {
+        storage,
+        onTour: () => tour.start(),
+        navigate: (target) => {
+          if (current()) services.actions.navigate(target);
+        },
+      },
+    );
+  });
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -281,6 +308,7 @@
   });
   onDestroy(() => {
     active = false;
+    onboarding.dispose();
     homeModule.dispose();
     archivedModule.dispose();
     accountModule.dispose();
@@ -502,4 +530,14 @@
     t={services.t}
   />
   <DeviceLockScreen owner={services.device} lang={services.language} />
+  <!-- The first run is a dialog over the Home (Valls), then its tour (and "Ver o tour" in the guide's menu): over
+    the page, wherever you are. -->
+  {#if !$application.sessionDenied}<Onboarding
+      owner={onboarding}
+      lang={services.language === "en" ? "en" : "pt"}
+    />{/if}
+  {#if $personal.me}<Tour
+      {tour}
+      lang={services.language === "en" ? "en" : "pt"}
+    />{/if}
 </div>
