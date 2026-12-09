@@ -46,7 +46,7 @@
   const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
-  // Zero: nothing at all in the Inbox (asks, mentions, reviews, your tasks)
+  // Zero: nothing at all in the Inbox (asks, mentions, reviews, your tasks, room invites)
   // once this binding has read it (a later refresh keeps the cube up), nothing
   // failed and no Undo is pending. Open tasks keep the list, so its "Suas
   // tarefas" chip stays reachable.
@@ -67,7 +67,8 @@
       model.messages.filter((message) => !message.wait).length +
       waits.filter((wait) => !hidden.has(`${wait.book_id}/${wait.ref}`))
         .length +
-      model.groups.reduce((sum, group) => sum + group.tasks.length, 0)
+      model.groups.reduce((sum, group) => sum + group.tasks.length, 0) +
+      ($personal.me?.invites?.length ?? 0)
     );
   });
   const zero = $derived(

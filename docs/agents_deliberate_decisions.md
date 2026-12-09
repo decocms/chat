@@ -5833,3 +5833,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/inbox-room-invites · Invites and message requests on top of the Inbox
+
+- Agent: claude-opus-5-5
+- Context: Pamela (product owner) got a room invite that showed only in the user center (the box over your name) and asked to see it in the Inbox (deco.chat room f94aedb83899). Later she asked that the message requests (people outside your rooms) go in the same section, with the same actions, and that email and push notifications do not change. She did not say where in the Inbox or how it looks.
+- Decision:
+  - The home Inbox shows your room invites and message requests in one section "Convites e pedidos" / "Invites and requests" on top of "Pra você" (desktop, `HomeDesk`) and of "Todos" (phone, `RoomInbox` at `/?inbox`). Each row is the user center's row (`Requests`, variant `list`): an invite has the room's avatar with the inviter's face, the room's name, "{who} te convidou", Entrar and Recusar (`x`); a message request has the person's face, their name, their first message, Aceitar and Recusar (`x`). The actions are the user center's (`answerInvite`, `answerRequest`).
+  - `Requests` gets an optional `title` for its section header. No new component.
+  - The "Pra você" count includes them. The phone's "Tudo em dia" does not show while one waits.
+  - They stay in the user center too.
+  - No new `track()` event: the server already sends `invite_accepted` / `invite_declined` and `dm_request_accepted`.
+- Other options: make each one an Inbox card (`HomeInboxCard`) that opens in the workspace on the right (the workspace opens a room that you are in, and you are not in it yet); take them out of the user center.
+- Risk: low. Only the home Inbox shows more rows.
+- Undo: Revert the commit.
+- Status: open

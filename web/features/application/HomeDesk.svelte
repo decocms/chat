@@ -24,6 +24,8 @@
     type RoomSummary,
   } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import Requests from "../app-navigation/Requests.svelte";
+  import { homeText } from "../home/copy";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import type { StateBadgeInput } from "../waits/badge";
   import { threadWaitLabel } from "../waits/model";
@@ -60,6 +62,9 @@
    * the actions at the bottom (Responder, Feito, your Claude's choices,
    * Aprovar). "Abrir na sala" in the workspace leaves for the room. Phones
    * keep RoomInbox.
+   * On top of "Pra você": your room invites (Requests), each with who invited
+   * you, the room, Entrar and Recusar. They wait for your yes, so they are the
+   * Inbox's too, not only the user center's (Pamela, 2026-12-09).
    * Keys: j/k move, Enter / o open, Esc close, r reply, e done, x select,
    * ? shows them.
    */
@@ -102,6 +107,7 @@
   );
   const feed = $derived(lists.foryou),
     tasks = $derived(lists.tasks);
+  const invites = $derived($personal.me?.invites ?? []);
   const order = $derived(lists[tab]);
   const tabs = HOME_INBOX_TABS;
   // New since your last visit: the visit before this one, kept in this browser only.
@@ -546,7 +552,8 @@
     >
       <div role="tablist" aria-label={t("Caixa de entrada")} class="flex">
         {#each tabs as item (item.id)}{@const count =
-            lists[item.id].length}<button
+            lists[item.id].length +
+            (item.id === "foryou" ? invites.length : 0)}<button
             type="button"
             role="tab"
             data-home-tab={item.id}
@@ -606,6 +613,16 @@
       </DropdownMenu>
     </div>
     <div class="min-h-0 flex-1 overflow-auto px-2 pt-3 pb-16">
+      {#if tab === "foryou"}<div data-home-invites>
+          <Requests
+            {invites}
+            requests={[]}
+            title={homeText(lang, "roomInvites")}
+            {lang}
+            variant="list"
+            onjoin={services.navigation.callbacks.answerInvite}
+          />
+        </div>{/if}
       {#if $inbox.error && $inbox.error !== "resolve"}<ErrorState
           title={t("Não foi possível carregar a caixa de entrada.")}
           compact
@@ -680,14 +697,14 @@
           onclose={close}
         />{/key}
     {:else if !loading && !($inbox.error && !order.length)}{@render empty(
-        order.length
+        order.length || (tab === "foryou" && invites.length)
           ? t("Escolha um item da lista.")
           : tab === "foryou"
             ? t("Nada esperando você.")
             : tab === "mentions"
               ? t("Nenhuma menção.")
               : t("Nenhuma tarefa aberta."),
-        !order.length && tab === "foryou"
+        !order.length && !invites.length && tab === "foryou"
           ? t(
               "Mande algo na caixa acima. Quando alguém precisar de você, aparece aqui.",
             )

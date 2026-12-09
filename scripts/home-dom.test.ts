@@ -578,6 +578,60 @@ test("global Inbox (/?inbox) rejects old connected account controls and closes o
   // The page reopens the Inbox for the new account: the old row is gone.
   expect(go.isConnected).toBe(false);
 });
+test("a room invite is on top of the Inbox, with who invited you and the room; Entrar joins and opens it (Pamela, 2026-12-09)", async () => {
+  const h = shellFixture();
+  h.canonical(
+    me({
+      invites: [
+        {
+          book_id: "bbbbbb",
+          title: "Trip",
+          icon: null,
+          inviter: "ana@test.com",
+          inviter_name: "Ana",
+          inviter_avatar: null,
+          people: 3,
+          created_at: 1,
+        },
+      ],
+    }),
+  );
+  const target = document.createElement("div");
+  document.body.append(target);
+  const component = flushSync(() =>
+    mount(ApplicationShellHarness, {
+      target,
+      props: { services: h.services, effects: h.effects },
+    }),
+  );
+  cleanups.push(() =>
+    flushSync(() => {
+      void unmount(component);
+    }),
+  );
+  await flush();
+  h.services.actions.navigate("https://deco-chat.test/?inbox");
+  await flush();
+  await waitForView(target, '[data-home-invites] [data-request="room:bbbbbb"]');
+  const section = target.querySelector<HTMLElement>("[data-home-invites]")!;
+  expect(section.textContent).toContain("Room invites");
+  const invite = section.querySelector<HTMLElement>(
+    '[data-request="room:bbbbbb"]',
+  )!;
+  expect(invite.textContent).toContain("Trip");
+  expect(invite.textContent).toContain("Ana invited you");
+  // Not "all caught up": the invite waits for you.
+  expect(target.querySelector("[data-home-inbox-zero]")).toBeNull();
+  const join = [...invite.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "Join",
+  )!;
+  expect(invite.querySelector('button[aria-label="Decline"]') !== null).toBe(
+    true,
+  );
+  join.click();
+  await settle();
+  expect(new URL(h.href()).pathname).toBe("/b/bbbbbb");
+});
 async function actualRoomShell(overrides: Partial<HomeApi> = {}) {
   const h = shellFixture(overrides),
     resources = createRoomResources();
