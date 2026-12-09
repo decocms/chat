@@ -21,6 +21,8 @@ import {
   enterSends,
   touchOnly,
   withChoice,
+  goesAsFile,
+  LONG_MESSAGE_FILE,
 } from "../web/features/composer/model";
 import {
   linkEdit,
@@ -53,6 +55,7 @@ import {
 import type { Message, Room, Attachment } from "../shared/room";
 import type { RoomCommand, CommandOutcome } from "../shared/commands";
 import type { UploadFileResult } from "../shared/schemas";
+import { MESSAGE_TEXT_LIMIT } from "../shared/composition";
 const message = (
   id: number,
   text: string,
@@ -1375,6 +1378,70 @@ test("optimistic send: the box empties at once, the message waits in the outbox,
   expect(get(h.entry.state).notice).toBe("sent");
   expect(h.timer.jobs.size).toBe(0);
   expect(h.sent).toHaveLength(1);
+});
+test("a long text goes as a .md file (Cecilia): over the limit it is uploaded and sent with no text; up to the limit it is text", async () => {
+  expect(MESSAGE_TEXT_LIMIT).toBe(4000);
+  expect(goesAsFile("a".repeat(4000))).toBe(false);
+  expect(goesAsFile("a".repeat(4001))).toBe(true);
+  expect(LONG_MESSAGE_FILE).toBe("mensagem.md");
+  const h = sendHarness([{ ok: true }, { ok: true }]);
+  const uploads: { name: string; type: string; body: File }[] = [];
+  const upload = async (input: { name: string; type: string; body: File }) => {
+    uploads.push(input);
+    return { ...meta("md01"), name: input.name, type: input.type };
+  };
+  h.entry.sync(room(), h.request, upload);
+  // Up to the limit: plain text, no upload.
+  const exact = "a".repeat(MESSAGE_TEXT_LIMIT);
+  h.entry.edit(exact);
+  await h.entry.submit({ fileName: "message.md" });
+  expect(uploads).toHaveLength(0);
+  expect(h.sent[0]).toMatchObject({ text: exact, files: [] });
+  // Over the limit: the whole text in message.md, the message has the file and no text.
+  const long = `# Notas\n\n${"b".repeat(MESSAGE_TEXT_LIMIT)}`;
+  h.entry.edit(long);
+  await h.entry.submit({ fileName: "message.md" });
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0].name).toBe("message.md");
+  expect(uploads[0].type).toBe("text/markdown");
+  expect(await uploads[0].body.text()).toBe(long);
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1]).toMatchObject({ text: "", files: ["md01"] });
+  const state = get(h.entry.state);
+  expect(state.text).toBe("");
+  expect(state.error).toBe("");
+  expect(get(h.entry.outbox).at(-1)).toMatchObject({
+    text: "",
+    files: [{ id: "md01", name: "message.md" }],
+  });
+  // The waits of the two sends for the room's copy; the upload's deadline is gone.
+  expect(h.timer.jobs.size).toBe(2);
+});
+test("a long text whose upload fails stays in the box with the error, and is not sent", async () => {
+  const h = sendHarness();
+  h.entry.sync(room(), h.request, async () => {
+    throw new Error("timeout");
+  });
+  const long = "c".repeat(MESSAGE_TEXT_LIMIT + 1);
+  h.entry.edit(long);
+  await h.entry.submit();
+  expect(h.sent).toHaveLength(0);
+  expect(get(h.entry.state)).toMatchObject({ text: long, error: "timeout" });
+  expect(get(h.entry.outbox)).toEqual([]);
+});
+test("a long text that you change while its file uploads is not sent (the file holds the old text)", async () => {
+  const h = sendHarness();
+  const reply = deferred<UploadFileResult>();
+  h.entry.sync(room(), h.request, () => reply.promise);
+  h.entry.edit("d".repeat(MESSAGE_TEXT_LIMIT + 1));
+  const pending = h.entry.submit();
+  // A second Enter while it uploads does nothing.
+  await h.entry.submit();
+  h.entry.edit("short");
+  reply.resolve(meta("md02"));
+  await pending;
+  expect(h.sent).toHaveLength(0);
+  expect(get(h.entry.state).text).toBe("short");
 });
 test("sending: the thread you just sent in, with when, until the room's copy arrives; each change ticks", async () => {
   const h = sendHarness();

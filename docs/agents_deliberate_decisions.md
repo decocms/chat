@@ -5631,3 +5631,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. If Codex changes its hash, the screen comes back (as before), and nothing else breaks.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/long-message-md · A long text goes as a .md file
+
+- Agent: claude-opus-5-5
+- Context: Cecilia asked (approved by Rafael) that a text over 4000 characters go as a file `mensagem.md`, as Discord's message.txt, and not show the error "A mensagem pode ter no máximo 4000 caracteres.". The room keeps its limit: it cuts a longer text (`clipText`, `src/book.ts`) and takes a message with files and no text.
+- Decision:
+  - The conversion happens on send (`submit` in `web/features/composer/drafts.ts`), not on paste or on each keystroke. The draft keeps the full text until the file is uploaded.
+  - The message has the file and no text: no preview of the first lines. So an `@agent` in a long text does not call the agent.
+  - The file is uploaded at once with the composer's `upload` (the same call and 20 s deadline as an attachment), not through the attachment queue, so it does not show as a card in the box. The box empties only after the upload. If the upload fails, the text stays in the box with the error.
+  - The whole text that would be sent goes in the file: the quotes and the "Negar: " of a reply to an ask too.
+  - If the text changes while its file uploads, the message is not sent (the file has the old text). The next Enter sends again.
+  - With 10 files in the box already, a long text shows "Anexe no máximo 10 arquivos por mensagem.".
+  - The file name goes through `t()`: `mensagem.md`, `message.md` in English. The line under the box is "Vai como arquivo .md" (status, muted, with the `file-02` icon).
+- Other options: Keep a short preview of the text in the message (Cecilia asked for no text); make the file a card in the box at paste time (the paste must stay as it is); a counter of characters (more noise than one line).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

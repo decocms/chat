@@ -5,7 +5,12 @@ import {
   openMention,
   parseRefs,
 } from "../../../shared/refs";
-import { maxBytes, uploadType } from "../../../shared/composition";
+import {
+  MESSAGE_TEXT_LIMIT,
+  maxBytes,
+  uploadType,
+} from "../../../shared/composition";
+import { flatLength } from "../../../shared/inline/flatten";
 import { EMOJI } from "../../../shared/emoji";
 import type { Attachment, Message, Room } from "../../../shared/room";
 import type {
@@ -35,6 +40,12 @@ export const AUDIO_EXT: Readonly<Record<string, string>> = {
   webm: "audio/webm",
   flac: "audio/flac",
 };
+/** The name of the file a long text goes as (Cecilia, approved by Rafael): like Discord's message.txt. The composer
+ *  passes it through `t()`, so it is `message.md` in English. */
+export const LONG_MESSAGE_FILE = "mensagem.md";
+/** A text longer than the room takes (MESSAGE_TEXT_LIMIT, counted as people read it) goes as a .md file. */
+export const goesAsFile = (text: string) =>
+  flatLength(text) > MESSAGE_TEXT_LIMIT;
 export const mediaType = (value: string) =>
   value.split(";")[0].trim().toLowerCase();
 export function normalizeFile(input: File, now = Date.now()): File {
@@ -413,8 +424,6 @@ export function composerError(
     return t("A conta mudou; selecione o arquivo novamente.");
   if (error === "forbidden") return t("Você não tem acesso a esta sala.");
   if (error === "offline") return t("Sem conexão. Seu rascunho foi mantido.");
-  if (error === "text-limit")
-    return t("A mensagem pode ter no máximo 4000 caracteres.");
   if (error === "attachments-limit")
     return t("Anexe no máximo 10 arquivos por mensagem.");
   if (error === "attachments-pending")
