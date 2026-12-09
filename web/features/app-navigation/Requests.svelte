@@ -23,7 +23,7 @@
    * Rooms open to your company that you did not join are not here: they
    * wait behind the rail's 2×2 grid (CompanyRooms), out of the list.
    * `title` names the section when it is not "Pedidos": the home Inbox shows
-   * only the room invites, as "Convites pra salas", on top of its list.
+   * it as "Convites e pedidos", on top of its list.
    */
   let {
     invites,

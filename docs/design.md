@@ -62,7 +62,7 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
   - With two or more permissions waiting, "Aprovar os N pedidos" shows. Its first click lists the requests, and "Aprovar os N" approves each one. It does not approve later requests. The account setting that does ("Aprovar tudo") is only in Settings → Account.
   - A plan and any other question have only "Responder", which opens it in its room. With more questions the title counts them ("3 agents precisam de você").
 - Do not put a notice about a room in the user center. For example, a request to join a room stays in the room.
-- Your room invites are also on top of the home Inbox, in "Convites pra salas" ("Pra você" on a desktop, "Todos" on a phone), with the same rows (`Requests`): the room, who invited you, Entrar and Recusar. An invite waits for your yes, so it counts in "Pra você".
+- Your room invites and message requests are also on top of the home Inbox, in "Convites e pedidos" ("Pra você" on a desktop, "Todos" on a phone), with the same rows and actions (`Requests`): Entrar or Aceitar, and Recusar. Each waits for your yes, so it counts in "Pra você".
 
 ### The user center on phones
 

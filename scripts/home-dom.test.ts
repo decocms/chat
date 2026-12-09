@@ -578,7 +578,7 @@ test("global Inbox (/?inbox) rejects old connected account controls and closes o
   // The page reopens the Inbox for the new account: the old row is gone.
   expect(go.isConnected).toBe(false);
 });
-test("a room invite is on top of the Inbox, with who invited you and the room; Entrar joins and opens it (Pamela, 2026-12-09)", async () => {
+test("room invites and message requests are on top of the Inbox, with their actions; Entrar joins and opens the room (Pamela, 2026-12-09)", async () => {
   const h = shellFixture();
   h.canonical(
     me({
@@ -593,6 +593,9 @@ test("a room invite is on top of the Inbox, with who invited you and the room; E
           people: 3,
           created_at: 1,
         },
+      ],
+      requests: [
+        { email: "bia@test.com", name: "Bia", avatar: null, msg: "hi there" },
       ],
     }),
   );
@@ -614,13 +617,23 @@ test("a room invite is on top of the Inbox, with who invited you and the room; E
   await flush();
   await waitForView(target, '[data-home-invites] [data-request="room:bbbbbb"]');
   const section = target.querySelector<HTMLElement>("[data-home-invites]")!;
-  expect(section.textContent).toContain("Room invites");
+  expect(section.textContent).toContain("Invites and requests");
+  const request = section.querySelector<HTMLElement>(
+    '[data-request="dm:bia@test.com"]',
+  )!;
+  expect(request.textContent).toContain("Bia");
+  expect(request.textContent).toContain("hi there");
+  expect(
+    [...request.querySelectorAll("button")].some(
+      (button) => button.textContent?.trim() === "Accept",
+    ),
+  ).toBe(true);
   const invite = section.querySelector<HTMLElement>(
     '[data-request="room:bbbbbb"]',
   )!;
   expect(invite.textContent).toContain("Trip");
   expect(invite.textContent).toContain("Ana invited you");
-  // Not "all caught up": the invite waits for you.
+  // Not "all caught up": they wait for you.
   expect(target.querySelector("[data-home-inbox-zero]")).toBeNull();
   const join = [...invite.querySelectorAll("button")].find(
     (button) => button.textContent?.trim() === "Join",

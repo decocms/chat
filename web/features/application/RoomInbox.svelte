@@ -37,7 +37,7 @@
    * A row (the room sidebar's InboxRow) opens its thread, whole, in the room; Responder opens it too.
    * "Resolve" waits INBOX_UNDO_MS before it reaches the server (Undo).
    * "Resolve all" lives in the home Inbox's bar (HomeInbox, InboxControls).
-   * Your room invites are on top of "Todos" (Requests), as on a desktop (HomeDesk).
+   * Your room invites and message requests are on top of "Todos" (Requests), as on a desktop (HomeDesk).
    */
   let {
     owner,
@@ -154,7 +154,8 @@
   });
   let filter = $state<Filter>("all");
   const lang = $derived(services.language === "en" ? "en" : "pt");
-  const invites = $derived($personal.me?.invites ?? []);
+  const invites = $derived($personal.me?.invites ?? []),
+    requests = $derived($personal.me?.requests ?? []);
   /** "Tudo" is what is for you now: not your tasks, and of your open threads only the ones ready to close or that
    *  @vibe called you about (the rest are in "Suas threads", so 60 open threads don't bury the asks). */
   const forYou = (row: Item) =>
@@ -520,11 +521,12 @@
       {#if filter === "all"}<div data-home-invites class="px-2 pt-2">
           <Requests
             {invites}
-            requests={[]}
-            title={homeText(lang, "roomInvites")}
+            {requests}
+            title={homeText(lang, "invitesAndRequests")}
             {lang}
             variant="list"
             onjoin={services.navigation.callbacks.answerInvite}
+            onanswer={services.navigation.callbacks.answerRequest}
           />
         </div>{/if}
       {#if $inbox.error && $inbox.error !== "resolve"}<div class="p-4">
