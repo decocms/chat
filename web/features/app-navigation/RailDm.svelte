@@ -13,7 +13,7 @@
    * A DM with something new, under Home in the rail (like Discord): the
    * person's picture with the new messages as the one number inside its
    * bottom right corner (where every rail number goes, railBadges.ts), the same Count as a room's waits (a DM message is addressed to
-   * you). A click opens the DM.
+   * you). A click opens the DM. Your own DM is named "Você" ("You"), as in the DM list, not with your own name.
    */
   let {
     entry,
@@ -30,7 +30,10 @@
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
   const label = $derived(
-    homeText(lang, "dmUnread", { name: entry.name, n: count }),
+    homeText(lang, "dmUnread", {
+      name: entry.self ? homeText(lang, "you") : entry.name,
+      n: count,
+    }),
   );
 </script>
 
