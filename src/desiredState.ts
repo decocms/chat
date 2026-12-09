@@ -26,6 +26,7 @@
 import { agentListens } from "./agentEntity";
 import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
+import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -166,7 +167,8 @@ export type RunnerAgentReport = {
   error?: string;
 };
 const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "closing", "failed", "killed", "kill_failed"]);
-export type RunnerReport = { v: string; agents: RunnerAgentReport[] };
+/** usage: the subscription usage of the accounts on its machine (shared/subscriptionUsage.ts), when it knows it. */
+export type RunnerReport = { v: string; agents: RunnerAgentReport[]; usage?: SubscriptionUsage };
 
 const AGENT = /^a_[a-f0-9]{32}$/;
 /** The report as the server takes it (from the socket or claude_rooms): anything odd is dropped. */
@@ -190,14 +192,20 @@ export function parseReport(raw: unknown): RunnerReport | null {
       },
     ];
   });
-  return { v, agents };
+  const usage = parseUsage(o.usage);
+  return usage ? { v, agents, usage } : { v, agents };
 }
 
 /** Apply a runner's report: its version on the machine, the runner's ack of each desired agent it has (runner_at), and
  *  the start of its process (started_at) for the agent's current epoch only. Returns whether a stage changed. */
 export async function applyRunnerReport(db: DesiredDb, email: string, machine: string, report: RunnerReport, now = Date.now()): Promise<boolean> {
   const writes: Stmt[] = [
-    db.prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1 WHERE id = ?2 AND email = ?3`).bind(report.v, machine, email),
+    // The usage only when sent: a report without it keeps the last one (the app shows its age).
+    report.usage
+      ? db
+          .prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1, usage = ?4 WHERE id = ?2 AND email = ?3`)
+          .bind(report.v, machine, email, JSON.stringify(report.usage))
+      : db.prepare(`UPDATE machines SET runner_v = ?1, runner_acks = 1 WHERE id = ?2 AND email = ?3`).bind(report.v, machine, email),
   ];
   for (const a of report.agents) {
     const removed = `id = ?1 AND email = ?2 AND machine_id = ?3 AND state = 'removed' AND end_reason IN ('removed', 'kill_failed')`;

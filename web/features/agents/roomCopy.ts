@@ -196,6 +196,13 @@ const pt = {
   rowFailedOnline:
     "Não abriu em {machine}. Se falhar de novo, reinicie o app deco.chat lá.",
   rowRetry: "Tentar de novo",
+  usage5h: "5h",
+  usageWeek: "Semana",
+  usageResets: "reseta {at}",
+  usageAccount:
+    "Uso do plano {client} desta conta em {machine} (todos os agents da conta), de {ago}",
+  usageAgo: "há {ago}",
+  usageAsOf: "conta toda · há {ago}",
   stageSending: "enviando…",
   stageOpening: "abrindo na {machine}…",
   stageStarting: "iniciando o {agent}…",
@@ -410,6 +417,13 @@ const en: Record<RoomAgentCopyKey, string> = {
   rowFailedOnline:
     "It did not open on {machine}. If it fails again, restart the deco.chat app there.",
   rowRetry: "Try again",
+  usage5h: "5h",
+  usageWeek: "Week",
+  usageResets: "resets {at}",
+  usageAccount:
+    "{client} plan usage of this account on {machine} (all of the account's agents), as of {ago}",
+  usageAgo: "{ago} ago",
+  usageAsOf: "whole account · {ago} ago",
   stageSending: "sending…",
   stageOpening: "opening on {machine}…",
   stageStarting: "starting {agent}…",

@@ -14,7 +14,8 @@
     RoomAgentRow,
   } from "../../../shared/schemas";
   import type { RoomAgentSession } from "./room";
-  import { callableOf } from "./model";
+  import Progress from "../../lib/studio/Progress.svelte";
+  import { callableOf, usageMeters } from "./model";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import { KIND_NAME, machineLabel } from "./wizard";
@@ -362,6 +363,7 @@
   {#each agents as p (p.id)}
     {@const s = agentStatus(p)}
     {@const isFresh = p.name === fresh}
+    {@const usage = usageMeters(p.usage, lang === "pt" ? "pt-BR" : "en", now)}
     <div
       data-agent-row-wrap={p.id}
       data-agent-stage={s.stage}
@@ -458,6 +460,50 @@
                 aria-label={text("agentSwitch", { name: `@${p.name}` })}
               />{/if}
           </div>
+          {#if usage}
+            <!-- The plan's usage of this agent's account on its computer (account-level, from its runner's report). -->
+            <div
+              data-agent-usage={p.id}
+              data-agent-usage-stale={usage.stale ? "" : undefined}
+              title={text("usageAccount", {
+                client: KIND_NAME[p.kind],
+                machine: name(p.machine_name),
+                ago: text("usageAgo", { ago: usage.age }),
+              })}
+              class={cn(
+                "mb-1 grid gap-1 pr-2 pl-11 text-xs text-muted-foreground",
+                usage.stale && "opacity-60",
+              )}
+            >
+              <div class="grid grid-cols-2 gap-3">
+                {#each usage.meters as m (m.key)}
+                  {@const label = text(
+                    m.key === "five_hour" ? "usage5h" : "usageWeek",
+                  )}
+                  <div
+                    data-agent-usage-meter={m.key}
+                    class="grid min-w-0 gap-1"
+                  >
+                    <span class="flex min-w-0 justify-between gap-1"
+                      ><span class="shrink-0 font-medium text-foreground"
+                        >{label} {m.pct}%</span
+                      >{#if m.resets}<span class="truncate"
+                          >{text("usageResets", { at: m.resets })}</span
+                        >{/if}</span
+                    >
+                    <Progress
+                      value={m.pct}
+                      tone="brand"
+                      aria-label={`${label} ${m.pct}%`}
+                    />
+                  </div>
+                {/each}
+              </div>
+              <span class="truncate"
+                >{text("usageAsOf", { ago: usage.age })}</span
+              >
+            </div>
+          {/if}
           {#if isFresh && late && (p.on || !!p.off_reason) && !p.listening}<div
               data-agent-row-error={p.id}
               role="alert"

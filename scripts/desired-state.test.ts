@@ -67,7 +67,7 @@ function world() {
     `CREATE TABLE members (book_id TEXT, email TEXT, claude_on INTEGER, archived_at INTEGER, PRIMARY KEY (book_id, email))`,
     // The names the collision checks read (src/refsNames.ts): members and their @handle.
     `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT)`,
-    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT)`,
+    `CREATE TABLE machines (id TEXT PRIMARY KEY, email TEXT, name TEXT, kind TEXT, kinds TEXT, seen_at INTEGER, created_at INTEGER, runner_acks INTEGER, runner_v TEXT, usage TEXT)`,
     `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, decision TEXT, to_ids TEXT, PRIMARY KEY (book_id, msg_id, email))`,
     ...ROOM_AGENTS_SCHEMA,
   ])
@@ -282,6 +282,29 @@ test("the runner's report: acked and started for the current launch only; an old
   expect(w.sqlite.query(`SELECT runner_v FROM machines WHERE id = ?`).get(MAC)).toEqual({ runner_v: "1.10.10" });
   // Another machine cannot report this agent.
   expect(await applyRunnerReport(w.db as never, ME, PC, now)).toBe(false);
+});
+
+test("the runner's report: the machine's subscription usage is parsed, kept, and kept when a report has none", async () => {
+  const w = world();
+  const usage = () => (w.sqlite.query(`SELECT usage FROM machines WHERE id = ?`).get(MAC) as { usage: string | null }).usage;
+  const sent = parseReport({
+    v: "1.10.10",
+    agents: [],
+    usage: {
+      claude: { five_hour: { pct: 41.6, resets_at: 1_800_000_000 }, seven_day: { pct: 140, resets_at: "x" }, at: 1_700_000_000_000 },
+      codex: { seven_day: { pct: "8" }, at: 1_700_000_000_000 },
+      other: { five_hour: { pct: 1, resets_at: 1 }, at: 1 },
+    },
+  })!;
+  // Percents are clamped and rounded, a bad reset is 0, an entry without a window and an unknown client are dropped.
+  expect(sent.usage).toEqual({ claude: { five_hour: { pct: 42, resets_at: 1_800_000_000 }, seven_day: { pct: 100, resets_at: 0 }, at: 1_700_000_000_000 } });
+  await applyRunnerReport(w.db as never, ME, MAC, sent);
+  expect(JSON.parse(usage()!)).toEqual(sent.usage!);
+  await applyRunnerReport(w.db as never, ME, MAC, parseReport({ v: "1.10.10", agents: [] })!);
+  expect(JSON.parse(usage()!)).toEqual(sent.usage!);
+  // Another person's report does not write this machine.
+  await applyRunnerReport(w.db as never, OTHER, MAC, parseReport({ v: "1.10.10", agents: [], usage: { codex: { five_hour: { pct: 1, resets_at: 1 }, at: 2 } } })!);
+  expect(JSON.parse(usage()!)).toEqual(sent.usage!);
 });
 
 test("the runner's report: asking (a menu waits in the room) moves the start, running does not", async () => {
