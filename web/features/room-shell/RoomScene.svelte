@@ -113,7 +113,7 @@
       documentHidden: untrack(() =>
         isConversationRoom(get(personal).me, captured.roomId),
       ),
-      // A group has its people (Pessoas stays a button, AGENTS.md rule 14); a DM has none.
+      // A group has its people (Equipe stays a button, AGENTS.md rule 14); a DM has none.
       peopleAllowed: group,
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       onPane: (pane) => {

@@ -2168,7 +2168,7 @@ try {
       if (!members.includes(email))
         throw new Error(`group: ${email} is not in the new room`);
     // An open group has a DM's UI (Thales, "o chat em grupo deve aparecer na mesma UI de DMs"): the DM list as its
-    // sidebar with the group's row current, the group's faces in the bar, Pessoas as a button and no Doc.
+    // sidebar with the group's row current, the group's faces in the bar, Equipe as a button and no Doc.
     await desk
       .locator(`[data-dm-nav] [data-group="${id}"] [aria-current]`)
       .waitFor();
@@ -2176,7 +2176,7 @@ try {
     await send(desk, "Oi, grupo!");
     await desk.waitForTimeout(800);
     if (!(await desk.locator('[data-room-pane-button="people"]').count()))
-      throw new Error("group: Pessoas is not a button in its bar");
+      throw new Error("group: Equipe is not a button in its bar");
     if (await desk.locator('[data-room-pane-button="doc"]').count())
       throw new Error("group: its bar has a Doc, a DM's has none");
     await desk.screenshot({ path: join(out, "group-room-1440.png") });

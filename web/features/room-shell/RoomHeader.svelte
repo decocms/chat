@@ -110,7 +110,7 @@
   onDestroy(() => setFaviconBadge(false));
   // A DM's face stands for it, the same as in your DM list.
   const peer = $derived(dmPeer(header.room));
-  // A DM, or a group conversation (book.group, from /api/me): a DM's bar. A group keeps Pessoas and its members'
+  // A DM, or a group conversation (book.group, from /api/me): a DM's bar. A group keeps Equipe and its members'
   // names under its title, and has no presence and no "Ligar para" (those are a DM's).
   const group = $derived(!header.room.book.dm && isGroupBook(header.room.book));
   const conversation = $derived(!!header.room.book.dm || group);
