@@ -56,7 +56,8 @@
     /** A done thread: a quieter title. */
     muted?: boolean;
     done?: boolean;
-    /** Who wrote last, WhatsApp style: "✓✓ Você: …", "<agent mark> claude: …", "<b>Ana:</b> …", or the text alone. */
+    /** Who wrote last, WhatsApp style: "✓✓ Você: …", "<agent mark> claude: …", "<b>Ana:</b> …", or the text alone.
+     * The "Name:" is the preview's muted ink at medium weight, as WhatsApp's: never the title's color or bold. */
     preview?: { text: string; who: InboxPreviewWho } | null;
     /** An unsent draft of this thread on this device, WhatsApp style: it takes the preview's place, as a pencil and
      *  "Rascunho: …" with the label in the warning color. */
@@ -152,13 +153,13 @@
             >{:else if preview}{#if preview.who?.kind === "you"}<span
                 class="mr-1 tracking-[-3px] text-muted-foreground"
                 aria-hidden="true">✓✓</span
-              >{labels.you}:{" "}
+              ><b class="font-medium">{labels.you}:</b>{" "}
             {:else if preview.who?.kind === "agent"}<!-- The agent by its plain name, as a person's. --><b
                 data-inbox-agent={preview.who.name}
-                class="font-medium text-foreground">{preview.who.name}:</b
+                class="font-medium text-muted-foreground">{preview.who.name}:</b
               >{" "}
             {:else if preview.who?.kind === "person"}<b
-                class="font-medium text-foreground">{preview.who.name}:</b
+                class="font-medium text-muted-foreground">{preview.who.name}:</b
               >{" "}
             {/if}<span data-inbox-preview-text>{oneLine(preview.text)}</span
             >{/if}</span
