@@ -301,7 +301,7 @@ test("loops: a bot never sends an event to a bot (not for its own line, not for 
   });
 });
 
-test("through the reply route: the bot's own post with an @ never reaches any bot (inert), so bot to bot has no first step", async () => {
+test("through the reply route: the bot's own post that names bots never reaches any bot, so bot to bot has no first step", async () => {
   const { f, b } = await ready();
   const second = await f.ops.install(room, {
     name: "Discord",

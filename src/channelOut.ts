@@ -4,7 +4,7 @@
 // Who it is for: a bot is called by a mention (the link to its agent, or its plain `@name`) or by a reply to one of its
 // lines. Who it comes from: a person, or an agent that has a machine. Never a bot (channel or webhook), @vibe, a call
 // line, a reminder, a private line, a line for one person, a DM. So two bots cannot talk to each other, and a bot never
-// calls itself; the loop guard of the way in (its `@` is inert, its lines wake no agent) closes the other half.
+// calls itself; the loop guard of the way in (its lines wake no agent, whoever they name) closes the other half.
 //
 // What leaves: the id of the line, its text as the room shows it (mentions flattened), the room, the thread, the
 // sender's display name (never an email). The text is untrusted data for the receiver, as for any agent.
