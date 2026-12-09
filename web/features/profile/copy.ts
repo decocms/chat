@@ -46,6 +46,8 @@ const pt = {
   agentSeen: "visto {when}",
   agentSandbox: "sandbox",
   agentToggle: "Ligar ou desligar nesta sala",
+  agentUsage: "Uso",
+  agentUsageAccount: "Conta {client} deste agent em {machine}",
   agentUsage5h: "5h",
   agentUsageWeek: "Semana",
   agentUsageTitle:
@@ -99,6 +101,8 @@ const en: Record<keyof typeof pt, string> = {
   agentSeen: "seen {when}",
   agentSandbox: "sandbox",
   agentToggle: "Turn on or off in this room",
+  agentUsage: "Usage",
+  agentUsageAccount: "This agent's {client} account on {machine}",
   agentUsage5h: "5h",
   agentUsageWeek: "Week",
   agentUsageTitle:

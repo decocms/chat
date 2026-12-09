@@ -373,9 +373,10 @@ test("an agent's avatar, name and mention open the agent's own card: its full na
   expect(dms).toEqual([]);
 });
 
-// The plan usage of your own agent's account (shared/subscriptionUsage.ts) is on its card, not in "Seus agents": two
-// lime meters, 5 hours then the week, with the percent in the card's text color; none when the room does not say it.
-test("your agent's card shows its plan usage: the 5-hour and weekly meters", async () => {
+// The plan usage of your own agent's account (shared/subscriptionUsage.ts) is on its card, not in "Seus agents": a
+// section titled "Usage", first the account (email and plan), then two lime meters, 5 hours then the week, with the
+// percent in the card's text color. An account alone still shows the section; neither hides it.
+test("your agent's card shows its plan usage: a Usage section with the account, then the 5-hour and weekly meters", async () => {
   const { mount, unmount } = await import("svelte");
   const AgentCard = (await import("../web/features/profile/AgentCard.svelte"))
     .default;
@@ -396,10 +397,18 @@ test("your agent's card shows its plan usage: the 5-hour and weekly meters", asy
       five_hour: { pct: 42, resets_at: Math.round(now / 1000) + 3600 },
       seven_day: { pct: 17, resets_at: Math.round(now / 1000) + 86_400 },
       at: now - 5 * 60_000,
+      account: { email: "dev@example.com", plan: "Max 5x", org: "Acme" },
     },
   };
   const loadProfile = async () => null;
-  for (const usage of [live.usage, null]) {
+  const cases = [
+    { lang: "en", usage: live.usage },
+    { lang: "pt", usage: live.usage },
+    { lang: "en", usage: { at: now, account: { email: "codex@example.com" } } },
+    { lang: "en", usage: { ...live.usage, account: undefined } },
+    { lang: "en", usage: null },
+  ] as const;
+  for (const { lang, usage } of cases) {
     const target = document.createElement("div");
     document.body.append(target);
     const view = mount(AgentCard, {
@@ -408,22 +417,53 @@ test("your agent's card shows its plan usage: the 5-hour and weekly meters", asy
         owner: "you@test",
         name: "claude",
         live: { ...live, usage },
-        lang: "en",
+        lang,
         loadProfile,
       },
     });
     await settle();
+    const section = target.querySelector<HTMLElement>(
+      "[data-agent-usage-section]",
+    );
     const meters = [
       ...target.querySelectorAll<HTMLElement>("[data-agent-usage-meter]"),
     ];
-    if (usage) {
+    const account = target.querySelector<HTMLElement>(
+      "[data-agent-usage-account]",
+    );
+    if (!usage) {
+      expect(section).toBeNull();
+      expect(meters).toEqual([]);
+      expect(target.querySelector("[data-agent-usage]")).toBeNull();
+    } else {
+      expect(section?.querySelector("h3")?.textContent?.trim()).toBe(
+        lang === "pt" ? "Uso" : "Usage",
+      );
+      expect(section?.getAttribute("aria-label")).toBe(
+        lang === "pt" ? "Uso" : "Usage",
+      );
+    }
+    if (usage?.account) {
+      expect(account?.textContent).toContain(usage.account.email);
+      // The account comes first, before the meters.
+      expect(section?.firstElementChild?.nextElementSibling).toBe(account);
+    } else expect(account).toBeNull();
+    if (usage === live.usage) {
+      expect(
+        account?.querySelector("[data-agent-usage-plan]")?.textContent,
+      ).toContain("Max 5x");
+      expect(account?.getAttribute("title")).toContain("Acme");
+    }
+    if (usage && "five_hour" in usage) {
       expect(meters.map((m) => m.dataset.agentUsageMeter)).toEqual([
         "five_hour",
         "seven_day",
       ]);
       expect(meters[0].textContent).toContain("5h");
       expect(meters[0].textContent).toContain("42%");
-      expect(meters[1].textContent).toContain("Week");
+      expect(meters[1].textContent).toContain(
+        lang === "pt" ? "Semana" : "Week",
+      );
       expect(meters[1].textContent).toContain("17%");
       expect(
         target.querySelector("[data-agent-usage]")?.getAttribute("title"),
@@ -433,10 +473,7 @@ test("your agent's card shows its plan usage: the 5-hour and weekly meters", asy
           .querySelector("[data-slot='progress-indicator']")
           ?.getAttribute("class"),
       ).toContain("text-brand");
-    } else {
-      expect(meters).toEqual([]);
-      expect(target.querySelector("[data-agent-usage]")).toBeNull();
-    }
+    } else expect(meters).toEqual([]);
     unmount(view);
   }
 });

@@ -529,6 +529,14 @@ export const AgentUsage = z.object({
   seven_day: z.optional(UsageWindowSchema),
   at: z.number(),
   plan: z.optional(z.string()),
+  /** The account it belongs to: email, and plan and org when known. Absent from an older runner. */
+  account: z.optional(
+    z.object({
+      email: z.string(),
+      plan: z.optional(z.string()),
+      org: z.optional(z.string()),
+    }),
+  ),
 });
 export const RoomAgentRow = z.object({
   /** The agent's id (`a_…`). */

@@ -6249,10 +6249,10 @@ async function agentGroupsScreens(
 
 /** --agent-usage: the plan usage of your agent's account (shared/subscriptionUsage.ts) on its card, the popover a
  *  click on its avatar opens, and not under its row in "Seus agents". A test agent of the test email posts in a new
- *  room; the room's agents answer is faked with a usage on its row (`mine[].usage`: 42% of the 5 hours, 17% of the
- *  week). At 1440 px (Portuguese) and 390 px (English) it saves "Seus agents" open and the card, with a close-up of the
- *  card. The run fails if the card has not both meters or a row of "Seus agents" shows usage (`--before` takes the same
- *  screens without the checks). */
+ *  room; the room's agents answer is faked with a usage on its row (`mine[].usage`: a fake account dev@example.com on
+ *  Max 5x, 42% of the 5 hours, 17% of the week). At 1440 px (Portuguese) and 390 px (English) it saves "Seus agents"
+ *  open and the card, with a close-up of the card. The run fails if the card has no "Usage" section with the account
+ *  and both meters, or a row of "Seus agents" shows usage (`--before` takes the same screens without the checks). */
 async function agentUsageScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -6283,6 +6283,7 @@ async function agentUsageScreens(
       five_hour: { pct: 42, resets_at: Math.round(now / 1000) + 2 * 3600 },
       seven_day: { pct: 17, resets_at: Math.round(now / 1000) + 3 * 86400 },
       at: now - 4 * 60_000,
+      account: { email: "dev@example.com", plan: "Max 5x", org: "Acme" },
     };
     let rows = 0;
     await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
@@ -6335,6 +6336,11 @@ async function agentUsageScreens(
         );
       if (meters.join() !== "five_hour,seven_day")
         throw new Error(`agent-usage: the card's meters are ${meters}`);
+      const account = await card
+        .locator("[data-agent-usage-section] [data-agent-usage-account]")
+        .textContent();
+      if (!account?.includes("dev@example.com") || !account.includes("Max 5x"))
+        throw new Error(`agent-usage: the card's account line is ${account}`);
     }
     await page.screenshot({ path: join(out, `agent-usage-card-${tag}.png`) });
     shots.push(`agent-usage-card-${tag}.png`);

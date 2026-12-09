@@ -5674,3 +5674,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A person who removes the wrapper gets it again on the next `deco-chat` command.
 - Undo: revert the commit; `settings.json.bak-deco-chat` has the first file.
 - Status: open
+
+### 2026-12-09 · feat/usage-account · The account's email on the agent's card, in a "Usage" section
+
+- Agent: claude-opus-5-5
+- Context: The owner asked for the email (and plan) of the account each agent runs with on its card, next to its plan usage, in a clearly titled "Usage" section. He decided that the email is shown to everyone who opens the card.
+- Decision:
+  - The runner reads the account of each client (`cli/usageAccount.ts`) and adds `account: { email, plan?, org? }` to each usage entry. Claude Code: `oauthAccount` in `~/.claude.json`. Codex: the `id_token` payload in `~/.codex/auth.json`, decoded without a signature check (it is a label, not a proof). No token leaves the computer. The files are parsed again only when their size or time changes (`~/.claude.json` can be large).
+  - Claude's plan label is derived from `organizationType` (`claude_max`, `claude_pro`, `claude_team`, `claude_enterprise`), else from `seatTier` or `userRateLimitTier`; "Max" gets "5x" or "20x" from the tier. With none of these, no plan. `billingType` and `organizationRateLimitTier` are not used (their values do not name a plan).
+  - The org is sent, but the card shows it only in the account line's tooltip, to keep the card compact.
+  - An entry with an account and no usage is kept (the section shows only the account line). The server's parse accepts only a sane email, a plan of letters, digits, spaces, `_` or `-`, and an org of at most 80 characters.
+  - Who sees it: the card shows the section to every viewer, by the owner's decision. The data path does not change: the server still sends usage only in `mine` (your own agents), so today only the agent's own person gets the data. To show it to other people in the room, the server must also send it for other people's agents (not done here).
+  - The section is a panel like "Fazendo agora" (`bg-holo-line`, `ring-holo-line`), with a `h3` title in the card's foreground, then the account line, then the 5h and week meters.
+- Other options: show the account only to the agent's own person (the owner decided against it); send the org's name on the card face (less room for the meters); send the whole `oauthAccount` (more personal data than needed).
+- Risk: low. The email of the account is personal data; it goes only where the usage already goes.
+- Undo: Revert the commit.
+- Status: open
