@@ -5559,3 +5559,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. Two new Codex terminals in the same folder at the same time can swap threads; a thread that another terminal has is skipped.
 - Undo: Report `running` instead of `booting` in `runnerPass`, and remove `booting` from `STATES` in `src/desiredState.ts`.
 - Status: open
+
+### 2026-12-09 · feat/permission-card-ux · The permission card shows the request, Negar, bulk approve
+
+- Agent: claude-opus-5-5
+- Context: The PO asked for a better user center card for a permission of your agent ("Seu agent precisa de você"). The request was cut to one line and could not be opened, there was no Negar, and "Aprovar tudo" approved blindly. The PO said: replace "Aprovar tudo" only with an option that the backend already supports, and if it approves every pending request, name it "Aprovar os N pedidos" and show it only with two or more.
+- Decision:
+  - The card shows the tool (an MCP tool without `mcp__<server>__`, the server as a small label), what Claude says it does (two lines, full text in the tooltip and when opened) and the input on one line. A click opens the full input in `AskInput`, the composer's input component, in a box with a maximum height and its own scroll. The room's name and "Ver na sala" open the question in its room.
+  - "Negar" answers "Negar", the hook's own option. `permission_wait` already reads it as a deny, so the server and the plugin do not change, and no release is necessary.
+  - "Aprovar tudo" on the card did not approve the pending requests: it turned on the account setting (`users.auto_approve`) that approves every later permission. Neither of the PO's two cases is that. I removed it from the card. The setting stays in Settings → Account, unchanged.
+  - In its place, "Aprovar os N pedidos" (two or more permissions waiting) answers each pending permission with "Aprovar", as the card's Aprovar does for one. Its first click lists the requests (tool and input), and a second click ("Aprovar os N") approves them. The list is there so that it does not approve blindly.
+  - A plan (ExitPlanMode) is not in the wait's text (the wait keeps the first two lines, and the plan starts on the third), so its card has only "Responder", which opens it in the room. Before, it had "Aprovar".
+  - The "Sempre para este comando" option is not added: `permission_wait` returns only allow or deny, and the hook does not send permission rules (`updatedPermissions`) to Claude Code.
+  - `Book.askWait` keeps 600 characters of the question, not 300. A permission of `permission.sh` is at most about 530 characters, and 300 cut the command of a request with a long description. Older rows keep 300; the card then says that the end of the command is in the room.
+  - No `track()`: the browser app has no event path. The answers are tracked by the server (`terminal_answered` in `permission_wait`).
+- Other options: keep "Aprovar tudo" with a clearer name ("Aprovar sempre"), which keeps a blind approval one click away; "Aprovar os N pedidos" with no confirmation, which approves requests that the person did not read; "Sempre para este comando" through `updatedPermissions`, which needs a new answer from `permission_wait` and a new plugin version.
+- Risk: low. A person who used the card's "Aprovar tudo" must now turn the setting on in Settings → Account. The bulk approval needs two clicks.
+- Undo: revert the commit.
+- Status: open
