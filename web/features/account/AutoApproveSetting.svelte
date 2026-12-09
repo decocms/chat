@@ -6,8 +6,8 @@
 
   /**
    * Settings → Account: "Aprovar tudo" (Gimenes, Dec 2026), off by default. On, the server approves every
-   * permission question of all your agents (src/agent.ts permission_wait). The user center's "Aprovar tudo"
-   * turns it on; this is where it is turned off. Same row as ReadReceiptsSetting.
+   * permission question of all your agents (src/agent.ts permission_wait). It is turned on and off only here: the
+   * user center's card no longer has it (PO, Dec 2026: it approved blindly). Same row as ReadReceiptsSetting.
    */
   let {
     on: initial,

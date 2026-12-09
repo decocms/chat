@@ -2544,7 +2544,7 @@ export const meApi = hooksApi
       200,
     );
   })
-  // "Aprovar tudo" (Gimenes, Dec 2026): from the user center's permission row (on) or Settings → Account (on or off).
+  // "Aprovar tudo" (Gimenes, Dec 2026): from Settings → Account (on or off).
   // The server then approves every permission question of your agents (src/agent.ts permission_wait).
   .post("/api/me/auto-approve", body(AutoApproveBody), async (c) => {
     const svc = c.get("svc"),

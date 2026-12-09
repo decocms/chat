@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2457,6 +2457,7 @@ try {
   if (flag("topbar")) await topbarScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("ask")) await askScreens(browser, shots);
+  if (flag("permission-card")) await permissionCardScreens(browser, shots);
   if (flag("composer-ask")) await composerAskScreens(browser, shots);
   if (flag("approval-run")) await approvalRunScreens(browser, shots);
   if (flag("receipts")) await receiptsScreens(browser, shots);
@@ -6823,8 +6824,8 @@ async function approvalRunScreens(
 
 /**
  * Your agent waiting on you, in the user center (--ask, Gimenes #6617, #6719): a question with its own options shows
- * only "Responder", which opens it in its room. A permission question shows Aprovar and Aprovar tudo; Aprovar answers it
- * there: permission_wait gets "Aprovar" and the row goes. The phone's Chats list shows the same row in its box.
+ * only "Responder", which opens it in its room. A permission question shows Aprovar and Negar (see --permission-card); Aprovar
+ * answers it there: permission_wait gets "Aprovar" and the row goes. The phone's Chats list shows the same row in its box.
  */
 async function askScreens(
   browser: import("playwright").Browser,
@@ -6967,6 +6968,190 @@ async function askScreens(
     reply_to: again.id,
   });
   await phone.close();
+}
+
+/**
+ * The permission card of the user center (--permission-card): a test agent in a room named "Example Agent" asks for
+ * a long Bash command and for an MCP tool, as claude-plugin/hooks/permission.sh does. It saves the home at 1440 px and
+ * a close-up of the card, the card with its command open, the card in a narrow window (1024 px), and the phone's
+ * Chats list at 390 px, each in light and dark. Then it checks the actions at 1440 px: "Ver na sala" opens the room
+ * at the message, "Aprovar os 2 pedidos" lists both requests before it approves, Negar reaches permission_wait as a
+ * deny (and the bulk button goes with one request left), and the bulk approval reaches permission_wait as allow for
+ * each request. `--before` takes the same screens without the new controls and checks.
+ */
+async function permissionCardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Example Agent",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const ask = async (head: string, input: string) =>
+    (
+      (await tool("post", {
+        room_id,
+        text: `⏸ Seu Claude pede permissão: ${head}\n\`${input}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+        choices: ["Aprovar", "Negar"],
+      })) as { id: number }
+    ).id;
+  const command =
+    "bun run db:migrate --env staging && bun scripts/report.ts --out reports/weekly-summary.md --format markdown --include-charts --since 2026-12-01";
+  const shot = async (target: Page | Locator, file: string) => {
+    await target.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const open = async (
+    width: number,
+    height: number,
+    scheme: "light" | "dark",
+    locale: "pt" | "en" = "pt",
+  ) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      colorScheme: scheme,
+      locale: locale === "en" ? "en-US" : "pt-BR",
+      ...(width < 600 ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await context.addCookies([
+      { name: "dev_as", value: email, url: base },
+      { name: "vb_lang", value: locale, url: base },
+    ]);
+    const page = await context.newPage();
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    return { context, page };
+  };
+  // Asks left by an earlier run come first (the oldest shows): approve them, so the card shows this run's.
+  {
+    const { context, page } = await open(1440, 900, "light");
+    const left = page.locator("[data-agent-ask]:visible");
+    for (let i = 0; i < 20 && (await left.count()); i++) {
+      const ref = await left.getAttribute("data-agent-ask");
+      const approve = left.getByRole("button", { name: "Aprovar", exact: true });
+      if (!(await approve.count())) break;
+      await approve.click();
+      await page
+        .locator(`[data-agent-ask="${ref}"]`)
+        .waitFor({ state: "detached", timeout: 15_000 });
+    }
+    await context.close();
+  }
+  const bash = await ask(
+    "**Bash** · Roda as migrações no banco de teste e gera o relatório da semana com os gráficos de vendas por canal e por região",
+    command,
+  );
+  const mcp = await ask(
+    "**mcp__example__create_issue**",
+    "title: Revisar o fluxo de checkout · labels: bug, checkout · body: O botão de pagar fica desabilitado depois de trocar o endereço de entrega no celular.",
+  );
+  for (const scheme of ["light", "dark"] as const) {
+    for (const [width, height] of [
+      [1440, 900],
+      [1024, 768],
+    ] as const) {
+      const { context, page } = await open(width, height, scheme);
+      const card = page.locator(`[data-agent-ask="a${bash}"]:visible`);
+      await card.waitFor();
+      await page.waitForTimeout(400);
+      const center = page.locator("[data-user-center]:visible").first();
+      if (width === 1440) await shot(page, `permission-card-${scheme}-1440.png`);
+      await shot(center, `permission-card-closeup-${scheme}-${width}.png`);
+      if (!before) {
+        const toggle = card.locator("[data-agent-ask-input-toggle]");
+        await toggle.click();
+        if ((await toggle.getAttribute("aria-expanded")) !== "true")
+          throw new Error("permission-card: the command did not open");
+        const full = card.locator("[data-agent-ask-input]");
+        if (!(await full.innerText()).includes("--since 2026-12-01"))
+          throw new Error("permission-card: the open command is not complete");
+        const box = await full.evaluate((node) => ({
+          scroll: node.scrollWidth > node.clientWidth + 1,
+        }));
+        if (box.scroll)
+          throw new Error("permission-card: the command scrolls sideways");
+        await page.waitForTimeout(200);
+        await shot(center, `permission-card-open-${scheme}-${width}.png`);
+      }
+      await context.close();
+    }
+    const { context, page } = await open(390, 844, scheme);
+    await page.locator(`[data-agent-ask="a${bash}"]:visible`).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, `permission-card-${scheme}-390.png`);
+    await context.close();
+  }
+  if (before) return;
+  const { context, page } = await open(1440, 900, "light");
+  const card = () => page.locator("[data-agent-ask]:visible");
+  await card().waitFor();
+  // "Ver na sala": the room opens at the request.
+  await card().locator("[data-agent-ask-open]").click();
+  await page.waitForURL((url) => url.href.includes(room_id), {
+    timeout: 15_000,
+    waitUntil: "commit",
+  });
+  await page.waitForTimeout(800);
+  await shot(page, "permission-card-room-1440.png");
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  // "Aprovar os 2 pedidos" first lists what it approves; Cancelar keeps both.
+  const all = card().getByRole("button", { name: "Aprovar os 2 pedidos" });
+  await all.click();
+  const confirm = card().locator("[data-agent-ask-confirm]");
+  await confirm.waitFor();
+  if ((await confirm.locator("li").count()) !== 2)
+    throw new Error("permission-card: the confirmation does not list 2 requests");
+  await shot(
+    page.locator("[data-user-center]:visible").first(),
+    "permission-card-confirm-light-1440.png",
+  );
+  await confirm.getByRole("button", { name: "Cancelar" }).click();
+  // Negar: permission_wait reads a deny; one request is left, so the bulk button goes.
+  await card().getByRole("button", { name: "Negar", exact: true }).click();
+  const denied = await tool("permission_wait", {
+    room_id,
+    message_id: bash,
+    timeout_seconds: 8,
+  });
+  if (denied.decision !== "deny")
+    throw new Error(
+      `permission-card: Negar did not reach permission_wait (${JSON.stringify(denied)})`,
+    );
+  await page
+    .locator(`[data-agent-ask="a${mcp}"]:visible`)
+    .waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400);
+  if (await card().getByRole("button", { name: /Aprovar os/ }).count())
+    throw new Error("permission-card: the bulk button shows for one request");
+  await shot(
+    page.locator("[data-user-center]:visible").first(),
+    "permission-card-mcp-light-1440.png",
+  );
+  // A third request: the bulk approval approves the two left, each as Aprovar.
+  const third = await ask("**Read**", "docs/agents_deliberate_decisions.md");
+  await page.reload({ waitUntil: "networkidle" });
+  await card().getByRole("button", { name: "Aprovar os 2 pedidos" }).click();
+  await card()
+    .locator("[data-agent-ask-confirm]")
+    .getByRole("button", { name: "Aprovar os 2", exact: true })
+    .click();
+  for (const id of [mcp, third]) {
+    const answer = await tool("permission_wait", {
+      room_id,
+      message_id: id,
+      timeout_seconds: 8,
+    });
+    if (answer.decision !== "allow")
+      throw new Error(
+        `permission-card: the bulk approval did not approve a${id} (${JSON.stringify(answer)})`,
+      );
+  }
+  await card().waitFor({ state: "detached", timeout: 15_000 });
+  await context.close();
 }
 
 /**
