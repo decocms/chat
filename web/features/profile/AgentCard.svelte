@@ -16,7 +16,7 @@
   import { holo } from "./holo";
 
   /** An agent's own card (Gimenes, thread 01699c39): the person card's shell (ProfileCard) with the agent in it, its
-   *  @full name, kind and model, how it is here (on/off, working, its current task, context, machine, last seen: what
+   *  @full name, its account (email · plan) and model and machine chips, how it is here (on/off, working, its current task, context, last seen: what
    *  the room already knows, `live`) and its person, whose card `owner` opens. No "send a message": you talk to an
    *  agent in a room. The skeleton is the same shell, so the card does not jump when its person's profile arrives. */
   let {
@@ -136,9 +136,6 @@
           large ? "text-xl" : "text-lg",
         ]}>@{fullName}</span
       >
-      <span data-agent-kind class={line}
-        >{kindLabel}{live?.model ? ` · ${prettyModel(live.model)}` : ""}</span
-      >
       {#if account}<span
           data-agent-usage-account
           title={[
@@ -157,6 +154,22 @@
               >· {account.plan}</span
             >{/if}</span
         >{/if}
+      {#if live?.model || live?.machine}<div
+          data-agent-chips
+          class="mt-1 flex max-w-full min-w-0 flex-wrap justify-center gap-1"
+        >
+          {#if live?.model}<span
+              data-agent-model
+              title={kindLabel}
+              class="max-w-full truncate rounded-full bg-holo-line px-1.5 text-[0.625rem] leading-4 text-holo-foreground ring-1 ring-holo-line"
+              >{prettyModel(live.model)}</span
+            >{/if}
+          {#if live?.machine}<span
+              data-agent-host
+              class="max-w-full truncate rounded-full bg-holo-line px-1.5 text-[0.625rem] leading-4 text-holo-foreground ring-1 ring-holo-line"
+              >{live.machine}</span
+            >{/if}
+        </div>{/if}
     </div>
 
     <div class="relative mt-3 flex flex-col gap-1.5 text-xs">
@@ -265,17 +278,10 @@
               />
             </div>
           </section>{/if}
-        {#if live.machine || live.seen_at !== null}<span
-            data-agent-machine
-            class={line}
-            >{[
-              live.machine,
-              live.seen_at !== null && ago
-                ? profileText(lang, "agentSeen", { when: ago(live.seen_at) })
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}</span
+        {#if live.seen_at !== null && ago}<span data-agent-seen class={line}
+            >{profileText(lang, "agentSeen", {
+              when: ago(live.seen_at),
+            })}</span
           >{/if}{/if}
     </div>
 

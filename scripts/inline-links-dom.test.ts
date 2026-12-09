@@ -384,7 +384,7 @@ test("your agent's card shows its account under the kind, and a Usage section wi
   const now = Date.now();
   const live = {
     kind: "claude",
-    model: null,
+    model: "claude-opus-4-7",
     sandbox: false,
     on: true,
     listening: true,
@@ -475,14 +475,22 @@ test("your agent's card shows its account under the kind, and a Usage section wi
     }
     if (usage?.account) {
       expect(account?.textContent).toContain(usage.account.email);
-      // The account is the header's line right after the kind, not in the Usage section.
-      // (AgentMark carries data-agent-kind too: the kind line is the one with the client's name.)
+      // Option B (Gimenes): the account is the subtitle right under the name (no kind line), not in Usage.
       const header = [...(account?.parentElement?.children ?? [])];
       const before = header[header.indexOf(account!) - 1];
-      expect(before?.hasAttribute("data-agent-kind")).toBe(true);
-      expect(before?.textContent).toContain("Claude");
+      expect(before?.hasAttribute("data-agent-full")).toBe(true);
       expect(account?.closest("[data-agent-usage-section]")).toBeNull();
     } else expect(account).toBeNull();
+    // Model and machine are chips in the header; the footer keeps only last seen.
+    const chips = target.querySelector<HTMLElement>("[data-agent-chips]");
+    expect(
+      chips?.querySelector("[data-agent-model]")?.textContent,
+    ).toBeTruthy();
+    expect(chips?.querySelector("[data-agent-host]")?.textContent).toBe("Mac");
+    expect(target.querySelector("[data-agent-machine]")).toBeNull();
+    expect(
+      target.querySelector("[data-agent-seen]")?.textContent ?? "",
+    ).not.toContain("Mac");
     if (usage === live.usage) {
       expect(
         account?.querySelector("[data-agent-usage-plan]")?.textContent,
