@@ -5562,6 +5562,18 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Keep the old assets of earlier deploys: Workers Static Assets cannot do it, and a copy in R2 changes the deploy and needs a new Cloudflare resource (ask a human first). Load the new chunk names from a fresh manifest: the old modules of the tab cannot safely mix with the new ones. `<link rel="prefetch">` tags: Safari (the iOS PWA) ignores them. Ask before the reload, or keep the page state across it: the person still does not get the view they opened.
 - Risk: low. Each new build costs one download of its changed lazy chunks per browser (about 585 KB gzip when none are in the cache; most chunk names do not change between deploys).
 - Undo: Revert the commit.
+
+### 2026-12-09 · fix/chat-jump-window · A jump draws a window, not the whole tail
+
+- Agent: claude-opus-5-5
+- Context: A jump to an old message (a #m link, a quote, a pin, a search hit) drew every row from that message to the newest. In a room of 1,200 messages, one #m1 link drew 1,201 rows (about 250k DOM nodes, 185 MB of heap after GC), and the tab ran out of memory. The task gave the frozen window (about 20 rows after the message, 60 rows), the cap on server pages (300) and "no draw while a search pages back".
+- Decision:
+  - At the bottom of a jump window, the next 20 rows (60 in tests) draw below it and the rows above stay. The reader does not skip to the newest message. The step is only for a window that a jump froze: the window that a scroll up freezes still goes to the newest message, as before.
+  - Back at the newest message (scroll to the bottom, own send), the window goes down to at most 60 rows (`CHAT_WINDOW`), not to the first step (`size()`, 20 on a computer). With 20, the "Carregando…" line came into view again on a tall screen and drew 20 more, one extra render each time.
+  - A jump window unpins the chat before the rows draw. The chat draws after `render()` returns, so the first reveal misses, and the room's next render at the bottom dropped the window.
+- Other options: Trim the rows above while the reader steps down (a constant number of rows): the scroll position must then move by the height of the rows that go, and that is more code than the bug needs. A "Ver mais recentes" button: a new control and new text.
+- Risk: low. Rows that a reader draws by hand (scroll up, or step down) still add up until the reader goes back to the newest message or changes thread, as before.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-09 · fix/codex-fresh-listener · Report booting while a new Codex has no thread
