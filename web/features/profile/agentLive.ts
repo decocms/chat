@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import type { AgentsResult } from "../../../shared/schemas";
+import type { AgentsResult, RoomAgentRow } from "../../../shared/schemas";
 type AgentContext = NonNullable<AgentsResult["agents"][number]["context"]>;
 import type { Ack, Message } from "../../../shared/room";
 import { callableOf } from "../agents/model";
@@ -24,6 +24,9 @@ export type AgentLive = {
   task: { note: string | null; msg_id: number; thread: string } | null;
   /** Its `a_` id when it is yours (the switch's target). */
   id: string | null;
+  /** Its client's plan usage on its machine (5 hours, week; shared/subscriptionUsage.ts), as its runner last reported
+   *  it. Only your own agents say it (the agents answer's `mine`); null when unknown. */
+  usage: NonNullable<RoomAgentRow["usage"]> | null;
 };
 type Presence = Pick<AgentsResult, "agents" | "sandboxes"> &
   Partial<Pick<AgentsResult, "mine" | "machines" | "callable">>;
@@ -85,6 +88,7 @@ export function agentLive(
     id:
       mine?.id ??
       (owner === input.me && row?.source === "agent" ? row.id : null),
+    usage: mine?.usage ?? null,
   };
 }
 

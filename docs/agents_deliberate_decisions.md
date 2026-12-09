@@ -5577,3 +5577,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A person who used the card's "Aprovar tudo" must now turn the setting on in Settings → Account. The bulk approval needs two clicks.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-09 · fix/usage-in-agent-card · Plan usage on the agent's card, not in "Seus agents"
+
+- Agent: claude-opus-5-5
+- Context: The owner said the plan usage meters of entry 2026-12-09 · agent-usage-meters were in the wrong place: under each row of "Seus agents" in the user center. He wants them in the agent's own card (the popover a click on its avatar, name or mention opens).
+- Decision:
+  - The rows in `AgentRows.svelte` no longer show usage. `AgentCard.svelte` shows the two meters under the context bar, in the card's own style (`text-holo-muted` lines, a thin `bg-holo-line` track, the lime `brand` tone on the bar, the percent in the card's foreground, not lime text).
+  - No new data path: `agentLive` (the room's data under each card) now also carries `mine[].usage` from the same `GET /api/books/:id/agents` answer. So only your own agents' cards show it, as before (the server sends usage only in `mine`).
+  - The account-level note ("all of the account's agents") and the reading's age move to the meters' tooltip, to keep the card compact. A reading older than 1 hour is still dimmed.
+- Other options: show it on every agent's card (the server would send other people's plan usage); a line of its own for the age (the card has a fixed 5:7 shape).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+

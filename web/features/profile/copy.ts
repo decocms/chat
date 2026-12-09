@@ -46,6 +46,10 @@ const pt = {
   agentSeen: "visto {when}",
   agentSandbox: "sandbox",
   agentToggle: "Ligar ou desligar nesta sala",
+  agentUsage5h: "5h",
+  agentUsageWeek: "Semana",
+  agentUsageTitle:
+    "Uso do plano {client} desta conta em {machine} (todos os agents da conta), há {ago}",
 } as const;
 
 const en: Record<keyof typeof pt, string> = {
@@ -95,6 +99,10 @@ const en: Record<keyof typeof pt, string> = {
   agentSeen: "seen {when}",
   agentSandbox: "sandbox",
   agentToggle: "Turn on or off in this room",
+  agentUsage5h: "5h",
+  agentUsageWeek: "Week",
+  agentUsageTitle:
+    "{client} plan usage of this account on {machine} (all of the account's agents), {ago} ago",
 };
 export type ProfileLang = "pt" | "en";
 export type ProfileCopyKey = keyof typeof pt;
