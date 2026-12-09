@@ -5491,7 +5491,6 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit. The keys `bot:*` in `OAUTH_KV` stay (delete them); the seats stay as removed rows.
 - Status: open
 
-<<<<<<< HEAD
 ### 2026-12-09 · fix/dm-own-agent-unread · Você on the rail: a books column
 
 - Agent: claude-opus-5-5
@@ -5592,7 +5591,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No `track()`: the browser app has no event path. The answers are tracked by the server (`terminal_answered` in `permission_wait`).
 - Other options: keep "Aprovar tudo" with a clearer name ("Aprovar sempre"), which keeps a blind approval one click away; "Aprovar os N pedidos" with no confirmation, which approves requests that the person did not read; "Sempre para este comando" through `updatedPermissions`, which needs a new answer from `permission_wait` and a new plugin version.
 - Risk: low. A person who used the card's "Aprovar tudo" must now turn the setting on in Settings → Account. The bulk approval needs two clicks.
-=======
+
 ### 2026-12-09 · feat/channel-bot-reply · Channel bot reply: public lines only, wakes no agent
 
 - Agent: claude-sonnet-5-5
@@ -5606,6 +5605,5 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - Same 404 for every failure of the key or the seat, as `hooks.ts`.
 - Other options: quiet posts (no unread or push: the plan wanted the line to count); a wake rule in `address()` (`src/router-rule.ts`, a router file: it would need the router bench).
 - Risk: medium. The wake path is hot. Another person's agent still wakes other agents in the old way.
->>>>>>> 44607df0 (feat(channel-bot): the bot answers with its own token (POST /bot/<id>/rooms/<room>/post))
 - Undo: revert the commit.
 - Status: open
