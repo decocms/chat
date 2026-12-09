@@ -25,6 +25,7 @@ import {
   inFan,
 } from "../web/features/home/deskHand";
 import { createPersonalSession } from "../web/features/home/personal";
+import { isGroupBook } from "../web/features/room-scope/groupBook";
 import {
   createHomeSession,
   createNewRoomSession,
@@ -51,7 +52,9 @@ import {
   waitGroups,
   dmEntries,
   groupEntries,
+  isConversationRoom,
   isGroupRoom,
+  markGroup,
   roomsOnly,
   unreadDms,
   titleOwnDm,
@@ -1561,6 +1564,17 @@ test("a group conversation is listed with the DMs (its other people, newest firs
   ]);
   expect(isGroupRoom(value, "bbbbbbbbbbbb")).toBe(true);
   expect(isGroupRoom(value, "aaaaaaaaaaaa")).toBe(false);
+  // The open group draws with a DM's layout: the browser marks its room from /api/me (the socket does not say it).
+  expect(isConversationRoom(value, "bbbbbbbbbbbb")).toBe(true);
+  expect(isConversationRoom(value, "dm00000000000000000001")).toBe(true);
+  expect(isConversationRoom(value, "aaaaaaaaaaaa")).toBe(false);
+  const open = { id: "bbbbbbbbbbbb", book: { title: "Me, Ana e Bia" } };
+  const marked = markGroup(open, value);
+  expect(isGroupBook(marked.book)).toBe(true);
+  expect(markGroup(marked, value)).toBe(marked);
+  const plain = { id: "aaaaaaaaaaaa", book: { title: "Room" } };
+  expect(markGroup(plain, value)).toBe(plain);
+  expect(isGroupBook(markGroup(marked, null).book)).toBe(false);
 });
 test("the rail's DMs: unread by message ids, or by the counts (an alert's number comes before /api/me has the message)", () => {
   const dm = (id: string, extra = {}) =>

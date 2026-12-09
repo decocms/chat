@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isGroupBook } from "../room-scope/groupBook";
   import { onDestroy, tick, untrack } from "svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
@@ -63,7 +64,7 @@
   const external = untrack(() => !!mutations);
   // A DM (src/dm.ts), or a group conversation (book.group, from /api/me): its sidebar is your DM list; it is only a
   // conversation (no threads, views or epics in the list).
-  const dm = $derived(!!room.book.dm || !!room.book.group);
+  const dm = $derived(!!room.book.dm || isGroupBook(room.book));
   const peer = $derived(dmPeer(room));
   const owner = untrack(
     () => mutations ?? createRoomMutations(room.me, room.id),

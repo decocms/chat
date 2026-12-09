@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isGroupBook } from "../room-scope/groupBook";
   import { onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
   import type { ComponentProps, Snippet } from "svelte";
@@ -111,7 +112,7 @@
   const peer = $derived(dmPeer(header.room));
   // A DM, or a group conversation (book.group, from /api/me): a DM's bar. A group keeps Pessoas and its members'
   // names under its title, and has no presence and no "Ligar para" (those are a DM's).
-  const group = $derived(!header.room.book.dm && !!header.room.book.group);
+  const group = $derived(!header.room.book.dm && isGroupBook(header.room.book));
   const conversation = $derived(!!header.room.book.dm || group);
   const others = $derived(
     header.room.members

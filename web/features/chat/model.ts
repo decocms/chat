@@ -19,6 +19,7 @@ import { isCallNote } from "../../../shared/call";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
+import { isGroupBook } from "../room-scope/groupBook";
 type Receipt = NonNullable<Room["receipts"]>[number];
 function lastWhere<T>(
   rows: readonly T[],
@@ -243,7 +244,7 @@ export const threadFrom = (room: Room, m: ChatMessage) =>
   )?.id;
 export const canStartThread = (room: Room, m: ChatMessage) =>
   !room.book.dm &&
-  !room.book.group &&
+  !isGroupBook(room.book) &&
   !m.tag &&
   m.author !== "ai" &&
   !threadFrom(room, m);

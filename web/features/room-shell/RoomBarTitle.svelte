@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isGroupBook } from "../room-scope/groupBook";
   import { CALL_THREAD } from "../../../shared/call";
   import type { Room } from "../../../shared/room";
   import type { SidebarBridge } from "../../app/sidebar";
@@ -42,7 +43,7 @@
     !epic &&
       !suggestion &&
       !room.book.dm &&
-      !!room.book.group &&
+      isGroupBook(room.book) &&
       thread === "main",
   );
   const title = $derived(

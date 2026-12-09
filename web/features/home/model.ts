@@ -10,6 +10,7 @@ import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
 import { isDmId } from "../../../shared/dm";
+import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
 export type Wait = MeResult["waits"][number];
 export type ArchivedRoom = ArchivedResult["books"][number];
@@ -139,11 +140,12 @@ export function titleOwnDm<
  * (Thales: "o chat em grupo deve aparecer na mesma UI de DMs"). The room's socket does not know it is a group: /api/me
  * does. Same object when nothing changes, so stores don't redraw.
  */
-export function markGroup<
-  R extends { id: string; book: { group?: boolean | null } },
->(room: R, me: MeResult | null): R {
+export function markGroup<R extends { id: string; book: object }>(
+  room: R,
+  me: MeResult | null,
+): R {
   const group = isGroupRoom(me, room.id);
-  return !!room.book.group === group
+  return isGroupBook(room.book) === group
     ? room
     : { ...room, book: { ...room.book, group } };
 }

@@ -559,4 +559,12 @@ test("a phone room's panes are the desktop bar's, in its order; a DM has no doc 
     "decisions",
     "reminders",
   ]);
+  // A group conversation has a DM's layout but keeps its People (AGENTS.md rule 14).
+  expect([...phonePanes("group")]).toEqual([
+    "files",
+    "apps",
+    "decisions",
+    "reminders",
+    "people",
+  ]);
 });
