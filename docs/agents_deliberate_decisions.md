@@ -5441,3 +5441,21 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/channel-bot-install · Channel bots: install, one KV key, no table
+
+- Agent: claude-sonnet-5-5
+- Context: Jonas approved the channel bot plan (room f94aedb83899, thread 27ee4743, msg 10263, "pode executar o plano"). This is its first change: install, list and uninstall. The plan left some decisions open; this entry records the ones taken with the plan's recommendation.
+- Decision:
+  - Storage: the `OAUTH_KV` key `bot:<id>` (the plan's option A), no new table. Strong cut for revoke is the D1 seat check at each call.
+  - `kind`: `channel`, not `webhook` (the plan's recommendation: the webhook is a "thread bot" in `shared/callable.ts`).
+  - Who installs: any member of the room, like a webhook (decided by Jonas, msg 10261).
+  - The token is shown once and only its sha256 is kept. The plan said "sealed like the webhook"; sealed storage of the bearer token is not needed because nothing has to show it again, and it keeps the exception to AGENTS.md rule 1 smaller. The signing secret must come back to sign, so it is sealed (`seal()`), the same pattern as `thread_hooks`. This is token storage as in the webhook's exception (Jonas and Gimenes, 2026-12-07): the same approval note is needed for it.
+  - One more room for an existing bot needs its token (the plan did not say how a second room is added to a bot with no owner).
+  - At most 10 bots in a room. The count is check-then-act (no recount after the insert as `hooks.ts` does): two installs at the same time can pass 10 by one.
+  - The `AGENT_LIMIT` key will be `bot:<id>` and `wrangler.jsonc` does not change.
+  - No UI in this change. The web still draws a `channel` seat as a plain agent; the BOT badge is a later change.
+- Other options: a table `channel_bots`; kind `webhook`; the owner of the room installs; keep the token sealed to show it again.
+- Risk: medium. A KV value is a secret store that rule 1 does not approve beyond the webhook. A member can give the public lines addressed to the bot to an outside system. Rule 11 (native clients, `decocms/chat-ux`) applies before merge: a new route and a new kind in the room's agent list.
+- Undo: revert the commit. The keys `bot:*` in `OAUTH_KV` stay (delete them); the seats stay as removed rows.
+- Status: open

@@ -1606,3 +1606,32 @@ export const HookPostBody = z.object({
   username: z.optional(z.string()),
   client_id: z.optional(z.string()),
 });
+
+/** A channel bot installed in a room (src/channelBot.ts). The token and the signing secret are never here after install. */
+export const Bot = z.object({
+  id: z.string(),
+  agent_id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  created_by: z.string(),
+  created_at: z.number(),
+});
+export type Bot = z.infer<typeof Bot>;
+export const BotsResult = z.object({ bots: z.array(Bot) });
+export type BotsResult = z.infer<typeof BotsResult>;
+/** A new bot (`url` and `name`), or one more room for a bot you hold (`bot_id` and its `token`). */
+export const InstallBotBody = z.object({
+  name: z.string(),
+  url: z.optional(z.string()),
+  bot_id: z.optional(z.string()),
+  token: z.optional(z.string()),
+});
+export type InstallBotBody = z.infer<typeof InstallBotBody>;
+/** What install returns. `token` and `signing_secret` come once, with a new bot only. */
+export const InstalledBot = z.object({
+  ...Bot.shape,
+  token: z.optional(z.string()),
+  signing_secret: z.optional(z.string()),
+});
+export type InstalledBot = z.infer<typeof InstalledBot>;
+export type BotFail = { error: string; status: 400 | 403 | 404 | 409 };

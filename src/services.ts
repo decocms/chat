@@ -1,4 +1,5 @@
 import { dataflowOn, flagsFor } from "./flags";
+import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
 import { linkAgents } from "./roomAgents";
@@ -953,6 +954,7 @@ export function services(
     },
     setRoomIcon: (roomId, img) => setRoomIcon(env, roomId, img, en),
     hooks: hookOps(env, email, new URL(req0.url).origin),
+    bots: botOps(env, email),
     connections: connOps(env, ctx, email, new URL(req0.url).origin, track),
     grants: grantOps(env, ctx, email),
     consentContext: () => consentContext(env, req0, email),
