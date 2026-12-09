@@ -24,6 +24,8 @@
   import MainThreadActions from "../room-shell/MainThreadActions.svelte";
   import { epicStatus, threadMenuStatus } from "./model";
   import { copyThreadLink } from "./threadActions";
+  import { readable } from "svelte/store";
+  import { isFavorite } from "../home/model";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -145,7 +147,21 @@
         keyboard: !point,
       };
     };
-  // The main thread's menu: the room's link and its webhooks. A DM has none (it is a conversation, not a room).
+  // The room's star, for the main thread's menu: the same state and action as the bar's star (FavoriteStar).
+  const favoriteNav = untrack(() => appNavigation?.controller);
+  const favoritePersonal = favoriteNav
+    ? favoriteNav.personal.state
+    : readable(undefined);
+  const favoriteStarred = favoriteNav
+    ? favoriteNav.rooms.starred
+    : readable(undefined);
+  const favoriteRoom = $derived(
+    $favoritePersonal?.me?.books.find((book) => book.id === room.id),
+  );
+  const favoriteOn = $derived(
+    !!favoriteRoom && isFavorite(favoriteRoom, $favoriteStarred),
+  );
+  // The main thread's menu: the room's star, link and webhooks. A DM has none (it is a conversation, not a room).
   const mainMenu = $derived(dm ? undefined : openMenu("main"));
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
   // tooltip opens on focus and stays open over the list.
@@ -435,6 +451,12 @@
           point={menu.point}
           t={vb.t}
           onclose={closeMenu}
+          favorite={target.id === "main" && favoriteNav && favoriteRoom
+            ? {
+                on: favoriteOn,
+                toggle: () => favoriteNav.favorite(room.id, !favoriteOn),
+              }
+            : undefined}
           oncopy={() => void copyThreadLink(room.id, target.id, say, vb.t)}
           onstatus={epic ? () => void toggleDone(epic) : undefined}
           onhooks={() => (hooksFor = target.id)}

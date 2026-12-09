@@ -12,7 +12,7 @@
    * right-click, a long press or Shift+F10 on the row opens it at the pointer,
    * or under the row from the keyboard. One menu for the whole list. The room's
    * name on top of the sidebar opens it for the main thread ("main"): the room's
-   * link and its webhooks, no status (main is never done).
+   * star, its link and its webhooks (the order and icons of the room's buttons), no status (main is never done).
    */
   let {
     epic,
@@ -22,6 +22,7 @@
     oncopy,
     onstatus,
     onhooks,
+    favorite,
   }: {
     epic: Pick<Epic, "id" | "title" | "done">;
     point: MenuPoint;
@@ -33,6 +34,8 @@
     onstatus?: () => void;
     /** Open the thread's webhooks (HooksDialog). */
     onhooks: () => void;
+    /** The main thread's menu: the room's star, first, as in the room's buttons (MainThreadActions). */
+    favorite?: { on: boolean; toggle: () => void };
   } = $props();
   // The menu opens at the pointer: a zero-size box there is its anchor.
   const anchor = $derived({
@@ -73,6 +76,14 @@
     class={cn(studioType, "w-56")}
     onCloseAutoFocus={(event) => event.preventDefault()}
   >
+    {#if favorite && main}<DropdownMenuItem
+        class={itemClass}
+        data-thread-menu-favorite={favorite.on ? "off" : "on"}
+        onSelect={favorite.toggle}
+        ><Icon icon="star-01" fill={favorite.on ? "currentColor" : "none"} />{t(
+          favorite.on ? "Tirar dos favoritos" : "Favoritar sala",
+        )}</DropdownMenuItem
+      >{/if}
     <DropdownMenuItem class={itemClass} data-thread-menu-link onSelect={oncopy}
       ><Icon icon="link-01" />{main
         ? t("Copiar link da sala")

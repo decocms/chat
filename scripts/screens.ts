@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2424,6 +2424,7 @@ try {
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
+  if (flag("favorite-menus")) await favoriteMenuScreens(browser, shots);
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
@@ -3974,6 +3975,81 @@ async function threadActionsScreens(
       if (!before && (await header.locator("[data-main-actions]").count()) > 0)
         throw new Error("thread-actions: the main thread shows them twice");
       await shot("main");
+    }
+    await context.close();
+  }
+}
+
+/**
+ * The room's menus with the star (--favorite-menus, Gimenes msg 10114): the menu on the room's name (main thread) and
+ * the rail's room menu, in the main thread and in a thread, light and dark, at 1440 px. Each has "Favoritar sala",
+ * "Copiar link da sala" and "Webhooks" in the order and icons of the room's buttons. The run fails if not.
+ */
+async function favoriteMenuScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const thread = "f1000001";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala do produto",
+    [{ id: thread, title: "Lançamento da versão 2", status: "doing" }],
+    setup,
+    "bia@example.test",
+  );
+  await setup.close();
+  const expected = ["star-01", "link-01", "zap"];
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      const path = `favorite-menus-${file}-${scheme}-1440.png`;
+      await page.screenshot({ path: join(out, path) });
+      shots.push(path);
+    };
+    const icons = async (menu: string, from: number) =>
+      page
+        .locator(`${menu} [role="menuitem"] use`)
+        .evaluateAll(
+          (uses, from) =>
+            uses
+              .slice(from as number, (from as number) + 3)
+              .map((use) => use.getAttribute("href")?.split("#")[1]),
+          from,
+        );
+    for (const [view, url] of [
+      ["main", `${base}/b/${id}`],
+      ["thread", `${base}/b/${id}?t=${thread}`],
+    ] as const) {
+      await page.goto(url, { waitUntil: "networkidle" });
+      await page.locator("[data-room-sidebar] [data-room-home]").waitFor();
+      await page
+        .locator("[data-room-sidebar] [data-room-home]")
+        .click({ button: "right" });
+      await page.locator('[data-thread-menu="main"]').waitFor();
+      const main = await icons('[data-thread-menu="main"]', 0);
+      if (main.join() !== expected.join())
+        throw new Error(`favorite-menus: the name's menu has ${main.join()}`);
+      await shot(`name-${view}`);
+      await page.keyboard.press("Escape");
+      await page
+        .locator(`[data-room-id="${id}"]`)
+        .first()
+        .click({ button: "right" });
+      await page.locator(`[data-room-menu="${id}"]`).waitFor();
+      // After "Marcar como lido", "Editar sala…" and "Mover" (with its chevron).
+      const rail = await icons(`[data-room-menu="${id}"]`, 4);
+      if (rail.join() !== expected.join())
+        throw new Error(`favorite-menus: the rail's menu has ${rail.join()}`);
+      await shot(`rail-${view}`);
+      await page.keyboard.press("Escape");
     }
     await context.close();
   }
