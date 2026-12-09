@@ -373,10 +373,11 @@ test("an agent's avatar, name and mention open the agent's own card: its full na
   expect(dms).toEqual([]);
 });
 
-// The plan usage of your own agent's account (shared/subscriptionUsage.ts) is on its card, not in "Seus agents": a
-// section titled "Usage", first the account (email and plan), then two lime meters, 5 hours then the week, with the
-// percent in the card's text color. An account alone still shows the section; neither hides it.
-test("your agent's card shows its plan usage: a Usage section with the account, then the 5-hour and weekly meters", async () => {
+// The plan usage of your own agent's account (shared/subscriptionUsage.ts) is on its card, not in "Seus agents". The
+// account (email · plan) is a line of the header, under the kind; it shows whenever there is an account. A section
+// titled "Usage" has two lime meters, 5 hours then the week, with the percent in the card's text color; it shows only
+// with usage. The context window follows in its own small section of the same look, titled "Context".
+test("your agent's card shows its account under the kind, and a Usage section with the 5-hour and weekly meters", async () => {
   const { mount, unmount } = await import("svelte");
   const AgentCard = (await import("../web/features/profile/AgentCard.svelte"))
     .default;
@@ -431,7 +432,29 @@ test("your agent's card shows its plan usage: a Usage section with the account, 
     const account = target.querySelector<HTMLElement>(
       "[data-agent-usage-account]",
     );
-    if (!usage) {
+    // The context window has its own small section, titled like Usage: the title, the percent, then the bar.
+    const contextSection = target.querySelector<HTMLElement>(
+      "[data-agent-context-section]",
+    );
+    const contextTitle = lang === "pt" ? "Contexto" : "Context";
+    expect(contextSection?.getAttribute("aria-label")).toBe(contextTitle);
+    expect(contextSection?.querySelector("h3")?.textContent?.trim()).toBe(
+      contextTitle,
+    );
+    if (section) expect(contextSection?.className).toBe(section.className);
+    expect(
+      contextSection?.querySelector("[data-agent-context]"),
+    ).not.toBeNull();
+    expect(
+      contextSection?.querySelector("[data-agent-context-percent]")
+        ?.textContent,
+    ).toBe("25%");
+    // The title says it once: no second "Context" label inside.
+    expect(contextSection?.textContent?.split(contextTitle).length).toBe(2);
+    expect(
+      contextSection?.querySelector("[data-slot='progress']"),
+    ).not.toBeNull();
+    if (!usage || !("five_hour" in usage)) {
       expect(section).toBeNull();
       expect(meters).toEqual([]);
       expect(target.querySelector("[data-agent-usage]")).toBeNull();
@@ -452,8 +475,13 @@ test("your agent's card shows its plan usage: a Usage section with the account, 
     }
     if (usage?.account) {
       expect(account?.textContent).toContain(usage.account.email);
-      // The account comes first, before the meters.
-      expect(section?.firstElementChild?.nextElementSibling).toBe(account);
+      // The account is the header's line right after the kind, not in the Usage section.
+      // (AgentMark carries data-agent-kind too: the kind line is the one with the client's name.)
+      const header = [...(account?.parentElement?.children ?? [])];
+      const before = header[header.indexOf(account!) - 1];
+      expect(before?.hasAttribute("data-agent-kind")).toBe(true);
+      expect(before?.textContent).toContain("Claude");
+      expect(account?.closest("[data-agent-usage-section]")).toBeNull();
     } else expect(account).toBeNull();
     if (usage === live.usage) {
       expect(
