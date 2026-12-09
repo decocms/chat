@@ -239,3 +239,30 @@ test("opening a conversation hides its number at once, listed or not, until /api
   h.overlay.sync(h.overlay.mark());
   expect(h.overlay.applyCounts(counts)).toBe(counts);
 });
+
+test("an unread alert draws its number at once; /api/me replaces it once a poke came, and a read hides it", () => {
+  const h = harness([]);
+  const counts = { r1: { main: 1 } };
+  h.overlay.arrive("r2", "e1");
+  h.overlay.arrive("r1", "main"); // already counted: still 1
+  expect(h.overlay.applyCounts(counts)).toEqual({
+    r1: { main: 1 },
+    r2: { e1: 1 },
+  });
+  // A read of /api/me with no poke since the alert may predate the u row: the guess stays.
+  h.overlay.settleArrived(counts);
+  expect(h.overlay.applyCounts(counts)).toEqual({
+    r1: { main: 1 },
+    r2: { e1: 1 },
+  });
+  // After a "me" poke, /api/me is the truth: here it does not count r2 (the person read it elsewhere).
+  h.overlay.armArrived();
+  h.overlay.settleArrived(counts);
+  expect(h.overlay.applyCounts(counts)).toBe(counts);
+  // Opening the conversation takes the guess out at once, like the server's number.
+  h.overlay.arrive("r3", "main");
+  h.overlay.hideUnread("r3", "main").settle("ok");
+  expect(h.overlay.applyCounts(counts)).toEqual(counts);
+  h.overlay.sync(h.overlay.mark());
+  expect(h.overlay.applyCounts(counts)).toBe(counts);
+});

@@ -3280,6 +3280,8 @@ export class Book extends DurableObject<Env> {
     body: string,
     msgId: number,
     thread: string,
+    /** From pingUnread: the conversation is unread for them now, so the app draws its red number with the chime. */
+    unread = false,
   ) {
     const bookId = this.get("book_id");
     if (!bookId) return;
@@ -3297,6 +3299,7 @@ export class Book extends DurableObject<Env> {
         book: bookId,
         thread: thread || "main",
         msg: msgId,
+        ...(unread ? { unread: 1 as const } : {}),
       }),
     );
     // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
@@ -6272,8 +6275,8 @@ export class Book extends DurableObject<Env> {
     const push = opts.push;
     if (push)
       this.ctx.waitUntil(
-        this.notify(to, push.title, push.body, push.msg, thread).catch((e) =>
-          console.error("unread push", String(e)),
+        this.notify(to, push.title, push.body, push.msg, thread, true).catch(
+          (e) => console.error("unread push", String(e)),
         ),
       );
     return this.unreadD1(async () => {

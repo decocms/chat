@@ -514,6 +514,16 @@ test("a push goes only when a conversation becomes unread for you: not again whi
   expect(sent).toEqual(["bia:main"]);
 });
 
+test("the push of an unread conversation says unread, so the app's alert draws the red number with the chime", async () => {
+  const f = fixture();
+  const flags: (boolean | undefined)[] = [];
+  f.book.notify = async (_emails, _title, _body, _msg, _thread, unread) => {
+    flags.push(unread);
+  };
+  await f.say("main", ana, "@bia pode olhar o PR?");
+  expect(flags).toEqual([true]);
+});
+
 test("a push for a DM from a person; the other one's agent pushes only when it mentions you", async () => {
   const f = fixture({ bookId: "dm0123456789abcdef0123" });
   f.db.query(`DELETE FROM members WHERE email NOT IN (?, ?)`).run(voce, ana);
