@@ -168,7 +168,7 @@ export function agentRows(presence: Presence, email: string) {
     })
     .slice(0, Math.max(3, roomListenerCount(presence, email)));
 }
-/** One agent row under a person (sidebar, members, Agents pane). */
+/** One agent row under a person (sidebar, Equipe). */
 export type PresenceRow = {
   key: string;
   /** Its @name here (claude, claude-2, a role). */

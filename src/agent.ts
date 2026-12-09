@@ -801,7 +801,7 @@ export const TOOLS = [
   {
     name: "sandboxes",
     description:
-      "Your human's cloud sandboxes (freestyle.sh VMs created from a room's Agents tab): id, room, name, state (running/paused/stopped), ready (setup finished). Their freestyle key stays on deco.chat's server; you never see it.",
+      "Your human's cloud sandboxes (freestyle.sh VMs created in Settings › Cloud agents): id, room, name, state (running/paused/stopped), ready (setup finished). Their freestyle key stays on deco.chat's server; you never see it.",
     inputSchema: { type: "object", properties: { model: { type: "string" } } },
   },
   {

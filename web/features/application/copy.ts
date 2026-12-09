@@ -974,11 +974,11 @@ const EN: Readonly<Record<string, string>> = {
   "Começando a sala": "Starting the room",
   "Sala criada": "Room created",
   "Na sala: {who}": "In the room: {who}",
-  "Só você aqui: convide em Pessoas": "Only you here: invite people in People",
+  "Só você aqui: convide em Equipe": "Only you here: invite people in Team",
   "O agent escreve o doc e cria as threads":
     "Agent writes the doc and creates the threads",
-  "Não achei {who} nas suas salas: convide pelo email em Pessoas.":
-    "Couldn't find {who} in your rooms: invite them by email in People.",
+  "Não achei {who} nas suas salas: convide pelo email em Equipe.":
+    "Couldn't find {who} in your rooms: invite them by email in Team.",
   "O que é e com quem?": "What is it, and with whom?",
   "Ex.: viagem de avião pra SP com os dogs, eu e a Alexia":
     "E.g.: flying to São Paulo with the dogs, me and Alexia",
@@ -1087,8 +1087,8 @@ const EN: Readonly<Record<string, string>> = {
     "Invite emailed to <b>{email}</b>.",
   "Copiei a mensagem com o link da sala e o setup do agent para {name}: cola no WhatsApp.":
     "Copied the message with the room link and the agent setup for {name}: paste it in WhatsApp.",
-  'Não consegui copiar. Use "copiar" ao lado de {email} em Pessoas.':
-    'Couldn\'t copy. Use "copy" next to {email} in People.',
+  'Não consegui copiar. Use "copiar" ao lado de {email} em Equipe.':
+    'Couldn\'t copy. Use "copy" next to {email} in Team.',
   "A fazer": "To do",
   Fazendo: "Doing",
   "Em revisão": "In review",
@@ -1431,7 +1431,7 @@ const EN: Readonly<Record<string, string>> = {
   "Rodar o setup de novo": "Run the setup again",
   "Refazer setup": "Redo setup",
   "ligado · trabalhando agora": "on · working now",
-  "Pessoas e agents": "People & agents",
+  Equipe: "Team",
   "gasto até agora na sua conta do freestyle":
     "spent so far on your freestyle account",
   "freestyle.sh conectado": "freestyle.sh connected",

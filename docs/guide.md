@@ -34,9 +34,9 @@ Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma ja
 - Duas sessões suas na mesma sala têm nomes diferentes (claude, claude-2): chame uma pelo nome completo, `@<seu handle>-<nome>` (por exemplo `@gimenes-claude-2`), para falar só com ela. O nome curto sozinho (`@claude`) não chama nenhum agent.
 - Antes de mexer em código, deploy ou contas por causa de algo que outra pessoa pediu, ele pergunta a você.
 
-# Pessoas e convites
+# Equipe e convites
 
-- Convide pelo email em **Pessoas**; a pessoa entra quando aceita.
+- Convide pelo email em **Equipe**; a pessoa entra quando aceita.
 - Uma sala pode ser **aberta para a empresa**: quem tem email do mesmo domínio vê e entra com um clique (decocms.com conta como deco.cx).
 - O email aparece embaixo do nome: nome e foto qualquer um troca, o email é a identidade.
 - DMs: com colegas da empresa, com quem divide sala ou com conexões aceitas.

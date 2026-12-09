@@ -54,6 +54,11 @@
   import DialogHeader from "../../lib/studio/DialogHeader.svelte";
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import Collapsible from "../../lib/studio/Collapsible.svelte";
+  import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
+  import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
+  import { roomAgentText } from "../agents/roomCopy";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { viewerText } from "../file-viewer/copy";
   import { createDeferredModule } from "../deferred-view/module";
@@ -404,7 +409,7 @@
       if ($geometry.pane === "apps") void appsModule.ensure();
       if ($geometry.pane === "decisions") void decisionsModule.ensure();
       if ($geometry.pane === "reminders") void remindersModule.ensure();
-      if ($geometry.pane === "agents") void agentsModule.ensure();
+      if ($geometry.pane === "people") void agentsModule.ensure();
     }
     if ($viewerState.open) void viewerModule.ensure();
   });
@@ -525,6 +530,52 @@
       onclose={fill ? closeStage : undefined}
       t={services.t}
     />{/if}{/snippet}
+{#snippet mine()}{#if $view?.trigger}<div data-team-mine>
+      <div class="ml-9">
+        <AgentFoot
+          owner={$view.trigger.owner}
+          onopen={$view.trigger.onopen}
+          origin={$view.trigger.origin ?? ""}
+          lang={$view.trigger.lang}
+          queue={$view.trigger.queue}
+          ago={$view.sidebar.vb.ago}
+          phone={$geometry.mobile}
+          inline
+        />
+      </div>
+      {#if $view.agents}<Collapsible>
+          <CollapsibleTrigger>
+            {#snippet child({ props })}<Button
+                {...props}
+                variant="ghost"
+                size="sm"
+                data-team-more
+                class="group ml-9 w-[calc(100%-2.25rem)] justify-start px-2.5 font-normal text-muted-foreground"
+                ><Icon
+                  icon="chevron-right"
+                  class="size-4 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                />{roomAgentText(
+                  services.language === "en" ? "en" : "pt",
+                  "moreAgent",
+                )}</Button
+              >{/snippet}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {#if AgentsPane}<AgentsPane
+                {...$view.agents}
+                embedded
+              />{:else}<DeferredViewStatus
+                phase={$agentsView.phase}
+                lang={services.language}
+                label="Agents"
+                retry={() => {
+                  void agentsModule.retry();
+                }}
+                {current}
+              />{/if}
+          </CollapsibleContent>
+        </Collapsible>{/if}
+    </div>{/if}{/snippet}
 {#snippet callBeside()}{@render callStage(true)}{/snippet}
 <!-- A DM on a computer: the shell's user center draws this room's agents (dmFoot.ts), as the room sidebar's foot did. -->
 {#snippet dmAgents()}{#if $view?.trigger}<div
@@ -781,31 +832,16 @@
             {current}
           />{/if}
       </div>
-      {#if $geometry.pane === "agents" && $view.agents}{#if $geometry.mobile && $view.trigger}<!-- Phones have no sidebar foot: "Seus agents" and "Adicionar agent" open at the top of the Agents pane. -->
-          <div data-agent-footer-phone class="px-2 pt-2">
-            <AgentFoot
-              owner={$view.trigger.owner}
-              onopen={$view.trigger.onopen}
-              origin={$view.trigger.origin ?? ""}
-              lang={$view.trigger.lang}
-              queue={$view.trigger.queue}
-              ago={$view.sidebar.vb.ago}
-              phone
-            />
-          </div>{/if}{#if AgentsPane}<AgentsPane
-            {...$view.agents}
-          />{:else}<DeferredViewStatus
-            phase={$agentsView.phase}
-            lang={services.language}
-            label={services.language === "en" ? "Agents" : "Agents"}
-            retry={() => {
-              void agentsModule.retry();
-            }}
-            {current}
-          />{/if}{/if}
-      <!-- People beside the chat (desktop), or in the doc sheet (phone), like Discord's member list (the sidebar no longer has it). -->
+      <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
+           their agents under the name. Under your own name: your agents with their switches, "Conectar agent", and
+           what the Agents pane had (queue, setup, cloud), so that pane is gone (Gui, thread 8590b528). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
-          <PhoneRoomSection part="people" sidebar={$view.sidebar} members />
+          <PhoneRoomSection
+            part="people"
+            sidebar={$view.sidebar}
+            members
+            mine={$view.trigger ? mine : undefined}
+          />
         </div>{/if}
       {#if $geometry.pane === "search"}<RoomSearch
           roomId={$view.sidebar.room.id}
