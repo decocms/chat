@@ -5399,3 +5399,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A long room name shows fewer letters in a thread than before.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · fix/unread-dot-with-sound · The alert draws the red number with the chime
+
+- Agent: claude-opus-5-5
+- Context: A human reported that the chime plays before the red numbers show. The chime plays on `{t: "alert"}` at once. The number waits for the D1 write of the u row, the `me` poke, a 600 ms debounce and `/api/me`.
+- Decision:
+  - `Book.notify` adds `unread: 1` to the alert when `pingUnread` sends it. The call alerts (`announceCall`, the ring) do not have it, because they make no u row.
+  - The app adds 1 for that room and thread to the drawn counts (`optimisticWaits.arrive`), in the same tick as the chime, also when Sound is off.
+  - The server stays the source of truth. A `me` poke after the alert arms the guess, and the next accepted `/api/me` read replaces it. A count in `/api/me` for the thread, or a read of the thread (`hideUnread`), also removes it. If no poke comes, the app reads `/api/me` after `CONFIRM_MS`.
+  - Any `me` poke arms the guesses, not only a poke for the same room. This keeps `onAccount` without a room argument.
+  - The rail's DM pictures (`unreadDms`) counted only message ids from `/api/me`. They now also show a DM that the counts have as unread for you, so the DM's red number on the rail comes with the chime too. A DM's u wait means a message for you that you did not read, so the two signals agree.
+  - The chime in the open room (a message in another thread, `notificationPolicy`) does not change. That chime is wider than "unread for you", so no red number follows it.
+- Other options: play the chime only after `/api/me` (the sound gets slower, the request asked for a faster number); treat every alert as unread without a flag (a call start then shows a false number for up to `CONFIRM_MS`); send the counts in the alert (a larger change to the person socket).
+- Risk: low. If a person reads the conversation in another tab between the alert and the poke, this tab can show the number for a moment more.
+- Undo: revert the commit.
+- Status: open

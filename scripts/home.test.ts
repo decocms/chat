@@ -50,6 +50,7 @@ import {
   roomMatches,
   waitGroups,
   dmEntries,
+  unreadDms,
   titleOwnDm,
   personVersion,
   roomLabel,
@@ -68,6 +69,8 @@ import {
   settle,
   suggestion,
 } from "./home-fixtures";
+import { createOptimisticWaits } from "../web/features/waits/optimistic";
+import { CONFIRM_MS } from "../shared/sendMetrics";
 
 test("desktop placement and mobile recency remain distinct and unread respects seen highwater", () => {
   const rooms = [
@@ -152,6 +155,47 @@ test("invalidated in-flight Me cannot replace canonical state and coalesces refr
   await settle();
   expect(reads).toBe(2);
   expect(get(personal.state).me?.name).toBe("New");
+  personal.dispose();
+  expect(timer.jobs.size).toBe(0);
+});
+test("an unread alert draws the red number at once; the read after the next poke replaces it", async () => {
+  const timer = manualClock();
+  let counts: Record<string, Record<string, number>> = {};
+  let reads = 0;
+  const personal = createPersonalSession(
+    homeApi({
+      me: async () => {
+        reads++;
+        return me({ counts });
+      },
+    }),
+    { clock: timer.clock, waits: createOptimisticWaits(timer.clock) },
+  );
+  await personal.refresh();
+  // The chime's tick: the number is there before any poke, debounce or /api/me.
+  personal.alerted("bbbbbb", "e1");
+  expect(get(personal.state).me?.counts).toEqual({ bbbbbb: { e1: 1 } });
+  // The room writes the u row, then pokes: /api/me now counts it, and takes over.
+  counts = { bbbbbb: { e1: 1 } };
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(reads).toBe(2);
+  expect(get(personal.state).me?.counts).toEqual({ bbbbbb: { e1: 1 } });
+  // Read elsewhere: the server's copy wins, nothing of the guess is left.
+  counts = {};
+  personal.observe({ kind: "account" });
+  timer.advance(600);
+  await settle();
+  expect(get(personal.state).me?.counts).toEqual({});
+  // No poke after an alert (a lost notice): CONFIRM_MS later, /api/me decides.
+  personal.alerted("cccccc", "main");
+  expect(get(personal.state).me?.counts).toEqual({ cccccc: { main: 1 } });
+  timer.advance(CONFIRM_MS);
+  timer.advance(600);
+  await settle();
+  expect(reads).toBe(4);
+  expect(get(personal.state).me?.counts).toEqual({});
   personal.dispose();
   expect(timer.jobs.size).toBe(0);
 });
@@ -1484,6 +1528,26 @@ test("DMs: every conversation you've had is listed, named from your rooms' peopl
   ]);
   expect(dms.talked[1]!.version).toBe(3);
   expect("untalked" in dms).toBe(false);
+});
+test("the rail's DMs: unread by message ids, or by the counts (an alert's number comes before /api/me has the message)", () => {
+  const dm = (id: string, extra = {}) =>
+    room(id, { dm: 1, members: "me@test.com,ana@test.com", ...extra });
+  const value = me({
+    books: [
+      dm("dm00000000000000000001", { last_human_id: 4, read_id: 3 }),
+      dm("dm00000000000000000002", { last_human_id: 4, read_id: 4 }),
+      dm("dm00000000000000000003", { last_human_id: 4, read_id: 4 }),
+    ],
+    counts: { dm00000000000000000002: { main: 1 } },
+  });
+  expect(unreadDms(value, {}, null).map((e) => [e.room.id, e.count])).toEqual([
+    ["dm00000000000000000001", 1],
+    ["dm00000000000000000002", 1],
+  ]);
+  // The open DM is never on the rail.
+  expect(
+    unreadDms(value, {}, "dm00000000000000000002").map((e) => e.room.id),
+  ).toEqual(["dm00000000000000000001"]);
 });
 test("a person's picture URL always carries its version; none without one", () => {
   expect(avatarUrl("ana@test.com", 3)).toBe("/api/avatar/ana%40test.com?v=3");

@@ -109,6 +109,15 @@ test("the alert event is typed on the wire and in the app", () => {
     kind: "alert",
     book: "dm-abc",
   });
+  // pingUnread's alert: the conversation became unread for you, so the app draws its number with the chime.
+  const unread = { ...alert, thread: "e1", msg: 9, unread: 1 as const };
+  expect(parsePersonEvent(encodeCall(unread))).toEqual(unread);
+  expect(decodePersonalNotice(encodeCall(unread))).toEqual({
+    kind: "alert",
+    book: "dm-abc",
+    thread: "e1",
+    unread: true,
+  });
   expect(
     parsePersonEvent(
       JSON.stringify({ jsonrpc: "2.0", method: "alert", params: {} }),
