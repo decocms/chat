@@ -45,6 +45,8 @@
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
   import MentionOptions from "./MentionOptions.svelte";
   import AttachmentCards from "./AttachmentCards.svelte";
+  import { createTypingSender, typingLine } from "./typing";
+  import TypingLine from "./TypingLine.svelte";
   let {
     room,
     thread,
@@ -58,6 +60,8 @@
     rooms = [],
     colleagues = [],
     hidden = false,
+    typing = [],
+    sendTyping,
     speechFactory,
     mediaFactory,
     voice: voicePort,
@@ -68,6 +72,11 @@
   );
   const draft = entry.state;
   const uid = $props.id();
+  // Yours to the others (typing.start / typing.end); a refused or lost one only shows less.
+  const typingSender = untrack(() =>
+    createTypingSender(thread, (command) => sendTyping?.(command)),
+  );
+  const typingNow = $derived(typingLine(typing, vb.t));
   let dictating = $state(false),
     refining = $state(false),
     voiceWaiting = $state(false),
@@ -198,6 +207,7 @@
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
     active = false;
+    typingSender.stop();
     detachVoice?.();
     clearTimeout(blurTimer);
     detachFocus();
@@ -454,6 +464,7 @@
     >
       {vb.t("Anexar arquivo")}
     </div>{/if}
+  {#if typingNow && !items.length}<TypingLine text={typingNow} />{/if}
   {#if items.length}<div
       id={`${uid}-mentions`}
       role="listbox"
@@ -553,6 +564,7 @@
     revision={$draft.revision}
     onedit={(text) => {
       entry.edit(text);
+      typingSender.edit(text);
       mentionClosed = true;
     }}
     oninputtext={() => {
@@ -561,12 +573,14 @@
       mentionClosed = false;
     }}
     onblurfield={() => {
+      typingSender.stop();
       blurTimer = setTimeout(() => {
         if (active) mentionClosed = true;
       }, 100);
     }}
     onsubmit={() => {
       if (!canInteract()) return;
+      typingSender.stop();
       if (
         /\S/.test($draft.text) ||
         $draft.quotes.length ||

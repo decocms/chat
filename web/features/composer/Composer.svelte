@@ -4,6 +4,8 @@
   import type { ComposerProps } from "./types";
   import ComposerForm from "./ComposerForm.svelte";
   import ComposerAsk from "./ComposerAsk.svelte";
+  import TypingLine from "./TypingLine.svelte";
+  import { typingLine } from "./typing";
   import Icon from "../../lib/studio/Icon.svelte";
   import { askView, composerAsks } from "./asks";
   import { doneTitle, firstDone, type DoneWait } from "../waits/doneAction";
@@ -90,8 +92,11 @@
   /** A wait of the thread: collapsed to the pill until a click opens it. */
   const folded = $derived(!asks.length && !!waitHere && opened !== scope);
   const chatting = $derived(chatIn === scope || folded);
-  /** The question that the composer answers now (its draft replies to it), if any. */
+  /** The question that the composer answers now (its draft replies to it), if any. Its answer is private
+   *  (src/privateAsk.ts), so the composer sends no typing.start for it. */
   let answering = $state<number | null>(null);
+  // The others who type: over the top row (the request's pill, else the Desfazer row, else the box), never over a row.
+  const typingNow = $derived(typingLine(props.typing ?? [], props.vb.t));
   $effect(() => {
     if (!holding && chatIn) chatIn = "";
     if (!waitHere && opened) opened = "";
@@ -152,8 +157,9 @@
         onsent={(ids) => (sent = [...sent, ...ids])}
         onsend={props.onsend}
       />{/if}{#if holding && chatting}<div
-        class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 md:px-2"
+        class="relative flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 md:px-2"
       >
+        {#if typingNow}<TypingLine text={typingNow} />{/if}
         <button
           type="button"
           data-ask-pill
@@ -200,8 +206,11 @@
       </div>{/if}{#if undo}<div
         role="status"
         data-done-undo={undo.key}
-        class="flex min-w-0 items-center gap-2 px-3 pt-2 font-sans text-xs text-muted-foreground md:px-2"
+        class="relative flex min-w-0 items-center gap-2 px-3 pt-2 font-sans text-xs text-muted-foreground md:px-2"
       >
+        {#if typingNow && !(holding && chatting)}<TypingLine
+            text={typingNow}
+          />{/if}
         <Icon icon="check" size={12} /><span>{props.vb.t("Feito")}</span>
         <button
           type="button"
@@ -212,4 +221,6 @@
       </div>{/if}<ComposerForm
       {...props}
       hidden={props.hidden || (holding && !chatting)}
+      typing={holding || undo ? [] : props.typing}
+      sendTyping={answering === null ? props.sendTyping : undefined}
     />{/key}{/key}
