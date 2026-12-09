@@ -2,11 +2,16 @@ import { expect, test } from "bun:test";
 import {
   codexListenerArgs,
   codexNewsKey,
+  codexOpenIn,
   codexPidIn,
   codexWakeFallbackDelay,
   deliverCodexWake,
+  freshCodexThread,
   listenerPresencePid,
 } from "../cli/codexWake";
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("the no-socket listener backs off while Codex reads an already-queued message", () => {
   expect(codexWakeFallbackDelay("room:42", "room:42", 100, 101)).toBe(60_000);
@@ -109,4 +114,55 @@ test("the runner finds the Codex in its terminal's process tree", () => {
   expect(
     codexPidIn([...rows, { pid: 500, ppid: 1, comm: "codex" }], [103]),
   ).toBe(104);
+});
+
+test("a runner Codex whose prompt says deco-chat counts as an open Codex, the daemon and deco-chat do not", () => {
+  const runnerCodex =
+    'codex resume --dangerously-bypass-approvals-and-sandbox --no-daemon -c shell_environment_policy.set.DECO_CHAT_ROOM="f06e99521648" 01a25355-5e5c-73d3-9d23-57a108c8b3b8 Ouça a sala do deco.chat desta pasta: rode `deco-chat listen --model "<seu modelo>"` uma vez';
+  expect(codexOpenIn([runnerCodex])).toBe(true);
+  expect(codexOpenIn(["/opt/homebrew/bin/codex"])).toBe(true);
+  expect(codexOpenIn(["node /opt/homebrew/bin/codex resume abc"])).toBe(true);
+  expect(codexOpenIn(["/Applications/Codex.app/Contents/MacOS/Codex"])).toBe(true);
+  expect(
+    codexOpenIn([
+      "/Users/x/.codex/packages/app-server-daemon/releases/0.175.0/bin/codex app-server daemon",
+      "codex queue --thread abc --message hi --resume",
+      "codex exec run something",
+      "node /Users/x/.local/bin/deco-chat listen --codex-wake 01a25355 --room=f06e99521648 --codex-pid=1313",
+      "/bin/zsh -c echo codex",
+      "",
+    ]),
+  ).toBe(false);
+});
+
+test("a new Codex's thread: the first rollout of its folder written after the launch", () => {
+  const root = mkdtempSync(join(tmpdir(), "codex-sessions-"));
+  const folder = mkdtempSync(join(tmpdir(), "codex-room-"));
+  const other = mkdtempSync(join(tmpdir(), "codex-other-"));
+  const launch = Date.now();
+  const day = new Date(launch);
+  const dir = join(root, String(day.getFullYear()), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0"));
+  mkdirSync(dir, { recursive: true });
+  const rollout = (id: string, cwd: string, at: number, mtime = at) => {
+    const file = join(dir, `rollout-x-${id}.jsonl`);
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id, cwd, timestamp: new Date(at).toISOString() } }) + "\n{}\n");
+    utimesSync(file, mtime / 1000, mtime / 1000);
+  };
+  // Nothing yet: undefined (the runner looks again at its next pass).
+  expect(freshCodexThread(root, folder, launch)).toBeUndefined();
+  // An older rollout of the same folder (still written to), and a new one of another folder: not this Codex's.
+  rollout("old-thread-0001", folder, launch - 60_000, launch + 1_000);
+  rollout("other-folder-01", other, launch + 2_000);
+  expect(freshCodexThread(root, folder, launch)).toBeUndefined();
+  // Its own, then a later one in the same folder: the first after the launch.
+  rollout("mine-thread-001", folder, launch + 3_000);
+  rollout("later-thread-01", folder, launch + 9_000);
+  expect(freshCodexThread(root, folder, launch)).toBe("mine-thread-001");
+  // One another terminal already took is skipped; the folder matches through a symlink too.
+  expect(freshCodexThread(root, folder, launch, new Set(["mine-thread-001"]))).toBe("later-thread-01");
+  const link = join(other, "link");
+  symlinkSync(folder, link);
+  expect(freshCodexThread(root, link, launch)).toBe("mine-thread-001");
+  // No launch time known (a runner that restarted): no guess.
+  expect(freshCodexThread(root, folder, 0)).toBeUndefined();
 });

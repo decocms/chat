@@ -53,10 +53,13 @@ import {
   codexNewsKey,
   codexWakeFallbackDelay,
   codexListenerArgs,
+  codexOpenIn,
   codexPidIn,
   deliverCodexWake,
+  freshCodexThread,
   listenerPresencePid,
 } from "./codexWake";
+import { BOOT_HOLD } from "../shared/agentStage";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
   HUB_ERROR_HEADER,
@@ -99,9 +102,16 @@ import {
   type MachineKinds,
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
+import {
+  claudeUsageFromStatus,
+  codexUsageFromRollout,
+  parseUsageEntry,
+  usageKey,
+  type SubscriptionUsage,
+} from "../shared/subscriptionUsage";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.105" */
-const VERSION = "1.10.105";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.108" */
+const VERSION = "1.10.108";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -273,13 +283,9 @@ const codexThread = () =>
  *  stays up after the person closes Codex, so it doesn't count. */
 function codexOpen() {
   try {
-    return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" })
-      .split("\n")
-      .some(
-        (c) =>
-          /Codex\.app\/Contents\/MacOS\//.test(c) ||
-          (/(^|\/)codex(\s|$)/.test(c) && !/app-server|exec-server|code-mode|deco-chat|(^|\/)codex\s+(queue|exec|e|mcp|plugin|features|login|doctor)(\s|$)/.test(c)),
-      );
+    return codexOpenIn(
+      execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n"),
+    );
   } catch {
     return true;
   }
@@ -660,6 +666,8 @@ function sessionUsage(sid: string): number | undefined {
 // limits (5-hour and weekly, % used + reset). `deco-chat statusline [your command]` keeps them per session in
 // ~/.deco-chat/status/<session>.json, then runs your command with the same input (its output is the statusline).
 const STATUS = join(HOME, "status");
+/** The Claude account's plan usage, as the statusline wrapper last saw it (`{five_hour, seven_day, at}`). */
+const CLAUDE_USAGE = join(HOME, "usage-claude.json");
 type Status = {
   window?: number;
   limits?: Record<string, { p: number; r: number }>;
@@ -680,6 +688,9 @@ function statusline() {
           };
       }
       mkdirSync(STATUS, { recursive: true });
+      // The account's usage too (not per session): the runner sends it with its report (shared/subscriptionUsage.ts).
+      const usage = claudeUsageFromStatus(j);
+      if (usage) writeFileSync(CLAUDE_USAGE, JSON.stringify(usage));
       writeFileSync(
         join(STATUS, `${j.session_id}.json`),
         JSON.stringify({
@@ -785,16 +796,13 @@ function codexContext(): Record<string, string> {
         const h: Record<string, string> = {
           "x-deco-chat-context": `${Number(u.input_tokens) || 0}/${w}`,
         };
+        // By window length, not primary/secondary (a plan with only the weekly limit sends it as primary).
         const limits: Record<string, { p: number; r: number }> = {};
-        for (const [k, l] of [
-          ["five_hour", p.rate_limits?.primary],
-          ["seven_day", p.rate_limits?.secondary],
-        ] as const)
-          if (typeof l?.used_percent === "number")
-            limits[k] = {
-              p: Math.round(l.used_percent),
-              r: Number(l.resets_at) || 0,
-            };
+        const u2 = codexUsageFromRollout(lines[i]);
+        for (const k of ["five_hour", "seven_day"] as const) {
+          const l = u2?.[k];
+          if (l) limits[k] = { p: l.pct, r: l.resets_at };
+        }
         if (Object.keys(limits).length)
           h["x-deco-chat-limits"] = JSON.stringify(limits);
         return h;
@@ -802,6 +810,45 @@ function codexContext(): Record<string, string> {
     }
   } catch {}
   return {};
+}
+/** The plan usage of the accounts on this computer, for the runner's report: Claude's from the statusline wrapper's
+ *  file (only while it is less than 7 days old), Codex's from the newest rollout of the last 7 days (its end only). */
+function localUsage(): SubscriptionUsage | undefined {
+  const out: SubscriptionUsage = {};
+  const claude = parseUsageEntry(readJson<unknown>(CLAUDE_USAGE, null));
+  if (claude && Date.now() - claude.at < 7 * 864e5) out.claude = claude;
+  try {
+    let newest: { f: string; m: number } | undefined;
+    for (let d = 0; d < 7 && !newest; d++) {
+      const dir = codexDay(d);
+      if (!existsSync(dir)) continue;
+      for (const n of readdirSync(dir)) {
+        if (!n.endsWith(".jsonl")) continue;
+        const m = statSync(join(dir, n)).mtimeMs;
+        if (!newest || m > newest.m) newest = { f: join(dir, n), m };
+      }
+    }
+    if (newest) {
+      const fd = openSync(newest.f, "r");
+      try {
+        const size = fstatSync(fd).size;
+        for (const n of [256 << 10, 4 << 20]) {
+          const k = Math.min(size, n);
+          const buf = Buffer.alloc(k);
+          readSync(fd, buf, 0, k, size - k);
+          const codex = codexUsageFromRollout(buf.toString("utf8"));
+          if (codex) {
+            out.codex = { ...codex, at: codex.at || Math.round(newest.m) };
+            break;
+          }
+          if (k === size) break;
+        }
+      } finally {
+        closeSync(fd);
+      }
+    }
+  } catch {}
+  return out.claude || out.codex ? out : undefined;
 }
 const myContext = (): Record<string, string> => {
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
@@ -1694,6 +1741,10 @@ type Tended = {
   listener_checked_at?: number;
   /** What that check found: a listener runs. */
   listener_live?: boolean;
+  /** A Codex opened with no thread (a new conversation): the runner finds its thread in its rollouts. */
+  fresh?: boolean;
+  /** Its Codex's pid at the last check, while it has no listener: the runner reports it `booting`. */
+  codex_pid?: number;
   ask?: { id: number; sig: string; options: string[] };
 };
 const tended = new Map<string, Tended>();
@@ -1780,6 +1831,13 @@ const ASK_AFTER = 20_000;
 /** While a menu's question waits in the room, the runner reports the agent `asking`, so the server's "starting" limit
  *  (2 min) does not turn its switch off before a person answers. For at most this long from when the menu showed. */
 const ASK_HOLD = 10 * 60_000;
+/** Whether the new Codex of this terminal runs and has no listener yet (reported `booting`), for at most BOOT_HOLD from
+ *  its launch. The server also stops it BOOT_HOLD after the switch. */
+const booting = (e: Tended | undefined) =>
+  !!e?.fresh &&
+  !e.listener_live &&
+  !!e.codex_pid &&
+  Date.now() - (e.opened_at ?? 0) < BOOT_HOLD;
 /** Whether the agent of this terminal waits for an answer in the room (reported `asking`). */
 const asking = (e: Tended | undefined) =>
   !!e?.ask && Date.now() - (e.blocked_since ?? 0) < ASK_HOLD;
@@ -2247,6 +2305,7 @@ async function openAgent(
       opened_at: Date.now(),
       prompted_at: Date.now(),
       session: o.session,
+      ...(d.kind === "codex" && !o.session ? { fresh: true } : {}),
     });
     log(
       "info",
@@ -2456,12 +2515,41 @@ function ensureCodexListener(
   e: Tended,
   label: string,
 ): boolean {
-  const thread = agentCallSession(
+  let thread = agentCallSession(
     "codex",
     e.session,
     d.session,
     !!d.session && heldElsewhere.has(d.session),
   );
+  // A new conversation (no `codex resume`): its thread is the rollout it writes in its folder after the launch. Until
+  // Codex writes it, the runner reports it `booting` while its process runs, and looks again at the next pass.
+  if (!thread && e.fresh && e.opened_at) {
+    if (Date.now() - (e.listener_checked_at ?? 0) < 5_000) return false;
+    e.listener_checked_at = Date.now();
+    const taken = new Set(
+      [...tended.values()].flatMap((x) =>
+        x !== e && x.session ? [x.session] : [],
+      ),
+    );
+    thread = freshCodexThread(
+      CODEX_SESSIONS,
+      t.cwd ?? folderFor(d.room_id, d.title),
+      e.opened_at,
+      taken,
+    );
+    if (!thread) {
+      e.codex_pid = terminalCodexPid(t.address);
+      return false;
+    }
+    e.session = thread;
+    e.listener_checked_at = 0;
+    log(
+      "info",
+      "reconcile",
+      `${label}: its new Codex conversation is ${short(thread, 8)}`,
+      { room: d.room_id },
+    );
+  }
   if (!thread || !/^[\w-]{8,80}$/.test(thread)) return false;
   if (Date.now() - (e.listener_checked_at ?? 0) < 30_000)
     return !!e.listener_live;
@@ -2469,6 +2557,7 @@ function ensureCodexListener(
   e.listener_live = codexListenerLive(thread, d.room_id);
   if (e.listener_live) return true;
   const codexPid = terminalCodexPid(t.address);
+  e.codex_pid = codexPid;
   if (!codexPid) return false;
   e.listener_live = true;
   const env = agentCallEnv(process.env, {
@@ -2559,6 +2648,9 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
         else delete e.blocked_since;
         screenAsk(e, t.address, d);
         if (atMenu) return;
+        // A new Codex that herdr does not know yet: its thread and listener as below; while its process runs it boots.
+        ensureCodexListener(d, t, e, label);
+        if (booting(e)) return;
       }
       // Still a shell after 2 minutes (it did not start, or it exited and a shell stayed): end it, the next pass opens it.
       if (Date.now() - (e.opened_at ?? 0) > 2 * 60_000) {
@@ -2718,12 +2810,14 @@ type RunnerReport = {
       | "opening"
       | "running"
       | "asking"
+      | "booting"
       | "closing"
       | "failed"
       | "killed"
       | "kill_failed";
     error?: string;
   }[];
+  usage?: SubscriptionUsage;
 };
 /** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
 const roomTerminal = new Map<string, string>();
@@ -2853,7 +2947,11 @@ async function runnerPass(agent: string, tools: Tool[]) {
         agent_id: a.agent.agent_id,
         epoch: a.agent.epoch,
         terminal: a.terminal.address,
-        state: asking(tended.get(a.terminal.address)) ? "asking" : "running",
+        state: asking(tended.get(a.terminal.address))
+          ? "asking"
+          : booting(tended.get(a.terminal.address))
+            ? "booting"
+            : "running",
       });
     }
   }
@@ -2900,6 +2998,8 @@ async function runnerPass(agent: string, tools: Tool[]) {
       if (a.state === "killed") reportedKilled.add(a.agent_id);
 }
 let lastReport: RunnerReport = { v: VERSION, agents: [] };
+/** When a report last went out (a usage-only change waits a minute after it). */
+let usageSentAt = 0;
 /** Tell the server what runs: over the hub's socket, else in a check-in. Only when it changed (an `opening` or an
  *  `asking` always: each one moves the agent's start). */
 /** True when the server got it (or already had it). A report that did not arrive is sent again on the next pass. */
@@ -2909,20 +3009,32 @@ async function sendReport(
   tools: Tool[],
   report: RunnerReport,
 ): Promise<boolean> {
+  // The plan usage rides along (shared/subscriptionUsage.ts): a change of it alone sends again, at most once a minute.
+  const usage = localUsage();
+  if (usage) report = { ...report, usage };
   lastReport = {
     v: report.v,
     agents: report.agents.map((a) =>
-      a.state === "opening" || a.state === "asking"
+      a.state === "opening" || a.state === "asking" || a.state === "booting"
         ? { ...a, state: "running" as const }
         : a,
     ),
+    ...(usage ? { usage } : {}),
   };
-  const key = JSON.stringify(report.agents);
+  const agentsKey = JSON.stringify(report.agents);
+  const key = `${agentsKey}\n${usageKey(usage)}`;
+  const urgent = report.agents.some(
+    (a) =>
+      a.state === "opening" || a.state === "asking" || a.state === "booting",
+  );
   if (
-    key === reportKey &&
-    !report.agents.some((a) => a.state === "opening" || a.state === "asking")
+    !urgent &&
+    (key === reportKey ||
+      (agentsKey === reportKey.split("\n")[0] &&
+        Date.now() - usageSentAt < 60_000))
   )
     return true;
+  usageSentAt = Date.now();
   if (port)
     try {
       const r = await hubFetch(port, "/report", {
@@ -4191,11 +4303,17 @@ async function main() {
             return 0;
           }
         })();
+      // The Codex it was started for (--codex-pid, from the hub or the runner) still running counts as open too.
+      const codexPid = Number(flag("codex-pid"));
       let codexSeen = Date.now();
       setInterval(() => {
         if (!wake && process.ppid !== parent) process.exit(0);
         if (wake) {
-          if (codexOpen()) codexSeen = Date.now();
+          if (
+            (Number.isSafeInteger(codexPid) && codexPid > 1 && pidAlive(codexPid)) ||
+            codexOpen()
+          )
+            codexSeen = Date.now();
           else if (Date.now() - codexSeen > 15 * 60_000) process.exit(0);
         }
         let now = born;

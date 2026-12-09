@@ -8,6 +8,7 @@ import { track } from "./track";
 import { syncStudioAvatar } from "./studioAvatar";
 import { DEFAULT_ORIGIN, mailFrom, publicOrigin } from "./host";
 import type { AuthFail, AuthServices } from "./api";
+import type { LoginStep } from "../shared/schemas";
 
 const COOKIE = "vb_session";
 const MAX_AGE = 60 * 60 * 24 * 30;
@@ -211,7 +212,7 @@ const random = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 auth.get("/studio/start", async (c) => {
   const origin = new URL(c.req.url).origin;
   const clientId = await studioClient(c.env, origin);
-  if (!clientId) return c.redirect(loginUrl("?error=studio"));
+  if (!clientId) return c.redirect(loginUrl("?error=studio&step=client"));
   const state = random(), verifier = random();
   setCookie(c, "vb_oauth", `${state}|${safeNext(c.req.query("next"))}|${verifier}`, { httpOnly: true, secure: true, sameSite: "Lax", path: "/auth", maxAge: 600 });
   const url = new URL(`${studioOrigin(c.env)}/api/auth/mcp/authorize`);
@@ -230,11 +231,14 @@ auth.get("/studio/start", async (c) => {
 auth.get("/studio/callback", async (c) => {
   const [state, next, verifier] = (getCookie(c, "vb_oauth") ?? "").split("|");
   deleteCookie(c, "vb_oauth", { path: "/auth" });
-  // The step that failed goes to the Worker log; the person sees one message.
-  const fail = (step: string) => {
+  // The step that failed goes to the Worker log and to the login page, which says it in a person's words and shows the
+  // step under "Ver detalhes" (LoginPage.svelte).
+  const fail = (step: LoginStep) => {
     console.warn("studio login failed", { step });
-    return c.redirect(loginUrl("?error=studio"));
+    return c.redirect(loginUrl(`?error=studio&step=${step}`));
   };
+  // The person said no on Studio's consent (OAuth access_denied).
+  if (c.req.query("error") === "access_denied") return fail("denied");
   if (!state || !verifier || state !== c.req.query("state") || !c.req.query("code")) return fail("state");
   const origin = new URL(c.req.url).origin, studio = studioOrigin(c.env);
   const clientId = await c.env.OAUTH_KV.get(`studio-client:${origin}`);

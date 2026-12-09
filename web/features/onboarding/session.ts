@@ -1,40 +1,72 @@
 import { get, writable } from "svelte/store";
+import type { OrgRoom } from "../../../shared/schemas";
+import { corporateDomain } from "../../../shared/dm";
 import type { PersonalSession } from "../home/personal";
+import type { RoomTarget } from "../home/model";
 import type { NewRoomSession, NewRoomBinding } from "../home/session";
-import type { AccountSession, AccountBinding } from "../account/session";
-import { authClock, type AuthClock } from "../auth/owner";
+import type { OnboardingApi } from "./api";
 import {
   ONBOARDING_DONE,
-  ONBOARDING_SKIP_NAME,
-  ONBOARDING_SKIP_CLAUDE,
-  ONBOARDING_POLL,
-  ONBOARDING_POLL_LIMIT,
-  ONBOARDING_CONNECTED_DELAY,
-  onboardingStep,
+  checkHandle,
+  cleanName,
+  nextStep,
   onboardingEligible,
+  roomWelcomedKey,
+  type HandleNote,
+  type JoinState,
+  type OnboardingAction,
   type OnboardingStep,
 } from "./model";
 export type OnboardingState = {
   visible: boolean;
   step: OnboardingStep;
   name: string;
-  connectedNotice: boolean;
-  polls: number;
-  profileBinding: AccountBinding | null;
+  handle: string;
+  /** Why the @ in the field can't be yours. */
+  note: HandleNote | null;
+  /** Saving the name and the @, or creating the room. */
+  busy: boolean;
+  error: string;
+  /** The rooms open to your company that you did not join (null: on their way). A joined room stays, in `joins`. */
+  rooms: readonly OrgRoom[] | null;
+  /** Your company's email domain ("" for a free provider). */
+  domain: string;
+  joins: Readonly<Record<string, JoinState>>;
+  search: string;
+  /** "Criar uma sala" opened the field (it is always open without company rooms). */
+  creating: boolean;
   creatorBinding: NewRoomBinding | null;
 };
-/** Page-owned orchestration only: Personal owns canonical data/drafts/agent HTTP;
- * the existing profile and creator singletons remain the only mutation owners. */
+const blank = (): OnboardingState => ({
+  visible: false,
+  step: "welcome",
+  name: "",
+  handle: "",
+  note: null,
+  busy: false,
+  error: "",
+  rooms: null,
+  domain: "",
+  joins: {},
+  search: "",
+  creating: false,
+  creatorBinding: null,
+});
+/** The first run over the Home (the deco.chat app's guided onboarding, decocms/chat-desktop#111): "Antes de começar"
+ * (name and @), then the rooms of your company, then the tour (`onTour`). Shown once to a new person on this browser;
+ * finished or skipped, it stays away. The name, the @ and the rooms are saved with the web's own routes. */
 export function createOnboardingSession(
   personal: PersonalSession,
-  profile: AccountSession,
   creator: NewRoomSession,
+  api: OnboardingApi,
   options: {
-    clock?: AuthClock;
     storage?: Pick<Storage, "getItem" | "setItem"> | null;
+    /** The dialog ended: the tour starts. */
+    onTour?: () => void;
+    /** Opens a room you joined here, so the tour shows a room. */
+    navigate?: (target: RoomTarget) => void;
   } = {},
 ) {
-  const clock = options.clock ?? authClock;
   const stored = (key: string) => {
     try {
       return options.storage?.getItem(key) === "1";
@@ -43,400 +75,274 @@ export function createOnboardingSession(
     }
   };
   let dismissed = stored(ONBOARDING_DONE),
-    skipped = stored(ONBOARDING_SKIP_CLAUDE),
-    skippedName = stored(ONBOARDING_SKIP_NAME),
-    back: OnboardingStep | null = null,
-    connected = false,
     active = true,
-    expired = false,
     account = "",
-    revision = get(personal.state).identityRevision;
-  let phase = 0,
-    previousStep: OnboardingStep | null = null,
-    previousVisible = false,
-    profileBinding: AccountBinding | null = null,
-    creatorBinding: NewRoomBinding | null = null,
-    nameTarget: string | null = null,
-    creating = false,
-    syncing = false,
-    dirty = false;
-  let pollTimer: unknown | null = null,
-    pollDeadline: unknown | null = null,
-    advanceTimer: unknown | null = null,
-    read = 0,
-    polls = 0,
-    emptySeen = false,
-    lastAgents = get(personal.state).agents;
-  const state = writable<OnboardingState>({
-    visible: false,
-    step: 1,
-    name: "",
-    connectedNotice: false,
-    polls: 0,
-    profileBinding: null,
-    creatorBinding: null,
-  });
+    revision = get(personal.state).identityRevision,
+    /** The name and @ as the server has them: only what changed is saved. */
+    nameWas = "",
+    handleWas = "",
+    /** The @ field still holds what we filled in (the server's @ may replace it). */
+    handleTouched = false,
+    generation = 0;
+  const state = writable<OnboardingState>(blank());
   const current = () =>
     active &&
-    !expired &&
     !!account &&
     get(personal.state).identityRevision === revision &&
     personal.peek()?.email === account;
-  const cancel = (value: unknown | null) => {
-    if (value !== null) clock.cancel(value);
-  };
-  function stopPolling() {
-    read++;
-    cancel(pollTimer);
-    cancel(pollDeadline);
-    pollTimer = pollDeadline = null;
-  }
-  function stopStep() {
-    phase++;
-    stopPolling();
-    cancel(advanceTimer);
-    advanceTimer = null;
-  }
-  function releaseProfile() {
-    const old = profileBinding;
-    profileBinding = null;
-    if (old) profile.close(old);
-  }
+  /** Whether an answer that started at `ticket` still belongs to what is on screen. */
+  const fresh = (ticket: number) => current() && ticket === generation;
   function releaseCreator() {
-    const old = creatorBinding;
-    creatorBinding = null;
-    if (old) creator.close(old);
+    const binding = get(state).creatorBinding;
+    if (binding) creator.close(binding);
   }
-  function save(key: string) {
-    try {
-      options.storage?.setItem(key, "1");
-    } catch {
-      /* In-memory skip still works; a reload may need the step again. */
-    }
+  function reset() {
+    generation++;
+    releaseCreator();
+    account = "";
+    nameWas = handleWas = "";
+    handleTouched = false;
+    state.set(blank());
   }
-  function publish(value: OnboardingState) {
-    const before = get(state);
-    if (
-      before.visible !== value.visible ||
-      before.step !== value.step ||
-      before.name !== value.name ||
-      before.connectedNotice !== value.connectedNotice ||
-      before.polls !== value.polls ||
-      before.profileBinding !== value.profileBinding ||
-      before.creatorBinding !== value.creatorBinding
-    )
-      state.set(value);
-  }
-  function poll() {
-    if (
-      !current() ||
-      !get(state).visible ||
-      get(state).step !== 2 ||
-      advanceTimer !== null ||
-      polls >= ONBOARDING_POLL_LIMIT
-    )
-      return;
-    cancel(pollTimer);
-    pollTimer = null;
-    const ticket = ++read,
-      stage = phase;
-    polls++;
-    state.update((value) => ({ ...value, polls }));
-    let finished = false;
-    const finish = () => {
-      if (finished || !current() || ticket !== read || stage !== phase) return;
-      finished = true;
-      cancel(pollDeadline);
-      pollDeadline = null;
-      if (advanceTimer === null && polls < ONBOARDING_POLL_LIMIT)
-        pollTimer = clock.schedule(() => {
-          pollTimer = null;
-          poll();
-        }, ONBOARDING_POLL);
-    };
-    pollDeadline = clock.schedule(finish, 20_000);
-    void Promise.resolve(personal.loadAgents()).then(finish, finish);
-  }
-  function sync() {
-    if (!active || expired) return;
-    if (syncing) {
-      dirty = true;
+  function readRooms(email: string) {
+    const ticket = generation,
+      domain = corporateDomain(email) ?? "";
+    state.update((value) => ({ ...value, domain }));
+    if (!domain) {
+      state.update((value) => ({ ...value, rooms: [] }));
       return;
     }
-    syncing = true;
-    try {
-      do {
-        dirty = false;
-        update();
-      } while (dirty && active && !expired);
-    } finally {
-      syncing = false;
-    }
+    api.orgRooms().then(
+      (result) => {
+        if (fresh(ticket))
+          state.update((value) => ({ ...value, rooms: result.rooms }));
+      },
+      () => {
+        if (fresh(ticket)) state.update((value) => ({ ...value, rooms: [] }));
+      },
+    );
   }
-  function update() {
-    const data = get(personal.state),
-      me = data.me;
+  function begin(email: string, name: string) {
+    account = email;
+    revision = get(personal.state).identityRevision;
+    nameWas = name;
+    const ticket = ++generation;
+    state.set({ ...blank(), visible: true, name });
+    // The server's @ (it makes one on this read if you had none); the field keeps what you typed meanwhile.
+    api.handle(email).then(
+      (handle) => {
+        if (!handle || !fresh(ticket)) return;
+        handleWas = handle;
+        if (!handleTouched)
+          state.update((value) => ({ ...value, handle, note: null }));
+      },
+      () => {},
+    );
+    readRooms(email);
+  }
+  const stopPersonal = personal.state.subscribe((data) => {
+    if (!active) return;
+    const me = data.me;
     if (
       account &&
       (data.identityRevision !== revision || (me && me.email !== account))
     ) {
-      expired = true;
-      stopStep();
-      releaseProfile();
-      releaseCreator();
-      publish({
-        ...get(state),
-        visible: false,
-        name: "",
-        connectedNotice: false,
-        profileBinding: null,
-        creatorBinding: null,
-      });
+      reset();
       return;
     }
-    if (!me) return;
-    if (!account) {
-      account = me.email;
-      revision = data.identityRevision;
-      state.update((value) => ({ ...value, name: me.name ?? "" }));
-    }
-    if (!current()) return;
-    if (
-      nameTarget !== null &&
-      profileBinding &&
-      profile.owns(profileBinding) &&
-      get(profile.state).phase === "idle" &&
-      me.name === nameTarget
-    ) {
-      nameTarget = null;
-      back = null;
-    }
-    const visible = !dismissed && (onboardingEligible(me, false) || creating),
-      step =
-        nameTarget !== null
-          ? 1
-          : onboardingStep(me, back, connected, skipped, skippedName);
-    const changed = visible !== previousVisible || step !== previousStep;
-    if (changed) {
-      stopStep();
-      previousVisible = visible;
-      previousStep = step;
-      emptySeen = false;
-      lastAgents = data.agents;
-      polls = 0;
-    }
-    if (!visible) {
-      creating = false;
-      releaseProfile();
-      releaseCreator();
-      publish({
-        ...get(state),
-        visible: false,
-        connectedNotice: false,
-        polls,
-        profileBinding: null,
-        creatorBinding: null,
-      });
+    if (!me || account) {
+      // The name /api/me says can come after the dialog opened.
+      if (
+        me &&
+        current() &&
+        !get(state).name &&
+        !nameWas &&
+        me.name &&
+        get(state).step === "welcome"
+      ) {
+        nameWas = me.name;
+        state.update((value) => ({ ...value, name: me.name ?? "" }));
+      }
       return;
     }
-    if (step === 1) {
-      if (!profileBinding || !profile.owns(profileBinding)) {
-        profileBinding = null;
-        if (!get(profile.state).open) profileBinding = profile.openInline();
-      }
-    } else releaseProfile();
-    if (step === 3) {
-      if (!creatorBinding || !creator.owns(creatorBinding)) {
-        creatorBinding = null;
-        if (!creating && !get(creator.state).open)
-          creatorBinding = creator.openInline();
-      }
-    } else {
-      creating = false;
-      releaseCreator();
+    if (onboardingEligible(me, dismissed)) begin(me.email, me.name ?? "");
+  });
+  /** Whether the rooms step has something: rooms to join (or on their way), or you have no room yet. */
+  const roomsStep = () => {
+    const rooms = get(state).rooms;
+    return !personal.peek()?.books.length || rooms === null || !!rooms.length;
+  };
+  /** The dialog ends: kept as done on this browser, then the tour. */
+  function finish(openJoined = true) {
+    const value = get(state);
+    dismissed = true;
+    try {
+      options.storage?.setItem(ONBOARDING_DONE, "1");
+      options.storage?.setItem(roomWelcomedKey(account), "1");
+    } catch {
+      /* In-memory: a reload may show it again. */
     }
-    let notice = changed ? false : get(state).connectedNotice;
-    if (step === 2 && data.agents !== lastAgents) {
-      lastAgents = data.agents;
-      if (data.agents?.agents.length) {
-        stopPolling();
-        notice = emptySeen;
-        const stage = phase;
-        if (advanceTimer === null)
-          advanceTimer = clock.schedule(
-            () => {
-              advanceTimer = null;
-              if (
-                current() &&
-                phase === stage &&
-                get(state).visible &&
-                get(state).step === 2
-              ) {
-                connected = true;
-                back = null;
-                sync();
-              }
-            },
-            emptySeen ? ONBOARDING_CONNECTED_DELAY : 0,
-          );
-      } else if (data.agents) emptySeen = true;
-    }
-    publish({
-      ...get(state),
-      visible: true,
-      step,
-      connectedNotice: notice,
-      polls,
-      profileBinding,
-      creatorBinding,
-    });
-    if (changed && step === 2) poll();
+    generation++;
+    releaseCreator();
+    state.set({ ...value, visible: false, busy: false, creatorBinding: null });
+    // A room you joined here opens, so the tour can show a room's areas.
+    const joined = Object.keys(value.joins).find(
+      (id) => value.joins[id] === "joined",
+    );
+    if (joined && openJoined) options.navigate?.({ roomId: joined });
+    options.onTour?.();
   }
-  const stopPersonal = personal.state.subscribe(sync),
-    stopProfile = profile.state.subscribe(sync),
-    stopCreator = creator.state.subscribe((value) => {
-      if (creating && !value.busy && value.error) creating = false;
-      sync();
-    });
+  function go(action: OnboardingAction) {
+    const value = get(state);
+    const next = nextStep(value.step, action, roomsStep());
+    if (next === null) return finish();
+    if (next !== "rooms") releaseCreator();
+    state.update((s) => ({
+      ...s,
+      step: next,
+      error: "",
+      busy: false,
+      ...(next === "rooms" ? {} : { creating: false, creatorBinding: null }),
+    }));
+  }
+  /** Continuar on the welcome: the name and @ that changed are saved, then the next step. */
+  async function saveWelcome() {
+    const value = get(state);
+    if (!current() || value.busy) return;
+    const name = cleanName(value.name);
+    const handle = checkHandle(value.handle);
+    if (!handle.ok) {
+      state.update((s) => ({ ...s, note: handle.note }));
+      return;
+    }
+    if (!name) return;
+    const saveName = name !== nameWas,
+      saveHandle = handle.handle !== handleWas;
+    if (!saveName && !saveHandle) return go("continue");
+    const ticket = generation;
+    state.update((s) => ({ ...s, busy: true, error: "" }));
+    try {
+      if (saveName) {
+        nameWas = await api.name(name);
+        if (!fresh(ticket)) return;
+        state.update((s) => ({ ...s, name: nameWas }));
+      }
+      if (saveHandle) {
+        const r = await api.setHandle(handle.handle);
+        if (!fresh(ticket)) return;
+        if ("error" in r) {
+          state.update((s) => ({ ...s, busy: false, note: r.error }));
+          return;
+        }
+        handleWas = r.handle;
+        api.forget(account);
+        state.update((s) => ({ ...s, handle: r.handle }));
+      }
+      personal.invalidate();
+      void personal.refresh();
+      go("continue");
+    } catch (error) {
+      if (fresh(ticket))
+        state.update((s) => ({
+          ...s,
+          busy: false,
+          error: error instanceof Error ? error.message : "network",
+        }));
+    }
+  }
+  /** Continuar on the rooms: the room in the field is created (if any), then the tour. */
+  async function saveRooms() {
+    const value = get(state);
+    if (!current() || value.busy) return;
+    const binding = value.creatorBinding;
+    if (!binding || !get(personal.draft).create.trim()) return go("continue");
+    const ticket = generation;
+    state.update((s) => ({ ...s, busy: true, error: "" }));
+    const created = await creator.submit(binding);
+    if (!fresh(ticket)) return;
+    // The creator opened the new room already.
+    if (created) finish(false);
+    else
+      state.update((s) => ({
+        ...s,
+        busy: false,
+        error: get(creator.state).error || "network",
+      }));
+  }
   const owner = {
-    state,
+    state: { subscribe: state.subscribe },
     personal,
-    profile,
     creator,
     current,
-    actionScope() {
-      const value = get(state),
-        identity = get(personal.state);
-      return `${value.visible ? `${identity.identityRevision}:${identity.me?.email}:${value.step}` : ""}:${value.profileBinding?.generation ?? "-"}:${value.creatorBinding?.generation ?? "-"}`;
-    },
     editName(name: string) {
-      if (current() && get(state).step === 1)
-        state.update((value) => ({ ...value, name }));
+      if (current()) state.update((s) => ({ ...s, name, error: "" }));
     },
-    continueName() {
-      const value = get(state),
-        name = value.name.trim();
-      if (
-        !current() ||
-        !value.visible ||
-        value.step !== 1 ||
-        !profileBinding ||
-        !profile.owns(profileBinding) ||
-        ["pending", "confirming", "unconfirmed"].includes(
-          get(profile.state).phase,
-        ) ||
-        !name ||
-        name.length > 60
-      )
-        return;
-      nameTarget = name;
-      back = 1;
-      profile.rename(name);
-      sync();
-    },
-    photo(convert: (current: () => boolean) => Promise<Blob>) {
-      if (
-        current() &&
-        get(state).visible &&
-        get(state).step === 1 &&
-        profileBinding &&
-        profile.owns(profileBinding) &&
-        !["pending", "confirming", "unconfirmed"].includes(
-          get(profile.state).phase,
-        )
-      )
-        profile.photo(convert);
-    },
-    reviewProfile() {
-      if (current() && profileBinding && profile.owns(profileBinding)) {
-        profile.review();
-        profile.refresh();
-        sync();
-      }
-    },
-    back() {
-      const value = get(state);
-      if (!current() || !value.visible) return;
-      stopStep();
-      nameTarget = null;
-      creating = false;
-      back = value.step === 3 && !connected ? 2 : 1;
-      sync();
-    },
-    skipClaude() {
-      if (!current() || get(state).step !== 2) return;
-      stopStep();
-      skipped = true;
-      save(ONBOARDING_SKIP_CLAUDE);
-      back = null;
-      sync();
-    },
-    skipName() {
-      if (!current() || get(state).step !== 1) return;
-      stopStep();
-      skippedName = true;
-      save(ONBOARDING_SKIP_NAME);
-      nameTarget = null;
-      back = null;
-      sync();
-    },
-    /** "Pular" in the dialog's footer: this step is left for later; the last one finishes. */
-    skip(): void {
-      const value = get(state);
-      if (!current() || !value.visible) return;
-      switch (value.step) {
-        case 1:
-          owner.skipName();
-          return;
-        case 2:
-          owner.skipClaude();
-          return;
-        case 3:
-          owner.skipHome();
-          return;
-        default: {
-          const never: never = value.step;
-          throw new Error(`Unknown onboarding step ${String(never)}`);
-        }
-      }
-    },
-    skipHome() {
+    editHandle(handle: string) {
       if (!current()) return;
-      dismissed = true;
-      save(ONBOARDING_DONE);
-      creating = false;
-      nameTarget = null;
-      stopStep();
-      sync();
+      handleTouched = true;
+      // An @ that can't be one says so at once; "taken" waits for the server.
+      const check = checkHandle(handle);
+      state.update((s) => ({
+        ...s,
+        handle,
+        note:
+          !check.ok && check.note === "invalid" && handle ? "invalid" : null,
+      }));
+    },
+    editSearch(search: string) {
+      if (current()) state.update((s) => ({ ...s, search }));
+    },
+    /** "Criar uma sala": the field opens (the creator's draft, kept across Voltar). */
+    openCreate() {
+      if (!current() || get(state).step !== "rooms") return;
+      const binding = get(state).creatorBinding ?? creator.openInline();
+      state.update((s) => ({ ...s, creating: true, creatorBinding: binding }));
     },
     editRoom(text: string) {
-      if (current() && creatorBinding && creator.owns(creatorBinding))
-        creator.edit(text, creatorBinding);
+      const binding = get(state).creatorBinding;
+      if (current() && binding) creator.edit(text, binding);
     },
-    createRoom() {
-      if (
-        !current() ||
-        !get(state).visible ||
-        get(state).step !== 3 ||
-        !creatorBinding ||
-        !creator.owns(creatorBinding) ||
-        get(creator.state).busy
-      )
-        return;
-      creating = true;
-      const operation = creator.submit(creatorBinding);
-      if (!operation) creating = false;
-      sync();
-      return operation;
+    /** A row's Entrar: that room, now. */
+    async join(id: string) {
+      if (!current()) return;
+      const ticket = generation;
+      state.update((s) => ({ ...s, joins: { ...s.joins, [id]: "joining" } }));
+      let result: JoinState = "joined";
+      try {
+        await api.join(id);
+      } catch {
+        result = "failed";
+      }
+      if (!fresh(ticket)) return;
+      state.update((s) => ({ ...s, joins: { ...s.joins, [id]: result } }));
+      if (result === "joined") {
+        personal.invalidate();
+        void personal.refresh();
+      }
+    },
+    act(action: OnboardingAction) {
+      const value = get(state);
+      if (!current() || !value.visible || value.busy) return;
+      switch (action) {
+        case "continue":
+          if (value.step === "welcome") void saveWelcome();
+          else void saveRooms();
+          return;
+        case "skip":
+        case "back":
+          go(action);
+          return;
+        default: {
+          const never: never = action;
+          throw new Error(`Unknown onboarding action ${String(never)}`);
+        }
+      }
     },
     dispose() {
       if (!active) return;
       active = false;
-      stopStep();
+      generation++;
       stopPersonal();
-      stopProfile();
-      stopCreator();
-      releaseProfile();
       releaseCreator();
     },
   };
