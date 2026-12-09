@@ -2208,6 +2208,10 @@ try {
     await desk.waitForTimeout(800);
     if (await desk.locator('[data-room-pane-button="people"]').count())
       throw new Error("group: its bar has Equipe, a DM's has none");
+    if (await desk.locator("[data-room-invite-button]").count())
+      throw new Error(
+        'group: its bar has "Convidar pessoas", a DM\'s has none',
+      );
     if (await desk.locator('[data-room-pane-button="doc"]').count())
       throw new Error("group: its bar has a Doc, a DM's has none");
     if (await docColumn(desk))
@@ -2271,6 +2275,8 @@ try {
       throw new Error("group: the phone shows the room document column");
     if (await phone.locator('[data-room-pane-button="people"]:visible').count())
       throw new Error("group: the phone's bar has Equipe, a DM's has none");
+    if (await phone.locator("[data-room-invite-button]:visible").count())
+      throw new Error('group: the phone\'s bar has "Convidar pessoas"');
     await phone.screenshot({ path: join(out, "group-room-390.png") });
     shots.push("group-room-390.png");
     await phone.goto(`${base}${dmPath}`, { waitUntil: "networkidle" });

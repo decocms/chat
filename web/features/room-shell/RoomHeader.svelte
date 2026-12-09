@@ -492,7 +492,7 @@
                 class="text-xs text-muted-foreground tabular-nums"
                 >{item.count}</span
               >{/if}</Button
-          >{/each}{#if oninvite && !header.room.book.dm}<IconButton
+          >{/each}{#if oninvite && !conversation}<IconButton
             label={t("Convidar pessoas")}
             tooltipSide="bottom"
             data-room-invite-button

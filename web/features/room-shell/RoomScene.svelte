@@ -23,7 +23,6 @@
   import { threadTitle } from "../room-sidebar/model";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
   import { isConversationRoom } from "../home/model";
-  import { isDmId } from "../../../shared/dm";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
@@ -707,7 +706,7 @@
         onPane={(pane) => {
           if (current()) owner.actions.setPane(pane, { open: true });
         }}
-        oninvite={!isDmId($view.sidebar.room.id) &&
+        oninvite={!conversation &&
         $view.sidebar.room.members.includes($view.sidebar.room.me)
           ? (trigger) => {
               inviteTrigger = trigger;

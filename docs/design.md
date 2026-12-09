@@ -82,7 +82,7 @@ The top bar has one row on desktop. Its parts are in this order (Gimenes #6099, 
 4. A vertical `Separator`.
 5. In other views, the room's search field. Typing opens the Search pane beside the chat with the matches. Its placeholder is "Buscar em {room}". In a DM it is "Buscar na conversa".
 6. The Doc button (the Doc of an epic: with its tasks, "Doc 2/4") and the Equipe button ("Team" in English), with their text (Gui #6295). The button of the open pane shows pressed. A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces and its title), with no Doc and no Equipe (no room document column, as in a DM).
-7. In a room that you are in, "Convidar pessoas" (an icon button, `user-plus-01`). It opens the invite modal (`InviteDialog`) without the Equipe pane. A DM does not have it. A group conversation has it.
+7. In a room that you are in, "Convidar pessoas" (an icon button, `user-plus-01`). It opens the invite modal (`InviteDialog`) without the Equipe pane. A DM and a group conversation do not have it (Thales).
 8. The call button ("Iniciar chamada", "Ligar para <name>" in a DM) while the room has no call.
 9. While a pane from ⋮ is open, a chip with its name and × to close it.
 10. ⋮ ("Mais opções"). The menu has Arquivos, Apps, Decisões and Lembretes, and the file open beside the chat. The open pane has ✓.
