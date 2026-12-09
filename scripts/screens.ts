@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--permission-card] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--typing] [--longmd] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2482,6 +2482,7 @@ try {
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
+  if (flag("longmd")) await longMdScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -5652,6 +5653,65 @@ async function enterScreens(
   await desk.screenshot({ path: join(out, "enter-sent-1440.png") });
   shots.push("enter-sent-1440.png");
   await desk.close();
+}
+
+/** --longmd: a text over 4000 characters goes as a .md file (Cecilia). At 1440 px and 390 px it fills the composer
+ *  with a long text and saves the line "Vai como arquivo .md" under the box, then sends it and saves the message with
+ *  `mensagem.md` and no text. Then the same in English (`message.md`). The run fails if the line does not show, if
+ *  it shows for a text of 4000, or if the message has no file or has text. */
+async function longMdScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const paragraph =
+    "Este é um texto longo de teste para a sala. Ele tem várias linhas e passa do limite de uma mensagem.";
+  const text = `# Notas da reunião\n\n${Array.from(
+    { length: 45 },
+    (_, i) => `- ${i + 1}. ${paragraph}`,
+  ).join("\n")}`;
+  if (text.length <= 4000) throw new Error("longmd: the test text is short");
+  for (const [lang, width, file] of [
+    ["pt", 1440, "mensagem.md"],
+    ["pt", 390, "mensagem.md"],
+    ["en", 1440, "message.md"],
+  ] as const) {
+    const page = await browser.newPage({
+      viewport: { width, height: width > 400 ? 900 : 844 },
+      ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+      locale: lang === "en" ? "en-US" : "pt-BR",
+    });
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const box = page.locator("[data-composer] textarea:visible").first();
+    const hint = page.locator("[data-composer-as-file]");
+    await box.fill("x".repeat(4000));
+    await page.waitForTimeout(200);
+    if (await hint.count())
+      throw new Error("longmd: the line shows for a text of 4000");
+    await box.fill(text);
+    await hint.waitFor();
+    await page.waitForTimeout(300);
+    const tag = `${lang}-${width}`;
+    const sent = page.locator("[data-chat-message]", { hasText: file });
+    const before = await sent.count();
+    await page.screenshot({ path: join(out, `longmd-hint-${tag}.png`) });
+    shots.push(`longmd-hint-${tag}.png`);
+    if (width < 400)
+      await page.locator('[data-composer] button[type="submit"]:visible').tap();
+    else {
+      await box.click();
+      await page.keyboard.press("Enter");
+    }
+    await sent.nth(before).waitFor({ timeout: 15_000 });
+    if ((await box.inputValue()) !== "")
+      throw new Error("longmd: the box did not empty");
+    if ((await sent.nth(before).innerText()).includes("Notas da reunião"))
+      throw new Error("longmd: the message has the text");
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, `longmd-sent-${tag}.png`) });
+    shots.push(`longmd-sent-${tag}.png`);
+    await page.close();
+  }
 }
 
 async function tweetScreens(

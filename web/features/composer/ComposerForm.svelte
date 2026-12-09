@@ -30,6 +30,8 @@
     appLinksIn,
     quoteSnippet,
     composerError,
+    composedText,
+    goesAsFile,
   } from "./model";
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -134,6 +136,8 @@
         )
       : null,
   );
+  // Over the room's limit the text goes as a .md file (drafts.ts submit): a quiet line says so, not an error.
+  const asFile = $derived(goesAsFile(composedText($draft)));
   // The people picked with "Convidar" in this draft (@handle → email): the send brings the ones still named in.
   let invitePicks = $state(new Map<string, string>());
   // Any link to this app in the draft asks the chat's resolver where it goes, so the field draws its chip (the plain
@@ -588,7 +592,7 @@
         onsend?.();
       const invite = mentionInvitesIn($draft.text, invitePicks, room);
       if (invite.length) invitePicks = new Map();
-      void entry.submit({ invite });
+      void entry.submit({ invite, fileName: vb.t("mensagem.md") });
     }}
     onkeydown={keydown}
     mention={(handle) =>
@@ -739,6 +743,15 @@
       event.currentTarget.value = "";
     }}
   />
+  {#if asFile}<p
+      data-composer-as-file
+      role="status"
+      class="m-0 flex items-center gap-1 text-xs text-muted-foreground"
+    >
+      <Icon icon="file-02" size={12} class="shrink-0" />{vb.t(
+        "Vai como arquivo .md",
+      )}
+    </p>{/if}
   {#if $draft.error}<p
       role="alert"
       class="m-0 break-words text-xs text-destructive"

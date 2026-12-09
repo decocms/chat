@@ -142,8 +142,8 @@ const EN: Readonly<Record<string, string>> = {
   "Confira a votação na sala antes de tentar novamente.":
     "Check the poll in the room before trying again.",
   "A mensagem não está mais disponível.": "The message is no longer available.",
-  "A mensagem pode ter no máximo 4000 caracteres.":
-    "A message can contain up to 4000 characters.",
+  "mensagem.md": "message.md",
+  "Vai como arquivo .md": "Will be sent as a .md file",
   "Anexe no máximo 10 arquivos por mensagem.":
     "Attach up to 10 files per message.",
   "Espere os anexos terminarem ou remova-os.":
