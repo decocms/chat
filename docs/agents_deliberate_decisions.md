@@ -5660,3 +5660,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-09 · feat/statusline-auto · The CLI puts `deco-chat statusline` in Claude Code's statusLine
+
+- Agent: claude-opus-5-5
+- Context: The agent's card shows Claude's 5-hour and weekly plan usage only when Claude Code's statusLine runs `deco-chat statusline` (entry "Plan usage on agent rows, from the runner": "The CLI does not change Claude Code's settings."). Nothing set it up, so a person with no statusLine, or with another tool's (Orca), never saw it. The owner asked the CLI to set it up.
+- Decision:
+  - `cli/statusline.ts` `wrapStatusLine`: no statusLine gives `<bin> statusline`. A command statusLine gives `<bin> statusline '<old command>'`: the old command is one single-quoted word, so `statusline()` gets the same text and runs it with `sh` as before (quotes, `;`, `&&`, `if … fi`, new lines). A test runs both through the real wrapper and compares the output. A statusLine that already runs `deco-chat statusline` (any path) or that is not a command stays. Padding and other fields stay.
+  - `<bin>` is the absolute path of the first `deco-chat` on PATH (what the Codex hooks' `command -v deco-chat` finds), then `~/.local/bin` and `~/.deco-chat/bin`, else the compiled binary's own path. The link, not its target, so app and install.sh updates follow.
+  - Where: the runner, before it opens its first Claude (as `ensureCodex` for Codex), and `main()` for each command when Claude Code has the deco-chat plugin in its cache (as the Codex hooks). One log line or one stderr line when it changes the file.
+  - Safety: nothing when `~/.claude` does not exist or `settings.json` is not a JSON object. One backup of the first file (`settings.json.bak-deco-chat`). The write goes through a temporary file and a rename, next to the real file when `settings.json` is a link, with the same file mode.
+- Other options: pass the old command as plain words after `statusline` (the shell of Claude Code splits `;` and `&&` out of the wrapper, and removes quotes); only print a hint (the person must still edit the file); only in the runner (a hand-opened Claude would not get it).
+- Risk: low. A person who removes the wrapper gets it again on the next `deco-chat` command.
+- Undo: revert the commit; `settings.json.bak-deco-chat` has the first file.
+- Status: open

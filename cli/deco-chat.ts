@@ -60,6 +60,7 @@ import {
   freshCodexThread,
   listenerPresencePid,
 } from "./codexWake";
+import { claudeHasPluginCache, decoChatBin, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
 import {
@@ -111,8 +112,8 @@ import {
   type SubscriptionUsage,
 } from "../shared/subscriptionUsage";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.110" */
-const VERSION = "1.10.110";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.111" */
+const VERSION = "1.10.111";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1262,6 +1263,13 @@ function acceptBypass() {
     return true;
   });
 }
+/** Claude Code's statusLine runs `deco-chat statusline [the old command]` (cli/statusline.ts), so the agent's card shows
+ *  Claude's plan usage. The deco-chat command's absolute path: Claude Code's shell can lack ~/.local/bin. True when it
+ *  changed ~/.claude/settings.json. Throws on a write error. */
+function ensureClaudeStatusLine(): boolean {
+  const bin = decoChatBin(process.env.PATH, homedir(), COMPILED ? process.execPath : undefined);
+  return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
+}
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
  *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat). Never throws. */
@@ -2247,6 +2255,7 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
   }
 }
 let codexReady = false;
+let claudeReady = false;
 /** The runner's Codex flags (codexDaemonArgs), read once from a Codex that answered. */
 let codexHelp = "";
 const codexFlags = () =>
@@ -2262,6 +2271,15 @@ async function openAgent(
   if (d.kind === "codex" && !codexReady) {
     codexReady = true;
     ensureCodex();
+  }
+  if (d.kind === "claude" && !claudeReady) {
+    claudeReady = true;
+    try {
+      if (ensureClaudeStatusLine())
+        log("info", "claude", "Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)");
+    } catch (e) {
+      log("warn", "claude", `could not write ~/.claude/settings.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
+    }
   }
   const folder = folderFor(d.room_id, d.title);
   try {
@@ -3289,7 +3307,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  the deco.chat app runs; --menu is its old name) it prints nothing on stdout and
                                  ends when its stdin ends (the app quit) or reads {"click":"quit"}
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
-                                 limits for the room, then runs your own statusline command (if any) with the same input
+                                 limits for the room, then runs your own statusline command (if any) with the same input;
+                                 the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
   deco-chat hook <name>          Codex runs this (~/.codex/hooks.json): the plugin's hook of that name, from its newest copy
 
 To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
@@ -4160,6 +4179,13 @@ async function main() {
     if (codexHasPluginCache() && ensureCodexHooks())
       process.stderr.write(
         "deco.chat: hooks do deco-chat em ~/.codex/hooks.json e marcados como confiáveis / added the deco-chat hooks to ~/.codex/hooks.json and trusted them\n",
+      );
+  } catch {}
+  // Claude Code with the deco-chat plugin: its statusLine runs `deco-chat statusline` (cli/statusline.ts). A no-op when it does.
+  try {
+    if (claudeHasPluginCache(homedir()) && ensureClaudeStatusLine())
+      process.stderr.write(
+        "deco.chat: o statusLine do Claude Code agora roda deco-chat statusline (~/.claude/settings.json) / Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)\n",
       );
   } catch {}
   const root = repoRoot();
