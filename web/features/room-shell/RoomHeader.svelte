@@ -4,7 +4,6 @@
   import type { ComponentProps, Snippet } from "svelte";
   import Separator from "../../lib/studio/Separator.svelte";
   import RoomBarTitle from "./RoomBarTitle.svelte";
-  import MainThreadActions from "./MainThreadActions.svelte";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { MediaQuery } from "svelte/reactivity";
   import { setFaviconBadge } from "../notifications/favicon";
@@ -122,11 +121,9 @@
     !header.room.book.dm &&
       threadTitle(header.room, header.thread) === undefined,
   );
-  // Desktop, a room's own main thread: no name in the bar, but the room's actions (star, link, webhooks).
-  // A thread that is gone keeps its quiet "Sala principal".
-  const mainActions = $derived(
-    !header.room.book.dm && header.thread === "main",
-  );
+  // Desktop, a room's own main thread: no name in the bar (the room's actions are in the sidebar's top row,
+  // RoomActions). A thread that is gone keeps its quiet "Sala principal".
+  const mainNoName = $derived(!header.room.book.dm && header.thread === "main");
   // Phone title: the most important line first. In a thread, its title, and
   // under it the room with the epic's progress (Gimenes #3739). In a room's
   // main thread, the room's icon and name on one line, like a DM's face and
@@ -421,18 +418,12 @@
       data-header-title
       class="hidden min-w-0 flex-1 basis-0 md:flex md:min-w-24"
     >
-      {#if mainActions}<MainThreadActions
-          roomId={header.room.id}
-          vb={header.vb}
-          {appNavigation}
-          {current}
-        />{/if}
       <RoomBarTitle
         room={header.room}
         thread={header.thread}
         owner={header.owner}
         vb={header.vb}
-        quietLabel={!mainActions}
+        quietLabel={!mainNoName}
       />
     </div>
   </div>

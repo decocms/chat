@@ -3649,14 +3649,9 @@ async function webhookScreens(
   await page.locator("[data-hook]").waitFor({ state: "detached" });
   await page.keyboard.press("Escape");
   await page.locator("[data-hooks]").waitFor({ state: "detached" });
-  // The main thread: a right-click on the room's name on top of the sidebar opens its menu (the room's link and
-  // Webhooks), and its dialog says "the room's main conversation".
-  await page.locator("[data-room-home]").click({ button: "right" });
-  await page.locator('[data-thread-menu="main"]').waitFor();
-  await shot("webhooks-main-menu-1440.png");
-  await page
-    .locator('[data-thread-menu="main"] [data-thread-menu-hooks]')
-    .click();
+  // The main thread: the Webhooks button after the room's name on top of the sidebar (RoomActions), and its dialog
+  // says "the room's main conversation".
+  await page.locator("[data-sidebar-header] [data-main-hooks]").click();
   await page
     .locator("[data-hooks]")
     .getByText("Nenhum webhook ainda")
@@ -3694,12 +3689,12 @@ async function webhookScreens(
 }
 
 /**
- * The main thread's top bar (--main-actions, Gimenes thread 9111186c): no name, but the room's star, "Copiar link da
- * sala" and "Webhooks" as icon buttons. At 1440 px, light and dark: the bar, the Webhooks tooltip, the star on, the
- * room's "Copiado", the main thread's Webhooks dialog, a thread (it keeps its title), and the three menus with their
- * icons (the room's name, a thread row, the rail). At 390 px the phone's bar, which does not change.
- * With --before it saves only what main had (no new buttons). The run fails if a button is missing, does not act,
- * or shows outside the main thread or on the phone.
+ * The main thread (--main-actions, Gimenes thread 9111186c): its top bar has no name and no buttons; the room's star,
+ * "Copiar link da sala" and "Webhooks" are icon buttons in the sidebar's top row (msg 10161). At 1440 px, light and
+ * dark: the room, the Webhooks tooltip, the star on, the room's "Copiado", the main thread's Webhooks dialog, a
+ * thread (it keeps its title), and the three menus with their icons (the room's name, a thread row, the rail). At
+ * 390 px the phone's bar, which does not change. With --before it saves only what main had. The run fails if a
+ * button is missing or does not act, if the top bar has them, or if the phone shows them.
  */
 async function mainActionsScreens(
   browser: import("playwright").Browser,
@@ -3757,9 +3752,16 @@ async function mainActionsScreens(
     await page.mouse.move(700, 600);
     await shot("bar");
     if (!before) {
-      const bar = page.locator("[data-room-bar] [data-main-actions]");
+      // The room's actions: in the sidebar's top row (Gimenes msg 10161), none in the top bar.
+      const bar = page.locator("[data-sidebar-header] [data-room-actions]");
       await bar.waitFor();
-      // One star on the screen: the bar's, none in the sidebar's top row.
+      if (
+        (await page.locator("[data-room-bar] [data-room-actions]").count()) > 0
+      )
+        throw new Error(
+          "main-actions: the top bar still has the room's actions",
+        );
+      // One star on the screen.
       if ((await page.locator("[data-favorite-star]:visible").count()) !== 1)
         throw new Error(
           "main-actions: the screen does not have exactly one star",
@@ -3776,11 +3778,11 @@ async function mainActionsScreens(
         await star.click();
         await page
           .locator(
-            `[data-room-bar] [data-favorite-star="${id}"][aria-pressed="true"]`,
+            `[data-sidebar-header] [data-favorite-star="${id}"][aria-pressed="true"]`,
           )
           .waitFor()
           .catch(() => {
-            throw new Error("main-actions: the bar's star did not turn on");
+            throw new Error("main-actions: the star did not turn on");
           });
         await page.mouse.move(700, 600);
         await shot("star-on");
@@ -3798,7 +3800,7 @@ async function mainActionsScreens(
         await star.click();
         await page
           .locator(
-            `[data-room-bar] [data-favorite-star="${id}"][aria-pressed="false"]`,
+            `[data-sidebar-header] [data-favorite-star="${id}"][aria-pressed="false"]`,
           )
           .waitFor();
       }
@@ -3808,13 +3810,13 @@ async function mainActionsScreens(
       await page.keyboard.press("Escape");
       await page.locator("[data-hooks]").waitFor({ state: "detached" });
     }
-    // The menus, with their icons: the room's name (main thread), a thread row, the room in the rail.
+    // The menus, with their icons: a thread row, the room in the rail. The room's name has no menu (Gimenes 10178).
     await page
       .locator("[data-room-sidebar] [data-room-home]")
       .click({ button: "right" });
-    await page.locator('[data-thread-menu="main"]').waitFor();
-    await shot("menu-main");
-    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    if (!before && (await page.locator("[data-thread-menu]").count()) > 0)
+      throw new Error("main-actions: the room's name still opens a menu");
     await page.locator("[data-inbox-chip=all]").click();
     const row = page.locator(
       `[data-room-sidebar] [data-inbox-row="${thread}"]`,
@@ -3830,16 +3832,22 @@ async function mainActionsScreens(
     await page.locator(`[data-room-menu="${id}"]`).waitFor();
     await shot("menu-rail");
     await page.keyboard.press("Escape");
-    // A thread keeps its title, with no room actions.
+    // A thread keeps its title; the room's actions stay in the sidebar's top row.
     await row.click();
     await page
       .locator("[data-room-bar] [data-thread-title]", { hasText: "Lançamento" })
       .waitFor();
     if (
       !before &&
-      (await page.locator("[data-room-bar] [data-main-actions]").count()) > 0
+      ((await page.locator("[data-room-bar] [data-room-actions]").count()) >
+        0 ||
+        (await page
+          .locator("[data-sidebar-header] [data-room-actions]")
+          .count()) !== 1)
     )
-      throw new Error("main-actions: a thread's bar has the room's actions");
+      throw new Error(
+        "main-actions: a thread's room actions are not only in the sidebar",
+      );
     await page.mouse.move(700, 600);
     await shot("thread");
     // In a thread, the star is in the rail's room menu.
@@ -3868,7 +3876,7 @@ async function mainActionsScreens(
   await page.locator("[data-phone-title]").waitFor();
   if (
     !before &&
-    (await page.locator("[data-main-actions]:visible").count()) > 0
+    (await page.locator("[data-room-actions]:visible").count()) > 0
   )
     throw new Error("main-actions: the phone's bar shows the room's actions");
   await page.waitForTimeout(400);
@@ -3879,9 +3887,9 @@ async function mainActionsScreens(
 }
 
 /**
- * The room's actions in a thread (--thread-actions, Gimenes thread 9111186c, msg 10096): with a thread open, the star,
- * "Copiar link da sala" and "Webhooks" sit in the sidebar's top row right after the room's name; in the main thread
- * they stay in the top bar only. At 1440 px, light and dark, a short and a very long room name: the thread, and the
+ * The room's actions (--thread-actions, Gimenes thread 9111186c, msgs 10096 and 10161): the star, "Copiar link da
+ * sala" and "Webhooks" always sit in the sidebar's top row right after the room's name, in a thread and in the main
+ * thread; the main thread's top bar has no name and no buttons. At 1440 px, light and dark, a short and a very long room name: the thread, and the
  * main thread. The run fails (without --before) if the buttons are missing in a thread, show twice, leave the row, or
  * if the long name is not cut with an ellipsis.
  */
@@ -3928,6 +3936,36 @@ async function threadActionsScreens(
         shots.push(path);
       };
       const header = page.locator("[data-sidebar-header]");
+      // The room's actions right after its name, inside the row, once on the screen, and the long name cut.
+      const placed = async (kind: string, id: string) => {
+        const actions = header.locator("[data-room-actions]");
+        await actions.waitFor();
+        const row = await header.boundingBox();
+        for (const button of [
+          `[data-favorite-star="${id}"]`,
+          "[data-main-copy-link]",
+          "[data-main-hooks]",
+        ]) {
+          const box = await actions.locator(button).boundingBox();
+          if (!box || !row || box.x + box.width > row.x + row.width + 0.5)
+            throw new Error(
+              `thread-actions: ${button} is missing or outside the row (${kind})`,
+            );
+        }
+        if ((await page.locator("[data-room-actions]:visible").count()) !== 1)
+          throw new Error("thread-actions: the actions show twice");
+        if (
+          (await page.locator("[data-room-bar] [data-favorite-star]").count()) >
+          0
+        )
+          throw new Error("thread-actions: the top bar has a star");
+        const title = header.locator("[data-room-home] h2");
+        if (
+          kind === "long" &&
+          !(await title.evaluate((node) => node.scrollWidth > node.clientWidth))
+        )
+          throw new Error("thread-actions: the long name is not cut");
+      };
       await page.goto(`${base}/b/${id}?t=${thread}`, {
         waitUntil: "networkidle",
       });
@@ -3936,30 +3974,7 @@ async function threadActionsScreens(
           hasText: "Lançamento",
         })
         .waitFor();
-      if (!before) {
-        const actions = header.locator("[data-main-actions]");
-        await actions.waitFor();
-        for (const button of [
-          `[data-favorite-star="${id}"]`,
-          "[data-main-copy-link]",
-          "[data-main-hooks]",
-        ]) {
-          const box = await actions.locator(button).boundingBox();
-          const row = await header.boundingBox();
-          if (!box || !row || box.x + box.width > row.x + row.width + 0.5)
-            throw new Error(
-              `thread-actions: ${button} is missing or outside the row (${kind})`,
-            );
-        }
-        if ((await page.locator("[data-main-actions]:visible").count()) !== 1)
-          throw new Error("thread-actions: the actions show twice in a thread");
-        const title = header.locator("[data-room-home] h2");
-        if (
-          kind === "long" &&
-          !(await title.evaluate((node) => node.scrollWidth > node.clientWidth))
-        )
-          throw new Error("thread-actions: the long name is not cut");
-      }
+      if (!before) await placed(kind, id);
       await shot("thread");
       if (!before && kind === "short" && scheme === "light") {
         await header.locator("[data-main-hooks]").hover();
@@ -3969,11 +3984,10 @@ async function threadActionsScreens(
         await page.screenshot({ path: join(out, path) });
         shots.push(path);
       }
-      // The main thread: the actions stay in the top bar, not in the sidebar too.
+      // The main thread: the same row, and nothing in the top bar (Gimenes msg 10161).
       await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-      await page.locator("[data-room-bar] [data-main-actions]").waitFor();
-      if (!before && (await header.locator("[data-main-actions]").count()) > 0)
-        throw new Error("thread-actions: the main thread shows them twice");
+      await header.locator("[data-room-home]").waitFor();
+      if (!before) await placed(kind, id);
       await shot("main");
     }
     await context.close();
@@ -3981,9 +3995,9 @@ async function threadActionsScreens(
 }
 
 /**
- * The room's menus with the star (--favorite-menus, Gimenes msg 10114): the menu on the room's name (main thread) and
- * the rail's room menu, in the main thread and in a thread, light and dark, at 1440 px. Each has "Favoritar sala",
- * "Copiar link da sala" and "Webhooks" in the order and icons of the room's buttons. The run fails if not.
+ * The room's menu in the rail with the star (--favorite-menus, Gimenes msgs 10114 and 10178), in the main thread and
+ * in a thread, light and dark, at 1440 px: "Favoritar sala", "Copiar link da sala" and "Webhooks" in the order and
+ * icons of the room's buttons. The room's name has no menu. The run fails if not.
  */
 async function favoriteMenuScreens(
   browser: import("playwright").Browser,
@@ -4033,12 +4047,9 @@ async function favoriteMenuScreens(
       await page
         .locator("[data-room-sidebar] [data-room-home]")
         .click({ button: "right" });
-      await page.locator('[data-thread-menu="main"]').waitFor();
-      const main = await icons('[data-thread-menu="main"]', 0);
-      if (main.join() !== expected.join())
-        throw new Error(`favorite-menus: the name's menu has ${main.join()}`);
-      await shot(`name-${view}`);
-      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      if ((await page.locator("[data-thread-menu]").count()) > 0)
+        throw new Error("favorite-menus: the room's name opens a menu");
       await page
         .locator(`[data-room-id="${id}"]`)
         .first()
