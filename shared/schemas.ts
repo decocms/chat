@@ -189,6 +189,8 @@ export const ArchivedRoom = z.object({
   members: z.nullable(z.string()),
   /** A DM: its title is the other person (src/dm.ts, ARCHIVED_SQL). */
   dm: z.optional(z.boolean()),
+  /** A group conversation (books.grp): listed with the DMs, under its own title. */
+  group: z.optional(z.boolean()),
 });
 export const ArchivedResult = z.object({ books: z.array(ArchivedRoom) });
 export type ArchivedResult = z.infer<typeof ArchivedResult>;
@@ -879,6 +881,9 @@ export const MeBook = z.object({
   owner: z.optional(str),
   /** 1 = a direct-message room (src/dm.ts): listed with your DMs, not with the rooms. */
   dm: z.optional(num),
+  /** 1 = a private group conversation (src/rooms.ts openGroup, books.grp): an ordinary room, listed with your DMs
+   *  ("Conversas"), not with the rooms. Absent for every other room and for a DM. */
+  group: z.optional(z.literal(1)),
   /** A DM's other person's name and picture version (null in rooms and your own DM): your other lists may not know them. */
   peer_name: z.optional(str),
   peer_avatar: z.optional(num),

@@ -39,11 +39,14 @@
   import { homeText, type HomeLanguage } from "../home/copy";
   import {
     dmEntries,
+    groupEntries,
     targetHref,
     unreadCount,
     type DmEntry,
+    type GroupEntry,
   } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import InboxItem from "../room-sidebar/InboxRow.svelte";
   import { dmInbox, shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
@@ -79,6 +82,20 @@
     nav = $derived(controller.state),
     company = $derived(controller.company);
   const dms = $derived(dmEntries($personal.me));
+  // "Conversas": the DMs you talked in and your group conversations (MeBook.group), newest first.
+  const conversations = $derived(
+    [
+      ...(dms?.talked ?? []).map((entry) => ({ dm: entry, group: null })),
+      ...groupEntries($personal.me).map((entry) => ({
+        dm: null,
+        group: entry,
+      })),
+    ].sort(
+      (a, b) =>
+        ((b.dm ?? b.group)?.room.updated_at ?? 0) -
+        ((a.dm ?? a.group)?.room.updated_at ?? 0),
+    ),
+  );
   const current = $derived($nav.roomId ?? null);
   const archivedDms = $derived($personal.me?.archived_dms ?? 0);
 </script>
@@ -129,6 +146,50 @@
           unread={null}
           busy={false}
           call={null}
+        />{/snippet}
+    </InboxItem>
+  </li>{/snippet}
+
+{#snippet group(entry: GroupEntry)}
+  <!-- A group conversation (src/rooms.ts openGroup): an ordinary room, listed here with the DMs. Its title is the
+       room's (the members' first names until someone renames it), its face two of the members (GroupAvatar). No presence
+       dot: presence is a DM's (src/presence.ts). -->
+  {@const names = entry.others.map((person) => person.name).join(", ")}
+  {@const title = entry.room.title || names}
+  {@const row = dmInbox(
+    entry.room,
+    $personal.me?.email ?? "",
+    title,
+    needsYouHere($personal.me, entry.room.id),
+    current === entry.room.id
+      ? null
+      : unreadCount(entry.room, $personal.seen[entry.room.id] ?? 0),
+    true,
+  )}
+  <li
+    data-dm={entry.room.id}
+    data-group={entry.room.id}
+    class="-mx-2 max-md:-mx-4"
+    use:roomMenuTrigger={(trigger, point) =>
+      controller.openMenu(entry.room.id, trigger, point)}
+  >
+    <InboxItem
+      href={targetHref({ roomId: entry.room.id })}
+      selected={current === entry.room.id}
+      {title}
+      time={entry.room.updated_at
+        ? shortAgo(entry.room.updated_at, $personal.now, lang === "en")
+        : null}
+      strong={row.strong}
+      preview={row.preview}
+      badge={row.badge}
+      t={createApplicationCopy(lang)}
+      labels={{ you: homeText(lang, "you") }}
+      onopen={() => controller.callbacks.navigate({ roomId: entry.room.id })}
+    >
+      {#snippet avatar()}<GroupAvatar
+          people={entry.others}
+          label={homeText(lang, "groupWith", { names })}
         />{/snippet}
     </InboxItem>
   </li>{/snippet}
@@ -200,10 +261,12 @@
         />
       </li>{/if}
     {#if dms}{@render dm(dms.self)}
-      {#if dms.talked.length}<li class="mt-3">
+      {#if conversations.length}<li class="mt-3">
           <SectionHeader title={homeText(lang, "dmConversations")} />
         </li>{/if}
-      {#each dms.talked as entry (entry.room.id)}{@render dm(entry)}{/each}{/if}
+      {#each conversations as row ((row.dm ?? row.group)?.room.id)}{#if row.dm}{@render dm(
+            row.dm,
+          )}{:else if row.group}{@render group(row.group)}{/if}{/each}{/if}
     <!-- The DMs you archived stay out of the list above; one row takes you to them in the Archive. -->
     {#if archivedDms}<li data-dm-archived class="mt-3">
         <RoomRow

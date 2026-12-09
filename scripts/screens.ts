@@ -2103,8 +2103,9 @@ try {
     shots.push("dm-390.png");
   }
   if (flag("group")) {
-    // A private group conversation from "Nova mensagem" (Thales, thread e4f77560): two colleagues picked as chips,
-    // then "Criar grupo com 2 pessoas" makes a room with both as members. Local D1 only.
+    // A private group conversation from "Nova mensagem" (Thales, thread e4f77560): two colleagues added as chips with
+    // their row's +, then "Criar grupo com 2 pessoas" makes a group room with both as members, listed in "Conversas"
+    // with the DMs. Local D1 only.
     const domain =
       ((await me.clone().json()) as { email: string }).email.split("@")[1] ??
       "";
@@ -2158,6 +2159,19 @@ try {
     await desk.locator("[data-new-message]").first().click();
     await desk.locator(`[data-contact="${people[0]}"]`).click();
     await desk.waitForURL(/\/b\/dm[0-9a-f]{20}/);
+    // The group is in "Conversas" with the DMs (Thales, PR 1094): its row, with the members' faces, and not on the
+    // rail with the rooms.
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    const groupRow = desk.locator(`[data-dm-nav] [data-group="${id}"]`);
+    await groupRow.waitFor();
+    if (!(await groupRow.locator("[data-group-avatar]").count()))
+      throw new Error("group: its row in Conversas has no group face");
+    if (await desk.locator(`a[href="/b/${id}"]:not([data-dm-nav] a)`).count())
+      throw new Error("group: it is also listed with the rooms");
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-conversas-1440.png") });
+    shots.push("group-conversas-1440.png");
     const phone = await browser.newPage({
       viewport: { width: 390, height: 844 },
       isMobile: true,
@@ -2167,6 +2181,14 @@ try {
     await phone.locator("[data-home-new]").first().click();
     await phone.locator("[data-new-message-sheet]").waitFor();
     await pickTwo(phone, "group-pick-390.png");
+    // The phone's Conversas is its Chats list (rooms and DMs together): the group's row has the group face.
+    await phone.goto(`${base}/`, { waitUntil: "networkidle" });
+    await phone
+      .locator(`[data-home-chats] a[href="/b/${id}"] [data-group-avatar]`)
+      .waitFor();
+    await phone.waitForTimeout(400);
+    await phone.screenshot({ path: join(out, "group-conversas-390.png") });
+    shots.push("group-conversas-390.png");
   }
   if (flag("people")) {
     // The email under each name (Gui #7256): a colleague with a name in the room's People, and in a DM with them the

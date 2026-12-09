@@ -230,7 +230,7 @@ export async function inviteMember(
 
 /**
  * A private group conversation from "Nova mensagem": an ordinary room (not a DM: src/dm.ts keeps one room per pair),
- * titled with everyone's first name. Whom you can DM without asking is a member at once, as in a DM; anyone else gets
+ * titled with everyone's first name and marked `books.grp = 1`, so the apps list it with the DMs (MeBook.group). Whom you can DM without asking is a member at once, as in a DM; anyone else gets
  * an invite that waits for their yes, so the group can't pull a stranger in. Null = fewer than two other people.
  */
 export async function openGroup(
@@ -258,14 +258,14 @@ export async function openGroup(
     me,
     groupTitle([me, ...people].map(first), lang === "en"),
   );
-  if (members.length)
-    await env.DB.batch(
-      members.map((who) =>
-        env.DB.prepare(
-          `INSERT OR IGNORE INTO members (book_id, email) VALUES (?, ?)`,
-        ).bind(id, who),
-      ),
-    );
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE books SET grp = 1 WHERE id = ?`).bind(id),
+    ...members.map((who) =>
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO members (book_id, email) VALUES (?, ?)`,
+      ).bind(id, who),
+    ),
+  ]);
   for (const who of invite)
     await inviteMember(env, ctx, origin, me, id, who, lang);
   await bookStub(env, id).fetch("https://book/members-changed", {

@@ -174,7 +174,7 @@ export async function meFor(
     db
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
-        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(b.last_news_id, 0) AS last_news_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
@@ -277,6 +277,8 @@ export async function meFor(
       ? "Message deleted"
       : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
+  // `group` is sent only for a group conversation (1): every other room leaves the field out, as older clients expect.
+  for (const b of books.results) if (b.group !== 1) delete b.group;
   // Every D1 column is nullable: the columns a legacy row may leave empty get their neutral value, then each row is
   // checked on its own. A row that still doesn't fit is dropped and logged (never served or cached unchecked), so one
   // bad row costs that row, not the whole home.

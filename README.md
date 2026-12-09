@@ -57,7 +57,7 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 
 **People from your company.** If your email is on a company domain (not a free provider such as gmail.com), each person with an account on that same domain sees your email, name and picture in "Nova mensagem", and can send you a direct message without a request. They do not see your rooms. The rule is in `shared/dm.ts` (`corporateDomain`).
 
-**Group conversations.** In "Nova mensagem" a person can pick two or more people for a private group conversation. It is a room with no company access. Each picked person who can get a direct message from that person without a request (the rule above, a shared room or an accepted request) becomes a member at once. Each other person gets a room invite, and joins only after they accept. The rule is in `src/rooms.ts` (`openGroup`).
+**Group conversations.** In "Nova mensagem" a person can pick two or more people for a private group conversation. It is a room with no company access, listed with the direct messages. Each picked person who can get a direct message from that person without a request (the rule above, a shared room or an accepted request) becomes a member at once. Each other person gets a room invite, and joins only after they accept. The rule is in `src/rooms.ts` (`openGroup`).
 
 **On your device.** The app saves the rooms that you open in the storage of your browser (IndexedDB), so that a room opens at once. A saved room is deleted after 7 days, when you leave the room, and when you sign out or sign in with another account.
 

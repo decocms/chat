@@ -1105,7 +1105,9 @@ export const accountApi = api
       {
         books: zm
           .array(ArchivedRoom)
-          .parse(rows.map((r) => ({ ...r, dm: !!r.dm }))),
+          .parse(
+            rows.map((r) => ({ ...r, dm: !!r.dm, group: !!r.group })),
+          ),
       } satisfies ArchivedResult,
       200,
     );
