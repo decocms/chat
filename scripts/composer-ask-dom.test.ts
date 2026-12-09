@@ -1041,7 +1041,7 @@ describe("the typing indicator", () => {
     ]);
     expect(h.texts()).toEqual([[undefined, "oi"]]);
   });
-  test("an answer to your Claude's request sends no typing, and the line does not cover the request's pill", async () => {
+  test("an answer to your Claude's request sends no typing, and the line goes over the request's pill, not on it", async () => {
     const typed: RoomCommand[] = [];
     const h = renderComposer(
       roomWith([ask(10, QUESTION, ["BLACK15", "LOJA15"])]),
@@ -1053,7 +1053,16 @@ describe("the typing indicator", () => {
     press("3", document.body);
     await settle();
     expect(h.q("[data-ask-pill]")).not.toBeNull();
-    expect(h.q("[data-typing-indicator]")).toBeNull();
+    // One line, at the top of the pill's row (out of the layout, over it), none in the box under it.
+    expect(h.target.querySelectorAll("[data-typing-indicator]")).toHaveLength(
+      1,
+    );
+    expect(
+      h
+        .q("[data-ask-pill]")!
+        .parentElement!.querySelector(":scope > [data-typing-indicator]")
+        ?.textContent,
+    ).toContain("Bruno está digitando…");
     await typeAndSend(h.target, "CIRCULEI15");
     expect(h.texts()).toEqual([[10, "CIRCULEI15"]]);
     expect(typed).toEqual([]);

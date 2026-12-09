@@ -46,6 +46,7 @@
   import MentionOptions from "./MentionOptions.svelte";
   import AttachmentCards from "./AttachmentCards.svelte";
   import { createTypingSender, typingLine } from "./typing";
+  import TypingLine from "./TypingLine.svelte";
   let {
     room,
     thread,
@@ -463,15 +464,7 @@
     >
       {vb.t("Anexar arquivo")}
     </div>{/if}
-  {#if typingNow && !items.length}<p
-      role="status"
-      data-typing-indicator
-      class="pointer-events-none absolute bottom-full left-3 z-10 m-0 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full bg-background px-2 py-0.5 text-xs text-muted-foreground md:left-2"
-    >
-      <Icon icon="dots-horizontal" size={12} class="shrink-0" /><span
-        class="truncate">{typingNow}</span
-      >
-    </p>{/if}
+  {#if typingNow && !items.length}<TypingLine text={typingNow} />{/if}
   {#if items.length}<div
       id={`${uid}-mentions`}
       role="listbox"

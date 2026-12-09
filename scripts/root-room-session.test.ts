@@ -741,6 +741,40 @@ test("typers: a typingEnd from another thread (another tab) keeps the typer; a l
     0,
   );
 });
+test("typers: the person's message after their typingEnd renews no quiet time, and a start in another thread shows at once", () => {
+  const start = (thread: string) =>
+    ({ t: "typingStart", by: "b@test", thread }) as const;
+  // Send, then keep typing: the end comes first, then the message (a read by id later), then the sender's next start
+  // 1.5 s after its typing.end.
+  let typers = typersAfter(new Map(), start("main"), 1000);
+  typers = typersAfter(
+    typers,
+    { t: "typingEnd", by: "b@test", thread: "main" },
+    2100,
+  );
+  typers = typersAfter(
+    typers,
+    {
+      t: "msg",
+      m: { id: 7, thread: "main", author: "b@test", ts: 2, text: "ok" },
+    },
+    2400,
+  );
+  typers = typersAfter(typers, start("main"), 2100 + TYPING_QUIET_MS);
+  expect(
+    typingIn(shownTypers(typers, 2100 + TYPING_QUIET_MS), "main", "a@test"),
+  ).toEqual(["b@test"]);
+  // A thread switch: the end of "main", then a start in "x" at once.
+  typers = typersAfter(
+    typers,
+    { t: "typingEnd", by: "b@test", thread: "main" },
+    5000,
+  );
+  typers = typersAfter(typers, start("x"), 5100);
+  expect(typingIn(shownTypers(typers, 5100), "x", "a@test")).toEqual([
+    "b@test",
+  ]);
+});
 test("typers: the session's timer takes away a start that was not sent again, with no other event", () => {
   const timers: { fn: () => void; ms: number }[] = [];
   const h = harness(
