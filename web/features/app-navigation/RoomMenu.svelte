@@ -11,9 +11,9 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import { createApplicationCopy } from "../application/copy";
-  import { copyChatText } from "../chat/clipboard";
+  import { copyThreadLink } from "../room-sidebar/threadActions";
   import { homeIssue, type HomeLanguage } from "../home/copy";
-  import { dmEntry, targetHref, unread } from "../home/model";
+  import { dmEntry, unread } from "../home/model";
   import { knownTint, tintText } from "./tints";
   import { shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
@@ -100,16 +100,6 @@
     }
   }
   const ago = (ts: number) => shortAgo(ts, Date.now(), lang === "en");
-  async function copyLink(id: string) {
-    try {
-      await copyChatText(
-        new URL(targetHref({ roomId: id }), location.href).href,
-      );
-      say(t("Copiado"));
-    } catch {
-      say(t("Não consegui copiar o link."));
-    }
-  }
   const itemClass = "gap-2";
   // Archive and Leave: a solid red row under the pointer or the keyboard.
   const destructiveFocus =
@@ -220,7 +210,9 @@
             </DropdownMenuSubContent>
           </DropdownMenuSub>{/if}
         <DropdownMenuSeparator />
-        <DropdownMenuItem class={itemClass} onSelect={() => void copyLink(id)}
+        <DropdownMenuItem
+          class={itemClass}
+          onSelect={() => void copyThreadLink(id, "main", say, t)}
           ><Icon icon="link-01" />{t(
             room.dm ? "Copiar link da conversa" : "Copiar link da sala",
           )}</DropdownMenuItem
@@ -229,7 +221,7 @@
             class={itemClass}
             data-room-menu-hooks
             onSelect={() => void openHooks(id)}
-            ><Icon icon="link-01" />{t("Webhooks")}</DropdownMenuItem
+            ><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
           >{/if}
         {#if !room.dm}<DropdownMenuSeparator />
           <DropdownMenuItem

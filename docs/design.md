@@ -32,13 +32,13 @@ Gui decided this (#6295). Being obvious is more important than being clean.
 
 A test (`scripts/home-dom.test.ts`, "the room's top bar shows Doc and Pessoas as buttons") fails when the Doc or Pessoas button leaves the bar.
 
-A right-click, a long press or Shift+F10 on a thread row in the sidebar opens the row's menu (`ThreadMenu`). It has "Copiar link da thread", then "Marcar como feita" (an open thread) or "Reabrir thread" (a done thread), then "Webhooks" (the thread's `HooksDialog`). The two status items send `epic.status`, as the status pill does. The room's notice confirms each item. The same trigger on the room's name on top of the sidebar opens the menu for the main thread: "Copiar link da sala" and "Webhooks" (the main thread's webhooks), with no status item. The room's menu in the rail (`RoomMenu`) also has "Webhooks" for the main thread (not in a DM).
+A right-click, a long press or Shift+F10 on a thread row in the sidebar opens the row's menu (`ThreadMenu`). It has "Copiar link da thread", then "Marcar como feita" (an open thread) or "Reabrir thread" (a done thread), then "Webhooks" (the thread's `HooksDialog`). The two status items send `epic.status`, as the status pill does. The room's notice confirms each item. The same trigger on the room's name on top of the sidebar opens the menu for the main thread: "Copiar link da sala" and "Webhooks" (the main thread's webhooks), with no status item. The room's menu in the rail (`RoomMenu`) also has "Webhooks" for the main thread (not in a DM). On a computer, the main thread's top bar also shows these actions as buttons (see "The top bar"). The copy items have the link icon (`link-01`). "Webhooks" has the zap icon (`zap`) in every place: the menus, the top bar, the empty dialog and the default face of a webhook. Do not give the two actions the same icon (Gimenes, thread 9111186c).
 
 ## Favoritos
 
 A person can star a room (Pedro, thread f5ca5b72). Only that person sees the star. It is on desktop only.
 
-1. The star is in the sidebar's top row, after the room's name (`FavoriteStar`). A filled star shows a favorite.
+1. The star is in the sidebar's top row, after the room's name (`FavoriteStar`). A filled star shows a favorite. The main thread's top bar has the same star (`MainThreadActions`).
 2. Each room result of Cmd+K (`SearchPalette`) has the star at its end. A click on it does not open the room.
 3. "Favoritos" (`FavoriteRooms`) is the first section of the sidebar, in a room and on the home. It lists the starred rooms by name, in the order that the person starred them.
 4. A row of Favoritos shows its star on hover or focus. A click on the star takes the room out. A right-click opens the room's menu.
@@ -73,7 +73,7 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
 The top bar has one row on desktop. Its parts are in this order (Gimenes #6099, #6113, #6122):
 
 1. In a thread, ← ("Voltar pra sala principal"). It opens the room's main thread.
-2. The name of the view (`RoomBarTitle`): the epic's title. In a room's main thread, the room's search field is here in place of the name.
+2. The name of the view (`RoomBarTitle`): the epic's title. A room's main thread has no name here (Gimenes, thread 9111186c). In its place are the room's actions as icon buttons (`MainThreadActions`): the star (Favoritar sala, or Tirar dos favoritos), "Copiar link da sala" and "Webhooks" (the main thread's `HooksDialog`). They do the same as the items of the room's menus (`copyThreadLink`, the same dialog), and the menus keep them. A DM keeps the person's name. The phone's bar does not change: it has no free space, and its title already names the room.
 3. The controls of the view. A call with people in it shows its green phone here (`CallControls`).
 4. A vertical `Separator`.
 5. In other views, the room's search field. Typing opens the Search pane beside the chat with the matches. Its placeholder is "Buscar em {room}". In a DM it is "Buscar na conversa".

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--studio] [--settings] [--center] [--forward] [--audio] [--search] [--threadmenu] [--webhooks] [--main-actions] [--webhook-message] [--webhook-identity] [--topbar] [--choices] [--receipts] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--composer-ask] [--approval-run] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--drafts] [--sent-via] [--favorites] [--livepin] [--emoji] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, cp, mkdtemp, rm, rename } from "node:fs/promises";
@@ -2422,6 +2422,7 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
+  if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("webhook-message")) await webhookMessageScreens(browser, shots);
   if (flag("webhook-identity")) await webhookIdentityScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
@@ -3688,6 +3689,174 @@ async function webhookScreens(
     });
   await shot("webhooks-rail-dialog-1440.png");
   await context.close();
+}
+
+/**
+ * The main thread's top bar (--main-actions, Gimenes thread 9111186c): no name, but the room's star, "Copiar link da
+ * sala" and "Webhooks" as icon buttons. At 1440 px, light and dark: the bar, the Webhooks tooltip, the star on, the
+ * room's "Copiado", the main thread's Webhooks dialog, a thread (it keeps its title), and the three menus with their
+ * icons (the room's name, a thread row, the rail). At 390 px the phone's bar, which does not change.
+ * With --before it saves only what main had (no new buttons). The run fails if a button is missing, does not act,
+ * or shows outside the main thread or on the phone.
+ */
+async function mainActionsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const tag = before ? "before" : "after";
+  const thread = "e0000001";
+  const fake = fakeHooksFetch();
+  const hooks = async (page: Page) =>
+    page.route("**/threads/*/hooks**", async (route) => {
+      const request = route.request();
+      const answer = await fake(request.url(), {
+        method: request.method(),
+        headers: request.headers(),
+        body: request.postData() ?? undefined,
+      });
+      await route.fulfill({
+        status: answer.status,
+        contentType: "application/json",
+        body: await answer.text(),
+      });
+    });
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const id = await threadRoom(
+    "Sala do produto",
+    [{ id: thread, title: "Lançamento da versão 2", status: "doing" }],
+    setup,
+    "bia@example.test",
+  );
+  await send(setup, "Bom dia! Vamos revisar o lançamento hoje.");
+  await setup.close();
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const page = await context.newPage();
+    await hooks(page);
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      const path = `main-actions-${tag}-${file}-${scheme}-1440.png`;
+      await page.screenshot({ path: join(out, path) });
+      shots.push(path);
+    };
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await page.locator("[data-room-sidebar] [data-room-home]").waitFor();
+    // A clean start: no pane open.
+    const chip = page.locator("[data-header-pane-chip]");
+    if (await chip.isVisible()) await chip.getByRole("button").click();
+    await page.mouse.move(700, 600);
+    await shot("bar");
+    if (!before) {
+      const bar = page.locator("[data-room-bar] [data-main-actions]");
+      await bar.waitFor();
+      if (
+        (await page.locator("[data-room-bar] [data-thread-title]").count()) > 0
+      )
+        throw new Error("main-actions: the main thread's bar still has a name");
+      if (scheme === "light") {
+        await bar.locator("[data-main-hooks]").hover();
+        await page.getByRole("tooltip", { name: "Webhooks" }).waitFor();
+        await shot("tooltip");
+        const star = bar.locator(`[data-favorite-star="${id}"]`);
+        await star.click();
+        await page
+          .locator(
+            `[data-room-bar] [data-favorite-star="${id}"][aria-pressed="true"]`,
+          )
+          .waitFor()
+          .catch(() => {
+            throw new Error("main-actions: the bar's star did not turn on");
+          });
+        await page.mouse.move(700, 600);
+        await shot("star-on");
+        await bar.locator("[data-main-copy-link]").click();
+        await page
+          .locator("aside[role=status]", { hasText: "Copiado" })
+          .waitFor();
+        const link = await page.evaluate(() => navigator.clipboard.readText());
+        if (link !== `${base}/b/${id}`)
+          throw new Error(
+            `main-actions: the clipboard holds ${JSON.stringify(link)}`,
+          );
+        await shot("copied");
+        // Off again, so the dark run starts as the light one did.
+        await star.click();
+        await page
+          .locator(
+            `[data-room-bar] [data-favorite-star="${id}"][aria-pressed="false"]`,
+          )
+          .waitFor();
+      }
+      await bar.locator("[data-main-hooks]").click();
+      await page.getByText("conversa principal da sala, sem conta").waitFor();
+      await shot("webhooks");
+      await page.keyboard.press("Escape");
+      await page.locator("[data-hooks]").waitFor({ state: "detached" });
+    }
+    // The menus, with their icons: the room's name (main thread), a thread row, the room in the rail.
+    await page
+      .locator("[data-room-sidebar] [data-room-home]")
+      .click({ button: "right" });
+    await page.locator('[data-thread-menu="main"]').waitFor();
+    await shot("menu-main");
+    await page.keyboard.press("Escape");
+    await page.locator("[data-inbox-chip=all]").click();
+    const row = page.locator(
+      `[data-room-sidebar] [data-inbox-row="${thread}"]`,
+    );
+    await row.click({ button: "right" });
+    await page.locator(`[data-thread-menu="${thread}"]`).waitFor();
+    await shot("menu-thread");
+    await page.keyboard.press("Escape");
+    await page
+      .locator(`[data-room-id="${id}"]`)
+      .first()
+      .click({ button: "right" });
+    await page.locator(`[data-room-menu="${id}"]`).waitFor();
+    await shot("menu-rail");
+    await page.keyboard.press("Escape");
+    // A thread keeps its title, with no room actions.
+    await row.click();
+    await page
+      .locator("[data-room-bar] [data-thread-title]", { hasText: "Lançamento" })
+      .waitFor();
+    if (
+      !before &&
+      (await page.locator("[data-room-bar] [data-main-actions]").count()) > 0
+    )
+      throw new Error("main-actions: a thread's bar has the room's actions");
+    await page.mouse.move(700, 600);
+    await shot("thread");
+    await context.close();
+  }
+  // The phone's bar: the room's name and subtitle, Doc, Pessoas, search and ⋮, as before.
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "pt-BR",
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await phone.newPage();
+  await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await page.locator("[data-phone-title]").waitFor();
+  if (
+    !before &&
+    (await page.locator("[data-main-actions]:visible").count()) > 0
+  )
+    throw new Error("main-actions: the phone's bar shows the room's actions");
+  await page.waitForTimeout(400);
+  const file = `main-actions-${tag}-bar-light-390.png`;
+  await page.screenshot({ path: join(out, file) });
+  shots.push(file);
+  await phone.close();
 }
 
 /**

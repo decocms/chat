@@ -22,8 +22,8 @@
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
   import HooksDialog from "../hooks/HooksDialog.svelte";
-  import { epicStatus, threadLink, threadMenuStatus } from "./model";
-  import { copyChatText } from "../chat/clipboard";
+  import { epicStatus, threadMenuStatus } from "./model";
+  import { copyThreadLink } from "./threadActions";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -158,15 +158,6 @@
     if (!active) return;
     if (vb.notice) vb.notice(text);
     else announcement = text;
-  }
-  async function copyThreadLink(id: string) {
-    try {
-      await copyChatText(threadLink(location.href, room.id, id));
-      navigator.vibrate?.(15);
-      say(vb.t("Copiado"));
-    } catch {
-      say(vb.t("Não consegui copiar o link."));
-    }
   }
   /** Done (its open tasks close, like "Mark as done"), or open again. */
   async function toggleDone(epic: Epic) {
@@ -443,7 +434,7 @@
           point={menu.point}
           t={vb.t}
           onclose={closeMenu}
-          oncopy={() => void copyThreadLink(target.id)}
+          oncopy={() => void copyThreadLink(room.id, target.id, say, vb.t)}
           onstatus={epic ? () => void toggleDone(epic) : undefined}
           onhooks={() => (hooksFor = target.id)}
         />{/if}{/key}
