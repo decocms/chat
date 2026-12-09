@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { client } from "../../lib/client/api";
+import type { FetchLike } from "../../app/transport";
+import { Bot, BotsResult, InstalledBot } from "../../../shared/schemas";
+import { HooksFailure } from "./api";
+
+export type { Bot, InstalledBot };
+
+/** A bot URL the server would accept: https on port 443. Checked here to say it kindly; the server checks it again. */
+export const botUrlProblem = (raw: string): boolean => {
+  try {
+    const url = new URL(raw.trim());
+    return url.protocol !== "https:" || (url.port !== "" && url.port !== "443");
+  } catch {
+    return true;
+  }
+};
+
+/** The typed routes of a room's channel bots (src/api.ts). Install answers once with the token and the signing secret. */
+export function createBotsApi(roomId: string, fetcher?: FetchLike) {
+  const bots = client("/", fetcher).api.books[":id"].bots;
+  const room = { id: encodeURIComponent(roomId) };
+  type Answer = { ok: boolean; status: number; json(): Promise<unknown> };
+  async function read<T>(
+    response: Answer,
+    schema: { parse(value: unknown): T },
+  ): Promise<T> {
+    const value: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = z.object({ error: z.string() }).safeParse(value);
+      throw new HooksFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      );
+    }
+    return schema.parse(value);
+  }
+  const init = { init: { cache: "no-store" as const } };
+  return {
+    list: async () =>
+      (await read(await bots.$get({ param: room }, init), BotsResult)).bots,
+    install: async (name: string, url: string) =>
+      read(
+        await bots.$post({ param: room, json: { name, url } }, init),
+        InstalledBot,
+      ),
+    remove: async (botId: string) => {
+      await read(
+        await bots[":botId"].$delete(
+          { param: { ...room, botId: encodeURIComponent(botId) } },
+          init,
+        ),
+        z.unknown(),
+      );
+    },
+  };
+}

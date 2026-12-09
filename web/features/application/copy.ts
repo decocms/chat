@@ -798,6 +798,32 @@ const EN: Readonly<Record<string, string>> = {
     "An address that another system uses to post in the room's main conversation, with no account.",
   "Qualquer pessoa com esta URL pode postar na conversa principal da sala. Trate como senha; se vazar, gire o token.":
     "Anyone with this URL can post in the room's main conversation. Treat it like a password; if it leaks, rotate the token.",
+  Bots: "Bots",
+  "Adicionar bot": "Add bot",
+  "Bot instalado nesta sala": "Bot installed in this room",
+  "Este bot recebe o que for dirigido a ele nesta sala (só mensagens públicas).":
+    "This bot receives what is addressed to it in this room (public messages only).",
+  "Nome do bot": "Bot name",
+  "URL do bot": "Bot URL",
+  "https, porta 443. Recebe os eventos assinados.":
+    "https, port 443. It receives the signed events.",
+  "Dê um nome ao bot.": "Give the bot a name.",
+  "Use uma URL https (porta 443), como https://exemplo.com/deco.":
+    "Use an https URL (port 443), like https://example.com/deco.",
+  "Copie agora: o token e o segredo de assinatura aparecem só desta vez. Trate como senha.":
+    "Copy them now: the token and the signing secret show only this once. Treat them like a password.",
+  Token: "Token",
+  "Segredo de assinatura": "Signing secret",
+  "Remover bot": "Remove bot",
+  "Remover o bot {name} desta sala? Ele para de receber mensagens daqui e as mensagens antigas ficam na sala.":
+    "Remove the bot {name} from this room? It stops receiving messages from here, and its old messages stay in the room.",
+  "Remover {name}": "Remove {name}",
+  "Não deu pra adicionar o bot. Tente de novo.":
+    "Couldn't add the bot. Try again.",
+  "Não deu pra remover o bot. Tente de novo.":
+    "Couldn't remove the bot. Try again.",
+  "Não deu pra carregar os bots.": "Couldn't load the bots.",
+  "Não consegui copiar.": "Couldn't copy.",
   "usado {when}": "used {when}",
   "nunca usado": "never used",
   Girar: "Rotate",

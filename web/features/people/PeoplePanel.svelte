@@ -22,6 +22,7 @@
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { cn } from "../../lib/studio/utils";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
+  import BotsSection from "../hooks/BotsSection.svelte";
   let {
     room,
     friends = [],
@@ -424,6 +425,7 @@
       <span class="min-w-0 truncate">{vb.t("Convidar alguém pra sala")}</span>
     </button>{/if}
   {#if !members}{@render openToCompany()}{/if}
+  {#if !isDmId(room.id)}<BotsSection roomId={room.id} t={vb.t} />{/if}
   {@render outcomes()}
 </section>
 <InviteDialog
