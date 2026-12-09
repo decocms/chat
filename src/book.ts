@@ -5866,7 +5866,6 @@ export class Book extends DurableObject<Env> {
     data: RoomEvent,
     only?: string,
     also: string[] = [],
-    skip?: string,
   ) {
     const flow = dataflowPeople(this.env);
     if (!flow.on || MESSAGE_EVENTS.has(data.t)) return;
@@ -5874,7 +5873,7 @@ export class Book extends DurableObject<Env> {
     if (!book) return;
     const here = [
       ...new Set([...Object.keys(this.httpHere()), ...also]),
-    ].filter((e) => (!only || e === only) && e !== skip && flow.has(e));
+    ].filter((e) => (!only || e === only) && flow.has(e));
     if (here.length) this.pokeFlagged(here, { t: "live", book, event: data });
     if (STATE_EVENTS.has(data.t))
       this.pokeFlagged(only ? [only] : null, {
@@ -10762,9 +10761,16 @@ export class Book extends DurableObject<Env> {
           by: email,
           thread,
         };
-        // As broadcast, but the sender's own app gets no echo over the data flow (it drops its own anyway).
+        // The room's other sockets (iOS, Android) cost nothing more: a Durable Object's outgoing WebSocket message
+        // has no charge. Each data-flow viewer (the web app, the desktop) costs one Person call per outbox flush, so
+        // only the viewers who can show the line get it: on this thread, not a look (peek), not the sender.
         this.sendTo(this.sockets(ws), event);
-        this.dataflowBroadcast(event, undefined, [], email);
+        const book = this.get("book_id");
+        const viewers = Object.entries(this.httpHere())
+          .filter(([e, v]) => e !== email && !v.peek && v.thread === thread)
+          .map(([e]) => e);
+        if (book && viewers.length)
+          this.pokeFlagged(viewers, { t: "live", book, event });
         // Rule 9: once an hour per person and room (this DO's life), not one row per keystroke burst.
         const now = Date.now();
         if (start && now - (this.typingTracked.get(email) ?? 0) > 3_600_000) {

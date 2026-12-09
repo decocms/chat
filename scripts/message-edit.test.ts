@@ -1055,8 +1055,10 @@ test("room.here: online and live events over /realtime for the flagged HTTP view
 });
 
 test("typing.start / typing.end: passed on to the others (socket and HTTP viewers) as typingStart / typingEnd, never stored", async () => {
-  // The data flow is on for both: the sender's own app is a viewer too.
-  const { book, run, db, frames, pokes } = fixture(`${other},${email}`);
+  // The data flow is on for all: the sender's own app is a viewer too.
+  const elsewhere = "elsewhere@example.test",
+    look = "look@example.test";
+  const { book, run, db, frames, pokes } = fixture(`${other},${email},${elsewhere},${look}`);
   const settle = () => book.flushDataflow();
   const typingFrames = () =>
     frames
@@ -1064,6 +1066,9 @@ test("typing.start / typing.end: passed on to the others (socket and HTTP viewer
       .filter((f) => f.method?.startsWith("typing"));
   book.roomHere("abcdef", other, "main", true);
   book.roomHere("abcdef", email, "main", true);
+  // Each Person call costs: a viewer on another thread, or a look from the Home (peek), cannot show the line.
+  book.roomHere("abcdef", elsewhere, "call", true);
+  book.roomHere("abcdef", look, "main", true, true);
   await settle();
   pokes.length = 0;
   const before = (db.query(`SELECT count(*) AS n FROM messages`).get() as { n: number }).n;
@@ -1079,6 +1084,12 @@ test("typing.start / typing.end: passed on to the others (socket and HTTP viewer
   // The sender's own socket does not get it back, nor the sender's own app over the data flow.
   expect(typingFrames()).toEqual([]);
   expect(pokes.filter((p) => p.who === email && p.event.t === "live")).toEqual([]);
+  expect(pokes.filter((p) => p.who === elsewhere || p.who === look)).toEqual([]);
+  // They are viewers: a live event for the whole room reaches them.
+  book.broadcast({ t: "typing", id: 1, mode: "writing" });
+  await settle();
+  expect(pokes.filter((p) => p.event.t === "live" && (p.who === elsewhere || p.who === look)).map((p) => p.who).sort()).toEqual([elsewhere, look]);
+  frames.length = 0;
   // Over HTTP (room.command), the room's sockets get it.
   expect(await book.httpCommand("abcdef", other, { t: "typing.start", thread: "main" })).toEqual({ ok: true, events: [] });
   expect(typingFrames()).toEqual([{ jsonrpc: "2.0", method: "typingStart", params: { by: other, thread: "main" } }]);
