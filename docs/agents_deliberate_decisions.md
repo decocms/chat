@@ -5331,7 +5331,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - A new component, `web/features/hooks/BotTag.svelte`. `Badge` cannot do it: every badge is the same white pill with an edge, and a tone colors only a dot. A solid fill would fight its rules for all the badges.
   - Colors: `bg-brand-purple-text` with `text-background`. `brand-purple-text` is the purple of the mention chips in the composer and of app links (`ChatField`, `AppLinkChip`). In light it is a deep purple (`#6a58d6`) with near-white text, as Discord's tag. In dark it is the light purple (`#a595ff`) with dark text. Both pairs are above 4.5:1.
   - Shape: `rounded-full`. Size: `text-[0.625rem]` (10px), as in `AgentStatusMark`, with `leading-3` and `px-1.5 py-px` (one step more side padding than a square tag, so the round ends do not touch the letters).
-  - A screen reader reads "Mensagem enviada por webhook" ("Message sent by a webhook"), not "BOT". The same text is the tooltip.
+  - A screen reader reads "Mensagem enviada por um bot" ("Message sent by a bot"), not "BOT". The same text is the tooltip.
   - The chat's message head and the room search (`RoomSearch`) show the tag. The sidebar's inbox search shows no badge for any author, so it did not change.
 - Other options: the light purple with dark text in both themes (`bg-brand-purple text-brand-purple-dark`), less near to Discord in light; the tint of the mention chips (`bg-brand-purple/15`), too weak for a 10px tag; a `bot` variant of `Badge` that removes its edge.
 - Risk: low. Only the look of the tag changes.

@@ -23,7 +23,7 @@
   import RoomSearchField from "./RoomSearchField.svelte";
   import HookAvatar from "../hooks/HookAvatar.svelte";
   import BotTag from "../hooks/BotTag.svelte";
-  import { isWebhook } from "./model";
+  import { isBot, isWebhook } from "./model";
   /**
    * The room's message search, in the pane beside the chat (like Discord's): by words, by a person, or both. It lists
    * the matches this room has loaded and the server's pages of the room's history, newest first, with "Mostrar mais"
@@ -253,8 +253,8 @@
                           who: vb.name(hit.author),
                         })
                       : vb.name(hit.author)}</b
-              >{#if isWebhook(hit)}<BotTag
-                  label={vb.t("Mensagem enviada por webhook")}
+              >{#if isBot(hit)}<BotTag
+                  label={vb.t("Mensagem enviada por um bot")}
                 />{:else if hit.kind === "agent"}<Badge size="sm">agent</Badge
                 >{/if}<span class="shrink-0 text-muted-foreground"
                 >{vb.ago(hit.ts)}</span
