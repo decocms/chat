@@ -296,6 +296,11 @@ function fixture(overrides: Partial<ApiServices> = {}) {
       setAvatar: async () => ({ error: "webhook not found", status: 404 }),
       revoke: async () => ({ error: "webhook not found", status: 404 }),
     },
+    bots: {
+      list: async () => ({ bots: [] }),
+      install: async () => ({ error: "bot not found", status: 404 }),
+      uninstall: async () => ({ error: "bot not found", status: 404 }),
+    },
     connections: {
       identity: async () => ({
         direct: true,
