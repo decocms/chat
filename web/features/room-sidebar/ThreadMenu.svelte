@@ -11,7 +11,7 @@
    * A thread row's menu in the room's inbox (like the room's menu in the rail): a
    * right-click, a long press or Shift+F10 on the row opens it at the pointer,
    * or under the row from the keyboard. One menu for the whole list. The room's
-   * name on top of the sidebar has no menu: its buttons are right beside it (RoomActions, Gimenes msg 10178).
+   * name on top of the sidebar has no menu: its ⋮ is right beside it (RoomActions, Gimenes msgs 10178 and 10211).
    */
   let {
     epic,
