@@ -38,7 +38,7 @@ A right-click, a long press or Shift+F10 on a thread row in the sidebar opens th
 
 A person can star a room (Pedro, thread f5ca5b72). Only that person sees the star. It is on desktop only.
 
-1. The star is in the main thread's top bar, the first of the room's actions (`FavoriteStar` in `MainThreadActions`). A filled star shows a favorite. The sidebar's top row has no star: there is only one star on the screen (Gimenes, thread 9111186c). In a thread, the star is in the room's menu in the rail: "Favoritar sala" or "Tirar dos favoritos" (`RoomMenu`).
+1. The star is in the main thread's top bar, the first of the room's actions (`FavoriteStar` in `MainThreadActions`). A filled star shows a favorite. There is only one star on the screen (Gimenes, thread 9111186c). In a thread, the room's actions (with the star) move to the sidebar's top row, right after the room's name (see "The top bar"). The room's menu in the rail also has "Favoritar sala" or "Tirar dos favoritos" (`RoomMenu`), for any room in the rail.
 2. Each room result of Cmd+K (`SearchPalette`) has the star at its end. A click on it does not open the room.
 3. "Favoritos" (`FavoriteRooms`) is the first section of the sidebar, in a room and on the home. It lists the starred rooms by name, in the order that the person starred them.
 4. A row of Favoritos shows its star on hover or focus. A click on the star takes the room out. A right-click opens the room's menu.
@@ -73,7 +73,7 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
 The top bar has one row on desktop. Its parts are in this order (Gimenes #6099, #6113, #6122):
 
 1. In a thread, ← ("Voltar pra sala principal"). It opens the room's main thread.
-2. The name of the view (`RoomBarTitle`): the epic's title. A room's main thread has no name here (Gimenes, thread 9111186c). In its place are the room's actions as icon buttons (`MainThreadActions`): the star (Favoritar sala, or Tirar dos favoritos), "Copiar link da sala" and "Webhooks" (the main thread's `HooksDialog`). They do the same as the items of the room's menus (`copyThreadLink`, the same dialog), and the menus keep them. A DM keeps the person's name. The phone's bar does not change: it has no free space, and its title already names the room.
+2. The name of the view (`RoomBarTitle`): the epic's title. A room's main thread has no name here (Gimenes, thread 9111186c). In its place are the room's actions as icon buttons (`MainThreadActions`): the star (Favoritar sala, or Tirar dos favoritos), "Copiar link da sala" and "Webhooks" (the main thread's `HooksDialog`). They do the same as the items of the room's menus (`copyThreadLink`, the same dialog), and the menus keep them. A DM keeps the person's name. The phone's bar does not change: it has no free space, and its title already names the room. In a thread, the top bar shows the thread's title, and the same three buttons are in the sidebar's top row, right after the room's name (Gimenes, msg 10096). The room's name is cut with an ellipsis first, so the buttons always stay in the row. They are never in both places.
 3. The controls of the view. A call with people in it shows its green phone here (`CallControls`).
 4. A vertical `Separator`.
 5. In other views, the room's search field. Typing opens the Search pane beside the chat with the matches. Its placeholder is "Buscar em {room}". In a DM it is "Buscar na conversa".
@@ -84,7 +84,7 @@ The top bar has one row on desktop. Its parts are in this order (Gimenes #6099, 
 
 People & agents is a pane beside the chat, like Discord's member list (Online, Offline, Invited, with counts). It is not in the sidebar. A click on the open pane's button or item in ⋮, or on the chip's ×, closes the pane. ⌥⌘B (Ctrl+Alt+B) opens and closes the pane. The browser remembers which of the two you left open (and whether you closed the pane), so every room opens the same way. A DM always starts on its doc.
 
-The sidebar's top row is the room's name. It stays in place while the rest of the sidebar scrolls under it. The whole row opens the main thread: it has only the pointer, not a button's background. It has no ✎. To edit the room, right-click it in the rail: "Editar sala…" (`RoomMenu`) opens one dialog with the icon, the color (7 dots, a click applies) and the name. The menu has no Cor or Ícone submenus. It works for any room: a room that is not open opens first, then the dialog.
+The sidebar's top row is the room's name. In a thread, the room's actions (`MainThreadActions`: star, "Copiar link da sala", "Webhooks") follow the name in this row. It stays in place while the rest of the sidebar scrolls under it. The whole row opens the main thread: it has only the pointer, not a button's background. It has no ✎. To edit the room, right-click it in the rail: "Editar sala…" (`RoomMenu`) opens one dialog with the icon, the color (7 dots, a click applies) and the name. The menu has no Cor or Ícone submenus. It works for any room: a room that is not open opens first, then the dialog.
 
 The separator divides two scopes. On its left, the controls change the view in the middle. On its right, the search, the Doc and Pessoas buttons, the call and ⋮ open parts of the room.
 

@@ -5386,3 +5386,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A webhook without a picture now shows a zap in the chat, not a link.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · feat/thread-header-actions · In a thread, the room's actions follow the room's name in the sidebar
+
+- Agent: claude-opus-5-5
+- Context: After #1059, a human asked to show the room's actions (star, copy the room's link, webhooks) in the sidebar's top row, right after the room's name, while a thread is open. The room's name must be cut when it is long. The main thread keeps them in the top bar.
+- Decision:
+  - The sidebar draws the same `MainThreadActions` with a new `compact` prop (smaller `icon-sm` buttons and 16 px icons, the sidebar's hover color). No new component.
+  - The buttons show only when the open thread is not "main" and the room is not a DM. The room's name is in a `min-w-0 flex-1` button with a `truncate` title, and the buttons are `shrink-0`, so the name is cut first.
+  - The rail menu's "Favoritar sala" item from #1059 stays. It is no longer the only way to star the open room from a thread, but it is the only way to star a room that is not open without Cmd+K, and the rail menu already has "Copiar link da sala" and "Webhooks" for any room.
+- Other options: remove the rail menu's star item (the open room has a visible star in every view now); full-size buttons in the sidebar (they take about 100 px of a 272 px row).
+- Risk: low. A long room name shows fewer letters in a thread than before.
+- Undo: revert the commit.
+- Status: open

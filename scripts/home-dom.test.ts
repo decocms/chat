@@ -726,7 +726,7 @@ test("the main thread's top bar has the room's star, link and webhooks in place 
   const bar = () => h.target.querySelector<HTMLElement>("[data-room-bar]")!;
   const actions = bar().querySelector<HTMLElement>("[data-main-actions]")!;
   expect(actions !== null).toBe(true);
-  // One star on the screen: the bar's. The sidebar's top row has none (Gimenes 9111186c).
+  // One star on the screen: the bar's. The sidebar's top row has none in the main thread (Gimenes 9111186c).
   expect(h.target.querySelectorAll("[data-favorite-star]").length).toBe(1);
   expect(
     h.target.querySelector("[data-room-sidebar-panel] [data-favorite-star]"),
@@ -813,6 +813,39 @@ test("the main thread's top bar has the room's star, link and webhooks in place 
     "Canonical epic",
   );
   expect(bar().querySelector("[data-main-actions]")).toBe(null);
+  // In a thread, the room's actions are in the sidebar's top row, right after the room's name (Gimenes msg 10096):
+  // one place at a time, one star on the screen.
+  const side = h.target.querySelector<HTMLElement>(
+    "[data-room-sidebar-panel] [data-sidebar-header] [data-main-actions]",
+  )!;
+  expect(side !== null).toBe(true);
+  expect(side.getAttribute("data-main-actions")).toBe("sidebar");
+  expect(side.previousElementSibling?.hasAttribute("data-room-home")).toBe(
+    true,
+  );
+  expect(h.target.querySelectorAll("[data-main-actions]").length).toBe(1);
+  expect(h.target.querySelectorAll("[data-favorite-star]").length).toBe(1);
+  // The same actions: the room's link, and the main thread's webhooks.
+  copied.length = 0;
+  side.querySelector<HTMLButtonElement>("[data-main-copy-link]")!.click();
+  await flush();
+  expect(copied).toEqual([new URL("/b/aaaaaa", location.href).href]);
+  asked.length = 0;
+  side.querySelector<HTMLButtonElement>("[data-main-hooks]")!.click();
+  await flush();
+  await waitForView(document, "[data-hooks]");
+  expect(asked).toEqual(["/api/books/aaaaaa/threads/main/hooks"]);
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await flush();
+  // Back in the main thread: only the bar has them.
+  h.services.actions.navigate({ roomId: "aaaaaa" });
+  await flush();
+  await waitForView(h.target, "[data-room-bar] [data-main-actions]");
+  expect(
+    h.target.querySelector("[data-sidebar-header] [data-main-actions]"),
+  ).toBe(null);
 });
 test("real RoomShell revokes connected outgoing Composer controls before a removed frame reaches the DOM", async () => {
   const h = await actualRoomShell();

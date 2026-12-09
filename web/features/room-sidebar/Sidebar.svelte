@@ -21,6 +21,7 @@
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
   import HooksDialog from "../hooks/HooksDialog.svelte";
+  import MainThreadActions from "../room-shell/MainThreadActions.svelte";
   import { epicStatus, threadMenuStatus } from "./model";
   import { copyThreadLink } from "./threadActions";
   import {
@@ -323,7 +324,14 @@
             input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
             t={vb.t}
           />
-        </button><!-- No star here: it is in the main thread's top bar (MainThreadActions) and the rail's room menu (Gimenes 9111186c). --></SidebarHeader
+        </button><!-- In a thread: the room's actions right after its name, which is cut first (Gimenes msg 10096). In the main
+             thread they are in the top bar only (RoomHeader). -->{#if thread !== "main" && !dm}<MainThreadActions
+            roomId={room.id}
+            {vb}
+            {appNavigation}
+            current={() => active}
+            compact
+          />{/if}</SidebarHeader
       >{/if}
     <!-- The main thread holds an unsent draft and is not the open thread: the pencil of the inbox's rows (InboxRow). -->
     {#snippet mainDraft()}{#if thread !== "main" && unsent?.has("main")}<span
