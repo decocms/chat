@@ -37,3 +37,41 @@ export function listenerPresencePid(
   const pid = Number(codexPid);
   return Number.isSafeInteger(pid) && pid > 1 ? pid : self;
 }
+
+/** The arguments of the detached Codex listener (`listen --codex-wake <thread> ...`): the same for the hub's
+ * /codex-listen (a foreground listen inside Codex asked for it) and for the runner, which starts it itself for a
+ * Codex it runs. A resumed Codex often took "listen to the room" as already done and never ran listen: no listener,
+ * no presence, and the next desired list without it closed its terminal. */
+export function codexListenerArgs(
+  thread: string,
+  opts: { room?: unknown; model?: unknown; role?: unknown; take?: unknown },
+  codexPid?: unknown,
+): string[] {
+  const args = ["listen", "--codex-wake", thread];
+  for (const [key, value] of Object.entries(opts))
+    if (typeof value === "string") args.push("--" + key + "=" + value);
+  // The Codex process the listener belongs to: the listener registers it with the hub, so the session lives as long
+  // as the Codex, not as long as one listener process.
+  if (Number.isSafeInteger(codexPid) && (codexPid as number) > 1)
+    args.push("--codex-pid=" + codexPid);
+  return args;
+}
+
+/** The Codex process in a terminal's process tree: the first process named `codex`, from the terminal's own pids
+ * (its program and its foreground) down through their children, breadth first. */
+export function codexPidIn(
+  rows: readonly { pid: number; ppid: number; comm: string }[],
+  roots: readonly number[],
+): number | undefined {
+  const seen = new Set<number>();
+  const queue = roots.filter((pid) => Number.isSafeInteger(pid) && pid > 1);
+  while (queue.length) {
+    const pid = queue.shift()!;
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    const row = rows.find((r) => r.pid === pid);
+    if (row && /(^|\/)codex$/i.test(row.comm.trim())) return pid;
+    for (const r of rows) if (r.ppid === pid) queue.push(r.pid);
+  }
+  return undefined;
+}
