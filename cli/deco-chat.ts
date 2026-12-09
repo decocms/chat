@@ -99,9 +99,16 @@ import {
   type MachineKinds,
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
+import {
+  claudeUsageFromStatus,
+  codexUsageFromRollout,
+  parseUsageEntry,
+  usageKey,
+  type SubscriptionUsage,
+} from "../shared/subscriptionUsage";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.105" */
-const VERSION = "1.10.105";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.106" */
+const VERSION = "1.10.106";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -660,6 +667,8 @@ function sessionUsage(sid: string): number | undefined {
 // limits (5-hour and weekly, % used + reset). `deco-chat statusline [your command]` keeps them per session in
 // ~/.deco-chat/status/<session>.json, then runs your command with the same input (its output is the statusline).
 const STATUS = join(HOME, "status");
+/** The Claude account's plan usage, as the statusline wrapper last saw it (`{five_hour, seven_day, at}`). */
+const CLAUDE_USAGE = join(HOME, "usage-claude.json");
 type Status = {
   window?: number;
   limits?: Record<string, { p: number; r: number }>;
@@ -680,6 +689,9 @@ function statusline() {
           };
       }
       mkdirSync(STATUS, { recursive: true });
+      // The account's usage too (not per session): the runner sends it with its report (shared/subscriptionUsage.ts).
+      const usage = claudeUsageFromStatus(j);
+      if (usage) writeFileSync(CLAUDE_USAGE, JSON.stringify(usage));
       writeFileSync(
         join(STATUS, `${j.session_id}.json`),
         JSON.stringify({
@@ -785,16 +797,13 @@ function codexContext(): Record<string, string> {
         const h: Record<string, string> = {
           "x-deco-chat-context": `${Number(u.input_tokens) || 0}/${w}`,
         };
+        // By window length, not primary/secondary (a plan with only the weekly limit sends it as primary).
         const limits: Record<string, { p: number; r: number }> = {};
-        for (const [k, l] of [
-          ["five_hour", p.rate_limits?.primary],
-          ["seven_day", p.rate_limits?.secondary],
-        ] as const)
-          if (typeof l?.used_percent === "number")
-            limits[k] = {
-              p: Math.round(l.used_percent),
-              r: Number(l.resets_at) || 0,
-            };
+        const u2 = codexUsageFromRollout(lines[i]);
+        for (const k of ["five_hour", "seven_day"] as const) {
+          const l = u2?.[k];
+          if (l) limits[k] = { p: l.pct, r: l.resets_at };
+        }
         if (Object.keys(limits).length)
           h["x-deco-chat-limits"] = JSON.stringify(limits);
         return h;
@@ -802,6 +811,45 @@ function codexContext(): Record<string, string> {
     }
   } catch {}
   return {};
+}
+/** The plan usage of the accounts on this computer, for the runner's report: Claude's from the statusline wrapper's
+ *  file (only while it is less than 7 days old), Codex's from the newest rollout of the last 7 days (its end only). */
+function localUsage(): SubscriptionUsage | undefined {
+  const out: SubscriptionUsage = {};
+  const claude = parseUsageEntry(readJson<unknown>(CLAUDE_USAGE, null));
+  if (claude && Date.now() - claude.at < 7 * 864e5) out.claude = claude;
+  try {
+    let newest: { f: string; m: number } | undefined;
+    for (let d = 0; d < 7 && !newest; d++) {
+      const dir = codexDay(d);
+      if (!existsSync(dir)) continue;
+      for (const n of readdirSync(dir)) {
+        if (!n.endsWith(".jsonl")) continue;
+        const m = statSync(join(dir, n)).mtimeMs;
+        if (!newest || m > newest.m) newest = { f: join(dir, n), m };
+      }
+    }
+    if (newest) {
+      const fd = openSync(newest.f, "r");
+      try {
+        const size = fstatSync(fd).size;
+        for (const n of [256 << 10, 4 << 20]) {
+          const k = Math.min(size, n);
+          const buf = Buffer.alloc(k);
+          readSync(fd, buf, 0, k, size - k);
+          const codex = codexUsageFromRollout(buf.toString("utf8"));
+          if (codex) {
+            out.codex = { ...codex, at: codex.at || Math.round(newest.m) };
+            break;
+          }
+          if (k === size) break;
+        }
+      } finally {
+        closeSync(fd);
+      }
+    }
+  } catch {}
+  return out.claude || out.codex ? out : undefined;
 }
 const myContext = (): Record<string, string> => {
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
@@ -2724,6 +2772,7 @@ type RunnerReport = {
       | "kill_failed";
     error?: string;
   }[];
+  usage?: SubscriptionUsage;
 };
 /** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
 const roomTerminal = new Map<string, string>();
@@ -2900,6 +2949,8 @@ async function runnerPass(agent: string, tools: Tool[]) {
       if (a.state === "killed") reportedKilled.add(a.agent_id);
 }
 let lastReport: RunnerReport = { v: VERSION, agents: [] };
+/** When a report last went out (a usage-only change waits a minute after it). */
+let usageSentAt = 0;
 /** Tell the server what runs: over the hub's socket, else in a check-in. Only when it changed (an `opening` or an
  *  `asking` always: each one moves the agent's start). */
 /** True when the server got it (or already had it). A report that did not arrive is sent again on the next pass. */
@@ -2909,6 +2960,9 @@ async function sendReport(
   tools: Tool[],
   report: RunnerReport,
 ): Promise<boolean> {
+  // The plan usage rides along (shared/subscriptionUsage.ts): a change of it alone sends again, at most once a minute.
+  const usage = localUsage();
+  if (usage) report = { ...report, usage };
   lastReport = {
     v: report.v,
     agents: report.agents.map((a) =>
@@ -2916,13 +2970,21 @@ async function sendReport(
         ? { ...a, state: "running" as const }
         : a,
     ),
+    ...(usage ? { usage } : {}),
   };
-  const key = JSON.stringify(report.agents);
+  const agentsKey = JSON.stringify(report.agents);
+  const key = `${agentsKey}\n${usageKey(usage)}`;
+  const urgent = report.agents.some(
+    (a) => a.state === "opening" || a.state === "asking",
+  );
   if (
-    key === reportKey &&
-    !report.agents.some((a) => a.state === "opening" || a.state === "asking")
+    !urgent &&
+    (key === reportKey ||
+      (agentsKey === reportKey.split("\n")[0] &&
+        Date.now() - usageSentAt < 60_000))
   )
     return true;
+  usageSentAt = Date.now();
   if (port)
     try {
       const r = await hubFetch(port, "/report", {
