@@ -713,7 +713,7 @@ test("the room's top bar shows Doc and Pessoas as buttons, not only in ⋮ (Gui 
     expect(button!.closest('[role="menu"]')).toBe(null);
   }
 });
-test("the room's star, link and webhooks are always in the sidebar's top row after its name; the main top bar has no name and no buttons (Gimenes 9111186c, 10161)", async () => {
+test("the room's ⋮ is always in the sidebar's top row after its name, with star, link and webhooks; the main top bar has no name and no buttons (Gimenes 9111186c, 10161, 10211)", async () => {
   const favorites: [string, boolean][] = [];
   const h = await actualRoomShell({
     favorite: async (id, on) => {
@@ -724,55 +724,71 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
   h.publish(h.canonical);
   await flush();
   const bar = () => h.target.querySelector<HTMLElement>("[data-room-bar]")!;
-  const side = () =>
-    h.target.querySelector<HTMLElement>(
-      "[data-room-sidebar-panel] [data-sidebar-header] [data-room-actions]",
-    );
   const placed = () => {
-    const actions = side()!;
+    const actions = h.target.querySelector<HTMLElement>(
+      "[data-room-sidebar-panel] [data-sidebar-header] [data-room-actions]",
+    )!;
     expect(actions !== null).toBe(true);
-    // Right after the room's name, one set and one star on the screen, none in the top bar.
+    // Right after the room's name: one ⋮ button, no buttons for each action, nothing in the top bar.
     expect(actions.previousElementSibling?.hasAttribute("data-room-home")).toBe(
       true,
     );
     expect(h.target.querySelectorAll("[data-room-actions]").length).toBe(1);
-    expect(h.target.querySelectorAll("[data-favorite-star]").length).toBe(1);
+    expect(h.target.querySelectorAll("[data-favorite-star]").length).toBe(0);
+    expect(actions.querySelectorAll("button").length).toBe(1);
+    expect(bar().querySelector("[data-room-actions]")).toBe(null);
+    const trigger = actions.querySelector<HTMLButtonElement>(
+      "[data-room-actions-trigger]",
+    )!;
+    expect(trigger.getAttribute("aria-label")).toBe(
+      h.services.t("Mais opções"),
+    );
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
     expect(
-      bar().querySelector("[data-room-actions], [data-favorite-star]"),
-    ).toBe(null);
-    return actions;
+      trigger.querySelector("use")?.getAttribute("href")?.split("#")[1],
+    ).toBe("dots-vertical");
+    return trigger;
   };
+  const open = async (trigger: HTMLElement) => {
+    trigger.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerType: "mouse",
+      }),
+    );
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flush();
+    await waitForView(document, '[data-room-actions-menu="aaaaaa"]');
+    return document.querySelector<HTMLElement>(
+      '[data-room-actions-menu="aaaaaa"]',
+    )!;
+  };
+  const icon = (item: Element) =>
+    item.querySelector("use")?.getAttribute("href")?.split("#")[1];
   // The main thread: no name and no buttons in the top bar (not "Main thread" either).
-  let actions = placed();
+  let trigger = placed();
   expect(bar().querySelector("[data-thread-title]")).toBe(null);
   expect(bar().textContent).not.toContain(h.services.t("Sala principal"));
-  const star = actions.querySelector<HTMLButtonElement>(
-      '[data-favorite-star="aaaaaa"]',
-    )!,
-    link = actions.querySelector<HTMLButtonElement>("[data-main-copy-link]")!,
-    hooks = actions.querySelector<HTMLButtonElement>("[data-main-hooks]")!;
-  expect(star.getAttribute("aria-label")).toBe(h.services.t("Favoritar sala"));
-  expect(star.getAttribute("aria-pressed")).toBe("false");
-  expect(link.getAttribute("aria-label")).toBe(
+  let menu = await open(trigger);
+  const items = [...menu.querySelectorAll('[role="menuitem"]')];
+  expect(items.map((item) => item.textContent!.trim())).toEqual([
+    h.services.t("Favoritar sala"),
     h.services.t("Copiar link da sala"),
-  );
-  expect(hooks.getAttribute("aria-label")).toBe(h.services.t("Webhooks"));
-  const icon = (button: Element) =>
-    button.querySelector("use")?.getAttribute("href")?.split("#")[1];
-  expect([...actions.querySelectorAll("button")].map(icon)).toEqual([
-    "star-01",
-    "link-01",
-    "zap",
+    h.services.t("Webhooks"),
   ]);
-  // The star: the room in your Favoritos, drawn on at once.
-  star.click();
+  expect(items.map(icon)).toEqual(["star-01", "link-01", "zap"]);
+  // The star: the room in your Favoritos; the next menu offers to take it out.
+  (items[0] as HTMLElement).click();
   await flush();
   expect(favorites).toEqual([["aaaaaa", true]]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  menu = await open(trigger);
   expect(
-    side()!
-      .querySelector('[data-favorite-star="aaaaaa"]')!
-      .getAttribute("aria-pressed"),
-  ).toBe("true");
+    menu.querySelector("[data-room-actions-favorite]")!.textContent!.trim(),
+  ).toBe(h.services.t("Tirar dos favoritos"));
   // The link: the room's own link, and the room's "Copied".
   const copied: string[] = [];
   const clipboard = navigator.clipboard,
@@ -793,11 +809,11 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
     });
     document.execCommand = execCommand;
   });
-  link.click();
+  menu.querySelector<HTMLElement>("[data-main-copy-link]")!.click();
   await flush();
   expect(copied).toEqual([new URL("/b/aaaaaa", location.href).href]);
   expect(document.body.textContent).toContain(h.services.t("Copiado"));
-  // Webhooks: the main thread's dialog, as the room's menus open it.
+  // Webhooks: the main thread's dialog, as the rail's room menu opens it.
   const asked: string[] = [];
   const fetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
@@ -808,7 +824,9 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
     { preconnect: () => {} },
   ) as typeof globalThis.fetch;
   cleanups.push(() => (globalThis.fetch = fetch));
-  hooks.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  menu = await open(trigger);
+  menu.querySelector<HTMLElement>("[data-main-hooks]")!.click();
   await flush();
   await waitForView(document, "[data-hooks]");
   expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
@@ -819,40 +837,34 @@ test("the room's star, link and webhooks are always in the sidebar's top row aft
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
   await flush();
-  // A thread keeps its title in the top bar; the actions stay in the sidebar's row and act on the room.
+  // A thread keeps its title in the top bar; the ⋮ stays in the sidebar's row and acts on the room.
   h.services.actions.navigate({ roomId: "aaaaaa", thread: "e" });
   await flush();
   await waitForView(h.target, "[data-room-bar] [data-thread-title]");
   expect(bar().querySelector("[data-thread-title]")!.textContent!.trim()).toBe(
     "Canonical epic",
   );
-  actions = placed();
+  trigger = placed();
   copied.length = 0;
-  actions.querySelector<HTMLButtonElement>("[data-main-copy-link]")!.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  menu = await open(trigger);
+  menu.querySelector<HTMLElement>("[data-main-copy-link]")!.click();
   await flush();
   expect(copied).toEqual([new URL("/b/aaaaaa", location.href).href]);
-  asked.length = 0;
-  actions.querySelector<HTMLButtonElement>("[data-main-hooks]")!.click();
-  await flush();
-  await waitForView(document, "[data-hooks]");
-  expect(asked).toEqual(["/api/books/aaaaaa/threads/main/hooks"]);
-  document.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-  );
-  await flush();
 });
-test("the room's name has no right-click menu: its buttons are beside it, and the rail's room menu keeps star, link and webhooks (Gimenes 10178)", async () => {
+test("the room's name has no right-click menu: its ⋮ is beside it (Gimenes 10178, 10211)", async () => {
   const h = await actualRoomShell();
   h.publish(h.canonical);
   await flush();
   const name = h.target.querySelector<HTMLElement>("[data-room-home]")!;
-  const event = new MouseEvent("contextmenu", {
-    bubbles: true,
-    cancelable: true,
-    clientX: 20,
-    clientY: 20,
-  });
-  name.dispatchEvent(event);
+  name.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 20,
+      clientY: 20,
+    }),
+  );
   name.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: "F10",
@@ -865,17 +877,12 @@ test("the room's name has no right-click menu: its buttons are beside it, and th
   await new Promise((resolve) => setTimeout(resolve, 20));
   await flush();
   expect(document.querySelector("[data-thread-menu]")).toBe(null);
+  expect(document.querySelector("[data-room-actions-menu]")).toBe(null);
   expect(name.hasAttribute("aria-keyshortcuts")).toBe(false);
-  // The buttons right after the name: star, link, webhooks.
-  const icon = (item: Element) =>
-    item.querySelector("use")?.getAttribute("href")?.split("#")[1];
   expect(
-    [
-      ...h.target.querySelectorAll(
-        "[data-sidebar-header] [data-room-actions] button",
-      ),
-    ].map(icon),
-  ).toEqual(["star-01", "link-01", "zap"]);
+    name.nextElementSibling?.querySelector("[data-room-actions-trigger]") !==
+      null,
+  ).toBe(true);
 });
 test("real RoomShell revokes connected outgoing Composer controls before a removed frame reaches the DOM", async () => {
   const h = await actualRoomShell();
@@ -1782,7 +1789,7 @@ test("a rail room's menu opens the Webhooks dialog of the room's main thread; a 
   const link = roomItems.find((item) => label(item) === "Copy room link")!;
   expect(icon(link)).toBe("link-01");
   expect(icon(hooks)).toBe("zap");
-  // The star, from any thread: the room's menu stars the room (the main thread's bar has the same star).
+  // The star, from any thread: the room's menu stars the room (the room's ⋮ has the same item).
   const star = roomItems.find(
     (item) => label(item) === "Add room to favorites",
   )!;
@@ -2460,13 +2467,12 @@ test("a room still loading draws its pane open or closed as the room will open i
   // The main thread's bar has no name and no buttons, as RoomHeader draws it.
   const loading = await draw();
   expect(loading.textContent).not.toContain(h.services.t("Sala principal"));
-  // The room's actions are in the sidebar's top row, not in the top bar.
-  for (const icon of ["star-01", "link-01", "zap"]) {
-    expect(loading.querySelector(`header use[href$="#${icon}"]`)).toBe(null);
-    expect(loading.querySelector(`aside use[href$="#${icon}"]`) !== null).toBe(
-      true,
-    );
-  }
+  // The room's ⋮ is in the sidebar's top row; no star, link or webhooks button anywhere (Gimenes 10211).
+  for (const icon of ["star-01", "link-01", "zap"])
+    expect(loading.querySelector(`use[href$="#${icon}"]`)).toBe(null);
+  expect(
+    loading.querySelector('aside use[href$="#dots-vertical"]') !== null,
+  ).toBe(true);
 });
 
 test("a DM still loading is named after the other person, never the main-thread label", async () => {

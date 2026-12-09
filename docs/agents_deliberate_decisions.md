@@ -5441,3 +5441,17 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · feat/room-actions-dots · The room's actions are one ⋮ after its name
+
+- Agent: claude-opus-5-5
+- Context: A human asked to turn the three buttons after the room's name in the sidebar's top row (star, copy the room's link, webhooks) into a vertical-dots menu (Gimenes, thread 9111186c, msg 10211). This is an exception to "Obvious before clean" that the human asked for.
+- Decision:
+  - `RoomActions` draws one `IconButton` with `dots-vertical`, labeled "Mais opções" (a label that exists), as the trigger of the repo's `DropdownMenu`, the same component as the top bar's ⋮. The items are "Favoritar sala" / "Tirar dos favoritos", "Copiar link da sala", "Webhooks", with the icons and handlers of the rail's `RoomMenu`. The menu opens under the button, aligned at its start.
+  - The star item reads the same state as `FavoriteStar` (`isFavorite` with the controller's stores). `FavoriteStar` stays for Cmd+K and the Favoritos rows.
+  - The menu's name for screen readers is "Ações de {name}" with the room's name, as `ThreadMenu` names its menu.
+  - The loading skeleton draws one ⋮ in the sidebar's top row.
+- Other options: a new label such as "Ações da sala" (needs a new translation); keep the star as a button next to the ⋮.
+- Risk: low.
+- Undo: revert the commit.
+- Status: open

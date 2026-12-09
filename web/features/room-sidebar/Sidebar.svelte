@@ -310,8 +310,9 @@
             input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
             t={vb.t}
           />
-        </button><!-- The room's actions, always right after its name, which is cut first (Gimenes msg 10161). -->{#if !dm}<RoomActions
+        </button><!-- The room's ⋮, always right after its name, which is cut first (Gimenes msgs 10161 and 10211). -->{#if !dm}<RoomActions
             roomId={room.id}
+            title={room.book.title}
             {vb}
             {appNavigation}
             current={() => active}

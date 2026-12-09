@@ -122,11 +122,14 @@
             {@render mark("size-6")}
             {#if title}<span class="min-w-0 flex-1 truncate">{title}</span
               >{:else}{@render line("w-32")}{/if}
-            <!-- RoomActions: star, link, webhooks. -->
-            {#each ["star-01", "link-01", "zap"] as const as icon (icon)}<span
-                class="grid size-7 shrink-0 place-items-center"
-                ><Icon {icon} size={16} class="text-muted-foreground" /></span
-              >{/each}
+            <!-- RoomActions: the room's ⋮. -->
+            <span class="grid size-7 shrink-0 place-items-center"
+              ><Icon
+                icon="dots-vertical"
+                size={16}
+                class="text-muted-foreground"
+              /></span
+            >
           </div>
           <!-- The inbox: its chips and rows as they will land (InboxList). -->
           <div class="-mx-2 flex flex-col">

@@ -10,8 +10,8 @@
   /**
    * The star on a room (desktop): a click puts the room in your Favoritos, or
    * takes it out. Only you see it. Filled = a favorite.
-   * It is in the sidebar's top row (RoomActions), in Cmd+K and on a
-   * Favoritos row. The rail's room menu (RoomMenu) has the same action.
+   * It is in Cmd+K and on a Favoritos row. The room's ⋮ in the sidebar's top
+   * row (RoomActions) and the rail's room menu (RoomMenu) have the same action.
    */
   let {
     controller,

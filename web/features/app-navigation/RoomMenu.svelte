@@ -26,7 +26,7 @@
    * app; "Editar sala…" opens the dialog with the name, icon and color (Gimenes #6163).
    * A DM gets the items that apply to it: mark as read, copy its link and
    * archive it (not "Você"). A room has the star ("Favoritar sala" or "Tirar dos
-   * favoritos"), as the main thread's top bar. "Webhooks" opens the room's main-thread webhooks
+   * favoritos"), as the room's ⋮ in the sidebar (RoomActions). "Webhooks" opens the room's main-thread webhooks
    * (the thread menu's HooksDialog, loaded on first use).
    */
   let {
@@ -219,7 +219,7 @@
         {#if !room.dm && !phone.current}{@const on = isFavorite(
             room,
             $starred,
-          )}<!-- The star of the main thread's top bar, from any thread (FavoriteStar). --><DropdownMenuItem
+          )}<!-- The room's star, as in its ⋮ in the sidebar (RoomActions). --><DropdownMenuItem
             class={itemClass}
             data-room-menu-favorite={on ? "off" : "on"}
             onSelect={() => controller.favorite(id, !on)}
