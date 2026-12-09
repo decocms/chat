@@ -188,6 +188,17 @@ test("uninstall removes the seat; the key stays while another room has the bot a
   });
 });
 
+test("a DM cannot have a bot", async () => {
+  const f = fixture();
+  expect(
+    await f.ops.install(`dm${"a".repeat(20)}`, {
+      name: "x",
+      url: "https://hooks.example.com/",
+    }),
+  ).toMatchObject({ status: 400 });
+  expect(seats(f)).toEqual([]);
+});
+
 test("bad input: reserved or long name, empty or oversized room, and every URL that is not a public https name on 443", async () => {
   const f = fixture();
   for (const name of ["", " ", "vibe", "@AI", "x".repeat(41)])

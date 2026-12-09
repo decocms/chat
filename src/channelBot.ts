@@ -10,6 +10,7 @@
 // cut is in D1: every call checks that the bot still has a live seat in the room asked for (a removed seat = no access,
 // at once). Uninstall = the seat is removed; the key goes when the bot's last seat does.
 import { channelBotEmail, CHANNEL_KIND } from "../shared/channelBot";
+import { isDmId } from "../shared/dm";
 import type { Bot, BotFail, InstalledBot } from "../shared/schemas";
 import { removeAgent, type AdminDb } from "./agentAdmin";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
@@ -94,6 +95,9 @@ export function botOps(env: Env, email: string) {
       room: string,
       body: { name: string; url?: string; bot_id?: string; token?: string },
     ): Promise<InstalledBot | BotFail> {
+      // A DM is for two people: nothing outside reads it (the bot gets only public lines of a room).
+      if (isDmId(room))
+        return { error: "a direct message cannot have a bot", status: 400 };
       const name = body.name.replace(/\s+/g, " ").trim();
       if (!name || name.length > NAME_MAX)
         return { error: `name: 1 to ${NAME_MAX} characters`, status: 400 };
