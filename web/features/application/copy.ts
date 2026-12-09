@@ -739,7 +739,7 @@ const EN: Readonly<Record<string, string>> = {
   "Copiar link da thread": "Copy thread link",
   Webhooks: "Webhooks",
   Webhook: "Webhook",
-  "Mensagem enviada por webhook": "Message sent by a webhook",
+  "Mensagem enviada por um bot": "Message sent by a bot",
   "Nome do webhook": "Webhook name",
   Financeiro: "Finance",
   "Novo webhook": "New webhook",
