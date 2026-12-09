@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isGroupBook } from "../room-scope/groupBook";
   import { onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
   import type { ComponentProps, Snippet } from "svelte";
@@ -16,6 +17,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import GroupAvatar from "../../lib/components/GroupAvatar.svelte";
   import { isThreadDoneKey, threadTitle } from "../room-sidebar/model";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import type { SidebarProps } from "../../app/sidebar";
@@ -108,6 +110,18 @@
   onDestroy(() => setFaviconBadge(false));
   // A DM's face stands for it, the same as in your DM list.
   const peer = $derived(dmPeer(header.room));
+  // A DM, or a group conversation (book.group, from /api/me): a DM's bar. A group keeps Equipe and its members'
+  // names under its title, and has no presence and no "Ligar para" (those are a DM's).
+  const group = $derived(!header.room.book.dm && isGroupBook(header.room.book));
+  const conversation = $derived(!!header.room.book.dm || group);
+  const others = $derived(
+    header.room.members
+      .filter((email) => email !== header.room.me)
+      .map((email) => ({
+        email,
+        version: roomAvatarVersion(header.room, $personal.me, email),
+      })),
+  );
   // Phone, a room: how many other members are online now.
   const othersOnline = $derived(
     header.room.members.filter(
@@ -119,18 +133,17 @@
     presentation.services.t(text, vars);
   // A room's main thread (not a DM, not an epic or a view).
   const roomMain = $derived(
-    !header.room.book.dm &&
-      threadTitle(header.room, header.thread) === undefined,
+    !conversation && threadTitle(header.room, header.thread) === undefined,
   );
   // Desktop, a room's own main thread: no name in the bar (the room's actions are in the sidebar's top row,
   // RoomActions). A thread that is gone keeps its quiet "Sala principal".
-  const mainNoName = $derived(!header.room.book.dm && header.thread === "main");
+  const mainNoName = $derived(!conversation && header.thread === "main");
   // Phone title: the most important line first. In a thread, its title, and
   // under it the room with the epic's progress (Gimenes #3739). In a room's
   // main thread, the room's icon and name on one line, like a DM's face and
   // name (Gimenes #5919, #5923).
   const phoneTitle = $derived(
-    (!header.room.book.dm && threadTitle(header.room, header.thread)) ||
+    (!conversation && threadTitle(header.room, header.thread)) ||
       header.room.book.title,
   );
   const searchLabel = $derived(
@@ -180,7 +193,7 @@
   // Never hide the room's main actions in ⋮ (Gui #6295): Doc and Pessoas are always buttons in the bar.
   const BAR_PANES: readonly DocumentPane[] = ["doc", "people"];
   const phonePanes = $derived(
-    phoneMenuPanes(!!header.room.book.dm).map((pane) => ({
+    phoneMenuPanes(group ? "group" : !!header.room.book.dm).map((pane) => ({
       pane,
       label: paneLabel(pane, en),
       icon: paneIcons[pane],
@@ -198,7 +211,7 @@
       ? peerOnline
         ? t("online")
         : ""
-      : roomMain
+      : roomMain || (group && header.thread === "main")
         ? mainSubtitle
         : [
             header.room.book.title,
@@ -251,7 +264,7 @@
       "reminders",
       "people",
     ].filter(
-      (pane) => !dm || (pane !== "doc" && pane !== "people"),
+      (pane) => !(conversation && pane === "doc") && !(dm && pane === "people"),
     ) as DocumentPane[];
     if (tabs.sideFileName) panes.push("view");
     const done = phoneEpic?.tasks.filter((task) => task.done).length ?? 0;
@@ -400,7 +413,11 @@
     onclick={(event) => {
       if (live(event)) header.onopenside();
     }}
-    >{#if peer}<!-- A DM: the person's face beside their name. --><RoomAvatar
+    >{#if group}<!-- A group conversation: two of its people's faces. --><GroupAvatar
+        people={others}
+        label={header.room.book.title ?? ""}
+        surface="background"
+      />{:else if peer}<!-- A DM: the person's face beside their name. --><RoomAvatar
         title={header.room.book.title}
         icon={header.roomIcon}
         person={{
@@ -454,7 +471,7 @@
           />{/if}
       </div>{/if}
     <!-- Desktop: a room's search is in its sidebar inbox; a DM (no inbox) keeps it here, at the bar's end (Gimenes #4326). -->
-    {#if header.room.book.dm}{@render search(
+    {#if conversation}{@render search(
         [
           "mr-1 h-8 px-2.5 transition-[width] duration-150",
           searching.person ? "w-64" : "w-44 focus-within:w-60",

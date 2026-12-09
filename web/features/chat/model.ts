@@ -19,6 +19,7 @@ import { isCallNote } from "../../../shared/call";
 import type { Ack, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
+import { isGroupBook } from "../room-scope/groupBook";
 type Receipt = NonNullable<Room["receipts"]>[number];
 function lastWhere<T>(
   rows: readonly T[],
@@ -242,7 +243,11 @@ export const threadFrom = (room: Room, m: ChatMessage) =>
       }),
   )?.id;
 export const canStartThread = (room: Room, m: ChatMessage) =>
-  !room.book.dm && !m.tag && m.author !== "ai" && !threadFrom(room, m);
+  !room.book.dm &&
+  !isGroupBook(room.book) &&
+  !m.tag &&
+  m.author !== "ai" &&
+  !threadFrom(room, m);
 /** Your own message (Gui #4276): you can change its text. */
 export const canEditMessage = (room: Room, m: ChatMessage) =>
   m.author === room.me && m.kind !== "agent" && !m.deleted && !!m.text;

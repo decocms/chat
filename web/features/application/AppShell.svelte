@@ -1,7 +1,6 @@
 <script lang="ts">
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
-  import { isDmId } from "../../../shared/dm";
   import { onMount, onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
   import type { Snippet } from "svelte";
@@ -17,6 +16,7 @@
   import { createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
+  import { isConversationRoom } from "../home/model";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
@@ -175,10 +175,11 @@
   const settings = $derived($application.route.kind === "settings"),
     paged = $derived($application.route.kind === "home" || settings);
   // A DM is drawn in the home's layout on a computer: the same DM list (one instance) at its left, the conversation
-  // where the Inbox was. Inbox ↔ DM and DM ↔ DM swap only the right side (Gimenes: the avatars refreshed).
+  // where the Inbox was. Inbox ↔ DM and DM ↔ DM swap only the right side (Gimenes: the avatars refreshed). A group
+  // conversation is drawn the same way (Thales, PR 1094 follow-up).
   const dmRoute = $derived(
     $application.route.kind === "room" &&
-      isDmId($application.route.target.roomId),
+      isConversationRoom($personal.me, $application.route.target.roomId),
   );
   const framed = $derived(paged || dmRoute);
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came

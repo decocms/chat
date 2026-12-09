@@ -81,7 +81,7 @@ The top bar has one row on desktop. Its parts are in this order (Gimenes #6099, 
 3. The controls of the view. A call with people in it shows its green phone here (`CallControls`).
 4. A vertical `Separator`.
 5. In other views, the room's search field. Typing opens the Search pane beside the chat with the matches. Its placeholder is "Buscar em {room}". In a DM it is "Buscar na conversa".
-6. The Doc button (the Doc of an epic: with its tasks, "Doc 2/4") and the Equipe button ("Team" in English), with their text (Gui #6295). The button of the open pane shows pressed. A DM has no Doc and no Equipe.
+6. The Doc button (the Doc of an epic: with its tasks, "Doc 2/4") and the Equipe button ("Team" in English), with their text (Gui #6295). The button of the open pane shows pressed. A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces and its title), with Equipe and no Doc.
 7. The call button ("Iniciar chamada", "Ligar para <name>" in a DM) while the room has no call.
 8. While a pane from ⋮ is open, a chip with its name and × to close it.
 9. ⋮ ("Mais opções"). The menu has Arquivos, Apps, Decisões and Lembretes, and the file open beside the chat. The open pane has ✓.
@@ -112,7 +112,7 @@ The phone layout is B: one line, like WhatsApp (Gimenes #6016, #6030, #6032, #60
    - A room's main thread: "3 online · 2 agentes" when other people are online, "2 agentes trabalhando" when only agents listen, else the first names of the members.
    - A thread: the room's name and the epic's progress.
    - A DM: "online" when the person is online.
-3. At the end of the bar: the Doc and Equipe icons (Gui #6295), the search icon (it opens the Search pane), then ⋮. The ⋮ menu has "Iniciar chamada" ("Ligar para <name>" in a DM) while the room has no call, then the other panes of the room: Arquivos, Apps, Decisões and Lembretes (`phoneMenuPanes`, Gimenes #6117). A DM has no Doc and no Equipe. A button or an item opens that pane in the doc sheet. The button or item of the open pane has the accent background.
+3. At the end of the bar: the Doc and Equipe icons (Gui #6295), the search icon (it opens the Search pane), then ⋮. The ⋮ menu has "Iniciar chamada" ("Ligar para <name>" in a DM) while the room has no call, then the other panes of the room: Arquivos, Apps, Decisões and Lembretes (`phoneMenuPanes`, Gimenes #6117). A DM has no Doc and no Equipe. A group conversation has a DM's bar (its people's faces, its title, and the members' names under it), with Equipe and no Doc. A button or an item opens that pane in the doc sheet. The button or item of the open pane has the accent background.
 4. When a pane is open in the doc sheet, the bar shows the name of the pane, with the room's name under it. ← closes the sheet and goes back to the chat. There is no strip of pane tabs under the bar: use the Doc and Equipe buttons or ⋮ to go to a different pane.
 
 ### The drawer on phones

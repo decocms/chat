@@ -22,7 +22,7 @@
   import { searchPlaceholder } from "../chat/roomSearch";
   import { threadTitle } from "../room-sidebar/model";
   import DocumentToolbar from "../documents/DocumentToolbar.svelte";
-  import { isDmId } from "../../../shared/dm";
+  import { isConversationRoom, isGroupRoom } from "../home/model";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
@@ -90,6 +90,11 @@
     captured = untrack(() => scope);
   const personal = untrack(() => services.personal.state),
     appInstalled = untrack(() => services.navigation.appInstalled);
+  // A DM, or a group conversation (MeBook.group): drawn with a DM's layout, no room sidebar, the pane closed.
+  const conversation = $derived(
+    isConversationRoom($personal.me, captured.roomId),
+  );
+  const group = untrack(() => isGroupRoom(get(personal).me, captured.roomId));
   let active = true,
     scoped: RoomScope | undefined;
   const current = () => active && services.ownsRoom(captured);
@@ -105,7 +110,11 @@
         captured.roomGeneration,
       ]),
       current,
-      documentHidden: isDmId(captured.roomId),
+      documentHidden: untrack(() =>
+        isConversationRoom(get(personal).me, captured.roomId),
+      ),
+      // A group has its people (Equipe stays a button, AGENTS.md rule 14); a DM has none.
+      peopleAllowed: group,
       onDocumentClosed: () => scoped?.actions.closeDocument(),
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
@@ -481,7 +490,7 @@
         : "Não foi possível iniciar o layout da sala. Recarregue a página para tentar novamente.",
   };
   $effect(() => {
-    if (!isDmId(captured.roomId)) return;
+    if (!conversation) return;
     dmFoot.set(dmAgents);
     return () => {
       if (get(dmFoot) === dmAgents) dmFoot.set(null);
@@ -609,7 +618,7 @@
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
-  noSidebar={isDmId(captured.roomId)}
+  noSidebar={conversation}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
 >

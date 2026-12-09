@@ -9,6 +9,8 @@ import { countsOf, roomNeedsYou, waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
+import { isDmId } from "../../../shared/dm";
+import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
 export type Wait = MeResult["waits"][number];
 export type ArchivedRoom = ArchivedResult["books"][number];
@@ -133,6 +135,23 @@ export function titleOwnDm<
     ? room
     : { ...room, book: { ...room.book, title } };
 }
+/**
+ * A group conversation (MeBook.group) as the open room: `book.group` set, so the room draws with a DM's layout
+ * (Thales: "o chat em grupo deve aparecer na mesma UI de DMs"). The room's socket does not know it is a group: /api/me
+ * does. Same object when nothing changes, so stores don't redraw.
+ */
+export function markGroup<R extends { id: string; book: object }>(
+  room: R,
+  me: MeResult | null,
+): R {
+  const group = isGroupRoom(me, room.id);
+  return isGroupBook(room.book) === group
+    ? room
+    : { ...room, book: { ...room.book, group } };
+}
+/** A room drawn as a conversation (a DM's layout): a DM, or one of your group conversations. */
+export const isConversationRoom = (me: MeResult | null, roomId: string) =>
+  isDmId(roomId) || isGroupRoom(me, roomId);
 /** The DMs a room switcher lists: "Você" and the ones you've talked in. */
 export function switcherDms(me: MeResult | null) {
   const dms = dmEntries(me);

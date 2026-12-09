@@ -12,7 +12,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
-  import { isDmId } from "../../../shared/dm";
+  import { isConversationRoom } from "../home/model";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import { roomIcon, switcherDms } from "../home/model";
@@ -38,8 +38,8 @@
     onhome(event: MouseEvent): void;
   } = $props();
   const personal = untrack(() => services.personal.state);
-  // A DM's sidebar is your DM list, already known: draw it for real, so it stays put.
-  const dm = $derived(!!roomId && isDmId(roomId));
+  // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
+  const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
   // Phone: a room's main thread reads its icon and name, like RoomHeader.
   const roomMain = $derived(thread === "main" && !dm);
   const room = $derived(

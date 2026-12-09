@@ -23,10 +23,13 @@ const roomPanes = [
 /**
  * A phone room's panes, the same panes in the same order as the desktop
  * (Gimenes #4076, #4088). A DM has no doc or team (people and their agents).
+ * A group conversation (`"group"`) has a DM's layout but keeps its team (Equipe).
  */
-export function phonePanes(dm: boolean): readonly DocumentPane[] {
+export function phonePanes(dm: boolean | "group"): readonly DocumentPane[] {
   return dm
-    ? roomPanes.filter((pane) => pane !== "doc" && pane !== "people")
+    ? roomPanes.filter(
+        (pane) => pane !== "doc" && (dm === "group" || pane !== "people"),
+      )
     : roomPanes;
 }
 
@@ -34,6 +37,6 @@ export function phonePanes(dm: boolean): readonly DocumentPane[] {
  * The phone top bar's ⋮ (B, Gimenes #6052, #6117): every pane of the room, Apps too (the agents are in Equipe). There is no strip under
  * the bar and no tab row in the drawer.
  */
-export function phoneMenuPanes(dm: boolean): readonly DocumentPane[] {
+export function phoneMenuPanes(dm: boolean | "group"): readonly DocumentPane[] {
   return phonePanes(dm);
 }
