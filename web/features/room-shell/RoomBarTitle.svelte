@@ -26,7 +26,7 @@
     thread: string;
     owner: RoomMutations;
     vb: SidebarBridge;
-    /** Show "Sala principal" in a room's main thread; the header leaves it out when its search stands there. */
+    /** Show "Sala principal" in a room's main thread; the header leaves it out where the room's actions stand. */
     quietLabel?: boolean;
   } = $props();
   const t = $derived(vb.t);

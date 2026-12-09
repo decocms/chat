@@ -379,6 +379,8 @@ const ALTERS = [
   // emails its lines may @mention (JSON array; NULL = none).
   `ALTER TABLE thread_hooks ADD COLUMN notify TEXT`,
   `ALTER TABLE thread_hooks ADD COLUMN mentions TEXT`,
+  // 1 = the room's last line was deleted (Book.relast): /api/me shows "Mensagem apagada" in your language as last_text.
+  `ALTER TABLE books ADD COLUMN last_deleted INTEGER`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [

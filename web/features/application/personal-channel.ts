@@ -26,6 +26,7 @@ export function createApplicationPersonalChannel(options: {
     | "refreshAgents"
     | "setPushed"
     | "presence"
+    | "alerted"
   >;
   agents: Pick<AgentsService, "refreshAccount">;
   listenIdentity(
@@ -149,8 +150,11 @@ export function createApplicationPersonalChannel(options: {
       onLive(book, event) {
         if (owns()) options.live?.(book, event);
       },
-      onAlert(book) {
-        if (owns() && book !== options.currentRoom()) options.alert?.(book);
+      onAlert(book, unread) {
+        if (!owns() || book === options.currentRoom()) return;
+        // The red number and the chime come from the same notice, in the same tick.
+        if (unread !== undefined) options.personal.alerted(book, unread);
+        options.alert?.(book);
       },
       onConnected: () => {
         refresh(true);

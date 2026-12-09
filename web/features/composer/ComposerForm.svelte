@@ -35,10 +35,6 @@
   import Button from "../../lib/studio/Button.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import Badge from "../../lib/studio/Badge.svelte";
-  import Avatar from "../../lib/studio/Avatar.svelte";
-  import AgentMark from "../../lib/components/AgentMark.svelte";
-  import PersonAvatar from "../../lib/components/PersonAvatar.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Chip from "../../lib/studio/Chip.svelte";
   import RoomMark from "../room-sidebar/RoomMark.svelte";
@@ -47,6 +43,7 @@
   import { linkResolver } from "../rich-text/linkResolver";
   import PollCreateDialog from "./PollCreateDialog.svelte";
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
+  import MentionOptions from "./MentionOptions.svelte";
   import AttachmentCards from "./AttachmentCards.svelte";
   let {
     room,
@@ -524,46 +521,13 @@
               />{/if}<span class="min-w-0 truncate font-medium"
               >{item.title}</span
             ></button
-          >{/each}{:else}
-        {#each mentions?.items || [] as item, index}<button
-            id={`${uid}-mention-${index}`}
-            type="button"
-            role="option"
-            data-mention-agent={item.agent_id}
-            aria-selected={selected === index}
-            class={selected === index
-              ? "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-accent px-2 py-1.5 text-left"
-              : "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"}
-            onpointerdown={(event) => {
-              event.preventDefault();
-              choose(index);
-            }}
-            onclick={() => choose(index)}
-            >{#if item.agent}<AgentMark
-                size="xs"
-                via={item.kind}
-              />{:else if item.email}<PersonAvatar
-                data-avatar="person"
-                size="xs"
-                email={item.email}
-                version={vb.avatarVersion(item.email)}
-              />{:else}<Avatar
-                shape="circle"
-                size="xs"
-                aria-hidden="true"
-                fallback="@"
-              />{/if}{#if item.email && !item.agent}<b class="font-medium"
-                >{item.label}</b
-              ><small class="text-muted-foreground">@{item.handle}</small
-              >{#if item.invite}<Badge
-                  data-mention-invite
-                  variant="muted"
-                  size="sm"
-                  class="ml-auto">{vb.t("Convidar")}</Badge
-                >{/if}{:else}<b>@{item.handle}</b><small
-                class="text-muted-foreground">{vb.t(item.label)}</small
-              >{/if}</button
-          >{/each}{/if}
+          >{/each}{:else}<MentionOptions
+          items={mentions?.items || []}
+          {selected}
+          idPrefix={`${uid}-mention`}
+          {vb}
+          onchoose={choose}
+        />{/if}
     </div>{/if}
   {#if refining || voiceWaiting}<p
       role="status"

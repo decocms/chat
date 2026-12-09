@@ -6,7 +6,11 @@ import {
 } from "../web/features/composer/model";
 import { fieldView, fromView } from "../web/features/composer/fieldTokens";
 import { expect, test } from "bun:test";
-import { canonicalText, refTags } from "../shared/refs";
+import { canonicalText, refTags, resolveRefs } from "../shared/refs";
+import { linkText } from "../shared/inline/link";
+import { richText } from "../web/features/rich-text/project";
+import type { RichNode } from "../web/features/rich-text/types";
+import type { Room } from "../shared/room";
 import { storageDrafts } from "../web/features/composer/draftStore";
 import {
   agentsByIdOf,
@@ -139,4 +143,73 @@ test("composer (PR 2): a pick inserts the link by id; the field draws links of k
   // An edit around a chip keeps its link.
   const back = fromView(view, view.text.replace("oi ", "olha "));
   expect(back.text).toBe(text.replace("oi ", "olha "));
+});
+
+test("a message with one mention link still shows its plain @tags of members as chips (no uid: the server leaves them plain)", () => {
+  const uid = "0123456789abcdef0123456789";
+  const members = ["ceci@x", "pamela@x", "camudo@x", "valls@x"];
+  const names = { "pamela@x": "Pamela Lupatelli", "valls@x": "Rafael Valls" };
+  const handles = {
+    "pamela@x": "pamela-lupatelli",
+    "camudo@x": "camudo",
+    "valls@x": "valls",
+  };
+  // Only valls has a uid: the server links him and leaves the others as typed (shared/inline/link.ts).
+  const stored = linkText(
+    "tive q dar p @pamela  acesso\n@camudo  a gnt\ncc @valls",
+    { members, names, handles, uids: { "valls@x": uid }, agents: [] },
+  );
+  expect(stored).toBe(
+    `tive q dar p @pamela  acesso\n@camudo  a gnt\ncc [@valls](https://chat.decocms.com/u/${uid})`,
+  );
+  // The server reads all three as mentions (notifications, read_room).
+  expect(
+    resolveRefs(
+      stored,
+      { members, names, handles, uids: { [uid]: "valls@x" }, agents: [] },
+      "ceci@x",
+    ).people.map((p) => p.email),
+  ).toEqual(["pamela@x", "camudo@x", "valls@x"]);
+  const room = {
+    id: "r",
+    me: "ceci@x",
+    book: { title: "R", owner: "ceci@x" },
+    members,
+    names,
+    handles,
+    uids: { "valls@x": uid },
+    online: [],
+    messages: [],
+    typing: {},
+    suggestions: [],
+    epics: [],
+  } as unknown as Room;
+  const pageUrl = "https://chat.decocms.com/b/r";
+  const walk = (nodes: readonly RichNode[]): RichNode[] =>
+    nodes.flatMap((n) => [n, ...("children" in n ? walk(n.children) : [])]);
+  const chips = (text: string, refs?: Parameters<typeof refTags>[1]) =>
+    walk(
+      richText(text, "human", {
+        room,
+        pageUrl,
+        idPrefix: "t",
+        author: mentionAuthor(
+          { author: "ceci@x", kind: null, text, refs: refs ?? null },
+          { name: (e) => e, pageUrl },
+        ),
+      }),
+    ).flatMap((n) => (n.kind === "mention" ? [[n.who, n.text]] : []));
+  // The web shows all three, as the server reads them (the bug: only @valls was a chip).
+  expect(chips(stored)).toEqual([
+    ["pamela@x", "@pamela-lupatelli"],
+    ["camudo@x", "@camudo"],
+    ["valls@x", "@valls"],
+  ]);
+  // A message with stored refs is still read only by them: a tag they did not name stays text.
+  expect(
+    chips("@camudo e @pamela", {
+      people: [{ email: "camudo@x", start: 0, end: 7 }],
+      agents: [],
+    }),
+  ).toEqual([["camudo@x", "@camudo"]]);
 });

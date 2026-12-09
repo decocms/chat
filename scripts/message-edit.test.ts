@@ -98,7 +98,7 @@ function fixture(flags = "other@example.test") {
       },
       DOC_ROOMS: {
         idFromName: () => "doc",
-        get: () => ({ setText: async () => {} }),
+        get: () => ({ setText: async () => {}, kickAll: async () => {} }),
       },
     } as unknown as ConstructorParameters<typeof Book>[1],
   );
@@ -217,6 +217,90 @@ test("the author or the room owner deletes; the content goes to the owner only",
   const read = JSON.stringify(await book.agentRead("abcdef", 0, other));
   expect(read).not.toContain("secret client data");
   expect(read).toContain("[message deleted]");
+});
+
+test("the room list's last line follows an edit and a delete: never a deleted message's text", async () => {
+  const { book, d1 } = fixture();
+  book.addMessage("main", other, "the line before");
+  const last = book.addMessage("main", email, "https://chat.example.test/x").id;
+  const lastLine = () =>
+    d1.filter((x) => x.query.includes("UPDATE books SET last_by = ?1")).at(-1)
+      ?.values;
+  // [last_by, last_text, last_deleted]
+  const shown = (v?: unknown[]) => v && [v[0], v[1], v[6]];
+  await book.changeMessage(last, { email, agent: false }, "edited line");
+  expect(shown(lastLine())).toEqual([email, "edited line", null]);
+  // Deleted: its author with no text and last_deleted (/api/me shows "Mensagem apagada").
+  await book.changeMessage(last, { email, agent: false }, null);
+  expect(shown(lastLine())).toEqual([email, null, 1]);
+  expect(JSON.stringify(lastLine())).not.toContain("chat.example.test");
+  // The only message: the same tombstone.
+  const { book: lone, d1: d1b } = fixture();
+  const only = lone.addMessage("main", email, "only one").id;
+  await lone.changeMessage(only, { email, agent: false }, null);
+  const empty = d1b
+    .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
+    .at(-1)?.values;
+  expect(shown(empty)).toEqual([email, null, 1]);
+});
+
+test("a tombstone stays the last line: an older line edited or deleted under it changes nothing (#1054 review 4)", async () => {
+  const { book, d1 } = fixture();
+  const writes = () =>
+    d1.filter((x) => x.query.includes("UPDATE books SET last_by = ?1"));
+  const a = book.addMessage("main", other, "A").id;
+  const b = book.addMessage("main", other, "B").id;
+  const c = book.addMessage("main", email, "C").id;
+  await book.changeMessage(c, { email, agent: false }, null);
+  const v = writes().at(-1)?.values;
+  expect(v && [v[0], v[1], v[6]]).toEqual([email, null, 1]);
+  const n = writes().length;
+  await book.changeMessage(a, { email: other, agent: false }, "A edited");
+  await book.changeMessage(b, { email: other, agent: false }, null);
+  expect(writes()).toHaveLength(n);
+});
+
+test("the last line skips quiet lines, ignores old messages and follows a deleted thread (#1054 review)", async () => {
+  const { book, d1 } = fixture();
+  const writes = () =>
+    d1.filter((x) => x.query.includes("UPDATE books SET last_by = ?1"));
+  const old = book.addMessage("main", other, "old line").id;
+  const said = book.addMessage("main", email, "said").id;
+  book.addMessage("main", "ai", "Bia entrou na sala", { quiet: true });
+  // An older message edited or deleted: the list never showed it, nothing is written.
+  await book.changeMessage(old, { email: other, agent: false }, "old, fixed");
+  expect(writes()).toHaveLength(0);
+  // The newest is a quiet line: the deleted one before it was the list's line, so its tombstone.
+  await book.changeMessage(said, { email, agent: false }, null);
+  const v = writes().at(-1)?.values;
+  expect(v && [v[0], v[1], v[6]]).toEqual([email, null, 1]);
+  // A deleted thread whose message was the newest: the main chat's line again.
+  const { book: b2, db, d1: d2 } = fixture();
+  const from = b2.addMessage("main", other, "in the chat").id;
+  db.query(
+    `INSERT INTO epics (id, title, ts, from_msg) VALUES ('t1', 'T', 1, ?)`,
+  ).run(from);
+  b2.addMessage("t1", email, "thread secret");
+  b2.deleteEpic("t1");
+  await Promise.resolve();
+  const last = d2
+    .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
+    .at(-1)?.values;
+  expect(last && [last[0], last[1], last[6]]).toEqual([other, "in the chat", null]);
+  // The thread held the room's newest ids: deleting the main line after it still clears it (review round 2).
+  await b2.changeMessage(from, { email: other, agent: false }, null);
+  const after = d2
+    .filter((x) => x.query.includes("UPDATE books SET last_by = ?1"))
+    .at(-1)?.values;
+  expect(after && [after[0], after[1], after[6]]).toEqual([other, null, 1]);
+  // The fake D1 runs no SQL: the write must not be gated on last_msg_id, which a deleted thread left above max(id).
+  expect(
+    d2.some(
+      (x) =>
+        x.query.includes("UPDATE books SET last_by = ?1") &&
+        x.query.includes("last_msg_id"),
+    ),
+  ).toBe(false);
 });
 
 test("a message that a thread started from is not deleted, by its author, the owner or an agent (Gimenes #4621)", async () => {
@@ -1115,4 +1199,60 @@ test("room.here: opened only on the open (services writes opened_at and pokes /a
   const { book } = fixture();
   const open = (here = true): boolean => book.roomHere("abcdef", other, "main", here).opened;
   expect([open(), open(), open(false), open()]).toEqual([true, false, false, true]);
+});
+
+test("an edit links its @tags as a new message does: people by uid, the author's own short @agent too", async () => {
+  const { book, db } = fixture();
+  const uid = "0123456789abcdef0123456789";
+  book.linkContext = async () => ({
+    members: [email, owner, other],
+    names: {},
+    handles: { [other]: "outro" },
+    uids: { [other]: uid },
+    agents: [{ agent_id: "a_1", owner: email, name: "claude" }],
+  });
+  const id = book.addMessage("main", email, "oi").id;
+  expect(
+    await book.changeMessage(
+      id,
+      { email, agent: false },
+      "oi @outro e @claude",
+    ),
+  ).toEqual({ ok: true });
+  expect(row(db, id).text).toBe(
+    `oi [@outro](https://chat.decocms.com/u/${uid}) e [@member-claude](https://chat.decocms.com/a/a_1)`,
+  );
+});
+
+test("an edit notifies only the people it adds: the mail queue and the unread ping, not who was mentioned already", async () => {
+  const { book, db } = fixture();
+  const id = book.addMessage("main", email, "oi @other").id;
+  // What the new message queued (the mail for @other) is not the edit's.
+  await new Promise((done) => setTimeout(done, 20));
+  db.exec(`DELETE FROM mail_q`);
+  expect(
+    await book.changeMessage(id, { email, agent: false }, "oi @other e @owner"),
+  ).toEqual({ ok: true });
+  await new Promise((done) => setTimeout(done, 50));
+  const mail = db
+    .query(`SELECT email FROM mail_q WHERE msg_id = ?`)
+    .all(id) as { email: string }[];
+  expect(mail.map((r) => r.email)).toEqual([owner]);
+  const pinged = db
+    .query(
+      `SELECT email FROM thread_reads WHERE thread = 'main' AND ping_id = ?`,
+    )
+    .all(id) as { email: string }[];
+  expect(pinged.map((r) => r.email)).toContain(owner);
+  // An edit that adds no one queues nothing.
+  db.exec(`DELETE FROM mail_q`);
+  expect(
+    await book.changeMessage(
+      id,
+      { email, agent: false },
+      "oi @other e @owner, tudo bem?",
+    ),
+  ).toEqual({ ok: true });
+  await new Promise((done) => setTimeout(done, 50));
+  expect(db.query(`SELECT count(*) AS n FROM mail_q`).get()).toEqual({ n: 0 });
 });

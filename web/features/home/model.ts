@@ -5,7 +5,7 @@ import type {
   SearchResult,
 } from "../../../shared/schemas";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
-import { waitText } from "../waits/model";
+import { countsOf, roomNeedsYou, waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
@@ -152,7 +152,8 @@ export function roomLabel(
   return dm ? (dm.self ? homeText(lang, "you") : dm.name) : title;
 }
 /** The DMs someone wrote in that you haven't read (not "Você", not the open one), newest first, each with about how
- *  many messages are new (message ids are per room, so the gap counts them): the rail shows them under Home. */
+ *  many messages are new (message ids are per room, so the gap counts them): the rail shows them under Home. A DM
+ *  the counts have as unread for you shows too: an alert draws it with the chime, before /api/me has the message. */
 export function unreadDms(
   me: MeResult | null,
   seen: Readonly<Record<string, number>>,
@@ -160,11 +161,13 @@ export function unreadDms(
 ) {
   const dms = dmEntries(me);
   if (!dms) return [];
+  const counts = countsOf(me);
   return dms.talked
     .filter(
       (entry) =>
         entry.room.id !== current &&
-        unread(entry.room, seen[entry.room.id] ?? 0),
+        (unread(entry.room, seen[entry.room.id] ?? 0) ||
+          roomNeedsYou(counts, entry.room.id) > 0),
     )
     .map((entry) => ({
       ...entry,

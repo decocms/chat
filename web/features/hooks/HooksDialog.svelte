@@ -295,7 +295,7 @@
       <div class="flex justify-center p-4"><Spinner /></div>
     {:else if hooks.length === 0}
       <PaneEmpty
-        icon="link-01"
+        icon="zap"
         title={t("Nenhum webhook ainda")}
         description={t(
           "Crie um webhook e use a URL para postar aqui a partir do financeiro, da loja ou do CI. As mensagens não acordam agents.",

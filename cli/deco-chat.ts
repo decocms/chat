@@ -30,6 +30,12 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
+import {
+  hubErrorExit,
+  NEEDS_LOGIN,
+  RUNNER_UPDATED,
+  runnerRestart,
+} from "./runnerExit";
 import { menuOf } from "./menu";
 import { agentCallEnv, agentCallSession } from "./agentEnv";
 import {
@@ -92,8 +98,8 @@ import {
 } from "../shared/agentKinds";
 import { agentLabel } from "../shared/refs";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.100" */
-const VERSION = "1.10.100";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.103" */
+const VERSION = "1.10.103";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -116,6 +122,9 @@ const OWNER_APP = COMPILED
 /** The command name to show and type. */
 const CLI_NAME = () => "deco-chat";
 const SESSION = join(HOME, "session.json");
+/** Written by `watch` when its runner stops on a refused login (NEEDS_LOGIN), deleted by a login: the deco.chat app reads
+ *  it to ask its person to log in again (docs/machine-hub.md). Never a token. */
+const NEEDS_LOGIN_FILE = join(HOME, "needs-login.json");
 const AGENTS = join(HOME, "agents.json");
 const DEFAULT_ORIGIN = "https://chat.decocms.com";
 
@@ -465,6 +474,7 @@ async function exchange(
     refresh_token: t.refresh_token,
     expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
   } satisfies Session);
+  rmSync(NEEDS_LOGIN_FILE, { force: true });
 }
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
@@ -474,6 +484,7 @@ async function session(): Promise<Session> {
   if (!s)
     return die(
       "Not logged in. Ask your human to run, in their own terminal: deco-chat login",
+      NEEDS_LOGIN,
     );
   if (fresh(s)) return s;
   const lock = `${SESSION}.lock`;
@@ -506,6 +517,7 @@ async function session(): Promise<Session> {
     if (!s.refresh_token)
       return quit(
         "Session expired. Ask your human to run, in their own terminal: deco-chat login",
+        NEEDS_LOGIN,
       );
     // No network (a laptop in a dark wake, Wi-Fi coming back): for a moment, like a 5xx (exit 75; the hub answers it
     // as transient, cli/hubProxy.ts), not the raw fetch error that the hub took for a login problem.
@@ -523,6 +535,7 @@ async function session(): Promise<Session> {
     if (r.status === 400 || r.status === 401)
       return quit(
         "Could not refresh the session. Ask your human to run, in their own terminal: deco-chat login",
+        NEEDS_LOGIN,
       );
     if (!r.ok)
       return quit(
@@ -925,11 +938,12 @@ async function rpc(
       `deco-chat hub ${r.status}`;
     if (hubError === "transient")
       throw Object.assign(new Error(msg), { transient: true });
-    return die(msg, 75);
+    return die(msg, hubErrorExit(hubError));
   }
   if (r.status === 401)
     return die(
       "Session rejected. Ask your human to run, in their own terminal: deco-chat login",
+      NEEDS_LOGIN,
     );
   // 429: over the per-person cap (src/agent.ts MCP_LIMIT); loops wait and try again like on a 5xx.
   if (r.status >= 500 || r.status === 429)
@@ -2992,8 +3006,6 @@ async function ensureCodexPlugin() {
   await codexAsync(["plugin", "add", `deco-chat@${MARKETPLACE}`], 120_000);
   log("info", "codex", "installed the deco-chat plugin in Codex");
 }
-/** The exit code of a runner whose CLI file changed: `deco-chat watch` starts the new one at once. */
-const RUNNER_UPDATED = 75;
 /** The agent CLIs on this machine and their versions (shared/agentKinds.ts), for the check-in: "Adicionar agent" in
  *  the app offers only these. Names and versions only, never a path. Looked up at most once an hour. */
 let kindsMemo: { at: number; kinds: MachineKinds } | null = null;
@@ -4545,10 +4557,40 @@ async function main() {
       process.on("SIGINT", () => process.exit(0));
       // When the runner ends, start it again: at once after an update of the CLI (it exits with RUNNER_UPDATED when its
       // own file changed), else after 15 s (it crashed, or another runner held the lock). A second runner exits at once,
-      // so this never doubles it.
+      // so this never doubles it. A refused login (NEEDS_LOGIN) waits until session.json changes (`deco-chat login`):
+      // starting it again cannot fix it, and each start asked /oauth/token again (cli/runnerExit.ts). The app reads
+      // needs-login.json to ask its person to log in (docs/machine-hub.md).
+      const sessionStamp = () => {
+        try {
+          return statSync(SESSION).mtimeMs;
+        } catch {
+          return 0;
+        }
+      };
       const again = () =>
         runner.on("exit", (code, signal) => {
-          const updated = code === RUNNER_UPDATED;
+          if (runnerRestart(code) === "login") {
+            log(
+              "warn",
+              "runner",
+              `login refused: run ${CLI_NAME()} login (the runner starts again when the session changes)`,
+              { code: code ?? undefined },
+            );
+            writePrivate(NEEDS_LOGIN_FILE, {
+              at: Date.now(),
+              reason: "deco.chat refused the session, or there is none",
+            });
+            const seen = sessionStamp();
+            const wait = setInterval(() => {
+              if (sessionStamp() === seen) return;
+              clearInterval(wait);
+              rmSync(NEEDS_LOGIN_FILE, { force: true });
+              runner = start();
+              again();
+            }, 15_000);
+            return;
+          }
+          const updated = runnerRestart(code) === "now";
           log(
             updated ? "info" : "warn",
             "runner",

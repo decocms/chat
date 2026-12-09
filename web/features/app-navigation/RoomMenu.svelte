@@ -1,5 +1,7 @@
 <script lang="ts">
   import { get } from "svelte/store";
+  import { MediaQuery } from "svelte/reactivity";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onDestroy } from "svelte";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
@@ -11,9 +13,9 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import { createApplicationCopy } from "../application/copy";
-  import { copyChatText } from "../chat/clipboard";
+  import { copyThreadLink } from "../room-sidebar/threadActions";
   import { homeIssue, type HomeLanguage } from "../home/copy";
-  import { dmEntry, targetHref, unread } from "../home/model";
+  import { dmEntry, isFavorite, unread } from "../home/model";
   import { knownTint, tintText } from "./tints";
   import { shortAgo } from "../room-sidebar/inbox";
   import type { AppNavigationSession } from "./controller";
@@ -23,7 +25,8 @@
    * opens it at the pointer (controller.openMenu). One menu for the whole
    * app; "Editar sala…" opens the dialog with the name, icon and color (Gimenes #6163).
    * A DM gets the items that apply to it: mark as read, copy its link and
-   * archive it (not "Você"). "Webhooks" opens the room's main-thread webhooks
+   * archive it (not "Você"). A room has the star ("Favoritar sala" or "Tirar dos
+   * favoritos"), as the main thread's top bar. "Webhooks" opens the room's main-thread webhooks
    * (the thread menu's HooksDialog, loaded on first use).
    */
   let {
@@ -35,8 +38,11 @@
   } = $props();
   const personal = $derived(controller.personal.state),
     nav = $derived(controller.state),
-    mutations = $derived(controller.rooms.state);
+    mutations = $derived(controller.rooms.state),
+    starred = $derived(controller.rooms.starred);
   const t = $derived(createApplicationCopy(lang));
+  // Phones show no star (docs/design.md, Favoritos).
+  const phone = new MediaQuery(MOBILE_QUERY);
   const anchor = $derived($nav.menu);
   const room = $derived(
     anchor ? $personal.me?.books.find((room) => room.id === anchor.id) : null,
@@ -100,16 +106,6 @@
     }
   }
   const ago = (ts: number) => shortAgo(ts, Date.now(), lang === "en");
-  async function copyLink(id: string) {
-    try {
-      await copyChatText(
-        new URL(targetHref({ roomId: id }), location.href).href,
-      );
-      say(t("Copiado"));
-    } catch {
-      say(t("Não consegui copiar o link."));
-    }
-  }
   const itemClass = "gap-2";
   // Archive and Leave: a solid red row under the pointer or the keyboard.
   const destructiveFocus =
@@ -220,7 +216,20 @@
             </DropdownMenuSubContent>
           </DropdownMenuSub>{/if}
         <DropdownMenuSeparator />
-        <DropdownMenuItem class={itemClass} onSelect={() => void copyLink(id)}
+        {#if !room.dm && !phone.current}{@const on = isFavorite(
+            room,
+            $starred,
+          )}<!-- The star of the main thread's top bar, from any thread (FavoriteStar). --><DropdownMenuItem
+            class={itemClass}
+            data-room-menu-favorite={on ? "off" : "on"}
+            onSelect={() => controller.favorite(id, !on)}
+            ><Icon icon="star-01" fill={on ? "currentColor" : "none"} />{t(
+              on ? "Tirar dos favoritos" : "Favoritar sala",
+            )}</DropdownMenuItem
+          >{/if}
+        <DropdownMenuItem
+          class={itemClass}
+          onSelect={() => void copyThreadLink(id, "main", say, t)}
           ><Icon icon="link-01" />{t(
             room.dm ? "Copiar link da conversa" : "Copiar link da sala",
           )}</DropdownMenuItem
@@ -229,7 +238,7 @@
             class={itemClass}
             data-room-menu-hooks
             onSelect={() => void openHooks(id)}
-            ><Icon icon="link-01" />{t("Webhooks")}</DropdownMenuItem
+            ><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
           >{/if}
         {#if !room.dm}<DropdownMenuSeparator />
           <DropdownMenuItem

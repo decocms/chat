@@ -70,6 +70,9 @@ function harness() {
           `presence:${update.all ? "all" : "change"}:${update.people.map((p) => `${p.email}=${p.online}`).join(",")}`,
         );
       },
+      alerted: (room, thread) => {
+        calls.push(`unread:${room}:${thread}`);
+      },
     },
     agents: {
       refreshAccount: async () => {
@@ -318,4 +321,21 @@ test("an alert from another room plays the chime; the open room's own alert does
   h.owner.dispose();
   options.onAlert?.("dm-cccccc");
   expect(h.calls).toEqual(["alert:dm-bbbbbb"]);
+});
+
+test("an unread alert draws the red number in the same tick as the chime", () => {
+  const h = harness();
+  h.owner.start();
+  const options = h.connections[0]!.options;
+  options.onAlert?.("dm-bbbbbb", "main");
+  options.onAlert?.("cccccc", "e1");
+  // The open room's own alert: neither (the room draws its own news).
+  options.onAlert?.("aaaaaa", "e2");
+  expect(h.calls).toEqual([
+    "unread:dm-bbbbbb:main",
+    "alert:dm-bbbbbb",
+    "unread:cccccc:e1",
+    "alert:cccccc",
+  ]);
+  h.owner.dispose();
 });

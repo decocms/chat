@@ -55,7 +55,7 @@ function fixture() {
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT);
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT, folder TEXT, summary TEXT, updated_at INTEGER,
-      last_by TEXT, last_text TEXT, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
+      last_by TEXT, last_text TEXT, last_deleted INTEGER, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
       last_human_id INTEGER, last_agent_id INTEGER);
     INSERT INTO books (id, title) VALUES ('room01', 'Produto');`);
   db.query(

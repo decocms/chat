@@ -121,6 +121,9 @@
     !header.room.book.dm &&
       threadTitle(header.room, header.thread) === undefined,
   );
+  // Desktop, a room's own main thread: no name in the bar (the room's actions are in the sidebar's top row,
+  // RoomActions). A thread that is gone keeps its quiet "Sala principal".
+  const mainNoName = $derived(!header.room.book.dm && header.thread === "main");
   // Phone title: the most important line first. In a thread, its title, and
   // under it the room with the epic's progress (Gimenes #3739). In a room's
   // main thread, the room's icon and name on one line, like a DM's face and
@@ -420,6 +423,7 @@
         thread={header.thread}
         owner={header.owner}
         vb={header.vb}
+        quietLabel={!mainNoName}
       />
     </div>
   </div>

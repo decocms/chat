@@ -8,6 +8,7 @@ import type {
 import type { AppLink } from "../../shared/inline/urls";
 import type { ForwardPort } from "../features/forward/types";
 import type { OutboxItem } from "../features/composer/outbox";
+import type { ComposerAgent } from "../features/composer/types";
 import type { Readable } from "svelte/store";
 export type ChatMessage = Message & {
   runs?: number[];
@@ -43,6 +44,8 @@ export type ChatBridge = {
   agentsById?: RefAgents;
   /** The same agents by full form (shared/refs/format.ts agentFullForms), once per roster. */
   agentsByFull?: Readonly<Record<string, string>>;
+  /** The agents the composer's @ list offers (yours, then the roster's): the editor of a sent message offers them too. */
+  mentionAgents?: readonly ComposerAgent[];
   pageUrl?: string;
   locale?: string;
   avatarVersion: (email: string) => number | null | undefined;

@@ -1242,6 +1242,21 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               ]),
           ),
         };
+        // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
+        // Only the ones switched on: the same rows and the same switch as the agents list.
+        // Then every other person's live agent in the room's roster, picked by its full form (refs plan).
+        // The composer's @ list and the editor of a sent message offer the same ones.
+        const mentionAgents = data
+          ? [
+              ...ownAgents,
+              ...(data.roster ?? []).filter(
+                (r) =>
+                  r.email !== scope.account &&
+                  !!r.agent_id &&
+                  r.kind !== WEBHOOK_KIND,
+              ),
+            ]
+          : [];
         const status = agentStatus(
           agentPresence(data ?? null, value.me, Date.now()),
           metadata ? metadata.hasAgent : null,
@@ -1387,6 +1402,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   ...bridge,
                   // Once per roster, never per message (refs plan, item 10): by id, and by full form.
                   ...roster,
+                  mentionAgents,
                 },
                 actions,
                 onloadolder: () => {
@@ -1451,20 +1467,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     }
                   },
                 },
-                // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
-                // Only the ones switched on: the same rows and the same switch as the agents list.
-                // Then every other person's live agent in the room's roster, picked by its full form (refs plan).
-                agents: data
-                  ? [
-                      ...ownAgents,
-                      ...(data.roster ?? []).filter(
-                        (r) =>
-                          r.email !== scope.account &&
-                          !!r.agent_id &&
-                          r.kind !== WEBHOOK_KIND,
-                      ),
-                    ]
-                  : [],
+                agents: mentionAgents,
                 agentsByFull: composerFull,
                 rooms: mentionRooms(me()?.books ?? []),
                 colleagues: mentionColleagues(me()),

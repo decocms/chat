@@ -406,7 +406,7 @@ const parseCard = (json: string): Card | undefined => {
 export const previewText = (
   text: string,
   card?: Card,
-  files: readonly FileMeta[] = [],
+  files: readonly Pick<FileMeta, "name">[] = [],
 ) => {
   const root = card?.elements[card.root]?.props;
   const title = root && "title" in root ? root.title : undefined;
@@ -613,6 +613,8 @@ export class Book extends DurableObject<Env> {
       ["thread_reads", "ping_id INTEGER"],
       // The app a message was sent from (shared/sentVia.ts), only when its author shows it. Written once, at the insert.
       ["messages", "sent_via TEXT"],
+      // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
+      ["messages", "quiet_line INTEGER"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -3294,6 +3296,8 @@ export class Book extends DurableObject<Env> {
     body: string,
     msgId: number,
     thread: string,
+    /** From pingUnread: the conversation is unread for them now, so the app draws its red number with the chime. */
+    unread = false,
   ) {
     const bookId = this.get("book_id");
     if (!bookId) return;
@@ -3311,6 +3315,7 @@ export class Book extends DurableObject<Env> {
         book: bookId,
         thread: thread || "main",
         msg: msgId,
+        ...(unread ? { unread: 1 as const } : {}),
       }),
     );
     // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
@@ -3699,7 +3704,7 @@ export class Book extends DurableObject<Env> {
     const files = extra.files ?? [];
     const id = this.sql
       .exec(
-        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via, quiet_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
         text,
@@ -3720,6 +3725,7 @@ export class Book extends DurableObject<Env> {
         extra.shipped ? 1 : null,
         extra.agentId ?? null,
         extra.sentVia ?? null,
+        extra.quiet ? 1 : null,
       )
       .one().id as number;
     const m: Msg = {
@@ -4539,8 +4545,16 @@ export class Book extends DurableObject<Env> {
           }).catch((e) => console.error("router feedback", String(e))),
         );
     }
+    // Its newest line may be the room list's last line: relast below, with its id from before the delete.
+    const top = this.sql
+      .exec<{ top: number | null }>(
+        `SELECT max(id) AS top FROM messages WHERE thread = ?`,
+        id,
+      )
+      .toArray()[0]?.top;
     this.sql.exec(`DELETE FROM tasks WHERE epic_id = ?`, id);
     this.sql.exec(`DELETE FROM messages WHERE thread = ?`, id);
+    if (top) this.ctx.waitUntil(this.relast(top));
     this.sql.exec(`DELETE FROM epics WHERE id = ?`, id);
     this.sql.exec(`DELETE FROM meta WHERE k = ?`, `doc:${id}`);
     // The deleted relay is no longer among the epics that membership changes kick.
@@ -5330,8 +5344,10 @@ export class Book extends DurableObject<Env> {
         card: string | null;
         deleted: number | null;
         private_to: string | null;
+        thread: string;
+        tag: string | null;
       }>(
-        `SELECT author, kind, text, files, card, deleted, private_to FROM messages WHERE id = ?`,
+        `SELECT author, kind, text, files, card, deleted, private_to, thread, tag FROM messages WHERE id = ?`,
         id,
       )
       .toArray()[0];
@@ -5382,12 +5398,17 @@ export class Book extends DurableObject<Env> {
           removed: gone,
           filesN: this.filesCount(),
         });
+      this.ctx.waitUntil(this.relast(id));
       return { ok: true };
     }
     if (!author)
       return { ok: false, error: "only its author can edit a message" };
-    // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one.
-    text = await this.linkText(clipText(text.trim(), MESSAGE_TEXT_LIMIT));
+    // The whole text linked again (PR 2), a person's edit or an agent's: no diff against the old one. With its author,
+    // as a new message is linked (addMessage), so the author's own short `@<agent>` links the same way.
+    text = await this.linkText(
+      clipText(text.trim(), MESSAGE_TEXT_LIMIT),
+      row.author,
+    );
     if (!text)
       return { ok: false, error: "empty message: to remove it, delete it" };
     const secret = findSecret(text);
@@ -5404,8 +5425,12 @@ export class Book extends DurableObject<Env> {
       by.agent ? `${by.email}#agent` : by.email,
       now,
     );
+    // Who the text mentioned before the edit, read before it changes (Cecilia: an edit notifies only who it adds).
+    const before = row.private_to
+      ? null
+      : await this.refsOf(row.text ?? "", row.author).catch(() => null); // raw-text: stored: refs index the stored text
     // The edited text carries its mentions as links (linkText above), so its old refs go (PR 3): they pointed at the
-    // old text. Its mentions are not re-woken (the plan's risk note).
+    // old text.
     this.sql.exec(
       `UPDATE messages SET text = ?, edited = ?, refs = NULL WHERE id = ?`,
       text,
@@ -5413,7 +5438,144 @@ export class Book extends DurableObject<Env> {
       id,
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text, edited: now });
+    this.ctx.waitUntil(this.relast(id));
+    if (before)
+      this.ctx.waitUntil(
+        this.editMentions(id, row, text, before).catch((e) =>
+          console.error("edit mentions", String(e)),
+        ),
+      );
     return { ok: true };
+  }
+  /** The people an edit adds as mentions (not the ones the text already had, nor its author) get what a new message's
+   *  mention gives them (Cecilia, thread 9e8ac7f6): the conversation unread for them with a push, also when they had
+   *  read past the message (`action`), and the mention mail (sent only if they have not read it by then). */
+  private async editMentions(
+    id: number,
+    row: {
+      author: string;
+      kind: string | null;
+      tag: string | null;
+      thread: string;
+    },
+    text: string,
+    before: MessageRefs,
+  ) {
+    const after = await this.refsOf(text, row.author);
+    const members = await this.members();
+    const had = new Set(before.people.map((p) => p.email));
+    if (before.room) for (const e of members) had.add(e);
+    const added = [
+      ...new Set([
+        ...after.people.map((p) => p.email),
+        // @room added by a person's edit: everyone who was not mentioned yet.
+        ...(after.room && !row.kind && row.author !== "ai" ? members : []),
+      ]),
+    ].filter(
+      (e) =>
+        !had.has(e) &&
+        members.includes(e) &&
+        !(e === row.author && !row.kind),
+    );
+    if (!added.length) return;
+    const delay = this.env.DEV_EMAIL ? 5_000 : MAIL_DELAY_MS;
+    const ts = Date.now();
+    for (const e of added)
+      this.sql.exec(
+        `INSERT OR IGNORE INTO mail_q (email, msg_id, due) VALUES (?, ?, ?)`,
+        e,
+        id,
+        ts + delay,
+      );
+    await this.wakeAt(ts + delay);
+    const seen = new Set(this.threadViewers(row.thread));
+    const to = added.filter((e) => !seen.has(e));
+    if (!to.length) return;
+    const topic =
+      row.thread === "main"
+        ? ""
+        : (this.sql
+            .exec<{ title: string }>(
+              `SELECT title FROM epics WHERE id = ?`,
+              row.thread,
+            )
+            .toArray()[0]?.title ?? "");
+    const nm = (await this.names())[row.author] || row.author.split("@")[0]!;
+    await this.pingUnread(
+      to,
+      row.thread,
+      id,
+      { topic, author: row.author, text, ts },
+      {
+        action: true,
+        poke: true,
+        push: {
+          title: (en) =>
+            notificationTitle({
+              from: notificationFrom(row),
+              name: nm,
+              room: null,
+              en,
+            }),
+          body: flatText(text).replace(/\s+/g, " "),
+          msg: id,
+        },
+      },
+    );
+  }
+  /** books.last_* again after message `changed` was edited or deleted (a deleted thread: its newest one), from the
+   *  room's newest line the list can show, as addMessage's touch picks it (without this, the list of rooms kept
+   *  showing a deleted message's text). A deleted one keeps its author: no text and last_deleted, and /api/me shows
+   *  "Mensagem apagada". Nothing when that line is newer than `changed`: the list never showed `changed`. No guard
+   *  against a newer post: one already in the table is the line picked here, and its touch's D1 write was sent at the
+   *  post (synchronously, in addMessage), before this one; a later post's touch is sent after this one and wins.
+   *  Quiet lines from before quiet_line existed are not told apart. */
+  async relast(changed: number) {
+    const id = this.get("book_id");
+    if (!id) return;
+    const m = this.sql
+      .exec<{
+        id: number;
+        author: string;
+        kind: string | null;
+        text: string;
+        card: string | null;
+        files: string | null;
+        agent_name: string | null;
+        agent_id: string | null;
+        deleted: number | null;
+      }>(
+        `SELECT id, author, kind, text, card, files, agent_name, agent_id, deleted FROM messages
+         WHERE private_to IS NULL AND for_who IS NULL AND quiet_line IS NULL ORDER BY id DESC LIMIT 1`,
+      )
+      .toArray()[0];
+    if (m && m.id > changed) return;
+    const agent = m?.kind === "agent";
+    await this.env.DB.prepare(
+      // raw-text: flattened where bound (flatText below)
+      `UPDATE books SET last_by = ?1, last_text = ?2, last_agent = ?3, last_agent_name = ?4, last_agent_agent_id = ?5, last_deleted = ?7
+         WHERE id = ?6`,
+    )
+      .bind(
+        m?.author ?? null,
+        m && !m.deleted
+          ? flatText(
+              previewText(
+                m.text, // raw-text: the stored line, flattened as touch does
+                storedCard(m.card, id) ?? undefined,
+                storedFileRefs(m.files),
+              ),
+              this.namesNow(),
+            )
+          : null,
+        agent ? 1 : 0,
+        agent ? m.agent_name : null,
+        agent ? m.agent_id : null,
+        id,
+        m?.deleted ? 1 : null,
+      )
+      .run();
+    this.pokeMembers(true);
   }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
   async fileHidden(bookId: string, fileId: string, email: string) {
@@ -6059,6 +6221,7 @@ export class Book extends DurableObject<Env> {
       `UPDATE books SET updated_at = ?1, title = COALESCE(?2, title), folder = COALESCE(?3, folder), summary = COALESCE(?4, summary),
          last_by = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?9 ELSE last_by END,
          last_text = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?10 ELSE last_text END,
+         last_deleted = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN NULL ELSE last_deleted END,
          last_agent = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?11 ELSE last_agent END,
          last_agent_name = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?12 ELSE last_agent_name END,
          last_agent_agent_id = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?13 ELSE last_agent_agent_id END,
@@ -6240,8 +6403,8 @@ export class Book extends DurableObject<Env> {
     const push = opts.push;
     if (push)
       this.ctx.waitUntil(
-        this.notify(to, push.title, push.body, push.msg, thread).catch((e) =>
-          console.error("unread push", String(e)),
+        this.notify(to, push.title, push.body, push.msg, thread, true).catch(
+          (e) => console.error("unread push", String(e)),
         ),
       );
     return this.unreadD1(async () => {

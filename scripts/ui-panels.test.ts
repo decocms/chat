@@ -6511,110 +6511,50 @@ describe("stable sidebar integration", () => {
     }
     rendered.destroy();
   }, 30_000);
-  test("the room's name on top opens the main thread's menu: the room's link and Webhooks, which opens the dialog bound to main", async () => {
-    const notices: string[] = [];
+  test("the room's name on top has no menu (Gimenes 10178): a right-click, a long press or Shift+F10 open nothing", async () => {
     const rendered = sidebar(fixture(), {
       vb: {
         ...vb,
         epicBusy: () => null,
         waitsIn: () => [],
         needsYouIn: () => 0,
-        notice: (text) => notices.push(text),
       },
     });
-    const asked: string[] = [];
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) => {
-        asked.push(new URL(String(input), "http://x").pathname);
-        return Response.json({ hooks: [] });
-      },
-      { preconnect: () => {} },
-    ) as typeof fetch;
-    const copied: string[] = [];
-    window.navigator.clipboard.writeText = async (text) => {
-      copied.push(text);
-    };
     const header =
       rendered.target.querySelector<HTMLElement>("[data-room-home]")!;
-    expect(header.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
-    const open = async (via: "pointer" | "keyboard" | "touch") => {
-      if (via === "keyboard") {
-        header.focus();
-        header.dispatchEvent(
-          new window.KeyboardEvent("keydown", {
-            key: "F10",
-            shiftKey: true,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      } else if (via === "touch") {
-        header.dispatchEvent(
-          new window.PointerEvent("pointerdown", {
-            bubbles: true,
-            pointerType: "touch",
-            clientX: 20,
-            clientY: 20,
-          }),
-        );
-        await new Promise((resolve) => setTimeout(resolve, 550));
-      } else
-        header.dispatchEvent(
-          new window.MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: 20,
-            clientY: 20,
-          }),
-        );
-      for (let frame = 0; frame < 10; frame++) {
-        await settleMenu();
-        if (window.document.querySelector('[data-thread-menu="main"]')) break;
-      }
-      const menu = window.document.querySelector<HTMLElement>(
-        '[data-thread-menu="main"]',
-      )!;
-      expect(menu).not.toBeNull();
-      const items = [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")];
-      return {
-        labels: items.map((item) => item.textContent!.trim()),
-        item: (label: string) =>
-          items.find((item) => item.textContent!.trim() === label)!,
-      };
-    };
-    let menu = await open("pointer");
-    // No status: main is never done.
-    expect(menu.labels).toEqual(["Copiar link da sala", "Webhooks"]);
-    menu.item("Copiar link da sala").click();
-    await settleMenu();
-    expect(copied).toEqual([`${window.location.origin}/b/r`]);
-    expect(notices).toEqual(["Copiado"]);
-    // The menu did not open the main thread.
-    expect(rendered.opened).toEqual([]);
-    // A touch long press opens it too, and the finger's lift is not a tap on the name.
-    menu = await open("touch");
+    expect(header.hasAttribute("aria-keyshortcuts")).toBe(false);
     header.dispatchEvent(
-      new window.MouseEvent("click", {
+      new window.MouseEvent("contextmenu", {
         bubbles: true,
         cancelable: true,
-        detail: 1,
+        clientX: 20,
+        clientY: 20,
       }),
     );
-    expect(rendered.opened).toEqual([]);
-    window.document.dispatchEvent(
-      new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    header.focus();
+    header.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "F10",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
+    header.dispatchEvent(
+      new window.PointerEvent("pointerdown", {
+        bubbles: true,
+        pointerType: "touch",
+        clientX: 20,
+        clientY: 20,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 550));
     await settleMenu();
-    menu = await open("keyboard");
-    menu.item("Webhooks").click();
-    for (let frame = 0; frame < 10; frame++) {
-      await settleMenu();
-      if (window.document.querySelector("[data-hooks]")) break;
-    }
-    const dialog = window.document.querySelector<HTMLElement>("[role=dialog]")!;
-    expect(dialog.querySelector("[data-hooks]")).not.toBeNull();
-    expect(dialog.textContent).toContain("conversa principal da sala");
-    expect(asked).toEqual(["/api/books/r/threads/main/hooks"]);
+    expect(window.document.querySelector("[data-thread-menu]")).toBeNull();
+    // Its buttons are right after it.
+    expect(header.nextElementSibling?.hasAttribute("data-room-actions")).toBe(
+      true,
+    );
     rendered.destroy();
   }, 30_000);
 });

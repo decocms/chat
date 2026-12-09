@@ -66,7 +66,7 @@ function fixture(
   opts.before?.(room);
   db.exec(`CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, about TEXT, via TEXT, last_id INTEGER, PRIMARY KEY (book_id, ref, email));
     CREATE TABLE books (id TEXT PRIMARY KEY, epics TEXT, title TEXT, owner TEXT, folder TEXT, summary TEXT, updated_at INTEGER,
-      last_by TEXT, last_text TEXT, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
+      last_by TEXT, last_text TEXT, last_deleted INTEGER, last_agent INTEGER, last_agent_name TEXT, last_agent_agent_id TEXT, last_msg_id INTEGER,
       last_human_id INTEGER, last_agent_id INTEGER);
     CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER);
     CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, handle TEXT, lang TEXT, uid TEXT);
@@ -512,6 +512,16 @@ test("a push goes only when a conversation becomes unread for you: not again whi
   await f.settle();
   await f.say(t, ana, "Combinado.");
   expect(sent).toEqual(["bia:main"]);
+});
+
+test("the push of an unread conversation says unread, so the app's alert draws the red number with the chime", async () => {
+  const f = fixture();
+  const flags: (boolean | undefined)[] = [];
+  f.book.notify = async (_emails, _title, _body, _msg, _thread, unread) => {
+    flags.push(unread);
+  };
+  await f.say("main", ana, "@bia pode olhar o PR?");
+  expect(flags).toEqual([true]);
 });
 
 test("a push for a DM from a person; the other one's agent pushes only when it mentions you", async () => {

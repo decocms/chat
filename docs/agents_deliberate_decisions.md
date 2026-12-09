@@ -5124,6 +5124,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit, then run `bun scripts/agent-prompts.ts`.
 - Status: open
 
+### 2026-12-07 · fix/mention-render-edit-autocomplete · Plain @tags of members are chips; the editor has the @ list
+
+- Agent: Claude Opus 5.5
+- Context: Cecilia (deco.chat room f94aedb83899, thread 9e8ac7f6): in a sent message, `@pamela` and `@camudo` were plain text and `@valls` was a chip. The server links a member only when the member has a `users.uid`, so the stored text had one link and two plain tags. The web reads a message with a link as "exact" (PR 3) and showed only its links as chips. The server reads all three as mentions and notifies them. She also asked for the composer's @ list in the editor of a sent message.
+- Decision:
+  - A message with links and no stored refs shows a plain `@tag` that names a member as a chip, by the same rule as the server (`mentionWho`). A message with stored refs is still read only by its refs. `@vibe` is not a chip in a message with links. Agents are still chips only by link or refs.
+  - The editor of a sent message shows the composer's @ list (`mentionPicks`) with the same rows (`MentionOptions.svelte`, taken out of `ComposerForm.svelte`, so that both use one component). A pick inserts the plain `@handle`, because the editor is a plain textarea that shows mention links as `@names`. The server links it on save, as before, now with the author (as `addMessage` does), so the author's short `@<agent>` links too. The editor has no "Convidar" rows (an edit does not bring people into the room) and no purple tint.
+  - An edit notifies the people that it adds (Cecilia decided this): `changeMessage` reads who the text mentioned before and after (`refsOf`). Each person who is new (and is not the author) gets the conversation unread with a push, also when they had read past the message (`pingUnread` with `action`), and the mention mail (`mail_q`, sent only if they have not read it by then). A person who was mentioned before gets nothing again. An `@room` that the edit adds counts as a mention of each member.
+  - An agent that an edit adds is not woken. A listener reads only messages newer than its cursor, and the edited message is older. Wake by edit needs a change in the delivery to agents.
+- Other options: Give a uid to each member that has none (a data fix, not product code). Use `ChatField` in the editor (chips while you edit, but a larger change). Notify again everyone that the edited text mentions.
+- Risk: low. A plain tag that names a member was already a mention for the server; only the web view changes. An edit that adds a person now sends them a push and can send a mail.
+- Undo: Revert the commit.
+- Status: open
+
 ### 2026-12-07 · chore/purge-deco-chat · The old product name is purged
 
 - Agent: claude-opus-5-5
@@ -5375,4 +5389,74 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Other options: Refuse posts over the cap with 429 (a caller would lose its line). A new rate-limit binding of 10 an hour (not possible: periods are 10 or 60 seconds). Keep plain `@handle` text and let the Book resolve it (ambiguous names). Mail at `unread` too (a mail is a notification, and `unread` is "no push").
 - Risk: medium. A member can now make a webhook push people and mention up to 3 listed people a line, 10 times an hour. The caller still writes the text, so a leaked URL can push a misleading line to those people (only to listed people, and never to an agent).
 - Undo: Revert the commit. The columns `thread_hooks.notify` and `thread_hooks.mentions` can stay (NULL = today's behavior).
+
+### 2026-12-08 · fix/cli-runner-needs-login · A refused login exits 77 and waits
+
+- Agent: claude-opus-5-5
+- Context: A human asked for this fix. deco.chat refused the CLI's refresh token. Then the runner exited 75 (`RUNNER_UPDATED`), and `deco-chat watch` started it again after 1 s. Each start sent a refresh to `/oauth/token`, about 8000 times in one day.
+- Decision:
+  - A missing or refused login exits 77 (`NEEDS_LOGIN`, `EX_NOPERM` of sysexits.h). No other code of the CLI uses 77. The constants are in `cli/runnerExit.ts`.
+  - The hub answers a session error with the new hub error `login`, not `fatal`. The CLI exits 77 on `login`, and 1 on `fatal` (before: 75 on both).
+  - `watch` does not start a runner that exited 77. It writes one warning, then reads the time of `session.json` each 15 s. It starts the runner when that time changes.
+- Other options: keep one hub error `fatal` and exit 77 on it. Then a bad request (not JSON, a bad upload URL) also stops the runner until a new login. Exit 1 on a refused login. Then `watch` sends a refresh each 15 s, without end.
+- Risk: low. A hub of an older CLI still answers `fatal` for a refused login: the new CLI exits 1, and `watch` tries again each 15 s until the hub is replaced.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · feat/main-header-actions · The main thread's top bar shows the room's actions, not a name
+
+- Agent: claude-opus-5-5
+- Context: A human asked to remove the main thread's name ("Sala principal") from the desktop top bar, and to show the room's important actions there (favorite, copy the room's link, webhooks), not only in the right-click menus. The human also asked for different icons for webhooks and copy link.
+- Decision:
+  - A new component, `web/features/room-shell/MainThreadActions.svelte`: three icon buttons with tooltips at the start of the bar, where the name was. It reuses `FavoriteStar` (new `size` and `iconSize` props) and `HooksDialog`. No existing component had the three actions together.
+  - One copy action for all places: `copyThreadLink` (`web/features/room-sidebar/threadActions.ts`). The sidebar's thread menu, the rail's room menu and the new bar call it. The rail's menu now also vibrates on a phone after a copy, as the thread menu did.
+  - Only a room's own main thread (`thread === "main"`, not a DM) gets the buttons. A thread that is gone and the call's chat keep their quiet label. A DM keeps the person's name.
+  - Gimenes then asked for one star only, so the sidebar's top row has no star now. To star a room from a thread, the room's menu in the rail has a new item, "Favoritar sala" or "Tirar dos favoritos" (desktop only, as the star). The thread menu of the sidebar did not get it: it is about a thread, not the room.
+  - Webhooks get the zap icon (`zap`, already in the sprite) in all places: the two menus, the bar, the empty state of the dialog and the default face of a webhook (`HookAvatar`). The copy items keep `link-01`. Untitled UI has `dataflow-*` icons, but they are not in the sprite, and a new icon needs a copy from the package.
+  - The phone's bar does not change. It already has ←, the room's icon and name, Doc, Pessoas, search and ⋮, with no free space at 390 px, and it never showed "Sala principal".
+  - The loading skeleton draws the three icons in place of "Sala principal".
+- Other options: keep the sidebar's star too (two stars while the main thread is open); put the actions at the end of the bar near Doc and Pessoas; add "Copiar link da sala" and "Webhooks" to the phone's ⋮; keep the link icon for the webhook's default face.
+- Risk: low. A webhook without a picture now shows a zap in the chat, not a link.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · feat/thread-header-actions · In a thread, the room's actions follow the room's name in the sidebar
+
+- Agent: claude-opus-5-5
+- Context: After #1059, a human asked to show the room's actions (star, copy the room's link, webhooks) in the sidebar's top row, right after the room's name, while a thread is open. The room's name must be cut when it is long. The main thread keeps them in the top bar.
+- Decision:
+  - The sidebar draws the same `MainThreadActions` with a new `compact` prop (smaller `icon-sm` buttons and 16 px icons, the sidebar's hover color). No new component.
+  - The buttons show only when the open thread is not "main" and the room is not a DM. The room's name is in a `min-w-0 flex-1` button with a `truncate` title, and the buttons are `shrink-0`, so the name is cut first.
+  - The rail menu's "Favoritar sala" item from #1059 stays. It is no longer the only way to star the open room from a thread, but it is the only way to star a room that is not open without Cmd+K, and the rail menu already has "Copiar link da sala" and "Webhooks" for any room.
+- Other options: remove the rail menu's star item (the open room has a visible star in every view now); full-size buttons in the sidebar (they take about 100 px of a 272 px row).
+- Risk: low. A long room name shows fewer letters in a thread than before.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-08 · fix/unread-dot-with-sound · The alert draws the red number with the chime
+
+- Agent: claude-opus-5-5
+- Context: A human reported that the chime plays before the red numbers show. The chime plays on `{t: "alert"}` at once. The number waits for the D1 write of the u row, the `me` poke, a 600 ms debounce and `/api/me`.
+- Decision:
+  - `Book.notify` adds `unread: 1` to the alert when `pingUnread` sends it. The call alerts (`announceCall`, the ring) do not have it, because they make no u row.
+  - The app adds 1 for that room and thread to the drawn counts (`optimisticWaits.arrive`), in the same tick as the chime, also when Sound is off.
+  - The server stays the source of truth. A `me` poke after the alert arms the guess, and the next accepted `/api/me` read replaces it. A count in `/api/me` for the thread, or a read of the thread (`hideUnread`), also removes it. If no poke comes, the app reads `/api/me` after `CONFIRM_MS`.
+  - Any `me` poke arms the guesses, not only a poke for the same room. This keeps `onAccount` without a room argument.
+  - The rail's DM pictures (`unreadDms`) counted only message ids from `/api/me`. They now also show a DM that the counts have as unread for you, so the DM's red number on the rail comes with the chime too. A DM's u wait means a message for you that you did not read, so the two signals agree.
+  - The chime in the open room (a message in another thread, `notificationPolicy`) does not change. That chime is wider than "unread for you", so no red number follows it.
+- Other options: play the chime only after `/api/me` (the sound gets slower, the request asked for a faster number); treat every alert as unread without a flag (a call start then shows a false number for up to `CONFIRM_MS`); send the counts in the alert (a larger change to the person socket).
+- Risk: low. If a person reads the conversation in another tab between the alert and the poke, this tab can show the number for a moment more.
+
+### 2026-12-08 · feat/room-actions-in-sidebar · The room's actions live only in the sidebar's top row
+
+- Agent: claude-opus-5-5
+- Context: A human asked to take the room's actions (star, copy the room's link, webhooks) out of the main thread's top bar and to keep them always in the sidebar's top row, after the room's name. The main thread's top bar keeps no name.
+- Decision:
+  - The component moved from `web/features/room-shell/MainThreadActions.svelte` to `web/features/room-sidebar/RoomActions.svelte`, because only the sidebar draws it now. The `compact` prop is gone: the buttons are always `icon-sm` with 16 px icons. Its root is `data-room-actions` (was `data-main-actions`).
+  - The main thread's top bar is empty at the start, with no "Sala principal". A thread that is gone keeps its quiet "Sala principal", as before.
+  - The loading skeleton draws the three icons in the sidebar's top row, not in the top bar.
+  - Gimenes (msg 10178): the room's name on top of the sidebar has no right-click menu now; its buttons are beside it. `ThreadMenu` is only the thread rows' menu again (no "main" case and no star item). The rail's `RoomMenu` keeps star, link and webhooks, because it acts on rooms that are not open.
+- Other options: keep the old file name and path; keep a `compact` prop for a later second place.
+- Risk: low.
+- Undo: revert the commit.
 - Status: open
