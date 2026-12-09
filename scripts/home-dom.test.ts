@@ -1002,6 +1002,7 @@ const profileApi: AccountApi = {
   name: async (name) => ({ ok: true, name }),
   avatar: async () => ({ ok: true, avatar: 1 }),
   connect: async () => ({ ok: true as const }),
+  group: async () => ({ id: "group", invited: [] }),
   dismiss: async () => ({ ok: true as const }),
   answerInvite: async () => ({ ok: true as const }),
   orgRooms: async () => ({ domain: null, rooms: [] }),

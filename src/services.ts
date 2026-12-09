@@ -31,7 +31,7 @@ import { startRoom } from "./start-room";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDm, openDmWith } from "./dm";
 import { findSecret } from "./secrets";
-import { isDmId, MUTUAL } from "../shared/dm";
+import { groupPeople, isDmId, MUTUAL } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
 import {
   answerInvite,
@@ -41,6 +41,7 @@ import {
   removeMember,
   joinRoom,
   createBook,
+  openGroup,
   inbox,
   inviteMember,
   isMember,
@@ -860,6 +861,28 @@ export function services(
       return true;
     },
     createRoom: (title) => createBook(env, email, title),
+    openGroup: async (emails) => {
+      const out = await openGroup(
+        env,
+        ctx,
+        new URL(req0.url).origin,
+        email,
+        emails,
+        reqLang(req0),
+      );
+      if (out)
+        ctx.waitUntil(
+          track(env, "group_opened", {
+            user: email,
+            dims: {
+              book: out.id,
+              people: groupPeople(email, emails).length,
+              invited: out.invited.length,
+            },
+          }),
+        );
+      return out;
+    },
     startRoom: async (text) => {
       if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
       const out = await startRoom(

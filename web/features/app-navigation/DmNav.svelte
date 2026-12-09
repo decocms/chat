@@ -154,6 +154,7 @@
         {lang}
         onconnect={controller.callbacks.connect}
         ondismiss={controller.callbacks.dismiss}
+        ongroup={controller.callbacks.group}
       />{/if}</SidebarHeader
   >
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->

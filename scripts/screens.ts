@@ -2102,6 +2102,63 @@ try {
     await home.screenshot({ path: join(out, "dm-390.png") });
     shots.push("dm-390.png");
   }
+  if (flag("group")) {
+    // A private group conversation from "Nova mensagem" (Thales, thread e4f77560): two colleagues picked as chips,
+    // then "Criar grupo com 2 pessoas" makes a room with both as members. Local D1 only.
+    const domain =
+      ((await me.clone().json()) as { email: string }).email.split("@")[1] ??
+      "";
+    const people = [`bia@${domain}`, `caio@${domain}`];
+    for (const [email, name] of [
+      [people[0], "Bia Lima"],
+      [people[1], "Caio Reis"],
+    ])
+      await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${email}', '${name}')`}`.quiet();
+    const pickTwo = async (page: Page, file: string) => {
+      for (const email of people) {
+        await page.locator(`[data-contact="${email}"]`).click();
+        await page.locator(`[data-picked="${email}"]`).waitFor();
+      }
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const desk = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await desk.goto(`${base}/`, { waitUntil: "networkidle" });
+    await desk.locator("[data-new-message]").first().click();
+    await desk.locator(`[data-contact="${people[0]}"]`).click();
+    await desk.locator(`[data-picked="${people[0]}"]`).waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-one-1440.png") });
+    shots.push("group-one-1440.png");
+    await desk.locator(`[data-contact="${people[1]}"]`).click();
+    await desk.locator(`[data-picked="${people[1]}"]`).waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "group-pick-1440.png") });
+    shots.push("group-pick-1440.png");
+    await desk.locator("[data-new-message-confirm]").click();
+    await desk.waitForURL(/\/b\/[0-9a-f]{12}/);
+    const id = new URL(desk.url()).pathname.split("/")[2] ?? "";
+    const members =
+      await $`bunx wrangler d1 execute chat --local --json --command ${`SELECT email FROM members WHERE book_id = '${id}'`}`.text();
+    for (const email of people)
+      if (!members.includes(email))
+        throw new Error(`group: ${email} is not in the new room`);
+    await desk.waitForTimeout(800);
+    await desk.screenshot({ path: join(out, "group-room-1440.png") });
+    shots.push("group-room-1440.png");
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    await phone.goto(`${base}/`, { waitUntil: "networkidle" });
+    await phone.locator("[data-home-new]").first().click();
+    await phone.locator("[data-new-message-sheet]").waitFor();
+    await pickTwo(phone, "group-pick-390.png");
+  }
   if (flag("people")) {
     // The email under each name (Gui #7256): a colleague with a name in the room's People, and in a DM with them the
     // email under their name in the home's list. Local D1 only.

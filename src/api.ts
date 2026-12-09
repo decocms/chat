@@ -113,6 +113,8 @@ import {
   FreestyleKeyBody,
   CreateRoomBody,
   type CreateRoomResult,
+  GroupBody,
+  type GroupResult,
   RouteResult,
   SetNameBody,
   type SetNameResult,
@@ -418,6 +420,8 @@ export interface ApiServices {
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
   createRoom(title?: string): Promise<string>;
+  /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
+  openGroup(emails: string[]): Promise<GroupResult | null>;
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
   startRoom(text: string): Promise<unknown | false>;
   /** The home box: which room/epic this text belongs to; false = over the AI limit; throws when the model fails. */
@@ -1780,6 +1784,20 @@ export const homeApi = roomApi
       id = await svc.createRoom(c.req.valid("json").title);
     svc.track("book_created", { book: id });
     return c.json({ id } satisfies CreateRoomResult, 200);
+  })
+  .post("/api/groups", body(GroupBody), async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.openGroup(c.req.valid("json").emails);
+    if (!out)
+      return c.json(
+        {
+          error: svc.en
+            ? "Pick at least two people."
+            : "Escolha pelo menos duas pessoas.",
+        } satisfies ErrorBody,
+        400,
+      );
+    return c.json(out satisfies GroupResult, 200);
   })
   .post("/api/books/start", body(TextBody), async (c) => {
     const svc = c.get("svc"),

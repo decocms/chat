@@ -235,6 +235,8 @@ function fixture(overrides: Partial<ApiServices> = {}) {
     seeOrgRooms: async () => {},
     decideRequest: async () => true,
     createRoom: async () => "room",
+    openGroup: async (emails) =>
+      emails.length >= 2 ? { id: "group", invited: [] } : null,
     startRoom: async () => ({ id: "room" }),
     routeHome: async () => ({ pick: null }),
     sameOrigin: true,
@@ -2779,6 +2781,28 @@ test("API-local metadata and database validators retain optional/null and uncoer
   expect(AgentDbRow.safeParse(incomplete).success).toBe(false);
   expect(AgentDbRow.shape.who).toBe(AgentDbRow.shape.repo);
   expect(AgentDbRow.shape.seen_at).toBe(AgentDbRow.shape.ctx_tokens);
+});
+
+test("a group conversation takes two to twenty emails and answers its room", async () => {
+  const f = fixture();
+  const made = await f.json("/api/groups", {
+    emails: ["ana@test.com", "bia@test.com"],
+  });
+  expect(made.status).toBe(200);
+  expect(await made.json()).toEqual({ id: "group", invited: [] });
+  expect(
+    (await f.json("/api/groups", { emails: ["ana@test.com"] })).status,
+  ).toBe(400);
+  expect(
+    (
+      await f.json("/api/groups", {
+        emails: Array.from({ length: 21 }, (_, i) => `p${i}@test.com`),
+      })
+    ).status,
+  ).toBe(400);
+  expect((await f.json("/api/groups", { emails: "ana@test.com" })).status).toBe(
+    400,
+  );
 });
 
 test("writing to someone opens the DM, sends a request, or is rate-limited; invites take a yes", async () => {

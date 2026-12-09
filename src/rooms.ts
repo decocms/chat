@@ -21,6 +21,8 @@ import { track } from "./track";
 import { roomClashCount } from "./refsNames";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
 import { DECLINE_HOLD_MS } from "./inviteHold";
+import { groupPeople, groupTitle } from "../shared/dm";
+import { splitGroup } from "./dm";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -224,6 +226,53 @@ export async function inviteMember(
   await bookStub(env, bookId).fetch("https://book/members-changed", {
     method: "POST",
   });
+}
+
+/**
+ * A private group conversation from "Nova mensagem": an ordinary room (not a DM: src/dm.ts keeps one room per pair),
+ * titled with everyone's first name. Whom you can DM without asking is a member at once, as in a DM; anyone else gets
+ * an invite that waits for their yes, so the group can't pull a stranger in. Null = fewer than two other people.
+ */
+export async function openGroup(
+  env: Env,
+  ctx: { waitUntil(p: Promise<unknown>): void },
+  origin: string,
+  email: string,
+  emails: readonly string[],
+  lang: Lang,
+) {
+  const me = email.toLowerCase();
+  const people = groupPeople(me, emails);
+  if (people.length < 2) return null;
+  const { members, invite } = await splitGroup(env.DB, me, people);
+  const names = await env.DB.prepare(
+    `SELECT email, name FROM users WHERE email IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(JSON.stringify([me, ...people]))
+    .all<{ email: string; name: string | null }>();
+  const first = (e: string) =>
+    names.results.find((u) => u.email === e)?.name?.split(" ")[0] ||
+    e.split("@")[0];
+  const id = await createBook(
+    env,
+    me,
+    groupTitle([me, ...people].map(first), lang === "en"),
+  );
+  if (members.length)
+    await env.DB.batch(
+      members.map((who) =>
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO members (book_id, email) VALUES (?, ?)`,
+        ).bind(id, who),
+      ),
+    );
+  for (const who of invite)
+    await inviteMember(env, ctx, origin, me, id, who, lang);
+  await bookStub(env, id).fetch("https://book/members-changed", {
+    method: "POST",
+  });
+  ctx.waitUntil(poke(env, [me, ...members], { t: "me" }));
+  return { id, invited: invite };
 }
 
 // A room's icon (e.g. its site's favicon), shared by the room: R2 `icons/<book>`, books.icon = version (null = none).

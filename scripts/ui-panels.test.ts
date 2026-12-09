@@ -9226,6 +9226,7 @@ describe("account", () => {
         },
         avatar: async () => ({ ok: true, avatar: 1 }),
         connect: async () => ({ ok: true as const }),
+        group: async () => ({ id: "group", invited: [] }),
         dismiss: async (email) => {
           removals.push(email);
           return { ok: true as const };

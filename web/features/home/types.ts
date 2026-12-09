@@ -36,6 +36,8 @@ export type HomeBridge = {
   /** The phone's `+` opens a DM: resolves with its id, or nothing when it went as a message request. */
   onconnect?: (email: string, text?: string) => Promise<string | undefined>;
   ondismiss?: (email: string) => Promise<void>;
+  /** The phone's `+` opens a private group conversation with these people: resolves with its room's id. */
+  ongroup?: (emails: string[]) => Promise<string>;
   /** Rooms open to your company domain that you did not join: the phone's bar opens them (2×2 grid), never in the list. */
   company?: Readable<readonly OrgRoom[]>;
   /** Joins a room open to your company and opens it. */

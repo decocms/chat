@@ -2,6 +2,7 @@
 // edit changes every consumer's type. Browser-safe: zod/mini only, no Worker or database types.
 import * as z from "zod/mini";
 import { AGENT_KINDS } from "./agentKinds";
+import { GROUP_MAX } from "./dm";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
 import { AckSchema, MessageSchema } from "./room";
@@ -442,6 +443,16 @@ export type SetNameResult = z.infer<typeof SetNameResult>;
 export const CreateRoomBody = z.object({ title: z.optional(z.string()) });
 export const CreateRoomResult = z.object({ id: z.string() });
 export type CreateRoomResult = z.infer<typeof CreateRoomResult>;
+/** A private group conversation from "Nova mensagem" (src/rooms.ts openGroup): two or more people besides you. */
+export const GroupBody = z.object({
+  emails: z.array(z.string()).check(z.minLength(2), z.maxLength(GROUP_MAX)),
+});
+/** `invited` = the people who got an invite that waits for their yes (you can't DM them without asking). */
+export const GroupResult = z.object({
+  id: z.string(),
+  invited: z.array(z.string()),
+});
+export type GroupResult = z.infer<typeof GroupResult>;
 export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomResult = z.object({
   id: z.string(),
