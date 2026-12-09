@@ -1,4 +1,5 @@
 import { chunkDiagnostics } from "./build/chunkDiagnostics.ts";
+import { lazyChunkList } from "./build/lazyChunks.ts";
 import { serviceWorkerDevelopment } from "./build/serviceWorkerDevelopment.ts";
 import tailwindcss from "@tailwindcss/vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -81,6 +82,7 @@ export default defineConfig(({ mode, command }) => ({
     clientBoundary({ projectRoot }),
     tailwindcss(),
     svelte({ compilerOptions: { css: "external" } }),
+    lazyChunkList(),
     chunkDiagnostics({
       root: projectRoot,
       enabled: process.env.DECO_CHAT_CHUNK_DIAGNOSTICS === "1",

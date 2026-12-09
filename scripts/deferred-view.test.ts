@@ -231,3 +231,21 @@ test("reloadForNewBuild reloads once a minute at most, and never without storage
     isStaleChunk(TypeError("error loading dynamically imported module")),
   ).toBe(true);
 });
+test("reloadForNewBuild does not reload offline: the browser would show its offline page", () => {
+  const store = new Map<string, string>();
+  let reloads = 0;
+  const win = {
+    sessionStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    },
+    location: { reload: () => void reloads++ },
+    navigator: { onLine: false },
+  };
+  expect(reloadForNewBuild(win, 1_000_000)).toBe(false);
+  expect(reloads).toBe(0);
+  expect(store.size).toBe(0);
+  win.navigator.onLine = true;
+  expect(reloadForNewBuild(win, 1_000_000)).toBe(true);
+  expect(reloads).toBe(1);
+});

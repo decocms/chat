@@ -20,7 +20,7 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | `web/lib/studio/` | Design-system components, ported from deco Studio. |
 | `web/lib/components/`, `web/lib/ui/` | Shared app components. |
 | `web/lib/client/` | The typed API client (`hc<AppType>`). |
-| `web/build/` | Vite plugins: client boundary, chunk diagnostics, development proxy. |
+| `web/build/` | Vite plugins: client boundary, chunk diagnostics, lazy chunk list, development proxy. |
 | `web/styles/` | `tailwind.css`, the only authored stylesheet of the app. |
 | `web/dev/` | Development pages: the component gallery (`gallery.html`, not in `dist/`; `bun run build:gallery` builds it into `dist-gallery/` for the browser tests) and the design-system stories (`design-system.html`). |
 | `web/app-document/` | The host for app documents. |
