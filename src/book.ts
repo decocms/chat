@@ -167,6 +167,7 @@ export const SENT_VIA_TTL_MS = 30_000;
 const ACK_REQUEST_MS = 10 * 60_000;
 import { type Card, cardText } from "./card";
 import { poke, pokeBatch } from "./person";
+import { channelBotId } from "../shared/channelBot";
 import { dmTitle, isDmId, unarchiveDm } from "./dm";
 import type { LinkPeek } from "./linkTarget";
 import { dropBlock, parseBlock, reconcile, renderBlock } from "./taskblock";
@@ -2440,6 +2441,13 @@ export class Book extends DurableObject<Env> {
     members: string[],
   ) {
     const out = new Map<string, WakePlan>();
+    // A channel bot's line (src/channelBot.ts) wakes no agent of anyone: not by a reply to one of them, as the thread
+    // owner's news, as "for nobody in particular", nor in a room with roles. It is still unread and push like any line.
+    if (channelBotId(m.author)) {
+      const seated = new Set((await roomSeats(this.env.DB, bookId)).map((s) => s.email));
+      for (const e of members) if (seated.has(e)) out.set(e, { to: [] });
+      return out;
+    }
     if (this.roles().length) return out;
     const seats = await roomSeats(this.env.DB, bookId);
     if (!seats.length) return out;
@@ -7813,6 +7821,17 @@ export class Book extends DurableObject<Env> {
     return authors.size >= 2 ? n : 0;
   }
 
+  /** Whether line `id` is one a channel bot may answer (src/channelBot.ts): in this room, not deleted, and public (no
+   *  `private_to`, no `for_who`). */
+  async publicLine(bookId: string, id: number): Promise<boolean> {
+    this.bind(bookId);
+    return !!this.sql
+      .exec(
+        `SELECT 1 FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL AND for_who IS NULL`,
+        id,
+      )
+      .toArray()[0];
+  }
   // via: the agent's own model name ("Claude Opus 5.5"), shown as "Claude Opus 5.5 de Gui" in the app.
   async agentPost(
     bookId: string,

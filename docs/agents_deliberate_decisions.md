@@ -5491,6 +5491,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: revert the commit. The keys `bot:*` in `OAUTH_KV` stay (delete them); the seats stay as removed rows.
 - Status: open
 
+<<<<<<< HEAD
 ### 2026-12-09 · fix/dm-own-agent-unread · Você on the rail: a books column
 
 - Agent: claude-opus-5-5
@@ -5591,5 +5592,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - No `track()`: the browser app has no event path. The answers are tracked by the server (`terminal_answered` in `permission_wait`).
 - Other options: keep "Aprovar tudo" with a clearer name ("Aprovar sempre"), which keeps a blind approval one click away; "Aprovar os N pedidos" with no confirmation, which approves requests that the person did not read; "Sempre para este comando" through `updatedPermissions`, which needs a new answer from `permission_wait` and a new plugin version.
 - Risk: low. A person who used the card's "Aprovar tudo" must now turn the setting on in Settings → Account. The bulk approval needs two clicks.
+=======
+### 2026-12-09 · feat/channel-bot-reply · Channel bot reply: public lines only, wakes no agent
+
+- Agent: claude-sonnet-5-5
+- Context: Second change of the channel bot (thread 27ee4743). The plan says the bot posts as itself with the token and that bot lines never wake agents, but it does not say how, nor which lines a bot may answer.
+- Decision:
+  - The route is `POST /bot/<id>/rooms/<room>/post`, Bearer header only (a token in a URL lands in the logs). The room is in the path because a bot has seats in many rooms; the seat in D1 is checked on each call.
+  - Not quiet (the plan: "a fala conta"). The cost: a non-quiet line goes through the wake path, where a line of "another author" can wake the agents of every member, or the agent it replies to. `Book.wakePlan` now returns `to: []` for each member with a seat when the author is a channel bot. This is a change in the shared wake path, covered by `scripts/room-agents-delivery.test.ts`.
+  - `reply_to` is accepted only for a public line of the room (`Book.publicLine`, a new small method), not a deleted one. Otherwise 404 (not a silent drop, as `agentPost` does for an unknown id), so the bot cannot probe or attach to a private line.
+  - `@` is neutralised with a zero-width space (the plan's v1 "mentions inert"), as the webhook does.
+  - A DM is refused at install (in the first change) and at post.
+  - Same 404 for every failure of the key or the seat, as `hooks.ts`.
+- Other options: quiet posts (no unread or push: the plan wanted the line to count); a wake rule in `address()` (`src/router-rule.ts`, a router file: it would need the router bench).
+- Risk: medium. The wake path is hot. Another person's agent still wakes other agents in the old way.
+>>>>>>> 44607df0 (feat(channel-bot): the bot answers with its own token (POST /bot/<id>/rooms/<room>/post))
 - Undo: revert the commit.
 - Status: open

@@ -1,4 +1,5 @@
 import { r2FileResponse } from "./r2FileResponse";
+import { botPostRoute } from "./channelBot";
 import { hookRoute } from "./hooks";
 import {
   mountAppDocumentFiles,
@@ -729,6 +730,8 @@ app.get("/a/:id", async (c) => {
 // Incoming webhooks: public, the token is the key (src/hooks.ts).
 app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
+// A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
+app.post("/bot/:id/rooms/:room/post", botPostRoute);
 
 app.put("/api/upload/:token", async (c) => {
   const db = c.env.DB;

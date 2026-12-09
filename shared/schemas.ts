@@ -1665,3 +1665,10 @@ export const InstalledBot = z.object({
 });
 export type InstalledBot = z.infer<typeof InstalledBot>;
 export type BotFail = { error: string; status: 400 | 403 | 404 | 409 };
+/** The body of POST /bot/:id/rooms/:room/post. `thread` is `main` or an epic id; with none, a reply goes where the line it answers is. */
+export const BotPostBody = z.object({
+  text: z.string(),
+  thread: z.optional(z.string()),
+  reply_to: z.optional(z.int()),
+  client_id: z.optional(z.string()),
+});
