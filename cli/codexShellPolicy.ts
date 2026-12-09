@@ -42,6 +42,10 @@ export function readCodexIncludeOnly(binary: string, cwd: string): Promise<strin
   });
 }
 
+/** Codex's own flags for each runner launch. Codex 0.171+ stops at "Update available" before the first prompt, and
+ *  nobody answers it in the runner's terminal: the runner's Codex skips that check. */
+export const CODEX_LAUNCH_ARGS = ["-c", "check_for_update_on_startup=false"];
+
 export function codexShellArgs(vars: Record<string, string>, includeOnly: string[]): string[] {
   const args = Object.entries(vars).flatMap(([name, value]) => ["-c", `shell_environment_policy.set.${name}=${JSON.stringify(value)}`]);
   if (includeOnly.length && args.length) {

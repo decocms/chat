@@ -5607,3 +5607,15 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Undo: Revert the commit.
 - Status: open
 
+## 2026-12-09: the runner trusts its own Codex hooks and skips Codex's update screen
+
+- Agent: claude-opus-5-5
+- Context: Codex 0.171 opened by the runner stopped at "Hooks need review" (the deco-chat hooks in ~/.codex/hooks.json had no trust in `[hooks.state]`) and at "Update available". The launch prompt is an argument, so Codex never started its first turn, and the hub dropped the agent after 120 s.
+- Decision:
+  - `ensureCodexHooks` writes `[hooks.state."<hooks.json>:<event>:<group>:0"] trusted_hash` for each deco-chat hook, with Codex's own hash (sha256 of the sorted compact JSON of event, matcher and handler, from `hook_hash` and `version_for_toml` in openai/codex). Tests pin the hashes that Codex 0.171 wrote. Only groups that are exactly a deco-chat hook get trust; a person's hook, or a changed deco-chat hook, never does.
+  - The edit is by line, like the folder trust: the rest of config.toml stays.
+  - The runner launches Codex with `-c check_for_update_on_startup=false`.
+- Other options: answer "Trust all and continue" on the screen, which would also trust hooks that are not deco-chat's.
+- Risk: low. If Codex changes its hash, the screen comes back (as before), and nothing else breaks.
+- Undo: revert the commit.
+- Status: open
