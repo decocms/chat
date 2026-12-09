@@ -5369,3 +5369,20 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 - Risk: low. A hub of an older CLI still answers `fatal` for a refused login: the new CLI exits 1, and `watch` tries again each 15 s until the hub is replaced.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-08 · feat/main-header-actions · The main thread's top bar shows the room's actions, not a name
+
+- Agent: claude-opus-5-5
+- Context: A human asked to remove the main thread's name ("Sala principal") from the desktop top bar, and to show the room's important actions there (favorite, copy the room's link, webhooks), not only in the right-click menus. The human also asked for different icons for webhooks and copy link.
+- Decision:
+  - A new component, `web/features/room-shell/MainThreadActions.svelte`: three icon buttons with tooltips at the start of the bar, where the name was. It reuses `FavoriteStar` (new `size` and `iconSize` props) and `HooksDialog`. No existing component had the three actions together.
+  - One copy action for all places: `copyThreadLink` (`web/features/room-sidebar/threadActions.ts`). The sidebar's thread menu, the rail's room menu and the new bar call it. The rail's menu now also vibrates on a phone after a copy, as the thread menu did.
+  - Only a room's own main thread (`thread === "main"`, not a DM) gets the buttons. A thread that is gone and the call's chat keep their quiet label. A DM keeps the person's name.
+  - Gimenes then asked for one star only, so the sidebar's top row has no star now. To star a room from a thread, the room's menu in the rail has a new item, "Favoritar sala" or "Tirar dos favoritos" (desktop only, as the star). The thread menu of the sidebar did not get it: it is about a thread, not the room.
+  - Webhooks get the zap icon (`zap`, already in the sprite) in all places: the two menus, the bar, the empty state of the dialog and the default face of a webhook (`HookAvatar`). The copy items keep `link-01`. Untitled UI has `dataflow-*` icons, but they are not in the sprite, and a new icon needs a copy from the package.
+  - The phone's bar does not change. It already has ←, the room's icon and name, Doc, Pessoas, search and ⋮, with no free space at 390 px, and it never showed "Sala principal".
+  - The loading skeleton draws the three icons in place of "Sala principal".
+- Other options: keep the sidebar's star too (two stars while the main thread is open); put the actions at the end of the bar near Doc and Pessoas; add "Copiar link da sala" and "Webhooks" to the phone's ⋮; keep the link icon for the webhook's default face.
+- Risk: low. A webhook without a picture now shows a zap in the chat, not a link.
+- Undo: revert the commit.
+- Status: open

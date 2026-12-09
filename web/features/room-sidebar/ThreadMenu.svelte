@@ -91,8 +91,7 @@
     <DropdownMenuItem
       class={itemClass}
       data-thread-menu-hooks
-      onSelect={onhooks}
-      ><Icon icon="link-01" />{t("Webhooks")}</DropdownMenuItem
+      onSelect={onhooks}><Icon icon="zap" />{t("Webhooks")}</DropdownMenuItem
     >
   </DropdownMenuContent>
 </DropdownMenu>

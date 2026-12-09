@@ -6585,6 +6585,15 @@ describe("stable sidebar integration", () => {
     let menu = await open("pointer");
     // No status: main is never done.
     expect(menu.labels).toEqual(["Copiar link da sala", "Webhooks"]);
+    // The link and the webhooks have different icons (Gimenes 9111186c).
+    const icon = (label: string) =>
+      menu
+        .item(label)
+        .querySelector("use")
+        ?.getAttribute("href")
+        ?.split("#")[1];
+    expect(icon("Copiar link da sala")).toBe("link-01");
+    expect(icon("Webhooks")).toBe("zap");
     menu.item("Copiar link da sala").click();
     await settleMenu();
     expect(copied).toEqual([`${window.location.origin}/b/r`]);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ComponentProps } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { cn } from "../../lib/studio/utils";
@@ -7,8 +8,10 @@
   import { isFavorite } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   /**
-   * The star on a room (desktop): a click puts the room in your Favoritos, on
-   * top of the sidebar, or takes it out. Only you see it. Filled = a favorite.
+   * The star on a room (desktop): a click puts the room in your Favoritos, or
+   * takes it out. Only you see it. Filled = a favorite.
+   * It is in the main thread's top bar (MainThreadActions), in Cmd+K and on a
+   * Favoritos row. The rail's room menu (RoomMenu) has the same action.
    */
   let {
     controller,
@@ -16,6 +19,8 @@
     roomId,
     class: className,
     tooltipSide = "bottom",
+    size = "icon-xs",
+    iconSize,
     ontoggle,
   }: {
     controller: AppNavigationSession;
@@ -23,6 +28,9 @@
     roomId: string;
     class?: string;
     tooltipSide?: "top" | "bottom" | "left" | "right";
+    size?: ComponentProps<typeof IconButton>["size"];
+    /** The star's size in px (the button's own size draws it when absent). */
+    iconSize?: number;
     /** After the click (Cmd+K gives the focus back to its field). */
     ontoggle?: () => void;
   } = $props();
@@ -36,7 +44,7 @@
 {#if room && !room.dm}<IconButton
     label={t(on ? "Tirar dos favoritos" : "Favoritar sala")}
     {tooltipSide}
-    size="icon-xs"
+    {size}
     data-favorite-star={roomId}
     aria-pressed={on}
     class={cn(
@@ -49,5 +57,10 @@
     onclick={() => {
       controller.favorite(roomId, !on);
       ontoggle?.();
-    }}><Icon icon="star-01" fill={on ? "currentColor" : "none"} /></IconButton
+    }}
+    ><Icon
+      icon="star-01"
+      size={iconSize}
+      fill={on ? "currentColor" : "none"}
+    /></IconButton
   >{/if}
