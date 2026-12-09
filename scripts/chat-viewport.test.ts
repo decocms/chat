@@ -330,11 +330,57 @@ test("loaded off-window message expands only as needed then reveals/highlights a
   const h = harness();
   h.draw(true);
   h.view.go(1);
-  expect(h.view.selection().list).toHaveLength(120);
+  expect(h.view.selection().list).toHaveLength(21);
   expect(h.revealed).toEqual([1]);
   expect(h.highlighted).toEqual([1]);
   expect(h.view.pinned()).toBe(false);
   expect(h.commands).toHaveLength(0);
+  h.view.dispose();
+});
+test("a jump to an old message draws a window around it, not every row to the newest (tab out of memory)", () => {
+  const h = harness(1200);
+  h.draw(true);
+  h.view.go(1);
+  const ids = () => h.view.selection().list.map((item) => item.id);
+  expect(h.revealed).toEqual([1]);
+  expect(ids()).toHaveLength(21);
+  expect(ids().at(-1)).toBe(21);
+  h.time.flush(); // the jump landed
+  // At the bottom of the window, the next rows draw below and the rows above stay: no skip to the newest.
+  h.metrics.top = h.metrics.height - h.metrics.client;
+  h.scroll();
+  expect(ids()[0]).toBe(1);
+  expect(ids().at(-1)).toBe(81);
+  expect(h.view.pinned()).toBe(false);
+  // Back to the newest message: the window is the newest rows again.
+  h.view.followLatest();
+  expect(ids()).toHaveLength(60);
+  expect(ids().at(-1)).toBe(1200);
+  h.view.dispose();
+});
+test("a jump window survives a render at the bottom that comes before the rows draw", () => {
+  // The chat draws after render() returns: the first reveal misses, and the room's next render must not drop the window.
+  const h = harness(1200);
+  h.view.go(1);
+  // room-scope's render: bottom intent (followLatest) only while the chat is pinned.
+  if (h.view.pinned()) h.view.followLatest();
+  h.view.afterRender(h.view.pinned() ? undefined : "stay", h.view.capture());
+  expect(h.view.selection().list.at(-1)?.id).toBe(21);
+  h.view.dispose();
+});
+test("a message search does not draw the pages that it reads while it looks", () => {
+  const h = harness(5);
+  h.view.go(5000);
+  let value = room(5).messages;
+  for (let page = 0; page < 5; page++) {
+    const older = Array.from({ length: 100 }, (_, index) =>
+      message(10_000 - (page + 1) * 100 + index),
+    );
+    value = [...older, ...value].sort((a, b) => a.id - b.id);
+    h.sync({ ...room(0), messages: value });
+    h.view.older({ t: "older", thread: "main", messages: older, more: true });
+  }
+  expect(h.view.selection().list.length).toBeLessThanOrEqual(60);
   h.view.dispose();
 });
 test("a render captured with bottom intent before a message link reveal does not pull the reader back down", () => {
@@ -368,7 +414,8 @@ test("a link search keeps going when the cached room is replaced by the live one
 test("a late scroll event at the bottom right after a message link reveal does not pin the reader again", () => {
   const h = harness();
   h.draw(true);
-  h.view.go(1);
+  // A message near the newest one: its window reaches the newest message, so the bottom is the room's bottom.
+  h.view.go(110);
   expect(h.view.pinned()).toBe(false);
   // The scroll event of the room's first bottom scroll arrives while the smooth scroll is still at the bottom.
   h.metrics.top = h.metrics.height - h.metrics.client;
